@@ -116,7 +116,9 @@ describe("buildProgram, movement art library, and shared rules", () => {
     expect([setProgramDayCount(base, 4).schedule.count, setProgramDayCount(base, 4).days.length]).toEqual([4, 4]);
     const moved = toggleProgramWeekday(base, 1);
     expect(moved.schedule.weekdays).toHaveLength(3); expect(moved.schedule.weekdays).toContain(1);
-    expect(moved.days.map((d) => d.weekday)).toEqual(moved.schedule.weekdays);
+    // It starts on a Wednesday, and the first training day from there on is its first workout, also after a day was moved.
+    expect(base.days.map((d) => [d.name, d.weekday])).toEqual([["Full Body A", 2], ["Full Body B", 4], ["Full Body C", 0]]);
+    expect(moved.days.map((d) => [d.name, d.weekday])).toEqual([["Full Body A", 2], ["Full Body B", 0], ["Full Body C", 1]]);
     const ctx = { today: TODAY, sessionsLast28Days: 9, activeProgram: null, legacyStrength: generateProgram(4, "bodyweight"),
       schedule: { start: TODAY, count: 4 as const, name: "Strength" }, healthConnected: true };
     expect(prefillAnswers(ctx, "Hill day · week 4")).toMatchObject({ goal: "hybrid", level: "regular", days: 4, equipment: "bodyweight" });

@@ -1,8 +1,0 @@
-/* BuildFlow step rail and deck styles. */
-.rail { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
-.railStep { height: 4px; border-radius: var(--radius-full); background: var(--hairline-card); }
-.railDone { background: var(--color-sage); }
-.railCurrent { background: var(--color-primary); }
-.deckCard { min-height: 112px; justify-content: center; }
-.answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.amount { font-variant-numeric: tabular-nums; }

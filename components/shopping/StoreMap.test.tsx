@@ -1,143 +1,110 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+/** The store map, on the real map library: jsdom has no layout, so only pins, names, moves and picks are checked. */
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import L from "leaflet";
+import { Component, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaceStore } from "@/lib/shopping/contracts";
-const leaflet = vi.hoisted(() => {
-  const markers: { options: Record<string, unknown>; handlers: Record<string, () => void>; icon: { options: { html: string } } }[] = [];
-  const map = { invalidateSize: vi.fn(), remove: vi.fn(), fitBounds: vi.fn(), dragging: { enable: vi.fn(), disable: vi.fn() } };
-  const api = {
-    map: vi.fn(() => map), tileLayer: vi.fn(() => ({ addTo: vi.fn() })),
-    divIcon: vi.fn((options: { html: string }) => ({ options })), latLngBounds: vi.fn(() => ({ pad: () => ({}) })),
-    marker: vi.fn((_ll: [number, number], options: Record<string, unknown>) => {
-      const m = { options, handlers: {} as Record<string, () => void>, icon: options.icon as { options: { html: string } },
-        addTo() { return m; }, on(n: string, fn: () => void) { m.handlers[n] = fn; return m; },
-        setIcon(icon: { options: { html: string } }) { m.icon = icon; }, remove: vi.fn() };
-      markers.push(m); return m;
-    }),
-  };
-  return { api, map, markers };
-});
-vi.mock("leaflet", () => ({ default: leaflet.api }));
+import StoreMap, { ATTRIBUTION, TILE_URL, type StoreMapProps } from "./StoreMap";
+
 vi.mock("leaflet/dist/leaflet.css", () => ({}));
-vi.mock("@/lib/shopping/stores-client", async (orig) => ({
-  ...(await orig<typeof import("@/lib/shopping/stores-client")>()),
-  loadStores: vi.fn(async () => []), saveStore: vi.fn(async () => { throw new Error("unset"); }), removeStore: vi.fn(async () => undefined),
-}));
-import StoreMap, { ATTRIBUTION, TILE_URL, TWO_FINGER_HINT } from "./StoreMap";
-import StepStores, { type PlacesPort } from "./build/StepStores";
-import { bindAccount, unbindAccount } from "@/lib/device/account";
-import { saveStore, removeStore, loadStores, StoreRequestFailed } from "@/lib/shopping/stores-client";
-import type { SavedStore } from "@/lib/shopping/saved-stores";
-const saved = (placeId: string, name: string): SavedStore =>
-  ({ placeId, name, lat: 1, lon: 2, aisleOrder: null, suggestedOrder: null, suggestedAt: null, rev: 1 });
-const stores: PlaceStore[] = Array.from({ length: 7 }, (_, i) =>
-  ({ id: `s${i + 1}`, name: `Store ${i + 1}`, lat: 37.76 + (i + 1) / 1000, lon: -122.42, distanceM: 300 * (i + 1) }));
+// The app builds with this version of next/dynamic: a file that does not load throws in the page.
+vi.mock("next/dynamic", async () => ({ default: (await import("next/dist/shared/lib/app-dynamic")).default }));
+
 const center = { lat: 37.76, lon: -122.42 };
-const tap = (n: string | RegExp) => fireEvent.click(screen.getByRole("button", { name: n }));
-const actTap = (n: string | RegExp) => act(async () => { tap(n); });
-const zip = (v: string) => fireEvent.change(screen.getByLabelText("ZIP code or area"), { target: { value: v } });
-const txt = (s: string | RegExp) => expect(screen.getByText(s)).toBeTruthy();
-const places = (over: Partial<PlacesPort> = {}): PlacesPort => ({
-  geocode: vi.fn(async () => ({ status: "ok" as const, place: { ...center, label: "Mission District, San Francisco" } })),
-  stores: vi.fn(async () => ({ status: "ok" as const, stores: stores.slice(0, 2) })), locate: vi.fn(async () => center), ...over,
-});
-const mount = (id: string, port: PlacesPort, over: Partial<Parameters<typeof StepStores>[0]> = {}) =>
-  render(<StepStores accountId={id} countryCode="US" picked={[]} onToggle={() => {}} onNext={() => {}}
-    onSkip={() => {}} places={port} {...over} />);
-const openMap = async (id: string, port: PlacesPort, over: Partial<Parameters<typeof StepStores>[0]> = {}) => {
-  const v = mount(id, port, over); zip("94110"); await actTap("Find stores"); await actTap("Yes, show stores"); return v;
-};
-const reset = () => { cleanup(); leaflet.markers.length = 0; vi.clearAllMocks(); unbindAccount(); };
-beforeEach(() => { leaflet.markers.length = 0; vi.clearAllMocks(); });
-afterEach(() => { reset(); delete (window as { ontouchstart?: unknown }).ontouchstart; });
+const stores: PlaceStore[] = Array.from({ length: 12 }, (_, i) =>
+  ({ id: `s${i + 1}`, name: `Store ${i + 1}`, lat: 37.76 + (i + 1) / 1000, lon: -122.42, distanceM: 300 * (i + 1) }));
+const at = (over: Partial<StoreMapProps> = {}) =>
+  <StoreMap center={center} stores={stores.slice(0, 3)} mainId="s1" secondId="s2" onPick={vi.fn()} {...over} />;
+const pins = () => screen.getAllByRole("button").map((el) => [el.title, el.textContent]);
+const pin = (name: string) => screen.getByRole("button", { name });
+const view = () => vi.mocked(L.map).mock.results[0].value as L.Map;
+
+beforeEach(() => { vi.spyOn(L, "map"); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); delete (window as { ontouchstart?: unknown }).ontouchstart; });
+
 describe("StoreMap", () => {
-  it("uses OSM tiles/attribution, mirrors rows with markers, and caps picks at 5", () => {
-    const onToggle = vi.fn();
-    render(<StoreMap center={center} stores={stores.slice(0, 3)} pickedIds={["s2"]} onToggle={onToggle} />);
+  it("shows every store as a named button and ranks the main one 1 and the backup 2", () => {
+    const tiles = vi.spyOn(L, "tileLayer"), map = render(at());
     expect([ATTRIBUTION, TILE_URL]).toEqual(["© OpenStreetMap contributors", "https://tile.openstreetmap.org/{z}/{x}/{y}.png"]);
-    txt(ATTRIBUTION);
-    expect(leaflet.api.tileLayer).toHaveBeenCalledWith(TILE_URL, expect.objectContaining({ minZoom: 12, maxZoom: 17 }));
-    const rows = screen.getAllByRole("button", { pressed: undefined }).filter((r) => r.closest("ul"));
-    expect(rows.map((r) => r.textContent)).toEqual(["Store 1300 m", "✓Store 2600 m", "Store 3900 m"]);
-    expect(leaflet.markers.map((m) => m.options.title)).toEqual(["Store 1", "Store 2", "Store 3"]);
-    expect(leaflet.markers.map((m) => m.icon.options.html.includes("✓"))).toEqual([false, true, false]);
-    expect(leaflet.api.divIcon).toHaveBeenCalledWith(expect.objectContaining({ iconSize: [44, 44] }));
-    fireEvent.click(rows[0]); act(() => { leaflet.markers[2].handlers.click(); });
-    expect(onToggle.mock.calls.map(([r]) => r.id)).toEqual(["s1", "s3"]);
-    reset();
-    const capped = vi.fn();
-    render(<StoreMap center={center} stores={stores} pickedIds={["s1", "s2", "s3", "s4", "s5"]} onToggle={capped} />);
-    expect((screen.getByRole("button", { name: /Store 6/ }) as HTMLButtonElement).disabled).toBe(true);
-    act(() => { leaflet.markers[5].handlers.click(); });
-    expect(capped).not.toHaveBeenCalled(); txt(/5 of 5 picked/);
+    expect(tiles).toHaveBeenCalledWith(TILE_URL, expect.objectContaining({ maxZoom: 17 }));
+    expect(screen.getByRole("link", { name: ATTRIBUTION }).getAttribute("href")).toBe("https://www.openstreetmap.org/copyright");
+    expect(screen.getByRole("application", { name: "Map of stores nearby" })).toBeTruthy();
+    expect(pins()).toEqual([["Store 1", "1"], ["Store 2", "2"], ["Store 3", ""]]);
+    map.rerender(at({ stores: stores.slice(1, 4), mainId: "s4", secondId: null }));
+    expect(pins()).toEqual([["Store 2", ""], ["Store 3", ""], ["Store 4", "1"]]);
+    map.unmount();
+    expect(L.map).toHaveBeenCalledTimes(1);
   });
-  it("resizes map and requires two fingers on touch screens", async () => {
+
+  it("picks the tapped store, with the newest handler, and keeps the focus on its pin", () => {
+    const old = vi.fn(), pick = vi.fn(), map = render(at({ onPick: old }));
+    map.rerender(at({ onPick: pick }));
+    const third = pin("Store 3");
+    third.focus(); fireEvent.click(third);
+    expect([old.mock.calls.length, pick.mock.calls]).toEqual([0, [[stores[2]]]]);
+    map.rerender(at({ onPick: pick, mainId: "s3" }));
+    expect([document.activeElement === pin("Store 3"), pin("Store 3").textContent]).toEqual([true, "1"]);
+  });
+
+  it("picks a store with the keyboard: Tab reaches the pin and Enter picks it", () => {
+    const pick = vi.fn(); render(at({ onPick: pick }));
+    const third = pin("Store 3");
+    expect(third.tabIndex).toBe(0);
+    third.focus();
+    const enter = { key: "Enter", code: "Enter", keyCode: 13, charCode: 13 };
+    fireEvent.keyDown(third, enter); fireEvent.keyPress(third, enter); fireEvent.keyUp(third, enter);
+    expect(pick.mock.calls).toEqual([[stores[2]]]);
+  });
+
+  it("opens on the closest stores and the two picks, not on every store of the area", () => {
+    const fit = vi.spyOn(L, "latLngBounds");
+    render(at({ stores: [...stores].reverse(), mainId: "s1", secondId: "s12" }));
+    const shown = fit.mock.calls[0][0] as unknown as [number, number][];
+    expect(shown[0]).toEqual([center.lat, center.lon]);
+    expect(shown.slice(1).map(([lat]) => stores.find((s) => s.lat === lat)!.id))
+      .toEqual(["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s12"]);
+  });
+
+  it("follows a resize, and moves with two fingers only on a touch screen", async () => {
     (window as { ontouchstart?: unknown }).ontouchstart = null;
-    render(<StoreMap center={center} stores={stores} pickedIds={[]} onToggle={() => {}} />);
-    await waitFor(() => expect(leaflet.map.invalidateSize).toHaveBeenCalled(), { timeout: 2000 });
-    const before = leaflet.map.invalidateSize.mock.calls.length;
-    act(() => { window.dispatchEvent(new Event("resize")); });
-    expect(leaflet.map.invalidateSize.mock.calls.length).toBe(before + 1);
-    expect(leaflet.api.map).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ dragging: false, touchZoom: true }));
-    txt(`${TWO_FINGER_HINT}.`);
-    fireEvent.touchStart(screen.getByRole("application"), { touches: [{ clientX: 1, clientY: 1 }, { clientX: 2, clientY: 2 }] });
-    expect(leaflet.map.dragging.enable).toHaveBeenCalled();
+    render(at());
+    const sized = vi.spyOn(view(), "invalidateSize"), box = screen.getByRole("application");
+    await waitFor(() => expect(sized).toHaveBeenCalled());
+    const before = sized.mock.calls.length;
+    fireEvent(window, new Event("resize"));
+    expect(sized.mock.calls.length).toBe(before + 1);
+    expect(view().dragging.enabled()).toBe(false);
+    const finger = (x: number) => ({ clientX: x, clientY: x });
+    fireEvent.touchMove(box, { touches: [finger(1)] });
+    expect(view().dragging.enabled()).toBe(false);
+    fireEvent.touchMove(box, { touches: [finger(1), finger(2)] });
+    expect(view().dragging.enabled()).toBe(true);
+    fireEvent.touchEnd(box, { touches: [finger(1)] });
+    expect(view().dragging.enabled()).toBe(false);
   });
 });
-describe("StepStores", () => {
-  it("locates only on tap, confirms geocode before loading stores, and handles unavailable search", async () => {
-    const loc = places(); mount("u1", loc); expect(loc.locate).not.toHaveBeenCalled();
-    await actTap("Use my location");
-    expect([loc.locate, loc.stores].map((fn) => (fn as ReturnType<typeof vi.fn>).mock.calls.length)).toEqual([1, 0]);
-    txt("Near your location. Is this right?"); reset();
-    window.localStorage.setItem("shopping-location:u1", "94110");
-    const geo = places(); mount("u1", geo);
-    expect((screen.getByLabelText("ZIP code or area") as HTMLInputElement).value).toBe("94110");
-    await actTap("Find stores"); expect(geo.geocode).toHaveBeenCalledWith("94110", "US");
-    txt("Near Mission District, San Francisco. Is this right?"); expect(geo.stores).not.toHaveBeenCalled();
-    await actTap("Yes, show stores"); expect(geo.stores).toHaveBeenCalledWith(37.76, -122.42);
-    expect(await screen.findByText(ATTRIBUTION)).toBeTruthy(); reset();
-    const onSkip = vi.fn();
-    const down = places({ geocode: vi.fn(async () => ({ status: "unavailable" as const })) });
-    mount("u2", down, { countryCode: null, onSkip }); zip("D02"); await actTap("Find stores");
-    expect(down.geocode).not.toHaveBeenCalled(); txt("Pick your country first.");
-    tap("IE"); await actTap("Find stores");
-    txt("Store search isn't available right now. You can skip this step.");
-    tap("Skip"); expect(onSkip).toHaveBeenCalled();
-  });
-  it("saves/removes stores on account, enforces 12-store limit, and re-picks saved hits", async () => {
-    bindAccount("u3"); vi.mocked(saveStore).mockResolvedValueOnce(saved("s1", "Store 1"));
-    const onToggle = vi.fn(); await openMap("u3", places(), { onToggle });
-    fireEvent.click(await screen.findByRole("button", { name: /Store 1/ }));
-    await waitFor(() => expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" })));
-    expect(saveStore).toHaveBeenCalledWith(expect.anything(), { placeId: "s1", name: "Store 1", lat: expect.any(Number), lon: -122.42 });
-    expect(window.localStorage.getItem("shopping-picked-stores:u3")).toBeNull(); reset();
-    bindAccount("u7");
-    const msg = "You can save up to 12 stores. Remove one to add another.";
-    vi.mocked(saveStore).mockRejectedValueOnce(new StoreRequestFailed(msg, 409, "store_limit"));
-    const limitToggle = vi.fn(); await openMap("u7", places(), { onToggle: limitToggle });
-    fireEvent.click(await screen.findByRole("button", { name: /Store 1/ }));
-    expect(await screen.findByText(msg)).toBeTruthy(); expect(limitToggle).not.toHaveBeenCalled(); reset();
-    bindAccount("u6"); vi.mocked(loadStores).mockResolvedValueOnce([saved("a", "Alder Market"), saved("b", "Birch Grocer")]);
-    const savedToggle = vi.fn(); mount("u6", places(), { onToggle: savedToggle });
-    expect(await screen.findByText("Your stores (2 of 12)")).toBeTruthy();
-    tap("Alder Market"); expect(savedToggle).toHaveBeenCalledWith(expect.objectContaining({ id: "a", name: "Alder Market" }));
-    tap("Remove Birch Grocer"); expect(removeStore).toHaveBeenCalledWith(expect.anything(), "b"); reset();
-    bindAccount("u8"); vi.mocked(loadStores).mockResolvedValueOnce([saved("s1", "Store 1")]);
-    const reToggle = vi.fn(); mount("u8", places(), { onToggle: reToggle });
-    await screen.findByText("Your stores (1 of 12)"); zip("94110");
-    await actTap("Find stores"); await actTap("Yes, show stores");
-    expect(reToggle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "s1" }));
-  });
-  it("ignores late store and geocode responses after unmount", async () => {
-    bindAccount("u4"); vi.mocked(loadStores).mockResolvedValueOnce([saved("s1", "Store 1")]);
-    const onToggle = vi.fn(); let ansS!: (v: { status: "ok"; stores: PlaceStore[] }) => void;
-    const sv = await openMap("u4", places({ stores: vi.fn(() => new Promise<{ status: "ok"; stores: PlaceStore[] }>((r) => { ansS = r; })) }), { onToggle });
-    sv.unmount(); await act(async () => { ansS({ status: "ok", stores }); }); expect(onToggle).not.toHaveBeenCalled();
-    let ansG!: (v: { status: "ok"; place: { lat: number; lon: number; label: string } }) => void;
-    const gv = mount("u5", places({ geocode: vi.fn(() => new Promise((r) => { ansG = r; })) as PlacesPort["geocode"] }));
-    zip("10001"); await actTap("Find stores"); gv.unmount();
-    await act(async () => { ansG({ status: "ok", place: { lat: 40.75, lon: -73.99, label: "Chelsea" } }); });
-    expect(window.localStorage.getItem("shopping-build-area:u5")).toBeNull();
+
+class Page extends Component<{ children: ReactNode }, { crashed: boolean }> {
+  state = { crashed: false };
+  static getDerivedStateFromError() { return { crashed: true }; }
+  render() { return this.state.crashed ? <p>The whole page crashed</p> : this.props.children; }
+}
+
+describe("the store step when the map cannot be shown", () => {
+  afterEach(() => { vi.doUnmock("./StoreMap"); vi.resetModules(); });
+  it.each([
+    ["the map library does not start", () => { vi.mocked(L.map).mockImplementation(() => { throw new Error("no map"); }); }],
+    ["the map file does not load", () => { vi.resetModules(); vi.doMock("./StoreMap", () => { throw new Error("Failed to fetch"); }); }],
+  ])("still picks a store from the list when %s", async (_case, fail) => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); fail();
+    const { default: StepStore } = await import("./flow/StepStore"), onPick = vi.fn(), [main, ...others] = stores.slice(0, 3);
+    render(<Page><StepStore phase={{ kind: "map", near: "you", center, stores: [main, ...others] }} trip={{ main, second: null, others }}
+      saved={[]} country="US" area="" full={false} onPick={onPick} onLocate={vi.fn()} onFind={vi.fn()} onAsk={vi.fn()} onForget={vi.fn()} newFoods askCountry={false} onRetry={vi.fn()} /></Page>);
+    await waitFor(() => expect(screen.queryByText("Loading the map…")).toBeNull());
+    expect(screen.queryByText("The whole page crashed")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Other stores/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Store 2/ }));
+    expect(onPick).toHaveBeenCalledWith("s2");
   });
 });

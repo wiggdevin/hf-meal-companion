@@ -12,7 +12,8 @@ import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
-import { cardWords } from "@/lib/coach/blocks/show-card";
+import { withoutLeftOutCard } from "@/lib/coach/card-left-out";
+import { cardTexts } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
@@ -30,7 +31,7 @@ import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
 import { errMsg, logItemsOf, normNameKey } from "@/lib/server/coach-helpers";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { lookupTool } from "@/lib/coach/registry";
-import type { ReplyCheckResult } from "@/lib/coach/reply-check";
+import { checkReply, type ReplyCheckResult } from "@/lib/coach/reply-check";
 import { checkReplyLive } from "@/lib/server/reply-check";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -63,7 +64,7 @@ async function proposalBlock(instances: readonly ProfileInstance[], text: string
 export async function modelReply(
   turn: OpenTurn, kit: TurnKit, env: ModelEnv, state: ModelState, intent: IntentRead,
 ): Promise<TurnOutcome> {
-  const { req, newId } = turn, { profile, profileInstances } = kit;
+  const { newId } = turn, { profile, profileInstances } = kit;
   const { step, claimWithoutAction, claimCorrectionRequested, groundingLate, actionClarifications,
     recipeRefusals, logPolicyNotices, lookupSources, replyScan, replyClaimDropped } = state;
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
@@ -109,10 +110,11 @@ export async function modelReply(
     const capNotice = listMarkCapNotice(step.kind === "final" ? step.actions : undefined);
     if (capNotice) text = `${text} ${capNotice}`;
   }
+  const notices = scanText === null ? null : text.startsWith(scanText) ? text.slice(scanText.length).trim() : "";
   if (!claimWithoutAction && !groundingLate) text = appendLookupSources(text, lookupSources);
 
-  if (!blocks.length && !groundingLate && mayPropose(req.text)) {
-    try { const p = await proposalBlock(profileInstances, req.text, newId); if (p) blocks = validatedBlocks(p); }
+  if (!blocks.length && !groundingLate && mayPropose(turn.question)) {
+    try { const p = await proposalBlock(profileInstances, turn.question, newId); if (p) blocks = validatedBlocks(p); }
     catch (error) { console.error("dietary profile proposal failed", { error: errMsg(error) }); }
   }
 
@@ -120,7 +122,7 @@ export async function modelReply(
   const logItems = logItemsOf(actions, env.context);
   const projected = projectLogText(scanText ?? "", logItems, evidence, logPolicyNotices);
   if (scanText && text.startsWith(scanText)) text = projected.display + text.slice(scanText.length);
-  const planReads = state.planReads.length ? planReadsForRequest(state.planReads, req.text, turn.clock.date) : [];
+  const planReads = state.planReads.length ? planReadsForRequest(state.planReads, turn.question, turn.clock.date) : [];
   let planExempt = false;
   const adviceText = withoutPlanReports(projected.advice, planReads, () => { planExempt = true; });
   const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile }, scan);
@@ -129,7 +131,7 @@ export async function modelReply(
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.actions;
   if (checked.replaced && !groundingLate) {
-    const retained = retainRequestedLogs(req.text, state.actions, logItems, evidence);
+    const retained = retainRequestedLogs(turn.question, state.actions, logItems, evidence);
     if (retained.length) {
       actions = retained; suggestions = [];
       const names = retained.flatMap((a) => a.kind === "log_meal" ? a.items.map((i) => i.name) : []);
@@ -139,10 +141,10 @@ export async function modelReply(
   }
   const retainedRecord = checked.replaced !== undefined && actions.some((a) => a.kind === "log_meal");
   if (content !== text) {
-    const catalogReview = checked.replaced?.incomplete === false && catalogReviewIntent(req.text) !== null;
+    const catalogReview = checked.replaced?.incomplete === false && catalogReviewIntent(turn.question) !== null;
     composed = [];
     blocks = retainedRecord ? [] : blocks.filter((b) => b.kind === "dietary_profile_proposal"
-      || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(req.text, b.query) === b.intent));
+      || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(turn.question, b.query) === b.intent));
     const held = !retainedRecord && checked.replaced?.by === "reply_scan" && !blocks.length ? checked.replaced.held ?? [] : [];
     const next = held.length ? reaskNextStep(held, accountFoodNames(env.context?.lists)) : null;
     const chips = next ? hydrateQuickReplies(newId(), next.options) : null;
@@ -152,24 +154,28 @@ export async function modelReply(
   // Fail closed on generative `show_card` text: drop if actions ran, writes claimed, or rule check fails.
   const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;
   if (shownCard?.kind === "ui") {
-    const words = cardWords(shownCard);
-    let keep = !actions.length && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words);
+    const card = cardTexts(shownCard), texts = [...card.said, ...card.planned], words = texts.join("\n");
+    const untrue = claimsAction(words) || claimsSkip(words) || claimsListMark(words);
+    let keep = !actions.length && !untrue;
     if (keep) {
       try {
-        const cardCheck = await checkReplyLive({ text: words, adviceText: words, named: [], draft: null, actions: [], evidence, profile },
-          scanReply(turn, kit, state, words, []).scan);
-        keep = !cardCheck.replaced && cardCheck.content === words;
+        const asReply = (said: string) => ({ text: said, adviceText: said, named: [], draft: null, actions: [], evidence, profile });
+        const passes = (said: string, check: ReplyCheckResult) => !check.replaced && check.content === said;
+        keep = texts.every((each) => passes(each, checkReply(asReply(each))))
+          && passes(words, await checkReplyLive(asReply(words), scanReply(turn, kit, state, words, [], [], undefined, undefined,
+            { ...card, avoided: env.context?.lists.allAvoided ?? null }).scan));
       } catch { keep = false; }
     }
     if (!keep) blocks = blocks.filter((b) => b !== shownCard);
+    if (!keep) content = text = withoutLeftOutCard(text, notices, actions.length ? "action" : untrue ? "untrue" : "unchecked");
   }
 
   let tasteChips: TasteChipsProposal | null = null;
   const delivered = step.kind === "final" && content === text && !claimWithoutAction && !groundingLate;
   const ruleProposal = blocks.some((b) => b.kind === "dietary_profile_proposal" && b.profileId !== FOOD_PREFERENCE_PROFILE_ID);
-  if (delivered && !ruleProposal && mayProposeTaste(req.text)) {
+  if (delivered && !ruleProposal && mayProposeTaste(turn.question)) {
     const card = await beforeDeadline(
-      () => tasteChipsCard(req.text, turn.userId, newId, kit.turnAbort.signal).catch((error: unknown) => {
+      () => tasteChipsCard(turn.question, turn.userId, newId, kit.turnAbort.signal).catch((error: unknown) => {
         console.error("taste chips proposal failed", { error: error instanceof Error ? error.name : "unknown" }); // Name only: avoid echoing user text.
         return null;
       }), turn.replyDeadlineAt);

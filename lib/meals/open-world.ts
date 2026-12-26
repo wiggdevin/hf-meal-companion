@@ -36,6 +36,9 @@ function admittedOwn(food: Food, refs: LocalRefs, snapshot: MealSnapshotV3, admi
 const localAvoidFamilies = (foods: Readonly<Record<string, Food>> | readonly Food[]) =>
   new Set(((Array.isArray(foods) ? foods : Object.values(foods)) as Food[]).filter((f) => f.status === "avoid").map((f) => baseFoodName(f.name)).filter(Boolean));
 
+/** The bundled id of a food in the pool. Null for a food of the account. */
+export const bundledIdOf = (poolId: string): string | null => universeIdOf(poolId);
+
 function avoided(id: string, food: Food, families: ReadonlySet<string>): boolean {
   if (!families.size) return false;
   const uid = universeIdOf(id);

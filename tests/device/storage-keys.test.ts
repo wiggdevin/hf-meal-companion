@@ -20,10 +20,9 @@ const STORAGE_FILES = [
   "lib/health/capability.ts", "lib/log/held-log-intent.ts", "lib/profile/onboarding-state.ts", "lib/recipes/session-checks.ts",
   "lib/sync/idb.ts", "lib/training/tab-lock.ts", "components/AuthGate.tsx", "components/DayNutrients.tsx",
   "components/InstallPrompt.tsx", "components/InstallPromptCapture.tsx", "components/RecipeResults.tsx",
-  "components/ShoppingRoot.tsx", "components/shopping/BuildListCard.tsx", "components/shopping/build/StepStores.tsx",
-  "lib/shopping/legacy-store-picks.ts", "lib/shopping/pantry-levels.ts", "components/coach/RoleConfirm.tsx",
-  "components/coach/coach-resume.ts", "components/coach/taste-chips-storage.ts", "components/Onboarding/v2/draft-store.ts",
-  "components/today/care/sound.ts",
+  "components/ShoppingRoot.tsx", "lib/shopping/week/places.ts", "lib/shopping/legacy-store-picks.ts",
+  "lib/shopping/pantry-levels.ts", "components/coach/RoleConfirm.tsx", "components/coach/coach-resume.ts",
+  "components/coach/taste-chips-storage.ts", "components/Onboarding/v2/draft-store.ts", "components/today/care/sound.ts",
 ];
 const LITERAL = /["'`]((?:smc|meal-companion)[:-][A-Za-z0-9_:.-]*)/g;
 const STORAGE_USE = /\b(localStorage|sessionStorage|indexedDB)\b|\bopenDB\(/;

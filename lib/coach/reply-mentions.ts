@@ -45,12 +45,14 @@ function lexiconForms(): Map<string, string> {
   }
   return (lexicon = forms);
 }
+let spaced: Map<string, string> | null = null;
+/** The same, and "pop tart" for "pop-tart". */
+const spacedForms = () => spaced ??= new Map([...[...lexiconForms()].map(([form, name]) => [form.replace(/-/g, " "), name] as const), ...lexiconForms()]);
 
-export function lexiconMentions(text: string): string[] {
-  const forms = lexiconForms();
-  const tokens = words(text);
+/** The foods of the word list in `tokens`, each with the words that name it. */
+export function lexiconSpans(tokens: readonly string[], forms: ReadonlyMap<string, string> = spacedForms()): { name: string; from: number; through: number }[] {
   const used = new Array<boolean>(tokens.length).fill(false);
-  const found = new Set<string>();
+  const found: { name: string; from: number; through: number }[] = [];
   for (let n = 3; n >= 1; n--) {
     for (let i = 0; i + n <= tokens.length; i++) {
       if (used.slice(i, i + n).some(Boolean)) continue;
@@ -61,12 +63,13 @@ export function lexiconMentions(text: string): string[] {
       else if (/^(?:white|brown|red|green)$/.test(tokens[i - 1]) && PROSE_MODIFIERS.has(tokens[i - 2])) from -= 2;
       const right = tokens[through]?.replace(/s$/, "");
       if (DISH_MARKERS.has(right) || ["wrap", "parmesan", "milk", "butter", "flour", "powder"].includes(right)) through++;
-      found.add(from !== i || through !== i + n ? tokens.slice(from, through).join(" ") : canonical);
+      found.push({ name: from !== i || through !== i + n ? tokens.slice(from, through).join(" ") : canonical, from, through });
       used.fill(true, from, through);
     }
   }
-  return [...found];
+  return found;
 }
+export const lexiconMentions = (text: string): string[] => [...new Set(lexiconSpans(words(text), lexiconForms()).map((span) => span.name))];
 
 export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
   spellings(phrase).some((form) => names.has(form));

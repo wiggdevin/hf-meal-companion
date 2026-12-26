@@ -14,10 +14,11 @@ import { useDockComposerState } from "@/components/coach/use-dock-composer-state
 import { COACH_DOCK_RETURN_EVENT, deliverDockText } from "@/components/coach/use-dock-submit";
 import { ASK_INPUT_CLASS, AskPop } from "@/components/dock/AskShell";
 import type { ChatScope } from "@/components/dock/chat-scope";
-import { keepUnsent, unsentWords } from "@/components/dock/unsent";
+import { attachedSource, attachSource, keepUnsent, unsentWords, useAttachedSource } from "@/components/dock/unsent";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { COACH_UNAVAILABLE_COPY, COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
+import { fitsOneMessage, MESSAGE_MAX, withSource } from "@/lib/coach/source";
 import { SETTINGS_CHANGED_EVENT } from "@/lib/settings-events";
 import { loadStore } from "@/lib/store";
 import dock from "@/components/TabBar.module.css";
@@ -63,10 +64,18 @@ export default function DashComposer({ scope }: { scope: ChatScope }) {
     if (!capabilities.coach) { setCoachOff(true); return false; }
     return deliverDockText(text);
   }
+  /** What is written here is about what Dash was opened from, and takes its text along once. */
+  function ask(words: string): boolean {
+    const about = attachedSource(), message = about ? withSource(words, about) : words;
+    if (!fitsOneMessage(message) || !submitText(message)) return false;
+    attachSource(null);
+    return true;
+  }
   const { input, draft, editing, caretAtEnd, listening, reviewNeeded, micNotice, readBox, send, textEvents, micEvents } =
-    useComposerInput(state.disabled, submitText);
+    useComposerInput(state.disabled, ask), source = useAttachedSource();
   const hasText = draft.trim().length > 0, canSend = editing && caretAtEnd && hasText && !listening && !reviewNeeded;
-  const notice = micNotice ?? (coachOff ? COACH_UNAVAILABLE_COPY : null);
+  const tooLong = hasText && !fitsOneMessage(source ? withSource(draft, source) : draft.trim());
+  const notice = micNotice ?? (coachOff ? COACH_UNAVAILABLE_COPY : !tooLong ? null : source ? "Shorten your question, or remove what it is about." : "Shorten your question.");
 
   // Closing Dash stops the microphone. What was said before that is still written down, for the next time Dash opens.
   useEffect(() => { if (!present && !listening) gone?.(); }, [present, listening, gone]);
@@ -136,9 +145,9 @@ export default function DashComposer({ scope }: { scope: ChatScope }) {
           className={`${dock.tab} tap flex size-11 shrink-0 items-center justify-center rounded-full`}>
           <Plus size={22} strokeWidth={1.6} aria-hidden="true" className={`${styles.plus} ${tray ? styles.turned : ""}`.trim()} /></button>
         {listening && <span className="flex h-11 shrink-0 items-center"><CompanionFace size={30} state="listen" /></span>}
-        <textarea ref={input} rows={1} maxLength={2000} autoComplete="off" enterKeyHint="send" role="searchbox"
+        <textarea ref={input} rows={1} maxLength={MESSAGE_MAX} autoComplete="off" enterKeyHint="send" role="searchbox"
           aria-label={`Ask ${ASSISTANT_NAME}`} disabled={state.disabled} readOnly={listening} className={ASK_INPUT_CLASS}
-          placeholder={state.offline ? COMPOSER_OFFLINE_COPY : `Ask ${ASSISTANT_NAME}`}
+          placeholder={state.offline ? COMPOSER_OFFLINE_COPY : source ? "Ask about this" : `Ask ${ASSISTANT_NAME}`}
           style={{ height, paddingTop: PAD, paddingBottom: PAD }} {...textEvents} />
         <AskPop show={hasText && !listening && !canSend} popKey="clear" label="Clear text" reduce={reduce}
           onClick={() => { writeBox(""); input.current?.focus({ preventScroll: true }); }}>
