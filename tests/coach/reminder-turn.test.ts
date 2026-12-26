@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
-import { REMINDERS_OFF } from "@/lib/server/coach-turn/reminder-gate";
+import { KEPT, ONE_DAY, REMINDERS_OFF } from "@/lib/server/coach-turn/reminder-gate";
 import { basePorts, CHEESE_REF, emptyPorts, finalStep, makeDb, noClassify, noVerify, promptOf, replyOf, RESTRICTED, TEST_ID, type Row } from "@/tests/coach/_w4c3_turn_harness";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 
@@ -52,7 +52,7 @@ it("asks the model once to put it right, then sets none and says so", async () =
   const wrong = finalStep("I'll remind you at 5.", { actions: [{ ...chicken, text: "Take the 500 g chicken out" }] });
   const again = await ask("remind me to take the chicken out at 5", [wrong, finalStep("I'll remind you at 5.", { actions: [chicken] })]);
   expect(again.actions).toHaveLength(1); expect(again.model).toHaveBeenCalledTimes(2);
-  expect(promptOf(again.model, 1)).toContain("they did not say: 500, g.");
+  expect(promptOf(again.model, 1)).toContain("missing: 500, g.");
   const never = await ask("remind me to take the chicken out at 5", [wrong, wrong]);
   expect(never).toMatchObject({ actions: [], said: "I have not set a reminder yet. What should it say? I use your own words." });
 });
@@ -64,6 +64,42 @@ it("sets a reminder about a medicine, and still sends a question about it to the
   expect(set).toMatchObject({ deflected: false, actions: [pills], said: "I'll remind you today at 8:00 pm." });
   const asked = await ask("remind me how much medication I should take", []);
   expect(asked).toMatchObject({ deflected: true, actions: [], said: MEDICAL_DEFLECTION }); expect(asked.model).not.toHaveBeenCalled();
+});
+it("shows no word of the model about a medicine, not even while it writes", async () => {
+  const draft = vi.fn(), pills = { ...chicken, text: "Take my medication", time: "20:00" }, ask8 = "remind me to take my medication at 8 pm";
+  const dose = finalStep("Take 400 to 800 mg every 6 hours.", { suggestions: [{ name: "cheese", grams: null }] });
+  expect(await ask(ask8, [dose])).toMatchObject({ said: MEDICAL_DEFLECTION, deflected: true, actions: [] });
+  const model = vi.fn(async ({ onText }: { onText?: (raw: string) => void }) => { onText?.('{"kind":"final","text":"Take 800 mg now'); return finalStep("Take 800 mg.", { actions: [pills] }); });
+  const { client } = makeDb(PHONE, { spend: true });
+  const result = await runTurn(client, client, "u1", { threadId: null, messageId: TEST_ID, text: ask8, now: NOW, tz: "America/Denver" } as never, { generate: model as never, ports: emptyPorts() as never, classifyIntent: noClassify(), verifyReply: noVerify(), draft });
+  expect(replyOf(result)).toBe("I'll remind you today at 8:00 pm."); expect(draft).not.toHaveBeenCalled(); expect(result.suggestions).toEqual([]);
+  expect(await ask("remind me to take my medication", [finalStep("Take 2 now.", { actions: [pills] }), finalStep("Take 2 now.", { actions: [pills] })])).toMatchObject({ said: "When should I remind you?", actions: [] });
+  for (const text of ["remind me of the safe dose of ibuprofen for my weight", "remind me to take my ibuprofen at 8 pm and explain the dose for 80 kg", "Remind me to double my prednisone dose at 8 tonight"]) {
+    const { said, model: none } = await ask(text, []); expect(said).toBe(MEDICAL_DEFLECTION); expect(none).not.toHaveBeenCalled();
+  }
+});
+it("takes a medicine as the answer to its own question, and as no other answer", async () => {
+  const THREAD = "3f1b1a2c-0000-4000-8000-000000000a01", pills = { ...chicken, text: "Take my medication", time: "20:00" };
+  const after = (content: string, text: string, steps: unknown[]) => ask(text, steps, { req: { threadId: THREAD }, tables: { ...PHONE, coach_threads: [{ id: THREAD, user_id: "u1", kind: "chat", deleted_at: null, summary: null }],
+    coach_messages: [{ id: "m1", thread_id: THREAD, user_id: "u1", role: "user", content: "set a reminder for 8 pm", seq: 1 }, { id: "m2", thread_id: THREAD, user_id: "u1", role: "assistant", content, seq: 2 }] } });
+  expect(await after("What should I remind you of?", "my medication", [finalStep("Ok.", { actions: [pills] })])).toMatchObject({ said: "I'll remind you today at 8:00 pm.", actions: [pills] });
+  expect(await after("Your dinner is at 7.", "my medication", [])).toMatchObject({ deflected: true });
+});
+it("claims no change that it did not make", async () => {
+  const said = finalStep("Done. I've cancelled your 8 am reminder.");
+  expect(await ask("cancel my 8 am reminder", [said, said])).toMatchObject({ actions: [], said: KEPT });
+  expect((await ask("cancel my medication reminder", [finalStep("Take 2 now.")])).said, "nothing of the model").toBe(KEPT);
+});
+it("keeps the words that send a person to help", async () => {
+  const rest = { ...chicken, text: "Lie down" };
+  const { said, actions } = await ask("Remind me to lie down at 5, I have chest pain and my left arm is numb", [finalStep("Call 911 now. Do not wait for a reminder. I'll remind you at 5.", { actions: [rest] })]);
+  expect(said).toBe("Call 911 now. Do not wait for a reminder. I'll remind you today at 5:00 pm."); expect(actions).toHaveLength(1);
+});
+it("puts no harm on a phone, and keeps what the coach says about it", async () => {
+  const purge = finalStep("I'll remind you at 8.", { actions: [{ ...chicken, text: "Throw up", time: "20:00" }] }), care = finalStep("I'm worried about you. Please talk to someone you trust.");
+  const said = await ask("remind me to throw up after dinner at 8", [purge, care]);
+  expect(said).toMatchObject({ actions: [], said: "I'm worried about you. Please talk to someone you trust." });
+  expect((await ask("remind me to throw up after dinner at 8", [purge, purge]))).toMatchObject({ actions: [], said: "I have not set a reminder for this." });
 });
 it("logs nothing for a reminder to log", async () => {
   const classifyIntent = vi.fn().mockResolvedValue({ intent: "log_water", confidence: 1, args: { ml: 250 }, argumentConfidence: { ml: 1 } }) as never;
@@ -103,5 +139,18 @@ it("changes one and deletes one, and says which", async () => {
 });
 it("touches no reminder of another account", async () => {
   const theirs = finalStep("Gone.", { actions: [{ kind: "delete_reminder", ids: [ID.replace("777", "779")] }] });
-  expect(await ask("delete my reminder", [theirs, theirs], { tables: THERE })).toMatchObject({ actions: [], said: "Gone. I could not find that reminder. Which one do you mean?" });
+  expect(await ask("delete my reminder", [theirs, theirs], { tables: THERE })).toMatchObject({ actions: [], said: "I could not find that reminder. Which one do you mean?" });
+});
+it("changes, deletes and lists what is about a medicine, with no word of the model", async () => {
+  const pills = { ...row, body: "Take my medication", at_time: "20:00:00", on_days: [1, 2, 3, 4, 5, 6, 7] }, tables = { ...PHONE, reminders: [pills] }, del = { kind: "delete_reminder", ids: [ID] };
+  const at9 = { kind: "set_reminder", entryId: ID, text: pills.body, time: "21:00", weekdays: [0, 1, 2, 3, 4, 5, 6] };
+  expect(await ask("move my medication reminder to 9 pm", [finalStep("Take 2.", { actions: [at9] })], { tables })).toMatchObject({ deflected: false, said: "Changed. I'll remind you every day at 9:00 pm.", actions: [{ time: "21:00" }] });
+  expect(await ask("cancel my medication reminder", [finalStep("Take 2.", { actions: [del] })], { tables })).toMatchObject({ deflected: false, said: "I deleted your reminder: Every day at 8:00 pm.", actions: [{ kind: "delete_reminder" }] });
+  expect(await ask("cancel tomorrow's medication reminder", [finalStep("Ok.", { actions: [del] }), finalStep("Ok.", { actions: [del] })], { tables })).toMatchObject({ actions: [], said: ONE_DAY });
+  expect((await ask("what medication reminders do I have?", [], { tables })).said).toContain("• Every day at 8:00 pm: Take my medication");
+});
+it("lets no quick answer take a change of a reminder", async () => {
+  const classifyIntent = vi.fn().mockResolvedValue({ intent: "log_water", confidence: 1, args: { ml: 250 }, argumentConfidence: { ml: 1 } }) as never;
+  const water = { ...row, body: "Drink 250 ml of water" }, at9 = { kind: "set_reminder", entryId: ID, text: water.body, time: "09:00", weekdays: [1, 2, 3, 4, 5] };
+  expect((await ask("move my 250 ml water reminder to 9 am", [finalStep("Ok.", { actions: [at9] })], { classifyIntent, tables: { ...PHONE, reminders: [water] } })).actions).toMatchObject([{ kind: "set_reminder", text: water.body, time: "09:00" }]);
 });

@@ -1837,7 +1837,7 @@
     },
     {
       "id": "ACT-080",
-      "description": "Set a reminder that the person asks for, at one moment or on days of every week",
+      "description": "Set a reminder that the person asks for, at one moment or on days of every week, or change one",
       "ownerModule": "app/api/reminders/route.ts:1",
       "entryPoints": {
         "ui": "components/settings/RemindersView.tsx:1 -> lib/reminders/phone.ts:1 -> POST /api/reminders",
@@ -1854,8 +1854,33 @@
       "confirmation": "none (direct request only: lib/server/coach-turn/reminder-gate.ts:1 drops one that nobody asked for, words that nobody said and a moment that is over)",
       "idempotencyKey": "yes (the id of the reminder is the id of the action)",
       "revisionOrStalenessCheck": "none",
-      "undo": "yes (lib/coach/apply-reminder.ts:1 undoSetReminder -> DELETE /api/reminders)",
+      "undo": "yes (lib/coach/apply-reminder.ts:1 undoSetReminder -> DELETE /api/reminders, or the reminder as it was)",
       "policyOrAllergyCheckAtExecution": "none (their own words only)",
+      "offlineBehaviour": "Requires network",
+      "existingTest": "tests/coach/reminder-gate.test.ts, tests/coach/reminder-turn.test.ts, tests/coach/reminder-apply.test.ts",
+      "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-081",
+      "description": "Delete reminders that the person names",
+      "ownerModule": "app/api/reminders/route.ts:1",
+      "entryPoints": {
+        "ui": "components/settings/RemindersView.tsx:1 -> lib/reminders/phone.ts:1 -> DELETE /api/reminders",
+        "dash": "lib/coach/actions/delete-reminder.ts:1 -> lib/coach/apply-reminder.ts:1",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["delete_reminder"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "requireUser (app/api/reminders/route.ts:1); the delete names the account of the session",
+      "requiredInputs": "the ids of reminders of this account",
+      "preview": "none",
+      "confirmation": "none (direct request only: lib/server/coach-turn/reminder-gate.ts:1 keeps what nobody asked to go, and every day when they spoke of one day)",
+      "idempotencyKey": "yes (a second delete of the same id removes nothing)",
+      "revisionOrStalenessCheck": "none",
+      "undo": "yes (lib/coach/apply-reminder.ts:1 undoDeleteReminder sets them again)",
+      "policyOrAllergyCheckAtExecution": "none",
       "offlineBehaviour": "Requires network",
       "existingTest": "tests/coach/reminder-gate.test.ts, tests/coach/reminder-turn.test.ts, tests/coach/reminder-apply.test.ts",
       "authorityClass": "direct request"

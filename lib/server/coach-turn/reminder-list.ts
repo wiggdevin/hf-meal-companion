@@ -1,5 +1,5 @@
 /** "What reminders do I have?": the list, in their own words and without a model. */
-import { asksForList } from "@/lib/coach/reminder-ask";
+import { asksForList } from "@/lib/coach/reminder-change";
 import { whenOf } from "@/lib/reminders/types";
 import { BY_APP } from "@/lib/provenance";
 import { errMsg } from "@/lib/server/coach-helpers";

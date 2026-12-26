@@ -10,7 +10,7 @@
 
 | Metric | Count |
 |---|---:|
-| Total write actions inventoried (`actions[]`) | **74** |
+| Total write actions inventoried (`actions[]`) | **75** |
 | Read-only MCP tools catalogued (`readOnlyMcpTools[]`) | **16** |
 | Total MCP tools accounted for (`TOOL_SCOPES` in `lib/mcp/registry.ts`) | **22** (6 write + 16 read-only) |
 | Total Dash `ACTION_SPECS` kinds accounted for (`lib/coach/actions/index.ts`) | **23** |
@@ -136,7 +136,7 @@ All paths where menus, uploaded documents, recipe URLs, social posts/comments/DM
 
 ---
 
-## 5. Complete Write Action Inventory (74 Rows)
+## 5. Complete Write Action Inventory (75 Rows)
 
 | ID | What It Does | Owner Module | Entry Points (UI / Dash / MCP / Native) | Account Scope & Auth | Required Inputs | Preview | Confirmation | Idempotency Key | Revision / Staleness Check | Undo | Policy / Allergy Check at Exec | Offline Behaviour | Existing Test | Authority Class |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -213,7 +213,8 @@ All paths where menus, uploaded documents, recipe URLs, social posts/comments/DM
 | ACT-071 | Mark Sprout Care accolades seen or messages read/dismissed | `app/api/care/messages/[id]/read/route.ts:17` | **UI:** `app/api/care/{accolades/seen,messages/[id]/read,messages/[id]/dismiss}/route.ts`<br>**Dash:** none<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/care/accolades/seen/route.ts:18`, `.../read/route.ts:20`, `.../dismiss/route.ts:20`) | accolade IDs / message ID | none | none | none | none | none | none | Requires network | `tests/care/care-points-routes.test.ts` | automatic display |
 | ACT-072 | Submit product feedback attached to the account | `app/api/feedback/route.ts:30` | **UI:** `components/settings/FeedbackCard.tsx:1` -> `lib/feedback.ts:16`<br>**Dash:** none<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/feedback/route.ts:33`); daily quota | `message`, `category` | none | none | none | none | none | none | Requires network | `tests/tenancy/admin-feedback.test.ts` | direct request |
 | ACT-073 | Permanently delete the signed-in account and all owned data | `app/api/account/delete/route.ts:33` | **UI:** `components/settings/DeleteAccountCard.tsx:47` -> `lib/account-delete-client.ts:16`<br>**Dash:** none<br>**MCP:** none<br>**Native:** none | `requireUser` + `requireRecentSignIn` (<=10 min) + `ACCOUNT_DELETION_ENABLED=1` (`app/api/account/delete/route.ts:35-40`) | `confirm='DELETE'` | yes (`components/settings/DeleteAccountCard.tsx:22`) | yes (`app/api/account/delete/route.ts:17` typed `DELETE` + reauth) | yes (`app/api/account/delete/route.ts:26` `already_gone`) | yes (`app/api/account/delete/route.ts:40` recent sign-in) | none (irreversible) | none | Requires network | `tests/account/delete-route.test.ts`, `tests/account/delete-account-db.test.ts` | never delegated |
-| ACT-080 | Set a reminder that the person asks for, at one moment or on days of every week | `app/api/reminders/route.ts:1` | **UI:** `components/settings/RemindersView.tsx:1` -> `lib/reminders/phone.ts:1`<br>**Dash:** `lib/coach/actions/set-reminder.ts:1` -> `lib/coach/apply-reminder.ts:1`<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/reminders/route.ts:1`) | `text`, `time`, `date` or `weekdays`, `zone` | none | none (`lib/server/coach-turn/reminder-gate.ts:1` drops one that nobody asked for) | yes (the id of the reminder is the id of the action) | none | yes (`lib/coach/apply-reminder.ts:1` `undoSetReminder`) | none (their own words only) | Requires network | `tests/coach/reminder-gate.test.ts`, `tests/coach/reminder-turn.test.ts`, `tests/coach/reminder-apply.test.ts` | direct request |
+| ACT-080 | Set a reminder that the person asks for, at one moment or on days of every week, or change one | `app/api/reminders/route.ts:1` | **UI:** `components/settings/RemindersView.tsx:1` -> `lib/reminders/phone.ts:1`<br>**Dash:** `lib/coach/actions/set-reminder.ts:1` -> `lib/coach/apply-reminder.ts:1`<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/reminders/route.ts:1`) | `text`, `time`, `date` or `weekdays`, `zone` | none | none (`lib/server/coach-turn/reminder-gate.ts:1` drops one that nobody asked for) | yes (the id of the reminder is the id of the action) | none | yes (`lib/coach/apply-reminder.ts:1` `undoSetReminder`) | none (their own words only) | Requires network | `tests/coach/reminder-gate.test.ts`, `tests/coach/reminder-turn.test.ts`, `tests/coach/reminder-apply.test.ts` | direct request |
+| ACT-081 | Delete reminders that the person names | `app/api/reminders/route.ts:1` | **UI:** `components/settings/RemindersView.tsx:1` -> `lib/reminders/phone.ts:1`<br>**Dash:** `lib/coach/actions/delete-reminder.ts:1` -> `lib/coach/apply-reminder.ts:1`<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/reminders/route.ts:1`) | the ids of reminders of this account | none | none (`lib/server/coach-turn/reminder-gate.ts:1` keeps what nobody asked to go) | yes (a second delete removes nothing) | none | yes (`lib/coach/apply-reminder.ts:1` `undoDeleteReminder`) | none | Requires network | `tests/coach/reminder-gate.test.ts`, `tests/coach/reminder-turn.test.ts`, `tests/coach/reminder-apply.test.ts` | direct request |
 
 ---
 

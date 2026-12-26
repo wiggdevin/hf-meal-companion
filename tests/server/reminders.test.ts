@@ -47,9 +47,13 @@ describe("the reminders of a person", () => {
     ]);
     for (const status of ["past", "full"]) { answers(status); expect(await expectJson(await post(ONCE), 200)).toMatchObject({ status, nextAt: null }); }
   });
+  it("gives the database the new name of a time zone", async () => {
+    await post({ ...ONCE, zone: "Asia/Calcutta" });
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_zone: "Asia/Kolkata" });
+  });
   it("refuses what is no reminder", async () => {
     for (const wrong of [{ text: "" }, { text: " \u200b " }, { text: "a".repeat(141) }, { text: "a\ud800" }, { time: "24:00" }, { time: "8:00" }, { date: "2026-02-30" }, { date: null }, { days: [1] }, { date: null, days: [] },
-      { date: null, days: [0] }, { date: null, days: [8] }, { zone: "Mars/One" }, { zone: "" }, { id: "x" }, { user_id: B }]) expect((await post({ ...ONCE, ...wrong })).status, JSON.stringify(wrong)).toBe(400);
+      { date: null, days: [0] }, { date: null, days: [8] }, { zone: "Mars/One" }, { zone: "" }, { zone: "+05:30" }, { id: "x" }, { user_id: B }]) expect((await post({ ...ONCE, ...wrong })).status, JSON.stringify(wrong)).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
     expect((await post({ ...ONCE, text: "👩‍🍳".repeat(28) })).status, "140 signs, as the database counts them").toBe(200);
   });

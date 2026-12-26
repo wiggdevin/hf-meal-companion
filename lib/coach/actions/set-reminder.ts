@@ -1,4 +1,4 @@
-// set_reminder: their phone reminds them at the time that they named. With the id of one that is there, that one changes. Only lib/coach/reminder-ask.ts and the gate of the turn let one through.
+// set_reminder: their phone reminds them at the time that they named. With the id of one that is there, that one changes. Only what they said (lib/coach/reminder-*.ts) and the gate of the turn let one through.
 import { z } from "zod";
 import { CLOCK_TIME, clockTime, groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { dayLabel } from "@/lib/coach/actions/copy";
@@ -53,8 +53,10 @@ export const setReminder: ActionSpec<Types> = {
     "    remember, short and in their own words, with no amount, food or reason that they did not",
     "    say. time is HH:MM on their clock: work out \"in 20 minutes\" from the time now. date is one",
     "    day. One that comes again has weekdays (0 is Sunday) and no date; every day is",
-    "    [0,1,2,3,4,5,6]. When they named no time, ask for it. To change one that is in THEIR",
-    "    REMINDERS, add its id as entryId and send all of it, as it is after the change.",
+    "    [0,1,2,3,4,5,6]. For every other day, every 2 hours or once a month, say that it can come",
+    "    once or on days of the week. When they named no time, ask for it. To change one that is in",
+    "    THEIR REMINDERS, add its id as entryId and send all of it, as it is after the change, with",
+    "    its weekdays. One day of one that comes again cannot change or be left out: say so.",
   ] },
   example: { rank: 126, lines: (ctx) => [
     '  User: "remind me to take the chicken out at 5"',

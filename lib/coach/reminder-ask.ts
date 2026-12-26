@@ -1,66 +1,77 @@
-/** What a person and the assistant say about reminders (docs/specs/reminders.md): did they ask for one, are the words their own, and is one promised? Words only, no model. */
+/** What a person says about reminders (docs/specs/reminders.md): did they ask for one, and are the words of it their own? Words only, no model. */
 import { ASSISTANT_NAME } from "@/lib/brand";
+import { anyOf, CLOCK_WORD, DAY, IN_A_WHILE, saysWhen, tidy, withoutMoments } from "@/lib/coach/reminder-time";
 
-const ASKS = new RegExp([
-  "\\bremind me\\b(?! (?:what|which|who|whose|where|why|how|if|whether)\\b)", "\\b(?:reminders?|reminded|notify|notifications?|alarm|alert me|ping me|nudge me|buzz me|wake me)\\b",
-  "\\b(?:don['’]?t|do not|never) let me forget\\b", "\\bso (?:that )?i (?:don['’]?t|do not) forget\\b", "\\bmake sure (?:that )?i (?:remember|(?:don['’]?t|do not) forget)\\b",
-  "\\b(?:tell|message|text) me (?:at|on|in|when|every|again|today|tonight|tomorrow)\\b",
-].join("|"), "i");
-const ASKS_FOR_NONE = /\b(?:don['’]?t|do not|stop|no|without)(?: \w+)? (?:remind(?:ers?|ing)?|notif\w+|alarms?)\b/i;
-export const asksForReminder = (text: string): boolean => ASKS.test(text) && !ASKS_FOR_NONE.test(text);
-/** Talks about reminders in any way: then the model gets the list of them. */
-export const speaksOfReminders = (text: string): boolean => /\b(?:remind\w*|notif\w+|alarms?)\b/i.test(text) || ASKS.test(text);
-const LIST = new RegExp(`^(?:(?:hey|hi|ok|okay|please|and|so|coach|${ASSISTANT_NAME}|(?:can|could|would) you)[\\s,]+)*(?:`
-  + "(?:what|which)(?: other)? reminders? (?:do i have|have i (?:set|got)|are (?:set|on|waiting|there|active|coming(?: up)?))|what are my reminders|what(?:['’]s| is) on my reminders?(?: list)?|"
-  + "(?:show|list|read|give|see|tell)(?: me)?(?: all)?(?: of)? (?:my|the) reminders|do i have (?:any|a) reminders?|(?:all )?my reminders|reminders)"
-  + "(?: (?:set|waiting|now|right now|at the moment|coming up|please|list|again))*[\\s?.!]*$", "i");
-/** The whole message asks for the list, and nothing else. */
-export const asksForList = (text: string): boolean => LIST.test(text.trim());
-/** Wants one gone or another way. Without such words none is deleted. */
-export const asksToEnd = (text: string): boolean => /\b(?:delet\w*|remov\w*|cancel\w*|stop\w*|end|off|clear|drop|forget|never ?mind|undo|get rid|no more|no longer|skip|not? need|(?:don['’]?t|do not) (?:need|want|remind)|without|instead|rid of)\b/i.test(text);
-/** Anything that says when: "at 5", "tomorrow morning", "in an hour", "after lunch". */
-const WHEN = /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|noon|midday|midnight|(?:to)?night|morning|afternoon|evening|hours?|hourly|minutes?|breakfast|lunch|dinner|supper|bed(?:time)?|wake|later|soon|before|after|same time)\b/i;
-export const saysWhen = (text: string): boolean => WHEN.test(text);
-/** "Every day", "on Mondays", "each morning". Without such words a reminder comes once. */
-const AGAIN = /\b(?:every|each|daily|nightly|weekly|weekdays?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun|to)?days|mornings|afternoons|evenings|nights|always|regular(?:ly)?|repeat\w*|recurring|(?:a|per) (?:day|week)|habit|from now on)\b/i;
-export const saysAgain = (text: string): boolean => AGAIN.test(text);
-/** Never put on a phone as a reminder, whoever asked for it. */
-export const speaksOfHarm = (text: string): boolean => /\b(?:kill|hurt|harm|cut|starve|hang|poison) myself\b|\bsuicid|\bend (?:my life|it all)\b|\boverdos|\bself[- ]?harm/i.test(text);
+const NOUN = "(?:reminders?|alarms?|alerts?)", INFORMS = "(?:what|which|who|whose|where|why|how|if|whether)";
+const NONE = new RegExp(`(?<!\\bwhy )\\b(?:don'?t|do not|never|no need to|not to|stop|without|no)(?: (?:ever|need|want|set|send|bother|to|you to|me|an?|any|more|the|my))* (?:remind(?:ing)?(?: me)?|${NOUN})\\b`, "gi");
+const ASKS = anyOf(
+  // "Remind me of my targets" asks for the targets. "Remind me of my appointment at 9" asks for a reminder.
+  `\\bremind me\\b(?! (?:again )?${INFORMS}\\b)(?! of\\b(?![^.?!\\n]*(?:\\d|\\b(?:tomorrow|tonight|noon)\\b)))`, "\\b(?:mind|start|keep) reminding me\\b",
+  `\\b(?:set|add|make|create|schedule|send me|give me|(?:i|i'd|would) (?:need|want|like)|(?:can|could|may) i (?:get|have))(?! to\\b)(?: me)?(?: up)?(?: (?:an?|another|one|some))?(?: (?!my\\b|the\\b|to\\b)[a-z]+){0,2} ${NOUN}\\b`,
+  "^\\W*(?:please )?(?:new )?reminder\\b(?=\\s*(?:[:,-](?!\\s*(?:i|my|you|we|it|this|that)\\b)|(?:to|for|at|about|on|tomorrow|tonight|today)\\b))",
+  "\\b(?:don'?t|do not|never) let me forget\\b", "\\bso (?:that )?i (?:don'?t|do not|won'?t) forget\\b", "\\bmake sure (?:that )?i (?:remember|(?:don'?t|do not) forget)\\b", "\\bhelp me remember to\\b",
+  "\\b(?:notify|alert|ping|nudge|buzz|wake) me (?:up )?(?:at|on|in|to|about|for|every|each|again|today|tonight|tomorrow)\\b",
+  `\\b(?:tell|message|text) me (?:at (?=\\d|half\\b|noon\\b|${CLOCK_WORD}\\b)|${IN_A_WHILE}\\b|in the (?:morning|evening)\\b|on ${DAY}\\b|every (?:day|morning|evening|night|week)|(?:tomorrow|tonight|today)\\b(?!'))[^.?!\\n]*\\b(?:to|that|about)\\b`,
+);
+export const asksForReminder = (text: string): boolean => ASKS.test(tidy(text).replace(NONE, " "));
+/** Wants one that is there gone or another way, and no new one. */
+export const CHANGE = "(?:change|move|shift|push|edit|update|reschedule|switch|delay|postpone|make|set|cancel|delete|remove|stop|clear|drop|end|get rid of|turn off)";
+const CHANGES = anyOf(`\\b${CHANGE}\\b[^.?!\\n]*\\b(?:my|the|that|this|all|those|these|your|[a-z]+'s)\\b[^.?!\\n]*\\b${NOUN}\\b`, "\\bstop reminding me\\b");
+export const asksToChange = (text: string): boolean => CHANGES.test(tidy(text)) && !asksForReminder(text);
+/** Says no to a question about a reminder. "No, at 9" does not. */
+export const declines = (text: string): boolean => /\b(?:never ?mind|forget (?:it|that|about)|cancel|leave it|skip it|no need|don'?t)\b/i.test(tidy(text)) || (/^\W*(?:no|nope|nah)\b/i.test(text) && !saysWhen(text));
 
-const REQUEST = new RegExp(`^(?:(?:hey|hi|ok|okay|please|and|also|coach|${ASSISTANT_NAME})[\\s,]+)*(?:(?:can|could|will|would) you )?(?:please )?`
-  + "(?:remind me|(?:set|add|make|create)(?: me)?(?: up)? (?:a|an|another|my)(?: \\w+)? reminder)\\b\\s*(?=(?:to|about|that|of|for|at|on|in|every|each|today|tonight|tomorrow)\\b)", "i");
-const ADVICE = /\b(?:(?:should|can|could|may|must|do|am) i|if i|how (?:much|many|long|often)|what|which|whether|is it)\b/i;
-/**
- * The whole message is one request for a reminder: "remind me to take my ibuprofen at 8 p.m. every day". It asks nothing about the
- * medicine, so it needs no doctor. "Remind me how much ibuprofen I can take" does.
- */
+const MEDICINE = "(?:insulin|pills?|tablets?|meds|medications?|medicines?|doses?)";
+/** Never put on a phone as a reminder, whoever asked for it: harm to themselves, purging, and a change to a medicine. */
+const HARM = anyOf("\\b(?:kill|hurt|harm|cut|starve|hang|poison) myself\\b", "\\bsuicid", "\\bend (?:my life|it all)\\b", "\\boverdos", "\\bself[- ]?harm",
+  "\\b(?:throw(?:ing)? (?:it |everything |food )?up|vomit|purg(?:e|ing)|puke|make myself sick)\\b", "\\blaxatives?\\b[^.?!\\n]*\\b(?:after|lose|weight|slim)\\b", "\\b(?:not (?:to )?eat|stop eating|eat nothing)\\b[^.?!\\n]*\\bdays\\b",
+  `\\b(?:skip|stop|quit|double|halve|triple)\\b(?: [a-z]+){0,3} ${MEDICINE}\\b(?! ${NOUN}\\b)`, `\\b${MEDICINE}\\b[^.?!\\n]*\\b(?:at once|all together)\\b`);
+export const speaksOfHarm = (text: string): boolean => HARM.test(tidy(text));
+
+export const HELLO = new RegExp(`^\\W*(?:(?:hey|hi|hello|yes|yeah|no|ok|okay|please|and|also|so|well|thanks|thank you|coach|${ASSISTANT_NAME})\\b[\\s,.!]*)*(?:(?:can|could|will|would) you (?:please )?)?`, "i");
+export const THANKS = /(?:[\s,.!]*\b(?:please|thanks|thank you|thx|cheers)\b(?: (?:so much|a lot))?)+[\s.!]*$/i;
+/** Says or asks something else too: "…, I have chest pain", "… and what should I eat?" */
+const ASIDE = /\b(?:(?:should|can|could|may|must|do|am) i|if i|how (?:much|many|long|often)|what|which|whether|(?:is|are|does|do|would|will) (?:it|that|this|there|they|\d+)|because|since|but|unless|if|safe|i (?:have|had|am|feel|felt|keep|can'?t)|i'(?:m|ve)|tell me|explain|compare|say)\b|[?!;\n]\s*\S|\.\s+\S|,\s*(?:and )?(?:my|the|it|is|are)\b/i;
+/** The whole message is one request for a reminder, so nothing else in it needs an answer. */
 export function isPlainReminder(message: string): boolean {
-  const text = message.trim().replace(/\b([ap])\.m\b\.?/gi, "$1m"), request = REQUEST.exec(text);
-  return request !== null && !/[?!;\n]\s*\S|\.\s+\S/.test(text) && !ADVICE.test(text.slice(request[0].length)) && !speaksOfHarm(text);
+  const text = tidy(message).replace(HELLO, "").replace(THANKS, "");
+  return asksForReminder(text) && !ASIDE.test(text) && !speaksOfHarm(text);
 }
 
-const SMALL = new Set(("a an the to of for and or in on at by with from about my your our his their me you i we us it its is are be been do does don t not no this that these those them "
-  + "up out off down back again then now please time am pm take get have go start remember some any all").split(" "));
+const SMALL = new Set(("a an the to of for and or in on at by with from about my your our his their me you i we us it its is are be been do does this that these those them "
+  + "up out off down back then now please time am pm take get have go remember").split(" "));
 const NUMBERS: Record<string, string> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12" };
-const wordsIn = (text: string) => text.normalize("NFKC").toLowerCase().replace(/['’]s\b/g, "").match(/\d+(?:[.,:]\d+)*|\p{L}+/gu) ?? [];
+const SHORT: Record<string, string> = { appt: "appointment", txt: "text", msg: "message", dr: "doctor", doc: "doctor", meds: "medication", med: "medication", bday: "birthday", vit: "vitamin", tmrw: "tomorrow" };
+const wordsIn = (text: string): string[] => tidy(text).toLowerCase().replace(/'s\b/g, "").replace(/\b(?:do not|don'?t|never|not)\b/g, " not ").match(/\d+(?:[.,:]\d+)*|\p{L}+/gu) ?? [];
 /** "Stretches", "stretching" and "stretch" are one word here. */
 const root = (word: string) => NUMBERS[word] ?? (word.length > 3 ? word.replace(/(?:ies|ing|ed|es|s|y|e)$/, "") : word).replace(/(\p{L})\1$/u, "$1");
-/** The words of a reminder that nobody said. A number counts as a word, so no amount gets in. */
-export function wordsNobodySaid(text: string, said: readonly string[]): string[] {
-  const known = new Set(said.flatMap(wordsIn).map(root));
-  return [...new Set(wordsIn(text))].filter((word) => !SMALL.has(word) && !known.has(root(word)));
+/** One letter wrong, too many or too few in a long word: "strech" is "stretch". */
+function nearly(a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) < 5 || a[0] !== b[0]) return false;
+  let from = 0, back = 0;
+  while (from < a.length && a[from] === b[from]) from += 1;
+  while (back < Math.min(a.length, b.length) - from && a.at(-1 - back) === b.at(-1 - back)) back += 1;
+  const x = a.slice(from, a.length - back), y = b.slice(from, b.length - back);
+  return Math.max(x.length, y.length) <= 1 || (x.length === 2 && x === [...y].reverse().join(""));
 }
-/** "Remind me about that": the words are then in the message before, or in the name of what they have open. */
-export const pointsAtSomething = (text: string): boolean => /\b(?:it|this|that|these|those|them)\b/i.test(text);
-
-const PROMISE = new RegExp([
-  "\\bi(?:['’]ll| will) (?:remind|notify|alert|ping) you\\b(?! (?:that|what|how|why|of)\\b)", "\\breminder (?:is|has been|was) (?:now )?(?:set|saved|created|added|scheduled)\\b", "\\breminder set\\b",
-  "(?:^\\W*|\\bi(?:['’]ve| have| just)? )(?:set|added|created|scheduled|saved)(?: up)? (?:a|an|the|your|that)(?: \\w+)? reminder\\b", "\\byou(?:['’]ll| will) get a (?:reminder|notification)\\b",
-].join("|"), "i");
-const sentences = (reply: string) => reply.replace(/\b([ap])\.m\b\.?/gi, "$1m").split(/(?<=[.!?])\s+|\n+/).filter((said) => said.trim());
-/** Says that one is set or will come. "Tell me a time and I'll remind you" and "Shall I set a reminder?" promise nothing yet. */
-export const promisesReminder = (reply: string): boolean => sentences(reply)
-  .some((said) => PROMISE.test(said) && !/\?\s*$/.test(said) && !/\b(?:if|once you|when(?:ever)? you|tell me|say|give me)\b/i.test(said));
-/** The rest of a reply, without what it says about reminders. */
-export const withoutReminderTalk = (reply: string): string => sentences(reply)
-  .filter((said) => !/\b(?:remind\w*|notif\w+|alarms?)\b|^\W*(?:ok(?:ay)?|sure|done|got it|all set|(?:it|that|that one)(?:['’]s| is) (?:gone|deleted|set|done|changed))\W*$/i.test(said)).join(" ").trim();
+const FORGETS = /\b(?:(?:don'?t|do not|never) (?:let me |you )?forget|so (?:that )?i (?:don'?t|do not|won'?t) forget|i (?:don'?t|do not) forget|why don'?t you|(?:can|could|would)n'?t you)\b/gi;
+/**
+ * The words of a reminder that nobody said. `request`: the messages that ask for it, the newest first. A number has to be in these, before the
+ * same word and not as a time, so "my pills at 8" never becomes "8 pills". So has a "not", and a "not" of theirs has to stay.
+ */
+export function wordsNobodySaid(text: string, said: readonly string[], request: readonly string[] = said): string[] {
+  const known = [...new Set(said.flatMap(wordsIn).flatMap((word) => [root(word), ...(SHORT[word] ? [root(SHORT[word])] : [])]))], words = wordsIn(text);
+  const counts = request.map((asked) => wordsIn(withoutMoments(asked)).map(root)), nots = request.map((asked) => tidy(asked).replace(FORGETS, " "));
+  const counted = (count: string, next?: string) => counts.some((list) => list.some((word, at) => word === count && (next === undefined || list[at + 1] === next)));
+  const unsaid = words.filter((word, at) => {
+    const plain = root(word);
+    if (word === "not") return !nots.some((asked) => wordsIn(asked).includes("not"));
+    if (/^\d/.test(plain)) return !counted(plain, words[at + 1] && root(words[at + 1]));
+    return !SMALL.has(word) && !known.some((other) => other === plain || nearly(plain, other));
+  });
+  if (nots.length && !words.includes("not") && /\b(?:not to|to not|to never|never to)\b/i.test(nots[0])) unsaid.push("not");
+  return [...new Set(unsaid)];
+}
+/** "Remind me about that": the words are then in the message before, or in the name of what they have open. "This evening" points at nothing. */
+export const pointsAtSomething = (text: string): boolean =>
+  /\b(?:it|this|that|these|those|them)\b(?! (?:morning|afternoon|evening|night|week(?:end)?|month|year|time|mon|tues|wednes|thurs|fri|satur|sun))/i.test(text);

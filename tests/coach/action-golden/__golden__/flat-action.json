@@ -64,7 +64,7 @@
       "items": {
         "type": "string"
       },
-      "maxItems": 20,
+      "maxItems": 8,
       "type": "array"
     },
     "item": {
@@ -231,7 +231,7 @@
         "maxLength": 2000,
         "type": "string"
       },
-      "maxItems": 20,
+      "maxItems": 8,
       "type": "array"
     },
     "text": {

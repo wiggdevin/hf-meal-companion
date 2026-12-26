@@ -134,7 +134,7 @@
       "description": "Positional numbers: shift_schedule [minutes]; log_water [ml]; log_weight [kg]; update_profile [heightCm, weightKg, birthYear, bodyFatPct, ...trainingWeekdays] with zero placeholders; set_targets [kcal, proteinG]; set_shopping_focus [days] with zero placeholders. Use [] otherwise."
     },
     "stringArgs": {
-      "maxItems": 20,
+      "maxItems": 8,
       "type": "array",
       "items": {
         "type": "string",

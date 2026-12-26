@@ -7,6 +7,8 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 ## What a person sees
 
 - **In a chat.** "Remind me to take the chicken out at 5 pm." The coach sets it and shows it on a card, with Undo.
+  "What reminders do I have?" gets the list, "make that 9" changes one, and "delete my stretch reminder"
+  takes it away, each with Undo.
 - **On the phone.** At that minute: *JADOS · Your reminder for 5:00 pm. Tap to read it.* A tap opens the reminder.
 - **Settings › Reminders** (`/settings/reminders`). A switch for this phone, a second switch that shows
   the words on the lock screen, **Turn off there** for the other phones, and the list with **Delete**.
@@ -20,7 +22,9 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 3. **Never twice, and never late without saying so.** A reminder is moved on before it is sent. One that
    is more than an hour late is not sent; Settings says that it did not come.
 4. **Off is off.** The switch takes the phone's address away at once. So do sign-out on that phone,
-   another person who signs in there, and deleting the account.
+   another person who signs in there, and deleting the account. A browser can give out a new address by
+   itself; the app then gives it to the server the next time it opens, unless this phone was turned off
+   from another one.
 5. **At most 20 waiting reminders** an account, of at most 140 characters each. One that is done stays
    in the list for a week.
 
@@ -37,9 +41,19 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
   holds the message until an hour after its time.
 - In a chat the model sends the action `set_reminder`. The server checks it with words only, no second
   model: they asked for one, they named a time, the time is still to come, and they said every word and
-  number of it. The model may put it right once. After that nothing is set, and the reply says so.
-- "Remind me to take my medication at 8" is set like any other. "How much should I take?" still gets the
-  answer to ask a doctor.
+  number of it. The time of the reminder is no amount, and a "not" is never added or lost. The model may
+  put it right once. After that nothing is set, and the reply says so.
+- "What reminders do I have?" is answered from the table, without a model. When the talk is about
+  reminders, the model gets the list with its ids. It changes one with `set_reminder` and the id, and
+  takes some away with `delete_reminder`. The server lets that through only when the person asked for it,
+  and only for reminders of this account. A new time leaves the words and the days as they were. One day
+  of a reminder that comes again cannot change or be left out: "cancel tomorrow's" changes nothing, and
+  the coach asks if it should go for every day.
+- "Remind me to take my medication at 8" is set, when the message has nothing but such a request. The
+  person then reads only when it comes, never a word of the model. An amount, a symptom, a question or
+  another person in the message, and the answer is to ask a doctor, as before.
+- Nothing is set for harm to themselves, for purging, or for a change to a medicine. What the coach
+  says about it stays in the reply. So do its words that send a person to help, whatever they asked for.
 - On an iPhone, notifications of a website need iOS 16.4 and the app on the Home Screen. The app says
   so where the switch would be. The iPhone app has its own meal reminders (JA-008) and is not changed.
 
