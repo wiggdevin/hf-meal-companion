@@ -172,9 +172,9 @@ authorize URL with `client_id`, `redirect_uri`, `response_type=code`, `scope=dai
 
 ### `GET /api/health/oura/callback` — `app/api/health/oura/callback/route.ts`
 
-No JWT is assumed (the browser may return in a new context); identity comes from the `oauth_states` row. Verifies the state hash,
-that it is unconsumed and unexpired, marks it consumed in the same transaction, exchanges the code server-side with
-`client_secret`, seals the token pair, and upserts the `health_sources` row with `kind = 'oura'`. Then it kicks one immediate pull.
+Reads the signed-in session from its cookies; with none it redirects with `reason=signed_out` and leaves the state unused. The
+`oauth_states` row must belong to that account and to Oura. Verifies the state hash, that it is unconsumed and unexpired,
+marks it consumed in the same transaction, exchanges the code server-side with `client_secret`, seals the token pair, and upserts the `health_sources` row with `kind = 'oura'`. Then it kicks one immediate pull.
 Errors: `400` missing or unknown state, consumed state, expired state, provider `error` parameter; `502` token exchange failure. On
 any error it redirects to `/settings?oura=error&reason=<code>` and writes nothing.
 The return page is one of an allowlist (`/`, `/settings`, `/onboarding`, `/body`, `/foods`, with its own query and hash;
@@ -292,7 +292,7 @@ Rows this phase adds to the §5 endpoint matrix. Nothing here restates §2.2 —
 |---|---|---|---|---|---|
 | `/api/health/ingest` | per-source token (hash in `health_sources`), revocable | 2 MB | 30/hour/source | `payload_hash` + `dedupe_key` | privileged boundary (§2.2); 10-minute timestamp replay window |
 | `/api/health/oura/start` | Supabase JWT | 1 KB | 10/hour/user | — | `state` hash stored, 10-minute expiry |
-| `/api/health/oura/callback` | OAuth2 `state`, confidential client | — | 20/hour/IP | `state` consumed once | tokens sealed before storage; refresh rotates in one transaction |
+| `/api/health/oura/callback` | session + its OAuth2 `state`, confidential client | — | 20/hour/IP | `state` consumed once | tokens sealed before storage; refresh rotates in one transaction |
 | `/api/health/oura/disconnect`, `/api/health/tokens*` | JWT | 1 KB | 20/hour/user | — | plaintext token shown once, never stored |
 | `/api/jobs/oura-pull` | `Authorization: Bearer $CRON_SECRET` | — | — | `job_runs` lock per user and local date | Vercel cron |
 | `/api/health/daily` | JWT | — | 60/min/user | — | RLS path (§2.1); `daily_health` is `security_invoker` |
