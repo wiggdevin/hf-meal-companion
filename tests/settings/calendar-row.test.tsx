@@ -25,13 +25,18 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.jadasNative; at("/"); });
 
-it("shows nothing while the app cannot connect a calendar, or while nobody can tell", async () => {
+const down = () => Response.json({ error: "internal" }, { status: 500 });
+it("shows nothing while the app cannot connect a calendar", async () => {
   answers(OFF); const { container } = render(<CalendarRow />);
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1)); await new Promise((r) => setTimeout(r, 20));
-  expect(container.innerHTML).toBe(""); cleanup();
-  answers(Response.json({ error: "internal" }, { status: 500 })); const second = render(<CalendarRow />);
-  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2)); await new Promise((r) => setTimeout(r, 20));
-  expect(second.container.innerHTML).toBe("");
+  expect(container.innerHTML).toBe("");
+});
+
+it("says so when the server cannot tell, and checks again on a tap", async () => {
+  answers(down(), down(), ON); render(<CalendarRow />);
+  expect(await screen.findByText("Could not check whether your calendar is connected.")).toBeTruthy(); expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(button("Try again")); await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2)); await waitFor(() => expect((button("Try again") as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button("Try again")); expect(await screen.findByText(/^Connected\./)).toBeTruthy(); expect(screen.queryByText(/Could not check/)).toBeNull();
 });
 
 it("says what the coach gets before anyone connects, and opens the page of Google with the way back", async () => {
@@ -74,7 +79,7 @@ it("keeps saying connected when the disconnect fails", async () => {
   await show(ON); fireEvent.click(button("Disconnect Google Calendar"));
   answers(Response.json({ error: "internal" }, { status: 500 })); fireEvent.click(button("Disconnect now Google Calendar"));
   await waitFor(() => expect(screen.getAllByText("Try again").length).toBeGreaterThan(0));
-  expect(screen.getByText(/^Connected\./)).toBeTruthy();
+  expect(screen.getByText(/^Connected\./)).toBeTruthy(); expect(screen.getByRole("alert").textContent).toMatch(/\w/);
 });
 
 it("offers both ways out when Google ended the connection", async () => {
@@ -112,26 +117,32 @@ it("sends a person in the iPhone app to Safari, because Google refuses to open t
   await show(ON); button("Disconnect Google Calendar"); expect(screen.queryByText(/Safari/)).toBeNull();
 });
 
-it("forgets what it showed when the account leaves this phone", async () => {
-  await show(ON); unbindAccount();
+const net = () => { const line = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true); return { turn: (on: boolean) => act(() => { line.mockReturnValue(on); window.dispatchEvent(new Event(on ? "online" : "offline")); }), line }; };
+it.each([[true, "online"], [false, "offline"]])("forgets what it showed when the account leaves this phone: %s", async (on) => {
+  const { turn, line } = net(); await show(ON); turn(on); act(() => { unbindAccount(); });
   await waitFor(() => expect(screen.queryByText("Google Calendar")).toBeNull());
+  turn(true); await act(() => new Promise((r) => setTimeout(r, 20))); expect(screen.queryByText("Google Calendar")).toBeNull(); line.mockRestore();
 });
 
 it("waits for a connection, asks then, and offers no tap that cannot work", async () => {
-  const net = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false), turn = (on: boolean) => act(() => { net.mockReturnValue(on); window.dispatchEvent(new Event(on ? "online" : "offline")); });
+  const { turn, line } = net(); line.mockReturnValue(false);
   render(<CalendarRow />); expect(fetcher).not.toHaveBeenCalled();
   answers(NONE); turn(true); await screen.findByText("Google Calendar"); expect((button("Connect") as HTMLButtonElement).disabled).toBe(false);
-  turn(false); expect((button("Connect") as HTMLButtonElement).disabled).toBe(true); net.mockRestore();
+  turn(false); expect((button("Connect") as HTMLButtonElement).disabled).toBe(true); turn(true); cleanup();
+  await show(ON); turn(false); expect((button("Disconnect Google Calendar") as HTMLButtonElement).disabled).toBe(true); line.mockRestore();
 });
 
 it("asks once more when the server did not answer on the way back from Google", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    at("/settings?calendar=denied#health"); const down = () => Response.json({ error: "internal" }, { status: 500 });
+    at("/settings?calendar=denied#health");
     answers(down(), NONE); render(<CalendarRow />); await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1)); await act(() => vi.advanceTimersByTimeAsync(3000));
     expect((await screen.findByRole("alert")).textContent).toContain("Google did not get your permission"); expect(fetcher).toHaveBeenCalledTimes(2); cleanup();
-    at("/settings?calendar=denied#health"); answers(down(), down()); render(<CalendarRow />); await act(() => vi.advanceTimersByTimeAsync(20_000)); expect(fetcher).toHaveBeenCalledTimes(4); cleanup();
-    at("/settings#health"); answers(down()); render(<CalendarRow />); await act(() => vi.advanceTimersByTimeAsync(20_000)); expect(fetcher).toHaveBeenCalledTimes(5);
+    // The reason has left the address, so it stays in the row until the server can be asked.
+    at("/settings?calendar=denied#health"); answers(down(), down()); render(<CalendarRow />); await act(() => vi.advanceTimersByTimeAsync(20_000)); expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(screen.getByRole("alert").textContent).toContain("Google did not get your permission"); expect(screen.getByText(/^Could not check/)).toBeTruthy();
+    answers(NONE); fireEvent.click(button("Try again")); await screen.findByRole("button", { name: "Connect" }); expect(screen.getByRole("alert").textContent).toContain("Google did not get your permission"); expect(fetcher).toHaveBeenCalledTimes(5); cleanup();
+    at("/settings#health"); answers(down()); render(<CalendarRow />); await act(() => vi.advanceTimersByTimeAsync(20_000)); expect(fetcher).toHaveBeenCalledTimes(6);
   } finally { vi.useRealTimers(); }
 });
 

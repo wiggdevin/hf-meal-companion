@@ -3,7 +3,7 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import { useButtonStatus } from "@/components/ui/useButtonStatus";
-import { accountFetch, accountHandle, accountJson, onAccountGone } from "@/lib/device/account";
+import { AccountChanged, accountFetch, accountHandle, accountJson, AccountNotBound, onAccountGone } from "@/lib/device/account";
 import { formatUnknownError, formatUserError, parseRetryAfterHeader } from "@/lib/errors/user-message";
 import { readErrorBody } from "@/lib/health/feature-off";
 import type { CalendarStatus } from "@/lib/server/google-calendar";
@@ -41,7 +41,9 @@ function cameBack(): string | null {
 export default function CalendarRow() {
   const online = useOnline(), row = useRef<HTMLDivElement>(null), connect = useButtonStatus(), answer = useRef<string | null | undefined>(undefined), forgets = useRef(0);
   const [status, setStatus] = useState<CalendarStatus | null>(null), [note, setNote] = useState<ReactNode>(null);
-  const [asked, ask] = useReducer((n: number) => n + 1, 0);
+  const [asked, ask] = useReducer((n: number) => n + 1, 0), [check, setCheck] = useState<"failed" | "again" | null>(null);
+  // Also while the phone is offline: the next person must not see the calendar of the one before.
+  useEffect(() => onAccountGone(() => { forgets.current += 1; answer.current = null; setStatus(null); setNote(null); setCheck(null); }), []);
   // They can connect it in Safari and come back to the app.
   useEffect(() => {
     const back = () => { if (document.visibilityState === "visible") ask(); };
@@ -51,19 +53,30 @@ export default function CalendarRow() {
     if (answer.current === undefined) answer.current = cameBack();
     if (!online) return;
     const before = forgets.current; let live = true, later: ReturnType<typeof setTimeout> | undefined;
-    const off = onAccountGone(() => { live = false; setStatus(null); setNote(null); });
     void request<CalendarStatus>("GET").then((next) => {
       // An answer that was on its way when they disconnected is old.
       if (!live || before !== forgets.current) return;
-      setStatus(next);
+      setStatus(next); setCheck(null);
       // The address holds only what Google sent back. Whether it is connected is what the server says.
       if (answer.current && answer.current !== "connected" && (!next.connected || next.lost)) setNote(CAME_BACK.get(answer.current) ?? AGAIN);
       else if (next.connected && !next.lost) setNote(null);
       answer.current = null;
+    }, (error: unknown) => {
+      if (!live || before !== forgets.current || error instanceof AccountChanged || error instanceof AccountNotBound) return;
       // Back from Google there is something to say, so one failure is not the end.
-    }, () => { if (live && answer.current && !asked) later = setTimeout(ask, 3000); });
-    return () => { live = false; clearTimeout(later); off(); };
+      if (answer.current && !asked) { later = setTimeout(ask, 3000); return; }
+      setCheck("failed");
+      if (answer.current && answer.current !== "connected") setNote(CAME_BACK.get(answer.current) ?? AGAIN);
+    });
+    return () => { live = false; clearTimeout(later); };
   }, [online, asked]);
+  if (!status && check) return <div role="group" aria-label="Google Calendar" className="flex flex-col gap-2 py-3">
+    <span className={ROW_TITLE}>Google Calendar</span>
+    <span className={CAPTION}>Could not check whether your calendar is connected.</span>
+    <div className="flex"><Button variant="secondary" size="sm" status={check === "again" ? "pending" : "idle"} disabled={!online}
+      onClick={() => { setCheck("again"); ask(); }}>Try again</Button></div>
+    {note && <p role="alert" className={`m-0 ${ALERT}`}>{note}</p>}
+  </div>;
   if (!status?.configured) return null;
 
   const works = status.connected && !status.lost, inApp = window.jadasNative?.isNativeIOS === true;
@@ -73,7 +86,10 @@ export default function CalendarRow() {
     if (!res.ok) setNote(formatUnknownError(res.error, { fallback: AGAIN }));
   };
   const forget = async () => {
-    const { revoked } = await request<{ revoked: boolean }>("DELETE");
+    setNote(null);
+    const { revoked } = await request<{ revoked: boolean }>("DELETE").catch((error: unknown) => {
+      setNote(formatUnknownError(error, { fallback: "Your calendar is still connected. Try again." })); throw error;
+    });
     forgets.current += 1; setStatus({ configured: true, connected: false, lost: false }); row.current?.focus();
     setNote(revoked ? null : <>The app forgot your calendar, but Google did not confirm it. Remove the app in{" "}
       <a href={CONNECTIONS} target="_blank" rel="noreferrer" className="underline">your Google account</a> too.</>);
@@ -88,7 +104,7 @@ export default function CalendarRow() {
     <div className="flex flex-wrap items-center gap-2 empty:hidden">
       {!works && !inApp && <Button variant="secondary" size="sm" status={connect.status} confirmLabel="Opening Google" errorLabel="Try again"
         disabled={!online} onClick={() => void start()}>{status.lost ? "Connect again" : "Connect"}</Button>}
-      {status.connected && <Remove label="Disconnect" target="Google Calendar" remove={forget} />}
+      {status.connected && <Remove label="Disconnect" target="Google Calendar" disabled={!online} remove={forget} />}
     </div>
     {note && <p role="alert" className={`m-0 ${ALERT}`}>{note}</p>}
   </div>;
