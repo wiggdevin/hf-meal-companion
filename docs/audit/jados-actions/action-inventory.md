@@ -10,7 +10,7 @@
 
 | Metric | Count |
 |---|---:|
-| Total write actions inventoried (`actions[]`) | **73** |
+| Total write actions inventoried (`actions[]`) | **74** |
 | Read-only MCP tools catalogued (`readOnlyMcpTools[]`) | **16** |
 | Total MCP tools accounted for (`TOOL_SCOPES` in `lib/mcp/registry.ts`) | **22** (6 write + 16 read-only) |
 | Total Dash `ACTION_SPECS` kinds accounted for (`lib/coach/actions/index.ts`) | **23** |
@@ -136,7 +136,7 @@ All paths where menus, uploaded documents, recipe URLs, social posts/comments/DM
 
 ---
 
-## 5. Complete Write Action Inventory (79 Rows)
+## 5. Complete Write Action Inventory (80 Rows)
 
 | ID | What It Does | Owner Module | Entry Points (UI / Dash / MCP / Native) | Account Scope & Auth | Required Inputs | Preview | Confirmation | Idempotency Key | Revision / Staleness Check | Undo | Policy / Allergy Check at Exec | Offline Behaviour | Existing Test | Authority Class |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -219,6 +219,7 @@ All paths where menus, uploaded documents, recipe URLs, social posts/comments/DM
 | ACT-077 | Mark a planned meal as eaten, or take the mark off | `lib/plan-day-client.ts:160` | **UI:** `app/page.tsx:232` -> `lib/plan-day-client.ts:160`<br>**Dash:** `lib/coach/actions/mark-eaten.ts:1` -> `lib/coach/apply-eaten.ts:25`<br>**MCP:** none<br>**Native:** none | Account-scoped device storage and the synced `plan_days` row (`accountHandle`; `requireUser` on `/api/sync/ops`) | `date`, `slot` | none | none | yes (`lib/coach/apply-client.ts` receipt per action) | yes (the meal as Today shows it now; a logged slot, a planned recipe and a mark of the food rules are left to Today) | yes (`lib/coach/apply-eaten.ts` `undoMarkEaten`) | yes (`lib/rule-mark.ts` `plannedRuleMark`) | The mark syncs later; reading the plan needs a connection | `tests/coach/mark-eaten-action.test.ts`, `tests/coach/mark-eaten-phone.test.ts` | direct request |
 | ACT-078 | Set the usual time of a meal, for every day | `lib/store.ts:83` | **UI:** `components/settings/ScheduleSection.tsx:73` -> `lib/store.ts:83`<br>**Dash:** `lib/coach/actions/set-meal-times.ts:1` -> `lib/coach/apply-meal-times.ts:26`<br>**MCP:** none<br>**Native:** none | Account-scoped device storage and the synced `user_settings` row (`saveStoreFor`; `requireUser` on `/api/sync/ops`) | one to six meals, each with `HH:MM` or the app's own time | none | none | yes (`lib/coach/apply-client.ts` receipt per action) | none (the last time wins, as in Settings) | yes (`lib/coach/apply-meal-times.ts` `undoMealTimes`) | none | Saved on the phone at once; the `user_settings` op waits in the outbox | `tests/coach/meal-times-action.test.ts`, `tests/coach/meal-times-phone.test.ts` | direct request |
 | ACT-079 | Plan a different meal on each of several dates (1-21 meals) | `lib/plan-day-client.ts:224` | **UI:** none<br>**Dash:** `lib/coach/actions/plan-meals.ts:1` -> `lib/coach/apply-slot.ts:90`<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/sync/ops/route.ts:150`); RLS `apply_sync_op` | 1 to 21 meals, each with a date from today to 30 days ahead, a slot, a title and 1 to 8 foods in grams | yes (`components/CoachActionCard.tsx:56` lists every meal) | yes (`lib/coach/actions/confirm.ts:10`, always) | yes (`lib/coach/apply-client.ts` receipt per action) | yes (`lib/coach/plan-food-recheck.ts`, `lib/coach/plan-write.ts`) | yes (`lib/coach/apply-slot.ts:152` `undoSlot`) | yes (`lib/coach/plan-food-recheck.ts`, `lib/coach/plan-write.ts`) | Refused when the food rules cannot be read; else a `plan_days` op per date in the outbox | `tests/coach/plan-meals-action.test.ts`, `tests/coach/plan-meals-phone.test.ts` | confirm current preview |
+| ACT-080 | Set a reminder that the person asks for, at one moment or on days of every week | `app/api/reminders/route.ts:1` | **UI:** `components/settings/RemindersView.tsx:1` -> `lib/reminders/phone.ts:1`<br>**Dash:** `lib/coach/actions/set-reminder.ts:1` -> `lib/coach/apply-reminder.ts:1`<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/reminders/route.ts:1`) | `text`, `time`, `date` or `weekdays`, `zone` | none | none (`lib/server/coach-turn/reminder-gate.ts:1` drops one that nobody asked for) | yes (the id of the reminder is the id of the action) | none | yes (`lib/coach/apply-reminder.ts:1` `undoSetReminder`) | none (their own words only) | Requires network | `tests/coach/reminder-gate.test.ts`, `tests/coach/reminder-turn.test.ts`, `tests/coach/reminder-apply.test.ts` | direct request |
 
 ---
 

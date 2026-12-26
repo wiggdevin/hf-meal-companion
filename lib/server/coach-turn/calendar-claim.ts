@@ -10,7 +10,8 @@ export const ON_CALENDAR_CARD = "It is on the card further up: only your tap put
 /** "Make it 8" or "take it out again", and no new card. */
 export const CANNOT_CHANGE = "I cannot change or delete what is in your calendar, so do that there: tell me the new day and time, and you get a new card.";
 export const NO_REMINDER = "I cannot remind you myself, but your calendar can: tell me the day and the time, and you get a card that adds it with a tap.";
-export const CALENDAR_CORRECTION = "SYSTEM: You cannot write in a calendar, change what is in it or send a reminder, and this turn made no card for one. If they want something in their calendar, a reminder or another time, call calendar_card, or ask for the day or the time that is missing. If they asked something else, answer that, and do not say that something is in their calendar.";
+/** `reminds`: a reminder is not for the calendar (reminder-gate.ts). */
+export const calendarCorrection = (reminds: boolean): string => `SYSTEM: You cannot write in a calendar${reminds ? " or change what is in it" : ", change what is in it or send a reminder"}, and this turn made no card for one. If they want something in their calendar${reminds ? "" : ", a reminder"} or another time, call calendar_card, or ask for the day or the time that is missing. If they asked something else, answer that, and do not say that something is in their calendar.`;
 const OUR_LINES = [CALENDAR_READY, NOT_IN_CALENDAR, ON_CALENDAR_CARD, CANNOT_CHANGE, NO_REMINDER];
 
 const any = (...forms: string[]) => new RegExp(forms.join("|"), "i");
@@ -114,8 +115,9 @@ const ASKS_BACK = any("\\b(?:(?:what|which)\\s(?:\\w+\\s)?(?:day|days|date|time|
 const NO_EVENT = /\b(?:else|eat|eating|sleep|feel|food|snack|drink|weigh)\b/i;
 const asksBack = (text: string) => (/^[^.!?]*\?\s*$/.test(text) && !NO_EVENT.test(text)) || sentences(text).some((said) => ASKS_BACK.test(said) && !NO_EVENT.test(said) && !/^\W*(?:locked|done|all set|see you)\b/i.test(said));
 
-/** What they say now, what the coach said before that, the events on a card further up, and if this turn did something else for them. */
-export type CalendarTalk = { said: string; before?: string | null; card?: string | null; acted?: boolean };
+/** What they say now, what the coach said before that, the events on a card further up, and if this turn did something else for them. `reminds`: the app sends
+ * reminders itself, so "remind me at 8" is not about the calendar. `vouched`: reminder-gate.ts has read this answer, so "I'll remind you at 8" is true. */
+export type CalendarTalk = { said: string; before?: string | null; card?: string | null; acted?: boolean; reminds?: boolean; vouched?: boolean };
 const afterOurs = ({ before }: CalendarTalk) => OUR_LINES.some((line) => before?.includes(line));
 /** One of their sentences asks for it, and the part about the calendar does not say that they did it themselves, or do not want it. */
 const wants = (text: string, form: RegExp) => sentences(text).some((said) => form.test(said) && !ASKS_HOW.test(said) && !said.split(/[,;]\s/).some((part) => /calendar|remind/i.test(part) && (TOLD.test(part) || REFUSES.test(part))));
@@ -129,7 +131,7 @@ function ofCard(said: string, card: string): boolean {
 }
 const IN_THEIRS = any(OUT_OF_IT, `\\b(?:cancel|delete|remove|reschedule|rename|move|change|shift)\\b[^.?!]*${IN_IT}`, "\\b(?:clear|empty|wipe)\\s(?:out\\s)?my\\s(?:\\w+\\s)?calendar\\b");
 const wantsChange = ({ said, card, acted }: CalendarTalk) => !acted && sentences(said).some((one) => ((card && ofCard(one, card)) || IN_THEIRS.test(one)) && wants(one, CHANGES));
-export const asksForEvent = (talk: CalendarTalk): boolean => wantsEvent(talk) || wants(talk.said, REMIND_ME);
+export const asksForEvent = (talk: CalendarTalk): boolean => wantsEvent(talk) || (!talk.reminds && wants(talk.said, REMIND_ME));
 const asksIfIn = (talk: CalendarTalk) => IS_IT_IN.test(talk.said) || (afterOurs(talk) && DID_IT.test(talk.said));
 /** The app has reminders for meals of its own: "turn them on in Settings, under Schedule". */
 const APP_REMINDS = /\b(?:Settings|Schedule)\b/;
@@ -166,7 +168,7 @@ const putTheirs = (part: string, asked: string, theirs = new Set(named(asked))) 
 const IS_BOOKED = any("^\\W*(?:(?:done|ok(?:ay)?|yes|sure|great)\\W+)*(?:your|the)\\s(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+\\s(?:is|are)\\s(?:now\\s|all\\s)*(?:scheduled|booked|blocked)\\b");
 /** What is false in an answer without a card. Their question decides how far a "done" goes, and is never enough by itself. */
 function untrue(part: string, said: string, talk: CalendarTalk, asked = asksAny(talk), hasCard = false): boolean {
-  if (wrote(part, said) || (!APP_REMINDS.test(said) && (says(part, REMINDS_AT) || (asksForEvent(talk) && says(part, I_REMIND))))) return true;
+  if (wrote(part, said) || (!talk.vouched && !APP_REMINDS.test(said) && (says(part, REMINDS_AT) || (asksForEvent(talk) && says(part, I_REMIND))))) return true;
   if (asksIfIn(talk) && THERE.test(plain(part)) && !DENIES.test(plain(part))) return true;
   if (isThere(part, said) && !theySay(talk) && (asksAny(talk) || (!explains(talk) && ([IS_THERE, IN_IT_NOW, AND_IN, ALL_IN].some((form) => says(part, form)) || (OUR_THING.test(part) && (AN_ENTRY.test(part) || listed(plain(part), part, said))) || (THERE.test(plain(part)) && /^\W*(?:check|look (?:in|at))\b/i.test(said)))))) return true;
   // "I added milk" is true when the turn did that. "Done!" alone says too much.
@@ -184,15 +186,17 @@ export function calendarLine(text: string, talk: CalendarTalk): string | null {
   const wrong = parts(text).filter(({ part, said }) => untrue(part, said, talk)).map(({ part }) => part), yes = onlyYes(text, talk);
   if (!wrong.length && !yes) return null;
   if (wantsChange(talk) && (yes || wrong.some((part) => [DONE, CHANGED, I_WROTE].some((form) => says(part, form))))) return CANNOT_CHANGE;
-  if (wrong.some((part) => says(part, I_REMIND)) || (wants(talk.said, REMIND_ME) && !wantsEvent(talk))) return NO_REMINDER;
+  if (!talk.reminds && (wrong.some((part) => says(part, I_REMIND)) || (wants(talk.said, REMIND_ME) && !wantsEvent(talk)))) return NO_REMINDER;
   return talk.card ? ON_CALENDAR_CARD : NOT_IN_CALENDAR;
 }
+/** The answer says nothing at all about the event that they asked for. */
+export const leftOut = (talk: CalendarTalk): string | null => (wantsChange(talk) ? CANNOT_CHANGE : wantsEvent(talk) ? NOT_IN_CALENDAR : null);
 /** With their calendar in the talk and nothing done, each word that can say "I did it" is worth one more try of the model, however the sentence is built, unless the answer says that it did not. */
 const CAN_CLAIM = /\b(?:done|added|saved|set|scheduled|booked|blocked|created|made|moved|changed|updated|remov\w+|deleted|cancell?ed|cleared|took|taken|gone|no longer|planned|sorted|arranged|handled|confirmed|reserved|slot|worked|no more|put (?:it|that|this|them|your|\d+)|locked|held|went ahead|in there|is in(?=\s(?:too|now|as well)\b|\W*$)|(?:in|on) your (?:schedule|agenda|diary)|remind\w*|I(?:['’]ll| will))\b/i;
 const HONEST = /\b(?:cannot|(?:could|have|did) not|unable|not (?:yet|in|able)|nothing (?:is|was)|tap|card)\b|\b(?:ca|could|have|did)n['’]?t\b/i;
 const inTheTalk = (talk: CalendarTalk) => asksAny(talk) || mayPlan(talk) || Boolean(talk.card) || afterOurs(talk) || PLAN_AT.test(talk.said);
 /** They asked for an event and get neither a card nor a question back, or the words can say that it is in there and as well something true: one more try of the model, and its next answer stays. */
-export const doubtsCalendar = (text: string, talk: CalendarTalk): boolean => calendarLine(text, talk) !== null || (!talk.acted && !asksBack(text) && !APP_REMINDS.test(text) && ((asksAny(talk) && !DENIES.test(plain(text))) || (inTheTalk(talk) && !HONEST.test(text) && (CAN_CLAIM.test(text) || sentences(text).some(agrees))))) || parts(text).some(({ part, said }) => (isThere(part, said) && !theySay(talk)) || (says(part, I_REMIND) && /remind|alarm|notif/i.test(part)));
+export const doubtsCalendar = (text: string, talk: CalendarTalk): boolean => calendarLine(text, talk) !== null || (!talk.acted && !asksBack(text) && !APP_REMINDS.test(text) && ((asksAny(talk) && !DENIES.test(plain(text))) || (inTheTalk(talk) && !HONEST.test(text) && (CAN_CLAIM.test(text) || sentences(text).some(agrees))))) || parts(text).some(({ part, said }) => (isThere(part, said) && !theySay(talk)) || (!talk.vouched && says(part, I_REMIND) && /remind|alarm|notif/i.test(part)));
 
 /** A sentence that can matter for their health always stays. */
 const CARE = new RegExp(`\\b(?:${["doctors?|GP|physician|pharmacist|clinician|dietitian|midwife|nurse|therapist|physio\\w*|care team|hospital|clinic|emergency|ambulance|911|112|999|medic\\w*|surgery|label|vaccine", "allerg\\w*|intoleran\\w*|(?:pea)?nuts?|gluten|wheat|milk|dairy|lactose|eggs?|soya?|shellfish|fish|sesame|rules?",

@@ -730,6 +730,53 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "set_reminder",
+      "text": "Take the chicken out",
+      "time": "17:00",
+      "date": "2026-09-12"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_reminder",
+      "text": "Stretch",
+      "time": "08:00",
+      "date": "2026-09-18"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_reminder",
+      "text": "Stretch",
+      "time": "08:00",
+      "weekdays": [
+        0
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_reminder",
+      "text": "Stretch",
+      "time": "17:00",
+      "date": "2026-09-18"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {

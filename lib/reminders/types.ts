@@ -15,7 +15,7 @@ export type RemindersAnswer = { key: string | null; reminders: Reminder[] };
 export type PhoneAnswer = { here: boolean; words: boolean; others: number; ended?: true };
 
 const dayName = (day: number, weekday: "long" | "short") => new Date(Date.UTC(2024, 0, day)).toLocaleDateString("en-US", { weekday, timeZone: "UTC" }); // 2024-01-01 is a Monday.
-const daysSaid = (days: readonly number[]): string => {
+export const daysSaid = (days: readonly number[]): string => {
   const key = [...days].sort().join("");
   if (key === "1234567") return "Every day";
   if (key === "12345") return "Every weekday";

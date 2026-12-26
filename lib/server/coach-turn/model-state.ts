@@ -29,6 +29,7 @@ export type ModelEnv = {
   /** The facts m1, m2, … that the model saw. Null: the coach learns nothing in this turn. */
   memory?: readonly CoachFact[] | null;
   calendar: { state: CalendarState; before: readonly HistoryMessage[] };
+  /** What they wrote in this chat before, oldest first. */ earlier?: readonly string[];
 };
 export type ToolFailure = { kind: "invalid_args"; args: ArgIssue[] } | { kind: "refused" } | { kind: "unknown_tool" }
   | { kind: "threw"; errorName: string; status?: number };
@@ -42,6 +43,7 @@ export type ModelState = {
   rules: RulesStamp | null | undefined; actionClarifications: string[]; recipeRefusals: string[]; logPolicyNotices: string[];
   claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean; calendarCorrectionRequested: boolean; postCorrectionRequested: boolean; buyCorrectionRequested: boolean; freeCorrectionRequested: boolean;
   claimWithoutAction: boolean; replyClaimDropped: boolean; groundingLate: boolean;
+  reminderCorrected: boolean; /** What the reply says about the reminders that are set, or why none is. */ reminderSaid: string | null; reminderRefused: string | null;
   lookupSources: LookupSource[]; suggestMessage: string | null; used: number; modelMs: number; groundMs: number;
   learned: Learned; evidence: EvidenceByName; replyScan: { text: string; scan: Promise<ReplyScan> } | null;
 };
@@ -52,7 +54,7 @@ export const newModelState = (transcript: string[], preGroundMs: number): ModelS
   step: { kind: "abort", reason: "empty_tool_step" }, actions: [], rules: undefined,
   actionClarifications: [], recipeRefusals: [], logPolicyNotices: [],
   claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false, calendarCorrectionRequested: false, postCorrectionRequested: false, buyCorrectionRequested: false, freeCorrectionRequested: false,
-  claimWithoutAction: false, replyClaimDropped: false, groundingLate: false,
+  claimWithoutAction: false, replyClaimDropped: false, groundingLate: false, reminderCorrected: false, reminderSaid: null, reminderRefused: null,
   lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, learned: NOTHING_LEARNED, evidence: {}, replyScan: null,
 });
 

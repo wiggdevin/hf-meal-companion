@@ -164,7 +164,8 @@
         "mark_eaten",
         "mark_not_eaten",
         "set_meal_times",
-        "plan_meals"
+        "plan_meals",
+        "set_reminder"
       ],
       "type": "string"
     },
@@ -284,6 +285,9 @@
       },
       "maxItems": 24,
       "type": "array"
+    },
+    "text": {
+      "type": "string"
     },
     "through": {
       "type": "string"
