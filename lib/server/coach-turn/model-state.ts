@@ -1,6 +1,5 @@
 /** Mutable working state for the model loop and reply assembly stages. */
 import type { CoachAction } from "@/lib/coach/actions";
-import type { CardTexts } from "@/lib/coach/card-words";
 import type { ArgIssue } from "@/lib/coach/dispatch";
 import type { BlockHydrationContext } from "@/lib/coach/blocks";
 import type { ComposedMeal } from "@/lib/coach/compose";
@@ -13,7 +12,7 @@ import type { UiBlock } from "@/lib/coach/ui-blocks";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { COACH_MODEL_ID } from "@/lib/ai/models";
 import type { buildCoachContext } from "@/lib/server/coach-context";
-import { REPLY_CHECK_BUDGET_MS, startReplyScan, type ReplyScan } from "@/lib/server/reply-check";
+import { REPLY_CHECK_BUDGET_MS, startReplyScan, type ReplyScan, type ReplyScanInput } from "@/lib/server/reply-check";
 import type { LoggedIdentities } from "@/lib/coach/reply-check";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { planReadsForRequest, type PlanRead } from "@/lib/coach/plan-report";
@@ -54,7 +53,7 @@ export const newModelState = (transcript: string[], preGroundMs: number): ModelS
 export function scanReply(
   turn: OpenTurn, kit: TurnKit, state: ModelState, text: string, named: RawSuggestion[],
   loggedNames: readonly string[] = [], groundedLogged?: Promise<LoggedIdentities>,
-  pendingActions?: readonly { kind: string; names?: unknown }[], card?: CardTexts,
+  pendingActions?: readonly { kind: string; names?: unknown }[], card?: ReplyScanInput["card"],
 ): { text: string; scan: Promise<ReplyScan> } {
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
   const completedGrounding = groundedLogged?.then((logged) => { Object.assign(evidence, mergeFoodEvidence(evidence, kit.foodEvidence)); return logged; });

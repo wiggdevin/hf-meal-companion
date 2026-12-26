@@ -1,5 +1,6 @@
 /** Account-scoped training store: local-first writes through one serialized chain, drained asynchronously. */
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { keepPlanDate } from "@/lib/training/device-prefs";
 import type { TrainingConflict } from "@/lib/training/local-entries";
 import { refusalMessage, type ConflictSource } from "@/lib/training/messages";
 import type { SessionDetails, SessionKind, TrainingSession, TrainingSummary } from "@/lib/training/schema";
@@ -132,11 +133,15 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
     conflictSource: (held: LocalTrainingSession) => sourceFor(h.userId, tabId, held.session, view.sessions ?? undefined, held.blocked),
     start: (kind: SessionKind, tz: string, title: string | null) =>
       starts(() => client.startTrainingSession(h, { kind, origin: "web", tz, title, startedAt: new Date().toISOString() }, opts())),
-    startRoutine: (tz: string, title: string, exercises: readonly string[], bodyweight = false) => {
+    /** `planDate` is the date of the program it is the workout of. */
+    startRoutine: (tz: string, title: string, exercises: readonly string[], bodyweight = false, planDate: string | null = null) => {
       const startedAt = new Date().toISOString();
       const sets = exercises.map((exercise) => ({ type: "set_add" as const, at: startedAt, setId: crypto.randomUUID(),
         exercise, ...(bodyweight ? { fields: { bodyweight: true } } : {}) }));
-      return starts(() => client.startTrainingSession(h, { kind: "lift", origin: "web", tz, title, startedAt }, opts(), () => sets));
+      return starts(async () => {
+        const { session } = await client.startTrainingSession(h, { kind: "lift", origin: "web", tz, title, startedAt }, opts(), () => sets);
+        if (planDate !== null) keepPlanDate(h, session.id, planDate);
+      });
     },
     /** `made` hears the new session's id; it is saved only when no refusal comes back. */
     logDistance: ({ kind, startedAt, endedAt, tz, details }: DistanceEntry, made?: (id: string) => void) => finishPast(kind, startedAt, endedAt, tz, details, made),

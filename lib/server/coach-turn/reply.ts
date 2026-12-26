@@ -12,6 +12,7 @@ import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
+import { withoutLeftOutCard } from "@/lib/coach/card-left-out";
 import { cardTexts } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
@@ -109,6 +110,7 @@ export async function modelReply(
     const capNotice = listMarkCapNotice(step.kind === "final" ? step.actions : undefined);
     if (capNotice) text = `${text} ${capNotice}`;
   }
+  const notices = scanText === null ? null : text.startsWith(scanText) ? text.slice(scanText.length).trim() : "";
   if (!claimWithoutAction && !groundingLate) text = appendLookupSources(text, lookupSources);
 
   if (!blocks.length && !groundingLate && mayPropose(turn.question)) {
@@ -153,16 +155,19 @@ export async function modelReply(
   const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;
   if (shownCard?.kind === "ui") {
     const card = cardTexts(shownCard), texts = [...card.said, ...card.planned], words = texts.join("\n");
-    let keep = !actions.length && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words);
+    const untrue = claimsAction(words) || claimsSkip(words) || claimsListMark(words);
+    let keep = !actions.length && !untrue;
     if (keep) {
       try {
         const asReply = (said: string) => ({ text: said, adviceText: said, named: [], draft: null, actions: [], evidence, profile });
         const passes = (said: string, check: ReplyCheckResult) => !check.replaced && check.content === said;
         keep = texts.every((each) => passes(each, checkReply(asReply(each))))
-          && passes(words, await checkReplyLive(asReply(words), scanReply(turn, kit, state, words, [], [], undefined, undefined, card).scan));
+          && passes(words, await checkReplyLive(asReply(words), scanReply(turn, kit, state, words, [], [], undefined, undefined,
+            { ...card, avoided: env.context?.lists.allAvoided ?? null }).scan));
       } catch { keep = false; }
     }
     if (!keep) blocks = blocks.filter((b) => b !== shownCard);
+    if (!keep) content = text = withoutLeftOutCard(text, notices, actions.length ? "action" : untrue ? "untrue" : "unchecked");
   }
 
   let tasteChips: TasteChipsProposal | null = null;

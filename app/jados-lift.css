@@ -33,7 +33,7 @@ main:has(.lift-studio) > :not(:has(.lift-studio)) { display: none }
 .lift-demo-toggle > span { width: 0; height: 0; margin-left: 3px; border-block: 7px solid transparent; border-left: 12px solid currentColor }
 .lift-demo-toggle > span[data-playing] { width: 12px; height: 14px; margin: 0; border: solid currentColor; border-width: 0 4px }
 
-:is(.lift-stage, .train-hero-card) .btn-secondary { color: #fff; background: rgb(255 255 255 / 0.14); border: 1px solid rgb(255 255 255 / 0.28) }
+.lift-stage .btn-secondary { color: #fff; background: rgb(255 255 255 / 0.14); border: 1px solid rgb(255 255 255 / 0.28) }
 .lift-stage :focus-visible { outline-color: var(--dash-hot) }
 .lift-stage-next { font-size: 17px; font-weight: 700; line-height: 1.2; color: #fff; overflow-wrap: anywhere }
 
@@ -84,10 +84,9 @@ main:has(.lift-studio) > :not(:has(.lift-studio)) { display: none }
 
 /* A filmed movement's photo fills whatever frame the line drawing sat in. */
 .train-photo { display: block; object-fit: cover; object-position: center 40%; border-radius: inherit }
+.train-breakdown-thumb {
+  display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 16px; background: #1c1d20; color: #f4f4f6; flex: none }
 :is(.lift-grid-art, .train-breakdown-thumb, .train-sheet-art) > .train-photo { width: 100%; height: 100% }
-.train-hero-bg > .train-photo { width: 100%; height: 100%; opacity: 0.72; transform: none }
-.train-program-card-art { overflow: hidden }
-.train-program-card-art > .train-photo { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0 }
 /* The stage is dark on every ground, so its steps stay light there too. */
 html[data-ground] .lift-stage .step-bar > span[data-state="idle"] { background: rgb(255 255 255 / 0.26) }
 html[data-ground] .lift-stage .step-bar > span[data-state="active"] { background: #fff }

@@ -11,7 +11,7 @@ const BASE = new Set(words(`
   accurately accuse ache achievable achieve achievement achilles across act active activity actor actual actually adapt adaptation add
   additional address adductor adjust adjustable admin admire admit adopt adult advance advantage adventure adventurous advice advise aerobic
   affair affect afford afraid after afternoon afterward afterwards again against age agency agenda agility ago agree agreement ahead aid aim
-  air airport aisle alarm album alcohol aldi alert alike alive all allergen allergic allergy allocate allow almost alone along alongside
+  air airport aisle alarm album aldi alert alike alive all allergen allergic allergy allocate allow almost alone along alongside
   alphabet already alright also alter alternate alternative although always am amaze amazing amazon ambition ambitious among amount amrap an
   anaerobic anchor and angle angry animal ankle anniversary announce annoy annual another answer anti anticipate antioxidant anxiety anxious
   any anybody anyone anything anyway anywhere apart apartment apologize apology app apparent appeal appear appetite apply appointment
@@ -181,7 +181,7 @@ const BASE = new Set(words(`
   rightly ring rinse riot ripped rise risen ritual rival river road roadmap roadside roam rob robot robust rode role roller rom romance
   romanian romantic roof room roommate root rope rotate rotation rotator rough rougher roughly route routine row rower rowers rubbish
   rucking rucksack rude rugby ruin rule rumor run runaway runner rural rush rusty sacrifice sad saddle sadly safe safely safer safety
-  safeway said sail salary sale salt salty same sample sand sat satisfaction satisfied satisfying saturday saute save saving savory savoury
+  safeway said sail salary sale same sample sand sat satisfaction satisfied satisfying saturday saute save saving savory savoury
   saw say scale scan scap scapula scare scared scary scenario scene schedule scheme scholar school science scientific scientist scissors
   scoop scope score scoreboard scratch scream screen screenshot script sea seal search season seasonal seat second secondary secondhand
   secret secretary section sector secure security see seek seem seen segment select selection self selfish semester semi send senior
@@ -206,7 +206,7 @@ const BASE = new Set(words(`
   strava streak stream street strength strengthen stress stressed stressful stretch strict stride strides strike strip stroke stroll strong
   stronger strongest strongman structure struggle stubborn stuck student studio study stuff stumble stupid style subject submit subscribe
   subscription substance substantial substitute substitution subtle subtract suburb succeed success successful such suck sudden suddenly
-  suffer sufficient sufficiently sugar suggest suggestion suit suitable suitcase suite sum summarise summarize summary summer summit sumo
+  suffer sufficient sufficiently suggest suggestion suit suitable suitcase suite sum summarise summarize summary summer summit sumo
   sunburn sunday sunlight sunny sunrise sunscreen sunset super superb supermarket superset supersets supervise supervisor supinated supine
   supper supplement supplier supply support supportive suppose supposedly sure surface surfing surge surgeon surgery surplus surprise
   surprised surprising surprisingly surrender surround surroundings survey survival survive suspect suspend sustain sustainable swallow swam
@@ -257,6 +257,9 @@ const EXACT = new Set(words(`
   uncooked wed white x yellow
 `));
 
+/** Everyday words that are the name of a food too. A card may use them, but each is looked up, as in a chat reply. */
+const FOOD_TOO = new Set(words("alcohol alcoholic salt salty spirits sugar sugary"));
+
 /** Short words of one or two letters that say nothing about a food. Any other ("M & Ms", "Special K") cannot be read. */
 const SHORT = new Set(words(`a an as at be by do go he hi i if in is it me my no of ok on or so to up us we am pm kg lb oz mg ml cm km mi ft hr pr gi tv ai uk ps rx x vs g`));
 
@@ -279,10 +282,14 @@ function stems(word: string): string[] {
   return out;
 }
 
+const bare = (word: string) => word.replace(/'(?:s|re|ll|ve|d|m)?$/, "");
+export const isFoodToo = (word: string): boolean => FOOD_TOO.has(bare(word)) || stems(bare(word)).some((stem) => FOOD_TOO.has(stem));
+
 export function isPlainWord(word: string): boolean {
   if (CONTRACTED.test(word)) return true;
-  const said = word.replace(/'(?:s|re|ll|ve|d|m)?$/, "");
+  const said = bare(word);
   if (said.length <= 2) return SHORT.has(said);
+  if (isFoodToo(said)) return false;
   if (EXACT.has(said) || BASE.has(said)) return true;
   return !FOOD_AFTER_ALL.has(said) && stems(said).some((stem) => BASE.has(stem));
 }

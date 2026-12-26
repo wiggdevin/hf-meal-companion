@@ -38,6 +38,7 @@ html[data-look] .sheet-surface .train-day-card input.well { background: var(--co
 .voice-art > .art-mask { width: 34px; height: 34px }
 .voice-cue { font-size: 14px; line-height: 1.35; color: rgb(255 255 255 / 0.82); overflow-wrap: anywhere }
 .voice-written { font-size: 15px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere }
+.voice-card .train-hero-title { font: 700 28px/1.08 var(--dash-text, var(--font-text-face, sans-serif)); letter-spacing: -0.04em; color: #fff }
 
 @media (max-width: 359px) {
   .voice-play:not(.voice-play-sm) { width: 72px; height: 72px }
