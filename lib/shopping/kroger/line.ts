@@ -1,6 +1,7 @@
 /** One line of the list as something to look for in a shop. Pure. What only the person can read is left to the person. */
 import { FOOD_DB } from "@/lib/food-db";
 import { isHousehold } from "@/lib/foods/aisle";
+import { ALLERGEN_RULES } from "@/lib/policy/allergen-rules";
 import type { Amount } from "@/lib/shopping/kroger/amounts";
 import { purposesOf, withoutPurpose } from "@/lib/shopping/kroger/ask";
 import { readTyped, shopAisle } from "@/lib/shopping/kroger/typed";
@@ -30,7 +31,13 @@ const FREE = /([a-z]+)[- ]free\b(?! range)/g, CLAIMS = new RegExp(`^(?:${CLAIM}|
 const GLUTEN = /(?<!wheat )\bgluten\b(?! ?-?free)/;
 /** A diet that someone has, said about the person and not about the food: "for my vegan friend". */
 const DIET = /\bfor\b.*\b(?:vegan|vegetarian|pescatarian|kosher|halal|keto|paleo|low[- ]carb|low[- ]sodium)\b/;
-const FOR_CLAIM = new RegExp(`\\b(?:${CLAIM})\\b(?! ?-?free)`), BARE = new RegExp(`^(?:${CLAIM}|(?:tree |pea|wal|hazel)nut|milk|whey|casein|sesame(?: seed)?|fish|shellfish|shrimp|crab|almond|cashew|pecan|pistachio|coconut|corn|oat|rye|barley|mustard)s?$`);
+const FOR_CLAIM = new RegExp(`\\b(?:${CLAIM})\\b(?! ?-?free)`);
+const listed = (...rules: string[]) => rules.flatMap((rule) => ALLERGEN_RULES[rule].keywords).join("|");
+/** One allergy food and nothing else. The names come from the app's own allergy rules. */
+const BARE = new RegExp(`^(?:(?:${Object.keys(ALLERGEN_RULES).map((rule) => listed(rule)).join("|")}|${CLAIM}|pea|coconut|corn|oat|mustard)s?|tree nuts?)(?: (?:nuts?|seeds?|butter|meat|cheese))?$`);
+/** What the food is, or is made of: "Milk (oat, gluten free)" is oat milk, and "Cheese (cheddar, gluten free)" is cheddar. */
+const KINDS_OF: readonly (readonly [RegExp, RegExp])[] = ([["milk|yogurt|creamer|flour", "(?:almond|oat|soy|coconut|cashew|rice|pea)s?"], ["tortillas?|pasta|noodles?|spaghetti|penne|macaroni", "corn|rice"],
+  ["cheese", listed("dairy")], ["fish|seafood|shellfish", listed("fish", "shellfish")], ["nuts?", listed("tree-nut", "peanut")]] as const).map(([food, kinds]) => [new RegExp(`\\b(?:${food})$`), new RegExp(`^(?:${kinds})$`)]);
 /** The app cannot tell what the line leaves out, so nothing is picked for it. */
 function isUnclear(text: string, offered: boolean): boolean {
   if (CAREFUL.test(text.replace(WISHES, " ")) || GLUTEN.test(text) || DIET.test(text) || purposesOf(text).some((why) => FOR_CLAIM.test(why))) return true;
@@ -45,9 +52,9 @@ function isUnclear(text: string, offered: boolean): boolean {
     // "Egg and gluten free", "nut/dairy free": free of both, and only one of them stands next to the word. "Milk, lactose free" is milk.
     if (!CLAIMS.test(of) || /(?<!free)(?: and| or|\/|\+)$/.test(before) || (before.endsWith(",") && /^[a-z]/.test(after) && BARE.test(before.slice(0, -1).split(/[(,;]/).at(-1)?.trim() ?? ""))) return true;
   }
-  // "Noodles (gluten free, egg)", "Granola, peanuts, gluten free": with it, or free of it? "Milk (oat, gluten free)" is oat milk.
-  const plant = /\b(?:milk|yogurt|creamer|flour)$/.test(first) ? /^(?:almond|oat|soy|coconut|cashew|rice|pea)s?$/ : /\b(?:tortillas?|pasta|noodles?|spaghetti|penne|macaroni)$/.test(first) ? /^(?:corn|rice)$/ : null;
-  return free && rest.map((part) => part.replace(/^(?:raw|roasted|whole|chopped|sliced|any|some)\s/, "")).some((part) => BARE.test(part) && !(plant?.test(part) && !/\b(?:nut|soy|grain)s?[- ]free\b/.test(text)));
+  // "Noodles (gluten free, egg)", "Granola, peanuts, gluten free": with it, or free of it?
+  const kinds = /\b(?:nut|soy|grain)s?[- ]free\b/.test(text) ? undefined : KINDS_OF.find(([food]) => food.test(first))?.[1];
+  return free && rest.map((part) => part.replace(/^(?:raw|roasted|whole|chopped|sliced|any|some)\s/, "")).some((part) => BARE.test(part) && !kinds?.test(part));
 }
 /** The note the app writes: "About 2.5 lb cooked · 5 meals". Any other one is the person's. */
 const APP_NOTE = /^(?:about [\d.]+(?: ?[a-z]+)?(?: cooked)?(?: \+ [\d.]+(?: ?[a-z]+)?(?: cooked)?)*(?: · )?)?(?:\d+ meals?)?$/i;
