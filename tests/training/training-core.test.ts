@@ -70,6 +70,8 @@ describe("late-pause finish and one-copy import guard", () => {
       const g = graphOf(entry);
       expect(ON_DEMAND.flatMap((f) => (g.has(f) ? [g.get(f)!.join(" > ")] : []))).toEqual([]);
     }
+    const row = graphOf("components/jados/TrainRow.tsx"); // The home page loads this one, so it needs no part of the Train page either.
+    expect([...ON_DEMAND, "components/training/ui.tsx", "lib/training/week-calendar.ts", "lib/training/program-builder.ts", "lib/training/routines-client.ts"].filter((f) => row.has(f))).toEqual([]);
     expect(ON_DEMAND.filter((f) => !graphOf("lib/training/sessions-client.ts").has(f))).toEqual([]);
     expect(graphOf("components/training/AccountTraining.tsx").has("components/training/store.ts")).toBe(true);
     const train = graphOf("app/train/TrainView.tsx");

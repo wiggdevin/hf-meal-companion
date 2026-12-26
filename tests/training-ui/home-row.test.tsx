@@ -2,7 +2,7 @@
 /** The workout row on the home page asks only for what is still open, by the same calendar as Train. Synthetic data only. */
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import TrainRow from "@/components/jados/TrainRow";
 import { markAccountReady } from "@/lib/device/account";
 import { writeAccountItem } from "@/lib/device/account-storage";
@@ -13,6 +13,11 @@ import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import { startTrainingSession } from "@/lib/training/sessions-client";
 import { clock, h, net, opts, pickUp, record, setUp, sync, ZONE } from "./_harness";
 
+const phone = vi.hoisted(() => ({ broken: false }));
+vi.mock("@/lib/training/sessions-client", async (original) => {
+  const real = await original<typeof import("@/lib/training/sessions-client")>();
+  return { ...real, localTrainingSessions: async (...on: Parameters<typeof real.localTrainingSessions>) => { if (phone.broken) throw new Error("lost"); return real.localTrainingSessions(...on); } };
+});
 const WED = "2027-03-10", THU = "2027-03-11", DAY = 24 * 60;
 setUp({ ny: true });
 const program = (weekday: number) => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId: "t", name: "Strong", weeks: 4, equipment: "dumbbells",
@@ -43,6 +48,16 @@ describe("the workout row on the home page", () => {
   });
   it("keeps the minutes of today's training, and says done where there are none", async () => {
     program(2); await lifted("Lower A"); show(WED, 40); await says("Lower A40 min today"); cleanup(); show(WED); await says("Lower ADone");
+  });
+  it("gives an open workout no minutes of another one", async () => {
+    program(2); writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan("2027-03-08", "run", null)));
+    show(WED, 40); await says("Lower A40 min today"); cleanup(); // Only a watch knows of them.
+    await lifted("Arms"); show(WED, 40); await settled(); await says("Lower AAbout 35 min"); cleanup();
+    await lifted("Lower A", 60); show(WED, 80); await says("Steady runOpen");
+  });
+  it("keeps what it knew when the phone cannot be read again", async () => {
+    program(3); await lifted("Lower A"); clock(DAY); show(THU); await says("Lower ADone Wed"); net.signal = "offline";
+    phone.broken = true; act(() => { window.dispatchEvent(new Event(SYNCED_EVENT)); }); await settled(); await says("Lower ADone Wed"); phone.broken = false;
   });
   it("reads again after a sync", async () => {
     program(3); clock(DAY); show(THU); await says("Lower AAbout 35 min"); await lifted("Lower A", DAY);

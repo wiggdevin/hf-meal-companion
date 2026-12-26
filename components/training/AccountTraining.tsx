@@ -63,7 +63,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const [builderOpen, setBuilderOpen] = useState(false);
   const today = useToday();
   if (picked === today) setPicked(null); // The day that was chosen has come, and goes with midnight like any today.
-  const plans = useCalendar(h, view, today), calendar = useMemo(() => ({ ...plans, distanceUnit: preferredDistance(h) }), [h, plans]);
+  const plans = useCalendar(h, view, today), distanceUnit = preferredDistance(h), calendar = useMemo(() => ({ ...plans, distanceUnit }), [plans, distanceUnit]);
   const { program: activeProgram } = calendar;
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
