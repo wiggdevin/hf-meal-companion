@@ -11,6 +11,10 @@
     "test": "tests/tenancy/admin-billing-checkout.test.ts",
     "via": "@/app/api/billing/checkout/route"
   },
+  "app/api/billing/webhook/route.ts": {
+    "test": "tests/tenancy/admin-billing-webhook.test.ts",
+    "via": "@/app/api/billing/webhook/route"
+  },
   "app/api/coach/route.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/app/api/coach/route"
@@ -268,6 +272,10 @@
   "lib/server/capture.ts": {
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/log/propose/route"
+  },
+  "lib/server/billing/event-store.ts": {
+    "test": "tests/tenancy/admin-billing-webhook.test.ts",
+    "via": "@/app/api/billing/webhook/route"
   },
   "lib/server/capture-claim.ts": {
     "test": "tests/tenancy/admin-media.test.ts",
