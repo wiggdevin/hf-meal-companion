@@ -1,26 +1,16 @@
 /** Reminders on this phone or browser: whether it can show them, whether it does, and both switches (docs/specs/reminders.md). */
-import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
-import { formatUserError, parseRetryAfterHeader } from "@/lib/errors/user-message";
-import { readErrorBody } from "@/lib/health/feature-off";
-import { addressHere, giveUpAddress, keepOwner, keptAddress } from "./this-phone";
-import type { PhoneAnswer } from "./types";
+import type { AccountHandle } from "@/lib/device/account";
+import { remindersRequest, RequestRefused } from "./request";
+import { addressHere, forgetAddress, giveUpAddress, keepOwner, keptAddress } from "./this-phone";
+import type { PhoneAnswer, RemindersAnswer } from "./types";
 
 /** in_app: the iPhone app. home_screen: Safari shows notifications only for an app on the Home Screen. old_app: the part of the app that shows them is an older version. */
 export type Cannot = "in_app" | "home_screen" | "unsupported" | "denied" | "not_now" | "old_app" | "no_answer";
 export class PhoneCannot extends Error {
   constructor(public readonly why: Cannot) { super(why); this.name = "PhoneCannot"; }
 }
-export class RequestRefused extends Error {
-  constructor(message: string, public readonly status: number) { super(message); this.name = "RequestRefused"; }
-}
 const WAIT_MS = 10_000, ANSWER_MS = 3_000;
 
-export async function remindersRequest<T>(h: AccountHandle, path: string, method = "GET", body?: object): Promise<T> {
-  const res = await accountFetch(h, `/api/reminders${path}`, { method, cache: "no-store", ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
-  if (res.ok) return accountJson<T>(h, res);
-  const { code, message } = await readErrorBody(res);
-  throw new RequestRefused(formatUserError({ status: res.status, code, message, retryAfterSeconds: parseRetryAfterHeader(res.headers.get("retry-after")), subject: "your reminders", fallback: "That did not work. Try again." }), res.status);
-}
 /** The server calls only the services that it knows, so it takes no other address. */
 const notTaken = (error: unknown) => error instanceof RequestRefused && error.status === 400;
 /** An address that the server does not take is on no list there, so this browser counts as one without an address. */
@@ -94,4 +84,14 @@ export async function turnOffHere(h: AccountHandle): Promise<PhoneAnswer> {
 export async function turnOffOthers(h: AccountHandle): Promise<PhoneAnswer> {
   const address = await addressHere().catch(() => null), answer = await askAbout(h, "DELETE", hereOrLast(h, address), { which: "others" });
   return address ? answer : { ...answer, here: false };
+}
+/** Reminders are on for this phone, and its browser has another address now than the one that the server knows. */
+export async function renewAddress(h: AccountHandle, old: string): Promise<void> {
+  const was = await remindersRequest<PhoneAnswer>(h, "/devices", "POST", { endpoint: old });
+  // Not on the list and not ended by the service either: somebody turned this phone off, here or from another one. It stays off.
+  if (!was.here && !was.ended) return forgetAddress(old);
+  const { key } = await remindersRequest<RemindersAnswer>(h, "");
+  if (!key) return;
+  await turnOnHere(h, key, was.words);
+  await remindersRequest(h, "/devices", "DELETE", { endpoint: old, which: "this" });
 }

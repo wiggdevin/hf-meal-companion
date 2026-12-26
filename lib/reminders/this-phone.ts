@@ -40,7 +40,7 @@ export const leaveServer = (userId: string): Promise<void> => briefly((async () 
 async function stillHere(h: AccountHandle): Promise<void> {
   const old = kept(ADDRESS);
   if (old === null || globalThis.Notification?.permission !== "granted" || (await addressHere())?.endpoint === old) return;
-  await (await import("./renew")).renewAddress(h, old);
+  await (await import("./phone")).renewAddress(h, old);
 }
 // A session can end without a sign-out here. The next person must not get the reminders of the one before.
 onAccountReady((h) => {
