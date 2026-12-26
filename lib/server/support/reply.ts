@@ -82,8 +82,13 @@ async function deliver(admin: SupabaseClient, sender: EmailSender, claim: Claim,
 export async function replyToCase(admin: SupabaseClient, sender: EmailSender | null, caseId: string, request: ReplyRequest): Promise<ReplySummary> {
   const { revision, templateRef, operationKey } = request;
   const template = approvedTemplate(templateRef);
-  if (!template) throw REFUSALS.not_allowed!();
-  if (template.hash !== request.templateHash) throw new HttpError(409, "template_changed", "The text of this template has changed since this reply was approved.");
+  if (template?.hash !== request.templateHash) {
+    // The email may have gone out while this text still counted. Then a repeat hears what became of it, and sends nothing.
+    const earlier = await findReply(admin, caseId, operationKey);
+    if (earlier && earlier.revision === revision && earlier.templateRef === templateRef) return earlier;
+    if (!template) throw REFUSALS.not_allowed!();
+    throw new HttpError(409, "template_changed", "The text of this template has changed since this reply was approved.");
+  }
   if (!sender) throw new HttpError(503, "email_off", "Email is not set up.");
 
   const { data, error } = await admin.rpc("support_claim_reply", {
