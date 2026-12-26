@@ -1,6 +1,7 @@
 // The app picks most meals on the phone and does not save them. The coach reads the phone's copy, so it knows the meals on Today.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hydrateShowCard } from "@/lib/coach/blocks/show-card";
+import { planRead, withoutPlanReports } from "@/lib/coach/plan-report";
 import { shownDayFrom, type ShownDay } from "@/lib/coach/shown-day";
 import { coachTurnRequestSchema } from "@/lib/coach/types";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
@@ -76,6 +77,15 @@ describe("the coach's day", () => {
     const plan = await ports.dayPlan("u1", MONDAY) as { slots: { slot: string; title: string }[] };
     expect(plan.slots.find((s) => s.slot === "meal-3")?.title).toBe("Salmon and rice");
     expect(await ports.dayPlan("u1", "2026-09-15")).toMatchObject({ slots_note: UNSEEN_PLATES });
+  });
+  it("still has a meal checked that the phone calls clear, since its food rules can be old", async () => {
+    const noodles = shown([{ ...SALMON, title: "Peanut Noodles", clear: true }]), said = "On September 14, your meal 3 is Peanut Noodles.";
+    const client = seeded({ user_settings: [{ meals_per_day: 4 }], ...row({}) });
+    const ports = defaultPorts(client, client, () => MSG, { tz: "UTC", date: MONDAY, now: `${MONDAY}T15:00:00.000Z`, shown: noodles });
+    const read = planRead(await ports.dayPlan("u1", MONDAY))!;
+    expect(withoutPlanReports(said, [read])).toBe(said);
+    expect(withoutPlanReports(said, [{ ...read, slots: read.slots.map(({ from_phone: _f, ...slot }) => slot) }]), "a meal of the server").toBe("");
+    expect(renderCoachContext(await context(noodles))).not.toContain("from_phone");
   });
 });
 

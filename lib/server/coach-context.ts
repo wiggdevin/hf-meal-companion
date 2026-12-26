@@ -168,7 +168,7 @@ export function renderCoachContext(context: CoachContext): string {
       eaten_so_far: `${ctx.day.consumedPartial ? "at least " : ""}${macroLine(ctx.day.consumed)}${ctx.day.nutritionUnchecked ? " (recipe nutrition could not be fully checked)" : ""}`,
       remaining: ctx.day.remaining, ...(ctx.day.consumedPartial ? { remaining_is_upper_bound: true } : {}),
       still_to_eat: ctx.day.targets ? ctx.day.stillToEat : "Targets are not set. Ask the user to finish the profile.",
-      slots: ctx.day.slots.map(({ totals: _t, prepAllowed: _p, ...slot }) => slot), entries: ctx.day.entries,
+      slots: ctx.day.slots.map(({ totals: _t, prepAllowed: _p, from_phone: _f, ...slot }) => slot), entries: ctx.day.entries,
       ...(ctx.platesUnseen ? { slots_note: UNSEEN_PLATES } : {}),
       ...(ctx.day.entriesMore ? { entries_not_shown: more(ctx.day.entriesMore, "get_entries") } : {}),
       ...(ctx.activity ? { activity: {
