@@ -259,6 +259,9 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
 - The shopping list for today, its budget and the pantry reach the coach's model only as the answer to its
   `get_shopping` call (`lib/server/coach-shopping.ts`), once a turn, for the signed-in person. A connected app
   needs `shopping:read` for it. Notes on a line, stores and prices are never sent.
+- Meal photos: when the person asks to see them, `show_photos` (`lib/server/meal-photos.ts`) gives the coach's
+  model the day, the time and the food names of at most 24 meals from at most 31 days. The pictures are not
+  sent to the model: the phone loads them from the person's own private storage.
 - Weekly review sends only seven days of nutrition totals and the advisory expenditure estimate;
   it does not load the constraint profile, gut log, condition list, or notes. It still uses the
   paid Gemini key and remains behind `COACH_ENABLED` plus the scheduled-job secret. The provider

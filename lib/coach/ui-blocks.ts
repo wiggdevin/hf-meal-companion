@@ -2,6 +2,7 @@ import { isFoodKey } from "@/lib/meals/food-key";
 import { shownReasonChips } from "@/lib/meals/reason-chips";
 import { z } from "zod";
 import { gutCheckinBlockV1Schema } from "@/lib/coach/blocks/gut-checkin";
+import { photosBlockV1Schema } from "@/lib/coach/blocks/photos";
 import type { SanityAnnotation, SanityWarning, TypicalServing } from "@/lib/log/sanity-types";
 import { HARD_BASES, RULE_STRENGTHS } from "@/lib/policy/profiles/types";
 import { provenanceSchema } from "@/lib/provenance";
@@ -229,7 +230,7 @@ export const nextActionChipBlockV1Schema = z.object({
 export const uiBlockSchema = z.discriminatedUnion("kind", [
   uiBlockV1Schema, logDraftBlockV1Schema, chartBlockV1Schema, quickRepliesBlockV1Schema,
   foodSearchBlockV1Schema, foodIdeasBlockV1Schema, recipeResultsBlockV1Schema,
-  dietaryProfileProposalBlockV1Schema, nextActionChipBlockV1Schema, gutCheckinBlockV1Schema,
+  dietaryProfileProposalBlockV1Schema, nextActionChipBlockV1Schema, gutCheckinBlockV1Schema, photosBlockV1Schema,
 ]);
 export type LogDraftBlockV1 = z.infer<typeof logDraftBlockV1Schema>; export type ChartBlockV1 = z.infer<typeof chartBlockV1Schema>;
 export type QuickRepliesBlockV1 = z.infer<typeof quickRepliesBlockV1Schema>; export type FoodSearchBlockV1 = z.infer<typeof foodSearchBlockV1Schema>;
