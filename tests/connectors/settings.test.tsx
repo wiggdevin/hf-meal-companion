@@ -63,3 +63,16 @@ it("keeps PATs usable when agents fails, adds no unused connector, and still del
   await waitFor(() => expect(screen.queryByText("Bridge")).toBeNull());
   expect([fetcher.mock.calls[2][0], fetcher.mock.calls[2][1].method]).toEqual(["/api/connectors/agents/c1", "DELETE"]);
 });
+it("keeps the focus in the list when a saved connector is deleted, also the last one", async () => {
+  const saved = (id: string, label: string) => ({ id, label, endpoint: "http://localhost:3030", model: "", kind: "ag_ui",
+    transport: "local_bridge", enabled: false, allowedData: ["message"], consentVersion: "1.0" });
+  mockPair({ tokens: [] }, { connectors: [saved("c1", "Bridge"), saved("c2", "Lab")] });
+  render(<AiConnectorsSection />);
+  fireEvent.click(await screen.findByText("Saved AI connectors"));
+  for (const [label, next] of [["Bridge", "Saved AI connectors1"], ["Lab", "Connect an app"]]) {
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    for (const verb of ["Delete", "Delete now"]) fireEvent.click(screen.getByRole("button", { name: `${verb} ${label}` }));
+    await waitFor(() => expect(screen.queryByText(label)).toBeNull());
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(next));
+  }
+});

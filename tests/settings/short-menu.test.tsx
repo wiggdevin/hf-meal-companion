@@ -40,13 +40,17 @@ describe("what a closed row says", () => {
     const now = new Date("2026-12-20T12:00:00.000Z");
     const source = (kind: string, last: string | null, revoked = false) => ({ id: kind, kind, device_label: kind, last_received_at: last, revoked });
     const line = (...sources: ReturnType<typeof source>[]) => connectionsLine({ response: { days: [], sources }, fetchedAt: null, offline: false, disabled: false } as unknown as DailyFetch, now);
-    const [fresh, old] = ["2026-12-20T11:00:00.000Z", "2026-11-01T11:00:00.000Z"], none = "Apple Health, Oura and other AI apps";
-    expect([connectionsLine(null, now), line(), line(source("oura", fresh, true))]).toEqual([none, none, none]);
+    const [fresh, old] = ["2026-12-20T11:00:00.000Z", "2026-11-01T11:00:00.000Z"], none = "Apple Health and Oura are not linked";
+    expect([line(), line(source("oura", fresh, true))]).toEqual([none, none]);
     expect([line(source("oura", fresh)), line(source("health_auto_export", fresh), source("oura", fresh)), line(source("health_auto_export", old))])
       .toEqual(["Oura linked", "Apple Health and Oura linked", "Apple Health needs attention"]);
     // A code was made and nothing has arrived: that is not a link yet.
     expect([line(source("health_auto_export", null)), line(source("health_auto_export", null), source("oura", fresh))])
       .toEqual(["Apple Health setup not finished", "Oura linked, Apple Health setup not finished"]);
+  });
+  it("connections: that it is still checking, could not check, or has only the AI apps", () => {
+    const without = (over: Partial<DailyFetch>) => connectionsLine({ response: null, fetchedAt: null, offline: false, disabled: false, ...over });
+    expect([connectionsLine(null), without({ offline: true }), without({ disabled: true })]).toEqual(["Checking…", "Couldn’t check your connections", "Other AI apps"]);
   });
   it("account: the email, or what is wrong with the sync", () => {
     const at = (over: Partial<SyncStatusState>) => accountLine({ email: "a@example.test", pending: 0, lastSync: null, error: null, syncing: false, loaded: true, ...over });

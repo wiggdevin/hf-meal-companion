@@ -22,12 +22,15 @@ export function mealsLine(settings: Settings): string {
 }
 
 export function connectionsLine(daily: DailyFetch | null, now = new Date()): string {
-  const sources = daily?.response?.sources ?? [], apple = appleHealthConnectionState(sources, false, now);
+  if (daily === null) return "Checking…";
+  if (daily.disabled) return "Other AI apps";
+  if (daily.response === null) return "Couldn’t check your connections";
+  const { sources } = daily.response, apple = appleHealthConnectionState(sources, false, now);
   if (apple.status.startsWith("Needs attention")) return "Apple Health needs attention";
   const waiting = apple.status.startsWith("Setup started");
   const linked = [apple.hasActiveSource && !waiting && "Apple Health", sources.some((s) => !s.revoked && s.kind === "oura") && "Oura"].filter(Boolean);
   if (waiting) return `${linked.length > 0 ? "Oura linked, " : ""}Apple Health setup not finished`;
-  return linked.length > 0 ? `${linked.join(" and ")} linked` : "Apple Health, Oura and other AI apps";
+  return linked.length > 0 ? `${linked.join(" and ")} linked` : "Apple Health and Oura are not linked";
 }
 
 export function accountLine(state: SyncStatusState): string {

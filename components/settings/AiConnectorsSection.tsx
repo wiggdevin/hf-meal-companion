@@ -81,7 +81,8 @@ function TokenSheet({ created, close }: { created: (t: Token) => void; close: ()
 export default function AiConnectorsSection() {
   const [tokens, setTokens] = useState<Token[]>([]), [agents, setAgents] = useState<Connector[] | null>([]), [minting, setMinting] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading"), [retry, setRetry] = useState(0);
-  const add = useRef<HTMLButtonElement>(null); // Takes focus from a token that is gone.
+  // Take the focus of a token or a connector that is gone.
+  const add = useRef<HTMLButtonElement>(null), saved = useRef<HTMLDivElement>(null), connect = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
     const off = onAccountGone(() => { live = false; setMinting(false); setTokens([]); setAgents([]); setState("failed"); });
@@ -107,24 +108,25 @@ export default function AiConnectorsSection() {
         </div>)}
         <Button ref={add} onClick={() => setMinting(true)} aria-haspopup="dialog">New token</Button>
       </Disclosure>
-      <Disclosure variant="row" divider title="Connect an app">
+      <div ref={connect}><Disclosure variant="row" divider title="Connect an app">
         <p className={CAPTION}>Set MEAL_COMPANION_TOKEN privately. Claude Desktop needs mcp-remote on your PATH. Use a bearer token with read access for AG-UI.</p>
         {Object.entries(connectorSnippets(window.location.origin)).map(([title, text]) => <div key={title} className="py-2">
           <div className="flex flex-wrap items-center justify-between gap-2"><span className={FIELD_LABEL}>{title}</span><Copy text={text} target={title} /></div>
           <pre className="well mt-2 whitespace-pre-wrap break-all p-3 text-tiny text-charcoal">{text}</pre>
         </div>)}
         <p className={CAPTION}>ChatGPT’s native connector is pending OAuth 2.1 support.</p>
-      </Disclosure>
+      </Disclosure></div>
       {agents === null && <p className={`m-0 border-t border-hairline pt-4 ${CAPTION}`}>Couldn’t load your saved AI connectors.</p>}
-      {agents !== null && agents.length > 0 && <Disclosure variant="row" divider title="Saved AI connectors" aside={String(agents.length)}>
+      {agents !== null && agents.length > 0 && <div ref={saved}><Disclosure variant="row" divider title="Saved AI connectors" aside={String(agents.length)}>
         <p className={CAPTION}>These are saved but not in use: the app sends nothing to them.</p>
         {agents.map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
           <span className={`min-w-0 break-words ${ROW_TITLE}`}>{a.label}</span>
           <Remove label="Delete" target={a.label} remove={async () => {
             await request(`agents/${a.id}`, "DELETE"); setAgents((rows) => rows && rows.filter((r) => r.id !== a.id));
+            (agents.length > 1 ? saved : connect).current?.querySelector("button")?.focus();
           }} />
         </div>)}
-      </Disclosure>}
+      </Disclosure></div>}
     </div>}
     {minting && <OnPage><TokenSheet created={(t) => setTokens((rows) => [t, ...rows])} close={() => setMinting(false)} /></OnPage>}
   </SettingsSection>;
