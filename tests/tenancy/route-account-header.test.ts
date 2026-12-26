@@ -30,7 +30,7 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/mcp/route.ts": "per-user personal access token (bearer)",
   "app/api/warm/route.ts": "foreground warm ping: no session, no db read",
   ...Object.fromEntries(["cron/food-recalls", "jobs/backup", "jobs/estimate", "jobs/facet-warm", "jobs/media-sweep",
-    "jobs/onboarding-events-purge", "jobs/oura-pull", "jobs/retention-purge", "jobs/signal-purge",
+    "jobs/onboarding-events-purge", "jobs/oura-pull", "jobs/reminders", "jobs/retention-purge", "jobs/signal-purge",
     "jobs/spend-sweep", "jobs/weekly-proposal", "jobs/weekly-review"].map((p) => [`app/api/${p}/route.ts`, "cron: CRON_SECRET bearer"])),
 };
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
