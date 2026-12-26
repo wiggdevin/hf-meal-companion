@@ -141,11 +141,11 @@ export const createSocialPost = ({ file, ...input }: {
   durationSec?: number | null; previewFramesBase64?: string[]; mealCostCents?: number | null;
   recipePayload?: SocialPostView["recipePayload"];
 }) => {
-  const send = (requestId: string) => req<{ post: SocialPostView }>("/api/social/posts", "publish", "POST", { ...input, requestId });
+  const save = (requestId: string) => req<{ post: SocialPostView }>("/api/social/posts", "publish", "POST", { ...input, requestId });
   // A draft of the coach brings its own id, which stays the same after a reload.
-  return input.requestId ? send(input.requestId) : createOnce(
+  return input.requestId ? save(input.requestId) : createOnce(
     // Each try uploads the file under a new name, so the draft goes by the file on the phone.
-    JSON.stringify(["post", { ...input, mediaPath: null, previewFramesBase64: null }, file && [file.name, file.size, file.lastModified]]), send);
+    JSON.stringify(["post", { ...input, mediaPath: null, previewFramesBase64: null }, file && [file.name, file.size, file.lastModified]]), save);
 };
 export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
 /** The server wrote the recipe, so the phone pulls it now and not at its next sync. */

@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 29,
+    "routes": 30,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 128,
+    "total": 129,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -428,7 +428,7 @@
       "evidence": ["app/chefs/page.tsx", "components/chefs/ChefDirectory.tsx"]
     },
     {
-      "id": "UI-126",
+      "id": "UI-129",
       "category": "route",
       "path": "app/chefs/apply/page.tsx",
       "route": "/chefs/apply",

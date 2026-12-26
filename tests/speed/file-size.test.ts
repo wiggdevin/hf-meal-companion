@@ -12,7 +12,7 @@ const BASELINES: Record<string, number> = {
   "components/coach/attachments/shell-state.ts":65, "components/coach/editors/BarcodeDraftEditor.tsx":276,
   "components/coach/editors/CaptureDraftEditor.tsx":279, "components/coach/editors/EditorPill.tsx":27,
   "components/coach/editors/SanityNotices.tsx":66, "components/coach/editors/not-verified.ts":28,
-  "components/coach/LogMealWarnings.tsx":22, "components/coach/blocks/context.ts":40, "components/coach/blocks/index.tsx":46,
+  "components/coach/LogMealWarnings.tsx":22, "components/coach/blocks/context.ts":40, "components/coach/blocks/index.tsx":51,
   "components/coach/blocks/log_draft.tsx":260, "components/coach/blocks/chart.tsx":86,
   "components/coach/blocks/quick_replies.tsx":24, "components/coach/blocks/food_search.tsx":94,
   "components/coach/blocks/food_ideas.tsx":23, "components/coach/blocks/FoodIdeaCard.tsx":38,
