@@ -7,7 +7,7 @@ import { hydrateFoodSearch, type FoodSearchArgs } from "@/lib/coach/blocks/hydra
 import { hydrateCalendarEvents, type calendarCardArgsSchema } from "@/lib/coach/blocks/calendar-events";
 import { hydrateGutCheckin } from "@/lib/coach/blocks/gut-checkin";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
-import { hydrateShowCard, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
+import { choicesLeftOut, hydrateShowCard, partsLeftOut, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
 import type { FoodHit, RecipeSuggestionResult } from "@/lib/coach/executors";
 import { uiBlockSchema, type UiBlock, type UiNode } from "@/lib/coach/ui-blocks";
 import type { NormalizedSample } from "@/lib/health/contract";
@@ -103,9 +103,14 @@ export async function runDirectBlockTool(name: DirectBlockToolName, args: unknow
   }
   if (name === "show_card") {
     const card = validBlock(hydrateShowCard(ctx.newId(), args as ShowCardArgs, ctx.context, ctx.today));
-    return card?.kind === "ui" && card.root.type === "card"
-      ? { block: card, data: { ok: true, block: "card", parts: (card.root.children as UiNode[]).map((c) => c.type) } }
-      : { block: null, data: { available: false, message: "None of those parts has anything to show yet." } };
+    if (card?.kind === "ui" && card.root.type === "card") {
+      const shown = card.root.children as UiNode[], left = partsLeftOut(args as ShowCardArgs, shown);
+      const choices = choicesLeftOut(args as ShowCardArgs, shown);
+      return { block: card, data: { ok: true, block: "card", parts: shown.map((c) => c.type),
+        ...(left.length ? { notShown: left, message: "These parts are not on the card. Say what matters of them in your reply." } : {}),
+        ...(choices.length ? { choicesNotShown: choices } : {}) } };
+    }
+    return { block: null, data: { available: false, message: "None of those parts has anything to show yet." } };
   }
   const block = validBlock(name === "show_chart" ? await chartBlock(args as ChartArgs, ctx) : hydrateQuickReplies(ctx.newId(), (args as { options: string[] }).options));
   if (!block) {

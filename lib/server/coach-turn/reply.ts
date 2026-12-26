@@ -12,8 +12,9 @@ import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
+import { withoutLeftOutCard } from "@/lib/coach/card-left-out";
 import { eventFoods, eventWords } from "@/lib/coach/blocks/calendar-events";
-import { cardWords } from "@/lib/coach/blocks/show-card";
+import { cardTexts } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { CALENDAR_READY } from "@/lib/server/coach-turn/calendar-claim";
@@ -32,7 +33,7 @@ import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
 import { errMsg, logItemsOf, normNameKey } from "@/lib/server/coach-helpers";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { lookupTool } from "@/lib/coach/registry";
-import type { ReplyCheckResult } from "@/lib/coach/reply-check";
+import { checkReply, type ReplyCheckResult } from "@/lib/coach/reply-check";
 import { checkReplyLive } from "@/lib/server/reply-check";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -112,6 +113,7 @@ export async function modelReply(
     const capNotice = listMarkCapNotice(step.kind === "final" ? step.actions : undefined);
     if (capNotice) text = `${text} ${capNotice}`;
   }
+  const notices = scanText === null ? null : text.startsWith(scanText) ? text.slice(scanText.length).trim() : "";
   if (!claimWithoutAction && !groundingLate) text = appendLookupSources(text, lookupSources);
 
   if (!blocks.length && !groundingLate && mayPropose(req.text)) {
@@ -152,20 +154,38 @@ export async function modelReply(
     if (next && chips) { content = reaskMessage(held, next.foods); blocks = [...blocks, chips]; }
   }
 
-  // Fail closed on text that the model wrote on a card. `show_card`: drop if actions ran, writes claimed, or rule check fails. Events: the rule check.
-  const shownCard = blocks.find((b) => b.kind === "calendar_events" || (b.kind === "ui" && state.toolCalls.some((c) => c.name === "show_card")));
-  if (shownCard?.kind === "ui" || shownCard?.kind === "calendar_events") {
-    const events = shownCard.kind === "calendar_events", words = events ? eventWords(shownCard) : cardWords(shownCard), onCard = events ? eventFoods(shownCard) : [];
-    let keep = events || (!actions.length && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words));
+  // Fail closed on the events that the model wrote on a card: the food rules read every word.
+  const eventCard = blocks.find((b) => b.kind === "calendar_events");
+  if (eventCard?.kind === "calendar_events") {
+    const words = eventWords(eventCard), onCard = eventFoods(eventCard);
+    let passed = false;
+    try {
+      const check = await checkReplyLive({ text: words, adviceText: words, named: onCard, draft: null, actions: [], evidence, profile },
+        scanReply(turn, kit, state, words, onCard).scan);
+      passed = !check.replaced && check.content === words;
+    } catch { /* Not checked, so not shown. */ }
+    if (!passed) {
+      blocks = blocks.filter((b) => b !== eventCard);
+      content = content.includes(CALENDAR_READY) ? content.replace(CALENDAR_READY, EVENTS_HELD) : EVENTS_HELD;
+    }
+  }
+  // Fail closed on generative `show_card` text: drop if actions ran, writes claimed, or rule check fails.
+  const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;
+  if (shownCard?.kind === "ui") {
+    const card = cardTexts(shownCard), texts = [...card.said, ...card.planned], words = texts.join("\n");
+    const untrue = claimsAction(words) || claimsSkip(words) || claimsListMark(words);
+    let keep = !actions.length && !untrue;
     if (keep) {
       try {
-        const cardCheck = await checkReplyLive({ text: words, adviceText: words, named: onCard, draft: null, actions: [], evidence, profile },
-          scanReply(turn, kit, state, words, onCard).scan);
-        keep = !cardCheck.replaced && cardCheck.content === words;
+        const asReply = (said: string) => ({ text: said, adviceText: said, named: [], draft: null, actions: [], evidence, profile });
+        const passes = (said: string, check: ReplyCheckResult) => !check.replaced && check.content === said;
+        keep = texts.every((each) => passes(each, checkReply(asReply(each))))
+          && passes(words, await checkReplyLive(asReply(words), scanReply(turn, kit, state, words, [], [], undefined, undefined,
+            { ...card, avoided: env.context?.lists.allAvoided ?? null }).scan));
       } catch { keep = false; }
     }
     if (!keep) blocks = blocks.filter((b) => b !== shownCard);
-    if (!keep && events) content = content.includes(CALENDAR_READY) ? content.replace(CALENDAR_READY, EVENTS_HELD) : EVENTS_HELD;
+    if (!keep) content = text = withoutLeftOutCard(text, notices, actions.length ? "action" : untrue ? "untrue" : "unchecked");
   }
 
   let tasteChips: TasteChipsProposal | null = null;

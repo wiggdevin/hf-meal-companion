@@ -206,10 +206,17 @@ const uiMeal = z.object({
 }).strict();
 const uiProgress = z.object({ type: z.literal("progress"), items: z.array(z.object({ nutrient: z.enum(UI_NUTRIENTS), value: nonNeg(20000), target: pos(20000) }).strict()).min(1).max(4) }).strict();
 const uiNote = z.object({ type: z.literal("note"), eyebrow: optStr(40), text: str(280) }).strict();
-const uiLeaf = z.discriminatedUnion("type", [uiText, uiMetricRow, uiFoodItem, uiList, uiButtonGroup, uiMeal, uiProgress, uiNote]);
+/** The pages a card can open, by name only: a card never holds an address (lib/genui/pages.ts). */
+export const UI_PAGES = ["today", "week", "shop", "train", "foods", "settings"] as const;
+const uiQuestion = z.object({ type: z.literal("question"), ask: str(160), pick: z.enum(["one", "many"]), options: z.array(str(40)).min(2).max(8) }).strict();
+const uiLink = z.object({ type: z.literal("link"), page: z.enum(UI_PAGES) }).strict();
+/** One schema per part, for the catalog of generated UI (lib/genui/catalog.ts). */
+export const UI_PARTS = { text: uiText, metrics: uiMetricRow, list: uiList, buttons: uiButtonGroup, meal: uiMeal, progress: uiProgress, note: uiNote, question: uiQuestion, link: uiLink };
+const uiLeaf = z.discriminatedUnion("type", [uiText, uiMetricRow, uiFoodItem, uiList, uiButtonGroup, uiMeal, uiProgress, uiNote, uiQuestion, uiLink]);
 export type UiMealNode = z.infer<typeof uiMeal>;
 export type UiProgressNode = z.infer<typeof uiProgress>;
 export type UiNoteNode = z.infer<typeof uiNote>;
+export type UiPage = (typeof UI_PAGES)[number];
 const uiCard = (children: z.ZodTypeAny) => z.object({ type: z.literal("card"), title: optStr(80), children: z.array(children).max(12) }).strict();
 export const uiNodeSchema = z.union([uiLeaf, uiCard(z.union([uiLeaf, uiCard(z.union([uiLeaf, uiCard(uiLeaf)]))]))]);
 export type UiNode = z.infer<typeof uiNodeSchema>;

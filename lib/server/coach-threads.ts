@@ -6,6 +6,7 @@ import { isRecord } from "@/lib/server/coach-helpers";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { groundedCoachActionSchema, type CoachAction } from "@/lib/coach/actions";
 import { MEMORY_MESSAGES, renderPendingDraft, type HistoryMessage } from "@/lib/coach/history";
+import { askedLine } from "@/lib/coach/blocks/show-card";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { Intent } from "@/lib/coach/intent";
 import type { CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
@@ -169,9 +170,12 @@ export async function threadHistory(
   const sorted = ((rows.data ?? []) as { role: "user" | "assistant"; content: string; seq: number; tool_calls: unknown; deflected?: boolean | null }[])
     .slice().sort((a, b) => a.seq - b.seq);
   const refused = new Set(sorted.flatMap((r) => r.deflected === true ? [r.seq - 1, r.seq] : []));
-  const messages = sorted.map((r) => ({ role: r.role, content: r.content, actions: replayActions(r.tool_calls),
-    card: (isRecord(r.tool_calls) && calendarEventsLine(r.tool_calls.blocks)) || undefined,
-    ...(refused.has(r.seq) ? { refused: true as const } : {}) }));
+  const messages = sorted.map((r) => {
+    const asked = isRecord(r.tool_calls) ? askedLine(r.tool_calls.blocks) : null;
+    const card = isRecord(r.tool_calls) ? calendarEventsLine(r.tool_calls.blocks) : null;
+    return { role: r.role, content: r.content, actions: replayActions(r.tool_calls), ...(asked ? { asked } : {}), ...(card ? { card } : {}),
+      ...(refused.has(r.seq) ? { refused: true as const } : {}) };
+  });
   return { summary: (thread.data as { summary?: string | null } | null)?.summary ?? null,
     messages, pendingDraft: findPendingDraft(sorted, messages) };
 }

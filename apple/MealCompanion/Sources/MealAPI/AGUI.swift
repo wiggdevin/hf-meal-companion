@@ -168,6 +168,9 @@ public struct CoachActivityCard: Sendable, Hashable, Codable, Identifiable {
                 guard let l = it["label"]?.stringValue, let v = it["value"]?.stringValue else { return nil }
                 return Item(id: "\(prefix):\(i)", label: l, detail: v)
             }
+        case "question":
+            return (node["ask"]?.stringValue.map { [Item(id: prefix, label: $0)] } ?? [])
+                + strs(node, "options").enumerated().map { Item(id: "\(prefix):\($0.offset)", label: $0.element) }
         case "list":
             return mapItems(node["rows"]?.arrayValue) { i, r in
                 r["title"]?.stringValue.map { Item(id: "\(prefix):\(i)", label: $0, detail: firstStr(r, ["trailing", "meta"])) }

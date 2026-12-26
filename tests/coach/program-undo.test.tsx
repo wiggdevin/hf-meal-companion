@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // "Undo change" on the coach's program card, through the real conversation, builder and program storage.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import CoachConversation from "@/components/coach/CoachConversation";
+import { deliverDockText } from "@/components/coach/use-dock-submit"; // As the message box does: words wait for a Dash that is not listening yet.
 import ProgramBuilder from "@/components/training/ProgramBuilder";
 import type { ProgramUndo } from "@/components/training/ui";
 import { clearBuilderSession } from "@/lib/coach/program-intent";
@@ -68,8 +69,7 @@ const held = () => waitFor(() => expect(letGo).not.toBeNull());
 const release = () => act(async () => { saves = "ok"; letGo?.(); });
 const openCoach = () =>
   render(<CapabilitiesProvider value={{ coach: true, scan: false, captureMethods: [] } as never}>
-    <CoachConversation scope={{ kind: "global" }} variant="page" renderHeader={(c) =>
-      <button type="button" disabled={!c.canNewThread} onClick={c.onNewThread}>New chat</button>} />
+    <CoachConversation scope={{ kind: "global" }} onClose={() => {}} />
   </CapabilitiesProvider>);
 /** Opens the coach and builds a two-day program, up to its last button. */
 async function buildProgram() {
@@ -93,13 +93,14 @@ async function replaceRoutine() {
 }
 /** Sends the first message, which saves the new chat. */
 async function saveChat(text = "Plan dinner") {
-  await act(async () => { window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text } })); });
+  await act(async () => { deliverDockText(text); });
   await screen.findByText("An answer.");
 }
 /** The card is in the saved chat only: a new chat starts without one. */
 async function newChatIsEmpty() {
-  await waitFor(() => expect((screen.getByRole("button", { name: "New chat" }) as HTMLButtonElement).disabled).toBe(false));
-  tap("New chat"); await screen.findAllByRole("button", { name: "Plan dinner" }); expect(card()).toBeNull();
+  // The button is on for a moment before the saved chat starts to load, and off until it is there.
+  await waitFor(() => { tap("New thread"); expect(card()).toBeNull(); });
+  await screen.findAllByRole("button", { name: "Plan dinner" }); expect(card()).toBeNull();
 }
 
 describe("Undo change on the coach's program card", () => {
@@ -116,7 +117,7 @@ describe("Undo change on the coach's program card", () => {
     writeAccountItem(h, SCHEDULE_KEY, edited);
     const before = week(); screen.getByRole("button", { name: "Undo change" }).focus(); tap("Undo change");
     expect(await screen.findByText("Your training week has changed since, so Undo left it alone.")).toBeTruthy();
-    expect(week()).toEqual(before); expect(document.activeElement).toBe(screen.getByText("Added to your week"));
+    expect(week()).toEqual(before); expect(document.activeElement).toBe(within(card() as HTMLElement).getByText("Added to your week"));
     expect(screen.queryByText("Change undone")).toBeNull(); expect(screen.queryByRole("button", { name: "Undo change" })).toBeNull();
   }, 20_000);
 
@@ -139,7 +140,7 @@ describe("Undo change on the coach's program card", () => {
     vi.mocked(undoProgramCommit).mockResolvedValueOnce({ ok: false, message: "This phone could not save your old week." });
     const button = screen.getByRole("button", { name: "Undo change" }); tap("Undo change");
     expect(await screen.findByText("This phone could not save your old week.")).toBeTruthy();
-    expect(screen.getByText("Added to your week")).toBeTruthy(); expect(week()).toEqual(before);
+    expect(within(card() as HTMLElement).getByText("Added to your week")).toBeTruthy(); expect(week()).toEqual(before);
     await waitFor(() => expect(document.activeElement).toBe(button)); expect(button.getAttribute("data-status")).toBe("error");
     tap("Undo change"); expect(await screen.findByText("Change undone")).toBeTruthy();
     expect(week()).toEqual({ schedule: OLD_WEEK, program: null });
@@ -177,7 +178,7 @@ describe("Undo change on the coach's program card", () => {
 
   it("follows a new chat whose first answer comes after the coach was closed", async () => {
     await buildProgram(); saves = "hold"; tap("Add to my week"); await held(); answers = "hold";
-    act(() => { window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text: "Plan dinner" } })); });
+    act(() => { deliverDockText("Plan dinner"); });
     await waitFor(() => expect(letAnswer).not.toBeNull()); cleanup();
     await act(async () => { letAnswer!(); }); await release(); openCoach();
     expect(await screen.findByRole("region", { name: "Training program added" })).toBeTruthy();
@@ -187,7 +188,7 @@ describe("Undo change on the coach's program card", () => {
   /** Sends the first message of the new chat. Returns how to let the answer come. */
   async function sendFirst() {
     answers = "hold"; letAnswer = null;
-    act(() => { window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text: "Plan dinner" } })); });
+    act(() => { deliverDockText("Plan dinner"); });
     await waitFor(() => expect(letAnswer).not.toBeNull()); const go = letAnswer!;
     return (how: "ok" | "fail") => act(async () => { answers = how; go(); await new Promise((done) => setTimeout(done, 0)); });
   }

@@ -10,7 +10,7 @@ import type { AccountHandle } from "@/lib/device/account";
 export type AttachmentSendOptions = { onDispatched?: () => void };
 export type CoachShellControls = {
   disabled: boolean; scanDisabled: boolean; retryableAttachmentMessageId: string | null;
-  sendText: (text: string) => void;
+  sendText: (text: string) => boolean;
   sendAttachment: (attachment: CoachAttachment, optimisticText: string, opts?: AttachmentSendOptions) => Promise<boolean>;
   retryAttachment: () => Promise<boolean>;
   onBlockStatus: (blockId: string, status: LogDraftBlockV1["status"], entryIds?: string[]) => void;
@@ -23,7 +23,7 @@ export function useAttachmentControls({
   blocked: boolean; newTurnBlocked?: boolean; scanBlocked: boolean; threadId: string | null;
   tz: string; scope?: ChatScope; account: AccountHandle | null; alive: RefObject<boolean>;
   dispatch: (event: CoachShellEvent) => void; onThreadSaved: (threadId: string | null) => void;
-  sendText: (text: string) => void; onBlockStatus: CoachShellControls["onBlockStatus"];
+  sendText: (text: string) => boolean; onBlockStatus: CoachShellControls["onBlockStatus"];
 }): CoachShellControls {
   const pending = useRef(new Map<string, Pending>()), inFlight = useRef<string | null>(null);
   const [failedMessageId, setFailedMessageId] = useState<string | null>(null);
