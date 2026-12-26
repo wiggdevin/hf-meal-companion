@@ -9,13 +9,14 @@
 --   reminder_set           adds or changes a reminder, at most 20 waiting an account.
 --   reminders_claim        what is due now. It moves each one on in the same statement, so two runs at
 --                          once never take the same reminder, and a run that breaks loses one message
---                          and never repeats it. More than an hour late is not sent any more.
+--                          and never repeats it. More than an hour late is not sent any more. One with a
+--                          time zone that the database does not know (any more) ends as failed, alone.
 --   notification_device_save  keeps the address of a browser for the account that is signed in there now.
 --
 -- Who may write: the server only (service_role, with the user id of the session). The owner may read
 -- the reminders. Nothing here is sent until the VAPID_* variables are set.
 --
--- Live-safe: two new empty tables and four new functions; nothing that exists changes. It can run again.
+-- Live-safe: two new empty tables and five new functions; nothing that exists changes. It can run again.
 -- Must reach production before the code that reads it merges.
 -- Down: supabase/migrations/down/20270201090000_reminders.down.sql.
 set local lock_timeout = '3s';
@@ -107,6 +108,14 @@ begin
   return pg_catalog.jsonb_build_object('status', 'set', 'next_at', v_next);
 end $$;
 
+-- When a repeating one comes again, or null when that cannot be told: one bad row must not stop all the others.
+create or replace function public.reminder_comes_again(p_time time, p_days smallint[], p_zone text)
+returns timestamptz language plpgsql stable set search_path = '' as $$
+begin
+  return public.reminder_next_at(p_time, null, p_days, p_zone, pg_catalog.now());
+exception when others then return null;
+end $$;
+
 create or replace function public.reminders_claim(p_max integer)
 returns table (user_id uuid, id uuid, body text, at_time time, time_zone text, due_at timestamptz, late boolean)
   language plpgsql security invoker set search_path = '' as $$
@@ -115,13 +124,15 @@ begin
   delete from public.reminders r where r.next_at is null and r.last_at < pg_catalog.now() - interval '7 days';
   return query
     with due as (
-      select r.user_id, r.id, r.next_at from public.reminders r
+      select r.user_id, r.id, r.next_at, r.on_days is not null as repeats,
+             public.reminder_comes_again(r.at_time, r.on_days, r.time_zone) as again
+        from public.reminders r
        where r.next_at <= pg_catalog.now() order by r.next_at limit p_max for update skip locked)
     update public.reminders r set
       last_at = due.next_at,
-      last_result = case when due.next_at < pg_catalog.now() - interval '1 hour' then 'missed' end,
-      next_at = case when r.on_days is not null
-        then public.reminder_next_at(r.at_time, null, r.on_days, r.time_zone, pg_catalog.now()) end
+      last_result = case when due.repeats and due.again is null then 'failed'
+                         when due.next_at < pg_catalog.now() - interval '1 hour' then 'missed' end,
+      next_at = due.again
     from due where r.user_id = due.user_id and r.id = due.id
     returning r.user_id, r.id, r.body, r.at_time, r.time_zone, due.next_at, r.last_result is not null;
 end $$;
@@ -145,9 +156,11 @@ end $$;
 
 revoke all on function public.reminder_next_at(time, date, smallint[], text, timestamptz) from public, anon, authenticated;
 revoke all on function public.reminder_set(uuid, uuid, text, time, date, smallint[], text) from public, anon, authenticated;
+revoke all on function public.reminder_comes_again(time, smallint[], text) from public, anon, authenticated;
 revoke all on function public.reminders_claim(integer) from public, anon, authenticated;
 revoke all on function public.notification_device_save(uuid, text, text, text, boolean) from public, anon, authenticated;
 grant execute on function public.reminder_next_at(time, date, smallint[], text, timestamptz) to service_role;
 grant execute on function public.reminder_set(uuid, uuid, text, time, date, smallint[], text) to service_role;
+grant execute on function public.reminder_comes_again(time, smallint[], text) to service_role;
 grant execute on function public.reminders_claim(integer) to service_role;
 grant execute on function public.notification_device_save(uuid, text, text, text, boolean) to service_role;

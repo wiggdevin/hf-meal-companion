@@ -73,6 +73,12 @@ describe.skipIf(!HAS_PG)("reminders on Postgres", () => {
     expect([1, 2, 3, 4].map(row)).toEqual(["true|false|true|-", "false|true|true|-", "false|true|true|missed", "false|true|false|-"]);
     due(1, "1 minute"); due(2, "2 minutes"); expect([claim(1), claim(1), claim(1)].map((c) => c.length)).toEqual([1, 1, 0]);
   });
+  it("ends one with a time zone that is not known any more, and sends the others", () => {
+    set(1, { days: [1], body: "Lost" }); set(2, { days: [1], body: "Weekly" }); set(3, { date: "2199-01-01", body: "Once" }); for (const n of [1, 2, 3]) due(n, `${4 - n} minutes`);
+    pg.must(`update public.reminders set time_zone = 'Mars/One' where id in ('${id(1)}', '${id(3)}')`);
+    expect(claim()).toEqual([`${id(1)}|Lost|true`, `${id(2)}|Weekly|false`, `${id(3)}|Once|false`]); expect(claim()).toEqual([]);
+    expect([1, 2, 3].map(row)).toEqual(["true|false|true|failed", "false|true|true|-", "true|false|true|-"]);
+  });
   it("gives two senders at once different reminders", async () => {
     for (const n of [1, 2]) { set(n, { days: [1] }); due(n, `${n} minutes`); }
     const first = pg.spawnPsql("begin; select id from public.reminders_claim(1); select pg_sleep(1.5); commit;"); let out = "";
