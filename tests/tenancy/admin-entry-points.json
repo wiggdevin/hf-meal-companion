@@ -151,6 +151,10 @@
     "test": "tests/tenancy/admin-onboarding-extract.test.ts",
     "via": "@/app/api/onboarding/extract/route"
   },
+  "app/api/ops/v1/funnel/route.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/app/api/ops/v1/funnel/route"
+  },
   "app/api/ops/v1/releases/current/route.ts": {
     "test": "tests/tenancy/admin-ops-release.test.ts",
     "via": "@/app/api/ops/v1/releases/current/route"
@@ -252,6 +256,14 @@
   "lib/server/billing/checkout.ts": {
     "test": "tests/tenancy/admin-billing-checkout.test.ts",
     "via": "@/app/api/billing/checkout/route"
+  },
+  "lib/server/business/attribution.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/lib/server/business/attribution"
+  },
+  "lib/server/business/funnel.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/app/api/ops/v1/funnel/route"
   },
   "lib/server/coach-notes-store.ts": {
     "test": "tests/tenancy/admin-coach-notes.test.ts",
