@@ -561,5 +561,17 @@
   "lib/server/social-store.ts": {
     "test": "tests/tenancy/admin-social.test.ts",
     "via": "@/app/api/social/posts/route"
+  },
+  "app/api/ops/v1/funnel/route.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/app/api/ops/v1/funnel/route"
+  },
+  "lib/server/business/attribution.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/lib/server/business/attribution"
+  },
+  "lib/server/business/funnel.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/app/api/ops/v1/funnel/route"
   }
 }
