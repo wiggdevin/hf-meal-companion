@@ -1,10 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { membershipEnabled } from "@/lib/billing/config";
 import { HttpError } from "@/lib/server/auth";
-import { withBillingClosed } from "@/lib/server/billing/closure";
-import { stripeProvider } from "@/lib/server/billing/stripe";
 import { MEDIA_BUCKET } from "@/lib/server/media";
 import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
+import { membershipEnabled } from "@/lib/billing/config";
+import { withBillingClosed } from "@/lib/server/billing/closure";
+import { stripeProvider } from "@/lib/server/billing/stripe";
 
 export const RECENT_SIGN_IN_SECONDS = 10 * 60;
 const SOCIAL_MEDIA_BUCKET = "social-media";
