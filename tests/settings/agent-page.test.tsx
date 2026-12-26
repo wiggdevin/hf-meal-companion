@@ -104,6 +104,14 @@ describe("Your agent", () => {
     fireEvent.click(row(/Its goal for you/)); await act(async () => { tap("Gain muscle"); }); await act(async () => { tap("Direct"); });
     expect([writeAgent.mock.calls, pressed("Goal")]).toEqual([[[{ agentStyle: "direct" }]], ["Gain muscle"]]);
   });
+  it("offers and names no pace while the health answers hold it, also for a goal that is still being saved", async () => {
+    window.location.hash = "#goal";
+    open({ ...LOSING, activeTargetProfile: { inputs: { goal: "lose_fat", goalRateBpWeek: 0 } } as Settings["activeTargetProfile"] }, () => new Promise<void>(() => {}));
+    const shown = () => [row(/Its goal for you/).textContent, screen.queryByText("How fast"), screen.queryByText(/Your health answers keep your calories/) !== null];
+    expect(shown()).toEqual(["Its goal for youLose fat", null, true]);
+    await act(async () => { tap("Gain muscle"); }); expect(shown()).toEqual(["Its goal for youGain muscle", null, true]);
+    await act(async () => { tap("Maintain"); }); expect(shown()).toEqual(["Its goal for youMaintain", null, false]);
+  });
   it("shows the faces, the app colours and the background behind the last row", () => {
     window.location.hash = "#look"; open(LOSING);
     expect([pressed("Face"), pressed("App colours"), screen.getByRole("radio", { name: "Black" }).getAttribute("aria-checked")])

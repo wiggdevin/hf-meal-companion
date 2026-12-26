@@ -4,15 +4,18 @@ import { deriveTargets, energyProfileFrom, isProfileComplete, type RateOutcome }
 import { RATE_PRESETS_BP } from "@/lib/profile/rate-goal";
 import type { Goal, Settings } from "@/lib/types";
 
+type GoalSettings = Pick<Settings, "goal" | "goalRateBpWeek" | "activeTargetProfile">;
 export const GOAL_LABEL: Record<Goal, string> = {
   lose_fat: "Lose fat", recomp: "Recomp", maintain: "Maintain", gain_muscle: "Gain muscle" };
 /** What the agent is there to do, after "help you". */
 export const GOAL_JOB: Record<Goal, string> = {
   lose_fat: "lose fat", recomp: "build muscle and lose fat", maintain: "hold your weight", gain_muscle: "build muscle" };
 
-export function goalSummary({ goal, goalRateBpWeek: rate }: Pick<Settings, "goal" | "goalRateBpWeek">): string {
+/** The goal and its pace. A pace that is held is not named, because it does nothing. */
+export function goalSummary(settings: GoalSettings, held = paceHeld(settings)): string {
+  const { goal, goalRateBpWeek: rate } = settings;
   if (!goal) return "Not chosen yet";
-  const pace = rate ? PACE[RATE_PRESETS_BP[goal].indexOf(rate)] : undefined;
+  const pace = rate && !held ? PACE[RATE_PRESETS_BP[goal].indexOf(rate)] : undefined;
   return pace ? `${GOAL_LABEL[goal]}, ${pace.toLowerCase()}` : GOAL_LABEL[goal];
 }
 
@@ -27,7 +30,7 @@ export function agentLine(goal: Goal | null | undefined, trainingKcal: number | 
 }
 
 /** The health answers hold the calories where they are, whatever pace is saved. */
-export function paceHeld({ activeTargetProfile, goal, goalRateBpWeek }: Settings): boolean {
+export function paceHeld({ activeTargetProfile, goal, goalRateBpWeek }: GoalSettings): boolean {
   const inputs = activeTargetProfile?.inputs;
   return inputs?.goal === goal && inputs?.goalRateBpWeek === 0 && !!goalRateBpWeek;
 }

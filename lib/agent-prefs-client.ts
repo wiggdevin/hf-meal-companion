@@ -28,6 +28,6 @@ export async function saveAgentPrefs(patch: StoredAgentPrefs): Promise<Store> {
     const rev = typeof row.rev === "number" ? row.rev : null, payload = { diet_prefs: dietPrefsWithAgent(row.diet_prefs, patch) };
     return { row: { ...row, ...payload }, op: settingsOp(rev, payload), result: undefined };
   });
-  announceQueued();
+  assertCurrent(h); announceQueued();
   return keepOnPhone(h, patch);
 }

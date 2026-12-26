@@ -52,8 +52,10 @@ export default function AgentPage() {
   };
   const outcome = rate ? rateOutcome(settings) : undefined;
   const pinned = saved.trainingKcal !== null || saved.restKcal !== null;
+  // A hold is about the person, not about one goal, so it counts for a goal that is still being saved too.
+  const held = paceHeld(saved);
   const note = pinned ? "The calories you set yourself stay the same. You can reset them in Settings, under Body & targets."
-    : paceHeld(saved) && settings.goal === saved.goal ? PACE_HELD_NOTE
+    : held ? (rate ? PACE_HELD_NOTE : null)
     : outcome && rate ? rateClampCopy(outcome, rate) : null;
   // The numbers come from the plan that was saved with the goal, so a goal that is still being saved is named without them.
   const plan = goalTapped ? null : saved.activeTargetProfile;
@@ -65,8 +67,8 @@ export default function AgentPage() {
       <AgentStage skin={skin} look={look} failed={failed} onChange={choose} state={FACE[goalWrite.feedback.phase] ?? FACE[agentWrite.feedback.phase]}
         line={agentLine(settings.goal, plan?.training.kcal ?? null, plan?.rest.kcal ?? null)} />
       <div className="flex flex-col">
-        <SettingsRow {...row("goal")} title="Its goal for you" summary={withFocusSummary(goalSummary(settings), agent.agentFocus)}>
-          <GoalPicker goal={settings.goal ?? null} rate={rate} note={note} onChange={pick} />
+        <SettingsRow {...row("goal")} title="Its goal for you" summary={withFocusSummary(goalSummary(settings, held), agent.agentFocus)}>
+          <GoalPicker goal={settings.goal ?? null} rate={rate} held={held} note={note} onChange={pick} />
           <FocusPicker focus={agent.agentFocus} onChange={(agentFocus) => setUp({ agentFocus })} />
         </SettingsRow>
         <SettingsRow {...row("style")} title="How it talks" summary={STYLE_LABEL[agent.agentStyle]}>

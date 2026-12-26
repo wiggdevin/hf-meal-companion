@@ -50,7 +50,7 @@ vi.mock("@/lib/estimator-client", async (orig) => ({ ...(await orig<typeof impor
   }),
 }));
 vi.mock("@/lib/device/account", async (orig) => ({ ...(await orig<typeof import("@/lib/device/account")>()),
-  currentAccountOrNull: () => state.acct, isCurrent: () => state.isCurrent }));
+  currentAccountOrNull: () => state.acct, isCurrent: (h: unknown) => state.isCurrent && h === state.acct }));
 vi.mock("@/lib/profile/cuisines-client", () => ({ savePlaceSetting: async () => {} }));
 vi.mock("@/lib/profile/taste-enabled-client", () => ({ readTasteChipsEnabled: async () => "disabled" }));
 
@@ -115,6 +115,18 @@ describe("UI audit r1: tap order", () => {
     await act(async () => { await edit; });
     expect(state.sent).toEqual([["pin", 150, []]]);
   });
+  it.each<[string, (c: Ctrl) => void]>([
+    ["calories", (c) => c.setTrainingKcal(2100)], ["protein", (c) => c.setProteinG(170)], ["a reset", (c) => c.resetTargets()],
+    ["a new split", (c) => c.saveTargets({ tag: "split" } as never)], ["a profile edit", (c) => { void c.writeProfile({ trainingWeekdays: [1] }); }],
+  ])("never saves %s of one person for the next one, who signs in while a slow save is ahead of it", async (_, edit) => {
+    state.acct = { userId: "first" }; const result = await mountHeld();
+    act(() => { result.current!.setProteinG(150); });
+    act(() => { edit(result.current!); });
+    await waitFor(() => expect(gates.list).toHaveLength(1));
+    state.acct = { userId: "second" };
+    await step(1); await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect([gates.list.length, state.sent, result.current!.saveError]).toEqual([1, [["pin", 150, []]], null]);
+  });
   it("ignores a second Save tap while the first targets save is in flight", async () => {
     const result = await mountHeld();
     act(() => { result.current!.saveTargets({ tag: "first" } as never); });
@@ -172,14 +184,15 @@ describe("Settings saveTargets", () => {
       trainingWeekdays: [1], activity: "moderate", goal: "recomp", formulaName: "profile-energy-v1" },
   }) as TargetRevision;
   const req = { mode: "grams", effectiveFrom: "2020-01-01", kcalTrain: 2400, kcalRest: 2100 } as never;
-  const save = async (revision: TargetRevision, acct: unknown = null, isCurrent = true) => {
-    state.acct = acct; state.isCurrent = isCurrent; state.targetState = { status: "needs_profile", target: null };
+  const save = async (revision: TargetRevision, acct: unknown = null, leaves = false) => {
+    state.acct = acct; state.targetState = { status: "needs_profile", target: null };
     state.posted = { id: revision.id, mode: "grams", raisedToFloor: false,
       resolved: { training: revision.training, rest: revision.rest }, revision };
     const hook = await mount(defaultSettings());
-    const before = state.store; const synced = vi.fn();
+    const before = state.store; const synced = vi.fn(); gates.hold = leaves;
     window.addEventListener(SYNCED_EVENT, synced);
     act(() => { hook.current!.saveTargets(req); });
+    if (leaves) { await waitFor(() => expect(gates.list).toHaveLength(1)); state.isCurrent = false; await step(1); }
     await waitFor(() => expect(hook.current!.targetSaving).toBe(false));
     window.removeEventListener(SYNCED_EVENT, synced);
     return { synced, hook, before };
@@ -197,7 +210,7 @@ describe("Settings saveTargets", () => {
     expect(synced).toHaveBeenCalledTimes(1);
   });
   it("writes nothing when the account changed while the POST was in flight", async () => {
-    const { synced, before } = await save(rev("3", "2020-01-01", 2100), { id: "a" }, false);
+    const { synced, before } = await save(rev("3", "2020-01-01", 2100), { id: "a" }, true);
     expect(state.store).toBe(before); expect(synced).not.toHaveBeenCalled();
   });
 });
@@ -295,6 +308,18 @@ describe("A save that lands after the person moved to another settings screen", 
     await waitFor(() => expect(next.current!.saveError).toContain("Couldn't save that change"));
     await step(2);
     expect(state.sent).toEqual([["pin", 155, []]]);
+  });
+  it("does not show the next person a failed save of the person before", async () => {
+    state.acct = { userId: "first" }; state.store = { settings: defaultSettings() } as unknown as Store;
+    const { result, unmount } = renderHook(() => useSettingsController());
+    await waitFor(() => expect(result.current).not.toBeNull());
+    gates.hold = true; act(() => { result.current!.setProteinG(150); });
+    await waitFor(() => expect(gates.list).toHaveLength(1));
+    unmount(); state.acct = { userId: "second" };
+    const next = await mount();
+    state.failure = new Error("offline"); await step(1);
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect(next.current!.saveError).toBeNull();
   });
   it("adds to a list that the screen before is still saving", async () => {
     const next = await leaveMidSave();
