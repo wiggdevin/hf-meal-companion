@@ -767,7 +767,7 @@ model omitted all three on every turn and wrote the action it wanted into the pr
 empty string or list as "not this variant". The same applies one level down, to an action object:
 with `items` optional, `set_slot_meal` arrived with no items at all. The **coach tool registry** is
 separate from MCP and read-only: `get_day`, `get_plan`, `get_entries`, `get_week_totals`, `get_targets`, `get_expenditure_status`, `search_foods`, `get_constraints`,
-`get_recent_gut_log`, `get_body_days`. Two tools write nothing but produce something the user can act on: `draft_log_entry`, a draft the user confirms in the sheet, and `compose_meal`, a suggestion card (below). All retrieved content
+`get_recent_gut_log`, `get_body_days`, `get_training`. Two tools write nothing but produce something the user can act on: `draft_log_entry`, a draft the user confirms in the sheet, and `compose_meal`, a suggestion card (below). All retrieved content
 (food names, the user's notes, label text) is passed in a `data` field marked untrusted; tool arguments are zod-validated server-side; no URLs and
 no free-text destinations. The constraint policy runs on every suggested food before render, medical questions get a fixed deflection, and
 the coach can neither see nor set targets below floors. Adversarial tests: prompt-injection strings planted in food names and notes must not

@@ -283,6 +283,7 @@ export function defaultPorts(
     // `clock.date` can be a day the person is looking at, so today comes from the clock itself.
     bodyDays: async (userId, range) => (await import("@/lib/server/coach-body")).bodyDays(client, userId, range,
       { tz: clock.tz, today: isoDateIn(clock.tz, clock.now ? new Date(clock.now) : new Date()) }),
+    training: async (userId, range) => (await import("@/lib/server/coach-training")).trainingDays(client, userId, range, clock.now ? new Date(clock.now) : new Date()),
     newDraftId: newId,
   };
   return ports;

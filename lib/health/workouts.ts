@@ -13,6 +13,8 @@ export type Workout = {
   id: string; modality: WorkoutModality; title: string | null; start: string; end: string; tz: string;
   activeKcal: number | null; distanceM: number | null; avgHrBpm: number | null; rpe: number | null;
   notes: string | null; source: string; rev: number; unlinkedWorkoutIds?: readonly string[];
+  /** The training session behind it, only when the reader asks for it (`listWorkouts`). */
+  sessionId?: string;
   /** Only in the answer to a repeated request: it was saved, and removed since. */
   removed?: true;
 };
@@ -51,13 +53,14 @@ export type SleepCreate = z.infer<typeof sleepCreateSchema>;
 export const workoutMinutes = (w: Pick<Workout, "start" | "end">): number =>
   Math.max(0, Math.round((Date.parse(w.end) - Date.parse(w.start)) / 60_000));
 
+/** Two records of one workout: they share half of the shorter one or more. */
 function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start" | "end">): boolean {
   const [aS, aE, bS, bE] = [a.start, a.end, b.start, b.end].map(Date.parse);
   const shared = Math.min(aE, bE) - Math.max(aS, bS);
   return shared > 0 && shared >= Math.min(aE - aS, bE - bS) / 2;
 }
 
-type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & Partial<Pick<Workout, "id" | "source" | "title" | "notes" | "distanceM" | "unlinkedWorkoutIds">>;
+type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & Partial<Pick<Workout, "id" | "source" | "title" | "notes" | "distanceM" | "unlinkedWorkoutIds" | "sessionId">>;
 
 /** Drops hand-logged copies of synced sessions of the same modality unless explicitly unlinked. A session keeps its own numbers and
  *  takes the ones it misses from its copy, and it carries the words of both.
@@ -85,8 +88,9 @@ export function withoutManualCopies<T extends Copyable>(workouts: T[]): T[] {
       if (!open.includes(w)) return w[key];
       return Math.max(0, measured.reduce((left, m) => left - m[key]!, known[key]!)) * (len(w) / open.reduce((sum, p) => sum + len(p), 0));
     };
+    const sessionId = w.sessionId ?? copies.find((c) => c.sessionId)?.sessionId;
     return {
-      ...w, title: words("title", ", "), notes: words("notes", "\n"), rpe: w.rpe ?? copies.find((c) => c.rpe !== null)?.rpe ?? null,
+      ...w, ...(sessionId ? { sessionId } : {}), title: words("title", ", "), notes: words("notes", "\n"), rpe: w.rpe ?? copies.find((c) => c.rpe !== null)?.rpe ?? null,
       activeKcal: shared("activeKcal") ?? null, distanceM: shared("distanceM"),
     };
   });

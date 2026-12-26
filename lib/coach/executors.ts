@@ -43,6 +43,7 @@ export type ExecutorPorts = {
   newDraftId: () => string;
   skipPreview?: (userId: string, date: string, slot: string) => Promise<unknown>;
   bodyDays: (userId: string, range: { from: string; to: string }) => Promise<unknown>;
+  training: (userId: string, range: { from: string; to: string }) => Promise<unknown>;
 };
 export type Executor = (userId: string, args: unknown) => Promise<unknown>;
 export type DraftResult = { draft: CoachDraft | null; dropped: string[] };
@@ -72,6 +73,7 @@ export function makeExecutors(ports: ExecutorPorts): Record<ToolName, Executor> 
       return ports.skipPreview ? ports.skipPreview(u, date, slot) : { ok: false, reason: "Skip previews are not available here." };
     },
     get_body_days: (u, a) => ports.bodyDays(u, a as { from: string; to: string }),
+    get_training: (u, a) => ports.training(u, a as { from: string; to: string }),
     draft_log_entry: async (u, a): Promise<DraftResult> => {
       const { slot, items: rows } = a as { slot: string; items: { name: string; grams: number }[] };
       const items: CoachDraft["items"] = [], dropped: string[] = [];

@@ -21,7 +21,7 @@ const HEALTH_ITEMS = [
   "A coach message that involves your health notes can go to Google Gemini on a paid plan, with request "
     + "log storage turned off in our project settings.",
   "When your question needs them, the coach looks up your sleep, heart rate, heart rate variability, readiness, "
-    + "steps, active calories, weight and water for the days it needs, and sends them with your question to "
+    + "steps, active calories, weight, water, workouts and saved routines for the days it needs, and sends them with your question to "
     + "the AI model that answers.",
   "The weekly review sends only seven days of nutrition totals and an energy estimate, not your conditions or notes.",
   "TypeSafe (Jev) sorts and checks requests. It gets only the text a question needs, such as what you type "
