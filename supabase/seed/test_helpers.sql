@@ -63,6 +63,16 @@ begin
     grant select, insert, update on table public.email_deliveries, public.email_suppressions to service_role;
     grant delete on table public.email_deliveries to service_role;
   end if;
+  -- 20270201090500: production lets service_role make and end household rows, never change one, and
+  -- only read the log.
+  if to_regclass('public.households') is not null then
+    revoke all on table public.households, public.household_members, public.household_invitations,
+      public.household_grants, public.household_grant_log from service_role;
+    grant select on table public.household_grant_log to service_role;
+    grant select, insert, delete on table public.households, public.household_members,
+      public.household_invitations, public.household_grants to service_role;
+    revoke all on function public._household_grant_log(), public._household_lock() from service_role;
+  end if;
   if exists (select 1 from pg_namespace where nspname = 'social') then
     grant usage on schema social to service_role;
     grant select, insert, update, delete on all tables in schema social to service_role;
@@ -98,6 +108,10 @@ begin
   if to_regclass('social.profiles') is not null then
     execute 'delete from social.profiles where user_id = $1' using p_user_id;
   end if;
+  -- The account's own household goes with its members, invitations and grants.
+  if to_regclass('public.households') is not null then
+    execute 'delete from public.households where organizer_id = $1' using p_user_id;
+  end if;
   -- Every other user-owned table (W075). Guarded, so a branch that predates a table still
   -- resets; children go before their parents (a selection's target FK has no cascade), and
   -- tests/migrations/test-reset-user-coverage.test.ts fails when a table with a user_id column
@@ -123,12 +137,18 @@ begin
     'health_workouts', 'training_sessions', 'manual_sleep_logs', 'dynamic_nutrition_preferences', 'agent_connectors',
     'social_metric_consents', 'social_accounts', 'billing_checkouts', 'billing_entitlements',
     'campaign_signups',
-    'email_deliveries'
+    'email_deliveries',
+    'partner_referrals',
+    'household_members'
   ] loop
     if to_regclass('public.' || t) is not null then
       execute format('delete from %I where user_id = $1', t) using p_user_id;
     end if;
   end loop;
+  -- After the memberships: their end is what writes the last rows.
+  if to_regclass('public.household_grant_log') is not null then
+    execute 'delete from public.household_grant_log where owner_id = $1' using p_user_id;
+  end if;
   delete from change_log     where user_id = p_user_id;
   delete from change_seq     where user_id = p_user_id;
   delete from duplicate_groups where user_id = p_user_id;

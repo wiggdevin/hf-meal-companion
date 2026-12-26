@@ -73,6 +73,14 @@ const DEFS: Record<string, Def> = {
     { mode: "test", source_kind: "grant", valid_from: TS }, { valid_until: TS41 }),
   campaign_signups: key(() => ({}), { campaign_ref: `campaign_${"a".repeat(32)}` }, { campaign_ref: `campaign_${"b".repeat(32)}` }),
   email_deliveries: id(() => ({ template: "payment_failed", notice_key: uid(), state: "sent", lease_until: TS }), { error_code: "touched" }),
+  // An account organizes one household and is in one, so the last one goes before the next is made.
+  household_members: raw(async (t, o) => {
+    const household_id = uid();
+    const { error } = await admin().from("households").delete().eq("organizer_id", o);
+    if (error) throw new Error(`clear households: ${error.message}`);
+    await ins("households", { id: household_id, organizer_id: o });
+    return mk(t, { household_id, user_id: o }, {}, { joined_at: TS41 }, { user_id: o });
+  }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),
   change_log: key(() => ({ seq: randSeq() }), { entity: "water_log", entity_key: "tenancy", rev: 1, op: "create" }, { rev: 2 }),
@@ -139,6 +147,8 @@ const DEFS: Record<string, Def> = {
     return mk(t, { id: uid() }, { entry_id, seq: 1, qty: 1, unit: "g", food_ref_id, snapshot: {}, grams: 100 }, { grams: 50 });
   }), media_objects: key((o) => ({ path: `media/${o}/${uid()}.jpg` }), { kind: "image", bytes: 3 }, { bytes: 4 }),
   oauth_states: raw((t, o) => mk(t, { state_hash: hex() }, { provider: "oura", user_id: o, expires_at: TS }, { consumed_at: TS })),
+  partner_referrals: own({ partner_ref: "tenancy", agreement_ref: "tenancy", rate_bps: 100, hold_days: 1, valid_until: TS41 },
+    { partner_ref: "touched" }),
   plan_days: dated({}, { floor_day: true }),
   recipe_consumed_requests: key(() => ({ request_id: uid() }), () => ({ local_date: nextDate(), slot_id: "meal-1",
     selection_id: uid(), plan_revision: 1, actual_servings: 1, snapshot: mealSnap() }), { actual_servings: 2 }),

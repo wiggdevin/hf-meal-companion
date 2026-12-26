@@ -151,6 +151,10 @@
     "test": "tests/tenancy/admin-onboarding-extract.test.ts",
     "via": "@/app/api/onboarding/extract/route"
   },
+  "app/api/ops/v1/partners/route.ts": {
+    "test": "tests/tenancy/admin-ops-partners.test.ts",
+    "via": "@/app/api/ops/v1/partners/route"
+  },
   "app/api/ops/v1/releases/current/route.ts": {
     "test": "tests/tenancy/admin-ops-release.test.ts",
     "via": "@/app/api/ops/v1/releases/current/route"
@@ -256,6 +260,10 @@
   "lib/server/billing/checkout.ts": {
     "test": "tests/tenancy/admin-billing-checkout.test.ts",
     "via": "@/app/api/billing/checkout/route"
+  },
+  "lib/server/business/referrals.ts": {
+    "test": "tests/tenancy/admin-ops-partners.test.ts",
+    "via": "@/lib/server/business/referrals"
   },
   "lib/server/coach-notes-store.ts": {
     "test": "tests/tenancy/admin-coach-notes.test.ts",
@@ -411,6 +419,18 @@
   "lib/server/health-tokens.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/lib/server/health-tokens"
+  },
+  "lib/server/household/grants.ts": {
+    "test": "tests/tenancy/admin-household.test.ts",
+    "via": "@/lib/server/household/grants"
+  },
+  "lib/server/household/members.ts": {
+    "test": "tests/tenancy/admin-household.test.ts",
+    "via": "@/lib/server/household/members"
+  },
+  "lib/server/household/revoke.ts": {
+    "test": "tests/tenancy/admin-household.test.ts",
+    "via": "@/lib/server/household/revoke"
   },
   "lib/server/intake-window.ts": {
     "test": "tests/tenancy/admin-libs.test.ts",
