@@ -16,7 +16,7 @@ export const tiffRecord = (turn?: number) => Buffer.concat([
   zeros(100 - 10 - (turn ? 24 : 12)), s(EXTRA),
 ]);
 const segment = (marker: number, body: Buffer) => [...u8(0xff, marker), ...u16(body.length + 2), ...body];
-const ICC = Buffer.concat([s("ICC_PROFILE\0"), u8(1, 1), s("COLOURS")]), ADOBE = Buffer.concat([s("Adobe"), zeros(7)]);
+const ICC = Buffer.concat([s("ICC_PROFILE\0"), u8(1, 1), s("COLOURS")]), ADOBE = Buffer.concat([s("Adobe"), zeros(7), s(EXTRA)]);
 export const extraJpeg = (turn?: number): Uint8Array => syntheticJpeg([
   ...segment(0xe0, Buffer.concat([s("JFIF\0"), zeros(9)])), ...segment(0xe1, Buffer.concat([s("Exif\0\0"), tiffRecord(turn)])),
   ...segment(0xe1, s(`http://ns.adobe.com/xap/1.0/\0${EXTRA}`)), ...segment(0xe2, ICC), ...segment(0xee, ADOBE), ...segment(0xfe, s(EXTRA)),
@@ -50,8 +50,10 @@ function form(kind: string, h265: boolean, sound: 0 | 1 | 2 = 0): Buffer {
   // Four bytes in each moment: version 0 goes by the format, 1 and 2 state it.
   if (kind === "soun") return box(sound ? "sowt" : "fl32", front, u16(1), u16(16), zeros(8),
     ...(sound === 1 ? [u32(2, 0, 8, 0)] : sound === 2 ? [zeros(28), u32(12, 3)] : []));
-  return box(h265 ? "hvc1" : "avc1", front, zeros(26), u8(EXTRA.length), s(EXTRA), zeros(31 - EXTRA.length), zeros(4),
-    h265 ? box("hvcC", zeros(21), u8(0xff)) : box("avcC", u8(1, 66, 0, 30, 0xff)));
+  // A box that no player knows, and that names the next one, stands in front.
+  return box(h265 ? "hvc1" : "avc1", front, zeros(26), u8(EXTRA.length), s(EXTRA), zeros(31 - EXTRA.length), zeros(4), box("note", s(`avcC\0\0\0\0\0${EXTRA}`)),
+    // The second one ends with bytes that are no box.
+    ...(h265 ? [box("hvcC", zeros(21), u8(0xff)), s(EXTRA)] : [box("avcC", u8(1, 66, 0, 30, 0xff))]));
 }
 type Track = { id: number; kind: string; frames: string[]; offsets?: number[]; h265?: boolean; oneByteFrames?: 0 | 1 | 2 };
 function trak({ id, kind, frames, offsets = [], h265 = false, oneByteFrames }: Track): Buffer {
@@ -108,14 +110,14 @@ export function extraWebm(live = false): Uint8Array {
   return new Uint8Array(Buffer.concat([el(0x1a45dfa3, el(0x4282, s("webm"))), open(0x18538067,
     el(0x114d9b74, seek(0x1549a966), seek(0x1254c367)),
     el(0x1549a966, el(0x2ad7b1, u8(15, 66, 64)), el(0x7ba9, s(EXTRA)), el(0x4461, zeros(8)), el(0x4d80, s(EXTRA)), el(0x5741, s(EXTRA))),
-    el(0x1654ae6b, ...[1, 2, 0x11].map((kind, i) => el(0xae, el(0xd7, zeros(7), u8(i + 1)), el(0x83, u8(kind)), el(0x536e, s(EXTRA)), el(0x258688, s(EXTRA))))),
+    el(0x1654ae6b, ...[1, 2, 0x11].map((kind, i) => el(0xae, el(0xd7, zeros(7), u8(i + 1)), el(0x83, u8(kind)), el(0x86, s(kind === 1 ? "V_VP9" : "A_OPUS")), el(0x536e, s(EXTRA)), el(0x258688, s(EXTRA))))),
     cluster(0), cluster(1),
     el(0x1254c367, el(0x7373, el(0x67c8, el(0x45a3, s("NOTE")), el(0x4487, s(`${EXTRA}${"-".repeat(200)}`)))))),
   ]));
 }
 /** Files of up to a few megabytes that say they have far more parts than a short video or animation. */
 export const manyParts = (): Uint8Array[] => [
-  Buffer.concat([el(0x1a45dfa3, zeros(1)), u32(0x18538067), u8(0x01, 255, 255, 255, 255, 255, 255, 255), Buffer.from("ec80".repeat(500_001), "hex")]),
+  Buffer.concat([el(0x1a45dfa3, el(0x4282, s("webm"))), u32(0x18538067), u8(0x01, 255, 255, 255, 255, 255, 255, 255), Buffer.from("ec80".repeat(500_001), "hex")]),
   Buffer.concat(Array(500_001).fill(box("free"))),
   webpChunk("RIFF", Buffer.concat([s("WEBP"), ...Array(10_001).fill(webpChunk("ALPH", zeros(0)))])),
 ];

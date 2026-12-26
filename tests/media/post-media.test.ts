@@ -22,7 +22,7 @@ describe("postMedia", () => {
       expect(latin1(stored(make(9)).bytes)).not.toMatch(/exif/i);
       expect([...stored(rotated.bytes).bytes]).toEqual([...rotated.bytes]);
     }
-    expect(latin1(stored(extraJpeg()).bytes)).toContain("Adobe");
+    expect(latin1(stored(extraJpeg()).bytes)).toContain("\xff\xee\0\x0eAdobe\0\0\0\0\0\0\0\xff");
     expect([...stored(syntheticJpeg()).bytes]).toEqual([...syntheticJpeg()]);
     expect([...stored(syntheticPng()).bytes]).toEqual([...syntheticPng()]);
   });
@@ -77,14 +77,23 @@ describe("postMedia", () => {
     expect(after).not.toContain(EXTRA);
   });
 
+  it.each(["mvhd", "mdhd", "tkhd", "tfhd"])("refuses a video whose %s is too short for its dates or numbers", (type) => {
+    const b = Buffer.from(type === "tfhd" ? extraFragments() : extraMp4()), at = b.indexOf(type) - 4;
+    // One says that a number follows, and the others end after 4 bytes: the rest is a box of its own.
+    if (type === "tfhd") b[at + 11] |= 1;
+    else { b.writeUInt32BE(b.readUInt32BE(at) - 12, at + 12); b.write("free", at + 16); b.writeUInt32BE(12, at); }
+    expect(() => stored(new Uint8Array(b))).toThrow(new UnreadableMedia(type));
+  });
+
   it("refuses a file with far more parts than a short video has", () => {
     for (const file of manyParts()) expect(() => stored(file)).toThrow("too many parts");
   });
 
   it("refuses a file it cannot read to the end, one without a picture, and another type", () => {
     const soundOnly = Buffer.from(extraMp4()); for (let at; (at = soundOnly.indexOf("vide")) >= 0;) soundOnly.write("text", at);
+    const matroska = Buffer.from(extraWebm()); matroska.write("V_MP4", matroska.indexOf("V_VP9"));
     const refused = [new Uint8Array(), new Uint8Array([1, 2, 3]), Buffer.from("GIF89a0000000000"), Buffer.from("\0\0\0\x18ftypheic0000000000000000", "latin1"),
-      extraJpeg().slice(0, 60), extraPng().slice(0, 60), extraWebp().slice(0, 60), extraMp4().slice(0, 700), extraWebm().slice(0, 100), soundOnly];
+      extraJpeg().slice(0, 60), extraPng().slice(0, 60), extraWebp().slice(0, 60), extraMp4().slice(0, 700), extraWebm().slice(0, 100), soundOnly, matroska];
     for (const file of refused) expect(() => stored(new Uint8Array(file))).toThrow(UnreadableMedia);
   });
 
