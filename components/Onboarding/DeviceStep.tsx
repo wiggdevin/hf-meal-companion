@@ -1,8 +1,8 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
+import HealthSourcesSheet from "@/components/HealthSources";
 import NativeAppleHealthCard, { useNativeHealth } from "@/components/body/NativeAppleHealthCard";
 import { accountHandle } from "@/lib/device/account";
 import { connectOura } from "@/lib/health-client";
@@ -12,7 +12,6 @@ import Button from "@/components/ui/Button";
 import { OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut } from "./OnboardingSignOut";
 
 // Three pages open this sheet. Loaded on demand it ships once, not once per page.
-const HealthSourcesSheet = dynamic(() => import("@/components/HealthSourcesSheet"), { ssr: false });
 
 export type DeviceCapability = { enabled: boolean; ouraConfigured: boolean };
 

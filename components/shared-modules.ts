@@ -25,6 +25,7 @@ import "@/lib/training/tab-lock";
 import "@/lib/sync/idb";
 import "@/lib/errors/user-message";
 import "@/components/AddFoodSheet";
+import "@/components/HealthSources";
 import "@/components/recipes-hub/SuggestionCard";
 import "@/components/recipes-hub/SuggestionCarousel";
 import "@/components/body/NativeAppleHealthCard";

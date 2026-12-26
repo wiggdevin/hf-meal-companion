@@ -1,8 +1,8 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState } from "react";
+import HealthSourcesSheet from "@/components/HealthSources";
 import CompanionPicker from "@/components/dash/DashPicker";
 import Disclosure from "@/components/ui/Disclosure";
 import ExportCard from "@/components/ExportCard";
@@ -41,7 +41,6 @@ import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 // Three pages open this sheet. Loaded on demand it ships once, not once per page.
-const HealthSourcesSheet = dynamic(() => import("@/components/HealthSourcesSheet"), { ssr: false });
 
 const SHORTCUTS = [["#health", "Health"], ["#goals", "Goals"], ["#schedule", "Schedule"], ["#account", "Account"]] as const;
 
