@@ -8,6 +8,7 @@ import {
   extractRetrySeconds, formatRetryDuration, formatUnknownError, formatUserError,
   isCleanUserMessage, parseRetryAfterHeader, sanitizeUserErrorMessage,
 } from "@/lib/errors/user-message";
+import { DeadlineExceeded } from "@/lib/fetch-with-deadline";
 import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import { listShoppingPeriods } from "@/lib/shopping-client"; import { searchCatalogRecipes } from "@/lib/recipe-catalog-client";
 import { uploadMediaToSignedUrl } from "@/components/social/media-upload";
@@ -64,6 +65,7 @@ it("maps browser network errors and stack traces cleanly via formatUnknownError"
     expect(formatUnknownError(err)).toMatch(/Check your internet connection/i);
   }
   expect(formatUnknownError(Object.assign(new Error("signal timed out"), { name: "TimeoutError" }))).toMatch(/took too long/i);
+  expect(formatUnknownError(new DeadlineExceeded("prefs", 6000), { fallback: "Could not save." })).toMatch(/took too long/i);
   expect(formatUnknownError(new Error("TypeError: Cannot read properties of undefined\n    at foo.ts:10:2"),
     { fallback: "Could not save." })).toBe("Could not save.");
 });
