@@ -30,7 +30,18 @@ export const dishes = {
   turkeyd: dish("Turkey and roast vegetables", 548, 51, 44, 18, "turkey"),
   ...Object.fromEntries(recipes.map((r) => [r.id, { name: r.name, kcal: r.per.kcal, p: r.per.protein, c: r.per.carbs, f: r.per.fat, photo: r.photo, cuts: r.cuts, time: r.time }])),
 };
+// What each dish holds, for allergies and food rules. Recipes read it from their own lines.
+const holds = { oats: "milk peanut oats", yogurt: "milk treenut wheat honey", bowl: "chicken meat", nuts: "treenut peanut cashew", shrimp: "shellfish shrimp", poke: "fish tuna soy sesame", salad: "milk treenut", tofu: "soy sesame tofu", fish: "fish", pastad: "wheat milk", stew: "beef meat wheat", tacos: "beef meat milk", stirfry: "beef meat soy wheat", turkeyd: "turkey meat wheat" };
+const reads = [[/milk|yogurt|parmesan/i, "milk"], [/egg/i, "egg"], [/salmon|tuna/i, "fish"], [/salmon/i, "salmon"], [/tuna/i, "tuna"], [/tofu/i, "soy tofu"], [/pasta|bread/i, "wheat"], [/beef|sirloin/i, "beef meat"], [/chicken/i, "chicken meat"], [/oats/i, "oats"]];
+for (const [id, d] of Object.entries(dishes)) { const r = recipes.find((x) => x.id === id); d.has = r ? [...new Set(r.lines.flatMap(([n]) => reads.filter(([re]) => re.test(n)).flatMap(([, t]) => t.split(" "))))] : holds[id].split(" "); }
+// What steps in when a rule blocks a dish, in order. Each list ends with a dish that holds none of the listed allergens.
+export const instead = {
+  breakfast: ["oats", "yogurt", "easy-egg-quinoa-breakfast-bowls", "black-bean-pepper-rice-bowls"], snack: ["yogurt", "nuts", "egg-carrot-tomato-snack-boxes", "chicken-tomato-carrot-snack-plates", "lentil-carrot-tomato-stew"],
+  main: ["bowl", "tofu", "fish", "shrimp", "turkeyd", "stew", "black-bean-pepper-rice-bowls", "chickpea-spinach-stew", "lentil-carrot-tomato-stew"],
+};
 export const target = { kcal: 2195, p: 150, c: 230, f: 75 };
+// State keys that switch a food rule on. Areas add their own with `export const blocks`.
+export const blocks = {};
 export const slots = [["breakfast", "Breakfast", "7:30 AM"], ["snack1", "Morning snack", "10:15 AM"], ["lunch", "Lunch", "1:00 PM"], ["snack2", "Afternoon snack", "4:00 PM"], ["dinner", "Dinner", "7:00 PM"]];
 // Saturday is today. Dinners for the week ahead.
 export const week = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -38,7 +49,13 @@ export const state = {
   breakfast: "oats", snack1: "yogurt", lunch: "bowl", snack2: "nuts", dinner: "shrimp",
   "ate.breakfast": "1", "ate.snack1": "1",
   "w.Sun": "turkeyd", "w.Mon": "tofu", "w.Tue": "stirfry", "w.Wed": "fish", "w.Thu": "pastad", "w.Fri": "tacos",
-  water: "4", "got.eggs": "1", "got.spinach": "1", "got.berries": "1",
+  "goal.kcal": "2195", "goal.p": "150", "goal.c": "230", "goal.f": "75",
+  "w.Sun.breakfast": "banana-yogurt-overnight-oats", "w.Sun.snack1": "yogurt", "w.Sun.lunch": "chicken-chickpea-spinach-salad", "w.Sun.snack2": "nuts",
+  "w.Mon.breakfast": "oats", "w.Mon.snack1": "yogurt", "w.Mon.lunch": "poke", "w.Mon.snack2": "chicken-tomato-carrot-snack-plates",
+  "w.Tue.breakfast": "banana-yogurt-overnight-oats", "w.Tue.snack1": "yogurt", "w.Tue.lunch": "quick-salmon-quinoa-lunch-bowls", "w.Tue.snack2": "nuts",
+  "w.Wed.breakfast": "oats", "w.Wed.snack1": "yogurt", "w.Wed.lunch": "tuna-tomato-rice-bowls", "w.Wed.snack2": "nuts",
+  "w.Thu.breakfast": "banana-yogurt-overnight-oats", "w.Thu.snack1": "yogurt", "w.Thu.lunch": "black-bean-pepper-rice-bowls", "w.Thu.snack2": "nuts",
+  "w.Fri.breakfast": "oats", "w.Fri.snack1": "yogurt", "w.Fri.lunch": "tofu", "w.Fri.snack2": "nuts",  water: "4", "got.eggs": "1", "got.spinach": "1", "got.berries": "1",
 };
 // Trip of 8 items, 3 in the cart. Prices are made up and add to 58.08.
 export const cart = [

@@ -20,13 +20,13 @@ const icon = (name, size = 20) => { if (!lucide[name]) throw new Error(`no Lucid
 const problems = [], bad = (m) => problems.push(m);
 const byId = Object.fromEntries(manifest.map((s) => [s.id, s]));
 const kit = makeKit({ icon }), screens = {}, areas = [...new Set(manifest.map((s) => s.area))];
-let state = { ...data.state };
+let state = { ...data.state }, blocks = { ...data.blocks };
 for (const area of areas) {
   const file = join(here, "areas", `${area}.mjs`); if (!existsSync(file)) { if (!only) bad(`${area}: no file yet`); continue; }
   const text = readFileSync(file, "utf8");
   for (const [re, why] of [[/<(svg|canvas|path|polyline|circle)\b/i, "drawn picture"], [/clip-path|conic-gradient|radial-gradient|url\(|data:image/i, "drawn picture in css"]]) if (re.test(text)) bad(`${area}: ${why} (${text.match(re)[0]})`);
   const mod = await import(file), made = mod.default({ ...kit, ...data });
-  Object.assign(state, mod.state ?? {});
+  Object.assign(state, mod.state ?? {}); Object.assign(blocks, mod.blocks ?? {});
   for (const [id, s] of Object.entries(made)) { const key = id.split(":")[0]; if (byId[key]?.area !== area) bad(`${id}: not in the manifest for ${area}`); if (screens[id]) bad(`${id}: made twice`); screens[id] = { ...s, area, key }; }
 }
 const checked = (s) => !only || s.area === only;
@@ -66,7 +66,7 @@ const page = (one) => {
 ${frameCss}${kitCss}${styles}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}</style></head><body>
 ${frame({ manifest, screens, icon, recipes: data.recipes, sections })}
-<script>window.PROTO=${json({ screens: pub, assets, dishes: data.dishes, target: data.target, slots: data.slots, cart: data.cart, start: state })}</script><script>${readFileSync(join(here, "runtime.js"), "utf8")}</script></body></html>`;
+<script>window.PROTO=${json({ screens: pub, assets, dishes: data.dishes, instead: data.instead, blocks, slots: data.slots, cart: data.cart, start: state })}</script><script>${readFileSync(join(here, "runtime.js"), "utf8")}</script></body></html>`;
 };
 mkdirSync(out, { recursive: true });
 let html = page(false); if (out !== resolve(here, "..")) html = html.replaceAll("../../../../public/", `file://${root}/public/`).replaceAll("../../directions/", `file://${root}/docs/design/directions/`);

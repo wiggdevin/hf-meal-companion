@@ -1,5 +1,7 @@
 # Top Shelf: the clickable prototype
 
+Status: saved, not chosen. Direction A (Floodlight) is the pick; its prototype is in `../../2026-12-26-floodlight/`. These screens stay as they are.
+
 Every screen of JADOS in the Top Shelf direction, in one page you can click through. It is a design file. No app code is used or changed.
 
 Open `../index.html` from this checkout, or build a single file that works anywhere with `--inline`. The left side lists every screen. On a phone the prototype fills the screen.
@@ -34,13 +36,18 @@ Put these on a button or link:
 | Attribute | What it does |
 |---|---|
 | `data-set="k=v;k2=v2"` | Sets state. `k+=v` adds to a list. `@` in a key is the meal in view |
-| `data-toggle="k"` | Turns a key on or off |
+| `data-set="lunch~=stew"`, `data-set="goal.kcal=$y.kcal"` | `~=` leaves a meal alone once it is eaten. `=$k` copies the value of another key, if it has one |
+| `data-toggle="k"`, `data-toggle="k=value"` | Turns a key on or off |
 | `data-step="k" data-by data-min data-max data-from` | Adds to a number |
 | `data-type="k" data-ch data-len` | One key of a keypad |
 | `data-eat="lunch"` | Marks a meal eaten. `next` and `view` work too |
 | `data-food="Egg\|72\|6\|0\|5"` | Adds a food to today: name, kcal, protein, carbs, fat. `data-times="key/100/150"` scales it by a typed amount |
-| `data-plan="slug"` | Puts a recipe on the chosen day and meal |
-| `data-tag="list:tag"` | Filters a list |
+| `data-plan="slug"` | Puts a recipe on the chosen day (`pday`) and meal (`pslot`), at the portion in `por.<slug>` |
+| `data-cooked="slug*1.5"` | Marks the matching planned meal eaten at that size, or adds it as an extra |
+| `data-fit="slug\|586"` | Sets the portion in `por.<slug>` so it comes close to tonight's dinner |
+| `data-logsum="list"` | Adds the total of a list of `data-row` items to today |
+| `data-unclock="id"` | Forgets a kept clock |
+| `data-tag="list:tag"`, `data-one="group"`, `data-label` | Filters a list. Buttons in one group turn each other off |
 | `data-toast="Saved"` | Shows a short message |
 | `data-back`, `data-close` | Goes back, closes a sheet |
 
@@ -48,13 +55,22 @@ These show state:
 
 | Attribute | What it does |
 |---|---|
-| `data-if="a & !b & c=2"` | Shows the element only when true |
+| `data-if="a & !b & c=2"` | Shows the element only when true. `text~egg\|eggs` is true when the text holds one of the words |
+| `data-if="ok.tofu"`, `data-if="!no.milk"` | True when the active food rules allow a dish, or do not block a food |
+| `data-row="list\|kcal\|p\|c\|f"` | A shown row adds to `sum.<list>.kcal`, `.p`, `.c`, `.f` and `.n`. `data-times="key/base"` scales it |
 | `data-on="k=v"` | Sets `aria-pressed` on a button, `aria-checked` on a switch, `data-lit` on anything else |
-| `data-text="k"`, `data-bar="k"`, `data-vis="lunch"` | Writes a value, sets a bar, shows a dish |
+| `data-text="k"`, `data-bar="k"`, `data-vis="lunch"` | Writes a value, sets a bar, shows a dish. `data-n` adds the comma to a typed number |
 | `data-amt data-per` | Scales an amount |
 | `data-key="k"` | Ties a field to a key |
-| `data-clock data-dir data-while data-then` | A running clock |
-| `data-filter`, `data-list`, `data-count`, `data-none` | Search in a list |
+| `data-clock data-dir data-while data-then` | A running clock. `data-keep="id"` lets it run on across screens and writes `clock.<id>` |
+| `data-filter`, `data-list`, `data-count`, `data-none` | Search in a list. `data-near="list"` shows the three closest items, with what they miss in `data-miss` |
+
+## Food rules, targets and the week
+
+- `data.mjs` gives each dish `has`, the foods it holds. An area says which state key blocks what: `export const blocks = { "s.a0": { tags: ["milk"], label: "No milk" } }`. Any planned dish that holds a blocked food gives way to the first allowed one in `instead`, on every screen.
+- `rules` is the list of active rules in words, `rulesCount` how many.
+- `goal.kcal`, `goal.p`, `goal.c` and `goal.f` are the one target every screen uses. `daytype=rest` takes 200 kcal off it.
+- `w.Mon` is Monday's dinner, `w.Mon.lunch` its lunch. `w.Mon.total` adds up all five meals.
 
 ## Where the ideas come from
 
