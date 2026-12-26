@@ -1,6 +1,7 @@
 import type { DailyHealthResponse } from "@/lib/health/contract";
 import { appleHealthConnectionState, type DailyFetch } from "@/lib/health-client";
 import ActionRow from "./ActionRow";
+import CalendarRow from "./CalendarRow";
 
 const relativeTime = (iso: string, now: Date) => {
   const m = Math.max(0, Math.round((now.getTime() - Date.parse(iso)) / 60_000)), h = Math.round(m / 60);
@@ -24,5 +25,6 @@ export default function HealthConnectionsSection({ daily, onManage }: { daily: D
       value={unsettled ? undefined : apple.action} disabled={cannotManage} aria-haspopup="dialog" onClick={onManage} />
     <ActionRow label="Oura" detail={unsettled ?? healthConnectionStatus("oura", sources, unavailable)}
       disabled={cannotManage} aria-haspopup="dialog" onClick={onManage} />
+    <CalendarRow />
   </div>;
 }
