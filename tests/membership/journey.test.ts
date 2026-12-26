@@ -23,10 +23,12 @@ vi.mock("@/lib/server/billing/stripe", async (original) => ({
 }));
 import { POST as deleteAccount } from "@/app/api/account/delete/route";
 import { POST as checkout } from "@/app/api/billing/checkout/route";
+import { GET as ownMembership } from "@/app/api/billing/membership/route";
 import { POST as webhook } from "@/app/api/billing/webhook/route";
 import { GET as exportData } from "@/app/api/export/route";
 import { POST as feedback } from "@/app/api/feedback/route";
 import { POST as job } from "@/app/api/jobs/billing-events/route";
+import { GET as report } from "@/app/api/reports/advanced/route";
 import { GET as today } from "@/app/api/today/route";
 
 const FEATURE = "advanced_reports";
@@ -43,6 +45,14 @@ beforeEach(() => {
   }
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+/** The paid page as the account itself opens it, now: the status, and the error code when it is refused. */
+async function openReport(account: LocalAccount): Promise<string> {
+  const res = await report(authReq(account, "/api/reports/advanced", { headers: FROM }));
+  const body = await res.json() as { version?: number; error?: string };
+  return `${res.status} ${body.error ?? `version ${body.version}`}`;
+}
+const [OPEN, CLOSED] = ["200 version 1", "403 membership_required"];
 
 describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
   const pool = createAccountPool("journey");
@@ -123,6 +133,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     const me = await person();
     const other = await pool.create("other");
     expect(await me.membership()).toMatchObject({ tier: "free", status: "free", features: [] });
+    expect(await openReport(me.account)).toBe(CLOSED);
 
     const { status, url } = await me.buy();
     expect([status, url]).toEqual([200, expect.stringMatching(/^https:\/\/pay\.test\//)]);
@@ -132,11 +143,15 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     const sub = me.stripe.pay(url);
     // Paid, and the event is still on its way: no access yet, and no second purchase either.
     expect([(await me.membership()).status, await me.mayUse(), (await me.buy()).status]).toEqual(["pending", false, 409]);
+    expect(await openReport(me.account)).toBe(CLOSED);
 
     await me.news();
     expect(await me.membership()).toEqual({ tier: "individual", status: "active", features: [FEATURE], cancelAtPeriodEnd: false,
       effectiveUntil: new Date(me.stripe.periodEnd(sub) * 1000).toISOString(), revision: expect.any(Number) });
     expect(await me.mayUse()).toBe(true);
+    const own = await ownMembership(authReq(me.account, "/api/billing/membership", { headers: FROM }));
+    expect([own.status, await own.json()]).toEqual([200, await me.membership()]);
+    expect([await openReport(me.account), await openReport(other)]).toEqual([OPEN, CLOSED]);
     expect(await me.buy()).toMatchObject({ status: 409, error: "already_member" });
     expect(await hasPaidFeature(admin, other.id, FEATURE, new Date(me.stripe.now * 1000))).toBe(false);
   });
@@ -214,6 +229,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     me.stripe.cancelAtEnd(sub);
     await me.news();
     expect(await me.membership()).toMatchObject({ status: "active", cancelAtPeriodEnd: true, features: [FEATURE] });
+    expect(await openReport(me.account)).toBe(OPEN);
     me.stripe.now = me.stripe.periodEnd(sub) - 1;
     expect(await me.mayUse()).toBe(true);
     me.stripe.pass(1);
@@ -221,6 +237,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
 
     me.stripe.finish(sub);
     await me.news();
+    expect(await openReport(me.account)).toBe(CLOSED);
     expect(await me.membership()).toMatchObject({ status: "expired", cancelAtPeriodEnd: false, features: [] });
 
     const again = await me.purchase();
@@ -236,6 +253,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     me.stripe.refund(sub);
     await me.news();
     expect([(await me.membership()).status, await me.mayUse()]).toEqual(["suspended", false]);
+    expect(await openReport(me.account)).toBe(CLOSED);
     const stored = JSON.parse(runSql(`select json_agg(json_build_array(t.transaction_ref, t.gross_minor, -t.fee_minor, t.net_minor) order by 1)
       from public.billing_transactions t join public.billing_customers c on c.id = t.customer_id
       where c.account_id = '${me.account.id}'`)) as unknown[][];
@@ -292,6 +310,7 @@ const find = (folder: string, file: string): string[] => {
 /** Found by folder, so that a later route or page is covered on the day it lands. */
 const ROUTES = [
   ...["app/api/billing", "app/api/ops/v1"].flatMap((folder) => find(folder, "route.ts")),
+  "app/api/reports/advanced/route.ts",
   ...find("app/api/jobs", "route.ts").filter((f) => f.startsWith("app/api/jobs/billing-")),
 ];
 const PAGES = ["app/billing", "app/pricing"].flatMap((folder) => find(folder, "page.tsx"));
