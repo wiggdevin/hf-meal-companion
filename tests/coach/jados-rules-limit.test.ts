@@ -10,14 +10,15 @@ vi.mock("@/lib/server/auth", async (r) => ({ ...(await r<typeof import("@/lib/se
 
 import { GET } from "@/app/api/foods/rules-version/route";
 import { HttpError } from "@/lib/server/auth";
-import { act, applied, chicken, CHICKEN, freshPhone, line, meal, own, server, shown, undoSays } from "./fixtures/jados-phone";
+import { shiftCalendarDate } from "@/lib/dates/range";
+import { act, applied, chicken, CHICKEN, DATE, freshPhone, line, meal, own, server, shown, undoSays } from "./fixtures/jados-phone";
 import { STAMP } from "./fixtures/rules-stamp";
 
 beforeEach(async () => { await freshPhone(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it("JG-017: 31-day swap and Undo fit rules-version rate limit twice", async () => {
-  const dates = Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`);
+  const dates = Array.from({ length: 31 }, (_, i) => shiftCalendarDate(DATE, i));
   own({ "Oat bar": "allowed" }); for (const d of dates) await meal(d, line("Oat bar"));
   let reads = 0; server.onRules = () => { reads += 1; };
   const a = act("set_slot_meal", { date: undefined, dates, items: [chicken], title: "Chicken" });

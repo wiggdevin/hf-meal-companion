@@ -16,7 +16,7 @@ import type { Provenance } from "@/lib/types";
 
 export const COMPOSER_OFFLINE_COPY = `${ASSISTANT_NAME} needs a connection`;
 export const COACH_UNAVAILABLE_COPY = `${ASSISTANT_NAME} is unavailable right now. Try again in a minute.`;
-export const SUPERSEDED_COPY = "A newer change for this food replaced it.";
+export const SUPERSEDED_COPY = "A newer change replaced it.";
 export const asksAboutAnotherConversation = (text: string) =>
   /\b(?:other|another|different|previous|earlier|past|last)\s+(?:one\s+)?(?:chat|conversation|thread)\b/i.test(text);
 export function localDate(tz: string, at: Date = new Date()): string {
@@ -59,11 +59,20 @@ export const initialChatState = (threadId: string | null): ChatState => ({
 });
 const arrivalStatus = (action: CoachAction): "proposed" | "pending" => (needsConfirmation(action) ? "proposed" : "pending");
 const LIST_KINDS: ReadonlySet<string> = new Set(LIST_MARK_KINDS);
-const markTarget = (action: CoachAction) => (LIST_KINDS.has(action.kind) ? normalizeFoodName((action as { name: string }).name) : null);
+/** What an action marks or, when it waits for a tap, what it would set. */
+function targetsOf(a: CoachAction): string[] {
+  if (LIST_KINDS.has(a.kind)) return [normalizeFoodName((a as { name: string }).name)];
+  if (!needsConfirmation(a)) return [];
+  if (a.kind === "set_slot_meal") return (a.dates ?? []).map((date) => `:${a.slot}:${date}`);
+  const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
+  return a.kind === "set_targets" ? (a.dayType === "both" ? ["training", "rest"] : [a.dayType]).flatMap((day) => fields.map((f) => `:${day}:${f}`)) : fields.map((f) => `:profile:${f}`);
+}
+/** A newer one takes the place of an older one that still waits, when it sets all of it. Else the person would lose the rest: "2,300 on training days", then "2,000 on rest days". */
 const supersede = (entries: ChatAction[], incoming: readonly CoachAction[]): ChatAction[] => {
-  const targets = new Set(incoming.map(markTarget).filter((k) => k !== null));
-  return targets.size === 0 ? entries : entries.map((e): ChatAction =>
-    e.status === "proposed" && targets.has(markTarget(e.action) ?? "") ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : e);
+  const now = new Set(incoming.flatMap(targetsOf));
+  const replaced = (a: CoachAction) => { const own = targetsOf(a); return own.length > 0 && own.every((k) => now.has(k)); };
+  return now.size === 0 ? entries : entries.map((e): ChatAction =>
+    e.status === "proposed" && replaced(e.action) ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : e);
 };
 const patchAction = (state: ChatState, actionId: string, fn: (e: ChatAction) => ChatAction): ChatState => {
   const entry = state.actions.find((e) => e.action.actionId === actionId);

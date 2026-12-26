@@ -8,6 +8,7 @@
 import { IDBFactory } from "fake-indexeddb";
 import { vi } from "vitest";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
+import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { applyCoachAction, resetApplyState, undoCoachAction } from "@/lib/coach/apply-client";
 import type { ApplyActionContext, UndoToken } from "@/lib/coach/apply-shared";
 import type { AccountHandle } from "@/lib/device/account";
@@ -68,8 +69,9 @@ export const shown = (date = DATE, slot: SlotId = SLOT): string[] => {
 export const meal = (date: string, ...components: FoodComponent[]) =>
   saveItemOverride(date, SLOT, { baseMealId: null, components });
 
-export const apply = (action: CoachAction, rules: ApplyActionContext["rules"]) =>
-  applyCoachAction(action, { owner: TEST_USER, rules, tz: "UTC", fetchImpl: noRecord });
+/** Someone who taps Confirm on a card that asks for it. */
+export const apply = (action: CoachAction, rules: ApplyActionContext["rules"], today = DATE) =>
+  applyCoachAction(action, { owner: TEST_USER, rules, tz: "UTC", now: new Date(`${today}T08:00:00Z`), fetchImpl: noRecord, ...(needsConfirmation(action) ? { confirmed: true } : {}) });
 export async function applied(action: CoachAction, rules: ApplyActionContext["rules"]): Promise<UndoToken> {
   const result = await apply(action, rules);
   if (result.status !== "applied" || !result.token) throw new Error(`not applied: ${JSON.stringify(result)}`);

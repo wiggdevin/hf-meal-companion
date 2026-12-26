@@ -1,5 +1,7 @@
 # Decision 2026-12-08 — the coach asks first only before removing food-safety protection
 
+**Widened by `2026-12-25-coach-confirms-wider-changes.md`: new targets and changes to several days ask first too.**
+
 Owner decision (Devin), 2026-12-08. It narrows the audit 2026-12-08 AI-3 fix and keeps the
 ruling of 2026-09-15 (`2026-09-15-coach-applies-actions.md`) for every other action: the coach
 may change the app itself, and each change applies on its own with Undo.
