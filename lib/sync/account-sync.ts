@@ -5,6 +5,8 @@ import { isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/
 import { loadStore, setOnSave, setOnScheduleEdit } from "@/lib/store";
 import { pingWarm } from "@/lib/warm-client";
 import { msUntilNextLocalDay, targetDayRoll } from "@/lib/targets/day-roll";
+import { PROGRAM_CHANGED } from "@/lib/training/active-program";
+import { SCHEDULE_CHANGED } from "@/lib/training/schedule";
 import { restoreCachedPlanDays } from "./plan-cache";
 import { SYNCED_EVENT, syncedAnnouncements } from "./client";
 import { OUTBOX_QUEUED_EVENT } from "./outbox";
@@ -45,9 +47,10 @@ export function startAccountSync(h: AccountHandle, deps: AccountSyncDeps = {}): 
     timer = win.setTimeout(() => { timer = null; const next = announceScheduled; announceScheduled = false; run(next); },
       SAVE_DEBOUNCE_MS);
   };
-  const onQueued = () => scheduleRun(true);
+  const onQueued = () => scheduleRun(true), onPlan = () => scheduleRun(), PLAN_EVENTS = [PROGRAM_CHANGED, SCHEDULE_CHANGED];
   doc.addEventListener("visibilitychange", onVisible);
   win.addEventListener("online", onOnline); win.addEventListener(OUTBOX_QUEUED_EVENT, onQueued);
+  for (const event of PLAN_EVENTS) win.addEventListener(event, onPlan);
   setOnSave(() => scheduleRun());
   const queueSchedule = deps.queueSchedule ?? queueScheduleEdit;
   let scheduleChain: Promise<void> = Promise.resolve();
@@ -59,6 +62,7 @@ export function startAccountSync(h: AccountHandle, deps: AccountSyncDeps = {}): 
     stopped = true;
     doc.removeEventListener("visibilitychange", onVisible);
     win.removeEventListener("online", onOnline); win.removeEventListener(OUTBOX_QUEUED_EVENT, onQueued);
+    for (const event of PLAN_EVENTS) win.removeEventListener(event, onPlan);
     if (timer) win.clearTimeout(timer);
     if (midnight) win.clearTimeout(midnight);
     setOnSave(null); setOnScheduleEdit(null);

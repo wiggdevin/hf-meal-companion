@@ -3,7 +3,7 @@
 import { useMemo, type ReactNode } from "react";
 import Basket from "@/components/jados/Basket";
 import ShoppingList from "@/components/ShoppingList";
-import WeekCard, { weekArt } from "@/components/shopping/WeekCard";
+import WeekCard, { weekArt, type WeekCardProps } from "@/components/shopping/WeekCard";
 import type { Food } from "@/lib/foods";
 import type { Aisle } from "@/lib/foods/aisle";
 import { identityKey } from "@/lib/shopping/aggregate";
@@ -27,14 +27,14 @@ export type ShoppingViewProps = {
   recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
   foods?: readonly Pick<Food, "name" | "status">[]; storeName?: string | null; title?: string; attention?: ReactNode;
   overrides?: ReadonlyMap<string, Aisle>; onMoveSection?: (name: string, section: Aisle | null) => Promise<void>;
-  onStart: () => void; onStore: () => void; onAddFoods: () => void; onKitchen: (itemId: string) => void;
+  onStart: () => void; onStore: () => void; onAddFoods: () => void; opening?: WeekCardProps["opening"]; onKitchen: (itemId: string) => void;
   onShare?: (lines: ShoppingLine[]) => void; metric?: boolean; actions: ShoppingViewActions;
 };
 const NO_FOODS: readonly Pick<Food, "name" | "status">[] = [];
 
 /** The whole Shop page: what to do next, and the list. */
 export default function ShoppingView({ period, lines, pantry = [], recalls, foods = NO_FOODS, storeName = null, title,
-  attention, overrides, onMoveSection, onStart, onStore, onAddFoods, onKitchen, onShare, metric, actions }: ShoppingViewProps) {
+  attention, overrides, onMoveSection, onStart, onStore, onAddFoods, opening, onKitchen, onShare, metric, actions }: ShoppingViewProps) {
   const today = localToday(), left = lines.filter((l) => !l.checked).length;
   const art = useMemo(() => weekArt(lines.filter((l) => !l.checked && !l.ruleMark).map((l) => l.name), foods), [foods, lines]);
   const pantryCheckAction = (line: ShoppingLine) => {
@@ -44,7 +44,7 @@ export default function ShoppingView({ period, lines, pantry = [], recalls, food
   };
   return <div className="jados-shopping flex flex-col gap-4">
     <Basket pantry={pantry} lines={lines} add={actions.addItems} />
-    <WeekCard total={lines.length} left={left} storeName={storeName} art={art} onStart={onStart} onStore={onStore} onAddFoods={onAddFoods} />
+    <WeekCard total={lines.length} left={left} storeName={storeName} art={art} onStart={onStart} onStore={onStore} onAddFoods={onAddFoods} opening={opening} />
     <ShoppingList primaryCard title={title ?? (period ? shoppingRange(period.startDate, period.endDate) : "This week")} lines={lines}
       recalls={recalls} attention={attention} overrides={overrides} onShare={onShare} metric={metric}
       onMoveSection={onMoveSection ? (l, section) => onMoveSection(l.name, section) : undefined}

@@ -53,7 +53,7 @@ describe("JA-005: lib/meals/swap-recipes", () => {
       true, false, 1.5, { kcal: 750, protein: 52.5, carbs: 75, fat: 24 },
       [{ seq: 1, name: "Chicken breast, cooked", quantity: 150, unit: "g", kcal: 375 }],
       { label: "Add foods", href: "/foods" }, "Some recipes conflict with your Avoid list or food rules.",
-      { label: "Review food rules", href: "/settings" }, { label: "Review food rules", href: "/settings" }]);
+      { label: "Review food rules", href: "/foods#avoids" }, { label: "Review food rules", href: "/foods#avoids" }]);
     const account = bindAccount("11111111-1111-4111-8111-111111111111");
     try { localStorage.setItem(FOOD_PREF_REFS_KEY, JSON.stringify({ [account.userId]:
       { a2: { userRefId: "ref-chicken", syncedAt: "2026-12-13", status: "avoid", note: null } } }));

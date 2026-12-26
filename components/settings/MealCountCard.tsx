@@ -72,10 +72,9 @@ export default function MealCountCard({ shiftMinutes, slotTimes, mealsPerDay, ac
   const liveNote = isDirty ? " meals per day, not saved yet" : confirmedCount === null ? null
     : confirmedCount === savedCount ? " meals per day, saved" : ` — changed to ${confirmedCount} meals per day`;
 
-  return <section className="shell" aria-label="Meals per day"><div className="surface flex flex-col p-4">
+  return <section className="flex flex-col" aria-label="Meals per day">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0 flex-1"><h3 className={`m-0 ${ROW_TITLE}`}>Meals per day</h3>
-        <p className={`m-0 ${CAPTION}`}>Choose what fits your day.</p></div>
+      <h3 className={`m-0 min-w-0 flex-1 ${ROW_TITLE}`}>Meals per day</h3>
       <div role="group" aria-label="Meals per day" className="well inline-flex shrink-0 items-center p-1">
         <button ref={lessRef} type="button" aria-label="Fewer meals" disabled={shownCount <= MIN_MEALS_PER_DAY}
           onClick={() => step(-1)} className={STEP_BTN}>−</button>
@@ -124,5 +123,5 @@ export default function MealCountCard({ shiftMinutes, slotTimes, mealsPerDay, ac
         </div>
       </>}
     </DisclosurePanel>
-  </div></section>;
+  </section>;
 }

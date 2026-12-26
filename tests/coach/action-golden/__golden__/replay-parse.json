@@ -453,6 +453,287 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a29",
+      "flagged": [],
+      "kind": "move_workout",
+      "moves": [
+        {
+          "from": "2026-09-21",
+          "to": "2026-09-22",
+          "workout": "Upper Body"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a30",
+      "flagged": [],
+      "kind": "move_workout",
+      "everyWeek": true,
+      "moves": [
+        {
+          "from": "2026-09-21",
+          "to": "2026-09-22",
+          "workout": "Upper Body"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a31",
+      "flagged": [],
+      "kind": "move_workout",
+      "moves": [
+        {
+          "from": "2026-09-21",
+          "to": "2026-09-22",
+          "workout": "Upper Body"
+        },
+        {
+          "from": "2026-09-23",
+          "to": "2026-09-24",
+          "workout": "Lower Body"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a32",
+      "flagged": [],
+      "kind": "move_workout",
+      "everyWeek": true,
+      "moves": [
+        {
+          "from": "2026-09-21",
+          "to": "2026-09-22",
+          "workout": "Upper Body"
+        },
+        {
+          "from": "2026-09-23",
+          "to": "2026-09-24",
+          "workout": "Lower Body"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a33",
+      "flagged": [],
+      "kind": "change_exercises",
+      "workout": "Upper Body",
+      "date": "2026-09-21",
+      "changes": [
+        {
+          "remove": "Push-up",
+          "add": "Pike push-up"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a34",
+      "flagged": [],
+      "kind": "change_exercises",
+      "workout": "Upper Body",
+      "changes": [
+        {
+          "add": "Forearm plank"
+        },
+        {
+          "remove": "Superman pull"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a35",
+      "flagged": [],
+      "kind": "log_workout",
+      "modality": "endurance",
+      "title": "Run",
+      "start": "2026-09-18T14:30:00.000Z",
+      "end": "2026-09-18T15:00:00.000Z",
+      "tz": "America/New_York",
+      "distanceM": 5000,
+      "unit": "km",
+      "effort": 6,
+      "burned": 310
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a36",
+      "flagged": [],
+      "kind": "log_workout",
+      "modality": "strength",
+      "start": "2026-09-17T22:00:00.000Z",
+      "end": "2026-09-17T22:45:00.000Z",
+      "tz": "America/New_York"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a37",
+      "flagged": [],
+      "kind": "correct_amount",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "what": "Lunch at 12:30",
+      "foods": [
+        {
+          "name": "chicken breast",
+          "grams": 200,
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000011",
+          "was": 150
+        },
+        {
+          "name": "Rice",
+          "grams": 75.5,
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+          "was": 100
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a38",
+      "flagged": [],
+      "kind": "mark_eaten",
+      "date": "2026-09-18",
+      "slot": "meal-2"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a39",
+      "flagged": [],
+      "kind": "mark_not_eaten",
+      "date": "2026-09-17",
+      "slot": "meal-5"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a40",
+      "flagged": [],
+      "kind": "log_meal",
+      "date": "2026-09-18",
+      "slot": "meal-3",
+      "title": "Chicken",
+      "items": [
+        {
+          "name": "chicken",
+          "foodRefId": "3f1b1a2c-0000-4000-8000-000000000011",
+          "catalogFoodRevisionId": 77,
+          "kcalPer100g": 165,
+          "proteinPer100g": 31,
+          "carbsPer100g": 0,
+          "fatPer100g": 3.6,
+          "verdict": "allowed",
+          "grams": 150
+        }
+      ],
+      "at": "12:30",
+      "instead": true
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a41",
+      "flagged": [],
+      "kind": "set_meal_times",
+      "times": [
+        {
+          "slot": "meal-2",
+          "time": "13:00"
+        },
+        {
+          "slot": "meal-4",
+          "time": null
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a42",
+      "flagged": [
+        "cake"
+      ],
+      "kind": "plan_meals",
+      "meals": [
+        {
+          "date": "2026-09-18",
+          "slot": "meal-4",
+          "title": "Chicken",
+          "items": [
+            {
+              "name": "chicken",
+              "foodRefId": "3f1b1a2c-0000-4000-8000-000000000011",
+              "catalogFoodRevisionId": 77,
+              "kcalPer100g": 165,
+              "proteinPer100g": 31,
+              "carbsPer100g": 0,
+              "fatPer100g": 3.6,
+              "verdict": "allowed",
+              "grams": 150
+            }
+          ]
+        },
+        {
+          "date": "2026-09-19",
+          "slot": "meal-4",
+          "title": "Chicken & cake",
+          "items": [
+            {
+              "name": "chicken",
+              "foodRefId": "3f1b1a2c-0000-4000-8000-000000000011",
+              "catalogFoodRevisionId": 77,
+              "kcalPer100g": 165,
+              "proteinPer100g": 31,
+              "carbsPer100g": 0,
+              "fatPer100g": 3.6,
+              "verdict": "allowed",
+              "grams": 150
+            },
+            {
+              "name": "cake",
+              "foodRefId": "3f1b1a2c-0000-4000-8000-000000000012",
+              "catalogFoodRevisionId": 77,
+              "kcalPer100g": 390,
+              "proteinPer100g": 5,
+              "carbsPer100g": 55,
+              "fatPer100g": 17,
+              "verdict": "blocked",
+              "grams": 80
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

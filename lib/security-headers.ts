@@ -13,6 +13,8 @@ export const CSP_ENFORCE = false;
 export const PAGE_CSP_HEADER = CSP_ENFORCE ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only";
 export const NONCE_HEADER = "x-nonce";
 export const OSM_TILES = "https://tile.openstreetmap.org";
+/** The pictures of products from shops. */
+export const SHOP_IMAGES = "https://cdn.shopify.com";
 export function makeNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -33,7 +35,7 @@ export function pagePolicy(nonce: string, opts: { dev?: boolean; supabaseUrl?: s
     ["default-src", ["'self'"]],
     ["script-src", ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'", "'wasm-unsafe-eval'", ...(opts.dev ? ["'unsafe-eval'"] : [])]],
     ["style-src", ["'self'", "'unsafe-inline'"]],
-    ["img-src", ["'self'", "blob:", "data:", ...https, OSM_TILES]],
+    ["img-src", ["'self'", "blob:", "data:", ...https, OSM_TILES, SHOP_IMAGES]],
     ["media-src", ["'self'", "blob:", "data:"]],
     ["font-src", ["'self'", "data:"]],
     ["connect-src", ["'self'", ...supabase]],

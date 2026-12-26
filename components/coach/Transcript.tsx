@@ -50,7 +50,7 @@ const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
       reason={e.reason} nutritionUnchecked={e.nutritionUnchecked} already={e.already} notices={e.notices}
       canUndo={e.token !== undefined || e.serverUndoable === true}
       busy={isCoachActionApplying(e.action.actionId) || e.status === "undoing"}
-      onUndo={() => onUndo?.(e)} onRetry={() => onRetryAction?.(e.action.actionId)}
+      onUndo={() => onUndo?.(e)} onRetry={e.closed ? undefined : () => onRetryAction?.(e.action.actionId)}
       onConfirm={() => onAnswerAction?.(e.action.actionId, true)}
       onDismiss={() => onAnswerAction?.(e.action.actionId, false)} />
   );

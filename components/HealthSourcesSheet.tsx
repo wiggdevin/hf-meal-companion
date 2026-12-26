@@ -34,6 +34,7 @@ const SHORTCUT_SAMPLE_JSON = JSON.stringify({
 
 const ouraReturnTo = (): string | undefined => {
   const { pathname, search, hash, origin } = window.location;
+  if (pathname === "/settings") return "/settings#health"; // The row that shows Oura.
   if (pathname !== "/train" && pathname !== "/body") return undefined;
   return safeReturnTo(`${pathname}${search}${hash}`, origin) ?? pathname;
 };

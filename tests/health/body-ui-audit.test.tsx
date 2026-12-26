@@ -123,6 +123,13 @@ describe("HealthSourcesSheet Oura start", () => {
     expect(oauthReturnTo(`nonce.${Buffer.from(returnTo).toString("base64url")}`, window.location.origin)).toBe(returnTo);
   });
 
+  it("comes back to the row of Settings that shows Oura", async () => {
+    health.connect.mockResolvedValue(undefined);
+    await connectAt("/settings");
+    expect(health.connect.mock.calls[0][1]).toEqual({ returnTo: "/settings#health" });
+    expect(oauthReturnTo(`nonce.${Buffer.from("/settings#health").toString("base64url")}`, window.location.origin)).toBe("/settings#health");
+  });
+
   it("leaves returnTo to the server default anywhere but /body", async () => {
     health.connect.mockResolvedValue(undefined);
     await connectAt("/onboarding");

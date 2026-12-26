@@ -16,6 +16,7 @@ import { buildCoachContext } from "@/lib/server/coach-context";
 import { logErr } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
+import { waitingText } from "@/lib/coach/actions/confirm";
 import { fastPathAction, fastPathReply, fastSuggestionReply } from "@/lib/server/coach-turn/fast-path-copy";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
@@ -92,7 +93,7 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
         preGroundMs = Date.now() - started;
         if (policy?.actions.length === 1 && !policy.recipeRefusals.length) {
           return fastOutcome({
-            content: [fastPathReply(policy.actions[0], kit.blocks.today), ...policy.logNotices].join(" "), messages: "plain",
+            content: waitingText([fastPathReply(policy.actions[0], kit.blocks.today), ...policy.logNotices].join(" "), policy.actions), messages: "plain",
             provenance: localAvoid ? BY_APP : JEV_INTENT, intent: actionIntent,
             bodyIntent: actionIntent === "show_chart" ? undefined : actionIntent,
             intentMs, groundMs: preGroundMs, calls: [], toolsUsed: [], actions: policy.actions, fastPath: true, ok: true, reason: "none", recordIntent,

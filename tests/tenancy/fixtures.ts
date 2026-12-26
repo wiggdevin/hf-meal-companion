@@ -64,6 +64,7 @@ const DEFS: Record<string, Def> = {
     expires_at: new Date(Date.now() + 60_000).toISOString() }), { amount_usd: 0.02 }),
   ai_spend_user_days: key(() => ({ day: day41() }), { spent_usd: 0.5 }, { spent_usd: 0.75 }),
   api_tokens: id(() => ({ label: "tenancy", token_hash: hex() }), { label: "touched" }),
+  calendar_connections: own({ oauth: "sealed" }, { lost_at: TS }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),
   change_log: key(() => ({ seq: randSeq() }), { entity: "water_log", entity_key: "tenancy", rev: 1, op: "create" }, { rev: 2 }),
@@ -85,6 +86,8 @@ const DEFS: Record<string, Def> = {
     return mk(t, { user_id: o, kind: "dislike", key: k }, { receipt_id }, { key: `${k} touched` });
   }), coach_intent_events: key(() => ({ latency_ms: randSeq() }),
     { fast_path_taken: false, fallback_reason: "none" }, { fast_path_taken: true }),
+  coach_memories: key(() => ({ id: uid() }), { topic: "schedule", body: "Trains at 6 am", basis: "said" }, { body: "touched" }),
+  coach_memory_settings: own({ learning: true }, { learning: false }),
   coach_messages: id(async (o) => ({ role: "user", seq: 1, content: "tenancy",
     thread_id: await par("coach_threads", o, { kind: "plan" }) }), { content: "touched" }),
   coach_threads: id({ title: "tenancy" }, { title: "touched" }), constraint_profiles: own({ notes: "tenancy" }, { notes: "touched" }),
@@ -127,6 +130,7 @@ const DEFS: Record<string, Def> = {
     const [entry_id, food_ref_id] = await Promise.all([par("log_entries", o), foodRef(o)]);
     return mk(t, { id: uid() }, { entry_id, seq: 1, qty: 1, unit: "g", food_ref_id, snapshot: {}, grams: 100 }, { grams: 50 });
   }), media_objects: key((o) => ({ path: `media/${o}/${uid()}.jpg` }), { kind: "image", bytes: 3 }, { bytes: 4 }),
+  notification_devices: id(() => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${uid()}`, p256dh: "B".repeat(87), auth: "a".repeat(22) }), { show_words: true }),
   oauth_states: raw((t, o) => mk(t, { state_hash: hex() }, { provider: "oura", user_id: o, expires_at: TS }, { consumed_at: TS })),
   plan_days: dated({}, { floor_day: true }),
   recipe_consumed_requests: key(() => ({ request_id: uid() }), () => ({ local_date: randDate(), slot_id: "meal-1",
@@ -147,7 +151,8 @@ const DEFS: Record<string, Def> = {
   }, { recipe_name: "Touched recipe" }), recipe_plan_state: own({ rev: 1 }, { rev: 2 }), recipe_items: raw(async (t, o) => {
     const [recipe_revision_id, food_ref_id] = await Promise.all([par("recipe_revisions", o), foodRef(o)]);
     return mk(t, { recipe_revision_id, seq: 1 }, { qty: 1, unit: "g", food_ref_id, grams: 100 }, { grams: 50 });
-  }), recipe_revisions: raw(async (t, o) => mk(t, { id: uid() }, { recipe_id: await par("recipes", o), rev: 1 }, { rev: 2 })),
+  }), reminders: key(() => ({ id: uid() }), { body: "Stretch", at_time: "08:00", on_date: "2040-01-01", time_zone: "UTC" }, { body: "touched" }),
+  recipe_revisions: raw(async (t, o) => mk(t, { id: uid() }, { recipe_id: await par("recipes", o), rev: 1 }, { rev: 2 })),
   recipes: id({ name: "tenancy", servings: 1 }, { name: "touched" }),
   shopping_lines: id(async (o) => ({ period_id: await par("shopping_periods", o), origin: "manual",
     name: "Tenancy rice", category: "manual", purchase_conversion_status: "unknown" }), { note: "touched" }),

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { agentPrefsOf } from "@/lib/agent-prefs";
 import { HttpError } from "@/lib/server/auth";
 import { readUserSettings } from "@/lib/server/query-helpers";
 import { legacyProfileIdsFor, profileInstancesForLegacyFlags, type LegacyPreferenceFlag } from "@/lib/policy/profiles/legacy-flags";
@@ -31,7 +32,7 @@ export async function readLegacySettings(client: SupabaseClient, userId: string)
   const prefs = row?.diet_prefs ?? {}, rawFlags = prefs.flags === undefined ? [] : prefs.flags;
   const readable = typeof prefs === "object" && !Array.isArray(prefs) && Array.isArray(rawFlags) && rawFlags.every(isKnownFlag);
   const flags = normalizePreferenceFlags(Array.isArray(rawFlags) ? rawFlags.filter((f): f is string => typeof f === "string") : []);
-  return { flags: flags as LegacyPreferenceFlag[], readable, since: row?.changed_at ?? row?.onboarded_at ?? "1970-01-01T00:00:00.000Z" };
+  return { flags: flags as LegacyPreferenceFlag[], readable, agent: agentPrefsOf(prefs), since: row?.changed_at ?? row?.onboarded_at ?? "1970-01-01T00:00:00.000Z" };
 }
 export const readAccountProfileInstances = async (client: SupabaseClient, userId: string) =>
   (await readAccountProfileSets(client, userId)).all;

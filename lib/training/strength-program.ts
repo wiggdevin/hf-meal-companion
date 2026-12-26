@@ -57,6 +57,9 @@ const EXTENDED_LOOKUP = (() => {
 })();
 
 export const movementCategory = (name: string): MovementCategory | undefined => EXTENDED_LOOKUP.get(exerciseKey(name))?.category;
+/** The movements that the app has a picture and a guide for, by what they train. */
+export const movementsFor = (equipment: Equipment): Record<MovementCategory, readonly string[]> =>
+  ({ ...CATALOG[equipment], core: EXTRA_MOVEMENT_POOLS.core[equipment], mobility: MOBILITY_POOL });
 export const allCatalogMovements = (): readonly string[] => [...EXTENDED_LOOKUP.values()].map((e) => e.canonical);
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

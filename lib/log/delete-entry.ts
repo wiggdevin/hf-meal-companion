@@ -24,8 +24,8 @@ const mirrorRow = (h: AccountHandle, entryId: string): Promise<Row | undefined |
   getRow(h, "log_entries", entryId).then((r) => r as Row | undefined, (e) => { if (!isCurrent(h)) throw e; return "unreadable"; });
 
 export async function forgetLoggedEntry(date: string, entryId: string, h: AccountHandle = accountHandle(),
-  /** `onRemoved` runs once the card is gone; the rest can take as long as the network does. */
-  opts: { expectRev?: number; onRemoved?: () => void } = {}): Promise<"done" | "conflict"> {
+  /** `onRemoved` runs once the card is gone, `onRecorded` once the delete is kept; the rest can take as long as the network does. */
+  opts: { expectRev?: number; onRemoved?: () => void; onRecorded?: () => void } = {}): Promise<"done" | "conflict"> {
   const deferred = await forgetDeferred(h, entryId);
   const mirror = await mirrorRow(h, entryId);
   const mirrored = typeof mirror === "object" && typeof mirror?.rev === "number" ? mirror.rev : null;
@@ -38,10 +38,10 @@ export async function forgetLoggedEntry(date: string, entryId: string, h: Accoun
   // A waiting entry that a sync is sending right now needs its delete kept, or it comes back from the server.
   if (deferred !== "sending" && (neverOnTheWire(records, queued, mirror, card, entryId)
     || (deferred === "waiting" && !(await isCommitting(entryId)) && nothingSent(records, queued, mirror, entryId)))) {
-    await clearPending(h, entryId);
+    await clearPending(h, entryId); opts.onRecorded?.();
     return "done";
   }
-  await markDeleted(h, entryId, { confirmed: mirrored !== null, expectRev: opts.expectRev });
+  await markDeleted(h, entryId, { confirmed: mirrored !== null, expectRev: opts.expectRev }); opts.onRecorded?.();
   return (await finishDelete(h, entryId)) === "conflict" ? "conflict" : "done";
 }
 
