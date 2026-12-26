@@ -11,7 +11,7 @@ import { jsonRes } from "@/tests/coach/_w4c1_helpers";
 import { barcodeResponse } from "@/tests/coach/editors/fixtures";
 import { resetTestAccount } from "@/tests/helpers/account";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn(), push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/coach", useRouter: () => ({ back: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/components/BarcodeScanSheet", () => ({
   default: ({ onClose }: { onClose: () => void }) => (
     <div role="dialog" aria-label="Scan"><button type="button" onClick={onClose}>Close scan</button></div>

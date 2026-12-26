@@ -7,7 +7,7 @@ import NotFound from "@/app/not-found";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 
 const nav = vi.hoisted(() => ({ back: vi.fn(), push: vi.fn(), replace: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => nav }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/coach", useRouter: () => nav }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a>,
 }));

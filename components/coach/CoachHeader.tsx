@@ -1,5 +1,6 @@
 "use client";
 import { MessagesSquare, SquarePen, X } from "lucide-react";
+import { usePathname } from "next/navigation";
 import CompanionFace, { StateName } from "@/components/dash/DashFace";
 import type { Expression } from "@/components/dash/companions";
 import { UNREAD_SUFFIX, useHasUnread } from "@/components/coach/unread-threads";
@@ -14,7 +15,7 @@ export default function CoachHeader({
   scope: ChatScope; thinking: boolean; onClose: () => void; onConversations?: () => void; count?: number;
   onNewThread?: () => void; newThreadDisabled?: boolean; source?: string | null; onRemoveSource?: () => void; doneLabel?: string | null;
 }) {
-  const base = useDockComposerState(true).expression ?? (thinking ? "think" : "idle"), unread = useHasUnread();
+  const base = useDockComposerState(true).expression ?? (thinking ? "think" : "idle"), unread = useHasUnread(), pathname = usePathname();
   const expression: Expression = thinking || base === "think" ? "think" : source ? "look" : doneLabel ? "done" : base;
   const stateKey = expression === "think" ? "thinking" : expression === "look" ? "looking"
     : doneLabel || expression === "done" ? "done" : "idle";
@@ -29,7 +30,7 @@ export default function CoachHeader({
         <span className={styles.scope} data-scope={scope.kind}>
           {dot ? <span className={styles.scopeDot} data-thinking={expression === "think" || undefined} aria-hidden="true" />
             : <StateName state={expression} />}
-          <span className={styles.scopeLabel}>{scopeLabel(scope)}</span>
+          <span className={styles.scopeLabel}>{scopeLabel(scope, pathname)}</span>
         </span>
       </div>
       <div className={styles.actions}>
