@@ -14,7 +14,8 @@ import { EATEN_LOGGED_NAME } from "@/lib/plan/eaten-estimate";
 import { resolveDay } from "@/lib/resolve";
 import { __resetStoreCache, getDay, loadStore, saveStore, updateDay } from "@/lib/store";
 import { todayResolveInputs } from "@/lib/today/resolve-inputs";
-import { allOps } from "@/lib/sync/idb";
+import { deferredKey } from "@/lib/log/deferred-store";
+import { allOps, putMeta, putRow } from "@/lib/sync/idb";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { LoggedFood, SlotId, StoredDay } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -153,6 +154,16 @@ describe("a meal that it leaves alone", () => {
   it("does not count a meal twice when the log has it", async () => {
     day({ extras: [{ id: "e1", foodId: "x", name: "Burger", portionLabel: "1", qty: 1, macros: OWN.components[0].macros, at: EATEN, slot: LUNCH } as LoggedFood] });
     await nothing(action("mark_eaten"), "Your log has Burger for Meal 2 already."); expect(await run(action("mark_eaten", { slot: "meal-3" })), "another meal").toMatchObject({ status: "applied" });
+  });
+  it.each([
+    ["was sent just now", (id: string, slot: SlotId) => putRow(h, "log_entries", id, { id, slot })],
+    ["still waits for the network", (id: string, slot: SlotId) => putMeta(h, deferredKey(id), { entryId: id, slot })],
+  ])("knows the meal of a log that %s, though its card has no slot yet", async (_name, keep) => {
+    const card = (id: string, name: string) => ({ id, foodId: "catalog:1", name, portionLabel: "1", qty: 1, macros: OWN.components[0].macros, at: EATEN }) as LoggedFood; day({ extras: [card("e1", "Burger")] }); await keep("e1", LUNCH);
+    await nothing(action("mark_eaten"), "Your log has Burger for Meal 2 already."); expect(await run(action("mark_eaten", { slot: "meal-3" })), "another meal").toMatchObject({ status: "applied" });
+    await saveEatenSlot(DATE, LUNCH, EATEN, EATEN); const off = action("mark_not_eaten"), done = await run(off); day({ extras: [{ ...card("e1", "Burger"), slot: LUNCH }] }); await takeBack(off, done); expect(meal().eaten, "the same log, with its slot now").toBe(true);
+    const again = action("mark_not_eaten"), taken = await run(again); day({ extras: [{ ...card("e1", "Burger"), slot: LUNCH }, card("e2", "Tea")] }); await keep("e2", LUNCH);
+    await expect(takeBack(again, taken)).rejects.toThrow("Your log has Tea for Meal 2 now, so Undo left it alone."); expect(meal().eaten).toBe(false);
   });
   it("does not take the mark off a meal that counts from the log", async () => {
     day({ eaten: { [LUNCH]: EATEN }, itemOverrides: { [LUNCH]: { baseMealId: null, components: [], title: EATEN_LOGGED_NAME } } }); await nothing(action("mark_not_eaten"), "Meal 2 counts from what you logged");
