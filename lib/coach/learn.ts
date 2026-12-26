@@ -8,7 +8,7 @@ import { z } from "zod";
 import { checkFact, FACT_TOPICS, factWords, type CoachFact, type FactTopic, type MemoryOp } from "@/lib/coach/account-memory";
 import {
   A_TIME, AGAINST, AIMS, ALWAYS, CHANGED, CHANGES, CUTS, DATED, FILLER, FIRST_PERSON, FOOD_SAID, FORGETS, GOALS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NO_FOOD, NOT_PLAIN, NOT_SURE, NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER,
-  PEOPLE, PLAIN, QUESTION, REMINDS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
+  PEOPLE, PLAIN, QUESTION, REACTS_TO, REMINDS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
 } from "@/lib/coach/learn-words";
 import type { MemoryAsk } from "@/lib/coach/memory-note";
 import { mentionsSymptom } from "@/lib/profile/taste-safety";
@@ -54,9 +54,15 @@ const same = (a: string, b: string) => factWords(a) === factWords(b) || (sorted(
 const sentences = (text: string) => text.split(/(?<=[.!?])(?=\s)|(?=\n)/);
 const holds = (text: string, words: string) => ` ${spaced(text)} `.includes(` ${words} `);
 const CLAUSE = /[,;:]\s|\s[–—-]\s|\sbut\s|\sand\s(?=(?:i|i['’]?m|never|do ?n['’]?t|do not|hate)\b)|\sbecause\s(?=(?:i|i['’]?m|my|we|it|they)\b)|\s(?=(?:so |then )?(?:what|what['’]?s|how|should|can you|could you|can i|could i|which|where should|when should)\b)/i;
-const isRule = (text: string) => { const c = checkFact(text); return (!c.ok && c.why === "food_rule") || LEAVES_OUT.test(factWords(text)); };
+const REMINDER_LEAD = /^\W*(?:please )?(?:(?:can|could|will|would) you (?:please )?)?(?:remember|note|keep in mind)(?: that)?[\s:,]+/i;
+const isRule = (text: string) => { const c = checkFact(text), words = factWords(text); return (!c.ok && c.why === "food_rule") || LEAVES_OUT.test(words) || (mentionsSymptom(text) && REACTS_TO.test(words)); };
 /** They tell a food rule: not "can I have fish?", not "log my burger without cheese". */
-const tellsRule = (message: string) => sentences(message).some((s) => { const words = factWords(s); return !s.trim().endsWith("?") && !QUESTION.test(words) && !ORDERS.test(words) && isRule(s); });
+const tellsRule = (message: string) => sentences(message).some((s) => {
+  const words = factWords(s), asked = s.trim().endsWith("?") || QUESTION.test(words);
+  if ((asked && !REMINDS.test(words)) || ORDERS.test(words)) return false;
+  const told = s.replace(REMINDER_LEAD, "");
+  return isRule(told) || told.split(CLAUSE).some(isRule);
+});
 
 /** Around a plain statement: a filler, a question, an order or another plain one. "When I travel", "because my gym is closed" and "sorry, 7" say more.
  * "What can I have tonight?" makes "I work late" one evening, and does nothing to a statement that `stays`. */
@@ -210,13 +216,18 @@ export function withoutMemoryClaims(reply: string, learned: Learned, message: st
 /** "I'll remember that you train at noon." says nothing else. "Noted, have lentil soup." does. */
 const BARE = new Set("remember keep kept keeping mind note noted memory add added save saved got forget forgotten bear make made sure going go time now next great good done new detail details update updated coach store stored you your allergy allergies allergic diet".split(" ").map(stem));
 const bare = (sentence: string, told: string[]) => stems(sentence).every((w) => BARE.has(w) || (told.includes(w) && !/[,;:]/.test(sentence)));
-/** "I'll remember that" is only true when the line under the reply says so. `acted`: the turn did something that the reply may note. */
-export function honest(reply: string, learned: Learned, { message, acted }: { message: string; acted: boolean }): string {
-  if (!isPromise(reply, acted)) return reply;
+/** "I'll remember that" is only true when the line under the reply says so. `acted`: the turn did something that the reply may note.
+ * `ruleHandled`: a food rule card or list action came with it. `tasteCard`: a taste card asks for it. */
+export function honest(
+  reply: string, learned: Learned,
+  { message, acted, ruleHandled = false, tasteCard = false }: { message: string; acted: boolean; ruleHandled?: boolean; tasteCard?: boolean },
+): string {
+  const toldRule = tellsRule(message), rule = !ruleHandled && toldRule && !reply.includes(BELONGS_IN_RULES), promise = isPromise(reply, acted);
+  if (!rule && (!promise || tasteCard || toldRule)) return reply;
   const words = factWords(sentences(message).filter((s) => { const w = factWords(s); return !QUESTION.test(w) || REMINDS.test(w); }).join(" ")), kept = learned.ops.length > 0 || learned.known;
-  const said = tellsRule(message) ? BELONGS_IN_RULES : !kept && !learned.asks.length && (FIRST_PERSON.test(words) || REMINDS.test(words)) && !ONCE.test(words) ? NOT_LEARNED : null;
+  const said = rule ? BELONGS_IN_RULES : !kept && !learned.asks.length && (FIRST_PERSON.test(words) || REMINDS.test(words)) && !ONCE.test(words) ? NOT_LEARNED : null;
   // Under the reply it still asks: "Shall I remember this?"
-  const asks = !kept && learned.asks.length > 0;
+  const asks = !rule && !kept && learned.asks.length > 0;
   if (!said && !asks) return reply;
   const rest = sentences(reply).filter((s) => !(isPromise(s.trim(), acted) && bare(s, stems(message)))).join("").trim();
   return said ? `${rest}\n\n${said}`.trim() : rest || "Okay.";

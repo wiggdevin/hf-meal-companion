@@ -18,7 +18,7 @@ import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
 import { reaskMessage, reaskNextStep } from "@/lib/coach/reask";
-import { honest, withoutTastes } from "@/lib/coach/learn";
+import { honest, NOTHING_LEARNED, withoutTastes } from "@/lib/coach/learn";
 import { accountFoodNames } from "@/lib/coach/memory";
 import { appendLookupSources } from "@/lib/coach/lookup-sources";
 import { nextBestAction } from "@/lib/coach/next-action";
@@ -205,9 +205,11 @@ export async function modelReply(
   }
   if (!checked.replaced && composed.length && state.suggestMessage && !content.includes(state.suggestMessage)) content = `${content} ${state.suggestMessage}`;
   const tasteCard = tasteChips !== null || blocks.some((b) => b.kind === "dietary_profile_proposal");
-  const learned = tasteCard || actions.some((a) => (LIST_MARK_KINDS as readonly string[]).includes(a.kind)) ? withoutTastes(state.learned) : state.learned;
+  const listAction = actions.some((a) => (LIST_MARK_KINDS as readonly string[]).includes(a.kind));
+  const finalAnswer = step.kind === "final" && !groundingLate;
+  const learned = !finalAnswer ? NOTHING_LEARNED : tasteCard || listAction ? withoutTastes(state.learned) : state.learned;
   const was = learned.ops.flatMap((o) => learned.was[o.id] ? [[o.id, learned.was[o.id]] as const] : []);
-  if (!tasteCard) content = honest(content, learned, { message: req.text, acted: actions.length > 0 });
+  if (finalAnswer && !ruleProposal) content = honest(content, learned, { message: req.text, acted: actions.length > 0, ruleHandled: listAction, tasteCard });
   const rules = state.rules !== undefined || !composed.length ? state.rules
     : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,
       now: turn.now, deadlineAt: turn.replyDeadlineAt, judge: async () => undefined, cards: composed })).rules;

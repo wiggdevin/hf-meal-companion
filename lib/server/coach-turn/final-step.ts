@@ -34,6 +34,7 @@ export async function settleFinalStep(
 ): Promise<"retry" | "done"> {
   const { client, admin, userId, req, deps, newId, replyDeadlineAt } = turn;
   const { profile, turnAbort, turnPorts } = kit, { context } = env;
+  state.learned = NOTHING_LEARNED;
   const recipeWidget = req.surface === "recipes";
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
   let scopeDropped: string | null = null;
@@ -81,6 +82,7 @@ export async function settleFinalStep(
     resolveGroundedLogged({ names: new Set(), refs: new Set() }); turnAbort.abort();
     state.actions = []; state.logPolicyNotices = []; state.recipeRefusals = [];
     state.actionClarifications = [OUT_OF_TIME_GROUNDING]; state.groundingLate = true; state.rules = null;
+    state.learned = NOTHING_LEARNED;
     return "done";
   }
   if (!state.blocks.length && state.composed.length >= 2) state.blocks = validatedBlocks(hydrateComparison(newId(), state.composed));
@@ -129,6 +131,7 @@ export async function settleFinalStep(
   if (!state.actionClarifications.length && claimFlagged) {
     if (round < TURN_LIMITS.maxToolCalls) {
       state.claimCorrectionRequested = true;
+      state.learned = NOTHING_LEARNED;
       state.transcript.push("SYSTEM: Your reply claimed an action but `actions` was empty; reply again with the same final and the action in `actions`.");
       return "retry";
     }
@@ -137,6 +140,7 @@ export async function settleFinalStep(
   if (!state.claimCorrectionRequested && !recipeWidget && !actions.length && !state.composed.length
     && !(finalStep.suggestions ?? []).length && claimsChart(reply, state.blocks.length) && round < TURN_LIMITS.maxToolCalls) {
     state.claimCorrectionRequested = true;
+    state.learned = NOTHING_LEARNED;
     state.transcript.push("SYSTEM: Your reply refers to a chart or breakdown but no block came with it; reply again with the block, or without that reference.");
     return "retry";
   }

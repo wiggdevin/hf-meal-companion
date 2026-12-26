@@ -1,5 +1,7 @@
 /** What the coach remembers reaches its model in every chat, as data, for the person who asks and nobody else. */
 import { describe, expect, it, vi } from "vitest";
+import { BELONGS_IN_RULES } from "@/lib/coach/learn";
+import { OUT_OF_TIME_GROUNDING, TURN_REPLY_DEADLINE_MS } from "@/lib/coach/turn";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { messageMemory } from "@/lib/coach/memory-note";
 import { emptyPorts, finalStep, makeDb, modelSteps, msgWrites, noClassify, promptOf, replyOf, stubCoachEnv, turnReq, uid, type Row } from "./_w4c3_turn_harness";
@@ -120,5 +122,59 @@ describe("what a turn learns", () => {
     expect(seen).toMatchObject([{ memory: [{ status: "kept", body: "Trains at noon on weekdays" }] }]);
     const { res } = await say(ME, "I had 100 g rice for breakfast", { text: "Noted. Rice is on your plate.", actions: [log] }, { deps: { ports: emptyPorts({ searchFoods: async () => [food] }) } });
     expect(replyOf(res), "it notes a meal").not.toContain("not in my memory");
+  });
+  it("tells the person allergies belong in food rules on a remember question", async () => {
+    const asked = await say(ME, "Can you remember that I'm allergic to kiwi?", { text: "I'll remember that.", memory: [] });
+    expect(replyOf(asked.res)).toBe(BELONGS_IN_RULES);
+  });
+  it("adds the food-rules notice even without a promise to remember, unless a food rule card or list action came with it", async () => {
+    const plain = await say(ME, "I'm allergic to almonds", { text: "Got it, I'll avoid almonds in your meals.", memory: [] });
+    expect(replyOf(plain.res)).toBe(`Got it, I'll avoid almonds in your meals.\n\n${BELONGS_IN_RULES}`);
+
+    const withRuleCard = await say(ME, "I'm allergic to peanuts", { text: "Got it, I'll avoid peanuts in your meals.", memory: [] });
+    expect((withRuleCard.calls.blocks as Row[])[0]).toMatchObject({ kind: "dietary_profile_proposal", profileId: "allergy_peanut" });
+    expect(replyOf(withRuleCard.res)).toBe("Got it, I'll avoid peanuts in your meals.");
+
+    const almond = { foodRefId: uid("1b"), name: "almonds", brand: null, kcalPer100g: 579, proteinPer100g: 21, carbsPer100g: 22, fatPer100g: 50, prefStatus: null };
+    const withAvoid = await say(ME, "I'm allergic to almonds", { text: "Almonds are on your avoid list now.", actions: [{ kind: "add_to_avoid", name: "almonds" }], memory: [] },
+      { deps: { ports: emptyPorts({ searchFoods: async () => [almond] }) } });
+    expect(replyOf(withAvoid.res)).toBe("Almonds are on your avoid list now.");
+  });
+  it("still adds the food-rules notice beside a taste card, while an ordinary taste stays untouched", async () => {
+    const withTasteCard = await say(ME, "I'm allergic to almonds and I love mango", { text: "Got it, I'll avoid almonds in your meals.", memory: [] });
+    expect((withTasteCard.calls.blocks as Row[])[0]).toMatchObject({ kind: "dietary_profile_proposal", profileId: "food_preferences" });
+    expect(replyOf(withTasteCard.res)).toBe(`Got it, I'll avoid almonds in your meals.\n\n${BELONGS_IN_RULES}`);
+
+    const tasteOnly = await say(ME, "I love mango", { text: "Mango is a great pick.", memory: [] });
+    expect((tasteOnly.calls.blocks as Row[])[0]).toMatchObject({ kind: "dietary_profile_proposal", profileId: "food_preferences" });
+    expect(replyOf(tasteOnly.res)).toBe("Mango is a great pick.");
+  });
+  it("drops what was learned when grounding runs out of time", async () => {
+    const log = { kind: "log_meal", date: "2026-12-24", slot: "meal-1", items: [{ name: "rice", grams: 100 }] };
+    vi.useFakeTimers();
+    try {
+      const d = makeDb({}), generate = modelSteps(finalStep("Okay.", { actions: [log], memory: [NOON] }));
+      let n = 10;
+      const pending = runTurn(d.client, d.client, ME, { ...turnReq("I train at noon on weekdays", { showsMemory: true }), tz: "America/New_York" } as never,
+        { classifyIntent: noClassify(), generate: generate as never, ports: emptyPorts({ searchFoods: () => new Promise(() => {}) }) as never,
+          now: () => Date.now(), startedAt: Date.now(), newId: () => uid(String(n++)) } as never);
+      await vi.advanceTimersByTimeAsync(TURN_REPLY_DEADLINE_MS + 100);
+      const res = await pending, saved = msgWrites(d.writes).find((w) => w.row.role === "assistant")!.row;
+      expect(replyOf(res)).toBe(OUT_OF_TIME_GROUNDING);
+      expect(Object.keys(saved.tool_calls as Row).filter((k) => k.startsWith("memory"))).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("drops what was learned when a retry aborts instead of finishing", async () => {
+    const d2 = makeDb({}), generate2 = modelSteps(
+      finalStep("I've logged your lunch.", { memory: [NOON] }),
+      { kind: "abort", reason: "wall_clock" },
+    );
+    let m = 30;
+    const aborted = await runTurn(d2.client, d2.client, ME, { ...turnReq("I train at noon on weekdays. Log lunch", { showsMemory: true }), tz: "America/New_York" } as never,
+      { classifyIntent: noClassify(), generate: generate2 as never, ports: emptyPorts() as never,
+        now: () => Date.parse("2026-12-24T16:00:00Z"), newId: () => uid(String(m++)) } as never);
+    const saved2 = msgWrites(d2.writes).find((w) => w.row.role === "assistant")!.row;
+    expect(replyOf(aborted)).toContain("took too long");
+    expect(Object.keys(saved2.tool_calls as Row).filter((k) => k.startsWith("memory"))).toEqual([]);
   });
 });

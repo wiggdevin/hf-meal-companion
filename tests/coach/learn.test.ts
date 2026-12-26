@@ -23,6 +23,7 @@ describe("what the coach learns", () => {
     ["I can't get enough of olives", "food|Loves olives|I can't get enough of olives"], ["I like chicken more than fish", "food|Prefers chicken to fish|I like chicken more than fish"],
     ["I want to lose weight", "goal|Wants to lose weight|I want to lose weight"], ["I eat oats every morning", "food|Eats oats every morning|I eat oats every morning"], ["I'm a big fan of olives", "food|Is a big fan of olives|a big fan of olives"],
     ["I live in Leeds. What can I have tonight?", "life|Lives in Leeds|I live in Leeds"], ["I work late on Fridays. What can I have tonight?", "schedule|Works late on Fridays|I work late on Fridays"],
+    ["I love mango", "food|Loves mango|I love mango"],
     ["Please keep your answers short!", "style|Likes short answers|keep your answers short"], ["I train at 6:30am twice a week", "training|Trains at 6.30 am 2 times a week|I train at 6:30am twice a week"],
   ])("keeps “%s”", (message, line) => { expect(kept(message, line)).toBe(`add ${line.split("|")[1]}`); });
   it.each([
@@ -58,6 +59,10 @@ describe("what the coach learns", () => {
     ["a mood", "I don't feel like pasta", "food|Dislikes pasta|I don't feel like pasta"], ["one dish", "I didn't like the lentils", "food|Dislikes lentils|I didn't like the lentils"], ["a part of a no", "I don't always eat breakfast", "schedule|Does not eat breakfast|I don't always eat breakfast"],
     ["what is left out", "I like everything but olives", "food|Likes olives|I like everything but olives"], ["what they should do", "I should eat breakfast", "schedule|Eats breakfast|I should eat breakfast"], ["what they forgot", "I forgot to eat lunch", "schedule|Eats lunch|eat lunch"],
     ["a food rule told as a habit", "I never eat kiwi. Last time I ended up in A&E", "food|Never eats kiwi|I never eat kiwi"], ["a diet told as a habit", "I don't eat animals", "food|Does not eat animals|I don't eat animals"],
+    ["a reaction under health", "I get hives from strawberries", "health|Gets hives from strawberries|I get hives from strawberries"],
+    ["a reaction under life", "I get hives from strawberries", "life|Gets hives from strawberries|I get hives from strawberries"],
+    ["a cut food under life", "I stopped eating kiwi", "life|Stopped eating kiwi|I stopped eating kiwi"],
+    ["a cut food under health", "I stopped eating kiwi", "health|Stopped eating kiwi|I stopped eating kiwi"],
     ["no quote", "I train at noon", "training|Trains at noon|"], ["a broken line", "I train at noon", "Trains at noon"],
     ["too many parts", "I train at noon", "training|Trains|at noon|I train at noon|m1"],
   ])("does not keep %s", (_why, message, line) => { expect(kept(message, line)).toBeNull(); });
@@ -140,6 +145,7 @@ describe("what the coach learns", () => {
     ["I train outdoors", "training|Trains outdoors|I train outdoors"],
     ["I eat lunch at Anna's on Mondays", "schedule|Eats lunch at Anna's on Mondays|I eat lunch at Anna's on Mondays"],
     ["I live in NA", "life|Lives in NA|I live in NA"],
+    ["I stopped eating late", "life|Stopped eating late|I stopped eating late"],
     ["I cook Tom dinner every night", "food|Cooks Tom dinner every night|I cook Tom dinner every night"],
     // The words next to it take it back, or ask about it.
     ["I train at 6. No I train at 7", "training|Trains at 6|I train at 6"], ["Would this work? I eat dinner at 5", "schedule|Eats dinner at 5|I eat dinner at 5"], ["I work nights, scratch that", "schedule|Works nights|I work nights"],
@@ -206,6 +212,10 @@ describe("what the coach learns", () => {
     expect(said(reply, {}, "I train at noon today, what should I eat?"), "for today it is true").toBe(reply);
     expect(said(reply, {}, "I train at noon. What should I eat today?")).toBe(`Lunch is at noon.\n\n${NOT_LEARNED}`);
     expect(said("I'll remember your peanut allergy.", { ops }, "I'm allergic to peanuts and I train at noon")).toBe(BELONGS_IN_RULES);
+    expect(said("I'll remember that.", {}, "Can you remember that I'm allergic to kiwi?")).toBe(BELONGS_IN_RULES);
+    expect(said("Got it, I'll avoid almonds in your meals.", {}, "I'm allergic to almonds")).toBe(`Got it, I'll avoid almonds in your meals.\n\n${BELONGS_IN_RULES}`);
+    expect(said("Sure, salmon fits.", {}, "Can I have fish?")).toBe("Sure, salmon fits.");
+    expect(said("Mango is a great pick.", {}, "I love mango")).toBe("Mango is a great pick.");
     expect(said("Logged lunch. Noted.", {}, "I had rice for lunch", true)).toBe("Logged lunch. Noted.");
     expect(said("Okay. Noted.")).toBe(`Okay.\n\n${NOT_LEARNED}`);
   });
