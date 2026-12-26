@@ -20,9 +20,6 @@ type EventRow = {
   occurred_at: string; attempts: number;
 };
 
-const RETRY_FIRST_SECONDS = 60;
-const RETRY_MAX_SECONDS = 6 * 3600;
-
 /** Keeps the database's code and drops its message, which can quote the row. */
 function check(error: { code?: string } | null, step: string): void {
   if (error) throw new HttpError(500, "internal", `billing event ${step} failed`, { cause: { code: error.code } });
@@ -79,15 +76,10 @@ export async function finishEvent(
   return settle(admin, event, { processed_at: now.toISOString(), outcome, retry_at: null, lease_until: null }, "finish");
 }
 
-/** Seconds until the next try: one minute, doubled for each attempt, at most six hours. */
-export const retryDelaySeconds = (attempts: number): number =>
-  Math.min(RETRY_FIRST_SECONDS * 2 ** Math.max(attempts - 1, 0), RETRY_MAX_SECONDS);
-
 /**
- * Gives a claimed event back for a later try. An event is never given up: it waits longer each time.
+ * Gives a claimed event back, to be handed out again from `at` on. How long to wait is the caller's choice.
  * False has the same meaning as in `finishEvent`.
  */
-export async function retryEvent(admin: SupabaseClient, event: ClaimedEvent, now: Date = new Date()): Promise<boolean> {
-  const retryAt = new Date(now.getTime() + retryDelaySeconds(event.attempts) * 1000).toISOString();
-  return settle(admin, event, { retry_at: retryAt, lease_until: null }, "retry");
+export async function retryEvent(admin: SupabaseClient, event: ClaimedEvent, at: Date): Promise<boolean> {
+  return settle(admin, event, { retry_at: at.toISOString(), lease_until: null }, "retry");
 }
