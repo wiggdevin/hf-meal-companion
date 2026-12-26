@@ -18,27 +18,31 @@ const MP4_KEEPS: Readonly<Record<string, readonly string[]>> = {
   minf: ["vmhd", "smhd", "hdlr", "dinf", "stbl"],
   stbl: ["stsd", "stts", "ctts", "cslg", "stss", "stps", "stsc", "stsz", "stco", "co64", "sdtp", "sgpd", "sbgp", "subs"],
   moof: ["mfhd", "traf"], traf: ["tfhd", "tfdt", "trun", "sdtp", "sgpd", "sbgp", "subs"],
+  // How a picture is written: its format, shape, colours, brightness, and the two sides of a 3D one.
+  picture: ["avcC", "hvcC", "lhvC", "vvcC", "vpcC", "av1C", "esds", "d263", "dvcC", "dvvC", "dvwC", "pasp", "clap", "fiel", "btrt",
+    "colr", "gama", "mdcv", "clli", "amve", "cclv", "SmDm", "CoLL", "st3d", "sv3d", "vexu", "hfov", "ACLR", "glbl", "mjqt", "mjht"],
 };
 
 export function plainMp4(b: Buffer): Buffer {
   const u32 = (at: number) => b.readUInt32BE(at);
   let end = b.length, made = 0, walked = 0;
   const make = (more: number) => { made += more; if (made > MOST_PARTS) throw new RangeError("too many parts"); };
-  const boxes = (from: number, to: number, whole = false): Part[] => {
+  const boxes = (from: number, to: number, holder?: "file" | "picture"): Part[] => {
     const out: Part[] = [];
     let at = from;
     while (at + 8 <= to) {
       const short = u32(at), head = short === 1 ? 16 : 8;
       const size = short === 1 ? Number(b.readBigUInt64BE(at + 8)) : short === 0 ? to - at : short;
       if (size < head || at + size > to) {
-        // Bytes that some cameras add after the video itself are left out.
-        if (whole && out.some((x) => x.type === "moov") && out.some((x) => x.type === "mdat")) break;
+        // Bytes that some cameras add after the video itself are left out, and so is the end of a description that is no box.
+        if (holder === "picture" || (holder === "file" && out.some((x) => x.type === "moov") && out.some((x) => x.type === "mdat"))) break;
         throw new RangeError("box size");
       }
+      if (holder === "picture" && !u32(at + 4)) break;
       make(1); out.push({ type: b.toString("latin1", at + 4, at + 8), at, from: at + head, to: at + size });
       at += size;
     }
-    if (whole) end = at; else b.fill(0, at, to);
+    if (holder === "file") end = at; else b.fill(0, at, to);
     return out;
   };
   const empty = (x: Part) => { b.write("free", x.at + 4, "latin1"); b.fill(0, x.from, x.to); };
@@ -52,9 +56,9 @@ export function plainMp4(b: Buffer): Buffer {
     return found;
   };
   const inside = (x: Part) => boxes(x.from, x.to);
-  const undated = (x: Part) => { b.fill(0, x.from + 4, x.from + (b[x.from] === 1 ? 20 : 12)); };
-  const blankAfter = (x: Part, bytes: number, until = x.to) => { b.fill(0, Math.min(x.from + bytes, x.to), Math.min(until, x.to)); };
   const fits = (x: Part, bytes: number) => { if (x.from + bytes > x.to) throw new RangeError(x.type); };
+  const undated = (x: Part) => { const dates = b[x.from] === 1 ? 20 : 12; fits(x, dates); b.fill(0, x.from + 4, x.from + dates); };
+  const blankAfter = (x: Part, bytes: number, until = x.to) => { b.fill(0, Math.min(x.from + bytes, x.to), Math.min(until, x.to)); };
 
   /** Message 5 inside an H.264 or H.265 picture is free text of the encoder. It becomes 0xff, which no player reads. */
   const emptyMessages = (from: number, to: number) => {
@@ -94,9 +98,13 @@ export function plainMp4(b: Buffer): Buffer {
       fits(x, 20); blankAfter(x, 12, x.from + 16);
       if (!sound) {
         blankAfter(x, 42, x.from + 74);
-        const rest = b.subarray(Math.min(x.from + 78, x.to), x.to), h264 = rest.indexOf("avcC"), h265 = rest.indexOf("hvcC");
-        const width = h264 >= 0 ? rest[h264 + 8] : h265 >= 0 ? rest[h265 + 25] : undefined;
-        return { bytes: 0, prefix: width === undefined ? 0 : (width & 3) + 1, h265: h264 < 0 };
+        // A picture of at most 256 colours lists them first.
+        const listed = x.from + 86 <= x.to && [1, 2, 4, 8].includes(b.readUInt16BE(x.from + 74)) && b.readUInt16BE(x.from + 76) === 0;
+        const parts = keep(boxes(x.from + 78 + (listed ? 16 + b.readUInt16BE(x.from + 84) * 8 : 0), x.to, "picture"), "picture");
+        const setup = parts.find((part) => part.type === "avcC" || part.type === "hvcC"), h265 = setup?.type === "hvcC";
+        if (!setup) return { bytes: 0, prefix: 0, h265 };
+        fits(setup, h265 ? 22 : 5);
+        return { bytes: 0, prefix: (b[setup.from + (h265 ? 21 : 4)] & 3) + 1, h265 };
       }
       // Bytes in one moment of sound. QuickTime states them again, for packets, in its versions 1 and 2.
       const version = b.readUInt16BE(x.from + 8), [size, moments] = version === 2 ? [56, 60] : [36, 28];
@@ -129,7 +137,7 @@ export function plainMp4(b: Buffer): Buffer {
     });
   };
 
-  const file = keep(boxes(0, b.length, true), "file");
+  const file = keep(boxes(0, b.length, "file"), "file");
   const runs: Run[] = [];
   const played = new Map<number, readonly Form[]>(), usual = new Map<number, { bytes: number; form: number }>();
   let picture = false;
@@ -163,6 +171,7 @@ export function plainMp4(b: Buffer): Buffer {
     let before = moof.at;
     for (const traf of keep(inside(moof), "moof").filter((x) => x.type === "traf")) {
       const parts = inside(traf), head = need(parts, "tfhd"), flags = u32(head.from) & 0xffffff, id = u32(head.from + 4);
+      fits(head, 8 + (flags & 0x1 ? 8 : 0) + [0x2, 0x8, 0x10].filter((flag) => flags & flag).length * 4);
       let at = head.from + 8;
       const base = flags & 0x1 ? Number(b.readBigUInt64BE(at)) : flags & 0x20000 ? moof.at : before;
       if (flags & 0x1) at += 8;
@@ -213,6 +222,7 @@ const AFTER_CLUSTER = new Set([...SECTIONS, 0x1043a770, 0x1941a469, 0x1254c367, 
 const INFO_KEEPS = new Set([0x2ad7b1, 0x4489, 0x4d80, 0x5741]);
 /** The names of the programs that made the file: a video needs the fields, and not what they say. */
 const PROGRAMS = new Set([0x4d80, 0x5741]);
+const WEBM_PICTURES = /^V_(VP8|VP9|AV1)\0*$/;
 /** The names of a track and of its format. */
 const TRACK_NAMES = new Set([0x536e, 0x258688]);
 const CLUSTER_KEEPS = new Set([0xe7, 0xa7, 0xab, BLOCK_GROUP, SIMPLE_BLOCK]);
@@ -261,6 +271,9 @@ export function plainWebm(b: Buffer): Buffer {
       if (x.id === TRACKS) keep(inside(x), (track) => {
         const parts = track.id === 0xae ? inside(track) : [], kind = number(parts.find((e) => e.id === 0x83));
         if (kind !== 1 && kind !== 2) return false;
+        // Matroska looks the same, and can hold pictures that WebM does not have.
+        const format = parts.find((e) => e.id === 0x86);
+        if (kind === 1 && !(format && WEBM_PICTURES.test(b.toString("latin1", format.from, format.to)))) throw new RangeError("not WebM");
         picture ||= kind === 1; played.add(number(parts.find((e) => e.id === 0xd7))); keep(parts, (e) => !TRACK_NAMES.has(e.id));
         return true;
       });
