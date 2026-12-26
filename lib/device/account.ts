@@ -109,6 +109,13 @@ export async function accountFetch(
   return res;
 }
 
+/** For the last call before a sign-out: the account is not bound any more, so there is no handle. The server still refuses it when the session is somebody else's. */
+export const leavingFetch = (userId: string, input: string, init: RequestInit): Promise<Response> => {
+  const headers = new Headers(init.headers);
+  headers.set(ACCOUNT_HEADER, userId);
+  return fetch(input, { ...init, headers });
+};
+
 export const accountJson = async <T>(h: AccountHandle, res: Response): Promise<T> => { const b = (await res.json()) as T; assertCurrent(h); return b; };
 export const accountText = async (h: AccountHandle, res: Response): Promise<string> => { const b = await res.text(); assertCurrent(h); return b; };
 export const accountBlob = async (h: AccountHandle, res: Response): Promise<Blob> => { const b = await res.blob(); assertCurrent(h); return b; };

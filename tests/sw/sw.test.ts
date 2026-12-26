@@ -34,10 +34,10 @@ function loadSw(opts: {
     keys: async () => opts.cacheKeys ?? ["hf-shell-v2"],
     delete: async (k: string) => { deleted.push(k); return true; },
   };
-  const clients = { claim: vi.fn(async () => {}), matchAll: vi.fn(async () => opts.windows ?? []) };
+  const clients = { claim: vi.fn(async () => {}), matchAll: vi.fn(async () => opts.windows ?? []), openWindow: vi.fn(async () => null) }, registration = { showNotification: vi.fn(async () => undefined) };
   const listeners: Record<string, Handler> = {};
   const self = { addEventListener: (t: string, fn: Handler) => { listeners[t] = fn; },
-    location: { origin: ORIGIN }, skipWaiting: vi.fn(), clients };
+    location: { origin: ORIGIN }, skipWaiting: vi.fn(), clients, registration };
   const context = vm.createContext({ self, caches, fetch: opts.fetch ?? offlineFetch, URL, URLSearchParams, Response, Promise, console });
   vm.runInContext(SW_SOURCE, context);
   return { listeners, store, put, deleted, clients, self, rule: (context as unknown as { withoutInvite: (address: string) => string }).withoutInvite };
@@ -260,6 +260,29 @@ describe("SW and an address with a coach's code", () => {
     const pattern = (source: string) => /const INVITE = (.+);/.exec(source)![1];
     expect(pattern(SW_SOURCE)).toBe(pattern(app));
     for (const address of [INVITE, SIGN_IN, `/train?a=1&coach=${TOKEN}&b=2#c`, `${SIGN_IN}%26a%3D1`, "/train?a=1"]) expect(rule(address)).toBe(withoutInvite(address));
+  });
+});
+
+describe("SW shows the reminders that a person asked for", () => {
+  const ID = "11111111-1111-4111-8111-111111111111", PAGE = `${ORIGIN}/settings/reminders`;
+  const send = async (listeners: Record<string, Handler>, text: string | null) => { let done: Promise<unknown> = Promise.resolve(); listeners.push({ data: text === null ? null : { json: () => JSON.parse(text) }, waitUntil: (p: Promise<unknown>) => { done = p; } }); await done; };
+  it("shows what the server sent, and something also when it cannot be read", async () => {
+    const { listeners, self } = loadSw(), shown = self.registration.showNotification as ReturnType<typeof vi.fn>;
+    await send(listeners, JSON.stringify({ id: ID, body: "Your reminder for 5:00 pm. Tap to read it." }));
+    expect(shown.mock.lastCall).toEqual(["JADOS", { body: "Your reminder for 5:00 pm. Tap to read it.", icon: "/icon-192.png", tag: `reminder-${ID}`, renotify: true, data: { id: ID } }]);
+    for (const odd of [null, "", "{", "null", "[]", JSON.stringify({ id: `${ID}/../x`, body: 5 })]) { await send(listeners, odd); expect(shown.mock.lastCall, String(odd)).toMatchObject(["JADOS", { body: "You have a reminder. Tap to read it.", data: { id: "" } }]); }
+    expect(shown).toHaveBeenCalledTimes(7);
+  });
+  it("opens the page of the reminder after a tap, and leaves every other page as it is", async () => {
+    const tap = async (listeners: Record<string, Handler>, data: unknown) => { let done: Promise<unknown> = Promise.resolve(); const close = vi.fn(); listeners.notificationclick({ notification: { close, data }, waitUntil: (p: Promise<unknown>) => { done = p; } }); await done; expect(close).toHaveBeenCalled(); };
+    const other = win("a", `${ORIGIN}/`), there = { ...win("b", `${PAGE}#${ID}`), focus: vi.fn(async () => undefined) };
+    const first = loadSw({ windows: [other] }); await tap(first.listeners, { id: ID }); expect(first.clients.openWindow.mock.calls).toEqual([[`${PAGE}#${ID}`]]); expect(other.navigate).not.toHaveBeenCalled(); expect(other.postMessage).not.toHaveBeenCalled();
+    const second = loadSw({ windows: [other, there] }); await tap(second.listeners, { id: ID }); expect(there.focus).toHaveBeenCalledTimes(1); expect(second.clients.openWindow).not.toHaveBeenCalled();
+    const third = loadSw(); await tap(third.listeners, { id: "" }); await tap(third.listeners, undefined); expect(third.clients.openWindow.mock.calls).toEqual([[PAGE], [PAGE]]);
+  });
+  it("says that it knows reminders, so an older one that says nothing is found out", () => {
+    const { listeners, self } = loadSw(), port = { postMessage: vi.fn() }; listeners.message({ data: { type: "REMINDERS" }, ports: [port] }); listeners.message({ data: { type: "REMINDERS" }, ports: [] });
+    expect(port.postMessage.mock.calls).toEqual([["yes"]]); expect(self.skipWaiting).not.toHaveBeenCalled();
   });
 });
 

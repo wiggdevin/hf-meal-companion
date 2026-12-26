@@ -8,8 +8,8 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 
 - **In a chat.** "Remind me to take the chicken out at 5 pm." The coach sets it and shows it on a card, with Undo.
 - **On the phone.** At that minute: *JADOS · Your reminder for 5:00 pm. Tap to read it.* A tap opens the reminder.
-- **Settings › Reminders.** A switch for this phone, a second switch that shows the words on the lock
-  screen, and the list of reminders with **Delete**.
+- **Settings › Reminders** (`/settings/reminders`). A switch for this phone, a second switch that shows
+  the words on the lock screen, **Turn off there** for the other phones, and the list with **Delete**.
 
 ## Rules
 
@@ -19,8 +19,10 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
    remember can tell others about their health.
 3. **Never twice, and never late without saying so.** A reminder is moved on before it is sent. One that
    is more than an hour late is not sent; Settings says that it did not come.
-4. **Off is off.** The switch takes the phone's address away at once. So do sign-out on that phone and
-   deleting the account.
+4. **Off is off.** The switch takes the phone's address away at once. So do sign-out on that phone,
+   another person who signs in there, and deleting the account. A browser can give out a new address by
+   itself; the app then gives it to the server the next time it opens, unless this phone was turned off,
+   here or from another one.
 5. **At most 20 waiting reminders** an account, of at most 140 characters each. One that is done stays
    in the list for a week.
 
@@ -35,6 +37,9 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
   Only the server reads it. When the service of the browser ends an address, the row is marked and stays
   90 days, so that this phone can come back with a new one. A phone that somebody turned off has no row.
 - A job runs every minute (`/api/jobs/reminders`), takes what is due with `reminders_claim`, and sends it.
+  A busy service is asked a second time. When no answer comes, the phone may have the message already,
+  so it is not sent again, and the list says that no phone took it. The service of a phone that is off
+  holds the message until an hour after its time.
 - On an iPhone, notifications of a website need iOS 16.4 and the app on the Home Screen. The app says
   so where the switch would be. The iPhone app has its own meal reminders (JA-008) and is not changed.
 

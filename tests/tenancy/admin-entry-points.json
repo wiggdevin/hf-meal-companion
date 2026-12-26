@@ -123,6 +123,10 @@
     "test": "tests/tenancy/admin-jobs.test.ts",
     "via": "@/app/api/jobs/oura-pull/route"
   },
+  "app/api/jobs/reminders/route.ts": {
+    "test": "tests/tenancy/admin-reminder-job.test.ts",
+    "via": "@/app/api/jobs/reminders/route"
+  },
   "app/api/jobs/retention-purge/route.ts": {
     "test": "tests/tenancy/admin-retention-purge.test.ts",
     "via": "@/app/api/jobs/retention-purge/route"
@@ -178,6 +182,10 @@
   "app/api/plan/inspire/route.ts": {
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/plan/inspire/route"
+  },
+  "app/api/reminders/devices/route.ts": {
+    "test": "tests/tenancy/admin-notification-devices.test.ts",
+    "via": "@/app/api/reminders/devices/route"
   },
   "app/api/reminders/route.ts": {
     "test": "tests/tenancy/admin-reminders.test.ts",
@@ -448,6 +456,10 @@
     "test": "tests/tenancy/admin-favor.test.ts",
     "via": "@/app/api/foods/favor/route"
   },
+  "lib/server/notification-devices.ts": {
+    "test": "tests/tenancy/admin-notification-devices.test.ts",
+    "via": "@/app/api/reminders/devices/route"
+  },
   "lib/server/occasion-facets.ts": {
     "test": "tests/tenancy/admin-libs.test.ts",
     "via": "@/lib/server/occasion-facets"
@@ -503,6 +515,10 @@
   "lib/server/price-book.ts": {
     "test": "tests/tenancy/admin-price-book.test.ts",
     "via": "@/app/api/shopping/prices/route"
+  },
+  "lib/server/reminder-sender.ts": {
+    "test": "tests/tenancy/admin-reminder-job.test.ts",
+    "via": "@/app/api/jobs/reminders/route"
   },
   "lib/server/reminders.ts": {
     "test": "tests/tenancy/admin-reminders.test.ts",

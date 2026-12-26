@@ -16,6 +16,7 @@ const mocked = vi.hoisted(() => ({
     if (b instanceof ReadableStream) await new Response(b).arrayBuffer(); return { error: null };
   }),
   refreshFoodRecalls: vi.fn(async () => ({ since: "2026-01-01", fetched: 0, written: 0, skipped: 0 })),
+  sendDueReminders: vi.fn(async () => ({ sent: 0, no_phone: 0, failed: 0, missed: 0 })),
   warmEatsFacets: vi.fn(async () => ({ foods: 0, warmed: 0, skipped: 0, errors: 0, stoppedEarly: false })),
 }));
 const emptyChain = { order: () => emptyChain, range: async () => ({ data: [], error: null }),
@@ -58,6 +59,7 @@ vi.mock("@/lib/server/expenditure", () => ({ runEstimate: mocked.runEstimate,
 vi.mock("@/lib/server/health-daily", () => ({ weighInsKg: vi.fn(async () => []), mergedDays: vi.fn(async () => []) }));
 vi.mock("@/lib/server/coach", () => ({ writeWeeklyReview: mocked.writeWeeklyReview }));
 vi.mock("@/lib/server/food-recalls", () => ({ refreshFoodRecalls: mocked.refreshFoodRecalls }));
+vi.mock("@/lib/server/reminder-sender", () => ({ sendDueReminders: mocked.sendDueReminders }));
 vi.mock("@/lib/server/eats-facet-warm", () => ({ warmEatsFacets: mocked.warmEatsFacets }));
 vi.mock("@/lib/server/targets", () => ({ activeProfile: vi.fn(async () => ({ kcal_train: 2200, kcal_rest: 2000 })) }));
 vi.mock("@/lib/proposal", () => ({ buildProposal: vi.fn(() => ({ kind: "proposal", proposed: {
@@ -79,6 +81,7 @@ const ROUTES: Record<string, [() => Promise<CronRoute>, () => number]> = {
   "/api/jobs/weekly-proposal": [() => import("@/app/api/jobs/weekly-proposal/route"), () => mocked.runEstimate.mock.calls.length],
   "/api/jobs/weekly-review": [() => import("@/app/api/jobs/weekly-review/route"), () => mocked.writeWeeklyReview.mock.calls.length],
   "/api/jobs/spend-sweep": [() => import("@/app/api/jobs/spend-sweep/route"), () => mocked.spendSweeps],
+  "/api/jobs/reminders": [() => import("@/app/api/jobs/reminders/route"), () => mocked.sendDueReminders.mock.calls.length],
   "/api/jobs/signal-purge": [() => import("@/app/api/jobs/signal-purge/route"), () => mocked.signalPurges],
   "/api/jobs/onboarding-events-purge": [() => import("@/app/api/jobs/onboarding-events-purge/route"), () => mocked.onboardingEventsPurges],
   "/api/jobs/retention-purge": [() => import("@/app/api/jobs/retention-purge/route"), () => mocked.retentionPurges],
@@ -91,7 +94,7 @@ beforeEach(() => {
   Object.assign(mocked, { expiredCounts: 0, noExpired: false, spendSweeps: 0, signalPurges: 0,
     onboardingEventsPurges: 0, retentionPurges: 0 });
   for (const [k, v] of [["CRON_SECRET", "cron-secret"], ["ESTIMATOR_ENABLED", "1"],
-    ["HEALTH_INGEST_ENABLED", "1"], ["COACH_ENABLED", "1"]]) vi.stubEnv(k, v);
+    ["HEALTH_INGEST_ENABLED", "1"], ["COACH_ENABLED", "1"], ["VAPID_PRIVATE_KEY", Buffer.alloc(32, 7).toString("base64")]]) vi.stubEnv(k, v);
   mocked.accountIds.mockImplementation(() => asyncGen(["user-1", "user-2"]));
   mocked.accountZones.mockImplementation(() => asyncGen([{ userId: "user-1", timeZone: "UTC" }, { userId: "user-2", timeZone: "UTC" }]));
   mocked.timeZoneFor.mockImplementation(async () => DEFAULT_TZ);
@@ -109,6 +112,12 @@ describe("Vercel cron route registration", () => {
     const res = await autoImplementMethods(route as AppRouteHandlers)
       .PUT(new Request(`https://app.test${path}`, { method: "PUT" }) as never, {});
     expect(res).toBeInstanceOf(Response); expect((res as Response).status).toBe(405);
+  });
+  it("sends no reminders without the key, and says whose messages they are with it", async () => {
+    const { GET } = await ROUTES["/api/jobs/reminders"][0](), get = () => GET!(req("/api/jobs/reminders", "GET", "cron-secret"));
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "app.example"); expect(await expectJson(await get(), 200)).toMatchObject({ on: true, sent: 0 });
+    expect(mocked.sendDueReminders).toHaveBeenCalledExactlyOnceWith(admin, expect.objectContaining({ publicKey: expect.any(String) }), { site: "https://app.example" });
+    vi.stubEnv("VAPID_PRIVATE_KEY", ""); expect(await expectJson(await get(), 200)).toEqual({ on: false }); expect(mocked.sendDueReminders).toHaveBeenCalledOnce();
   });
   it("runs spend sweep without expired holds and weekly review per user timezone", async () => {
     mocked.noExpired = true;

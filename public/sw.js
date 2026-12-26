@@ -120,9 +120,34 @@ self.addEventListener("activate", (event) => {
 });
 
 // Explicit Reload exception: page posts SKIP_WAITING, then reloads on controllerchange
-// (components/ServiceWorkerRegistrar.tsx). All other messages are ignored.
+// (components/ServiceWorkerRegistrar.tsx). Messages that are not named here are ignored.
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+  // lib/reminders/phone.ts asks whether this worker can show a reminder. An older one says nothing.
+  if (event.data && event.data.type === "REMINDERS" && event.ports[0]) event.ports[0].postMessage("yes");
+});
+
+// A reminder that the person asked for (docs/specs/reminders.md). The browser takes the permission away from an app that gets a
+// message and shows nothing, so a message that cannot be read is shown too.
+const REMINDER_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+self.addEventListener("push", (event) => {
+  let said = null;
+  try { said = event.data.json(); } catch { /* shown without its time */ }
+  const id = said && REMINDER_ID.test(said.id) ? said.id : "";
+  const line = said && typeof said.body === "string" && said.body ? said.body : "You have a reminder. Tap to read it.";
+  event.waitUntil(self.registration.showNotification("JADOS", {
+    body: line, icon: "/icon-192.png", tag: `reminder-${id}`, renotify: true, data: { id },
+  }));
+});
+// Their tap opens the page of the reminder in a window of its own, or the one that shows it already. A page with unsaved work stays as it is.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const id = event.notification.data && event.notification.data.id;
+  const target = `${self.location.origin}/settings/reminders${id ? `#${id}` : ""}`;
+  event.waitUntil(self.clients.matchAll({ type: "window" }).then((open) => {
+    const there = open.find((page) => page.url === target);
+    return there ? there.focus() : self.clients.openWindow(target);
+  }));
 });
 
 // A coach's code works once, so an address that holds one is never kept, nor answered with a copy that was kept for it. The

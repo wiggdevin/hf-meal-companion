@@ -319,6 +319,15 @@ Disable `COACH_ENABLED` and `NEXT_PUBLIC_COACH_ENABLED` together and redeploy. K
 R4 settings and corrected price ledger in place; do not roll Coach back to a model that failed its
 live capacity canary. Threads, messages, and audit rows remain for recovery.
 
+## Reminders on a phone (2026-12-26)
+
+No model is involved. When a person turns reminders on for a phone, its browser gives out an address at
+the service of its maker: Apple, Google, Mozilla or Microsoft. The server sends each reminder there at
+its time. The service sees the address, the time and the size of the message. It cannot read it: the
+message is encrypted for that one browser (RFC 8291). The message holds the time of the reminder, and
+its words only when the person turned on "Show the words on the lock screen" for that phone. The
+privacy review is in `docs/specs/reminders.md`.
+
 ## This file is human-maintained
 
 `scripts/ai-canary.ts` reports to stdout and exits non-zero on a failed probe; it does not write
