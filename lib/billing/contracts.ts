@@ -55,6 +55,8 @@ export type ProviderSubscription = {
   status: string;
   paidThrough: string | null;
   cancelAtPeriodEnd: boolean;
+  /** When the subscription first began. Never changes, unlike `providerTime`. */
+  startedAt: string;
   /** When the subscription ended for good, or null while it has not. */
   endedAt: string | null;
   /** When the provider said this. An older value never overwrites a newer one. */
