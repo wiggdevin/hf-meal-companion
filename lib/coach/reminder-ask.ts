@@ -19,7 +19,7 @@ export const CHANGE = "(?:change|move|shift|push|edit|update|reschedule|switch|d
 const CHANGES = anyOf(`\\b${CHANGE}\\b[^.?!\\n]*\\b(?:my|the|that|this|all|those|these|your|[a-z]+'s)\\b[^.?!\\n]*\\b${NOUN}\\b`, "\\bstop reminding me\\b");
 export const asksToChange = (text: string): boolean => CHANGES.test(tidy(text)) && !asksForReminder(text);
 /** Says no to a question about a reminder. "No, at 9" does not. */
-export const declines = (text: string): boolean => /\b(?:never ?mind|forget (?:it|that|about)|cancel|leave it|skip it|no need|don'?t)\b/i.test(tidy(text)) || (/^\W*(?:no|nope|nah)\b/i.test(text) && !saysWhen(text));
+export const declines = (text: string): boolean => /\b(?:never ?mind|forget (?:it|that|about)|cancel|leave it|keep (?:it|them|that|this|both|all)(?! (?:but|at|to)\b)|skip it|no need|not yet|don'?t)\b/i.test(tidy(text)) || (/^\W*(?:no|nope|nah)\b/i.test(text) && !saysWhen(text));
 
 const MEDICINE = "(?:insulin|pills?|tablets?|meds|medications?|medicines?|doses?)";
 /** Never put on a phone as a reminder, whoever asked for it: harm to themselves, purging, and a change to a medicine. */
@@ -58,6 +58,9 @@ function nearly(a: string, b: string): boolean {
   const x = a.slice(from, a.length - back), y = b.slice(from, b.length - back);
   return Math.max(x.length, y.length) <= 1 || (x.length === 2 && x === [...y].reverse().join(""));
 }
+/** The words of a text that say what it is about, each as its root. */
+export const topicWords = (text: string): string[] => wordsIn(text).filter((word) => !SMALL.has(word) && !/^\d/.test(word)).flatMap((word) => [root(word), ...(SHORT[word] ? [root(SHORT[word])] : [])]);
+export const sameWord = (a: string, b: string): boolean => a === b || nearly(a, b);
 const FORGETS = /\b(?:(?:don'?t|do not|never) (?:let me |you )?forget|so (?:that )?i (?:don'?t|do not|won'?t) forget|i (?:don'?t|do not) forget|why don'?t you|(?:can|could|would)n'?t you)\b/gi;
 /**
  * The words of a reminder that nobody said. `request`: the messages that ask for it, the newest first. A number has to be in these, before the

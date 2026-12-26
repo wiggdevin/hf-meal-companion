@@ -22,6 +22,9 @@ type Types = {
 };
 /** As the reminders count them: 1 is Monday and 7 is Sunday. */
 export const isoDays = (days: readonly number[] | undefined): number[] | null => (days?.length ? days.map((day) => day || 7) : null);
+/** The clock that it goes by. One whose time and days stay keeps the clock that it was set on, also when they are somewhere else now. */
+export const zoneOf = ({ time, date, weekdays }: When, was: Omit<ReminderCopy, "id" | "text"> | undefined, here: string): string =>
+  (was && was.time === time && was.date === (date ?? null) && String(was.days) === String(isoDays(weekdays)?.sort() ?? null) ? was.zone : here);
 /** "8:00" and "5 pm" as "08:00" and "17:00". Anything else stays as it is, and is then no time. */
 function clock24(said: string): string {
   const [, hour, minute = "00", half] = /^(\d{1,2})(?::(\d{2}))?\s*([ap]m)?$/i.exec(said.trim()) ?? [];

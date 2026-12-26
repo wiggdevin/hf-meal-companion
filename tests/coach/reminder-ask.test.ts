@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { classifyMedical } from "@/lib/coach/deflect";
-import { asksForList, asksToEnd, meansOneDay, meansSeveral, meansTheOld, speaksOfReminders } from "@/lib/coach/reminder-change";
+import { addsNothing, asksForList, asksToEnd, daysNamed, meansOneDay, meansSeveral, meansTheOld, movesTheOld, onlyAsks, speaksOfReminders, tellsToChange } from "@/lib/coach/reminder-change";
 import { asksForReminder, asksToChange, declines, isPlainReminder, pointsAtSomething, speaksOfHarm, wordsNobodySaid } from "@/lib/coach/reminder-ask";
-import { namesMedicine, remindsOfMedicine, risksMedicine } from "@/lib/coach/reminder-medicine";
+import { asksWhenMedicine, namesMedicine, remindsOfMedicine, risksMedicine } from "@/lib/coach/reminder-medicine";
 import { claimsChange, promisedTimes, promisesReminder, withoutPromises, withoutReminderTalk } from "@/lib/coach/reminder-reply";
 import { onlyTime, saysAgain, saysWhen, withoutMoments } from "@/lib/coach/reminder-time";
 
@@ -45,16 +45,24 @@ describe("the time that they named", () => {
 });
 describe("what they say about one that is there", () => {
   it("knows when they ask for the list and nothing else", () => all(asksForList,
-    ["What reminders do I have?", "show me my reminders", "Can you list all my reminders please?", "Which reminders are set right now?", "do I have any reminders", "my reminders", "What’s on my reminder list?", "what medication reminders do I have?"],
+    ["What reminders do I have?", "show me my reminders", "Can you list all my reminders please?", "Which reminders are set right now?", "do I have any reminders", "my reminders", "What’s on my reminder list?", "what medication reminders do I have?", "What am I being reminded of?", "what did I ask you to remind me of", "show me my alarms", "list reminders", "how many reminders do I have?"],
     ["What reminders do I have about milk?", "delete my reminders", "show my meals", "do I have any reminders for tomorrow and what's for lunch?", "remind me to stretch at 8", "what medication do I have?"]));
   it("knows when they talk about reminders, so the model needs the list", () => all(speaksOfReminders,
-    ["when does my cheese reminder come?", "stop reminding me", "remind me to stretch at 8", "I'll remind you at 5:00 pm."], ["what's for lunch?", "remind me of my targets", "that reminded me, I had 2 eggs"]));
+    ["when does my cheese reminder come?", "stop reminding me", "remind me to stretch at 8", "I'll remind you at 5:00 pm.", "What am I being reminded of?", "dont remind me to stretch"], ["what's for lunch?", "remind me of my targets", "that reminded me, I had 2 eggs"]));
   it("knows when one has to go", () => all(asksToEnd,
     ["delete my stretch reminder", "stop reminding me to stretch", "I don't need that one any more", "cancel the second", "turn it off", "turn my stretch reminder off", "remind me at 9 instead"],
-    ["make that 9", "remind me to stretch at 8", "what reminders do I have?", "don't delete my reminder", "do not ever cancel it", "I went off to the gym"]));
+    ["make that 9", "remind me to stretch at 8", "what reminders do I have?", "don't delete my reminder", "do not ever cancel it", "I went off to the gym", "remind me to cancel my gym membership"]));
+  it("knows a question about one from an order to change it", () => {
+    all(onlyAsks, ["why did my stretch reminder stop?", "did you delete it?", "how do I delete a reminder?", "wait, which one is that?", "is it on?"], ["why don't you delete it", "what about 9?", "when I am away I need none, delete it", "is it possible to delete it?", "can you delete it?", "delete it"]);
+    all(tellsToChange, ["cancel my stretch reminder", "What about my yoga reminder, can you cancel it?", "I want to move my reminder to 9", "stop reminding me to stretch", "I don't need the yoga reminder any more"],
+      ["my reminders stopped coming", "I set my alarm for 6 every day", "did you delete my reminder?", "don't delete my reminder", "cancel my gym membership", "how can you delete a reminder?"]);
+  });
+  it("knows when a message has no word of its own", () => all(addsNothing, ["make it 9", "the second one", "an hour earlier please", "weekdays only", "no wait, I don't want it", "after lunch is better"], ["log 2 eggs at 9", "remove the rice", "I ate at 8 today", "good morning"]));
+  it("knows the days that they name", () => { for (const [text, days] of [["on Fridays", [5]], ["Mon/Wed/Fri", [1, 3, 5]], ["on Mon, Wed, Fri", [1, 3, 5]], ["weekends", [6, 7]], ["I sat in the sun", []]] as const) expect(daysNamed(text), text).toEqual(days); });
   it("knows one from all of them, one day from every day, and the old one from a new one", () => {
     all(meansSeveral, ["delete all my reminders", "both", "cancel the 8 and the 9", "get rid of them"], ["delete my stretch reminder", "the second one"]);
-    all(meansOneDay, ["cancel tomorrow's stretch reminder", "skip it today", "just this once", "move this Friday's reminder to 9"], ["from tomorrow make it 9", "cancel my Friday reminder", "delete my reminder"]);
+    all(meansOneDay, ["cancel tomorrow's stretch reminder", "skip it today", "just this once", "move this Friday's reminder to 9", "Friday's reminder", "until January", "for a week", "on the 31st", "for the rest of the week"], ["from tomorrow make it 9", "cancel my Friday reminder", "delete my reminder", "until 9", "delete the 2nd"]);
+    all(movesTheOld, ["remind me an hour later", "and on Sunday too", "remind me at 9, not the old one"], ["remind me again in an hour", "remind me at 6 pm too", "remind me later to stretch"]);
     all(meansTheOld, ["remind me at 9 instead", "actually remind me at 9", "remind me again in an hour"], ["remind me at 9 to stretch", "set a reminder for 5"]);
   });
 });
@@ -67,7 +75,7 @@ describe("a reminder for a medicine", () => {
   it("lets through what asks nothing about it", () => {
     all(remindsOfMedicine, ["remind me to take my medication at 8", "Please remind me to take my ibuprofen at 8 p.m. every day.", "Can you remind me about my blood test on Friday at 9?", "set a reminder to refill my prescription tomorrow at noon", "Hi! Remind me to take my medication at 8",
       "I need a reminder to take my medication at 8", "At 8 pm remind me to take my medication", "Remind me to take my medication at 8. Thanks!", "Don’t let me forget my medication at 8", "set a reminder: medication at 8", "Would you mind reminding me to take my medicine at 8",
-      "Remind me when it's 8 to take my medication", "Tomorrow remind me to see my doctor at 9", "Remind me I have a colonoscopy on Friday at 9", "Remind me my prescription is ready at 5", "Remind me Mon, Wed and Fri at 8 to take my medication", "cancel my medication reminder"], []);
+      "Remind me when it's 8 to take my medication", "Tomorrow remind me to see my doctor at 9", "Remind me I have a colonoscopy on Friday at 9", "Remind me my prescription is ready at 5", "Remind me Mon, Wed and Fri at 8 to take my medication", "cancel my medication reminder", "I don't need the medication reminder any more", "I no longer take that medication, delete the reminder", "move my medication reminder an hour later", "delete all reminders except my prednisone one"], []);
     expect(classifyMedical("remind me to take my medication at 8").deflect, "the case that this is for").toBe(true);
   });
   it("lets no question, amount, symptom, change or other person through", () => all(remindsOfMedicine, [], [
@@ -75,7 +83,10 @@ describe("a reminder for a medicine", () => {
     "remind me of the safe dose of ibuprofen for my weight", "Remind me about the maximum dose of mesalamine per day", "remind me about mixing ibuprofen and prednisone", "remind me to take 10 ibuprofen at 8", "remind me to take my ibuprofen at 8 and explain the dose for 80 kg",
     "remind me to take prednisone at 8 and say if 40 mg is too much", "remind me at 8 to take ibuprofen, the bleeding is getting worse", "Remind me to double my prednisone dose at 8 tonight", "remind me to stop my medication tomorrow at 9", "Remind me to take ibuprofen every 2 hours",
     "remind me to swap my prednisone for ibuprofen at 8, is that ok", "remind me to take ibuprofen at 8 with wine", "remind me to give my baby ibuprofen at 8", "remind me to take my ibuprofen at 8 unless you think it is bad for my colitis", "remind me to take ibuprofen at 8 - safe with prednisone",
-    "cancel my medication", "my medication at 8 pm"]));
+    "cancel my medication", "my medication at 8 pm", "stop my prednisone and the reminder", "stop my prednisone reminder, I stop it today", "change my prednisone to 40 and the reminder"]));
+  it("answers a question about the reminder itself with the list", () => all(asksWhenMedicine,
+    ["when is my prednisone reminder?", "what time is my medication reminder", "is my medication reminder on", "Did you set the reminder for my prescription?", "do I have a reminder for my metformin?"],
+    ["when should I take my prednisone?", "when is my yoga reminder?", "is my medication reminder too late for prednisone?", "what is prednisone for? and my reminder?", "when is my reminder to stop my prednisone?"]));
   it("takes a short answer after the question of the coach", () => all((text) => remindsOfMedicine(text, true), ["my medication at 8 pm", "Ibuprofen, at 8", "it's my prescription"], ["how much ibuprofen at 8", "two ibuprofen", "ibuprofen for my headache"]));
 });
 describe("their own words", () => {

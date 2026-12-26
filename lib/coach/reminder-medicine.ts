@@ -1,6 +1,7 @@
 /** "Remind me to take my medication at 8" needs no doctor (docs/specs/reminders.md). Server only: the list of names is long. */
 import { US_MEDICINE_NAMES } from "@/lib/coach/onboarding-safety";
 import { asksForReminder, asksToChange, CHANGE, HELLO, speaksOfHarm, speaksOfIllness, THANKS } from "@/lib/coach/reminder-ask";
+import { asksToEnd, speaksOfReminders } from "@/lib/coach/reminder-change";
 import { anyOf, tidy, withoutMoments, withoutTimes } from "@/lib/coach/reminder-time";
 
 const MEDICINES = [...US_MEDICINE_NAMES.filter((name) => !name.includes(" ")), ...("mesalamine mesalazine azathioprine prednisone prednisolone infliximab adalimumab vedolizumab budesonide sulfasalazine nsaid insulin metformin "
@@ -11,7 +12,7 @@ const NAMED = new RegExp(`\\b${MEDICINE}`, "i");
 export const namesMedicine = (text: string): boolean => NAMED.test(tidy(text));
 /** "Not to skip my pills" is a good wish. "Stop by the pharmacy" is an errand. */
 const LEAVES = anyOf(`(?<!\\b(?:not|never|don'?t)(?: to| let me)? )\\b(?:stop(?! (?:by|at|in|for)\\b)|skip|quit|halve|half(?= (?:of )?my\\b)|double(?! check)(?: up)?|triple|pause|taper|lower|reduce|increase|raise|(?:come|go|get|wean) off|cut (?:down|back|out)(?: on)?)(?: (?!and\\b|then\\b)[a-z]+){0,3} ${MEDICINE}(?! (?:reminder|alarm|alert)s?\\b)`,
-  `\\ball\\b[^.?!\\n]*\\b${MEDICINE}[^.?!\\n]*\\b(?:at once|together|in one go|at the same time)\\b`);
+  "\\bi(?:'m| am|'ll| will)? (?:stop(?:ping)?|quit(?:ting)?|skip(?:ping)?)(?: taking)? (?:it|them|that|this)\\b", `\\ball\\b[^.?!\\n]*\\b${MEDICINE}[^.?!\\n]*\\b(?:at once|together|in one go|at the same time)\\b`);
 /** More than four of them in one go. "10 units of insulin" and "500 mg" are amounts of another kind. */
 const MANY = new RegExp(`(?<![\\d.,/])\\b(?:[5-9]|\\d{2,}|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|(?:a )?hundred|a (?:dozen|handful|bunch|lot|load)|lots|dozens|handfuls|(?:a|(?:(?:the|my) )?(?:whole|full|entire)) (?:whole |full |entire )?(?:bottle|box|pack|packet|strip))(?: of)?(?: (?!(?:units?|iu|mg|mcg|g|ml|and|then)\\b)[a-z]+){0,2} ${MEDICINE}`, "i");
 /** To buy a box of them is an errand. */
@@ -31,13 +32,21 @@ const PLAIN = new Set([...MEDICINES, ...(
 ).split(" ")]);
 const REQUEST = /\b(?:(?:i(?:'d| would)? (?:need|want|like)(?: you)?(?: to)?|(?:(?:do |would )?you )?mind|don'?t let me forget|do not let me forget|make sure (?:that )?i (?:remember|don'?t forget|do not forget)|so (?:that )?i (?:don'?t|do not|won'?t) forget|set|add|make|create|schedule|send|give|remind(?:ing)? me|me|up|an?|another|new|reminders?|alarms?|alerts?|please)\b[\s:,-]*)+/gi;
 
-const CHANGES = new RegExp(`\\b(?:stop reminding me|${CHANGE})\\b`, "gi");
+const CHANGES = new RegExp(`\\b(?:stop reminding me|${CHANGE}|(?:don'?t|do not|never) (?:need|want|remind)|no longer (?:need|want|take)|(?:\\d+|half an?|an?) (?:minutes?|mins?|hours?|hrs?) (?:earlier|later)|any ?more|instead|all|except(?: for)?|ones?|other|now)\\b`, "gi");
 
 /** `answers`: the coach just asked about the reminder that they want, so "my medication at 8 pm" is enough. */
 export function remindsOfMedicine(message: string, answers = false): boolean {
   const text = tidy(message).replace(HELLO, "").replace(THANKS, "");
-  const changes = asksToChange(text);
+  const changes = asksToChange(text) || (speaksOfReminders(text) && asksToEnd(text) && !asksForReminder(text));
   if (speaksOfHarm(text) || risksMedicine(text) || (!answers && !changes && !asksForReminder(text)) || /\?\s*\S/.test(text)) return false;
   const rest = withoutTimes((changes ? text.replace(CHANGES, " ") : text).replace(REQUEST, " ")).toLowerCase().match(/\p{L}+(?:'\p{L}+)?|\d+|[^\s\p{L}\d.,!?:'-]/gu) ?? [];
   return rest.length > 0 && rest.every((word) => PLAIN.has(word));
+}
+
+const ABOUT = /^(?:when|what time|at what time|is|are|do i have|have i|did you (?:set|make|add|save|change|move|delete|cancel)|have you (?:set|changed|moved|deleted)|which|what|how many)\b[^.?!\n]*\b(?:reminders?|alarms?)\b[^.?!\n]*[?.!\s]*$/i;
+const ASKED = new Set("when what time is are do did have which how many you i my the a an set make add save changed moved deleted change move delete cancel on off still active there to for about at of it does come comes ring next now reminder reminders alarm alarms".split(" "));
+/** "When is my prednisone reminder?" asks about the reminder, and nothing about the medicine: the list is the answer. */
+export function asksWhenMedicine(message: string): boolean {
+  const text = tidy(message).replace(HELLO, "").replace(THANKS, "");
+  return ABOUT.test(text) && namesMedicine(text) && !risksMedicine(text) && (withoutTimes(text).toLowerCase().match(/\p{L}+/gu) ?? []).every((word) => ASKED.has(word) || PLAIN.has(word));
 }

@@ -2,6 +2,7 @@
 import { classifyMedical, MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
 import { asksMedicineDose } from "@/lib/coach/medicine-questions";
 import { asksForReminder, asksToChange } from "@/lib/coach/reminder-ask";
+import { speaksOfReminders } from "@/lib/coach/reminder-change";
 import { namesMedicine, remindsOfMedicine, risksMedicine } from "@/lib/coach/reminder-medicine";
 import { saysWhen } from "@/lib/coach/reminder-time";
 import { byModel } from "@/lib/provenance";
@@ -27,7 +28,7 @@ export async function whoAnswers(turn: OpenTurn, started: Started): Promise<Turn
   const { question, req } = turn, rest = deflect(turn) ?? "model";
   if (rest === "model" && !namesMedicine(question)) return rest;
   const risks = risksMedicine(question);
-  if (risks && asksForReminder(question)) return TO_THE_DOCTOR;
+  if (risks && speaksOfReminders(question)) return TO_THE_DOCTOR;
   if (!remindersOn() || question !== req.text) return rest;
   if (remindsOfMedicine(question)) return "lines";
   if (!risks && !remindsOfMedicine(question, true)) return rest;

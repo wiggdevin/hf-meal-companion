@@ -23,6 +23,10 @@ const TIMES = new RegExp([...MOMENT, `\\b(?:(?:every|each|on|next|this|in the|th
 export const withoutMoments = (text: string): string => tidy(text).replace(MOMENTS, " ");
 export const withoutTimes = (text: string): string => tidy(text).replace(TIMES, " ");
 
+/** "On the 31st", "Dec 5". "The 2nd" can be the second one of a list. */
+export const saysDate = (text: string): boolean => A_DATE.test(tidy(text));
+const A_DATE = anyOf("\\bon (?:the )?\\d{1,2}(?:st|nd|rd|th)\\b", ...MOMENT.slice(6));
+
 /** The one time that they named, as "17:00". Null when there is more than one, when it has no am or pm, or when it is counted from ("before 5 pm", "5 pm Berlin time"). */
 export function onlyTime(text: string): string | null {
   const said = tidy(text), clocks = [...said.matchAll(/\b(\d{1,2})(?:[:.](\d{2}))? ?([ap])m\b/gi)], hours = said.replace(DATES, " ").match(CLOCKS) ?? [];

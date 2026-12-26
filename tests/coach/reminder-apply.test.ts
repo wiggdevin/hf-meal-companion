@@ -55,6 +55,8 @@ const other = { ...was, id: ID.replace("501", "778"), text: "Walk" }, extra = { 
 it("changes the one that is there, and Undo brings back how it was", async () => {
   const calls = server(), done = await applySetReminder({ ...action, was }, ctx);
   expect(calls[0]).toMatchObject({ method: "POST", body: { id: was.id, days: [7, 1, 6], zone: "America/Denver" } });
+  calls.length = 0; await applySetReminder({ ...action, text: "Stretch my back", weekdays: [1, 3], was }, ctx);
+  expect(calls[0], "other words, and still on the clock that it was set on").toMatchObject({ body: { text: "Stretch my back", days: [1, 3], zone: "Europe/Berlin" } });
   if (done.status !== "applied" || done.token?.kind !== "set_reminder") throw new Error("not set");
   calls.length = 0; await undoSetReminder(done.token);
   expect(calls).toMatchObject([{ path: "/api/reminders", method: "POST", body: was }]);

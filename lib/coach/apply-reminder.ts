@@ -1,7 +1,7 @@
 "use client";
 /** A reminder from a chat is set, changed and deleted through the same address as in Settings. A new one has the id of the action, so a card that runs twice sets one. */
 import type { CoachAction } from "@/lib/coach/actions";
-import { isoDays, REMINDER_GONE, reminderCopy, type ReminderCopy } from "@/lib/coach/actions/set-reminder";
+import { isoDays, REMINDER_GONE, reminderCopy, zoneOf, type ReminderCopy } from "@/lib/coach/actions/set-reminder";
 import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
 import { accountHandle, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { lookHere, phoneCannot, remindersRequest } from "@/lib/reminders/phone";
@@ -24,7 +24,7 @@ const reasonOf = (error: unknown) => { rethrowAccountChanged(error); return erro
 export async function applySetReminder(action: SetAction, ctx: Pick<ApplyContext, "tz" | "account">): Promise<ApplyResult> {
   const h = ctx.account ?? accountHandle(), { was } = action, id = was?.id ?? action.actionId;
   try {
-    const { status, key } = await set(h, { id, text: action.text, time: action.time, date: action.date ?? null, days: isoDays(action.weekdays), zone: ctx.tz });
+    const { status, key } = await set(h, { id, text: action.text, time: action.time, date: action.date ?? null, days: isoDays(action.weekdays), zone: zoneOf(action, was, ctx.tz) });
     if (status !== "set") return { status: "failed", reason: NOT_SET[status] };
     // It is set. Whether this phone shows it is a second question, and no answer to that changes the first.
     const phone = key ? await lookHere(h, key).catch((error: unknown) => { rethrowAccountChanged(error); return null; }) : null;

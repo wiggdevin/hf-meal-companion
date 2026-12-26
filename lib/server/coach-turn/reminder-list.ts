@@ -1,5 +1,6 @@
 /** "What reminders do I have?": the list, in their own words and without a model. */
 import { asksForList } from "@/lib/coach/reminder-change";
+import { asksWhenMedicine } from "@/lib/coach/reminder-medicine";
 import { whenOf } from "@/lib/reminders/types";
 import { BY_APP } from "@/lib/provenance";
 import { errMsg } from "@/lib/server/coach-helpers";
@@ -15,7 +16,7 @@ const OFF = "Reminders are off on every phone, so none can reach you. Turn them 
 
 export async function listReminders(turn: OpenTurn): Promise<TurnOutcome | null> {
   const { client, admin, userId, question, req, clock } = turn;
-  if (question !== req.text || !asksForList(question) || !remindersOn()) return null;
+  if (question !== req.text || !(asksForList(question) || asksWhenMedicine(question)) || !remindersOn()) return null;
   const read = await beforeDeadline(() => Promise.all([readReminders(client, userId), lookAtDevices(admin, userId, null).then(({ others }) => others)]), turn.replyDeadlineAt)
     .catch((error: unknown) => { console.error("coach reminder list failed", { error: errMsg(error) }); return null; });
   let content = "I could not read your reminders just now. Try again, or open Settings › Reminders.";

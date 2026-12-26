@@ -83,7 +83,8 @@ describe("the gate for a reminder from a chat", () => {
   it("says that it cannot, while this server has no key, and asks the model nothing", () => {
     expect(gateReminders(turn({ on: false, actions: [WATER, chicken] }))).toEqual({ actions: [WATER], refusal: REMINDERS_OFF });
     expect(gateReminders(turn({ on: false, actions: [], reply: "I'll remind you at 5." }))).toEqual({ actions: [], refusal: REMINDERS_OFF });
-    expect(gateReminders(turn({ on: false, actions: [WATER], reply: "Logged." }))).toEqual({ actions: [WATER] });
+    expect(gateReminders(turn({ on: false, actions: [WATER], reply: "Logged." })), "the reply says nothing about it").toEqual({ actions: [WATER], refusal: REMINDERS_OFF });
+    expect(gateReminders(turn({ on: false, question: "log 250 ml of water", actions: [WATER], reply: "Logged." }))).toEqual({ actions: [WATER] });
   });
 });
 describe("the gate for a reminder that is there", () => {
