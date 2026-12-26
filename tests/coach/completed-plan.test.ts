@@ -24,6 +24,12 @@ describe("completed plan report is an exact authored fact", () => {
     if (count === 1) expect(text).not.toContain(" and ");
   });
 
+  it("gives no pass to a meal that Today marks against the food rules", () => {
+    const marked = { ...read, slots: [{ ...slot, rule_mark: "Today marks this meal" }] };
+    expect(reply(req, [marked])).toBeNull();
+    expect(withoutPlanReports(reply()!, [marked])).toBe(reply());
+  });
+
   it("handles eaten/slot-id requests, multi-slot selection, and rejects unbound/invalid inputs", () => {
     expect(reply("Show me my meal 4 on 2026-11-22.", [{ ...read, slots: [{ ...slot, state: "eaten" }] }]))
       .toContain("your meal-4");
