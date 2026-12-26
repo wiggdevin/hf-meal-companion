@@ -4,7 +4,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { isoDays } from "@/lib/coach/actions/set-reminder";
 import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
 import { accountHandle, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
-import { lookHere, remindersRequest } from "@/lib/reminders/phone";
+import { lookHere, phoneCannot, remindersRequest } from "@/lib/reminders/phone";
 import { REMINDERS_MAX, type RemindersAnswer, type ReminderSetStatus } from "@/lib/reminders/types";
 
 type SetAction = Extract<CoachAction, { kind: "set_reminder" }>;
@@ -23,7 +23,7 @@ export async function applySetReminder(action: SetAction, ctx: Pick<ApplyContext
     if (status !== "set") return { status: "failed", reason: NOT_SET[status] };
     // It is set. Whether this phone shows it is a second question, and no answer to that changes the first.
     const phone = key ? await lookHere(h, key).catch((error: unknown) => { rethrowAccountChanged(error); return null; }) : null;
-    return { status: "applied", token: { kind: "set_reminder", id: action.actionId }, ...(phone && !phone.here && { notices: [phone.others ? ON_ANOTHER_PHONE : ON_NO_PHONE] }) };
+    return { status: "applied", token: { kind: "set_reminder", id: action.actionId }, ...(phone && (!phone.here || phoneCannot()) && { notices: [phone.others ? ON_ANOTHER_PHONE : ON_NO_PHONE] }) };
   } catch (error) {
     rethrowAccountChanged(error);
     return { status: "failed", reason: error instanceof Error && !(error instanceof TypeError) ? error.message : "That did not save. Try again." };

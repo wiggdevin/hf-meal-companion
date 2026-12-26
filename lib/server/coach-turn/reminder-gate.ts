@@ -2,8 +2,9 @@
 import { isoDays } from "@/lib/coach/actions/set-reminder";
 import type { CoachActionInput } from "@/lib/coach/actions";
 import { asksForReminder, asksToChange, declines, isPlainReminder, pointsAtSomething, speaksOfHarm, wordsNobodySaid } from "@/lib/coach/reminder-ask";
+import { risksMedicine } from "@/lib/coach/reminder-medicine";
 import { claimsChange, promisesReminder, withoutPromises, withoutReminderTalk } from "@/lib/coach/reminder-reply";
-import { saysAgain, saysWhen } from "@/lib/coach/reminder-time";
+import { onlyTime, saysAgain, saysWhen } from "@/lib/coach/reminder-time";
 import { sourceIn } from "@/lib/coach/source";
 import type { TurnStep } from "@/lib/coach/turn";
 import { whenOf } from "@/lib/reminders/types";
@@ -43,18 +44,21 @@ export const asksAbout = (coachSaid: string | null): boolean => coachSaid !== nu
 export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   const { question, earlier, coachSaid, about, reply, today, time } = turn, recent = earlier.slice(-3).reverse();
   const asks = asksForReminder(question), answers = !asks && asksAbout(coachSaid) && recent.some(asksForReminder) && !declines(question);
-  const asked = turn.actions.filter(isSet), others = turn.actions.filter((action) => !isSet(action)), promised = promisesReminder(reply, asks || answers), changed = claimsChange(reply);
-  if (!asked.length && !promised && !changed) return { actions: others };
+  const asked = [...new Map(turn.actions.filter(isSet).map((one) => [JSON.stringify([one.text.toLowerCase(), one.time, one.date, one.weekdays]), one])).values()], others = turn.actions.filter((action) => !isSet(action)), promised = promisesReminder(reply, asks || answers), changed = claimsChange(reply);
+  const changes = !asks && asksToChange(question);
+  if (!asked.length && !promised && !changed && !changes) return { actions: others };
   const wrong = (refusal: string, why: string): ReminderVerdict =>
     turn.final ? { actions: others, refusal } : { actions: others, refusal, correction: `SYSTEM: ${why} Reply again with the whole final.` };
   if (!turn.on) return { actions: others, refusal: REMINDERS_OFF };
   // The new time of an old reminder would make a second one.
-  if (!asks && (changed || asksToChange(question))) return { actions: others, refusal: IN_SETTINGS };
+  if (changes || (!asks && changed)) return { actions: others, refusal: IN_SETTINGS };
   if (!asks && !answers) return promised || /\b(?:remind|forget|alarm|alert|notif)/i.test(question) ? wrong(NOT_SET, "They did not ask for a reminder, so set none and promise none.") : { actions: others };
   if (!asked.length) return wrong(NOT_SET, "Your reply promised a reminder, but `actions` has no set_reminder. Send it when they named a time. Otherwise ask for the time and promise nothing.");
   // "Remind me about that" and "can you remind me?" are about the message before.
   const request = [question, ...(answers ? recent : pointsAtSomething(question) || question.trim().split(/\s+/).length < 6 ? recent.slice(0, 1) : [])];
   if (!request.some(saysWhen)) return wrong(NO_TIME, "They named no time. Set no reminder and ask when it should come.");
+  const named = onlyTime(request.find(saysWhen) ?? "");
+  if (named && asked.some(({ time: set }) => set !== named)) return wrong(NOT_SET, `They named ${named} and no other time.`);
   if (asked.some(({ weekdays }) => weekdays?.length) && !request.some(saysAgain)) {
     return wrong(NOT_SET, "They asked for it once. Send the date and leave weekdays empty.");
   }
@@ -64,7 +68,7 @@ export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   if (asked.some((one) => one.date !== undefined && `${one.date} ${one.time}` <= `${today} ${time}`)) {
     return wrong(TOO_LATE, `That time is over: it is ${time} on ${today} now. Send the next time that they can mean, or ask them.`);
   }
-  return { actions: [...turn.actions] };
+  return { actions: turn.actions.filter((action) => !isSet(action) || asked.includes(action)) };
 }
 
 /** `phones`: how many get the reminders of this account, or null when that is not known. */
@@ -89,7 +93,7 @@ export function reminderGuidance({ question, clock }: OpenTurn, earlier: readonl
 export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: ModelState, step: Extract<TurnStep, { kind: "final" }>, mayRetry: boolean): Promise<"retry" | "go on"> {
   const { question, clock, req, admin, userId } = turn, now = nowOf(clock);
   // Words like these need more than a line of ours, so what the coach says stays.
-  if (speaksOfHarm(question)) {
+  if (speaksOfHarm(question) || step.actions?.some((action) => isSet(action) && (speaksOfHarm(action.text) || risksMedicine(action.text)))) {
     if (!step.actions?.some(isSet) && !promisesReminder(step.text)) return "go on";
     if (mayRetry && !state.reminderCorrected) {
       state.reminderCorrected = true; state.transcript.push("SYSTEM: Set no reminder for this and promise none. Answer what they wrote. Reply again with the whole final.");

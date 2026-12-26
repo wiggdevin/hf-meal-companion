@@ -20,7 +20,7 @@ export const claimsChange = (reply: string): boolean => sentences(reply)
   .some((said) => /\b(?:remind(?:er|ers|ing)|alarms?)\b/i.test(said) && /\b(?:cancell?ed|deleted|removed|changed|moved|updated|rescheduled|turned off|cleared|gone)\b/i.test(said) && !/\?\s*$|\b(?:cannot|can['’]t|if|once|not)\b/i.test(said));
 
 /** Words that send a person to help. A reply keeps them, whatever else goes. */
-const HELP = /\b(?:911|112|999|988|emergenc(?:y|ies)|ambulance|hospital|doctor|pharmacist|medical|urgent(?:ly)?|immediately|right away|straight away|seek|poison|danger(?:ous)?|don['’]?t wait|do not wait|not safe|unsafe|safer|crisis|hotline|helpline)\b/gi;
+const HELP = /\b(?:911|112|999|988|(?:the|an) er|a&e|(?:get|call for|for) help|emergenc(?:y|ies)|ambulance|hospital|doctor|pharmacist|medical|urgent(?:ly)?|immediately|right away|straight away|seek|poison|danger(?:ous)?|don['’]?t wait|do not wait|not safe|unsafe|safer|crisis|hotline|helpline)\b/gi;
 const helps = (said: string, question: string) => said.match(HELP)?.some((word) => !question.toLowerCase().includes(word.toLowerCase())) ?? false;
 /** The rest of a reply, without what it says about reminders. `only`: they asked for nothing else, so nothing stays but the words that send them to help. */
 export const withoutReminderTalk = (reply: string, question = "", only = false): string => sentences(reply)
