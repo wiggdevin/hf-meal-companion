@@ -21,6 +21,8 @@ const SINGLE_READ_GETS = [
 const REVIEWED_STATIC_KEYS = [
   'lib/server/places.ts "places:nominatim"', 'lib/server/places.ts "places:overpass"', 'lib/server/product-search.ts "products:shops"',
   'app/api/cron/food-recalls/route.ts "cron:food-recalls"',
+  // Kroger counts the calls of the whole app in a day.
+  'lib/server/kroger.ts "kroger:stores"', 'lib/server/kroger.ts "kroger:products"', 'lib/server/kroger.ts "kroger:cart"',
 ];
 const appLibFiles = ["app", "lib"].flatMap((dir) => (readdirSync(path.join(ROOT, dir), { recursive: true }) as string[])
   .map((f) => path.join(dir, f)).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f)));

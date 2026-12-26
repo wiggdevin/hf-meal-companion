@@ -14,7 +14,8 @@ const DRINK = "(?:beers?|wines?|champagne|prosecco|hard (?:cider|seltzer|kombuch
 const THINGS = "(?:glass(?:es)?|cups?|racks?|openers?|coolers?|mugs?)";
 /** "Rum raisin", "ginger beer", "red wine vinegar" and "wine glasses" are not a drink with alcohol. "Red wine + free glass" is. */
 const NO_DRINK = new RegExp(`\\b(?:(?:root|ginger)\\sbeer|rum\\s(?:and|&)\\sraisins?|${DRINK}[\\s-](?:barrel[\\s-])?(?:vinegar|extract|raisins?|cakes?|bread|batter|sauce|gums|bonnets?|vanilla|tape|yeast|${THINGS})|${THINGS}\\sfor\\s(?:\\w+\\s)?${DRINK})\\b`, "gi");
-export const refused = (words: string): boolean => NEVER.test(words) || (ALCOHOL.test(words.replace(NO_DRINK, " ")) && !/\b(?:alcohol[\s-]?free|non[\s-]?alcoholic)\b/i.test(words));
+export const isMedicine = (words: string): boolean => NEVER.test(words);
+export const refused = (words: string): boolean => isMedicine(words) || (ALCOHOL.test(words.replace(NO_DRINK, " ")) && !/\b(?:alcohol[\s-]?free|non[\s-]?alcoholic)\b/i.test(words));
 
 const NUMBERS = /\+?\d[\d\s().-]{7,}\d/g;
 /** "+31 6 1234 5678", "06 12 34 56 78" and "555-010-0222". Not a barcode, and not the sizes of a set: "5-10-15-20-25 lb". */

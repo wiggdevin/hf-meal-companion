@@ -518,6 +518,11 @@ describe("the ready step", () => {
     sheet("Your list is ready"); expect(screen.getByText("2 things to get at Alder Market")).toBeTruthy();
   });
 
+  it("does not send the person out for food the kitchen holds enough of", async () => {
+    await mount({ start: "ready", periodId: "list-7", store: null, stores: [], lines: [shopLine({ name: "Milk" }), shopLine({ name: "Rice", needGrams: 300, confirmedStockGrams: 300, buyGrams: 0 })] });
+    expect(screen.getByText("1 thing to get")).toBeTruthy();
+  });
+
   it("does not ask the phone where it is for a store whose place is not known", async () => {
     const old = savedAt(WHOLE, { lat: null, lon: null }), { places } = await mount({ start: "ready", periodId: "list-7", store: old, stores: [old], lines: [shopLine({ name: "Milk" })] });
     await tap("Change store"); sheet("Your store"); expect([places.locate.mock.calls, button("Use my location")]).toEqual([[], expect.anything()]);
