@@ -593,5 +593,13 @@
   "lib/server/delivery/suppression.ts": {
     "test": "tests/tenancy/admin-membership-notices.test.ts",
     "via": "@/lib/server/delivery/suppression"
+  },
+  "app/api/ops/v1/events/delivery/route.ts": {
+    "test": "tests/tenancy/admin-delivery-events.test.ts",
+    "via": "@/app/api/ops/v1/events/delivery/route"
+  },
+  "lib/server/delivery/callbacks.ts": {
+    "test": "tests/tenancy/admin-delivery-events.test.ts",
+    "via": "@/app/api/ops/v1/events/delivery/route"
   }
 }
