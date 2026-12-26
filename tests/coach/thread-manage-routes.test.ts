@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildHistory } from "@/lib/coach/history";
 import { seqCeiling } from "@/lib/coach/thread-paging";
 import {
   ThreadsError, ThreadsUnavailable, cleanTitle, clearThreadMessages, countUnreadThreads, deleteThread,
@@ -214,6 +215,15 @@ describe("saved chat cap, seqCeiling, pending draft, and searchChatThreads", () 
       { onQuery: (q) => { if (q.table === "coach_messages") columns += q.selectCols; return undefined; } });
     expect((await threadHistory(db, OWN_CHAT)).messages.map((m) => [m.content, m.refused ?? false])).toEqual([["m2", false], ["m3", true], ["m4", true], ["m5", false]]);
     expect(columns).toContain("deflected");
+  });
+  it("tells the next turn what a card asked", async () => {
+    const card = { kind: "ui", v: 1, id: "c", root: { type: "card", children: [{ type: "question", ask: "Which look good?", pick: "many", options: ["Tofu", "Eggs"] }] } };
+    const { messages } = await threadHistory(makeFakeSupabase({ coach_threads: [{ id: OWN_CHAT, summary: null }], coach_messages: [
+      { thread_id: OWN_CHAT, role: "assistant", content: "Pick a few.", seq: 2, tool_calls: { blocks: [card] } },
+      { thread_id: OWN_CHAT, role: "user", content: "Tofu", seq: 3, tool_calls: [] }] }), OWN_CHAT);
+    const [asked, answered] = buildHistory(null, messages);
+    expect(asked).toContain("[asked on a card: Which look good? (Tofu / Eggs)]");
+    expect(answered).not.toContain("asked on a card");
   });
   it("handles pending drafts and ranks searchChatThreads per thread before capping", async () => {
     const di = (seq: number, label: string, grams: number) => ({ seq, label, foodRefId: null, catalogFoodRevisionId: null,

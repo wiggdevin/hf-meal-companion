@@ -30,7 +30,7 @@ export async function readIntent(turn: OpenTurn, started: Started) {
         now: clock.now, userId, ...(mentionedFoods ? { foodsMentioned: mentionedFoods } : {}) }).catch(() => null), replyDeadlineAt),
   ]);
   const history = historyRead === LATE ? { summary: null, messages: [] as ThreadHistory["messages"], pendingDraft: null } : historyRead;
-  const clarifying = /\?\s*$/.test(history.messages.findLast((m) => m.role === "assistant")?.content ?? "");
+  const said = history.messages.findLast((m) => m.role === "assistant"), clarifying = !!said?.asked || /\?\s*$/.test(said?.content ?? "");
   const localAvoid = !clarifying && historyRead !== LATE ? localAvoidCandidate : null;
   const intentResult = classifiedRead === LATE ? null : classifiedRead, intentMs = Date.now() - intentStarted;
   let telemetryWritten = false;

@@ -159,7 +159,11 @@ export default function CoachChat({ programSlot, onOpenProgramBuilder, ...props 
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, [capabilities.scan]);
 
-  const sendWithIntent = (send: (text: string) => void) => (text: string) => { if (isProgramBuilderIntent(text)) onOpenProgramBuilder?.(); send(text); };
+  const sendWithIntent = (send: (text: string) => boolean) => (text: string): boolean => {
+    const sent = send(text);
+    if (sent && isProgramBuilderIntent(text)) onOpenProgramBuilder?.();
+    return sent;
+  };
 
   return (
     <CoachShell {...props}
