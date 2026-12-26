@@ -33,7 +33,9 @@ that cut is met.
    ("not into dairy"), a condition or a faith without a food ("has asthma"), and coffee, tea or water. It
    refuses some harmless facts too ("wife is vegetarian"): those the person tells the coach in the chat.
 2. **It never holds a number the app already owns**: calories, macros, body weight. Those live in the
-   target revision and the profile.
+   target revision and the profile. How much they take of a supplement is not one of them: "Takes 30 g of
+   whey protein after training" (one portion, up to 60 g) stays, in their words, after a tap on Remember. This is also the list of a
+   person's own supplements. The coach repeats it and never suggests an amount.
 3. **It keeps only what the person said.** The model must quote the words it learned from, and the
    server (`lib/coach/learn.ts`) finds the clause of this turn's message that holds them. It keeps the
    fact only when that clause has every word and number of the fact, in the same sense (yes or no). The
