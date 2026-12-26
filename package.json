@@ -57,7 +57,7 @@
     "supabase": "^2.121.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.16",
-    "typescript": "^5",
+    "typescript": "^6",
     "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@11.25.0",

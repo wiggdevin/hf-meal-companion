@@ -281,7 +281,7 @@ describe("ActivityShares", () => {
   it("leaves the page and someone who went on where they are when an answer comes in", async () => {
     cards = [cardOf(ID_D, ID_A)]; const read = holdSettled(stub, () => true); render(<ActivityShares h={h} />);
     const title = screen.getByRole("button", { name: "Activity sharing" }); title.focus(); fireEvent.click(title);
-    const scrolled = title.scrollIntoView = vi.fn(); title.matches = (q) => q === ":focus-visible" || HTMLElement.prototype.matches.call(title, q); // As for a key press in a browser.
+    const scrolled = title.scrollIntoView = vi.fn(); title.matches = ((q: string) => q === ":focus-visible" || HTMLElement.prototype.matches.call(title, q)) as typeof title.matches; // As for a key press in a browser.
     await read(); expect(await screen.findByText("Bench press")).toBeTruthy(); expect(scrolled).not.toHaveBeenCalled(); expect(document.activeElement).toBe(title);
     const stopped = holdSettled(stub, () => true); const stop = screen.getByRole("button", { name: /^Stop sharing/ }); stop.focus(); fireEvent.click(stop);
     title.focus(); await stopped(); expect(cards).toHaveLength(0); expect(document.activeElement).toBe(title);
