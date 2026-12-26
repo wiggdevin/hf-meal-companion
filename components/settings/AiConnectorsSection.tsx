@@ -43,10 +43,10 @@ function Copy({ text, target }: { text: string; target?: string }) {
   return <Button size="sm" status={c.status} confirmLabel="Copied" errorLabel="Select manually"
     aria-label={target ? `Copy ${target}` : undefined} onClick={() => void c.run(() => navigator.clipboard.writeText(text))}>Copy</Button>;
 }
-function Remove({ label, target, remove }: { label: string; target?: string; remove: () => Promise<void> }) {
+export function Remove({ label, target, disabled, remove }: { label: string; target?: string; disabled?: boolean; remove: () => Promise<void> }) {
   const [confirm, setConfirm] = useState(false), act = useButtonStatus(), verb = confirm ? `${label} now` : label;
   return <div className="flex flex-wrap gap-1">
-    <Button variant="danger" size="sm" status={act.status} errorLabel="Try again" aria-label={target ? `${verb} ${target}` : undefined}
+    <Button variant="danger" size="sm" status={act.status} disabled={disabled} errorLabel="Try again" aria-label={target ? `${verb} ${target}` : undefined}
       onClick={() => (confirm ? void act.run(remove) : setConfirm(true))}>{verb}</Button>
     {confirm && <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button>}
   </div>;
