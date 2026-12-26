@@ -10,14 +10,15 @@ const FOOD = words(`chicken turkey beef steak pork bacon ham lamb fish salmon tu
 /** Kept out of "should I stop …", where they can mean eating nothing. */
 const MEAL = words("protein breakfast lunch dinner snack snacks");
 const SPORT = words(`training workout workouts cardio lifting weights squat squats deadlift deadlifts bench lunges running jogging walking cycling biking swimming rowing yoga pilates stretching`);
-/** "My usual morning routine" can be the pills of the morning, and so can "my routine" that somebody wants to stop. "My workout routine" is not. */
-const PLAN = `(?:${SPORT}) (?:program|routine)|(?<!morning )program`;
+/** "My usual morning routine" can be the pills of the morning, and so can "my routine" alone. "My workout routine" and "a new routine" to start are not. */
+const PLAN = `(?:${SPORT}) (?:program|routine)|(?<!(?:morning|day) )program`, NEW_ONE = "(?<=\\b(?:an?|new|another) )routine";
 const TRAINING = `(?:${SPORT}|program|routine)`;
 const THE = "(?:(?:my|the|a|an|new|another|more|so much|so many|any) ){0,2}";
 const ASKS = new RegExp(`\\b(?:${[
   `(?:double|halve) my ${HOW}(?:(?:${FOOD}|${MEAL})(?: portion| serving)?|${TRAINING} (?:volume|sets|reps))`,
-  `should i (?:start|stop|quit) doing ${THE}(?:(?:${SPORT}) )?${TRAINING}`,
-  `should i start (?:my (?:day|morning) )?(?:(?:with|on|eating|having|drinking|cooking|making|tracking) )?${THE}(?:${PLAN}|(?<!morning )routine|${HOW}(?:${FOOD}|${MEAL}|${SPORT}))`,
+  `should i (?:stop|quit) doing ${THE}(?:${PLAN}|${SPORT})`,
+  `should i start doing ${THE}(?:${PLAN}|${NEW_ONE}|${SPORT})`,
+  `should i start (?:my (?:day|morning) )?(?:(?:with|on|eating|having|drinking|cooking|making|tracking) )?${THE}(?:${PLAN}|${NEW_ONE}|${HOW}(?:${FOOD}|${MEAL}|${SPORT}))`,
   `should i (?:stop|quit) (?:(?:eating|having|drinking|buying) )?${THE}(?:${PLAN}|${HOW}(?:${FOOD}|${SPORT}))`,
   "(?:is|are) my gut (?:logs?|check ins?|entry|entries|notes?) (?:saved|done|logged|synced)",
 ].join("|")})\\b`);
