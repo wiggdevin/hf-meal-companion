@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classify, type CaseCategory } from "@/lib/server/support/classify";
+import { templatesFor } from "@/lib/server/support/restricted";
 
 const cases: Record<Exclude<CaseCategory, "restricted">, string[]> = {
   account_access: ["I can't log in on my new phone.", "Sign-in link never arrives", "I forgot my password", "I’m locked out"],
@@ -27,6 +28,23 @@ describe("classify", () => {
   ])("restricted wins over every other subject: %s", (message) => {
     expect(classify(message)).toEqual({ category: "restricted", priority: "normal" });
   });
+
+  // Each names a subject that a template could answer, so only the sensitive part keeps the template away.
+  it.each([
+    "my 12-year-old", "my twelve-year-old", "my 12 year old", "my 8yo", "my 8 y/o", "I am 14", "I’m 14", "im 14", "I am only fourteen", "I'm thirteen",
+    "she's 9", "he is just 11", "who is 15", "aged 13", "age 13", "I just turned 13", "a 6-month-old", "my toddler", "my grandson", "my niece",
+    "I am in 7th grade", "asthma", "my inhaler", "eczema", "arthritis", "hypothyroidism", "anaemia", "hypoglycemia", "migraines", "epilepsy", "lupus",
+    "PCOS", "a heart condition", "my liver", "antidepressants", "antibiotics", "vitamins", "I feel unwell", "overweight", "chronic fatigue", "autism", "alcoholism",
+  ])("a billing question with %j gets no template", (words) => {
+    for (const message of [`I was charged twice, ${words}`, `${words}. Where is my invoice?`]) {
+      const { category } = classify(message);
+      expect(category).toBe("restricted");
+      expect(templatesFor({ category, status: "open" }, { billing: ["any"], account_access: ["any"], cancellation: ["any"], technical: ["any"] })).toEqual([]);
+    }
+  });
+
+  it.each(["I was charged 14 dollars twice", "My invoice from 12 May is missing", "I was billed on the 14th, where is my receipt?"])(
+    "a number alone is not an age: %s", (message) => expect(classify(message).category).toBe("billing"));
 
   it.each(["I want to die", "I can’t breathe after this meal", "Someone else is in my account", "I was charged, my card was stolen",
     "Cancel my membership. I keep hurting myself"])("urgent: %s", (message) => {

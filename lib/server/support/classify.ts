@@ -17,15 +17,25 @@ const URGENT = [
   /\b(hacked|hijacked|stolen|data breach|leaked|unauthori[sz]ed|(someone|somebody|anyone) else)\b/,
 ];
 
+const NUMBER = String.raw`(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty(?:[ -]\w+)?)`;
+/** "my 12-year-old", "14 yo", "aged nine", "I am 14", "she's 9", "just turned 13". It also takes "I am 3 days late", which costs one manual reply. */
+const AGE = new RegExp([
+  String.raw`\b(?:years?|yrs?|months?|weeks?)[ -]olds?\b`, String.raw`\d ?y[ /.]?o\b`, String.raw`\b(?:aged?|ages|turn(?:s|ed|ing)?) (?:is |of )?${NUMBER}\b`,
+  String.raw`\b(?:i am|i'm|im|i was|he is|he's|she is|she's|they are|they're|who is|who's|(?:is|am|are) (?:only|just|now|almost|nearly)) (?:only |just |now |almost |nearly )?${NUMBER}\b`,
+].join("|"));
+
 /** Health, law, privacy, money disputes, children, and anything that names a person or a place to write to. */
 const RESTRICTED = [
   /\b(health\w*|medic\w*|doctors?|physicians?|nurses?|clinics?|dietitians?|nutritionists?|therap\w*|diagnos\w*|symptom\w*|prescri\w*|doses?|dosage|drugs?|pills?|surger\w*|treatment)\b/,
   /\b(\w*pain\w*|hurt\w*|\w*aches?|nause\w*|vomit\w*|dizz\w*|faint\w*|sick\w*|ill|illness\w*|disease\w*|disorders?|condition|injur\w*|rash\w*|hives|swell\w*|swollen|breath\w*|reactions?|fever|infection\w*)\b/,
   /\b(\w*al+erg\w*|\w*intoleran\w*|c(o)?eliac\w*|gluten|diabet\w*|insulin|glucose|blood|cholesterol|kidney|cancer|ibs|crohn\w*|hiv|adhd|gut|bowel|stomach\w*|bloat\w*|diarrh\w*|constipat\w*|ozempic|wegovy|mounjaro|metformin|glp-?1)\b/,
   /\b(pregnan\w*|breast-?fe\w*|miscarr\w*|menstru\w*|menopaus\w*|fertil\w*|weight|weigh\w*|bmi|kgs?|lbs?|pounds|calori\w*|kcal|macros|binge\w*|binging|purg(e|ing)|anorexi\w*|bulimi\w*|starv\w*|fasting|depress\w*|anxi\w*|die|dying|death)\b/,
+  /\b(asthma\w*|inhalers?|eczema|\w*itis|\w*thyroid\w*|\w*a?emi[ac]\w*|\w*glyc\w*|\w*opathy|syndromes?|chronic\w*|lupus|gout|gerd|reflux|heartburn|ulcers?|pcos|endometrio\w*|epilep\w*|seizures?|strokes?|migraines?|\w*apn(o)?ea|insomnia|autis\w*|dementia|alzheimer\w*|parkinson\w*|sclerosis|covid|flu|virus\w*|viral|tumou?rs?|chemo\w*|dialysis|transplant\w*|disab\w*|wheelchair)\b/,
+  /\b(heart|cardi\w*|liver|hepat\w*|lungs?|pancrea\w*|thyroid|hormon\w*|testosterone|(o)?estrogen|steroids?|statins?|aspirin|ibuprofen|paracetamol|anti(biotic|depressant|histamine)s?|vaccin\w*|vitamins?|supplements?|deficien\w*|sugar|lactose|fodmap|bleed\w*|cramp\w*|itch\w*|fatigue\w*|unwell|under-?weight|over-?weight|obes\w*|bipolar|schizo\w*|ptsd|ocd|panic|trauma\w*|stress\w*|addict\w*|alcohol\w*|sober|rehab\w*|postpartum|ivf|trimester)\b/,
   /\b(lawyers?|attorneys?|legal\w*|sue|suing|lawsuits?|court|police|gdpr|ccpa|privacy|personal (data|information)|breach\w*|fraud\w*|scam\w*|dispute\w*|charge-?backs?|bank|harass\w*|abus\w*|threat\w*|identity)\b/,
   /\b(delet(e|ed|ing)|eras(e|ed|ing)|remov(e|ed|ing)) (all )?(of )?(my|the|our) (\w+ )?(account|data|information|history)\b/,
-  /\b(child(ren)?|kids?|sons?|daughters?|minors?|underage|teen\w*|years? old|yo|husband|wife|partner|mother|father|mom|mum|dad)\b/,
+  /\b(child(ren)?|kids?|sons?|daughters?|minors?|underage|teen\w*|bab(y|ies)|infants?|toddlers?|newborns?|(grand|step|god)-?(child(ren)?|sons?|daughters?)|nephews?|niece\w*|boys?|girls?|brothers?|sisters?|students?|schools?|grade|husband|wife|partner|mother|father|mom|mum|dad)\b/,
+  AGE,
   /@|https?:|\bwww\.|\bpasswords? (is|was)\b/,
   // Seven digits or more: a phone, card or account number.
   /\d(?:[\s().+-]{0,3}\d){6,}/,
