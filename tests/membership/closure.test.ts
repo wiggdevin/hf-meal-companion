@@ -419,7 +419,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("on the migrated schema", () => {
     expect(await syncSubscription({ admin, provider: fake.provider }, provider, sub.ref)).toBe("applied");
     expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
     const charge: ProviderMovement = { ref: `txn_${randomUUID()}`, kind: "charge", status: "pending", customerRef: sub.customerRef,
-      subscriptionRef: sub.ref, sourceRef: `ch_${randomUUID()}`, grossMinor: 1000, feeMinor: 0, taxMinor: 0, netMinor: 1000, currency: "USD",
+      subscriptionRef: sub.ref, chargeRef: null, sourceRef: `ch_${randomUUID()}`, grossMinor: 1000, feeMinor: 0, taxMinor: 0, netMinor: 1000, currency: "USD",
       occurredAt: at(-1000), availableAt: null, payoutRef: null, live: false };
     vi.spyOn(fake.provider, "movements").mockImplementation(async (query) => ({ nextCursor: null,
       movements: "from" in query && query.from <= charge.occurredAt && charge.occurredAt < query.to ? [charge] : [] }));
