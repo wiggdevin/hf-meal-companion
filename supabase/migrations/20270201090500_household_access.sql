@@ -113,17 +113,26 @@ comment on function public._household_grant_log() is 'Records each grant and its
 create trigger household_grants_log after insert or delete on public.household_grants
   for each row execute function public._household_grant_log();
 
--- Two members who leave at once would each delete the same grants in another order. Everything that ends a
--- membership, account deletion included, takes the household's lock first.
-create function public._household_member_lock() returns trigger
+-- One lock for every change of a household, a member, an invitation or a grant, always taken before the first
+-- row. Row locks alone deadlock here: a removal, a leaving member, a closing household and account deletion
+-- reach the same members and grants in different orders. A statement trigger takes it, because a row trigger
+-- runs when its row is locked already, and it covers plain statements, cascades and public.delete_account.
+-- The functions below take the same lock before they read. Changes are rare and short; no read waits for it.
+create function public._household_lock() returns trigger
   language plpgsql security invoker set search_path = '' as $$
 begin
-  perform pg_advisory_xact_lock(hashtextextended('household:' || old.household_id::text, 0));
-  return old;
+  perform pg_advisory_xact_lock(hashtextextended('households', 0));
+  return null;
 end $$;
-comment on function public._household_member_lock() is 'Orders everything that ends a membership in one household.';
-create trigger household_members_lock before delete on public.household_members
-  for each row execute function public._household_member_lock();
+comment on function public._household_lock() is 'Puts every change of household rows in one order.';
+do $$
+declare t text;
+begin
+  foreach t in array array['households', 'household_members', 'household_invitations', 'household_grants'] loop
+    execute format('create trigger household_lock before insert or delete on public.%I
+      for each statement execute function public._household_lock()', t);
+  end loop;
+end $$;
 
 -- The new household, or null when the account is in one already.
 create function public.household_create(p_user_id uuid) returns uuid
@@ -131,6 +140,7 @@ create function public.household_create(p_user_id uuid) returns uuid
 declare
   v_id uuid;
 begin
+  perform pg_advisory_xact_lock(hashtextextended('households', 0));
   if exists (select 1 from public.household_members m where m.user_id = p_user_id) then return null; end if;
   insert into public.households (organizer_id) values (p_user_id) returning id into v_id;
   insert into public.household_members (household_id, user_id) values (v_id, p_user_id);
@@ -146,12 +156,12 @@ declare
   v_household uuid;
   v_new public.household_invitations%rowtype;
 begin
+  perform pg_advisory_xact_lock(hashtextextended('households', 0));
   select h.id into v_household from public.households h where h.organizer_id = p_organizer_id;
   if not found then
     return query select 'not_organizer'::text, null::uuid, null::timestamptz;
     return;
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('household:' || v_household::text, 0));
   delete from public.household_invitations i where i.household_id = v_household and i.expires_at <= now();
   if (select count(*) from public.household_members m where m.household_id = v_household)
      + (select count(*) from public.household_invitations i where i.household_id = v_household)
@@ -173,17 +183,15 @@ create function public.household_accept(p_user_id uuid, p_secret_hash text, p_se
 declare
   v_household uuid;
 begin
+  perform pg_advisory_xact_lock(hashtextextended('households', 0));
   select i.household_id into v_household from public.household_invitations i
    where i.secret_hash = p_secret_hash and i.expires_at > now();
   if not found then return 'unusable'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('household:' || v_household::text, 0));
   if exists (select 1 from public.household_members m where m.user_id = p_user_id) then return 'already_member'; end if;
   if (select count(*) from public.household_members m where m.household_id = v_household) >= coalesce(p_seats, 0) then
     return 'full';
   end if;
-  -- Read again under the lock: somebody else may have used or withdrawn it meanwhile.
-  delete from public.household_invitations i where i.secret_hash = p_secret_hash and i.expires_at > now();
-  if not found then return 'unusable'; end if;
+  delete from public.household_invitations i where i.secret_hash = p_secret_hash;
   insert into public.household_members (household_id, user_id) values (v_household, p_user_id);
   return 'joined';
 end $$;
@@ -196,9 +204,9 @@ create function public.household_leave(p_user_id uuid) returns text
 declare
   v_household uuid;
 begin
+  perform pg_advisory_xact_lock(hashtextextended('households', 0));
   select m.household_id into v_household from public.household_members m where m.user_id = p_user_id;
   if not found then return 'not_member'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('household:' || v_household::text, 0));
   delete from public.households h where h.id = v_household and h.organizer_id = p_user_id;
   if found then return 'closed'; end if;
   delete from public.household_members m where m.household_id = v_household and m.user_id = p_user_id;
@@ -211,9 +219,9 @@ create function public.household_remove(p_organizer_id uuid, p_member_id uuid) r
 declare
   v_household uuid;
 begin
+  perform pg_advisory_xact_lock(hashtextextended('households', 0));
   select h.id into v_household from public.households h where h.organizer_id = p_organizer_id;
   if not found or p_member_id = p_organizer_id then return false; end if;
-  perform pg_advisory_xact_lock(hashtextextended('household:' || v_household::text, 0));
   delete from public.household_members m where m.household_id = v_household and m.user_id = p_member_id;
   if not found then return false; end if;
   delete from public.household_invitations i where i.household_id = v_household;
@@ -222,7 +230,7 @@ end $$;
 comment on function public.household_remove(uuid, uuid) is
   'The organizer removes another member. Every open invitation is withdrawn too: which one is theirs is not stored.';
 
-revoke all on function public._household_grant_log(), public._household_member_lock(),
+revoke all on function public._household_grant_log(), public._household_lock(),
   public.household_create(uuid), public.household_invite(uuid, text, integer),
   public.household_accept(uuid, text, integer), public.household_leave(uuid), public.household_remove(uuid, uuid)
   from public, anon, authenticated, service_role;
