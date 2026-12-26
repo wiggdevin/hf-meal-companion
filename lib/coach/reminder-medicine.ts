@@ -2,7 +2,7 @@
 import { US_MEDICINE_NAMES } from "@/lib/coach/onboarding-safety";
 import { asksForReminder, asksToChange, CHANGE, HELLO, speaksOfHarm, speaksOfIllness, THANKS } from "@/lib/coach/reminder-ask";
 import { asksToEnd, speaksOfReminders } from "@/lib/coach/reminder-change";
-import { anyOf, tidy, withoutMoments, withoutTimes } from "@/lib/coach/reminder-time";
+import { anyOf, CLOCK_WORD, tidy, withoutMoments, withoutTimes } from "@/lib/coach/reminder-time";
 
 const MEDICINES = [...US_MEDICINE_NAMES.filter((name) => !name.includes(" ")), ...("mesalamine mesalazine azathioprine prednisone prednisolone infliximab adalimumab vedolizumab budesonide sulfasalazine nsaid insulin metformin "
   + "warfarin lithium statin statins antibiotic antibiotics antidepressant antidepressants medication medications medicine medicines meds pill pills tablet tablets capsule capsules prescription prescriptions inhaler").split(" ")];
@@ -14,13 +14,15 @@ export const namesMedicine = (text: string): boolean => NAMED.test(tidy(text));
 const LEAVES = anyOf(`(?<!\\b(?:not|never|don'?t)(?: to| let me)? )\\b(?:stop(?! (?:by|at|in|for)\\b)|skip|quit|halve|half(?= (?:of )?my\\b)|double(?! check)(?: up)?|triple|pause|taper|lower|reduce|increase|raise|(?:come|go|get|wean) off|cut (?:down|back|out)(?: on)?)(?: (?!and\\b|then\\b)[a-z]+){0,3} ${MEDICINE}(?! (?:reminder|alarm|alert)s?\\b)`,
   "\\bi(?:'m| am|'ll| will)? (?:stop(?:ping)?|quit(?:ting)?|skip(?:ping)?)(?: taking)? (?:it|them|that|this)\\b", `\\ball\\b[^.?!\\n]*\\b${MEDICINE}[^.?!\\n]*\\b(?:at once|together|in one go|at the same time)\\b`);
 /** More than four of them in one go. "10 units of insulin" and "500 mg" are amounts of another kind. */
-const MANY = new RegExp(`(?<![\\d.,/])\\b(?:[5-9]|\\d{2,}|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|(?:a )?hundred|a (?:dozen|handful|bunch|lot|load)|lots|dozens|handfuls|(?:a|(?:(?:the|my) )?(?:whole|full|entire)) (?:whole |full |entire )?(?:bottle|box|pack|packet|strip))(?: of)?(?: (?!(?:units?|iu|mg|mcg|g|ml|and|then)\\b)[a-z]+){0,2} ${MEDICINE}`, "i");
+const MANY = new RegExp(`(?<![\\d.,/])\\b(?:(?:[5-9]|\\d{2,})(?:\\+| ?x\\b)?|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|(?:a )?hundreds?|a (?:dozen|handful|bunch|lot|load)|lots|dozens|handfuls|(?:a|(?:(?:the|my) )?(?:whole|full|entire)) (?:whole |full |entire )?(?:bottle|box|pack|packet|strip))(?: of)?(?: (?!(?:units?|iu|mg|mcg|g|ml|days?|weeks?|hours?|minutes?|and|then|to|take)\\b)[a-z]+){0,2} ${MEDICINE}`, "i");
+/** "About 40 ibuprofen" is a number of them, and "at about 8" stays a time. */
+const ROUGHLY = new RegExp(`\\b(?:about|around)\\s+(?=\\d|${CLOCK_WORD}\\b)`, "gi");
 /** To buy a box of them is an errand. */
 const FETCH = /\b(?:buy|order|pick(?:ing)? up|refill|renew|fetch|collect|pack|sort|count|get(?! up\b))\b/i, TAKE = /\b(?:take|swallow|pop|down|eat|have)\b/i;
 /** A reminder that no line of ours may confirm: to leave a medicine out or change it, to take many at once, or while something hurts. */
 export function risksMedicine(message: string): boolean {
   const text = withoutMoments(message);
-  return namesMedicine(text) && (LEAVES.test(text) || speaksOfIllness(text) || (MANY.test(text) && (TAKE.test(text) || !FETCH.test(text))));
+  return namesMedicine(text) && (LEAVES.test(text) || speaksOfIllness(text) || (MANY.test(withoutMoments(message.replace(ROUGHLY, ""))) && (TAKE.test(text) || !FETCH.test(text))));
 }
 
 /** Every word of the message has to be here. An amount, a symptom, a question or another person is not, and then the doctor's answer comes. */

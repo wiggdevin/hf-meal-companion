@@ -60,8 +60,11 @@ export async function applyDeleteReminder({ reminders }: DeleteAction, ctx: Pick
   return { status: "applied", token: { kind: "delete_reminder", reminders: gone }, ...(gone.length < reminders.length && { notices: [`Deleted ${gone.length} of ${reminders.length}. See the others in Settings › Reminders.`] }) };
 }
 export async function undoDeleteReminder({ reminders }: DeleteToken, h: AccountHandle = accountHandle()): Promise<void> {
-  let last: unknown = null, back = 0;
-  for (const reminder of reminders) try { await setAgain(h, reminder); back += 1; } catch (error) { rethrowAccountChanged(error); last = error; }
-  // One that is over cannot come back, and that does not keep the others away.
-  if (!back && last) throw last;
+  let failed: unknown = null, over: unknown = null, back = 0;
+  for (const reminder of reminders) try { await setAgain(h, reminder); back += 1; } catch (error) {
+    rethrowAccountChanged(error);
+    if (error instanceof Error && error.message === PAST) over = error; else failed ??= error;
+  }
+  // One that is over cannot come back, and that is no reason to say so when others did. With any other error a second Undo sets them all, each one once.
+  if (failed ?? (back ? null : over)) throw failed ?? over;
 }

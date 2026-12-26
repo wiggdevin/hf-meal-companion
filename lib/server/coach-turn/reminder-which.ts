@@ -29,6 +29,8 @@ function fits(text: string, known: Known, { times = true, moves = false } = {}):
   }).filter(([, found]) => found.length > 0);
   return new Map(all.filter(([, found]) => !all.some(([, more]) => found.every((part) => more.includes(part)) && more.some((part) => !found.includes(part)))).map(([id, found]) => [id, [...found]]));
 }
+/** Those that a sentence names by their words. */
+export const remindersNamed = (text: string, known: Known): Reminder[] => [...fits(text, known, { times: false }).keys()].flatMap((id) => known.get(id) ?? []);
 /** Names one by its words. */
 export const namesOne = (text: string, known: Known): boolean => fits(text, known, { times: false }).size > 0;
 /** "Delete stretch, yoga" names two. "My stretch reminder" names one, also when there are two of them. */
@@ -46,6 +48,11 @@ export function meansAnother(text: string, known: Known, ids: readonly string[],
   if (!moves && timesIn(wanted).length) return true;
   const spoken = before.flatMap((one) => [...fits(one, known).keys()]);
   return spoken.length > 0 && ids.some((id) => !spoken.includes(id));
+}
+/** They named a reminder, or several, and one of those is not in `ids`. */
+export function leavesOut(text: string, known: Known, ids: readonly string[], moves: boolean): boolean {
+  const said = tidy(text), named = EXCEPT.test(said) ? [] : [...fits(said, known, { moves }).keys()];
+  return named.length > 0 && !(namesSeveral(said, known) ? named.every((id) => ids.includes(id)) : named.some((id) => ids.includes(id)));
 }
 /** One day of it, or some of its days, and it comes on others too. `next`: its time and its days after the change. */
 export function onlySomeDays(text: string, { days, time }: Reminder, next?: { time: string; days: readonly number[] | null }): boolean {

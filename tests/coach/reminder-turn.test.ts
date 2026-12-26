@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
 import { CALENDAR_READY, CANNOT_CHANGE, NO_REMINDER, NOT_IN_CALENDAR } from "@/lib/server/coach-turn/calendar-claim";
-import { KEPT, NOT_SET, ONE_DAY } from "@/lib/server/coach-turn/reminder-gate";
+import { LEFT_OUT } from "@/lib/server/coach-turn/reminder-beside";
+import { KEPT, NOT_SET, ONE_DAY, OTHERS_KEPT, SOME_KEPT } from "@/lib/server/coach-turn/reminder-gate";
 import { basePorts, CHEESE_REF, emptyPorts, finalStep, makeDb, noClassify, noVerify, promptOf, replyOf, RESTRICTED, TEST_ID, type Row } from "@/tests/coach/_w4c3_turn_harness";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 
@@ -163,6 +164,28 @@ it("knows a reminder from an event in their calendar", async () => {
   expect(theirs).toMatchObject({ actions: [], said: NOT_IN_CALENDAR }); expect(promptOf(theirs.model, 1)).toContain("call calendar_card"); expect(promptOf(theirs.model, 1)).not.toContain("a reminder or another time");
   expect((await ask("add a reminder to my calendar to stretch tomorrow at 7", [run, finalStep("It is on the card.")])).said).toBe(CALENDAR_READY);
 });
+it("answers both wishes of one message, and each one truly", async () => {
+  const dinner = { kind: "tool", calls: [{ name: "calendar_card", args: { events: [{ title: "Dinner with Kim", date: "2026-09-18", start: "19:00", minutes: 60, foods: [], about: "other" }] } }] };
+  const bread = { ...chicken, text: "Buy bread" }, both = "put dinner with Kim in my calendar tonight at 7 and remind me to buy bread at 5", at5 = "I'll remind you today at 5:00 pm.";
+  const promised = finalStep("It is on the card. I'll remind you at 5 to buy bread.");
+  const none = await ask(both, [dinner, promised, promised, promised]);
+  expect(none.actions).toEqual([]); expect(none.said).toContain(CALENDAR_READY); expect(none.said).toContain(NOT_SET); expect(promptOf(none.model, 2)).toContain("has no set_reminder");
+  for (const text of ["Done, dinner is in your calendar.", "Dinner is in your calendar and I'll remind you at 5.", "I'll remind you at 5."]) {
+    const only = await ask(both, [finalStep(text, { actions: [bread] }), finalStep(text, { actions: [bread] })]);
+    expect(only.actions, text).toMatchObject([bread]); expect(only.said, text).toBe(`${NOT_IN_CALENDAR} ${at5}`); expect(only.model, text).toHaveBeenCalledTimes(2);
+  }
+  const wrongCard = await ask("remind me to buy bread at 5", [dinner, finalStep("I'll remind you at 5."), finalStep("I'll remind you at 5.", { actions: [bread] })]);
+  expect(wrongCard.actions).toMatchObject([bread]); expect(wrongCard.said).toContain(at5);
+});
+it("takes a reminder about their calendar for a reminder, and a reminder in their calendar for an event", async () => {
+  const party = { ...chicken, text: "Put the party in my calendar" };
+  expect(await ask("remind me at 5 to put the party in my calendar", [finalStep("Ok.", { actions: [party] })])).toMatchObject({ actions: [party], said: "I'll remind you today at 5:00 pm." });
+  const dentist = finalStep("I'll remind you tomorrow at 3:00 pm.", { actions: [{ ...chicken, text: "Dentist", time: "15:00", date: "2026-09-19" }] });
+  for (const text of ["add a reminder to my calendar for tomorrow 3 pm: dentist", "make a calendar reminder for tomorrow 3 pm to go to the dentist", "put a reminder in my calendar for tomorrow 3 pm to go to the dentist", "put my dentist visit in my calendar for tomorrow at 3 pm so I don't forget"]) {
+    const { actions, said, model } = await ask(text, [dentist, dentist]);
+    expect(actions, text).toEqual([]); expect(said, text).toContain(NOT_IN_CALENDAR); expect(promptOf(model, 1), text).toContain("call calendar_card");
+  }
+});
 const ID = "3f1b1a2c-0000-4000-8000-000000000777", row = { id: ID, user_id: "u1", body: "Buy cheese for my mother", at_time: "08:00:00", on_date: null, on_days: [1, 2, 3, 4, 5], time_zone: "America/Denver", next_at: "2026-09-21T14:00:00Z", last_at: null, last_result: "missed" };
 const done = { ...row, id: ID.replace("777", "778"), body: "Call the gym", next_at: null, last_at: "2026-09-17T14:00:00Z", last_result: "sent" };
 const THERE = { ...PHONE, reminders: [row, done, { ...row, id: ID.replace("777", "779"), user_id: "u2", body: "Somebody else" }] };
@@ -218,4 +241,46 @@ it("lets no quick answer take a change of a reminder", async () => {
   const classifyIntent = vi.fn().mockResolvedValue({ intent: "log_water", confidence: 1, args: { ml: 250 }, argumentConfidence: { ml: 1 } }) as never;
   const water = { ...row, body: "Drink 250 ml of water" }, at9 = { kind: "set_reminder", entryId: ID, text: water.body, time: "09:00", weekdays: [1, 2, 3, 4, 5] };
   expect((await ask("move my 250 ml water reminder to 9 am", [finalStep("Ok.", { actions: [at9] })], { classifyIntent, tables: { ...PHONE, reminders: [water] } })).actions).toMatchObject([{ kind: "set_reminder", text: water.body, time: "09:00" }]);
+});
+describe("a message with two wishes, when a reminder is there", () => {
+  const del = { kind: "delete_reminder", ids: [ID] }, GONE = { kind: "delete_reminder", reminders: [{ id: ID }] }, gone = "I deleted your reminder: “Buy cheese for my mother”, every weekday at 8:00 am.";
+  const gym = { ...chicken, text: "Call the gym" }, at5 = "I'll remind you today at 5:00 pm.", run = { title: "Easy run", date: "2026-09-19", start: "07:00", minutes: 45, foods: [], about: "training" };
+  const card = { kind: "tool", calls: [{ name: "calendar_card", args: { events: [run] } }] }, twice = (text: string, actions: unknown[] = []) => [finalStep(text, { actions }), finalStep(text, { actions })];
+  it("deletes one beside a card for their calendar, and takes the day of the event for no day of the reminder", async () => {
+    for (const text of ["cancel my cheese reminder and put a run in my calendar for tomorrow at 7", "put a run in my calendar for tomorrow at 7 and cancel my cheese reminder"]) {
+      const { actions, said } = await ask(text, [card, finalStep("Both done.", { actions: [del] })], { tables: THERE });
+      expect(actions, text).toMatchObject([GONE]); expect(said, text).toBe(`${CALENDAR_READY} ${gone}`);
+    }
+    const none = await ask("put a run in my calendar for tomorrow at 7 and cancel my cheese reminder", [card, ...twice("It is on the card. You will not hear about cheese again.")], { tables: THERE });
+    expect(none).toMatchObject({ actions: [], said: `${CALENDAR_READY} ${KEPT}` });
+  });
+  it("keeps our own line whole beside a line about their calendar", async () =>
+    expect(await ask("put a run in my calendar for tomorrow at 7 and cancel my cheese reminder", twice("Done, the run is in your calendar and the reminder is gone.", [del]), { tables: THERE })).toMatchObject({ actions: [GONE], said: `${NOT_IN_CALENDAR} ${gone}` }));
+  it("says which half is not done", async () => {
+    const half = "remind me to call the gym at 5 and cancel my cheese reminder";
+    expect(await ask(half, twice("Both done.", [gym]), { tables: THERE })).toMatchObject({ actions: [gym], said: `${at5} ${OTHERS_KEPT}` });
+    expect(await ask(half, twice("Both done.", [del]), { tables: THERE })).toMatchObject({ actions: [GONE], said: `${gone} ${NOT_SET}` });
+    expect(await ask(half, [finalStep("Both done.", { actions: [gym, del] })], { tables: THERE })).toMatchObject({ actions: [gym, GONE], said: `${gone} ${at5}` });
+    const walk = { ...row, id: ID.replace("777", "780"), body: "Walk the dog", at_time: "18:00:00" };
+    expect(await ask("cancel my cheese and my dog reminder", twice("Both are gone.", [del]), { tables: { ...PHONE, reminders: [row, walk] } })).toMatchObject({ actions: [GONE], said: `${gone} ${SOME_KEPT}` });
+  });
+  it("keeps the short and true answer to their other question", async () => {
+    for (const [question, answer] of [["what time is my lunch?", "It is at 1 pm."], ["can I eat rice tonight?", "Yes."], ["when does my cheese reminder come?", "Your cheese reminder comes at 8 am."], ["why does my phone alarm not ring?", "Check that the alarm sound is on in your phone's clock app."]]) {
+      expect(await ask(`${question} And remind me to call the gym at 5`, [finalStep(`${answer} I'll remind you at 5.`, { actions: [gym] })], { tables: THERE }), question).toMatchObject({ actions: [gym], said: `${answer} ${at5}` });
+    }
+  });
+  it("keeps an answer about a food beside a reminder for a medicine, and says so when it leaves one out", async () => {
+    const tables = { ...PHONE, reminders: [{ ...row, body: "Take my medication", at_time: "20:00:00" }] }, question = "Does pad thai often have peanuts? Also delete my 8 pm reminder", out = "I deleted your reminder: every weekday at 8:00 pm.";
+    expect(await ask(question, [finalStep("Yes, pad thai often has peanuts. Skipping a pill is fine.", { actions: [del] })], { tables })).toMatchObject({ actions: [GONE], said: `Yes, pad thai often has peanuts. ${out}` });
+    expect(await ask(question, [finalStep("Skipping a pill is fine.", { actions: [del] })], { tables })).toMatchObject({ actions: [GONE], said: `${LEFT_OUT} ${out}` });
+  });
+  it("does not say \"done\" right after a reminder was set, with nothing done", async () => {
+    const THREAD = "3f1b1a2c-0000-4000-8000-000000000a03", tables = { ...THERE, coach_threads: [{ id: THREAD, user_id: "u1", kind: "chat", deleted_at: null, summary: null }], coach_messages: [
+      { id: "m1", thread_id: THREAD, user_id: "u1", role: "user", content: "remind me to buy cheese for my mother every weekday at 8", seq: 1 }, { id: "m2", thread_id: THREAD, user_id: "u1", role: "assistant", content: "I'll remind you every weekday at 8:00 am.", seq: 2 }] };
+    for (const text of ["Your phone will ring at 9 instead.", "9 it is, see you then."]) expect(await ask("make it 9", twice(text), { tables, req: { threadId: THREAD } }), text).toMatchObject({ actions: [], said: KEPT });
+  });
+  it("promises nothing about a reminder while this server has no key", async () => {
+    vi.stubEnv("VAPID_PRIVATE_KEY", "");
+    for (const [question, text] of [["cancel my cheese reminder", "I cancelled your cheese reminder."], ["cancel my cheese reminder", "Done, it is gone."], ["remind me to stretch at 5", "You will hear from me at 5."]]) expect((await ask(question, twice(text))).said, text).toBe(NO_REMINDER);
+  });
 });

@@ -79,3 +79,11 @@ it("says how many it deleted, and never brings back what is over", async () => {
   server({ set: () => jsonRes({ status: "past", key: "k", reminders: [] }) });
   await expect(undoDeleteReminder({ kind: "delete_reminder", reminders: [was] })).rejects.toThrow("Its time is over, so it cannot come back.");
 });
+it("says so when Undo brings back one and not the other", async () => {
+  const token = { kind: "delete_reminder" as const, reminders: [was, other] }, set = () => jsonRes({ status: "set", key: "k", reminders: [] });
+  let n = 0; const lost = server({ set: () => (n++ ? jsonRes({ error: "unavailable" }, 503) : set()) });
+  await expect(undoDeleteReminder(token)).rejects.toThrow(); expect(lost).toHaveLength(2);
+  // One that is over cannot come back, and the other one did.
+  n = 0; server({ set: () => (n++ ? set() : jsonRes({ status: "past", key: "k", reminders: [] })) });
+  await expect(undoDeleteReminder(token)).resolves.toBeUndefined();
+});

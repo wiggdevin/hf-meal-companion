@@ -5,16 +5,18 @@ import { renderDataBlock } from "@/lib/coach/envelope";
 import { asksForReminder, asksToChange, declines, isPlainReminder, pointsAtSomething, speaksOfHarm, wordsNobodySaid } from "@/lib/coach/reminder-ask";
 import { addsDays, addsNothing, agrees, asksToEnd, besideNew, meansOnce, meansSeveral, meansTheOld, movesTheOld, onlyAsks, pointsAtOne, saysDay, setsNew, speaksOfReminders, takesBack, tellsToChange, wantsOtherwise } from "@/lib/coach/reminder-change";
 import { namesMedicine, risksMedicine } from "@/lib/coach/reminder-medicine";
-import { claimsChange, claimsDone, leavesOpen, promisesReminder, withoutPromises, withoutReminderTalk } from "@/lib/coach/reminder-reply";
+import { claimsChange, claimsDone, leavesOpen, promisesReminder, withoutPromises } from "@/lib/coach/reminder-reply";
 import { onlyTime, saysAgain, saysWhen } from "@/lib/coach/reminder-time";
+import { wishesOf } from "@/lib/coach/reminder-wishes";
 import { sourceIn } from "@/lib/coach/source";
 import type { TurnStep } from "@/lib/coach/turn";
-import { REMINDERS_MAX, whenOf } from "@/lib/reminders/types";
+import { REMINDERS_MAX, whenOf, type Reminder } from "@/lib/reminders/types";
 import { errMsg } from "@/lib/server/coach-helpers";
-import { asksForEvent } from "@/lib/server/coach-turn/calendar-claim";
+import { NO_REMINDER } from "@/lib/server/coach-turn/calendar-claim";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { ModelEnv, ModelState } from "@/lib/server/coach-turn/model-state";
-import { meansAnother, namesOne, namesSeveral, onlySomeDays, promiseIsSo, stillThere, type Known } from "@/lib/server/coach-turn/reminder-which";
+import { aboutTheOld, besideMedicine, besideOurLine, forCalendar, forReminders } from "@/lib/server/coach-turn/reminder-beside";
+import { leavesOut, meansAnother, namesOne, namesSeveral, onlySomeDays, promiseIsSo, remindersNamed, stillThere, type Known } from "@/lib/server/coach-turn/reminder-which";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { clockIn } from "@/lib/server/day-context";
 import { localDateIn } from "@/lib/server/jobs";
@@ -41,6 +43,8 @@ export const WHOSE_WORDS = "I have not set a reminder yet. What should it say? I
 export const TOO_LATE = "I have not set a reminder, because that time is over. When should it come?";
 export const KEPT = "I left your reminders as they are. Which one do you mean, and what should happen to it?";
 export const ONE_DAY = "That reminder comes again and again. I cannot pause it, or change or leave out single days. Do you want this for all of its days, from now on?";
+export const OTHERS_KEPT = "I left your other reminders as they are. Which one do you mean, and what should happen to it?";
+export const SOME_KEPT = "I left the others as they are. Which one do you mean, and what should happen to it?";
 export const NOT_THIS = "I have not set a reminder for this.";
 const isSet = (action: CoachActionInput): action is SetInput => action.kind === "set_reminder";
 const isDelete = (action: CoachActionInput): action is DeleteInput => action.kind === "delete_reminder";
@@ -88,15 +92,27 @@ function whyNot(turn: ReminderTurn, changes: readonly SetInput[], ends: readonly
 function claimsNothing(turn: ReminderTurn, wants: boolean): [refusal: string, why: string] | null {
   const { question, coachSaid, reply, known } = turn, there = stillThere(reply, question, known);
   const send = "but `actions` does nothing. Send delete_reminder, or set_reminder with its entryId. Otherwise ask which one they mean.";
-  if (onlyAsks(question)) return there.length ? [`${there.length === 1 ? "That reminder is" : "Those reminders are"} still there: ${there.map((one) => lower(whenOf(one, turn))).join("; ")}.`, "Your reply says that a reminder is gone or has changed, and THEIR REMINDERS says otherwise. Say what is there."] : null;
+  if (onlyAsks(question)) return there.length ? [stillComes(there, turn), "Your reply says that a reminder is gone or has changed, and THEIR REMINDERS says otherwise. Say what is there."] : null;
   if (tellsToChange(question) && (claimsDone(reply) || promisesReminder(reply) || !leavesOpen(reply))) return [KEPT, `They want a reminder to change or to go, ${send}`];
   // "Save this so I don't forget" can be done without a reminder.
   const plainly = !asksForReminder(question) || /\b(?:remind\w*|alarms?|alerts?|notify|ping|nudge|buzz|wake)\b/i.test(question);
   if (wants) return (plainly ? claimsDone(reply) || !leavesOpen(reply) : claimsDone(reply) && !turn.actions.length) ? [NOT_SET, "They asked for a reminder, but `actions` has no set_reminder. Send it when they named a time. Otherwise ask for the time and promise nothing."] : null;
   if (there.length || (claimsChange(reply) && !(coachSaid && claimsChange(coachSaid)))) return [KEPT, `Your reply says that a reminder is gone or has changed, ${send}`];
   const goesOn = coachSaid !== null && speaksOfReminders(coachSaid) && (addsNothing(question) || pointsAtOne(question)) && (asksToEnd(question) || takesBack(question) || wantsOtherwise(question) || agreedTo(turn).some((text) => asksToEnd(text) || wantsOtherwise(text)));
-  return goesOn && claimsDone(reply) ? [KEPT, `They want a reminder to change or to go, ${send}`] : null;
+  return goesOn && (claimsDone(reply) || (!turn.actions.length && !leavesOpen(reply))) ? [KEPT, `They want a reminder to change or to go, ${send}`] : null;
 }
+/** "Remind me to call Tom at 5 and cancel my yoga reminder", and only one of the two is in `actions`. */
+function halfDone({ question, known }: ReminderTurn, sets: boolean, changed: readonly string[], ends: readonly string[]): [refusal: string, why: string] | null {
+  const ids = [...changed, ...ends], wishes = wishesOf(question), old = wishes.filter((wish) => !asksForReminder(wish) && !forCalendar(wish) && (tellsToChange(wish) || ((asksToEnd(wish) || movesTheOld(wish)) && namesOne(wish, known))));
+  if ((sets || ids.length > 0) && old.some((wish) => (ids.length ? leavesOut(wish, known, ids, movesTheOld(wish)) : wishes.length > 1))) {
+    return [ids.length ? SOME_KEPT : OTHERS_KEPT, "They also want another reminder that is there to change or to go. Send that too: delete_reminder, or set_reminder with its entryId. Otherwise ask which one they mean."];
+  }
+  // "Remind me to stretch at 9 and delete the old one" is one that changes.
+  return !sets && ids.length > 0 && wishes.length > 1 && wishes.some((wish) => asksForReminder(wish) && !forCalendar(wish) && !movesTheOld(wish) && !remindersNamed(wish, known).some(({ id }) => changed.includes(id)))
+    ? [NOT_SET, "They also want a new reminder. Send set_reminder without entryId beside the change, or ask for the time."] : null;
+}
+/** When the ones that they mean come. */
+const stillComes = (there: readonly Reminder[], here: Pick<ReminderTurn, "today" | "zone">): string => `${there.length === 1 ? "That reminder is" : "Those reminders are"} still there: ${there.map((one) => lower(whenOf(one, here))).join("; ")}.`;
 
 export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   const { question, earlier, coachSaid, about, reply, today, time, known } = turn, recent = earlier.slice(-3).reverse();
@@ -105,15 +121,19 @@ export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   const changes = asked.filter(({ entryId }) => entryId !== undefined), ends = [...new Set(deletes.flatMap(({ ids }) => ids))];
   // "Is it set?" and "thanks" get a true "it is set" without anything to do.
   const promised = promisesReminder(reply, asks || answers) && (asks || answers || !([question, coachSaid ?? ""].some(speaksOfReminders) && promiseIsSo(reply, known, onlyAsks(question) || (coachSaid !== null && promisesReminder(coachSaid)))));
-  const claimed = asked.length || ends.length ? null : claimsNothing(turn, asks || answers);
+  const claimed = asked.length || ends.length ? null : claimsNothing({ ...turn, question: aboutTheOld(question, known) }, asks || answers);
   if (!asked.length && !ends.length && !promised && !claimed) return { actions: others };
   const wrong = (refusal: string, why: string, kept: CoachActionInput[] = others): ReminderVerdict =>
     turn.final ? { actions: kept, refusal } : { actions: kept, refusal, correction: `SYSTEM: ${why} Reply again with the whole final.` };
-  const not = whyNot(turn, changes, ends, asks, recent);
+  const own = aboutTheOld(question, known), not = whyNot({ ...turn, question: own }, changes, ends, asksForReminder(own), recent);
   if (not) return wrong(...not);
+  const half = halfDone(turn, changes.length < asked.length, changes.map(({ entryId }) => entryId ?? ""), ends);
   if (claimed) return wrong(...claimed);
-  if (!asked.length && !promised) return { actions: [...turn.actions] };
+  if (!asked.length && !promised) return half ? wrong(...half, [...turn.actions]) : { actions: [...turn.actions] };
   if (!asked.length) {
+    // "Is my yoga reminder set?" and "Yes, for 9 am", when it comes at 6.
+    const meant = asks || answers || !onlyAsks(own) ? [] : remindersNamed(own, known).filter(({ nextAt }) => nextAt !== null);
+    if (meant.length) return wrong(stillComes(meant, turn), "Your reply says when a reminder comes, and THEIR REMINDERS says otherwise. Say what is there.", [...others, ...deletes]);
     return wrong(NOT_SET, asks || answers ? "Your reply promised a reminder, but `actions` has no set_reminder. Send it when they named a time. Otherwise ask for the time and promise nothing."
       : "They did not ask for a reminder, so set none and promise none.", [...others, ...deletes]);
   }
@@ -128,7 +148,7 @@ export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   const request = [question, ...(answers || (changes.length && asksAbout(coachSaid)) ? recent : pointsAtSomething(question) || question.trim().split(/\s+/).length < 6 ? recent.slice(0, 1) : [])];
   const moments = [...request, ...agreedTo(turn)];
   if (!moments.some(saysWhen) && asked.some((one) => old(one)?.time !== one.time)) return wrong(NO_TIME, "They named no time. Set no reminder and ask when it should come.");
-  const named = onlyTime(request.find(saysWhen) ?? ""), moved = /\b(?:to|at|for|it|is|be) \d/i.test(question) ? onlyTime(question.replace(/\bto (?=\d)/gi, "at ")) : null;
+  const named = onlyTime(request.find(saysWhen) ?? ""), moved = /\b(?:to|at|for|it|is|be) \d/i.test(own) ? onlyTime(own.replace(/\bto (?=\d)/gi, "at ")) : null;
   const other = (one: SetInput) => { const theirs = one.entryId === undefined ? named : moved; return theirs !== null && theirs !== one.time; };
   if (asked.some(other)) return wrong(fresh.length ? NOT_SET : KEPT, `They named ${named ?? moved} and no other time.`);
   if (asked.some((one) => one.weekdays?.length && !old(one)?.days) && !moments.some(saysAgain)) {
@@ -146,7 +166,8 @@ export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   if (asked.some((one) => one.date !== undefined && `${one.date} ${one.time}` <= `${today} ${time}`)) {
     return wrong(TOO_LATE, `That time is over: it is ${time} on ${today} now. Send the next time that they can mean, or ask them.`);
   }
-  return { actions: turn.actions.filter((action) => !isSet(action) || asked.includes(action)) };
+  const right = turn.actions.filter((action) => !isSet(action) || asked.includes(action));
+  return half ? wrong(...half, right) : { actions: right };
 }
 
 const lower = (when: string) => (/^(?:Today|Tomorrow|Every)\b/.test(when) ? when[0].toLowerCase() + when.slice(1) : when);
@@ -181,9 +202,13 @@ export async function readReminderTalk({ client, userId, question, clock }: Open
 }
 
 const touches = (action: CoachActionInput): boolean => isSet(action) || isDelete(action);
-/** The app reminds them itself. Without a key it cannot, and "put a reminder in my calendar" is for their calendar: then calendar-claim.ts answers. */
-export const remindsHere = (said: string, cardShown: boolean, actions: readonly CoachActionInput[] = []): boolean =>
-  speaksOfHarm(said) || (remindersOn() && (actions.some(touches) || !(cardShown || asksForEvent({ said, reminds: true }))));
+/** The app reminds them itself. Without a key it cannot, and what is for their calendar is for calendar-claim.ts. One message can want both. */
+export function remindsHere(said: string, cardShown: boolean, actions: readonly CoachActionInput[] = []): boolean {
+  if (speaksOfHarm(said)) return true;
+  if (!remindersOn()) return false;
+  const wishes = wishesOf(said), calendar = wishes.some(forCalendar);
+  return wishes.some(forReminders) || (!calendar && (actions.some(touches) || !cardShown));
+}
 
 /** Runs on the last step of the model, before anything is checked or saved. Changes its actions and its words. */
 export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: ModelState, step: Extract<TurnStep, { kind: "final" }>, mayRetry: boolean): Promise<"retry" | "go on"> {
@@ -200,6 +225,7 @@ export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: Mode
     step.text = [withoutPromises(step.text), NOT_THIS].filter(Boolean).join(" ");
     return "go on";
   }
+  if (!remindersOn() && tellsToChange(question) && !leavesOpen(step.text)) step.text = [besideOurLine(step.text, question, isPlainReminder(question), new Map()), NO_REMINDER].filter(Boolean).join(" ");
   if (!remindsHere(question, state.blocks.some((b) => b.kind === "calendar_events"), step.actions)) {
     step.actions = step.actions?.filter((action) => !touches(action));
     return "go on";
@@ -216,13 +242,12 @@ export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: Mode
   if (set.length) {
     const phones = await beforeDeadline(() => lookAtDevices(admin, userId, null).then(({ others }) => others), turn.replyDeadlineAt)
       .catch((error: unknown) => { console.error("coach reminder phones failed", { error: errMsg(error) }); return null; });
-    line = reminderReply(set, now, phones === LATE ? null : phones, known);
+    line = [reminderReply(set, now, phones === LATE ? null : phones, known), refusal].filter(Boolean).join(" ");
   }
   if (gone.length) line = [deletedReply(gone, known, now), line].filter(Boolean).join(" ");
   if (set.length || gone.length) state.reminderSaid = line ?? null;
-  // Beside a change to a reminder for a medicine, no word of the model stays: it would be about the medicine.
-  const plain = isPlainReminder(question) || namesMedicine(question) || [...set.map(({ text }) => text), ...gone.map((id) => known.get(id)?.text ?? "")].some(namesMedicine);
-  if (plain) step.suggestions = [];
-  step.text = [withoutReminderTalk(step.text, question, plain), line].filter(Boolean).join(" ");
+  const alone = isPlainReminder(question) || addsNothing(question), medicine = namesMedicine(question) || [...set.map(({ text }) => text), ...gone.map((id) => known.get(id)?.text ?? "")].some(namesMedicine);
+  if (alone || medicine) step.suggestions = [];
+  step.text = [medicine && !alone ? besideMedicine(step.text, question) : besideOurLine(step.text, question, alone, known), line].filter(Boolean).join(" ");
   return "go on";
 }

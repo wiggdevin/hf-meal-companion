@@ -1,6 +1,7 @@
 /** What a person says about reminders (docs/specs/reminders.md): did they ask for one, and are the words of it their own? Words only, no model. */
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { anyOf, CLOCK_WORD, DAY, IN_A_WHILE, saysWhen, tidy, withoutMoments } from "@/lib/coach/reminder-time";
+import { wishesOf } from "@/lib/coach/reminder-wishes";
 
 const NOUN = "(?:reminders?|alarms?|alerts?)", INFORMS = "(?:what|which|who|whose|where|why|how|if|whether)";
 const NONE = new RegExp(`(?<!\\bwhy )\\b(?:don'?t|do not|never|no need to|not to|stop|without|no)(?: (?:ever|need|want|set|send|bother|to|you to|me|an?|any|more|the|my))* (?:remind(?:ing)?(?: me)?|${NOUN})\\b`, "gi");
@@ -39,7 +40,7 @@ const ASIDE = /\b(?:(?:should|can|could|may|must|do|am) i|if i|how (?:much|many|
 /** The whole message is one request about a reminder, so nothing else in it needs an answer. */
 export function isPlainReminder(message: string): boolean {
   const text = tidy(message).replace(HELLO, "").replace(THANKS, "");
-  return (asksForReminder(text) || asksToChange(text)) && !ASIDE.test(text) && !speaksOfHarm(text) && !speaksOfIllness(text);
+  return wishesOf(text).every((wish) => asksForReminder(wish) || asksToChange(wish)) && !ASIDE.test(text) && !speaksOfHarm(text) && !speaksOfIllness(text);
 }
 
 const SMALL = new Set(("a an the to of for and or in on at by with from about my your our his their me you i we us it its is are be been do does this that these those them "
@@ -62,6 +63,28 @@ function nearly(a: string, b: string): boolean {
 export const topicWords = (text: string): string[] => wordsIn(text).filter((word) => !SMALL.has(word) && !/^\d/.test(word)).flatMap((word) => [root(word), ...(SHORT[word] ? [root(SHORT[word])] : [])]);
 export const sameWord = (a: string, b: string): boolean => a === b || nearly(a, b);
 const FORGETS = /\b(?:(?:don'?t|do not|never) (?:let me |you )?forget|so (?:that )?i (?:don'?t|do not|won'?t) forget|i (?:don'?t|do not) forget|why don'?t you|(?:can|could|would)n'?t you)\b/gi;
+/** "Not to eat peanuts" has to stay a "not". Of "not to forget the keys" only the first word is denied, because they want the keys. */
+const DENIES = new Set(["not", "no", "without", "avoid", "skip", "stop", "quit"]), DENIED_ALONE = new Set(["forget", "miss", "skip", "stop", "quit"]);
+/** The word that leaves something out in the request, when the text has the same thing without such a word. The newest message comes first, and what it wants is wanted. */
+function lostNot(text: string, request: readonly string[]): string | null {
+  const words = wordsIn(text), wanted = new Set<string>(), kept = words.some((word) => DENIES.has(word));
+  for (const asked of request) {
+    const denied = new Map<string, [by: string, alone?: true]>();
+    for (const part of tidy(asked).replace(FORGETS, " ").split(/[.,;:!?\n]+|\b(?:and|but|then|so|because|since|remind(?:ing)?(?: me)?|reminders?|alarms?)\b/i)) {
+      let by = "";
+      for (const word of wordsIn(part)) {
+        if (by && DENIED_ALONE.has(word)) { denied.set(root(word), [by, true]); by = ""; }
+        else if (DENIES.has(word)) by = word;
+        else if (SMALL.has(word) || /^\d/.test(word)) continue;
+        else if (by) denied.set(root(word), [by]);
+        else wanted.add(root(word));
+      }
+    }
+    // "Never skip lunch" needs its "not" beside the "skip".
+    for (const [word, [by, alone]] of denied) if (!wanted.has(word) && !(alone ? words.includes("not") : kept) && words.some((other) => root(other) === word || nearly(root(other), word))) return by;
+  }
+  return null;
+}
 /**
  * The words of a reminder that nobody said. `request`: the messages that ask for it, the newest first. A number has to be in these, before the
  * same word and not as a time, so "my pills at 8" never becomes "8 pills". So has a "not", and a "not" of theirs has to stay.
@@ -76,7 +99,8 @@ export function wordsNobodySaid(text: string, said: readonly string[], request: 
     if (/^\d/.test(plain)) return !counted(plain, words[at + 1] && root(words[at + 1]));
     return !SMALL.has(word) && !known.some((other) => other === plain || nearly(plain, other));
   });
-  if (nots.length && !words.includes("not") && /\b(?:not to|to not|to never|never to)\b/i.test(nots[0])) unsaid.push("not");
+  const lost = lostNot(text, request);
+  if (lost) unsaid[unsaid.length] = lost;
   return [...new Set(unsaid)];
 }
 /** "Remind me about that": the words are then in the message before, or in the name of what they have open. "This evening" points at nothing. */

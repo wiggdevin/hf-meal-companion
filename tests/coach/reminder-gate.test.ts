@@ -124,7 +124,7 @@ describe("the gate for a reminder that is there", () => {
   it("lets the coach say what is set, when it is so", () => {
     const says = (reply: string, question = "is my stretch reminder set?") => gateReminders(turn({ known, question, actions: [], reply }));
     expect(says("Yes, your stretch reminder is set for 8:00 am on weekdays.")).toEqual({ actions: [] });
-    expect(says("Yes, your stretch reminder is set for 7:00 am.").correction).toMatch(/promise none/);
+    expect(says("Yes, your stretch reminder is set for 7:00 am.").correction).toMatch(/THEIR REMINDERS says otherwise/);
     expect(says("I'll remind you at 8:00 am.", "remind me to walk at 8").correction, "they want a new one").toMatch(/has no set_reminder/);
   });
   it("knows only the reminders of this account", () => {
