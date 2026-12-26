@@ -33,9 +33,9 @@ export function finishedOn(date: string, sessions: readonly LocalTrainingSession
     out.set(s.id, { id: s.id, kind: s.kind, name: s.details.title, endedAt: s.endedAt, minutes: activeMs(s, new Date(s.endedAt)) / 60_000,
       exercises: doneSets(s).map((x) => x.exercise) });
   }
-  // A summary knows when it ended, not how long was paused, so it claims no minutes.
+  // Without its detail a summary knows when it ended, not how long was paused, so it claims no minutes.
   for (const r of recent) if (!local.has(r.id) && r.endedAt !== null && on(r)) {
-    out.set(r.id, { id: r.id, kind: r.kind, name: r.title, endedAt: r.endedAt, minutes: null });
+    out.set(r.id, { id: r.id, kind: r.kind, name: r.title, endedAt: r.endedAt, minutes: r.minutes ?? null, ...(r.lifts ? { exercises: r.lifts.map((x) => x.exercise) } : {}) });
   }
   return [...out.values()].sort((a, b) => a.endedAt.localeCompare(b.endedAt));
 }
