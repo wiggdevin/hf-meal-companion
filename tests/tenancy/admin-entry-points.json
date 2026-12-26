@@ -601,5 +601,13 @@
   "lib/server/delivery/callbacks.ts": {
     "test": "tests/tenancy/admin-delivery-events.test.ts",
     "via": "@/app/api/ops/v1/events/delivery/route"
+  },
+  "app/api/billing/portal/route.ts": {
+    "test": "tests/tenancy/admin-billing-portal.test.ts",
+    "via": "@/app/api/billing/portal/route"
+  },
+  "lib/server/billing/portal.ts": {
+    "test": "tests/tenancy/admin-billing-portal.test.ts",
+    "via": "@/app/api/billing/portal/route"
   }
 }
