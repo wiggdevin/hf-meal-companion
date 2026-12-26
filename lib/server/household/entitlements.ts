@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { featuresFor } from "@/lib/billing/catalog";
-import { membershipEnabled, type BillingEnv } from "@/lib/billing/config";
+import { householdEnabled, householdPrice, type BillingEnv } from "@/lib/billing/config";
 import type { Membership, PaidFeature } from "@/lib/billing/contracts";
 import { HttpError } from "@/lib/server/auth";
 import { readMembership } from "@/lib/server/billing/entitlements";
@@ -20,28 +20,15 @@ import { HOUSEHOLD_SEATS, householdFailed, householdIdOf, inviteMember, readHous
  * - A failed read throws; it never means "allowed".
  */
 
-export type HouseholdEnv = BillingEnv & { HOUSEHOLD_PLAN_ENABLED?: string };
-
-/** The households' own switch, on top of the membership switch. Off unless exactly "1": no sale, no seat, no query. */
-export const householdEnabled = (env: HouseholdEnv = process.env): boolean =>
-  env.HOUSEHOLD_PLAN_ENABLED === "1" && membershipEnabled(env);
-
 /** Call this first in a household route. */
 export function assertHouseholdOn(): void {
   if (!householdEnabled()) throw new HttpError(404, "not_available", "The household plan is not available.");
 }
 
-/** The price the server charges for the plan, or null when it cannot be sold: switched off, no valid price, or the price of the other plan. */
-export function householdPrice(env: HouseholdEnv = process.env): string | null {
-  const ref = env.STRIPE_PRICE_HOUSEHOLD?.trim() ?? "";
-  if (!householdEnabled(env) || !/^price_[A-Za-z0-9_]+$/.test(ref) || ref === env.STRIPE_PRICE_INDIVIDUAL?.trim()) return null;
-  return ref;
-}
-
 const runs = ({ tier, status }: Membership) => tier === "household" && (status === "active" || status === "grace");
 
 /** What the plan of this payer gives to every seat now. A feature the payer has from elsewhere is not passed on. */
-async function seatFeatures(admin: SupabaseClient, payerId: string, now: Date, env: HouseholdEnv): Promise<readonly PaidFeature[]> {
+async function seatFeatures(admin: SupabaseClient, payerId: string, now: Date, env: BillingEnv): Promise<readonly PaidFeature[]> {
   const membership = await readMembership(admin, payerId, now, env);
   return runs(membership) ? featuresFor("household").filter((feature) => membership.features.includes(feature)) : [];
 }
@@ -57,7 +44,7 @@ async function payerOf(admin: SupabaseClient, userId: string): Promise<string | 
 
 /** Whether a seat gives the account this feature now. Says nothing about what the account pays for itself. */
 export async function hasSeatFeature(
-  admin: SupabaseClient, userId: string, feature: PaidFeature, now: Date = new Date(), env: HouseholdEnv = process.env,
+  admin: SupabaseClient, userId: string, feature: PaidFeature, now: Date = new Date(), env: BillingEnv = process.env,
 ): Promise<boolean> {
   if (!householdEnabled(env) || !featuresFor("household").includes(feature)) return false;
   const payer = await payerOf(admin, userId);
@@ -67,7 +54,7 @@ export async function hasSeatFeature(
 /** `mayView` while the household is paid for: the question for a route that shows something another member shared. */
 export async function mayViewShared(
   admin: SupabaseClient, viewerId: string, ownerId: string, resource: HouseholdResource,
-  now: Date = new Date(), env: HouseholdEnv = process.env,
+  now: Date = new Date(), env: BillingEnv = process.env,
 ): Promise<boolean> {
   if (!householdEnabled(env) || !await mayView(admin, viewerId, ownerId, resource)) return false;
   const payer = await payerOf(admin, viewerId);
@@ -118,6 +105,23 @@ export async function assertMayBuy(admin: SupabaseClient, userId: string): Promi
   const payer = await payerOf(admin, userId);
   if (payer !== null && payer !== userId) {
     throw new HttpError(409, "already_in_household", "You have a seat in a household. Leave it before you buy your own plan.");
+  }
+}
+
+/**
+ * Somebody who pays for a household plan, or is about to, cannot take a seat in another household: with a seat
+ * elsewhere they could not give out their own. A plan that is only paused counts, because it can still be charged.
+ */
+export async function assertMayJoin(admin: SupabaseClient, userId: string, now: Date = new Date()): Promise<void> {
+  const own = await readMembership(admin, userId, now);
+  if (own.tier === "household" && own.status !== "expired") {
+    throw new HttpError(409, "own_household_plan", "You have a household plan of your own. It has to end before you can join another household.");
+  }
+  const { data, error } = await admin.from("billing_checkouts").select("id")
+    .eq("user_id", userId).eq("tier", "household").eq("state", "open").gt("expires_at", now.toISOString()).limit(1);
+  if (error) throw householdFailed("checkout read", error);
+  if (data.length > 0) {
+    throw new HttpError(409, "own_household_plan", "You started to buy a household plan. That payment page has to close first, at most a day after you opened it.");
   }
 }
 
