@@ -60,7 +60,7 @@ describe("the settings page's structure is fixed by its state", () => {
     const markup = markupFor(DEFAULT_STORE, false);
     expect([headingsOf(markup, "h1"), matchesOf(markup, /<section[^>]*\baria-label="([^"]*)"/g), headingsOf(markup, "h3")]).toEqual([["Settings"], ROWS, []]);
     expect(headingsOf(markup, "h2")).toEqual(["Body &amp; targetsLoading your targets…", "Meals3 meals a day, first at 8:00 am",
-      "Food &amp; waterYour foods, cuisines and water goal", "ConnectionsApple Health, Oura and other AI apps", "AccountChecking…"]);
+      "Food &amp; waterYour foods, cuisines and water goal", "ConnectionsChecking…", "AccountChecking…"]);
     // One button to finish the profile, the agent and the rows. Nothing else to tap.
     expect(markup.match(/<a |<button/g)).toHaveLength(2 + ROWS.length);
     expect(markup.indexOf('href="/settings/agent"')).toBeLessThan(markup.indexOf(ROWS[0]));
