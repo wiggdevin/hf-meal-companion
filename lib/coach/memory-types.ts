@@ -11,6 +11,9 @@ export const FACT_MAX = 140, FACTS_MAX = 60;
 export type MemoryChange = { op: "add"; id: string; text: string } | { op: "edit"; id: string; rev: number; text: string }
   | { op: "remove"; id: string; rev: number } | { op: "undo"; id: string; rev: number } | { op: "clear" } | { op: "learning"; on: boolean }
   | { op: "keep"; id: string; topic: FactTopic; text: string; replaces?: { id: string; rev: number } };
+type FactWords = { topic: FactTopic; body: string; basis: FactBasis };
+/** One write of `coach_memory_write`. The words must have passed `checkFact`. */
+export type MemoryOp = ({ op: "add"; id: string } & FactWords) | ({ op: "replace"; id: string; rev: number } & FactWords) | { op: "remove" | "undo"; id: string; rev: number };
 export const MEMORY_STATUSES = ["kept", "known", "full", "changed", "gone", "undone"] as const;
 export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
 export const FACT_PROBLEMS = ["empty", "long", "food_rule", "number", "instruction"] as const;

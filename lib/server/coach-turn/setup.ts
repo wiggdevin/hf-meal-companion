@@ -30,7 +30,7 @@ export function startTurn(client: SupabaseClient, admin: SupabaseClient, userId:
   const now = deps.now ?? (() => Date.now()), newId = deps.newId ?? (() => randomUUID());
   const clock = accountClock(req, now());
   const save = (...a: SaveArgs): Promise<MessageRow[]> => requireInTime(
-    () => persist(a[0], a[1], a[2], a[3], a[4], threadKindFor(req.surface, req.scope), admin), saveDeadlineAt);
+    () => persist(a[0], a[1], a[2], a[3], a[4], threadKindFor(req.surface, req.scope), admin, a[5]), saveDeadlineAt);
   return { client, admin, userId, req, deps, now, newId, clock, today: clock.date, realStartedAt, replyDeadlineAt, saveDeadlineAt, save };
 }
 

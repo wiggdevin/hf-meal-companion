@@ -25,6 +25,16 @@ describe("persist through coach_save_turn (W088, W126)", () => {
     expect(create.calls[0].args).toMatchObject({ p_new_title: "x".repeat(80), p_summary: null });
   });
 
+  it("saves the facts with the turn, and puts what became of them on the reply", async () => {
+    const op = { op: "remove", id: "f1", rev: 2 } as const, note = { id: "f1", op: "remove", status: "kept", rev: 3, body: "Trains at noon" };
+    const rows = [row("mine", "user", 5), { ...row("mine-reply", "assistant", 6), tool_calls: { memoryTried: true } }], seqs = [{ id: "mine", seq: 5 }, { id: "mine-reply", seq: 6 }];
+    const db = admin({ data: { memory: [note], rows: seqs } }), saved = await persist(session, "t1", rows, null, undefined, "chat", db.client, [op]);
+    expect(db.calls).toMatchObject([{ fn: "coach_save_turn_memory", args: { p_user_id: "u1", p_rows: rows, p_ops: [op] } }]);
+    expect(saved.map((r) => r.tool_calls)).toEqual([[], { memoryTried: true, memory: [note] }]);
+    const failed = await persist(session, "t1", rows, null, undefined, "chat", admin({ data: { memory: null, rows: seqs } }).client, [op]);
+    expect(failed.map((r) => r.tool_calls), "the turn stays, the write failed").toEqual([[], { memoryTried: true }]);
+  });
+
   it.each([
     [{ code: "P0001", message: "coach_thread_deleted" }, null, { status: 404, code: "not_found" }],
     [{ code: "P0001", message: "coach_message_exists" }, null, { status: 503, code: "in_progress" }],

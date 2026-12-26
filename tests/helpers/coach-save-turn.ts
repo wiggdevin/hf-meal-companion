@@ -1,4 +1,4 @@
-/** In-memory `coach_save_turn` (W088) played through a test fake's `from`. */
+/** In-memory `coach_save_turn` (W088) and `coach_save_turn_memory` played through a test fake's `from`. */
 type Result = { data?: unknown; error: { code?: string; message?: string; details?: string } | null };
 type Builder = { [method: string]: (...args: unknown[]) => Builder } & PromiseLike<Result>;
 type Fake = { from: (table: string) => Builder; rpc?: (fn: string, args: Record<string, unknown>) => Promise<unknown> };
@@ -33,9 +33,17 @@ async function saveTurn(admin: Fake, args: Record<string, unknown>): Promise<Res
     ...(args.p_summary !== null ? { summary: args.p_summary } : {}) }).eq("id", threadId);
   return { data: rows.map(({ id, seq }) => ({ id, seq })), error: null };
 }
+/** Every fact is kept; what the database refuses is proven in tests/migrations/coach-memories-db.test.ts. */
+async function saveTurnMemory(admin: Fake, args: Record<string, unknown>): Promise<Result> {
+  const memory = (args.p_ops as { op: string; id: string; rev?: number; body?: string }[])
+    .map(({ op, id, rev = 0, body = "the forgotten fact" }) => ({ id, op, status: "kept", rev: rev + 1, body }));
+  const rows = (args.p_rows as { tool_calls: object }[]).map((r, i, all) => i < all.length - 1 ? r : { ...r, tool_calls: { ...r.tool_calls, memory } });
+  const { data, error } = await saveTurn(admin, { ...args, p_rows: rows });
+  return { data: error ? null : { memory, rows: data }, error };
+}
 export function withCoachSaveTurn<T>(admin: T): T {
   const fake = admin as unknown as Fake; if (!fake || typeof fake.from !== "function") return admin;
   const own = fake.rpc?.bind(fake);
   return Object.assign(Object.create(Object.getPrototypeOf(fake)), fake, { rpc: (fn: string, args: Record<string, unknown>) =>
-    fn === "coach_save_turn" ? saveTurn(fake, args) : own ? own(fn, args) : Promise.resolve({ data: null, error: null }) }) as T;
+    fn === "coach_save_turn" ? saveTurn(fake, args) : fn === "coach_save_turn_memory" ? saveTurnMemory(fake, args) : own ? own(fn, args) : Promise.resolve({ data: null, error: null }) }) as T;
 }

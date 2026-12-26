@@ -30,8 +30,9 @@ export async function finish(turn: OpenTurn, outcome: TurnOutcome): Promise<Coac
   const hasSanity = outcome.kind === "model" && hasCoachSanityTargets(assistantRow.tool_calls);
   if (hasSanity) assistantRow = { ...assistantRow, tool_calls: attachDeterministicCoachSanity(assistantRow.tool_calls, { deterministic: deterministicSanity }) };
   const [savedUser, savedAssistant] = await save(client, threadId, [userRow, assistantRow],
-    req.threadId === null ? req.text : null, outcome.kind === "model" ? outcome.memory : undefined);
-  assistantRow = { ...assistantRow, seq: savedAssistant.seq };
+    req.threadId === null ? req.text : null, undefined, outcome.kind === "model" ? outcome.memory : []);
+  // With what became of each fact: the meal check below writes this column again.
+  assistantRow = { ...assistantRow, seq: savedAssistant.seq, tool_calls: savedAssistant.tool_calls };
   let body = outcome.body;
   if (hasSanity) {
     const sanitySignal = AbortSignal.timeout(Math.max(1, AFTER_RESPONSE_BUDGET_MS - (Date.now() - turn.realStartedAt)));
