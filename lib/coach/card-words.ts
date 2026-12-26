@@ -134,8 +134,8 @@ export const longerNames = ({ tokens, held }: CardLine): string[] => held.flatMa
   return [...(before.length ? [[...before, ...name]] : []), ...(after.length ? [[...name, ...after], [...before, ...name, ...after]] : [])].map((words) => words.join(" "));
 });
 
-/** What a word like "salty" says about a food. */
-const TASTES: Readonly<Record<string, string>> = { alcoholic: "alcohol", salted: "salt", salty: "salt", sugared: "sugar", sugary: "sugar" };
+/** What a word like "salty" says about a food, and another way to say it. */
+const TASTES: Readonly<Record<string, string>> = { alcoholic: "alcohol", salted: "salt", salty: "salt", sugared: "sugar", sugary: "sugar", skimmed: "skim", mac: "macaroni" };
 /** A name or a text as somebody says it, with its numbers, so that both sides read the same: "Grab & Go Mix", "5-Hour Energy", "7UP". "Low-salt" does not name the salt. */
 export const spoken = (value: string): string => fold(value).replace(/[&+]| '?n'? /g, " and ").replace(/'/g, "")
   .replace(/\b(low|lower|no|reduced|zero)[- ](?=(?:alcohol|salt|sugar)\b)/g, "$1").replace(/(\d)(?=[a-z])|([a-z])(?=\d)/g, "$1$2 ")
@@ -143,10 +143,19 @@ export const spoken = (value: string): string => fold(value).replace(/[&+]| '?n'
 /** A name by itself, also a short one: "BLT" is the bacon sandwich that a line reads it as. */
 export const spokenName = (name: string): string => SHORT_NAMES[spoken(name)] ?? spoken(name);
 
-const PREPARED = /^(?:baked|boiled|braised|broiled|canned|chopped|cooked|diced|dried|fresh|fried|frozen|grated|grilled|minced|poached|raw|roast|roasted|sauteed|shredded|sliced|smoked|steamed|toasted|uncooked)$/;
-/** The words of a name in one order, without their endings and without the way that the food is cooked: "Milk, 2%" is the 2% milk, and "Shrimp, cooked" is in the grilled shrimp. */
-export const wordKey = (name: string): string => spokenName(name).split(" ").filter((word) => !PREPARED.test(word))
-  .map((word) => word.replace(/(?:ies|ie|y)$/, "i").replace(/(?:es|s|e)$/, "")).sort().join(" ");
+const PREPARED = new Set(("baked battered bbq blackened boiled braised breaded broiled canned charred chopped cooked crisp crispy cured deep diced dried fresh fried frozen glazed grated grilled marinated "
+  + "mashed minced pan percent pickled poached raw roast roasted sauteed seared shredded sliced smoked steamed stuffed tempura toasted uncooked").split(" "));
+/** Everyday words, and how a food is made: they name no food by themselves. */
+export const namesNoFood = (name: string): boolean => name.split(" ").every((word) => isPlainWord(word) || CUISINES.has(word) || PREPARED.has(word));
+/** A catalog name without the parts that only say how the food is made: "Shrimp, cooked" is the shrimp. "Fried rice" stays, because avoiding it is not avoiding rice. */
+export const withoutHow = (name: string): string => name.split(",").filter((part) => !part.trim().toLowerCase().split(" ").every((word) => PREPARED.has(word))).join(",");
+/** One form for "cookie" and "cookies", "tomato" and "tomatoes", "berry" and "berries". Cod is not a code, and wine is not a win. */
+const singular = (word: string) => word.replace(/(?<!s)s$/, "").replace(/(?<=ch|sh|ss|x|z|o)e$/, "").replace(/(?:ie|y)$/, "i");
+const inOrder = (words: string[]) => words.map(singular).sort().join(" ");
+/** The words of a name in one order and without their endings: "Milk, 2%" is the 2% milk. */
+export const wordKey = (name: string): string => inOrder(spokenName(name).split(" "));
+/** The same for what a card says, and once more without the way that the food is made: a "grilled shrimp" is a shrimp too. */
+export const wordKeys = (said: string): string[] => [wordKey(said), inOrder(spokenName(said).split(" ").filter((word) => !PREPARED.has(word)))];
 
 /** Every name of two words and more that stands in a text, up to the length of the longest known one. */
 export function spokenNames(text: string, known: ReadonlySet<string>): string[] {
