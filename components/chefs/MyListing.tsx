@@ -28,7 +28,8 @@ function stateOf(chef: MyChef, kind: CheckKind): [tone: TagTone, label: string] 
   // A no for another name or state says nothing about this one.
   const of = chef.checks.filter((c) => c.kind === kind && (c.fits || c.state === "verified")), done = !chef.missing.includes(kind);
   if (of.some((c) => c.state === "refused")) return ["red", "Not accepted"];
-  if (of.some((c) => c.state === "given")) return ["yellow", done ? "New one waiting" : "Waiting for us"];
+  const given = of.find((c) => c.state === "given");
+  if (given) return ranOut(given) ? ["red", "Ran out"] : ["yellow", done ? "New one waiting" : "Waiting for us"];
   if (done) return ["sage", "Checked"];
   if (of.some((c) => !c.fits && !ranOut(c))) return ["yellow", "Waiting for us"]; // checked for another name or state
   return of.some(ranOut) ? ["red", "Ran out"] : ["neutral", PAPERS.some((p) => p === kind) ? "To do" : "We call you"];

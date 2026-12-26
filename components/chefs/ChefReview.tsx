@@ -81,18 +81,20 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
         const before = good && !good.fits ? good : null; // checked, for another person or state
         // The row that both buttons act on: the paper that waits, else the one the tag speaks about.
         const sent = waiting ?? (done ? good : refused ?? good), waits = !done || waiting !== undefined;
-        const [tone, label]: [TagTone, string] = waiting && done ? ["yellow", "New one to check"] : done ? ["sage", "Checked"]
-          : sent?.state === "refused" ? ["red", "Refused"] : ["yellow", "To check"];
+        const past = (c?: ChefCheck) => Boolean(c?.expiresOn && c.expiresOn < dayIn(0, 0)), over = past(sent) && (paper || sent?.state !== "refused");
+        const [tone, label]: [TagTone, string] = !done && sent?.state === "refused" ? ["red", "Refused"] : over ? ["red", "Ran out"]
+          : waiting && done ? ["yellow", "New one to check"] : done ? ["sage", "Checked"] : ["yellow", "To check"];
         const verify = () => { void act({ action: "verify", kind, ...(kind === "background" && { expiresOn: dayIn(1, 0) }) }); };
         return <CardFrame key={kind} as="section" size="sm" level="inset" title={CHECK_LABELS[kind]} titleAs="h3" aside={<Tag tone={tone} size="md">{label}</Tag>}>
           {sent?.reference && <p className="m-0 break-words text-caption text-charcoal">{paperText(sent)}</p>}
           {waiting && done && good && <p className="m-0 break-words text-caption text-muted">{`Checked before: ${paperText(good)}`}</p>}
-          {late && <p className="m-0 break-words text-caption text-charcoal">{`Refused, a newer one: ${paperText(late)}`}</p>}
+          {late && <p className="m-0 break-words text-caption text-charcoal">{`Refused, a newer one: ${paperText(late)}${past(late) ? ". It has run out." : ""}`}</p>}
           {before && <p className="m-0 break-words text-caption text-charcoal">{whyAgain(chef, before)}</p>}
-          {waits && <p className="m-0 text-caption text-muted">{HOW[kind]}</p>}
+          {over && <p className="m-0 text-caption text-charcoal">{paper ? "This paper has run out. The chef has to send a new one." : "This check has run out. Do it again."}</p>}
+          {waits && !(paper && over) && <p className="m-0 text-caption text-muted">{HOW[kind]}</p>}
           {!chef.mine && <div className="flex flex-wrap gap-2">
-            {waits && button("It checks out", verify, paper && !before && of.every((c) => c.state === "verified"))}
-            {late && button("The newer one checks out", verify)}
+            {waits && button("It checks out", verify, paper && (over || (!before && of.every((c) => c.state === "verified"))))}
+            {late && button("The newer one checks out", verify, past(late))}
             {!waits && kind === "background" && good?.expiresOn && good.expiresOn < dayIn(0, 60) && button("Checked again", verify)}
             {(done || (paper ? sent?.state === "given" || (before && sent === before) : sent?.state !== "refused")) &&
               button(waits ? "Refuse" : "Take it back", () => { void act({ action: "refuse", kind }); })}
@@ -105,7 +107,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
         <div className="flex flex-wrap gap-2">
           {(chef.heldBy || chef.reports.length > 0) && button(chef.live && chef.heldBy ? "Put back on the list" : "Close the reports", () => { void act({ action: "release" }); })}
           {chef.featured && button("Stop featuring", () => { void act({ action: "unfeature" }); })}
-          {asks.map((k) => button(ASKS[k].title, () => setAsked(k)))}
+          {asks.map((k) => button(ASKS[k].title, () => { if (k !== asked) setText(""); setAsked(k); }))}
         </div>
         {form && <form ref={words} className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); answer(); }}>
           <TextBox label={ASKS[form].label} value={text} rows={3} max={form === "pick" || form === "paid" ? 160 : 500} onChange={setText} />

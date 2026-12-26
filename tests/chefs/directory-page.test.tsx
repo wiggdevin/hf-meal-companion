@@ -7,7 +7,7 @@ import type { ShownChef } from "@/lib/chefs/types";
 import { CHEF_ID, chefPages, server, shown, tap, write } from "./_pages";
 
 const list = (chefs: ShownChef[], more = {}) => ({ body: { chefs, more: false, asked: [], applied: false, reviewer: false, ...more } });
-const open = async () => { render(<ChefDirectory />); await screen.findByRole("article"); await tap("See Test Kitchen"); };
+const open = async () => { render(<ChefDirectory />); await screen.findByRole("article"); await tap("See this chef: Test Kitchen"); };
 
 describe("the chef list", () => {
   chefPages();
@@ -19,7 +19,7 @@ describe("the chef list", () => {
     expect(first.textContent).toContain("Our pick"); expect(first.textContent).toContain("The stew we still talk about.");
     expect(first.textContent).toContain("$300–450 a week"); expect(first.textContent).toContain("You buy the groceries.");
     expect(second.textContent).toContain("Sponsored"); expect(second.textContent).not.toContain("Our pick");
-    await tap("See Second Kitchen");
+    await tap("See this chef: Second Kitchen");
     const sheet = screen.getByRole("dialog").textContent;
     for (const words of ["Sponsored", "Meals for the week.", "Batch cooking · Family meals"]) expect(sheet).toContain(words);
   });

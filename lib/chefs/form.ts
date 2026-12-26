@@ -44,14 +44,24 @@ export function draftOf({ service, styles, text }: ChefForm): ChefDraft {
 }
 
 const isPaper = (step: ChefStep): step is PaperKind => (PAPERS as readonly string[]).includes(step);
+const fieldsOf = (step: ChefStep): string[] => (isPaper(step) ? (["issuer", "reference", "expiresOn"] as const).map((f) => paperField(step, f))
+  : step === "service" || step === "send" ? [] : FIELDS[step]);
 export function stepDone(step: ChefStep, form: ChefForm): boolean {
   if (step === "send") return false;
   if (step === "service") return form.service !== undefined;
-  const fields = isPaper(step) ? (["issuer", "reference", "expiresOn"] as const).map((f) => paperField(step, f)) : FIELDS[step];
-  return fields.every((f) => cleanText(form.text[f] ?? "") !== "") && (step !== "food" || form.styles.length > 0);
+  return fieldsOf(step).every((f) => cleanText(form.text[f] ?? "") !== "") && (step !== "food" || form.styles.length > 0);
 }
-/** The next step that still needs something. With every step done that is the last one, so an edit takes two taps. */
-export function nextStep(form: ChefForm, after?: ChefStep): ChefStep {
-  const steps = stepsFor(form.service);
-  return steps.slice(after ? steps.indexOf(after) + 1 : 0).find((s) => !stepDone(s, form)) ?? "send";
+/** The saved answers with those of one step over them. What was typed at another step and not sent on stays there: a word
+ *  that was refused does not come back as an error on a page that has no such field. */
+export function withStep(saved: ChefForm, step: ChefStep, typed: ChefForm): ChefForm {
+  const keys = step === "contact" ? ["contact", "contactKind"] : fieldsOf(step);
+  return { service: step === "service" ? typed.service : saved.service, styles: step === "food" ? typed.styles : saved.styles,
+    text: { ...saved.text, ...Object.fromEntries(keys.map((key) => [key, typed.text[key]])) } };
+}
+/** The next step that still needs something, or where something was `typed` that is not saved. With every step done that is
+ *  the last one, so an edit takes two taps. */
+export function nextStep(form: ChefForm, after?: ChefStep, typed: ChefForm = form): ChefStep {
+  const steps = stepsFor(form.service), said = (f: ChefForm) => JSON.stringify(draftOf(f)), saved = said(form);
+  return steps.slice(after ? steps.indexOf(after) + 1 : 0)
+    .find((s) => s !== "send" && (!stepDone(s, form) || said(withStep(form, s, typed)) !== saved)) ?? "send";
 }

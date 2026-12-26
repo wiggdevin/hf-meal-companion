@@ -89,7 +89,7 @@ export default function ChefDirectory() {
       <p className="m-0 text-body text-charcoal">{chef.featured?.why ?? stylesOf(chef)}</p>
       <p className="numeral m-0 text-numeral-md text-charcoal">{priceText(chef)}</p>
       <p className="m-0 text-caption text-muted">{groceryText(chef.service)}</p>
-      <Button variant="secondary" block aria-label={`See ${chef.name}`} onClick={() => setOpen(chef)}>See this chef</Button>
+      <Button variant="secondary" block aria-label={`See this chef: ${chef.name}`} onClick={() => setOpen(chef)}>See this chef</Button>
     </CardFrame>)}
     {page.data?.more && <Button variant="secondary" block status={page.loading ? "pending" : "idle"} onClick={() => setTake(take + CHEF_PAGE)}>Show more chefs</Button>}
     {page.data && page.data.asked.length > 0 && <CardFrame as="section" title="Not on the list now" meta="You asked for their contact before.">
