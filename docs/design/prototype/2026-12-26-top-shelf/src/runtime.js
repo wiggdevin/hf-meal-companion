@@ -87,6 +87,6 @@
     for (const e of $(`[data-none="${list}"]`)) e.hidden = n > 0; for (const e of $(`[data-count="${list}"]`)) e.textContent = n;
   }
   document.addEventListener("click", (ev) => { const t = ev.target.closest("[data-tag]"); if (!t) return; t.setAttribute("aria-pressed", t.getAttribute("aria-pressed") !== "true"); sift(t.dataset.tag.split(":")[0]); });
-  addEventListener("hashchange", route); window.PROTO.go = (id) => { location.hash = id; }; window.PROTO.state = () => derive(); route();
+  addEventListener("hashchange", route); window.PROTO.go = (id) => { location.hash = id; }; window.PROTO.state = () => derive(); window.PROTO.raw = () => S; window.PROTO.restart = (id) => { S = { ...start }; trail = []; for (const o of $(".scr", phone)) o.hidden = true; paint(); if (id) { history.replaceState(null, "", `#${id}`); route(); } }; route();
   for (const l of new Set($("[data-list]").map((e) => e.dataset.list))) sift(l);
 })();
