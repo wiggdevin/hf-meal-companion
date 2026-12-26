@@ -58,8 +58,8 @@ describe("on the server", () => {
     expect(replay!.safeParse(a).success).toBe(true); for (const foods of [[], [{ name: "Chicken breast", grams: 200 }]]) expect(replay!.safeParse({ ...(a as object), foods }).success).toBe(false); expect(actionSpecFor("correct_amount")).toBe(correctAmount);
     expect([card.title(a), card.pending!(a), card.lines!(a)]).toEqual(["Corrected Lunch at 12:30", "Correcting Lunch at 12:30", [{ name: "Chicken breast", grams: 200 }]]); expect(history(a)).toBe(` ${LUNCH} Lunch at 12:30 → Chicken breast 200 g`);
   });
-  it("belongs to the main coach and to the Today page, and tells the model how", () => {
-    expect([undefined, "today", "body", "foods"].map((page) => actionsInScope([{ kind: "correct_amount" as const }], (page && { kind: "page", page }) as never).length)).toEqual([1, 1, 0, 0]);
+  it("works from the main coach and from every page, and tells the model how", () => {
+    expect([undefined, "today", "body", "foods"].map((page) => actionsInScope([{ kind: "correct_amount" as const }], (page && { kind: "page", page }) as never).length)).toEqual([1, 1, 1, 1]);
     expect(buildSystemPrompt({ today: DAY, constraints: { avoid_allergens: [], banned_categories: [], avoid_food_ref_ids: [], conditions: [], custom_rules: [], notes: "" } })).toMatch(/correct_amount \{ entryId, items \}[\s\S]*Never delete the meal and log\s+it again for this/);
   });
 });

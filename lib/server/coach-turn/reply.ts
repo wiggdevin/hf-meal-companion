@@ -4,6 +4,7 @@
  */
 import { claimsListMark, withoutListMarkMirrors } from "@/lib/coach/list-mark-confirmation";
 import { claimsAction, type CoachAction } from "@/lib/coach/actions";
+import { waitingText } from "@/lib/coach/actions/confirm";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
@@ -49,7 +50,8 @@ import type { CoachSuggestion } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 
 const EVENTS_HELD = "I made no card for your calendar, because I could not check the foods in it against your food rules.";
-const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null;
+/** What they wrote can bring a card for a new food rule. That one has a Confirm of its own, and is no action. */
+export const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null;
 
 async function proposalBlock(instances: readonly ProfileInstance[], text: string, newId: () => string): Promise<UiBlock | null> {
   const [{ proposeProfileFromMessage }, hydrate] = await Promise.all([
@@ -235,6 +237,7 @@ export async function modelReply(
     content += " That is what your saved plan says. Its foods were not re-checked against your current food rules.";
   }
   if (!checked.replaced && composed.length && state.suggestMessage && !content.includes(state.suggestMessage)) content = `${content} ${state.suggestMessage}`;
+  content = waitingText(content, actions);
   const memory = nextMemory({ stored: intent.history.summary, emitted: step.kind === "final" && !groundingLate ? step.memory : undefined,
     accountFoodNames: foods.names, complete: foods.complete });
   const rules = state.rules !== undefined || !composed.length ? state.rules

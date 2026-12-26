@@ -78,9 +78,9 @@ describe("on the server", () => {
     expect(lines(a)).toEqual([`${SECOND}, Wed, Mar 10`]); expect(lines({ ...a, date: undefined } as never)).toEqual([`${SECOND}, every week`]); expect(lines(many)).toEqual(["Every week", "Swapped Goblet squat for Dumbbell reverse lunge", "Added Plank", "Took out Dead bug"]);
     expect(history(a)).toBe(` ${SECOND} ${WED}: Goblet squat → Dumbbell reverse lunge`); expect(history(many)).toBe(` ${SECOND} every week: Goblet squat → Dumbbell reverse lunge; + Plank; - Dead bug`);
   });
-  it("belongs to the main coach and to the Today and Body pages, and tells the model how", () => {
+  it("works from the main coach and from every page, not from a meal card, and tells the model how", () => {
     const action = { kind: "change_exercises" as const, changes: [swap] };
-    expect([undefined, { kind: "page", page: "today" }, { kind: "page", page: "body" }, { kind: "page", page: "foods" }].map((scope) => actionsInScope([action], scope as never).length)).toEqual([1, 1, 1, 0]);
+    expect([undefined, { kind: "page", page: "today" }, { kind: "page", page: "body" }, { kind: "page", page: "foods" }, { kind: "component", slotId: "meal-1", date: MON }].map((scope) => actionsInScope([action], scope as never).length)).toEqual([1, 1, 1, 1, 0]);
     expect(buildSystemPrompt({ today: MON, constraints: { avoid_allergens: [], banned_categories: [], avoid_food_ref_ids: [], conditions: [], custom_rules: [], notes: "" } })).toMatch(/change_exercises \{ name, date, stringArgs[\s\S]*from `library`[\s\S]*never say that a\s+move is safe/);
   });
 });
@@ -117,7 +117,7 @@ describe("in a turn", () => {
   });
   it("always says why nothing changed", async () => {
     const text = "Your legs get lunges on Wednesday. Want that every week?";
-    for (const [req, args, why] of [[{}, undefined, "could not see the training plan"], [{ trainingPlan: plan }, ["Leg press -> Lunge"], "Leg press is not in that workout"], [{ trainingPlan: plan, scope: { kind: "page", page: "foods" } }, undefined, "it cannot be done from the Foods page"]] as const) {
+    for (const [req, args, why] of [[{}, undefined, "could not see the training plan"], [{ trainingPlan: plan }, ["Leg press -> Lunge"], "Leg press is not in that workout"], [{ trainingPlan: plan, scope: { kind: "component", slotId: "meal-1", date: MON } }, undefined, "from this meal card I can only change this meal"]] as const) {
       const { actions, answer } = await turn(req, text, args as never); expect(actions).toEqual([]); expect(answer).toContain(why); expect(answer).not.toContain("get lunges");
     }
   });

@@ -83,8 +83,8 @@ describe("on the server", () => {
     expect(card.lines!(a).map((l) => l.name)).toEqual(["Mon, Mar 8, 8:30 AM to 9:00 AM", "30 min, 3 mi, effort 6 of 10, 310 kcal"]); expect(card.lines!(bare).map((l) => l.name)[1]).toBe("45 min");
     expect(history(a)).toBe(" Run, Mon, Mar 8, 8:30 AM to 9:00 AM, 30 min, 3 mi, effort 6 of 10, 310 kcal");
   });
-  it("belongs to the main coach and to the Today and Body pages, and tells the model how", () => {
-    expect([undefined, "today", "body", "foods"].map((page) => actionsInScope([{ kind: "log_workout" as const }], (page && { kind: "page", page }) as never).length)).toEqual([1, 1, 1, 0]);
+  it("works from the main coach and from every page, and tells the model how", () => {
+    expect([undefined, "today", "body", "foods"].map((page) => actionsInScope([{ kind: "log_workout" as const }], (page && { kind: "page", page }) as never).length)).toEqual([1, 1, 1, 1]);
     expect(buildSystemPrompt({ today: DAY, constraints: { avoid_allergens: [], banned_categories: [], avoid_food_ref_ids: [], conditions: [], custom_rules: [], notes: "" } })).toMatch(/log_workout \{ name, date, numericArgs[\s\S]*those they log on Train/);
   });
   it("takes a lifted weight for no weigh-in", () => {
@@ -114,7 +114,7 @@ describe("in a turn", () => {
     const { actions, prompt } = await turn("Logged both.", [], { text: "30 min run then 20 min weights, just got back" }, two); expect(actions).toMatchObject([{ title: "Run", end: "2027-03-08T13:40:00.000Z" }, { title: "Weights", start: "2027-03-08T13:40:00.000Z" }]); expect(prompt).toContain("never one that they plan or ask about");
   });
   it("always says why nothing was logged", async () => {
-    for (const [rows, req, why] of [[[row], {}, "Your log has Morning run already"], [[], { scope: { kind: "page", page: "foods" } }, "it cannot be done from the Foods page"]] as const) {
+    for (const [rows, req, why] of [[[row], {}, "Your log has Morning run already"], [[], { scope: { kind: "component", slotId: "meal-1", date: DAY } }, "from this meal card I can only change this meal"]] as const) {
       const { actions, answer } = await turn("Nice, your run is in. How did it feel?", [...rows], req); expect(actions).toEqual([]); expect(answer).toContain(why); expect(answer).not.toContain("is in.");
     }
   });

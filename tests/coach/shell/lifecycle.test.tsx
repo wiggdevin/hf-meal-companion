@@ -11,6 +11,7 @@ import type { CoachMessageView } from "@/lib/coach/message-view";
 import { HISTORY_PAGE_SIZE } from "@/lib/coach/thread-history";
 import type { CoachTurnResponse } from "@/lib/coach/types";
 import type { FoodIdeasBlockV1, LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
+import { loadStore, saveStore } from "@/lib/store";
 import { barcodeResponse, captureProposal } from "@/tests/coach/editors/fixtures";
 import { composedMeal, FIRST, savedMessage, SECOND } from "../fixtures/composed-cards";
 import {
@@ -64,10 +65,14 @@ describe("coach screen: gated actions need a Confirm tap", () => {
     { actionId: "g1", kind: "remove_from_avoid", flagged: [], verdict: "blocked", ...peanut },
     { actionId: "g2", kind: "add_to_eats", flagged: ["Peanuts, roasted"], verdict: "blocked", ...peanut },
     { actionId: "g3", kind: "add_to_eats", flagged: [], verdict: "unverified", ...peanut },
+    { actionId: "g4", kind: "set_targets", dayType: "both", kcal: 2000, proteinG: 140, flagged: [] },
+    { actionId: "g5", kind: "update_profile", goal: "lose_fat", activityLevel: "very_active", weightKg: 70, flagged: [] },
+    { actionId: "g6", kind: "set_slot_meal", from: "2026-12-08", through: "2026-12-18", weekdays: [5, 1], slot: "meal-1", title: "Eggs", flagged: [],
+      dates: ["2026-12-11", "2026-12-14", "2026-12-18"], items: [{ ...peanut, name: "Eggs", grams: 100, verdict: "allowed" }] },
   ] as CoachAction[];
   const AUTO = [
     { actionId: "a1", kind: "move_slot", date: "2026-12-08", slot: "meal-3", time: "19:30", flagged: [] },
-    { actionId: "a2", kind: "set_targets", dayType: "both", kcal: 1000, proteinG: 50, flagged: [] },
+    { actionId: "a2", kind: "set_slot_meal", date: "2026-12-08", dates: ["2026-12-08"], slot: "meal-1", title: "Eggs", items: [], flagged: [] },
     { actionId: "a3", kind: "update_profile", weightKg: 50, trainingWeekdays: [1, 3], flagged: [] },
     { actionId: "a4", kind: "delete_entry", entryId: "e1", what: "breakfast", flagged: [] },
   ] as CoachAction[];
@@ -93,6 +98,20 @@ describe("coach screen: gated actions need a Confirm tap", () => {
     askAct(GATED[1]); await findBtn("Confirm");
     txt("Adding Peanuts, roasted to your Favored list");
     txt("Peanuts, roasted is on your Avoid list. Confirming takes it off.");
+  });
+  it("a proposal for the targets shows the ones that count now", async () => {
+    const macros = (kcal: number) => ({ kcal, protein: 130.4, carbs: 200, fat: 60 });
+    saveStore({ ...loadStore(), settings: { ...loadStore().settings, activeTargetProfile: { training: macros(2300), rest: macros(2100) } } });
+    askAct(GATED[3]); await findBtn("Confirm"); txt("Both days 2,000 kcal · 140 g protein");
+    txt("Now: training day 2,300 kcal, 130 g protein; rest day 2,100 kcal, 130 g protein.");
+  });
+  it("a proposal for a new goal says what it does to the targets, and what else it saves", async () => {
+    askAct(GATED[4]); await findBtn("Confirm"); txt("Goal: fat loss · Activity: very active");
+    txt("Your calorie and macro targets are worked out again from this."); txt("It also saves your weight.");
+  });
+  it("a proposal for several days names the meal and the days", async () => {
+    askAct(GATED[5]); await findBtn("Confirm"); txt("Meal 1 on 3 days: Eggs"); txt("Fri, Dec 11 · Mon, Dec 14 · Fri, Dec 18");
+    txt("It takes the place of what is planned there."); txt("Eggs · 100 g");
   });
   it.each(AUTO.map((a) => [a.kind, a] as const))("%s applies without a tap", async (_k, action) => {
     askAct(action); await waitApplied(); expect(applyCalls()[0][1].confirmed).toBeUndefined(); noBtn("Confirm");

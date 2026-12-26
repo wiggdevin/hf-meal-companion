@@ -63,8 +63,8 @@ describe("on the server", () => {
     expect([markNotEaten.card.title(off), markNotEaten.card.pending!(off)]).toEqual(["Marked meal 2 on Mon, Mar 8 as not eaten", "Marking meal 2 on Mon, Mar 8 as not eaten"]);
     expect([actionSpecFor("mark_eaten"), actionSpecFor("mark_not_eaten")]).toEqual([markEaten, markNotEaten]); expect(markEaten.replay!.safeParse(eaten).success).toBe(true); expect(markEaten.replay!.safeParse({ ...eaten, slot: "snack" }).success).toBe(false);
   });
-  it("belongs to the main coach, to Today and to the meal pages, and tells the model how", () => {
-    expect([undefined, "today", "body"].map((page) => actionsInScope([{ kind: "mark_eaten" as const }, { kind: "mark_not_eaten" as const }], (page && { kind: "page", page }) as never).length)).toEqual([2, 2, 0]);
+  it("works from the main coach and from every page, and tells the model how", () => {
+    expect([undefined, "today", "body"].map((page) => actionsInScope([{ kind: "mark_eaten" as const }, { kind: "mark_not_eaten" as const }], (page && { kind: "page", page }) as never).length)).toEqual([2, 2, 2]);
     expect(buildSystemPrompt({ today: DAY, constraints: NO_RULES })).toMatch(/mark_eaten \{ date, slot, stringArgs \}[\s\S]*mark_not_eaten \{ date, slot, stringArgs \}[\s\S]*Marked Meal 2 as eaten/);
   });
   it("marks from a meal card only the meal of that card", () => {

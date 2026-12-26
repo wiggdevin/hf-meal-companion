@@ -10,7 +10,8 @@ import { actionSpecFor, type CoachAction } from "@/lib/coach/actions";
 import { serverLines, type ServerCard } from "@/components/coach/server-card";
 import { actionCardNotes, appliedLabel, ALREADY_UNDONE_COPY, type CoachActionStatus } from "@/components/coach/action-notes";
 import { componentFromCatalog } from "@/lib/plan/catalog-component";
-import { proposalLines } from "@/lib/coach/actions/confirm";
+import { proposalLines, proposalTitle } from "@/lib/coach/actions/confirm";
+import { loadStore } from "@/lib/store";
 
 export { ALREADY_UNDONE_COPY, type CoachActionStatus };
 const cardOf = (a: CoachAction) => actionSpecFor(a.kind)?.card;
@@ -52,7 +53,7 @@ export default function CoachActionCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="m-0 text-caption font-normal text-on-charcoal">{title}</h3>
-          {!server && (status === "proposed" || status === "dismissed") && [pendingTitle(action), ...proposalLines(action)].map((l) => <p key={l} className="m-0 text-tiny font-normal text-on-charcoal">{l}</p>)}
+          {!server && (status === "proposed" || status === "dismissed") && [proposalTitle(action) ?? pendingTitle(action), ...proposalLines(action, loadStore().settings)].map((l) => <p key={l} className="m-0 text-tiny font-normal text-on-charcoal">{l}</p>)}
           {items.length > 0 && <ul className="m-0 list-none p-0 text-tiny font-normal text-on-charcoal-muted">
             {items.map((i, idx) => <li key={`${i.name}-${idx}`}>{i.name}{i.grams === null ? "" : ` · ${i.grams} g`}</li>)}
           </ul>}

@@ -91,7 +91,7 @@ describe("a list that the food check holds back", () => {
   const answer = async (message: string, text: string, over: Record<string, Row[]> = {}, evidence = {}) => {
     vi.stubEnv("TYPESAFE_API_KEY", "");
     const state = newModelState([], 0); state.step = { kind: "final", text }; state.shopping = await read(over);
-    const out = await modelReply({ req: { text: message }, newId: () => "3f1b1a2c-0000-4000-8000-000000000001", userId: "a", client: {}, replyDeadlineAt: Date.now() + 1000, clock: { date: CLOCK.today, now: "2026-10-12T12:00:00Z", tz: "UTC" } } as never,
+    const out = await modelReply({ req: { text: message }, question: message, newId: () => "3f1b1a2c-0000-4000-8000-000000000001", userId: "a", client: {}, replyDeadlineAt: Date.now() + 1000, clock: { date: CLOCK.today, now: "2026-10-12T12:00:00Z", tz: "UTC" } } as never,
       { profile: { ...EMPTY_PROFILE, avoid_allergens: ["peanut"] }, profileInstances: [], foodEvidence: evidence, logEntryExists: async () => true, turnAbort: new AbortController(), replyPorts: { searchFoods: async () => [], profileRules: async () => null } } as never,
       { context: null } as never, state, { history: { summary: null }, intentMs: 0 } as never);
     vi.unstubAllEnvs(); return out.content;
