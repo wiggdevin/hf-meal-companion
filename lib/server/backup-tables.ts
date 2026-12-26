@@ -49,6 +49,11 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("training_import_link_requests", "user_id", "request_id"),
   table("dynamic_nutrition_preferences", "user_id"),
   table("social_accounts", "user_id"), table("social_metric_consents", "user_id", "metric"),
+  table("billing_customers"), table("billing_subscriptions"),
+  table("billing_transactions", "provider", "transaction_ref"),
+  table("billing_events", "provider", "event_ref"),
+  table("billing_entitlements", "user_id", "feature", "source_ref"),
+  table("billing_reconciliation", "period_start", "period_end", "currency"),
 ];
 
 export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
@@ -84,5 +89,6 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   ai_spend_reservations: "spend-cap accounting: holds expire, days are pruned after 40 days",
   oauth_states: "short-lived OAuth handshake state",
   capture_attempts: "short-lived capture repeat guard: the next capture prunes rows over ten minutes old",
+  billing_checkouts: "short-lived checkout attempts: the provider holds the result",
   legacy_backfill_rows: "one-time legacy import ledger",
 };

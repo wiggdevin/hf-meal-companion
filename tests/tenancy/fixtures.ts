@@ -66,6 +66,11 @@ const DEFS: Record<string, Def> = {
     expires_at: new Date(Date.now() + 60_000).toISOString() }), { amount_usd: 0.02 }),
   ai_spend_user_days: key(() => ({ day: day41() }), { spent_usd: 0.5 }, { spent_usd: 0.75 }),
   api_tokens: id(() => ({ label: "tenancy", token_hash: hex() }), { label: "touched" }),
+  // `expired`: an account may hold one open checkout, and the matrix seeds several rows.
+  billing_checkouts: id(() => ({ tier: "individual", price_ref: "price_tenancy", request_key: uid(), state: "expired",
+    expires_at: TS }), { price_ref: "touched" }),
+  billing_entitlements: key(() => ({ feature: "advanced_reports", source_ref: uid() }),
+    { mode: "test", source_kind: "grant", valid_from: TS }, { valid_until: TS41 }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),
   change_log: key(() => ({ seq: randSeq() }), { entity: "water_log", entity_key: "tenancy", rev: 1, op: "create" }, { rev: 2 }),
