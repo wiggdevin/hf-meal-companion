@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { autoImplementMethods } from "next/dist/server/route-modules/app-route/helpers/auto-implement-methods";
 import type { AppRouteHandlers } from "next/dist/server/route-modules/app-route/module";
 import { DEFAULT_TZ } from "@/lib/health/contract";
+import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { asyncGen, cronReq, expectJson, listingChain, noopJobCursors } from "../server/_helpers";
 const mocked = vi.hoisted(() => ({
   expiredCounts: 0, noExpired: false, spendSweeps: 0, signalPurges: 0, onboardingEventsPurges: 0, retentionPurges: 0,
@@ -71,6 +72,8 @@ type CronRoute = Omit<AppRouteHandlers, "GET" | "POST"> & { GET?: (r: Request) =
 const ROUTES: Record<string, [() => Promise<CronRoute>, () => number]> = {
   "/api/jobs/backup": [() => import("@/app/api/jobs/backup/route"),
     () => mocked.upload.mock.calls.filter(([p]) => !p.includes("/part-")).length],
+  "/api/jobs/billing-events": [() => import("@/app/api/jobs/billing-events/route"),
+    () => vi.mocked(enforceRateLimit).mock.calls.filter(([key]) => key === "jobs:billing-events").length],
   "/api/jobs/estimate": [() => import("@/app/api/jobs/estimate/route"), () => mocked.runEstimate.mock.calls.length],
   "/api/cron/food-recalls": [() => import("@/app/api/cron/food-recalls/route"), () => mocked.refreshFoodRecalls.mock.calls.length],
   "/api/jobs/facet-warm": [() => import("@/app/api/jobs/facet-warm/route"), () => mocked.warmEatsFacets.mock.calls.length],
@@ -91,7 +94,8 @@ beforeEach(() => {
   Object.assign(mocked, { expiredCounts: 0, noExpired: false, spendSweeps: 0, signalPurges: 0,
     onboardingEventsPurges: 0, retentionPurges: 0 });
   for (const [k, v] of [["CRON_SECRET", "cron-secret"], ["ESTIMATOR_ENABLED", "1"],
-    ["HEALTH_INGEST_ENABLED", "1"], ["COACH_ENABLED", "1"]]) vi.stubEnv(k, v);
+    ["HEALTH_INGEST_ENABLED", "1"], ["COACH_ENABLED", "1"],
+    ["MEMBERSHIP_ENABLED", "1"], ["VERCEL_ENV", ""]]) vi.stubEnv(k, v);
   mocked.accountIds.mockImplementation(() => asyncGen(["user-1", "user-2"]));
   mocked.accountZones.mockImplementation(() => asyncGen([{ userId: "user-1", timeZone: "UTC" }, { userId: "user-2", timeZone: "UTC" }]));
   mocked.timeZoneFor.mockImplementation(async () => DEFAULT_TZ);

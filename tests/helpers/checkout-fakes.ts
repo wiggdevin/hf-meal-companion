@@ -1,14 +1,15 @@
 /** Checkout doubles: a provider that keeps sessions in memory, and the billing tables with their unique indexes. */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CheckoutProvider, CheckoutSession } from "@/lib/server/billing/stripe";
+import { BillingProviderError, KEY_IN_USE, type CheckoutProvider, type CheckoutSession } from "@/lib/server/billing/stripe";
 import { makeQueryBuilder, matchFilter, type DbResult, type DbRow, type QueryState } from "../server/_helpers";
 
 type Session = { ref: string; state: CheckoutSession["state"]; url: string; input: Parameters<CheckoutProvider["checkout"]>[0] };
 
-/** Like the real one, a repeated idempotency key gives the first answer again. */
+/** Like the real one: a repeated idempotency key gives the first answer again, and is refused while the first call runs. */
 export function fakeCheckoutProvider() {
   const sessions: Session[] = [];
   const closed: string[] = [];
+  const running = new Set<string>();
   const byRef = (ref: string) => {
     const session = sessions.find((s) => s.ref === ref);
     if (!session) throw new Error("no such session");
@@ -17,6 +18,10 @@ export function fakeCheckoutProvider() {
   const unused = async () => { throw new Error("not part of a checkout"); };
   const provider: CheckoutProvider = {
     async checkout(input) {
+      if (running.has(input.idempotencyKey)) throw new BillingProviderError(KEY_IN_USE);
+      running.add(input.idempotencyKey);
+      await new Promise((done) => setTimeout(done, 10));
+      running.delete(input.idempotencyKey);
       let session = sessions.find((s) => s.input.idempotencyKey === input.idempotencyKey);
       if (!session) {
         const ref = `cs_test_${crypto.randomUUID().replaceAll("-", "")}`;

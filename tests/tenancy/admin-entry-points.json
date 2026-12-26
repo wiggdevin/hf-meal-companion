@@ -147,6 +147,10 @@
     "test": "tests/tenancy/admin-onboarding-extract.test.ts",
     "via": "@/app/api/onboarding/extract/route"
   },
+  "app/api/ops/v1/releases/current/route.ts": {
+    "test": "tests/tenancy/admin-ops-release.test.ts",
+    "via": "@/app/api/ops/v1/releases/current/route"
+  },
   "app/api/pantry/photo/route.ts": {
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/pantry/photo/route"

@@ -3,13 +3,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PaidTier } from "@/lib/billing/catalog";
 import { acceptsProviderMode, type BillingEnv } from "@/lib/billing/config";
 import { HttpError } from "@/lib/server/auth";
-import type { CheckoutProvider } from "@/lib/server/billing/stripe";
+import { BillingProviderError, KEY_IN_USE, type CheckoutProvider } from "@/lib/server/billing/stripe";
 
 export type CheckoutDeps = {
   admin: SupabaseClient;
   provider: CheckoutProvider;
   now: () => Date;
   env?: BillingEnv;
+  /** Replaced in tests. */
+  wait?: (ms: number) => Promise<void>;
 };
 export type CheckoutRequest = { userId: string; tier: PaidTier; priceRef: string; requestKey: string };
 
@@ -26,6 +28,10 @@ const COLUMNS = "id, tier, price_ref, request_key, session_ref, state, created_a
 const LIFETIME_MS = 25 * 60 * 60_000;
 const RESUME_MS = 45 * 60_000;
 const ATTEMPTS = 4;
+/** How often, and how long each time, a request waits for another one that is opening the same session. */
+const WAITS = 10;
+const WAIT_MS = 750;
+const pause = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 
 const staleRequest = () => new HttpError(400, "invalid_request", "This checkout can no longer be used. Start again.");
 const alreadyMember = () => new HttpError(409, "already_member", "This account already has a membership.");
@@ -39,6 +45,7 @@ const dbFailed = (step: string, error: { code?: string } | null) =>
  *
  * - The database allows one open row per account, so of two requests at once one opens it and the other
  *   gets the same session.
+ * - While another request is opening the session, this one waits for it and never ends its row.
  * - An address is given out only after its session is stored. A session that cannot be stored is closed at
  *   the provider, so nobody can pay through a checkout this server does not know.
  * - A session somebody already paid through keeps its row open until the payment event marks it completed.
@@ -107,14 +114,18 @@ export async function startCheckout(deps: CheckoutDeps, request: CheckoutRequest
     return stored?.state === "open" && stored.session_ref === sessionRef;
   }
 
-  /** Opens the session of a row. The key is the row's own, so a repeat gives the same session. */
-  async function open(row: Row, customerRef: string | undefined): Promise<{ sessionRef: string; url: string }> {
+  /**
+   * Opens the session of a row. The key is the row's own, so a repeat gives the same session.
+   * Null while another request is opening it: the row is that request's to finish.
+   */
+  async function open(row: Row, customerRef: string | undefined): Promise<{ sessionRef: string; url: string } | null> {
     let session: { sessionRef: string; url: string };
     try {
       session = await provider.checkout({
         checkoutRef: row.id, priceRef: row.price_ref, idempotencyKey: `checkout-${row.id}`, ...(customerRef ? { customerRef } : {}),
       });
     } catch (e) {
+      if (e instanceof BillingProviderError && e.code === KEY_IN_USE) return null;
       // If a session was opened after all, nobody has its address.
       await finish(row, "failed");
       throw unavailable(e);
@@ -126,6 +137,7 @@ export async function startCheckout(deps: CheckoutDeps, request: CheckoutRequest
     throw unavailable(cause);
   }
 
+  let waits = 0;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const mine = await find("request_key", requestKey);
     if (mine?.state === "completed" || mine?.state === "expired") {
@@ -161,6 +173,13 @@ export async function startCheckout(deps: CheckoutDeps, request: CheckoutRequest
     }
 
     const opened = row.session_ref === null ? await open(row, customerRef) : null;
+    if (row.session_ref === null && opened === null) {
+      if (waits >= WAITS) throw unavailable({ code: KEY_IN_USE });
+      waits += 1;
+      attempt -= 1; // A wait is not a failed attempt.
+      await (deps.wait ?? pause)(WAIT_MS);
+      continue;
+    }
     if (!found && opened) return { url: opened.url };
 
     // The session was opened before this request, so ask what became of it.

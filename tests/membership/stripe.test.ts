@@ -1,7 +1,7 @@
 /** The Stripe provider, with the real client over a scripted transport: no key and no network. */
 import Stripe from "stripe";
 import { describe, expect, it, vi } from "vitest";
-import { BillingProviderError, createStripeProvider, stripeProvider } from "@/lib/server/billing/stripe";
+import { BillingProviderError, KEY_IN_USE, createStripeProvider, stripeProvider } from "@/lib/server/billing/stripe";
 
 const SECRET = "whsec_fixture";
 const T = 2_000_000_000;
@@ -58,6 +58,11 @@ describe("checkout", () => {
     for (const bad of [{ ...session, url: null }, { ...session, url: "http://pay.test" }, { ...session, id: "cs_1),x" }]) {
       expect(await codeOf(setup({ "POST checkout/sessions": bad }).provider.checkout(input))).toBe("unreadable_session");
     }
+  });
+
+  it("says when the first call with the same key is still running", async () => {
+    const { provider } = setup({ "POST checkout/sessions": refusal(409, "idempotency_key_in_use") });
+    expect(await codeOf(provider.checkout(input))).toBe(KEY_IN_USE);
   });
 
   it("reads what became of a session, and closes one", async () => {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { startCheckout } from "@/lib/server/billing/checkout";
-import { BillingProviderError } from "@/lib/server/billing/stripe";
+import { BillingProviderError, KEY_IN_USE } from "@/lib/server/billing/stripe";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { fakeBillingDb, fakeCheckoutProvider, type BillingTables } from "../helpers/checkout-fakes";
 import { expectHttpError, jsonReq, type DbResult, type QueryState } from "../server/_helpers";
@@ -21,6 +21,7 @@ const [USER, OTHER] = ["6f1d0c1e-4a52-4c39-9a8e-3b2c1d0e9f11", "7f1d0c1e-4a52-4c
 const NOW = Date.parse("2040-01-01T00:00:00Z");
 const MINUTE = 60_000;
 const key = () => crypto.randomUUID();
+const wait = () => new Promise<void>((done) => setTimeout(done, 3));
 const offline = async () => { throw new BillingProviderError("stripe_timeout"); };
 
 let tables: BillingTables;
@@ -42,7 +43,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 const start = (requestKey = key(), o: { userId?: string; priceRef?: string } = {}) =>
-  startCheckout({ admin: db, provider: fake.provider, now: () => new Date(clock), env: {} },
+  startCheckout({ admin: db, provider: fake.provider, now: () => new Date(clock), env: {}, wait },
     { userId: USER, tier: "individual", priceRef: "price_a", requestKey, ...o });
 const states = () => tables.billing_checkouts.map((r) => r.state);
 function subscribed(state: string, mode = "test") {
@@ -59,11 +60,25 @@ describe("one open checkout per account", () => {
     expect(fake.sessions[0].input).toEqual({ checkoutRef: row.id, priceRef: "price_a", idempotencyKey: `checkout-${row.id}` });
   });
 
-  it.each([["the same key", true], ["different keys", false]])("gives clicks at the same time one session, with %s", async (_, same) => {
-    const first = key();
-    const urls = await Promise.all([1, 2, 3].map(() => start(same ? first : key())));
-    expect(new Set(urls.map((u) => u.url)).size).toBe(1);
-    expect([fake.sessions.length, states()]).toEqual([1, ["open"]]);
+  it.each([[2, "the same key", true], [3, "the same key", true], [2, "different keys", false], [3, "different keys", false]])(
+    "gives %i clicks at the same time one session, with %s", async (clicks, _, same) => {
+      const checkout = vi.spyOn(fake.provider, "checkout");
+      const first = key();
+      const urls = await Promise.all(Array.from({ length: clicks }, () => start(same ? first : key())));
+      expect(new Set(urls.map((u) => u.url)).size).toBe(1);
+      expect([fake.openSessions().length, fake.closed, states()]).toEqual([1, [], ["open"]]);
+      // Proves that the provider did refuse the key while the first call was running.
+      const refused = checkout.mock.settledResults.filter((r) => r.type === "rejected");
+      expect(refused.length).toBeGreaterThan(0);
+    });
+
+  it("leaves the row to the request that is still working when the wait runs out", async () => {
+    vi.spyOn(fake.provider, "checkout").mockRejectedValue(new BillingProviderError(KEY_IN_USE));
+    await expectHttpError(start(), 502, "provider_unavailable");
+    expect(states()).toEqual(["open"]);
+    vi.mocked(fake.provider.checkout).mockRestore();
+    expect((await start()).url).toBe(fake.sessions[0].url);
+    expect(states()).toEqual(["open"]);
   });
 
   it("gives a later click the same open session, and two accounts one each", async () => {
