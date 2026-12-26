@@ -2,7 +2,8 @@
 import { useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import { useButtonStatus } from "@/components/ui/useButtonStatus";
-import { ICS_FILENAME, generateMealPlanIcs, icsBlob, icsDataUri } from "@/lib/ics";
+import { ICS_FILENAME, generateMealPlanIcs } from "@/lib/ics";
+import { isCancel, shareOrDownloadCalendar } from "@/lib/ics-share";
 import type { Settings, SlotId, Store } from "@/lib/types";
 import MealCountCard from "./MealCountCard";
 import MealReminders from "./MealReminders";
@@ -12,19 +13,6 @@ import { APP_CALENDAR_NAME } from "@/lib/brand";
 import { slotListFor } from "@/lib/plan";
 
 const SHIFT_STEP = 15;
-const ICS_CALENDAR_NAME = APP_CALENDAR_NAME;
-const isCancel = (e: unknown) => typeof e === "object" && e !== null && (e as { name?: unknown }).name === "AbortError";
-async function shareOrDownloadCalendar(ics: string): Promise<"shared" | "downloaded"> {
-  try {
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      const file = new File([icsBlob(ics)], ICS_FILENAME, { type: "text/calendar" });
-      if (typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: ICS_CALENDAR_NAME }); return "shared";
-      }
-    }
-  } catch (e) { if (isCancel(e)) throw e; }
-  window.location.href = icsDataUri(ics); return "downloaded";
-}
 
 export default function ScheduleSection({ shiftMinutes, slotTimes, timeZone, mealsPerDay, activeTargetProfile, store,
   onMealsPerDayChange, onShiftChange, onSlotTimeChange }: {
@@ -38,7 +26,7 @@ export default function ScheduleSection({ shiftMinutes, slotTimes, timeZone, mea
   // Reset and Clear leave the screen when they are pressed. Focus goes to the row they belong to, not to the time box: a phone would open its picker.
   const later = useRef<HTMLButtonElement>(null);
   const zone = timeZone === undefined ? "Not loaded yet" : timeZone?.trim() || "No time zone saved yet";
-  const addCal = async () => setCal(await shareOrDownloadCalendar(generateMealPlanIcs({ shiftMinutes, slotTimes, ...layout })));
+  const addCal = async () => setCal(await shareOrDownloadCalendar(generateMealPlanIcs({ shiftMinutes, slotTimes, ...layout }), ICS_FILENAME, APP_CALENDAR_NAME));
   return <SettingsSection anchor="schedule" title="Schedule & reminders">
     <MealCountCard shiftMinutes={shiftMinutes} slotTimes={slotTimes} mealsPerDay={mealsPerDay}
       activeTargetProfile={activeTargetProfile} store={store} onMealsPerDayChange={onMealsPerDayChange} />
