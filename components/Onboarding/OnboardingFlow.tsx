@@ -1,6 +1,6 @@
 "use client";
 
-import CompanionPicker from "@/components/dash/DashPicker";
+import { OwnAgentStage } from "@/components/dash/AgentStage";
 import { refusalMessage } from "@/lib/targets/refusal";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
@@ -413,7 +413,7 @@ export default function OnboardingFlow({
                 proteinAvailability={optionalFoods ? undefined : proteinAvailability}
                 starterSelectionReady={optionalFoods ? undefined : starterSelectionReady} optionalFoods={optionalFoods} /></fieldset>
               <div className="mt-4">
-                {!embedded && <div className="mb-3"><CompanionPicker /></div>}
+                {!embedded && <div className="mb-3"><OwnAgentStage line="This is your agent. Pick a face you like." /></div>}
                 <TribeSelector value={tribe} disabled={saving || completed} onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
               </div>
             </>}

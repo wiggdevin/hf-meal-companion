@@ -1,6 +1,6 @@
 "use client";
 
-import CompanionPicker from "@/components/dash/DashPicker";
+import { OwnAgentStage } from "@/components/dash/AgentStage";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
@@ -561,7 +561,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       <RewardPlateCard targets={targets} lovedFoods={lovedFoods} meals={previewMeals} starterFree={starterFree}
         notes={planNotes} onChangeNote={changeFromPlan} edits={answerEdits} onEdit={changeFromPlan}
         showNumbers={showNumbers} onToggleNumbers={() => setShowNumbers((v) => !v)} />
-      <CompanionPicker />
+      <OwnAgentStage line="This is your agent. Pick a face you like." />
       <TribeSelector value={tribe} disabled={saving !== null} onChange={(next) => { setTribe(next); stashTribePreference(next); }} />
     </div>;
   }

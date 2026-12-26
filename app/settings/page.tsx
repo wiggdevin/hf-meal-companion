@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState } from "react";
-import CompanionPicker from "@/components/dash/DashPicker";
 import Disclosure from "@/components/ui/Disclosure";
 import ExportCard from "@/components/ExportCard";
 import SyncStatus from "@/components/SyncStatus";
@@ -25,7 +24,7 @@ import { CAPTION, CARD_TITLE } from "@/components/settings/settings-styles";
 import TargetsSection from "@/components/settings/TargetsSection";
 import CuisinesSection from "@/components/settings/CuisinesSection";
 import FoodWorldSection from "@/components/settings/FoodWorldSection";
-import BackgroundSection from "@/components/settings/BackgroundSection";
+import AgentCard from "@/components/settings/AgentCard";
 import CompanionSection from "@/components/settings/CompanionSection";
 import ProcessorsSection from "@/components/settings/ProcessorsSection";
 import WaterSection from "@/components/settings/WaterSection";
@@ -69,6 +68,7 @@ export default function SettingsPage() {
         {SHORTCUTS.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
         <Link href="/foods">Foods</Link>
       </nav>
+      <AgentCard goal={settings.goal} />
       <SettingsSection title="Your details">
         <AppProfileCard settings={settings} setup={setup} training={trainingResolved} rest={restResolved}
           targetsStatus={targetsStatus} onProfileSaved={retryTargets} onEditProfile={() => setProfileOpen(true)} />
@@ -131,7 +131,7 @@ export default function SettingsPage() {
         onFinished={() => { setProfileOpen(false); globalThis.dispatchEvent?.(new Event(SYNCED_EVENT)); retryTargets(); }} />}
       <WaterSection settings={settings} /><CuisinesSection settings={settings} /><FoodWorldSection />
       {COMPANION_UI_ENABLED && <CompanionSection />}
-      <BackgroundSection><CompanionPicker /></BackgroundSection><HowItWorksCard />
+      <HowItWorksCard />
       <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes} timeZone={settings.timeZone}
         mealsPerDay={settings.mealsPerDay} activeTargetProfile={settings.activeTargetProfile} store={store}
         onMealsPerDayChange={setMealsPerDay} onShiftChange={setShiftMinutes} onSlotTimeChange={setSlotTime} />

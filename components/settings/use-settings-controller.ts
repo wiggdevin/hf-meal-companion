@@ -1,9 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { AccountChanged, accountHandle, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { AccountChanged, accountHandle, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
 import type { TargetsRequest, TargetsResponse } from "@/lib/api-types";
-import { applySetTargets, applyUpdateProfile, syncProfileSettings } from "@/lib/coach/apply-profile";
-import type { ApplyResult } from "@/lib/coach/apply-shared";
+import { syncProfileSettings } from "@/lib/coach/apply-profile";
 import { canOpenTargetsSheet, postTargets, targetsToSheetInitial } from "@/lib/estimator-client";
 import { fetchDaily, type DailyFetch } from "@/lib/health-client";
 import { probeBodyCapability, readBodyCapability } from "@/lib/health/capability";
@@ -15,64 +14,18 @@ import { settingsWithTargetRevision } from "@/lib/targets/revision";
 import type { MacroFloors } from "@/lib/targets/percent";
 import { refusalMessage } from "@/lib/targets/refusal";
 import type { Settings, SlotId, Store } from "@/lib/types";
+import { persistProfilePatch, persistTargetPin, type ProfilePatch, type TargetPin } from "./profile-write";
+import { inTurn, openSaves } from "./save-queue";
+import { SETTINGS_WRITE_FAILED } from "./use-settings-write";
 
-type ProfileWriteAction = Omit<Parameters<typeof applyUpdateProfile>[0], "actionId" | "flagged">;
-type TargetWriteAction = Omit<Parameters<typeof applySetTargets>[0], "actionId" | "flagged">;
-export type ProfilePatch = Partial<Pick<Settings,
-  "heightCm" | "heightUnit" | "weightKg" | "weightUnit" | "birthYear" | "sex" | "bodyFatPct"
-  | "bodyFatSource" | "bodyFatMeasuredOn" | "activityLevel" | "goal" | "goalRateBpWeek" | "trainingWeekdays">>;
-type TargetPin = Omit<TargetWriteAction, "kind">;
 type PendingPins = { training?: number; rest?: number; protein?: number };
 export type TargetsStatus = "loading" | "failed" | "needs_profile" | "ready";
-export type SettingsWriteDeps = {
-  applyProfile: (action: ProfileWriteAction) => Promise<ApplyResult>;
-  applyTargets: (action: TargetWriteAction) => Promise<ApplyResult>;
-  syncProfile: typeof syncProfileSettings; load: typeof loadStore; save: typeof saveStore;
-};
-const WRITE_DEPS: SettingsWriteDeps = {
-  applyProfile: (a) => applyUpdateProfile({ ...a, actionId: "settings", flagged: [] }),
-  applyTargets: (a) => applySetTargets({ ...a, actionId: "settings", flagged: [] }),
-  syncProfile: syncProfileSettings, load: loadStore, save: saveStore,
-};
-const ACTION_KEYS = new Set<string>(["heightCm", "weightKg", "birthYear", "sex", "bodyFatPct",
-  "bodyFatSource", "bodyFatMeasuredOn", "activityLevel", "goal", "goalRateBpWeek", "trainingWeekdays"]);
 const saveFor = (h: AccountHandle | null, s: Store) => (h === null ? saveStore(s) : saveStoreFor(h, s));
 const localPatch = (h: AccountHandle | null, cur: Store, patch: Partial<Settings>): Store => {
   const next = { ...cur, settings: { ...cur.settings, ...patch } }; saveFor(h, next); return next;
 };
 const SAVE_ERR = "Couldn't save your targets — try again when you have a connection.";
 const RESET_ERR = "Couldn't reset your targets — try again when you have a connection.";
-
-export async function persistProfilePatch(current: Store, patch: ProfilePatch, deps: SettingsWriteDeps = WRITE_DEPS): Promise<Store> {
-  const action: Record<string, unknown> = {}, direct: ProfilePatch = {};
-  for (const [k, v] of Object.entries(patch) as Array<[keyof ProfilePatch, unknown]>) {
-    if (k === "heightUnit" || k === "weightUnit") Object.assign(direct, { [k]: v });
-    else if (ACTION_KEYS.has(k)) action[k] = v;
-  }
-  const h = currentAccountOrNull(), check = () => { if (h !== null) assertCurrent(h); };
-  let latest = current;
-  if (Object.keys(action).length) {
-    const r = await deps.applyProfile({ kind: "update_profile", ...action } as ProfileWriteAction);
-    check();
-    if (r.status === "failed") throw new Error(r.reason);
-    latest = deps.load();
-  }
-  if (Object.keys(direct).length) {
-    const next: Store = { ...latest, settings: { ...latest.settings, ...direct } };
-    check();
-    await deps.syncProfile(next.settings, h ?? undefined, Object.keys(direct) as (keyof Settings)[]);
-    check(); deps.save(next); latest = next;
-  }
-  return latest;
-}
-
-export async function persistTargetPin(pin: TargetPin, deps: SettingsWriteDeps = WRITE_DEPS): Promise<Store> {
-  const h = currentAccountOrNull();
-  const r = await deps.applyTargets({ kind: "set_targets", ...pin });
-  if (h !== null) assertCurrent(h);
-  if (r.status === "failed") throw new Error(r.reason);
-  return deps.load();
-}
 
 export async function fetchDailyIfEnabled(h: AccountHandle, from: string, to: string): Promise<DailyFetch | null> {
   const known = readBodyCapability();
@@ -84,7 +37,8 @@ export async function settingsDaily(h: AccountHandle, from: string, to: string):
   catch (e) { if (e instanceof AccountChanged) throw e; return { response: null, fetchedAt: null, offline: true, disabled: false }; }
 }
 
-export function useSettingsController() {
+/** `health: false` leaves the health days alone, for a screen that does not show them. */
+export function useSettingsController({ health = true }: { health?: boolean } = {}) {
   const [store, setStore] = useState<Store | null>(null);
   const [daily, setDaily] = useState<DailyFetch | null>(null);
   const [targets, setTargets] = useState<TargetsResponse | null>(null);
@@ -95,7 +49,7 @@ export function useSettingsController() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingPins>({});
   const [targetSaving, setTargetSaving] = useState(false);
-  const pinQueue = useRef<Promise<unknown>>(Promise.resolve()), pinsInFlight = useRef(0);
+  const pinsInFlight = useRef(0);
   const live = useRef(false), generation = useRef(0), targetsRef = useRef<TargetsResponse | null>(null);
 
   const loadSources = () => {
@@ -120,13 +74,23 @@ export function useSettingsController() {
 
   // Exactly 3 mount effects (settings-page-markup effect budget).
   useEffect(() => {
-    const h = currentAccountOrNull();
+    const h = health ? currentAccountOrNull() : null;
     if (!h) return;
     let active = true; const to = todayIso();
     void settingsDaily(h, isoDaysBefore(to, 21), to).then((r) => { if (active) setDaily(r); }).catch(() => {});
     return () => { active = false; };
+  }, [health]);
+  useEffect(() => {
+    let here = true; live.current = true; refreshTargets();
+    // A person can move on before a save lands. Show what those saves came to.
+    void openSaves()?.then((results) => {
+      if (!here) return;
+      const failed = results.find((r) => r.status === "rejected" && !(r.reason instanceof AccountChanged));
+      if (failed?.status === "rejected") setSaveError(refusalMessage(failed.reason, SETTINGS_WRITE_FAILED));
+      setStore(loadStore()); refreshTargets();
+    });
+    return () => { here = false; live.current = false; };
   }, []);
-  useEffect(() => { live.current = true; refreshTargets(); return () => { live.current = false; }; }, []);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStore(loadStore());
@@ -144,9 +108,10 @@ export function useSettingsController() {
   const commit = (patch: Partial<Settings>) => setStore(localPatch(null, loadStore(), patch));
   const pinCaption = (v: number | null, ok: boolean) => (v === null || !ok ? null : changedToday ? "Changed today by you." : "Pinned by you.");
   const queuePin = <T,>(fn: () => Promise<T>, onOk: (v: T) => void, errMsg: string, onSettled?: () => void, ignoreAcct = true) => {
-    const run = pinQueue.current.catch(() => {}).then(fn); pinQueue.current = run;
-    void run.then((v) => { onSettled?.(); onOk(v); }, (e: unknown) => {
-      onSettled?.(); if (ignoreAcct && e instanceof AccountChanged) return; setSaveError(refusalMessage(e, errMsg));
+    const h = currentAccountOrNull();
+    void inTurn(fn).then((v) => { onSettled?.(); onOk(v); }, (e: unknown) => {
+      onSettled?.(); if ((ignoreAcct && e instanceof AccountChanged) || (h !== null && !isCurrent(h))) return;
+      setSaveError(refusalMessage(e, errMsg));
     });
   };
   const writePin = (pin: TargetPin, shown: PendingPins) => {
@@ -190,16 +155,14 @@ export function useSettingsController() {
     anyPinned: s.trainingKcal !== null || s.restKcal !== null || s.proteinG !== null,
     canOpenTargets: canOpenTargetsSheet(targets) && floors !== null,
     targetInitial: targets ? targetsToSheetInitial(targets) : null,
-    bodySheetOpen, setBodySheetOpen, loadSources, resetTargets, saveTargets,
-    writeProfile: (patch: ProfilePatch) => {
+    bodySheetOpen, setBodySheetOpen, loadSources, resetTargets, saveTargets, clearSaveError: () => setSaveError(null),
+    /** Takes its place in line at the call, so give it to `useSettingsWrite` with `queue: false`. A patch that adds to a list is a function: it gets what is saved by then. */
+    writeProfile: (patch: ProfilePatch | ((saved: Settings) => ProfilePatch)) => {
       setSaveError(null);
-      // One queue with the pins: each save reads the store after the one before it has landed.
-      const h = currentAccountOrNull(), run = pinQueue.current.catch(() => {}).then(() => {
-        if (h !== null) assertCurrent(h);
-        return persistProfilePatch(loadStore(), patch);
-      });
-      pinQueue.current = run;
-      return run.then((n) => { setStore(n); refreshTargets(); },
+      return inTurn(() => {
+        const now = loadStore();
+        return persistProfilePatch(now, typeof patch === "function" ? patch(now.settings) : patch);
+      }).then((n) => { setStore(n); refreshTargets(); },
         (e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
     },
     setTrainingKcal: (kcal: number) => writePin({ dayType: "training", kcal }, { training: kcal }),

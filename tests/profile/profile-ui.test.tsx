@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import GoalRateField, { goalChangePatch, rateClampCopy, rateLabel, rateSentence } from "@/components/GoalRateField";
+import GoalRateField from "@/components/GoalRateField";
+import { rateClampCopy, rateLabel, rateSentence } from "@/components/goal-rate-copy";
 import { PreferencesStep } from "@/components/Onboarding/OnboardingSteps";
 import { persistCompletedOnboarding } from "@/lib/profile/onboarding-client";
 import { advisoryFlags, createOnboardingState, enforcedFlags } from "@/lib/profile/onboarding-state";
@@ -59,10 +60,9 @@ describe("GoalRateField", () => {
       expect.stringMatching(/^Slow/), expect.stringMatching(/^Fast/),
     ]);
     expect([rateSentence("lose_fat", -50), rateSentence("gain_muscle", 10), rateSentence("recomp", 0),
-      rateSentence("lose_fat", null), goalChangePatch("gain_muscle"), goalChangePatch("recomp"), goalChangePatch("")]).toEqual([
+      rateSentence("lose_fat", null)]).toEqual([
       "losing 0.5% of body weight a week", "gaining 0.1% of body weight a week", "at maintenance",
-      "at maintenance until you choose a rate", { goal: "gain_muscle", goalRateBpWeek: 20 },
-      { goal: "recomp", goalRateBpWeek: 0 }, { goal: null, goalRateBpWeek: null },
+      "at maintenance until you choose a rate",
     ]);
   });
 });

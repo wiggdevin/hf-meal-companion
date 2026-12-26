@@ -50,9 +50,9 @@ const recipes = (busy: boolean, online: boolean) => html(<HealthSourceRecipes sh
 
 describe("Settings targets, TargetsSection, HealthConnectionsSection, and ProteinLockCard", () => {
   it("covers targets unset, needs profile, loading, failed, ready, and no /onboarding link", () => {
-    has(targets({}), ['aria-label="Goal"', "Not set"]);
+    has(targets({}), ['href="/settings/agent#goal"', "Not chosen yet", "Not set"]);
     has(targets({ goal: "lose_fat", activityLevel: "moderate" }),
-      [/role="combobox" aria-label="Goal"[^>]*>\s*<span[^>]*>Lose fat<\/span>/, /role="combobox" aria-label="Activity level"[^>]*>\s*<span[^>]*>Moderate<\/span>/]);
+      [/href="\/settings\/agent#goal"[\s\S]*Lose fat/, /role="combobox" aria-label="Activity level"[^>]*>\s*<span[^>]*>Moderate<\/span>/]);
     has(settingsPage(), ["Finish your profile", "Add your details to get daily targets.", "Finish profile"], [/Your daily targets|Advanced targets|href="\/onboarding"/]);
     has(settingsPage({ targetsStatus: "loading" }), ["Loading your targets…"], ["Finish your profile"]);
     has(settingsPage({ targetsStatus: "failed", targetsLoadFailed: true }), ["Couldn’t load your targets", "Try again"], ["Finish your profile"]);

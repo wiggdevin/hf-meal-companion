@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 26,
+    "routes": 27,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 125,
+    "total": 126,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -72,10 +72,24 @@
       "verificationStatus": "untested",
       "targetHome": "Profile",
       "legacyDuplicateUnreachable": "duplicate",
-      "legacyNotes": "Titled Profile, no dock tab; splits Look (CompanionPicker) vs Ground (BackgroundSection), duplicates HealthSourcesSheet with /train, duplicates Profile edit trigger, links to static /jados/guide/demos.html",
+      "legacyNotes": "Titled Profile, no dock tab; the look and the goal live on /settings/agent, duplicates HealthSourcesSheet with /train, duplicates Profile edit trigger, links to static /jados/guide/demos.html",
       "featureFlags": ["COMPANION_UI_ENABLED", "ACCOUNT_DELETION_ENABLED", "TASTE_CHIPS_ENABLED", "OPEN_WORLD_ENABLED", "HEALTH_INGEST_ENABLED"],
       "a11yNotes": "Shortcut nav anchors (#health, #goals, #schedule, #account) map to SettingsSection anchor props; the Foods shortcut opens /foods; Meal times names the saved time zone, or says none is saved (JA-007)",
       "evidence": ["app/settings/page.tsx:44-209", "components/settings/ScheduleSection.tsx:24-41"]
+    },
+    {
+      "id": "UI-126",
+      "category": "route",
+      "path": "app/settings/agent/page.tsx",
+      "route": "/settings/agent",
+      "howReached": "Settings -> the agent card; Settings -> Goals & targets -> Goal (#goal)",
+      "statesPresent": ["loading", "empty", "error"],
+      "verificationStatus": "present",
+      "targetHome": "Profile",
+      "legacyDuplicateUnreachable": "none",
+      "featureFlags": [],
+      "a11yNotes": "Rows are Disclosure buttons in h2; #goal and #look open their row and move the focus there; choices use aria-pressed",
+      "evidence": ["app/settings/agent/page.tsx", "tests/settings/agent-page.test.tsx"]
     },
     {
       "id": "UI-005",
@@ -817,16 +831,15 @@
     {
       "id": "UI-056",
       "category": "jados-surface",
-      "path": "components/dash/DashPicker.tsx",
-      "howReached": "Settings -> Chat companion; onboarding final step",
-      "statesPresent": ["picker", "expression-detail", "storage-error"],
+      "path": "components/dash/AgentStage.tsx",
+      "howReached": "Settings -> the agent card; onboarding final step",
+      "statesPresent": ["face", "storage-error"],
       "verificationStatus": "present",
       "targetHome": "Profile",
-      "legacyDuplicateUnreachable": "duplicate",
-      "legacyNotes": "Duplicates appearance selection alongside Settings BackgroundSection",
+      "legacyDuplicateUnreachable": "none",
       "featureFlags": [],
-      "a11yNotes": "Native dialog; aria-live='polite' preview; buttons >=44px",
-      "evidence": ["components/dash/DashPicker.tsx:24-110"]
+      "a11yNotes": "In the page, no dialog; the name is aria-live='polite'; buttons >=44px",
+      "evidence": ["components/dash/AgentStage.tsx"]
     },
     {
       "id": "UI-057",
@@ -1408,15 +1421,15 @@
     {
       "id": "UI-101",
       "category": "sheet",
-      "path": "components/dash/DashPicker.tsx",
-      "howReached": "Settings -> Chat companion",
-      "statesPresent": ["picker", "detail"],
+      "path": "components/dash/LookPicker.tsx",
+      "howReached": "Settings -> the agent card -> What it looks like",
+      "statesPresent": ["picker"],
       "verificationStatus": "present",
       "targetHome": "Profile",
       "legacyDuplicateUnreachable": "none",
       "featureFlags": [],
-      "a11yNotes": "Native dialog aria-label='Choose your companion'",
-      "evidence": ["components/dash/DashPicker.tsx:100-108"]
+      "a11yNotes": "In the page since 2026-12-24, no longer a dialog; faces and colours use aria-pressed",
+      "evidence": ["components/dash/LookPicker.tsx"]
     },
     {
       "id": "UI-102",

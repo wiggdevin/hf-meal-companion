@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useState, useSyncExternalStore } from "react";
 import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { companions, looks, type Companion, type Look } from "./companions";
@@ -16,7 +16,7 @@ const snapshot = () => {
   return owner && !isAccountClosing() ? readAccountItem(owner, KEY) : null;
 };
 
-type Appearance = { skin: Companion; look: Look };
+export type Appearance = { skin: Companion; look: Look };
 export const AppearanceContext = createContext<Appearance>({ skin: "dash", look: "c" });
 export const useAppearance = () => useContext(AppearanceContext);
 
@@ -32,4 +32,14 @@ export function saveAppearance(owner: AccountHandle, skin: Companion, look: Look
   if (!isCurrent(owner) || isAccountClosing() || !writeAccountItem(owner, KEY, `${skin}/${look}`)) return false;
   window.dispatchEvent(new Event(CHANGED));
   return true;
+}
+
+/** The face and the app look in use, and a way to change them at once, on this device. */
+export function useAppearanceChoice() {
+  const current = useAppearance(), [failed, setFailed] = useState(false);
+  const choose = (change: Partial<Appearance>) => {
+    const owner = currentAccountOrNull(), next = { ...current, ...change };
+    setFailed(!owner || !saveAppearance(owner, next.skin, next.look));
+  };
+  return { ...current, failed, choose };
 }

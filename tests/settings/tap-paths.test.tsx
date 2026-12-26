@@ -1,13 +1,15 @@
 /** AppProfileCard and TargetsSection low-tap edit paths. */
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { rateClampCopy } from "@/components/goal-rate-copy";
 import AppProfileCard from "@/components/settings/AppProfileCard";
+import { rateOutcome } from "@/components/settings/goal-copy";
 import TargetsSection from "@/components/settings/TargetsSection";
 import { defaultSettings } from "@/lib/store";
 import type { Settings, TargetInputs } from "@/lib/types";
 
 describe("Settings low-tap edit paths", () => {
-  it("renders profile details, unspecified sex, direct target controls, and conditional rate picker", () => {
+  it("renders profile details, unspecified sex, direct target controls, and one link to the goal", () => {
     const profile = { ...defaultSettings(), heightCm: 165, heightUnit: "ft_in" as const, weightKg: 60, weightUnit: "lb" as const,
       birthYear: 1996, sex: "female" as const, bodyFatPct: 20, activityLevel: "moderate" as const,
       goal: "recomp" as const, trainingWeekdays: [1, 3, 4, 5] };
@@ -19,15 +21,9 @@ describe("Settings low-tap edit paths", () => {
     }
     expect(full).not.toContain("Redo setup");
     const recomp = html(<TargetsSection settings={profile} onProfileChange={vi.fn()}>{null}</TargetsSection>);
-    for (const t of ['aria-label="Goal"', 'aria-label="Activity level"', 'aria-label="Training day Monday"', 'aria-pressed="true"']) {
+    for (const t of ['href="/settings/agent#goal"', "Recomp", 'aria-label="Activity level"', 'aria-label="Training day Monday"', 'aria-pressed="true"']) {
       expect(recomp).toContain(t);
     }
-    expect(recomp).not.toContain('aria-label="Goal rate"');
-    const losing = html(<TargetsSection settings={{ ...profile, goal: "lose_fat", goalRateBpWeek: -50 }}
-      onProfileChange={vi.fn()}>{null}</TargetsSection>);
-    expect(losing).toContain('aria-label="Goal rate"');
-    expect(losing).toMatch(
-      /role="combobox" aria-label="Goal rate"[^>]*>\s*<span[^>]*>Steady · −0\.5% of body weight a week \(recommended\)/);
   });
 
   it("explains a capped pace with the weight of the plan in force, and quotes no deficit that is not in force", () => {
@@ -40,8 +36,10 @@ describe("Settings low-tap edit paths", () => {
         inputs: { effectiveDate: "2026-09-19", weightKg: 70, weightSource: "weigh-in", trainingWeekdays: [1, 3, 5], activity: "active",
           goal: "lose_fat", goalRateBpWeek: -75, formulaName: "profile-energy-v1", ...over } };
     };
-    const caption = (settings: Settings) => html(<TargetsSection settings={settings} onProfileChange={vi.fn()}>{null}</TargetsSection>)
-      .match(/exceeds the plan limit[^<]*/)?.[0];
+    const caption = (settings: Settings) => {
+      const outcome = rateOutcome(settings);
+      return outcome && rateClampCopy(outcome, settings.goalRateBpWeek!)?.match(/exceeds the plan limit.*/)?.[0];
+    };
     const at62 = caption({ ...fast, weightKg: 62 });
     expect(at62).toBeTruthy(); expect(caption(fast)).not.toBe(at62);
     expect(caption({ ...fast, activeTargetProfile: plan({ weightKg: 62 }) })).toBe(at62);
