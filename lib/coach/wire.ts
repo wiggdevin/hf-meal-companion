@@ -93,6 +93,12 @@ export function turnStepCandidate(
   return { ok: false, reason: `final_${typeof field === "string" ? field : "shape"}_invalid` };
 }
 
+/** The steps that these schemas made. Their actions are no longer in the form that the schemas read. */
+const READ = new WeakSet<object>();
+/** The model call reads the answer with `schema` already. A step that it made stays as it is, and is not read again. */
+export const turnStepOf = (answer: unknown, schema: z.ZodType<TurnStep>): TurnStep =>
+  typeof answer === "object" && answer !== null && READ.has(answer) ? answer as TurnStep : schema.parse(answer);
+
 export function turnStepWireSchemaFor(today?: string): z.ZodType<TurnStep> {
   const refuse = (ctx: z.RefinementCtx, reason: string) =>
     ctx.addIssue({ code: "custom", message: "the reply is not one of the three turn steps", params: { reason } });
@@ -101,7 +107,7 @@ export function turnStepWireSchemaFor(today?: string): z.ZodType<TurnStep> {
     .transform((wire, ctx): TurnStep => {
       const c = turnStepCandidate(wire, today);
       if (!c.ok) { refuse(ctx, c.reason); return z.NEVER; }
-      return c.step;
+      READ.add(c.step); return c.step;
     });
 }
 export const turnStepWireSchema = turnStepWireSchemaFor();
