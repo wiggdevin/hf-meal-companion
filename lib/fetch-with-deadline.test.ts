@@ -26,7 +26,7 @@ describe("fetchWithDeadline", () => {
   it.each([["DEADLINES table matches spec §2", () => expect(DEADLINES).toEqual({
       sign: 5_000, upload: 20_000, propose: 25_000, barcode: 8_000, commit: 10_000, coach: 40_000,
       search: 6_000, prefs: 6_000, timings: 10_000, transcribe: 8_000, undo: 10_000, ideas: 9_000,
-      signIn: 10_000, accountDelete: 65_000, nudge: 4_000, places: 12_000, rank: 5_000,
+      signIn: 10_000, accountDelete: 65_000, nudge: 4_000, places: 12_000, rank: 5_000, foods: 15_000,
     })],
     ["passes a fast answer straight through", async () => {
       const f = ok();

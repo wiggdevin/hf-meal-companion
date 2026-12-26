@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  store: vi.fn(), eligible: vi.fn(), favorites: vi.fn(), taste: vi.fn(), pantry: vi.fn(), recipes: vi.fn(), constraints: vi.fn(), profiles: vi.fn(),
+  store: vi.fn(), eligible: vi.fn(), favorites: vi.fn(), taste: vi.fn(), pantry: vi.fn(), recipes: vi.fn(), constraints: vi.fn(), profiles: vi.fn(), foodsRead: vi.fn(),
 }));
 vi.mock("@/lib/store", async (orig) => ({ ...(await orig<typeof import("@/lib/store")>()), loadStore: mocks.store }));
 vi.mock("@/lib/foods/eligible-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/foods/eligible-client")>()), loadEligibleLocalFoodIds: mocks.eligible,
 }));
 vi.mock("@/lib/favorites-client", async (orig) => ({ ...await orig<typeof import("@/lib/favorites-client")>(), listFavorites: mocks.favorites }));
+vi.mock("@/lib/sync/client", async (orig) => ({ ...await orig<typeof import("@/lib/sync/client")>(), foodsAreRead: mocks.foodsRead }));
 vi.mock("@/lib/foods/taste-client", () => ({ loadTaste: mocks.taste }));
 vi.mock("@/lib/shopping-client", () => ({ listPantry: mocks.pantry }));
 vi.mock("@/lib/recipes/accepted-client", () => ({ loadAcceptedRecipeSelections: mocks.recipes }));
@@ -64,7 +65,7 @@ const mine = (components: FoodComponent[]): Partial<StoredDay> =>
 beforeEach(() => {
   vi.resetAllMocks(); unbindAccount(); account = bindAccount(TEST_USER);
   mocks.favorites.mockResolvedValue([]); mocks.pantry.mockResolvedValue([]); mocks.recipes.mockResolvedValue([]);
-  mocks.taste.mockResolvedValue({ status: "ok", items: [] });
+  mocks.taste.mockResolvedValue({ status: "ok", items: [] }); mocks.foodsRead.mockResolvedValue(true);
   holdStore([F.chicken, F.rice, F.broccoli, F.oliveOil, F.eggs]);
 });
 afterEach(() => unbindAccount());
@@ -193,6 +194,13 @@ describe("readWeek", () => {
     // The list line keeps the product's own record, and that is what the food rules read.
     const line = { origin: "manual" as const, purchaseConversionStatus: "unknown" as const, name: "Granola", identity: { foodRefId: PB_REF, foodDbId: null, catalogFoodRevisionId: 7, purchaseState: "as_purchased" as const, variantKey: "as_purchased" } };
     expect(shoppingRuleMark(line, ruleCtx({ avoid_allergens: ["peanut"] }, { byIdentity: { [`ref:${PB_REF}`]: ruleFacts({ foodName: "Granola", allergenTags: ["peanut"] }) } }))?.verdict).toBe("blocked");
+  });
+  it("waits for the phone's own foods, which are empty right after the app starts, and offers nothing when they were not read", async () => {
+    const shrimp: Food = { ...food("shrimp", "Shrimp", "protein", [6, 0, 0]), status: "avoid" }; holdStore([]);
+    mocks.taste.mockResolvedValue({ status: "ok", items: [{ name: "Shrimp" }], signals: [] });
+    mocks.foodsRead.mockImplementation(async () => { holdStore([F.chicken, shrimp], {}, [F.chicken]); return true; });
+    const week = await readWeek(account, TODAY); expect([week.avoid, week.liked.map((f) => f.name).includes("Chicken breast, roasted")]).toEqual([["shrimp"], true]);
+    mocks.foodsRead.mockResolvedValue(false); await expect(readWeek(account, TODAY)).rejects.toThrow("Your foods could not be read.");
   });
   it("still opens without stars, taste or pantry, but never for another account", async () => {
     mocks.favorites.mockRejectedValue(new Error("no store")); mocks.pantry.mockRejectedValue(new Error("503"));
