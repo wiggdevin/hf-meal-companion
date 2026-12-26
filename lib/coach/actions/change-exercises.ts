@@ -1,6 +1,6 @@
 // change_exercises: swaps, adds or takes out exercises of a workout in the program that the person's phone holds, all of them or none.
 import { z } from "zod";
-import { groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
+import { groundedBaseSchema, LOCAL_DATE, localDate, writtenDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { dayLabel, displayName } from "@/lib/coach/actions/copy";
 import { act, clarify } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -69,11 +69,10 @@ export const changeExercisesOf: ActionSpec<Types> = {
   wire: {
     named: ["date", "name"], stringsRest: { field: "changes", max: MAX_CHANGES + 1 }, fields: { changes: z.array(z.string().max(260)).max(MAX_CHANGES + 1) },
     stringsDoc: ` — "Old -> New", "+ New" or "- Old" for each exercise, with "weekly" first for every week`,
-    // The date that the model wrote. One that was filled in for it does not count.
     candidate: ({ kind, name, changes }, { date }) => {
       const said = (Array.isArray(changes) ? changes : []).filter((s): s is string => typeof s === "string").map((s) => s.trim()), weekly = said.some((s) => OFTEN.test(s) || OFTEN_LAST.test(s));
       const read = said.map((s) => s.replace(OFTEN, "").replace(OFTEN_LAST, "").replace(ONCE_LAST, "")).filter((s) => s && !/^once[.!]?$/i.test(s)).map(readChange), sure = read.filter((c) => c !== null);
-      const day = typeof date === "string" ? /\d{4}-\d\d-\d\d/.exec(date)?.[0] ?? date : undefined;
+      const day = writtenDate(date);
       return sure.length < read.length ? null : { kind, ...(name === undefined ? {} : { workout: name }), ...(day ? { date: day } : {}), ...(weekly ? { everyWeek: true } : {}), changes: sure };
     },
   },

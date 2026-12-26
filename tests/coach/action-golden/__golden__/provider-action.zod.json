@@ -29,7 +29,8 @@
         "set_shopping_focus",
         "log_gut",
         "move_workout",
-        "change_exercises"
+        "change_exercises",
+        "log_workout"
       ]
     },
     "date": {
@@ -131,7 +132,7 @@
       "items": {
         "type": "number"
       },
-      "description": "Positional numbers: shift_schedule [minutes]; log_water [ml]; log_weight [kg]; update_profile [heightCm, weightKg, birthYear, bodyFatPct, ...trainingWeekdays] with zero placeholders; set_targets [kcal, proteinG]; set_shopping_focus [days] with zero placeholders. Use [] otherwise."
+      "description": "Positional numbers: shift_schedule [minutes]; log_water [ml]; log_weight [kg]; update_profile [heightCm, weightKg, birthYear, bodyFatPct, ...trainingWeekdays] with zero placeholders; set_targets [kcal, proteinG]; set_shopping_focus [days] with zero placeholders; log_workout [minutes, effort, burned] with zero placeholders. Use [] otherwise."
     },
     "stringArgs": {
       "maxItems": 8,
@@ -140,7 +141,7 @@
         "type": "string",
         "maxLength": 2000
       },
-      "description": "Positional strings: log_meal [at, note], using an empty at placeholder for note-only logs; move_slot [time]; move_entry [at]; shift_schedule [scope]; update_profile [sex, activityLevel, goal, weightUnit, heightUnit] with empty placeholders; set_targets [dayType]; add/remove Eats [foodRefId] only when known; add_to_shopping_list [...names] — the shopping items to add, each in the user's own words; set_shopping_focus [on] with empty placeholders; log_gut [state]; move_workout [repeat, ...moves] — once or weekly, then \"YYYY-MM-DD to YYYY-MM-DD\" for each workout; change_exercises [...changes] — \"Old -> New\", \"+ New\" or \"- Old\" for each exercise, with \"weekly\" first for every week. Use [] otherwise."
+      "description": "Positional strings: log_meal [at, note], using an empty at placeholder for note-only logs; move_slot [time]; move_entry [at]; shift_schedule [scope]; update_profile [sex, activityLevel, goal, weightUnit, heightUnit] with empty placeholders; set_targets [dayType]; add/remove Eats [foodRefId] only when known; add_to_shopping_list [...names] — the shopping items to add, each in the user's own words; set_shopping_focus [on] with empty placeholders; log_gut [state]; move_workout [repeat, ...moves] — once or weekly, then \"YYYY-MM-DD to YYYY-MM-DD\" for each workout; change_exercises [...changes] — \"Old -> New\", \"+ New\" or \"- Old\" for each exercise, with \"weekly\" first for every week; log_workout [at, sport, distance] — \"HH:MM\" that it started, strength, cardio, intervals, mobility or other, and \"5 km\" or \"3 mi\", with empty placeholders. Use [] otherwise."
     }
   },
   "required": [

@@ -8,6 +8,7 @@ import { addToAvoid, addToEats, removeFromAvoid, removeFromEats } from "@/lib/co
 import { logGut } from "@/lib/coach/actions/log-gut";
 import { logMeal } from "@/lib/coach/actions/log-meal";
 import { logWater } from "@/lib/coach/actions/log-water";
+import { logWorkoutOf } from "@/lib/coach/actions/log-workout";
 import { logWeight } from "@/lib/coach/actions/log-weight";
 import { moveEntry } from "@/lib/coach/actions/move-entry";
 import { moveSlot } from "@/lib/coach/actions/move-slot";
@@ -27,7 +28,7 @@ export const ACTION_SPECS = [
   addToAvoid, removeFromAvoid, setSlotMeal, deleteEntry, moveEntry,
   saveRecipe, shiftSchedule, logWater, logWeight, updateProfile,
   setTargets, addToEats, removeFromEats, addToShoppingList,
-  skipSlot, restoreSlot, setShoppingFocus, logGut, moveWorkout, changeExercisesOf,
+  skipSlot, restoreSlot, setShoppingFocus, logGut, moveWorkout, changeExercisesOf, logWorkoutOf,
 ] as const;
 
 export type RegisteredTypes = TypesOf<(typeof ACTION_SPECS)[number]>;

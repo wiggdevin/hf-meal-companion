@@ -26,7 +26,8 @@ export function groundPorts(over: Partial<GroundActionPorts> = {}): GroundAction
     newActionId: () => `g${(next += 1)}`,
     knownEntries: async () => new Map([[ENTRY, "eggs at 09:00"]]),
     sameNameRefIds: async () => [REF1, REF2, REF3],
-    training: { plan: { days: [{ date: "2026-09-21", workout: "Upper Body" }], workouts: [{ name: "Upper Body", kind: "lift", minutes: 35, guide: null, exercises: ["Push-up", "Superman pull"] }] }, today: TODAY }, ...over,
+    training: { plan: { days: [{ date: "2026-09-21", workout: "Upper Body" }], workouts: [{ name: "Upper Body", kind: "lift", minutes: 35, guide: null, exercises: ["Push-up", "Superman pull"] }] }, today: TODAY },
+    clock: { now: new Date(`${TODAY}T16:00:00Z`), tz: "America/New_York" }, workoutsOn: async () => [], ...over,
   };
 }
 
@@ -65,4 +66,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_shopping_focus", on: true, days: 10 }, { kind: "set_shopping_focus", on: false },
   { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22" }], everyWeek: true }, { kind: "move_workout", moves: [{ from: "2026-09-22", to: "2026-09-23" }] },
   { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", workout: "Upper Body", everyWeek: true, changes: [{ remove: "Leg press" }] },
+  { kind: "log_workout", name: "run", minutes: 30, distance: "3 mi", effort: 6 }, { kind: "log_workout", name: "Leg day", at: "7 am", minutes: 45, sport: "strength" }, { kind: "log_workout", name: "Leg day" },
 ] as CoachActionInput[];

@@ -23,5 +23,6 @@
   "set_shopping_focus",
   "log_gut",
   "move_workout",
-  "change_exercises"
+  "change_exercises",
+  "log_workout"
 ]

@@ -213,4 +213,18 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Swapped Goblet squat for Dumbbell reverse lunge, today only. Want it every week?", "actions": [{ "kind": "change_exercises", "name": "Full Body A", "date": "<today>", "stringArgs": ["Goblet squat -> Dumbbell reverse lunge"] }] }',
     ] },
   },
+  log_workout: {
+    prompt: { rank: 132, lines: [
+      "  log_workout { name, date, numericArgs: [minutes, effort, kcal], stringArgs: [at, sport, distance] }",
+      "    — a workout that they did, never one that they plan or ask about. at is when it started: leave it",
+      "    empty only when it ended just now. When they do not say how long it took, or when it was, ask.",
+      "    Put two in the order that they did them. sport is strength, cardio, intervals, mobility or other.",
+      "    distance keeps their unit: \"5 km\", \"3 mi\". effort (1 to 10) and kcal are only what they say, else",
+      "    0. It holds no sets or weights: those they log on Train.",
+    ] },
+    example: { rank: 132, lines: () => [
+      '  User: "just got back from a 30 min run, 5k"',
+      '  Final: { "kind": "final", "text": "Logged your run: 30 minutes, 5 km.", "actions": [{ "kind": "log_workout", "name": "Run", "numericArgs": [30, 0, 0], "stringArgs": ["", "cardio", "5 km"] }] }',
+    ] },
+  },
 };
