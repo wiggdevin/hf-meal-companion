@@ -56,7 +56,8 @@ async function run(req: Request): Promise<Response> {
     assertCronSecret(cronSecretOk(req));
     await enforceRateLimit("jobs:billing-events", 120, 3600);
     const report = await drainEvents({ ...worker(), deadline: startedAt + BUDGET_MS });
-    return noStoreJson({ ...report, ...await emails(startedAt) });
+    // An event that still waits can say that somebody has paid. Without it, an email could say the opposite.
+    return noStoreJson(report.incomplete ? report : { ...report, ...await emails(startedAt) });
   });
 }
 
