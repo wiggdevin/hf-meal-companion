@@ -50,7 +50,7 @@ describe("classify", () => {
   it.each(Object.values(SENSITIVE).flat())("an ordinary question with %j goes to a person and gets no template", (words) => {
     for (const { category } of beside(words)) {
       expect(["restricted", "unknown"]).toContain(category);
-      expect(templatesFor({ category, status: "open" }, TEMPLATES)).toEqual([]);
+      expect(templatesFor({ category, status: "open", priority: "normal" }, TEMPLATES)).toEqual([]);
     }
   });
 

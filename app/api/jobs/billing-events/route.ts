@@ -1,4 +1,7 @@
-/** GET|POST /api/jobs/billing-events — every minute: works through the provider events that wait, then sends due emails. */
+/**
+ * GET|POST /api/jobs/billing-events — every minute: works through the provider events that wait, then sends due emails.
+ * It also ends support replies that were never confirmed.
+ */
 import { assertCronSecret, beforeHardStop, noStoreJson, runNoStore } from "@/app/api/_api-route-a";
 import { membershipEnabled } from "@/lib/billing/config";
 import { adminClient } from "@/lib/server/admin";
@@ -11,6 +14,7 @@ import { sendDueNotices, type NoticeReport } from "@/lib/server/delivery/notices
 import { resendSender } from "@/lib/server/delivery/resend";
 import { cronSecretOk } from "@/lib/server/jobs";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
+import { endUnconfirmedReplies } from "@/lib/server/support/reply";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,13 +53,25 @@ async function emails(startedAt: number): Promise<{ emails?: NoticeReport | "fai
   }
 }
 
+/** Comes before the events, so that a failure there cannot hold it up. Never fails the job: the next run is a minute later. */
+async function supportReplies(): Promise<void> {
+  try {
+    const ended = await endUnconfirmedReplies(adminClient());
+    if (ended > 0) console.warn("support replies were never confirmed; their cases wait for a person", { ended });
+  } catch (e) {
+    console.error("support replies could not be ended; the next run continues", { error: e instanceof HttpError ? e.message : "unknown" });
+  }
+}
+
 async function run(req: Request): Promise<Response> {
   const startedAt = Date.now();
   return runNoStore(async () => {
     if (!membershipEnabled()) throw new HttpError(404, "not_found", "No such route.");
     assertCronSecret(cronSecretOk(req));
     await enforceRateLimit("jobs:billing-events", 120, 3600);
-    const report = await drainEvents({ ...worker(), deadline: startedAt + BUDGET_MS });
+    const events = worker();
+    await supportReplies();
+    const report = await drainEvents({ ...events, deadline: startedAt + BUDGET_MS });
     // An event that still waits can say that somebody has paid. Without it, an email could say the opposite.
     return noStoreJson(report.incomplete ? report : { ...report, ...await emails(startedAt) });
   });

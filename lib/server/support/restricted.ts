@@ -32,9 +32,9 @@ export function caseIdOf(ref: string): string | null {
   return hex ? uuidOf(hex) : null;
 }
 
-/** The templates that may answer a case as it is now: none unless it is open and in a category that templates may answer. */
-export function templatesFor(row: { category: CaseCategory; status: CaseStatus }, templates: CaseTemplates): string[] {
-  if (row.status !== "open" || row.category === "restricted" || row.category === "unknown") return [];
+/** The templates that may answer a case as it is now: none unless it is open, not urgent and in a category that templates may answer. */
+export function templatesFor(row: { category: CaseCategory; status: CaseStatus; priority: CasePriority }, templates: CaseTemplates): string[] {
+  if (row.status !== "open" || row.priority !== "normal" || row.category === "restricted" || row.category === "unknown") return [];
   return [...(templates[row.category] ?? [])];
 }
 

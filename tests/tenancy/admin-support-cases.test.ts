@@ -106,7 +106,9 @@ describe.skipIf(!LOCAL_READY)("support cases (canary)", () => {
   });
 
   it("can be taken back and applied again, but not over recorded cases", () => {
-    const wrapped = (force: boolean) => `begin; ${force ? "set local app.allow_down_data_loss = 'on';" : ""} ${readDown(FILE)}
+    // The replies depend on the cases, so their table goes first.
+    const wrapped = (force: boolean) => `begin; set local app.allow_down_data_loss = 'on'; ${readDown("20270201090600_support_replies.sql")}
+      set local app.allow_down_data_loss = '${force ? "on" : "off"}'; ${readDown(FILE)}
       ${readMig(FILE)} select count(*) from public.support_cases; rollback;`;
     expect(() => runSql(wrapped(false))).toThrow(/support_cases holds rows/);
     expect(runSql(wrapped(true)).split("\n")).toContain("0");

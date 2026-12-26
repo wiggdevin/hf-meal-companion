@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
@@ -7,7 +8,7 @@ import Notice from "@/components/ui/Notice";
 import { useButtonStatus } from "@/components/ui/useButtonStatus";
 import { SignInCodeForm } from "@/components/SignInCodeForm";
 import { verifyOtpCode } from "@/app/sign-in/otp";
-import { readAccountDeletionEnabled, requestAccountDeletion, type AccountDeleteOutcome } from "@/lib/account-delete-client";
+import { readAccountDeletionEnabled, readRunningMembership, requestAccountDeletion, type AccountDeleteOutcome } from "@/lib/account-delete-client";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { eraseDeletedAccountHere } from "@/lib/device/erase";
 import { downloadExport } from "@/lib/export-client";
@@ -28,13 +29,24 @@ export default function DeleteAccountCard() {
   const [account] = useState(currentAccountOrNull), [enabled, setEnabled] = useState(false);
   const [stage, setStage] = useState<"idle" | "explain" | "confirm" | "deleting" | "reauth" | "leaving">("idle");
   const [typed, setTyped] = useState(""), [error, setError] = useState<string | null>(null), [email, setEmail] = useState("");
+  /** False with memberships switched off: then nothing about them is read or shown. */
+  const [membership, setMembership] = useState(false), [running, setRunning] = useState<boolean | "unknown">("unknown");
   const [dlFailed, setDlFailed] = useState(false), dl = useButtonStatus();
   useEffect(() => {
     if (!account) return;
     let live = true;
-    void readAccountDeletionEnabled(account).then((on) => { if (live) setEnabled(on); }, () => {});
+    void readAccountDeletionEnabled(account).then((on) => {
+      if (live) { setEnabled(on.enabled); setMembership(on.membership); }
+    }, () => {});
     return () => { live = false; };
   }, [account]);
+  const explaining = stage === "explain";
+  useEffect(() => {
+    if (!account || !membership || !explaining) return;
+    let live = true;
+    void readRunningMembership(account).then((now) => { if (live) setRunning(now); }, () => {});
+    return () => { live = false; };
+  }, [account, membership, explaining]);
   if (!enabled || !account) return null;
 
   const busy = stage === "deleting" || stage === "leaving";
@@ -70,6 +82,10 @@ export default function DeleteAccountCard() {
       <p className="m-0 text-caption font-normal text-graphite">This deletes your account for good. It cannot be undone. We delete:</p>
       <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption font-normal text-graphite">
         {DELETED_ITEMS.map((i) => <li key={i}>{i}</li>)}</ul>
+      {membership && running !== false && <Notice tone="attention"
+        title={running === true ? "Deleting your account ends your membership at once." : "If you pay for a membership, deleting your account ends it at once."}>
+        It also stops further payments. Deleting does not pay anything back by itself.{" "}
+        <Link href="/refunds" className="tap font-medium text-charcoal underline">Read about refunds</Link></Notice>}
       <div className="flex flex-col gap-2">
         <Button variant="tertiary" block status={dl.status} confirmLabel="Downloaded" onClick={download}>Download my data first</Button>
         {dlFailed && <Notice tone="error" title="Could not download. Try again." />}
