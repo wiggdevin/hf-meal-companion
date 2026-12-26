@@ -55,6 +55,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("billing_entitlements", "user_id", "feature", "source_ref"),
   table("billing_reconciliation", "period_start", "period_end", "currency"),
   table("support_cases"),
+  table("email_deliveries"), table("email_suppressions", "address_hash"),
 ];
 
 export const NOT_BACKED_UP: Readonly<Record<string, string>> = {

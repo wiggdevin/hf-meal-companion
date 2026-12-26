@@ -28,6 +28,7 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/health/ingest/route.ts": "per-source bearer token (health-tokens)",
   "app/api/health/oura/callback/route.ts": "OAuth redirect: bound oauth_states row",
   "app/api/ops/metrics/route.ts": "internal ops metrics: OPS_METRICS_TOKEN bearer",
+  "app/api/ops/v1/events/delivery/route.ts": "email provider callback: signature over the raw body",
   "app/api/ops/v1/releases/current/route.ts": "operations API: OPS_KEY_RELEASE bearer",
   "app/api/mcp/route.ts": "per-user personal access token (bearer)",
   "app/api/warm/route.ts": "foreground warm ping: no session, no db read",
