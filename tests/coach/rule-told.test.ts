@@ -140,7 +140,25 @@ describe("a food rule that somebody tells of themselves", () => {
     Dairy bloats me so what can I have?
     Peanuts make my throat swell - can I have pad thai?
     If I eat kiwi, my throat swells, what can I have?
-    My stomach hurts when I eat dairy, can I have rice?`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
+    My stomach hurts when I eat dairy, can I have rice?
+    Soy gives me a rash, is tofu ok?
+    My kids and I get hives from soy, what can I cook?
+    My mom's kiwi cake gives me hives
+    No dairy because it gives me hives
+    I can't eat kiwi without getting hives
+    I can't eat two foods: milk and eggs
+    I can't have three foods - nuts, eggs, milk
+    I can't have half and half
+    I can't have one percent milk
+    I avoid three-cheese pizza
+    I should never have fried eggs
+    diet = vegan
+    Diet => halal
+    I'm vegan => what can I have?
+    no nuts = allergy
+    No nuts -> allergy
+    Shellfish => instant hives
+    Walnuts make my lips numb`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
   it("says from where to where it goes", () => {
     expect(foodRulesTold("Hi! I'm vegan and allergic to kiwi. What can I have?")).toEqual(["i am vegan and allergic to kiwi"]);
     expect(foodRulesTold("I can't have kiwi and I'm allergic to eggs")).toEqual(["i cant have kiwi and i am allergic to eggs"]);
@@ -150,6 +168,7 @@ describe("a food rule that somebody tells of themselves", () => {
   it("keeps the question out of what they told", () => {
     expect(foodRulesTold("Soy gives me a rash, what can I have for lunch?")).toEqual(["soy gives me a rash"]);
     expect(foodRulesTold("Dairy bloats me so what about yogurt?")).toEqual(["dairy bloats me"]);
+    expect(foodRulesTold("I'm allergic to nuts -> what can I have?")).toEqual(["i am allergic to nuts"]);
     expect(foodRulesTold("If I eat kiwi, my throat swells, what can I have with rice?")).toEqual(["if i eat kiwi my throat swells"]);
   });
   it("loses no food of a list, and none of the next sentence", () => {
@@ -293,5 +312,41 @@ describe("food talk that tells no rule", () => {
     I can never cook rice right
     My hands go numb from cycling
     3 eggs = 18 g protein
-    More beans means more gas`))("%s", (message) => { expect(foodRulesTold(message)).toEqual([]); });
+    More beans means more gas
+    I should never have eaten that pizza
+    I should never have cooked chicken
+    I should never have bought eggs
+    I may never have to eat fish again
+    I can never have eggs ready on time
+    I can never do eggs right
+    I want puffy pancakes with eggs
+    I love puffy tacos with cheese
+    My eyes are puffy from cutting onions
+    My throat is scratchy, can I have honey?
+    Soy doesn't make me sick, what can I have for lunch?
+    Soy never gives me a rash, can I have tofu?
+    Soy no longer gives me a rash, can I have tofu?
+    Soy doesn't really give me a rash
+    Kiwi does not mean hives
+    I don't get hives from kiwi, can I have it?
+    I never get hives from kiwi
+    I had shrimp and didn't get hives
+    Kiwi gives me hives, or does it?
+    Kiwi gives me hives, am I right?
+    Kiwi gives me hives, is that possible?
+    Kiwi gives me hives, is that a myth?
+    Kiwi gives me hives, don't you think?
+    Kiwi gives me hives, you think?
+    Let's say kiwi gives me hives, what then?
+    Let's say kiwi gives me hives, what can I eat?
+    Imagine kiwi gives me hives, what can I eat?
+    Assuming kiwi gives me hives, what can I eat?
+    In case kiwi gives me hives, what can I eat?
+    When kiwi gives me hives, what can I eat?
+    I read that soy causes migraines, what should I eat?
+    Soy gives my baby a rash, what can I cook?
+    My niece gets hives from soy so what can I cook?
+    My son: kiwi = hives
+    Milk means a rash decision
+    5 eggs = hospital food`))("%s", (message) => { expect(foodRulesTold(message)).toEqual([]); });
 });
