@@ -23,9 +23,15 @@ that cut is met.
 
 1. **A memory never decides what is safe to eat.** Allergies, intolerances and diet rules are never
    stored here: the coach sends the person to their food rules. This is a refusal, not a question: the
-   word list of `lib/coach/account-memory.ts` stands before every write (a turn, a tap on Remember,
+   word lists of `lib/coach/fact-rules.ts` stand before every write (a turn, a tap on Remember,
    Settings, Keep). Nothing in `lib/policy` or in the reply check reads the memory, so a fact cannot
    loosen or replace a rule.
+   The list is a net for plain words in English (and the word allergy in other scripts), not a proof: a
+   sentence it does not know can pass, and it still decides nothing about what is safe. A fact that names
+   a food stays only when every part of it tells a taste, a habit or another plain thing about the food,
+   and nothing in it speaks of the body, a doctor or a refusal. It lets through on purpose: a soft taste
+   ("not into dairy"), a condition or a faith without a food ("has asthma"), and coffee, tea or water. It
+   refuses some harmless facts too ("wife is vegetarian"): those the person tells the coach in the chat.
 2. **It never holds a number the app already owns**: calories, macros, body weight. Those live in the
    target revision and the profile.
 3. **It keeps only what the person said.** The model must quote the words it learned from, and the
@@ -50,7 +56,7 @@ one row a fact. A replacement updates the row and keeps the older words in `prev
 Delete removes the row, with the older words; a confirmed pattern keeps its key and no words. To undo
 a removal, the same fact is added again. `coach_memory_settings(user_id, learning)` is the switch.
 
-The owner may read both. Every write goes through the server and `coach_memory_write`: one lock an
+The owner may read both. Every write goes through the server. Facts go through `coach_memory_write`: one lock an
 account, idempotent by id, a stale `rev` changes nothing, the same words never twice.
 `coach_save_turn_memory` saves a turn and its facts together: a fact that fails costs no turn, and a
 turn that fails keeps no fact.
