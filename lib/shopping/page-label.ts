@@ -127,7 +127,7 @@ const REAL_MILK = /\b(?:butter)?milk\b|\bwhey\b|\bcasein\w*|\b(?:butter|milk)fat
 /** Kinds of food that mostly have it. When nobody says a word of it, not even in a list of ingredients, these are left out. */
 const SWEET = "cookies?|brownies?|blondies?|(?:cup)?cakes?|muffins?|waffles?|pancakes?|do(?:ugh)?nuts?|pastr(?:y|ies)|cheesecakes?|custards?", OF_OTHER = "(?:rice|corn|buckwheat|almond|cauliflower|chickpea|lentil|cassava|konjac|shirataki|kelp|potato|nut|seed|coconut)";
 const USUAL: Partial<Record<OpenFood, RegExp>> = {
-  wheat: new RegExp(`(?<!\\b${OF_OTHER}\\s(?:flour\\s)?)\\b(?:${SWEET}|${BAKED}|pies?|tarts?|pretzels?|wraps?|cereals?|wafers?|rusks?|dough|batter|breaded|fried\\schicken|meatballs?|meat\\s?loaf|seitan|ravioli|lasagn[ae])\\b(?!\\s(?:sauces?|spices?|seasonings?|toppings?))`, "i"),
+  wheat: new RegExp(`(?<!\\b${OF_OTHER}\\s(?:flour\\s)?)\\b(?:${SWEET}|${BAKED}|pies?|tarts?|pretzels?|wraps?|cereals?|wafers?|rusks?|dough|batter|breaded|fried\\schicken|meatballs?|meat\\s?loaf|seitan|ravioli|lasagn[ae]|cinnamon\\srolls?|baklava|chicken\\snuggets?|mozzarella\\ssticks?|(?<!crustless\\s)quiches?|burritos?(?!\\sbowls?)|onion\\srings?|corn\\sdogs?|cannolis?|biscotti)\\b(?!\\s(?:sauces?|spices?|seasonings?|toppings?))`, "i"),
   milk: new RegExp(`\\b(?:${SWEET}|pizzas?|chowders?|fudge|caramels?|toffees?|creamers?|puddings?|frosting|nougat)\\b`, "i"), egg: new RegExp(`\\b(?:${SWEET}|meatballs?|batter|egg\\snoodles?|multi[\\s-]?collagen|nougat|meringues?)\\b`, "i"),
   soy: /\b(?:ramen|instant\snoodles?|stir[\s-]?fry|asian)\b/i, fish: /\b(?:multi[\s-]?collagen|omega[\s-]?3s?|glucosamine)\b/i, shrimp: /\bglucosamine\b/i, almond: /\b(?:trail\smix|granola\smix|pesto|nougat)\b/i, peanut: /\btrail\smix\b|\bmixed\snuts\b/i,
 };
@@ -146,6 +146,8 @@ function isList(block: string): boolean {
   const parts = block.split(/[,;(]/).map((part) => part.trim()).filter(Boolean);
   return parts.length > 5 && !PROSE.test(block) && !/\b(?:no|not|without|zero|free\s(?:of|from)|allergens?)\b|n't\b/i.test(block) && parts.every((part) => part.split(" ").length < 7) && parts.filter((part) => !CLAIMED.test(part)).length > 4;
 }
+/** A real list of a sweet has one of these; "cherry, lemon, orange" are only its flavours. */
+const SET_WITH = /\b(?:pectin|agar|carrageenan|gelatine?|starch|gum|tapioca|sugar|syrup)\b/i;
 /** The lists of ingredients of a page, also as bullets below a heading. */
 function lists(text: string): string[] {
   return [...text.split(/\s[•|]\s/).filter(isList), ...[...text.matchAll(INGREDIENTS)].slice(0, 20).map(({ 0: head, index }) => {
@@ -159,9 +161,9 @@ function lists(text: string): string[] {
   })];
 }
 
-export type OnPage = { free: readonly OpenFood[]; surely: readonly OpenFood[]; holds: readonly OpenFood[]; warned: readonly OpenFood[]; usual: readonly OpenFood[]; plants: boolean; name: string; told: readonly string[]; listed: readonly string[] };
+export type OnPage = { free: readonly OpenFood[]; surely: readonly OpenFood[]; holds: readonly OpenFood[]; warned: readonly OpenFood[]; usual: readonly OpenFood[]; plants: boolean; jelly: boolean; name: string; told: readonly string[]; listed: readonly string[] };
 /** `beside`: what comes with it when a person picks it, "Extra Cheese: 1". `ofAnother`: an option says that this one is of the usual kind, "Crust: Regular", so what the shop promises is not about it.
- *  `free`: what the name or the page says that it is free of. `surely`: the same, where the words can be about nothing else; only that stands against a cheese in its name. `holds`: what is in it by its list of ingredients. `warned`: what the shop warns of. `usual`: what such a food mostly has in it, when no list says otherwise. `plants`: whether it is called vegan or vegetarian. `told`: what the page says, without what is not in it. `name` and `listed`: what it is called and made of, without all that is called vegan. */
+ *  `free`: what the name or the page says that it is free of. `surely`: the same, where the words can be about nothing else; only that stands against a cheese in its name. `holds`: what is in it by its list of ingredients. `warned`: what the shop warns of. `usual`: what such a food mostly has in it, when no list says otherwise. `plants`: whether it is called vegan or vegetarian. `jelly`: whether a list of ingredients says what it is set with. `told`: what the page says, without what is not in it. `name` and `listed`: what it is called and made of, without all that is called vegan. */
 export function onPage(title: string, options: readonly string[], about: readonly string[], beside: readonly string[] = [], ofAnother = false, parts: readonly string[] = []): OnPage {
   const plainly = (words: string) => words.replace(/\beggless\b/gi, "egg free"), text = plainly(about.map(textOf).join(" • ")), free = new Set<OpenFood>(), holds = new Set<OpenFood>(), warned = new Set<OpenFood>(), told = new Set<OpenFood>();
   // A heading and its bullets are one sentence: "May contain: • Milk • Soy".
@@ -205,5 +207,5 @@ export function onPage(title: string, options: readonly string[], about: readonl
   }
   const usual = listed.some((words) => words.split(",").length > 2) ? [] : ALL.filter((food) => !free.has(food) && (its.some((words) => USUAL[food]?.test(words)) || (USUAL[food] && calledIn(sentences, USUAL[food]))));
   const copies = surely.has("milk") ? OF_A_COPY : /$^/;
-  return { free: [...free], surely: [...surely], holds: [...holds], warned: [...warned], usual, plants, told: called ? [] : sentences.flatMap((said) => NOT_IN_IT.test(said) || NEARBY.test(said) || SHARED.test(said) || MAY.test(said) ? [] : [withoutPlants(said).replace(LIKE_IT, " ").replace(FROM_A_NO, " ").replace(copies, " ")]), name: withoutPlants(its.join(", ")).replace(copies, " "), listed: listing.map((words) => listedAs(withoutPlants(words))) };
+  return { free: [...free], surely: [...surely], holds: [...holds], warned: [...warned], usual, plants, jelly: listed.some((words) => SET_WITH.test(words)), told: called ? [] : sentences.flatMap((said) => NOT_IN_IT.test(said) || NEARBY.test(said) || SHARED.test(said) || MAY.test(said) ? [] : [withoutPlants(said).replace(LIKE_IT, " ").replace(FROM_A_NO, " ").replace(copies, " ")]), name: withoutPlants(its.join(", ")).replace(copies, " "), listed: listing.map((words) => listedAs(withoutPlants(words))) };
 }

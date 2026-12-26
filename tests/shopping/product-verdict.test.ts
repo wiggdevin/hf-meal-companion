@@ -113,7 +113,25 @@ describe("a product that its name does not clear", () => {
   });
 });
 
+describe("marshmallows and gummies", () => {
+  it("get the mark for gelatin, unless the shop calls them vegan or a list says what sets them", async () => {
+    const vegetarian = eats("vegetarian");
+    for (const title of ["Mini Marshmallows", "Vanilla Bean Marshmallows", "Gummy Bears", "Multivitamin Gummies", "Crispy Rice Bars Marshmallow"]) expect(await verdict(vegetarian, title, "<p>Soft and chewy. Cherry, lemon, orange, lime, grape, apple.</p>"), title).toBe("gelatin");
+    expect(await verdict(eats("vegan"), "Gummy Bears")).toBe("gelatin,milk,egg");
+    expect(await verdict(vegetarian, "Gummy Bears", "<p>Our gummies are vegan.</p>")).toBe("shown");
+    expect(await verdict(vegetarian, "Gummy Bears", "<p>Ingredients: sugar, glucose syrup, pectin, citric acid.</p>")).toBe("shown");
+    expect(await verdict(vegetarian, "Gummy Bears", "<p>Ingredients: sugar, glucose syrup, gelatin, citric acid.</p>")).toBe("out");
+    expect(await verdict(vegetarian, "Dried Mango")).toBe("shown"); expect(await verdict(NO_RULES, "Gummy Bears")).toBe("shown");
+  });
+});
+
 describe("a long page", () => {
+  it("is read to its last warning, however much of it is only its looks", async () => {
+    const looks = '<div class="block" style="color: #303233; font-size: 14px; line-height: normal;"><span style="margin: 0px;"></span></div><!-- a section of the theme -->'.repeat(420);
+    for (const [who, title, last] of [["gluten", "Gluten Free Homemade Chili", "Made in a kitchen that handles wheat and dairy."], ["dairy", "Dairy Free Chili", "May contain milk."]]) {
+      expect(await verdict(allergic(who), title, `<p>Beans and peppers.</p>${looks}<p>${last}</p>`), title).toBe("out"); expect(await verdict(allergic(who), title, `<p>Beans and peppers.</p>${looks}`), title).toBe("shown");
+    }
+  });
   it("is read in a moment", () => {
     for (const part of ["gluten free, ", "vegan ", "a-b-", "contains ", "made with milk and ", "not ", "no ", "ingredients: ", "free from milk, eggs, ", "may contain ", "a ", "Gluten-", "free of the "]) { const start = performance.now(); onPage("Snack Bar", ["Vanilla"], [part.repeat(Math.ceil(8_000 / part.length))]); expect(performance.now() - start, part).toBeLessThan(1_500); }
   });
