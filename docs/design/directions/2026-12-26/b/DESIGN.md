@@ -149,7 +149,7 @@ components:
 
 # JADOS Top Shelf
 
-Status: a proposed direction, not the app's contract. The contract is `DESIGN.md` at the repo root.
+Status: saved, not chosen. Floodlight (`../a/`) is the pick. This is not the app's contract. The contract is `DESIGN.md` at the repo root.
 
 ## Overview
 
