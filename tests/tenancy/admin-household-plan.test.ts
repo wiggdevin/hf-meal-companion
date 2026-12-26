@@ -16,6 +16,7 @@ vi.mock("@/lib/server/billing/stripe", async (original) => ({
 }));
 import { POST as deleteAccount } from "@/app/api/account/delete/route";
 import { GET as VIEW, POST as CHANGE } from "@/app/api/billing/household/route";
+import { POST as portal } from "@/app/api/billing/portal/route";
 import { POST as webhook } from "@/app/api/billing/webhook/route";
 import { POST as job } from "@/app/api/jobs/billing-events/route";
 import { GET as report } from "@/app/api/reports/advanced/route";
@@ -188,7 +189,8 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
 
     const two = await home("b");
     const seat = (now: number) => hasSeatFeature(admin, two.seats[0].id, "advanced_reports", new Date(now * 1000));
-    two.stripe.cancelAtEnd(two.sub);
+    const page = await portal(authReq(two.payer, "/api/billing/portal", { body: {}, headers: FROM }));
+    two.stripe.cancelOn((await page.json() as { url: string }).url);
     await two.news();
     const end = two.stripe.periodEnd(two.sub);
     // The end needs no event.
