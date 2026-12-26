@@ -139,7 +139,7 @@ describe("a seat", () => {
 describe("taking a seat", () => {
   const join = (user: string, closeCheckout = async (): Promise<"expired" | "completed"> => "expired") =>
     assertMayJoin(admin(), user, () => ({ closeCheckout }) as never);
-  const checkout = (o: DbRow = {}): DbRow => ({ id: "k1", user_id: SEAT, tier: "household", state: "open", session_ref: "cs_1", expires_at: inDays(-1), ...o });
+  const checkout = (o: DbRow = {}): DbRow => ({ id: "k1", user_id: SEAT, tier: "household", state: "open", session_ref: "cs_1", created_at: inDays(-2), expires_at: inDays(-1), ...o });
 
   it("is refused while an own household plan or its payment is not over", async () => {
     await expect(join(SEAT)).resolves.toBeUndefined();
@@ -151,6 +151,8 @@ describe("taking a seat", () => {
     await expect(join(PAYER)).resolves.toBeUndefined();
     tables.billing_checkouts = [checkout()];
     await expect(join(SEAT)).resolves.toBeUndefined();
+    expect(tables.billing_checkouts[0].state).toBe("expired");
+    tables.billing_checkouts = [checkout()];
     await expectHttpError(join(SEAT, async () => "completed"), 409, "own_household_plan");
     await expectHttpError(join(SEAT, async () => { throw new Error("down"); }), 502, "provider_unavailable");
     tables.billing_checkouts = [checkout({ expires_at: inDays(1) })];

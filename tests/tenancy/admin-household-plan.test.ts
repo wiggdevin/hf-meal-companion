@@ -270,6 +270,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
     app.provider = stripe.provider;
     const late = (who: LocalAccount) => runSql(`update public.billing_checkouts set created_at = now() - interval '26 hours',
       expires_at = now() - interval '1 hour' where user_id = '${who.id}'`);
+    const stateOf = (who: LocalAccount) => runSql(`select state from public.billing_checkouts where user_id = '${who.id}'`);
     // Paid, and no event has come.
     stripe.pay((await buy(b)).url!);
     late(b);
@@ -282,12 +283,52 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
     expect((await buy(c)).status).toBe(200);
     late(c);
     expect((await joins(c)).status).toBe(200);
+    // The answer is kept, so nobody has to ask again.
+    expect(stateOf(c)).toBe("expired");
     // The page was never opened, so there is nothing to ask.
     expect((await buy(d)).status).toBe(200);
-    late(d);
-    runSql(`update public.billing_checkouts set session_ref = null where user_id = '${d.id}'`);
+    const opened = (minutes: number) => runSql(`update public.billing_checkouts set session_ref = null,
+      created_at = now() - interval '${minutes} minutes' where user_id = '${d.id}'`);
     stripe.down = true;
+    opened(44);
+    expect(await joins(d)).toMatchObject({ status: 409, error: "own_household_plan" });
+    opened(46);
     expect((await joins(d)).status).toBe(200);
+  });
+
+  it("buying and joining at the same moment never give both", async () => {
+    const { payer: a } = await home("z");
+    const [b, c] = await Promise.all([pool.create("b"), pool.create("c")]);
+    const stripe = fakeStripe(PRICE);
+    app.provider = stripe.provider;
+    const code = await invite(a, b);
+    // B's own checkout appears right after the seat was given.
+    const accepting = Object.create(admin) as SupabaseClient;
+    accepting.rpc = (async (name: string, args: object) => {
+      const answer = await admin.rpc(name, args);
+      if (name === "household_accept") {
+        await mustInsert("billing_checkouts", { user_id: b.id, tier: "household", price_ref: PRICE, request_key: randomUUID(),
+          session_ref: `cs_test_${randomUUID()}`, expires_at: new Date(Date.now() + DAY * 1000).toISOString() }, admin);
+      }
+      return answer;
+    }) as unknown as SupabaseClient["rpc"];
+    app.admin = accepting;
+    expect(await change(b, { action: "accept", code })).toMatchObject({ status: 409, error: "own_household_plan" });
+    app.admin = admin;
+    expect([await view(b), await opens(b)]).toMatchObject([{ role: "none" }, false]);
+
+    // C gets a seat while the payment page is being opened.
+    const open = stripe.provider.checkout.bind(stripe.provider);
+    stripe.provider.checkout = async (request) => {
+      const session = await open(request);
+      runSql(`insert into public.household_members (household_id, user_id) select id, '${c.id}' from public.households where organizer_id = '${a.id}'`);
+      return session;
+    };
+    const refused = await buy(c);
+    expect(refused).toMatchObject({ status: 409, error: "already_in_household" });
+    expect(refused.url).toBeUndefined();
+    expect(runSql(`select state from public.billing_checkouts where user_id = '${c.id}'`)).toBe("expired");
+    expect(await opens(c)).toBe(true);
   });
 
   it("somebody with a seat whose own plan becomes a household plan is told so, and keeps both", async () => {
