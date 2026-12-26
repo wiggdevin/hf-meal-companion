@@ -45,6 +45,19 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a25", { kind: "remove_from_eats", ...food, name: "salmon" }, ["salmon"]),
   act("a26", { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] }),
   act("a27", { kind: "set_shopping_focus", on: true, days: 10 }), act("a28", { kind: "set_shopping_focus", on: false }),
+  act("a29", { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }] }),
+  act("a30", { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }], everyWeek: true }),
+  act("a31", { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }, { from: "2026-09-23", to: "2026-09-24", workout: "Lower Body" }] }),
+  act("a32", { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }, { from: "2026-09-23", to: "2026-09-24", workout: "Lower Body" }], everyWeek: true }),
+  act("a33", { kind: "change_exercises", workout: "Upper Body", date: "2026-09-21", changes: [{ remove: "Push-up", add: "Pike push-up" }] }),
+  act("a34", { kind: "change_exercises", workout: "Upper Body", changes: [{ add: "Forearm plank" }, { remove: "Superman pull" }] }),
+  act("a35", { kind: "log_workout", modality: "endurance", title: "Run", start: "2026-09-18T14:30:00.000Z", end: "2026-09-18T15:00:00.000Z", tz: "America/New_York", distanceM: 5000, unit: "km", effort: 6, burned: 310 }),
+  act("a36", { kind: "log_workout", modality: "strength", start: "2026-09-17T22:00:00.000Z", end: "2026-09-17T22:45:00.000Z", tz: "America/New_York" }),
+  act("a37", { kind: "correct_amount", entryId: ENTRY, what: "Lunch at 12:30", foods: [{ name: "chicken breast", grams: 200, itemId: REF1, was: 150 }, { name: "Rice", grams: 75.5, itemId: REF2, was: 100 }] }),
+  act("a38", { kind: "mark_eaten", date: TODAY, slot: "meal-2" }), act("a39", { kind: "mark_not_eaten", date: "2026-09-17", slot: "meal-5" }),
+  act("a40", { kind: "log_meal", date: TODAY, slot: "meal-3", title: "Chicken", at: "12:30", items: [chicken], instead: true }),
+  act("a41", { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }, { slot: "meal-4", time: null }] }),
+  act("a42", { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [chicken] }, { date: "2026-09-19", slot: "meal-4", title: "Chicken & cake", items: [chicken, cake] }] }, ["cake"]),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -97,6 +110,19 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("add_to_shopping_list", { stringArgs: ["eggs", "oat milk"] }), w("add_to_shopping_list", { stringArgs: [] }),
   w("set_shopping_focus", { stringArgs: ["on"], numericArgs: [10] }),
   w("set_shopping_focus", { stringArgs: ["off"] }), w("set_shopping_focus"),
+  w("move_workout", { stringArgs: ["once", "2026-09-21 to 2026-09-22"] }), w("move_workout", { stringArgs: ["weekly", "2026-09-21 to 2026-09-22", "2026-09-23 -> 2026-09-24"] }),
+  w("move_workout", { stringArgs: ["2026-09-21 to 2026-09-22"] }), w("move_workout", { stringArgs: ["sometimes", "2026-09-21 to 2026-09-22"] }),
+  w("move_workout", { stringArgs: ["once"] }), w("move_workout", { stringArgs: ["once", "Monday to Tuesday"] }), w("move_workout", { from: "2026-09-21", stringArgs: ["once", "2026-09-22"] }),
+  w("change_exercises", { name: "Upper Body", date: "2026-09-21", stringArgs: ["Push-up -> Pike push-up"] }), w("change_exercises", { name: "Upper Body", stringArgs: ["weekly", "+ Forearm plank", "- Superman pull"] }),
+  w("change_exercises", { stringArgs: ["- Superman pull"] }), w("change_exercises", { name: "Upper Body" }), w("change_exercises", { name: "Upper Body", date: "Monday", stringArgs: ["+ Forearm plank"] }),
+  w("log_workout", { name: "Run", numericArgs: [30, 0, 0], stringArgs: ["", "cardio", "5 km"] }), w("log_workout", { name: "Leg day", date: "2026-09-17", numericArgs: [45, 7, 300], stringArgs: ["18:00", "strength", ""] }),
+  w("log_workout", { numericArgs: [30] }), w("log_workout", { name: "Run" }), w("log_workout", { name: "Run", numericArgs: [30, 12, 0] }), w("log_workout", { name: "Run", date: "yesterday", numericArgs: [30, 0, 0] }),
+  w("correct_amount", { entryId: ENTRY, items: [{ name: "chicken", grams: 200 }] }), w("correct_amount", { entryId: ENTRY, items: [{ name: "rice", grams: 0 }] }), w("correct_amount", { entryId: ENTRY }), w("correct_amount", { items: eggs50 }),
+  w("mark_eaten", { date: TODAY, slot: "meal-2" }), w("mark_eaten", { slot: "meal-2" }), w("mark_not_eaten", { date: TODAY }), w("mark_not_eaten", { date: TODAY, slot: "snack" }),
+  w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, stringArgs: ["", "", "instead"] }), w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, stringArgs: ["12:30"], numericArgs: [1] }),
+  w("set_meal_times", { stringArgs: ["meal-2 13:00", "Meal 4 auto"] }), w("set_meal_times", { stringArgs: ["meal-3 7:30 pm"] }), w("set_meal_times", { stringArgs: ["dinner 19:00"] }), w("set_meal_times"),
+  w("plan_meals", { stringArgs: ["2026-09-18 meal-4 | Chicken rice bowl | chicken breast 180; white rice 200", "2026-09-19 meal-2 | Eggs | eggs 100 g meal-4 | Salmon | salmon 160"] }),
+  w("plan_meals", { stringArgs: ["2026-09-18 dinner | Chicken | chicken 180", "2026-09-19 meal-4 | Eggs | 2 eggs"] }), w("plan_meals"),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -117,6 +143,13 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] }, { kind: "add_to_shopping_list", names: [] },
   { kind: "add_to_shopping_list", names: Array.from({ length: 21 }, (_, i) => `item${i}`) },
   { kind: "set_shopping_focus", on: true, days: 32 }, { kind: "set_shopping_focus", on: true },
+  { kind: "move_workout", moves: [{ from: TODAY, to: "2026-09-22" }] }, { kind: "move_workout", moves: [] }, { kind: "move_workout", from: TODAY, to: "2026-09-22" },
+  { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", changes: [{}] }, { kind: "change_exercises", workout: "Upper Body", changes: [] },
+  { kind: "log_workout", name: "Run", minutes: 30, distance: "5 km" }, { kind: "log_workout", minutes: 1441 }, { kind: "log_workout", minutes: 30, effort: 11 },
+  { kind: "correct_amount", entryId: ENTRY, items: eggs50 }, { kind: "correct_amount", entryId: "lunch", items: eggs50 }, { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs", grams: 2001 }] },
+  { kind: "mark_eaten", date: TODAY, slot: "meal-2" }, { kind: "mark_eaten", date: TODAY, slot: "lunch" }, { kind: "mark_not_eaten", slot: "meal-2" },
+  { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }] }, { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }, { slot: "meal-2", time: null }] }, { kind: "set_meal_times", times: [] },
+  { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Eggs", items: eggs50 }] }, { kind: "plan_meals", meals: [] }, { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", items: eggs50 }] },
 ];
 
 export const REPLAY_SAMPLES: Record<string, unknown>[] = [

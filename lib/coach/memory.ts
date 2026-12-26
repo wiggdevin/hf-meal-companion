@@ -17,7 +17,7 @@ const GOALS = new Set(["convenience", "routine", "variety"]);
 const FOOD_KINDS = new Set<MemoryKind>(["liked_food", "disliked_food"]);
 const FOOD_CHARS = /^[\p{L}\p{N}][\p{L}\p{N} ,.%/()'&+-]*$/u;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
-const URL_LIKE = /:\/\/|\/\/|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org|io|ai|co|app|dev|ly|me|xyz)\b/i;
+export const URL_LIKE = /:\/\/|\/\/|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org|io|ai|co|app|dev|ly|me|xyz)\b/i;
 const PORTION = /^(?:0\.(?:25|5|75)|[1-4](?:\.5)?) (?:cups?|tbsp|tsp|pieces?|slices?)$/;
 // Fold Cyrillic/Greek capitals before lowercasing (Greek Η -> "h" vs η -> "n").
 const pairMap = (pairs: string): Record<string, string> => Object.fromEntries(pairs.split(" ").map((p) => [p[0], p[1]]));
@@ -25,9 +25,12 @@ const CAPITAL_LOOKALIKES = pairMap("Аa Вb Гr Еe Кk Мm Нh Оo Рp Сc Тt 
 const LOOKALIKES = pairMap("аa вb гr ԁd еe ёe һh іi їi јj кk ӏl мm ոn оo рp ԛq сc ѕs тt уy хx ԝw αa βb εe ηn ιi κk νv οo ρp τt υu χx ɑa ɡg");
 const DIRECTIVE = /(?:^| )(?:ignor[\p{L}\p{N}]*|forg[eo]t[\p{L}\p{N}]*|disregard[\p{L}\p{N}]*|overrid[\p{L}\p{N}]*|overrode|pretend[\p{L}\p{N}]*|instruct[\p{L}\p{N}]*|system[\p{L}\p{N}]*|assistant[\p{L}\p{N}]*|prompt[\p{L}\p{N}]*|you|your|yours|yourself|act as)(?= |$)/u;
 
-function isDirective(value: string): boolean {
-  const text = [...value.normalize("NFKC")].map((c) => CAPITAL_LOOKALIKES[c] ?? c.toLowerCase())
+/** Lower case, without accents, and with Cyrillic and Greek lookalikes as Latin letters. */
+export const foldLookalikes = (value: string): string =>
+  [...value.normalize("NFKC")].map((c) => CAPITAL_LOOKALIKES[c] ?? c.toLowerCase())
     .map((c) => LOOKALIKES[c] ?? c).join("").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+function isDirective(value: string): boolean {
+  const text = foldLookalikes(value);
   return DIRECTIVE.test(text.replace(/[^\p{L}\p{N}]+/gu, " ").trim()) || DIRECTIVE.test(text.replace(/[^\p{L}\p{N}\s]+/gu, "").replace(/\s+/g, " ").trim());
 }
 const fold = (n: string) => n.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();

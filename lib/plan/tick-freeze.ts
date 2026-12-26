@@ -34,9 +34,12 @@ export function unfreezeOnUntick(
   if (!override || override.followPlan || override.cleared || override.removed
     || !override.baseMealId?.startsWith("suggested:") || !override.mutationId) return override;
   if (!stamps.some((s) => !!s && tickMutationId(date, slot, s) === override.mutationId)) return override;
-  if (!override.time && !override.added) return undefined;
-  return {
+  return followsPlan(override) ?? undefined;
+}
+
+/** The planned meal again, with the time and the place that the slot had. */
+export const followsPlan = (override: SlotOverride | undefined): SlotOverride | null =>
+  !override?.time && !override?.added ? null : {
     baseMealId: null, components: [], followPlan: true,
     ...(override.time ? { time: override.time } : {}), ...(override.added ? { added: true } : {}),
   };
-}

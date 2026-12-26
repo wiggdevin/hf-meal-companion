@@ -4,7 +4,7 @@ import { foodName, groundedBaseSchema, groundedNamedFoodSchema, roleAdviceSchema
   type GroundedNamedFood, type GroundedRoleAdvice } from "@/lib/coach/actions/fields";
 import { displayName } from "@/lib/coach/actions/copy";
 import { act, clarification, clarify, flagged, groundNamedFood } from "@/lib/coach/actions/ground-kit";
-import type { ActionSpec, ExamplePart, GroundKit, PromptPart } from "@/lib/coach/actions/spec";
+import type { ActionSpec, GroundKit } from "@/lib/coach/actions/spec";
 import { foodArgs, type IntentArgInput, type MissingArgs } from "@/lib/coach/intent-args";
 
 type ListKind = "add_to_avoid" | "remove_from_avoid" | "add_to_eats" | "remove_from_eats";
@@ -41,7 +41,7 @@ async function groundListMark<K extends ListKind>(input: ListTypes<K>["input"], 
 
 function listMark<K extends ListKind>(kind: K, copy: {
   title: (name: string) => string; pending: (name: string) => string; reply: (name: string) => string;
-  eats: boolean; prompt?: PromptPart; example?: ExamplePart;
+  eats: boolean;
 }): ActionSpec<ListTypes<K>> {
   return {
     kind,
@@ -52,7 +52,6 @@ function listMark<K extends ListKind>(kind: K, copy: {
     replay: groundedNamedFoodSchema.extend({ ...groundedBaseSchema, kind: z.literal(kind), alsoFoodRefIds: sameNameRefs, roleAdvice: roleAdviceSchema }),
     ground: (input, kit) => groundListMark(input, kit),
     history: (action) => ` ${action.name}`,
-    ...(copy.prompt ? { prompt: copy.prompt } : {}), ...(copy.example ? { example: copy.example } : {}),
     intent: {
       extract: ({ foodsMentioned }: IntentArgInput) => ({
         args: foodArgs(foodsMentioned), argConfidence: (foodsMentioned?.length ? { name: 1 } : {}) as Record<string, number>,
@@ -68,14 +67,6 @@ export const addToAvoid = listMark("add_to_avoid", {
   title: (name) => `Added ${name} to your avoid list`,
   pending: (name) => `Adding ${name} to your avoid list`,
   reply: (name) => `Adding ${name} to your Avoid list.`,
-  prompt: { rank: 100, lines: [
-    "  add_to_avoid / remove_from_avoid / add_to_eats / remove_from_eats { name } — your two",
-    "    exclusive food lists. Use the action whose words match your request; never invert one.",
-  ] },
-  example: { rank: 10, lines: () => [
-    '  User: "Add watermelon to my avoid list"',
-    '  Final: { "kind": "final", "text": "Watermelon is on your avoid list now.", "actions": [{ "kind": "add_to_avoid", "name": "watermelon" }], "memory": [] }',
-  ] },
 });
 
 export const removeFromAvoid = listMark("remove_from_avoid", {
@@ -90,10 +81,6 @@ export const addToEats = listMark("add_to_eats", {
   title: (name) => `${displayName(name)} → Favored`,
   pending: (name) => `Adding ${name} to your Favored list`,
   reply: (name) => `Adding ${name} to your Favored list.`,
-  example: { rank: 70, lines: () => [
-    '  User: "put salmon back on my eats list"',
-    '  Final: { "kind": "final", "text": "Salmon is on your Favored list.", "actions": [{ "kind": "add_to_eats", "name": "salmon" }] }',
-  ] },
 });
 
 export const removeFromEats = listMark("remove_from_eats", {
@@ -102,8 +89,4 @@ export const removeFromEats = listMark("remove_from_eats", {
   title: (name) => `Took ${displayName(name)} off Favored`,
   pending: (name) => `Marking ${name} no longer favored`,
   reply: (name) => `${name} is no longer favored.`,
-  example: { rank: 80, lines: () => [
-    '  User: "take salmon off my eats list"',
-    '  Final: { "kind": "final", "text": "Salmon is no longer favored.", "actions": [{ "kind": "remove_from_eats", "name": "salmon" }] }',
-  ] },
 });

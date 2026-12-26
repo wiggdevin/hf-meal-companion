@@ -41,7 +41,6 @@ export const addSlotItem: ActionSpec<{
       : act((actionId) => ({ ...input, actionId, flagged: flagged(grounded.items), item: grounded.items[0] }));
   },
   history: (a) => ` ${a.slot} → ${itemLine(a.item)}`,
-  prompt: { rank: 30, lines: ["  add_slot_item / remove_slot_item / set_slot_item — one line of a slot."] },
   card: { title: (a) => `Added to ${slotName(a.slot)}`, lines: (a) => [a.item], macroItems: (a) => [a.item] },
 };
 

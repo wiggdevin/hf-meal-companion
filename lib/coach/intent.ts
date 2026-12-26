@@ -144,12 +144,43 @@ export const minArgumentConfidence = (v: ClassifiedIntentResult) => {
   const c = Object.values(v.argConfidence ?? {});
   return c.length === 0 ? 1 : Math.min(...c);
 };
+const SHIFT_VERB = /\b(?:(?:push|pull)(?:ing)?(?!\s+days?\b)|mov(?:e|ing)|(?<!\b(?:my|the|a|work|night)\s)shift(?:ing)?|delay|postpone|bump|slide|bring)\b\s*(?:(?:back|forward|up|out)\b\s*)?/i;
+/** What ends the words for the thing that moves: how far, in which direction, or why. */
+const SHIFT_END = /\b(?:back|forward|later|earlier|sooner|up|out|by|to|until|till|from|for|so|because|since|after|before|and|if|an?|half|about|around|\d+|[a-z]*(?:teen|ty)|one|two|three|five|ten)\b|[.,;:!?]/i;
+const MEAL_WORD = /\b(?:meal|breakfast|brunch|lunch|dinner|supper|snack|food|eating)s?\b/i;
+const WHOLE_DAY = /^(?:(?:my|the|this|it|them|all|whole|entire|rest|remaining|other|of|today['’]?s|next|daily|current|day['’]?s)\s+)*(?:day|today|schedule|plan|timeline|times?|everything|things|stuff|all|rest)(?:\s+(?:today|else|left|please))*$/i;
+const TRAINING_WORD = /\b(?:workout|training|gym|session|lift|run|ride|cardio|yoga|swim|exercise|leg day)s?\b/i, ENDS_IN_TRAINING = new RegExp(`${TRAINING_WORD.source}\\W*$`, "i");
+/** "No squats today, give me something else" asks for no meal. */
+export const LIFT_WORD = /\b(?:squats?|lunges?|deadlifts?|bench|push[- ]?ups?|pull[- ]?ups?|planks?|dumbbells?|barbells?|kettlebells?|reps|exercises?)\b/i;
+/** Or a weight: "I did 100 kg on the bench" is no weigh-in. */
+const LIFTED = new RegExp(`${TRAINING_WORD.source}|${LIFT_WORD.source}|\\b(?:lift(?:ed|ing)|bench(?:ed|es|ing)|squatt(?:ed|ing)|deadlift(?:ed|ing)|press(?:ed|es|ing)?|curl(?:ed|s|ing)?|rows?|rowed|sets|ohp|thrusts?|snatch(?:ed)?|clean and jerk|\\d\\s?rm|\\d+\\s?[x×]\\s?\\d+)\\b`, "i");
+const WEIGH_WORD = /\b(?:weigh(?:s|ed|ing|[- ]?ins?)?|(?:body ?)?weight|scales?)\b/i;
+const ONLY_A_WEIGHT = /^(?:\W|\d|\b(?:log|record|save|add|please|just|ok|okay|hey|i|am|i['’]?m|it['’]?s|is|was|me|at|about|around|up|down|to|now|still|again|today|yesterday|this|morning|evening|tonight|on|(?:mon|tues|wednes|thurs|fri|satur|sun)day|and)\b|(?:kgs?|kilos?|lbs?|pounds?)\b)*$/i;
+/** Their own weight, by a word for it or with nothing else in the message. "RDL 90 kg" is for the model to read: that is only slower. */
+export const weighsIn = (message: string): boolean => !LIFTED.test(message) && (WEIGH_WORD.test(message) || ONLY_A_WEIGHT.test(message));
+const PRONOUN = /^(?:it|that|this|them)$/i, ALL_OF_IT = /\b(?:everything|schedule|timeline|running (?:\S+ ){0,3}late|(?:woke|got|slept|getting) (?:\S+ )?(?:up )?late|i['’]?m late)\b/i;
+/** Nothing in it says what moves. */
+const BARE = /^(?:\W|\d|\b(?:please|can|could|you|just|ok|okay|hey|now|by|an?|half|one|two|hours?|hrs?|h|min(?:ute)?s?|later|earlier|today|and|then)\b)*$/i;
+/** For good, so not for today alone: the model has an action for that. */
+const FOR_GOOD = /\b(?:from now on|going forward|by default|from (?:today|tomorrow|next week) on(?:wards?)?|(?:every|each) ?(?:day|morning|evening|night|week|weekday|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)s?|on (?:weekdays|weekends|all days)|(?:all|(?:the )?(?:whole|entire)) week|(?:every|each) time|regularly|all (?:of )?my (?:breakfasts|lunches|dinners|suppers)|daily(?=\W*$)|always|usually|permanent(?:ly)?|for good)\b/i;
+const NOT_FOR_GOOD = /\bas (?:always|usual)\b|\bnot (?:for )?(?:every|each|always|good|usually)\b(?: \w+)?/gi;
+/** "Push my workout back 30 minutes" is no wish to move the meals. When the words do not say what moves, the model answers: that is only slower. */
+export function shiftsMeals(message: string): boolean {
+  if (FOR_GOOD.test(message.replace(NOT_FOR_GOOD, ""))) return false;
+  const verb = SHIFT_VERB.exec(message), rest = verb ? message.slice(verb.index + verb[0].length) : "", end = SHIFT_END.exec(rest);
+  const thing = (end ? rest.slice(0, end.index) : rest).trim(), pronoun = PRONOUN.test(thing);
+  if (thing && !pronoun) return WHOLE_DAY.test(thing) || (MEAL_WORD.test(thing) && !ENDS_IN_TRAINING.test(thing));
+  if (TRAINING_WORD.test(message)) return !pronoun && MEAL_WORD.test(message);
+  return MEAL_WORD.test(message) || ALL_OF_IT.test(message) || BARE.test(verb ? message.slice(0, verb.index) : message);
+}
 export function intentFallbackReason(value: ClassifiedIntentResult, message = ""): IntentFallbackReason {
   if (!MECHANICAL_INTENTS.includes(value.intent)) return "clarifying";
   if (value.args.missing?.length) return "missing_arg";
   const threshold = value.intent === "suggest_options" || value.intent === "show_chart" ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING;
   if (value.confidence < threshold || minArgumentConfidence(value) < FAST_PATH_ARGUMENT_CONFIDENCE) return "below_threshold";
-  return value.intent === "suggest_options" && suggestionHasWish(value, message) ? "clarifying" : "none";
+  if (value.intent === "log_weight" && !weighsIn(message)) return "clarifying";
+  if (value.intent === "shift_schedule" && !shiftsMeals(message)) return "clarifying";
+  return value.intent === "suggest_options" && (LIFT_WORD.test(message) || suggestionHasWish(value, message)) ? "clarifying" : "none";
 }
 export const isFastPathEligible = (value: ClassifiedIntentResult, message = "") => intentFallbackReason(value, message) === "none";
 export function hintLine(value: ClassifiedIntentResult): string {

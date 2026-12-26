@@ -177,7 +177,7 @@ async function main() {
   await step(7, "open /train and /settings; scan visible text and document titles", async () => {
     await go(page, "/train"); await poll(async () => (await txt(page)).trim().length > 0);
     const trainText = `${await page.title()}\n${await txt(page)}`;
-    await go(page, "/settings"); await page.getByRole("heading", { level: 2, name: SETTINGS_SECTION_TITLES[0], exact: true })
+    await go(page, "/settings"); await page.getByRole("heading", { level: 2, name: SETTINGS_SECTION_TITLES[0] })
       .waitFor({ timeout: 15_000 });
     const settingsText = `${await page.title()}\n${await txt(page)}`;
     const hits = [...new Set(`${trainText}\n${settingsText}`.match(/\b(?:Sasha|Devin|she|her)\b/gi) ?? [])];

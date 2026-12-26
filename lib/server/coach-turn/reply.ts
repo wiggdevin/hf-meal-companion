@@ -1,24 +1,32 @@
 /**
  * Model-turn answer assembly: reply text, shopping/card/profile/taste gates, live policy check,
- * next-best-action chip, memory merge, and fallback telemetry.
+ * next-best-action chip, what the coach learned, and fallback telemetry.
  */
 import { claimsListMark, withoutListMarkMirrors } from "@/lib/coach/list-mark-confirmation";
 import { claimsAction, type CoachAction } from "@/lib/coach/actions";
+import { waitingText } from "@/lib/coach/actions/confirm";
+import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { catalogReviewIntent } from "@/lib/coach/catalog-review";
 import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report";
+import { shoppingReport } from "@/lib/coach/shopping-report";
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
 import { withoutLeftOutCard } from "@/lib/coach/card-left-out";
+import { eventFoods, eventWords } from "@/lib/coach/blocks/calendar-events";
 import { cardTexts } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
+import { CALENDAR_READY } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
+import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
 import { reaskMessage, reaskNextStep } from "@/lib/coach/reask";
-import { accountFoodNames, nextMemory } from "@/lib/coach/memory";
+import { honest, withoutTastes } from "@/lib/coach/learn";
+import { foodRulesTold } from "@/lib/coach/rule-told";
+import { accountFoodNames } from "@/lib/coach/memory";
 import { appendLookupSources } from "@/lib/coach/lookup-sources";
 import { nextBestAction } from "@/lib/coach/next-action";
 import { abortMessage, listMarkCapNotice, OUT_OF_TIME_GROUNDING, sanitiseReply, TURN_STOP_REASONS } from "@/lib/coach/turn";
@@ -30,20 +38,26 @@ import type { ProfileInstance } from "@/lib/policy/profiles/types";
 import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
 import { errMsg, logItemsOf, normNameKey } from "@/lib/server/coach-helpers";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
+import { changesPlan } from "@/lib/coach/training-plan";
 import { lookupTool } from "@/lib/coach/registry";
 import { checkReply, type ReplyCheckResult } from "@/lib/coach/reply-check";
+import { claimsPlanChange, PLAN_NOT_CHANGED, claimsLog, hasWorkout, onlyInTheChat } from "@/lib/server/coach-turn/plan-claim";
 import { checkReplyLive } from "@/lib/server/reply-check";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks, type TurnOutcome } from "@/lib/server/coach-turn/outcome";
+import { PRODUCTS_READY } from "@/lib/server/coach-turn/buy-claim";
+import { postReady } from "@/lib/server/coach-turn/post-claim";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules } from "@/lib/server/rules-stamp";
 import type { CoachSuggestion } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 
-const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null;
+const EVENTS_HELD = "I made no card for your calendar, because I could not check the foods in it against your food rules.";
+/** What they wrote can bring a card for a new food rule. That one has a Confirm of its own, and is no action. */
+export const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null;
 
 async function proposalBlock(instances: readonly ProfileInstance[], text: string, newId: () => string): Promise<UiBlock | null> {
   const [{ proposeProfileFromMessage }, hydrate] = await Promise.all([
@@ -69,7 +83,7 @@ export async function modelReply(
     recipeRefusals, logPolicyNotices, lookupSources, replyScan, replyClaimDropped } = state;
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
   let { draft, composed, blocks, actions } = state;
-  let text = claimWithoutAction ? "I have not logged that yet. Tell me the amounts once more and I will."
+  let text = claimWithoutAction ? step.kind === "final" && !claimsLog(step.text) && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
     : step.kind === "final" ? sanitiseReply(step.text) : abortMessage(step.kind === "abort" ? step.reason : "max_tool_calls");
   let scanText: string | null = !claimWithoutAction && step.kind === "final" ? text : null;
   const clarifying = !claimWithoutAction && actionClarifications.length > 0
@@ -100,10 +114,11 @@ export async function modelReply(
 
   if (clarifying) {
     text = !actions.length ? actionClarifications.join(" ")
-      : [`I have ${actions.length === 1 ? "the other item" : `${actions.length} other items`} ready.`, ...actionClarifications].join(" ");
+      : [`I have ${othersReady(actions)} ready.`, ...actionClarifications].join(" ");
     scanText = null;
   }
   if (groundingLate) { text = OUT_OF_TIME_GROUNDING; draft = null; composed = []; blocks = []; scanText = null; }
+  if (!actions.length && hasWorkout(text, turn.question) && claimsPlanChange(text, turn.question, turn.req.trainingPlan)) text = `${text} ${onlyInTheChat(turn.req.trainingPlan)}`;
   if (shoppingNotice) text = `${text} ${shoppingNotice}`;
   if (!claimWithoutAction && logPolicyNotices.length) text = [text, ...logPolicyNotices].join(" ");
   if (!claimWithoutAction && !groundingLate && !actionClarifications.length) {
@@ -113,7 +128,9 @@ export async function modelReply(
   const notices = scanText === null ? null : text.startsWith(scanText) ? text.slice(scanText.length).trim() : "";
   if (!claimWithoutAction && !groundingLate) text = appendLookupSources(text, lookupSources);
 
-  if (!blocks.length && !groundingLate && mayPropose(turn.question)) {
+  // "I hate goblet squats, swap them" is about a workout: no food rule comes of it.
+  const forPlan = step.kind === "final" && step.actions?.some(changesPlan);
+  if (!blocks.length && !groundingLate && !forPlan && mayPropose(turn.question)) {
     try { const p = await proposalBlock(profileInstances, turn.question, newId); if (p) blocks = validatedBlocks(p); }
     catch (error) { console.error("dietary profile proposal failed", { error: errMsg(error) }); }
   }
@@ -140,17 +157,38 @@ export async function modelReply(
     }
   }
   const retainedRecord = checked.replaced !== undefined && actions.some((a) => a.kind === "log_meal");
+  const report = !checked.replaced || retainedRecord || groundingLate ? null
+    : shoppingReport(state.shopping, turn.question, checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })));
+  if (report) { content = report; suggestions = []; }
   if (content !== text) {
     const catalogReview = checked.replaced?.incomplete === false && catalogReviewIntent(turn.question) !== null;
     composed = [];
-    blocks = retainedRecord ? [] : blocks.filter((b) => b.kind === "dietary_profile_proposal"
-      || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(turn.question, b.query) === b.intent));
-    const held = !retainedRecord && checked.replaced?.by === "reply_scan" && !blocks.length ? checked.replaced.held ?? [] : [];
+    blocks = blocks.filter((b) => b.kind === "post_draft" || b.kind === "products" || (!retainedRecord && (b.kind === "dietary_profile_proposal"
+      || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(turn.question, b.query) === b.intent))));
+    const held = !retainedRecord && !report && checked.replaced?.by === "reply_scan" && !blocks.length ? checked.replaced.held ?? [] : [];
     const next = held.length ? reaskNextStep(held, accountFoodNames(env.context?.lists)) : null;
     const chips = next ? hydrateQuickReplies(newId(), next.options) : null;
     if (next && chips) { content = reaskMessage(held, next.foods); blocks = [...blocks, chips]; }
   }
+  // The card they asked for stays when the rest of the answer does not.
+  const card = blocks.find((b) => b.kind === "post_draft" || b.kind === "products"), ready = !card ? "" : card.kind === "products" ? PRODUCTS_READY : postReady(card);
+  if (!content.includes(ready)) content = `${ready} ${content}`;
 
+  // Fail closed on the events that the model wrote on a card: the food rules read every word.
+  const eventCard = blocks.find((b) => b.kind === "calendar_events");
+  if (eventCard?.kind === "calendar_events") {
+    const words = eventWords(eventCard), onCard = eventFoods(eventCard);
+    let passed = false;
+    try {
+      const check = await checkReplyLive({ text: words, adviceText: words, named: onCard, draft: null, actions: [], evidence, profile },
+        scanReply(turn, kit, state, words, onCard).scan);
+      passed = !check.replaced && check.content === words;
+    } catch { /* Not checked, so not shown. */ }
+    if (!passed) {
+      blocks = blocks.filter((b) => b !== eventCard);
+      content = content.includes(CALENDAR_READY) ? content.replace(CALENDAR_READY, EVENTS_HELD) : EVENTS_HELD;
+    }
+  }
   // Fail closed on generative `show_card` text: drop if actions ran, writes claimed, or rule check fails.
   const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;
   if (shownCard?.kind === "ui") {
@@ -203,22 +241,28 @@ export async function modelReply(
     if (candidate) blocks = [...blocks, hydrateNextActionChip(newId(), candidate)];
   }
 
-  const foods = accountFoodNames(env.context?.lists);
   const scanResult = planExempt && scan ? await scan : null;
   if (planExempt && !checked.replaced && scanResult && (scanResult.hardRulesActive || !scanResult.complete)) {
     content += " That is what your saved plan says. Its foods were not re-checked against your current food rules.";
   }
   if (!checked.replaced && composed.length && state.suggestMessage && !content.includes(state.suggestMessage)) content = `${content} ${state.suggestMessage}`;
-  const memory = nextMemory({ stored: intent.history.summary, emitted: step.kind === "final" && !groundingLate ? step.memory : undefined,
-    accountFoodNames: foods.names, complete: foods.complete });
+  const tasteCard = tasteChips !== null || blocks.some((b) => b.kind === "dietary_profile_proposal");
+  const learned = tasteCard || actions.some((a) => (LIST_MARK_KINDS as readonly string[]).includes(a.kind)) ? withoutTastes(state.learned) : state.learned;
+  const was = learned.ops.flatMap((o) => learned.was[o.id] ? [[o.id, learned.was[o.id]] as const] : []);
+  const byWords = foodRulesTold(turn.question), told = [...byWords, ...learned.rules.filter((one) => !byWords.includes(one))], asked = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
+    profiles: [...profileInstances.map((i) => i.profileId), ...asked.profiles],
+    foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
+  });
+  content = waitingText(honest(content, learned, { message: turn.question, acted: actions.length > 0, card: tasteCard, ruled }), actions);
   const rules = state.rules !== undefined || !composed.length ? state.rules
     : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,
       now: turn.now, deadlineAt: turn.replyDeadlineAt, judge: async () => undefined, cards: composed })).rules;
   const { modelId, fallbackReason, toolCalls, toolsUsed } = state;
   return {
-    kind: "model", content, modelId, memory,
+    kind: "model", content, modelId, memory: learned.ops,
     toolCalls: { calls: toolCalls.map(({ failure: _f, ...stored }) => stored), actions, suggestions, composed,
-      blocks: validatedBlocks(...blocks), ...(recipeRefusals.length ? { recipeRefusals } : {}), ...(tasteChips ? { tasteChips } : {}) },
+      blocks: validatedBlocks(...blocks), ...(recipeRefusals.length ? { recipeRefusals } : {}), ...(tasteChips ? { tasteChips } : {}),
+      ...(learned.ops.length ? { memoryTried: true, ...(was.length ? { memoryWas: Object.fromEntries(was) } : {}) } : {}), ...(learned.asks.length ? { memoryAsk: learned.asks } : {}) },
     policyChecks: [...suggestions, ...draftChecks, ...textChecks, ...(claimWithoutAction ? [{ verdict: "blocked", reason: "claim_without_action" }] : [])],
     body: {
       suggestions, actions, draft, composed, deflected: false, toolsUsed, ...(rules === undefined ? {} : { rules }),
@@ -228,6 +272,10 @@ export async function modelReply(
   };
 }
 
+function othersReady(actions: readonly CoachAction[]): string {
+  const week = actions.length === 1 && actions[0].kind === "plan_meals" ? actions[0].meals.length : 0, count = week || actions.length, one = week ? "meal" : "item";
+  return count === 1 ? `the other ${one}` : `${count} other ${one}s`;
+}
 function pickableSuggestions(suggestions: CoachSuggestion[], actions: CoachAction[]): CoachSuggestion[] {
   const logged = actions.flatMap((a) => a.kind === "log_meal" ? a.items : []);
   const loggedNames = new Set(logged.map((i) => normNameKey(i.name)));

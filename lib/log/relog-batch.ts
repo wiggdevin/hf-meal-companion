@@ -3,9 +3,10 @@ import { accountHandle, isCurrent, type AccountHandle } from "@/lib/device/accou
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import { commitLogEntry, committedEntry, type CommitResult } from "@/lib/log-commit-client";
-import { forgetLoggedEntry, isDeleted, readServerEntry } from "@/lib/log/delete-entry";
+import { isDeleted, readServerEntry } from "@/lib/log/delete-entry";
 import { logAgainRequest } from "@/lib/log/log-again";
 import { outcomeFor } from "@/lib/log/outcome";
+import { unlogEntry } from "@/lib/log/plan-again";
 import { commitNutritionUnchecked } from "@/lib/nutrition-display";
 import { getDay, loadStore } from "@/lib/store";
 import { allOps, getRow } from "@/lib/sync/idb";
@@ -15,7 +16,7 @@ const [RELOG_NAMESPACE, MAX_GENERATION, CREATED_REV, LOGGED, MAX_LOGGED] = ["6f0
 export type ReceiptState = "pending" | "done" | "replayed" | "failed" | "skipped";
 export type RelogReceipt = { sourceId: string; entryId: string; itemIds: string[]; name: string; date: string; state: ReceiptState; generation?: number; rev?: number; fingerprint?: string; message?: string; undone?: true };
 export type RelogBatch = { opId: string; at: string; tz: string; slot?: SlotId; account: AccountHandle; durableKey?: string; sources: LoggedFood[]; receipts: RelogReceipt[]; warnings: string[]; nutritionUnchecked: boolean; note?: string };
-export type RelogDeps = { commit?: typeof commitLogEntry; forget?: typeof forgetLoggedEntry; serverEntry?: typeof readServerEntry };
+export type RelogDeps = { commit?: typeof commitLogEntry; forget?: typeof unlogEntry; serverEntry?: typeof readServerEntry };
 
 const [FAILED, CANNOT] = ["That did not log. Try again.", "This one cannot be logged again."] as const;
 export const OTHER_ACCOUNT = "This was logged on another account. Sign back in to change it.";
@@ -137,7 +138,7 @@ async function undoCheck(batch: RelogBatch, r: RelogReceipt, read: typeof readSe
 }
 
 export async function undoRelog(batch: RelogBatch, deps: RelogDeps = {}): Promise<RelogBatch> {
-  const [forget, read] = [deps.forget ?? forgetLoggedEntry, deps.serverEntry ?? readServerEntry];
+  const [forget, read] = [deps.forget ?? unlogEntry, deps.serverEntry ?? readServerEntry];
   if (!isCurrent(batch.account)) return { ...batch, note: OTHER_ACCOUNT };
   const checks = new Map<RelogReceipt, UndoCheck>();
   for (const r of batch.receipts.filter((r) => r.state === "done" && !r.undone)) checks.set(r, await undoCheck(batch, r, read));

@@ -73,6 +73,11 @@ begin
     execute 'delete from social.coach_notes where coach_id = $1' using p_user_id;
     execute 'delete from social.coach_links where coach_id = $1 or client_id = $1' using p_user_id;
   end if;
+  if to_regclass('social.chef_partners') is not null then
+    execute 'delete from social.chef_reports where user_id = $1' using p_user_id;
+    execute 'delete from social.chef_leads where user_id = $1' using p_user_id;
+    execute 'delete from social.chef_partners where user_id = $1' using p_user_id;
+  end if;
   if to_regclass('social.profiles') is not null then
     execute 'delete from social.profiles where user_id = $1' using p_user_id;
   end if;
@@ -89,15 +94,16 @@ begin
     'shopping_pantry', 'shopping_periods',
     'care_points_ledger', 'care_inventory', 'care_equipped', 'care_purchase_receipts',
     'care_accolades', 'care_messages',
+    'coach_memories', 'coach_memory_settings',
     'taste_chip_holds', 'taste_chip_receipts', 'taste_dislike_removals',
     'food_signal_events', 'onboarding_events', 'coach_intent_events', 'client_timings', 'feedback',
     'favorites_catalog_recipes', 'food_allergen_evidence', 'food_facets',
     'food_membership_ops', 'food_membership_revisions', 'food_note_authority',
     'food_world_condition_confirmations', 'user_allergen_checks', 'user_dietary_profiles',
-    'ai_spend_reservations', 'ai_spend_user_days', 'job_runs', 'media_objects', 'oauth_states',
+    'ai_spend_reservations', 'ai_spend_user_days', 'job_runs', 'media_objects', 'oauth_states', 'calendar_connections',
     'voice_ears', 'sync_op_receipts', 'capture_attempts', 'user_aisle_overrides',
     'user_price_quotes', 'user_stores', 'user_store_tombstones',
-    'training_import_link_requests', 'training_import_links', 'training_routines', 'workout_tracks',
+    'training_import_link_requests', 'training_import_links', 'training_routines', 'training_plans', 'workout_tracks',
     'health_workouts', 'training_sessions', 'manual_sleep_logs', 'dynamic_nutrition_preferences', 'agent_connectors',
     'social_metric_consents', 'social_accounts'
   ] loop

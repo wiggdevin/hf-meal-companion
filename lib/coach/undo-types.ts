@@ -64,7 +64,8 @@ export function expectedRevOf(kind: string, inverse: Record<string, unknown>): n
 export function isServerUndoable(kind: string, inverse: Record<string, unknown>): boolean {
   switch (kind) {
     case "log_meal":
-      return isLocalDate(inverse.date) && isString(inverse.entryId) && (isRev(inverse.baseRev) || inverse.baseRev === null);
+      // The planned meal that it took the place of comes back on the phone that has it (`backToPlan`).
+      return inverse.instead === undefined && isLocalDate(inverse.date) && isString(inverse.entryId) && (isRev(inverse.baseRev) || inverse.baseRev === null);
     case "log_water":
       return isLocalDate(inverse.date) && typeof inverse.cups === "number" && Number.isSafeInteger(inverse.cups)
         && inverse.cups > 0 && isRev(inverse.after) && inverse.after >= inverse.cups && isRev(inverse.afterRev);
