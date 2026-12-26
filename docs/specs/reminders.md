@@ -40,6 +40,15 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
   A busy service is asked a second time. When no answer comes, the phone may have the message already,
   so it is not sent again, and the list says that no phone took it. The service of a phone that is off
   holds the message until an hour after its time.
+- In a chat the model sends the action `set_reminder`. The server checks it with words only, no second
+  model: they asked for one, they named a time, the time is still to come, and they said every word and
+  number of it. The time of the reminder is no amount, and a "not" is never added or lost. The model may
+  put it right once. After that nothing is set, and the reply says so.
+- "Remind me to take my medication at 8" is set, when the message has nothing but such a request. The
+  person then reads only when it comes, never a word of the model. An amount, a symptom, a question or
+  another person in the message, and the answer is to ask a doctor, as before.
+- Nothing is set for harm to themselves, for purging, or for a change to a medicine. What the coach
+  says about it stays in the reply. So do its words that send a person to help, whatever they asked for.
 - On an iPhone, notifications of a website need iOS 16.4 and the app on the Home Screen. The app says
   so where the switch would be. The iPhone app has its own meal reminders (JA-008) and is not changed.
 
