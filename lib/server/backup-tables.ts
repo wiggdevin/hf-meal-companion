@@ -35,7 +35,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("recipe_consumed_requests", "user_id", "request_id"),
   table("recipe_consumed_slot_state", "user_id", "local_date", "slot_id"),
   table("recipe_consumed_undo_requests", "user_id", "request_id"),
-  table("coach_action_undos"), table("coach_action_receipts"),
+  table("coach_action_undos"), table("coach_action_receipts"), table("reminders", "user_id", "id"),
   table("taste_chip_receipts"), table("taste_chip_holds", "user_id", "kind", "key"),
   table("taste_dislike_removals"),
   table("care_points_ledger"), table("care_purchase_receipts", "user_id", "action_id"),
@@ -83,6 +83,7 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   ai_spend_user_days: "spend-cap accounting: holds expire, days are pruned after 40 days",
   ai_spend_reservations: "spend-cap accounting: holds expire, days are pruned after 40 days",
   oauth_states: "short-lived OAuth handshake state",
+  notification_devices: "where to send to a phone: the person turns it on there again",
   capture_attempts: "short-lived capture repeat guard: the next capture prunes rows over ten minutes old",
   legacy_backfill_rows: "one-time legacy import ledger",
 };

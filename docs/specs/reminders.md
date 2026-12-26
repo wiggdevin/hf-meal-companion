@@ -1,0 +1,62 @@
+# Reminders that a person asks for
+
+Owner's decision, 2026-12-26: "Only reminders I ask for". The coach never writes first. A person says
+"remind me to stretch every weekday at 8", and their phone reminds them, also when the app is closed.
+There are no nudges, streaks or offers to come back. This is the part of F-114 that is built.
+
+## What a person sees
+
+- **In a chat.** "Remind me to take the chicken out at 5 pm." The coach sets it and shows it on a card, with Undo.
+- **On the phone.** At that minute: *JADOS · Your reminder for 5:00 pm. Tap to read it.* A tap opens the reminder.
+- **Settings › Reminders.** A switch for this phone, a second switch that shows the words on the lock
+  screen, and the list of reminders with **Delete**.
+
+## Rules
+
+1. **Only what they asked for.** One reminder comes from one request, in their own words. The coach
+   sets none by itself, and it never adds an amount, a food or a reason that they did not say.
+2. **No words on the lock screen**, unless they turn that on for that phone. What a person wants to
+   remember can tell others about their health.
+3. **Never twice, and never late without saying so.** A reminder is moved on before it is sent. One that
+   is more than an hour late is not sent; Settings says that it did not come.
+4. **Off is off.** The switch takes the phone's address away at once. So do sign-out on that phone and
+   deleting the account.
+5. **At most 20 waiting reminders** an account, of at most 140 characters each. One that is done stays
+   in the list for a week.
+
+## How it works
+
+- `reminders` holds a time of day and one date or the days of the week, in the time zone where it was
+  set. The database works out the next moment, so a change of the clock in spring or autumn is right.
+  Somebody who travels keeps the zone where they set it; the list shows it when it is another one.
+- `notification_devices` holds the address that the browser gives out after "Allow", with its two keys.
+  Only the server reads it.
+- A job runs every minute (`/api/jobs/reminders`), takes what is due with `reminders_claim`, and sends it.
+- On an iPhone, notifications of a website need iOS 16.4 and the app on the Home Screen. The app says
+  so where the switch would be. The iPhone app has its own meal reminders (JA-008) and is not changed.
+
+## Privacy review
+
+| Question | Answer |
+|---|---|
+| Who gets something new? | The push service of the phone's browser: Apple, Google, Mozilla or Microsoft. |
+| What do they see? | That this app sends a message to this phone, when, and about how big it is. |
+| Can they read it? | No. It is encrypted for that one browser (RFC 8291), and only that browser has the key. |
+| What is on the lock screen? | The name of the app and the time. The words only after a second switch. |
+| What is stored? | The words, the time and the address of the phone, until the person deletes them, turns the phone off or deletes the account. A reminder that is done goes after a week. |
+| Does a model get it? | The coach sees the waiting reminders when the person talks about them, as it sees their plan. |
+| What does it cost? | Nothing for each message. The job runs once a minute on the servers that are there. |
+
+## What the owner does once
+
+1. Apply the migration `20270201090000_reminders.sql`.
+2. Put two keys in Vercel: `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. `docs/operations/reminders.md`
+   has the command that makes them. Until both are there, the app offers no reminders and the coach says so.
+
+## In which order it is built
+
+1. The tables and functions (this page and the migration).
+2. Set, read and delete a reminder (`/api/reminders`).
+3. The switch for a phone in Settings, and the service worker that shows the message.
+4. The job that sends.
+5. The coach: set, change and delete a reminder, and an honest answer when it cannot.

@@ -37,6 +37,8 @@
   "health_samples": { "ops": ["select"], "owner": "user_id", "seed": "health_samples" },
   "health_sources": { "ops": ["select"], "owner": "user_id", "seed": "health_sources" },
   "health_workouts": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "health_workouts" },
+  "notification_devices": { "ops": [], "owner": "user_id", "seed": "notification_devices" },
+  "reminders": { "ops": ["select"], "owner": "user_id", "seed": "reminders" },
   "training_sessions": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_sessions" },
   "training_routines": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_routines" },
   "training_import_links": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_import_links" },
