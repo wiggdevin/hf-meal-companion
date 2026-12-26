@@ -124,12 +124,33 @@ describe("a food rule that somebody tells of themselves", () => {
     I ate shrimp and my face swelled up
     Last time I had shrimp I ended up in the ER
     If I eat nuts I could die
-    I could die from peanuts`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
+    I could die from peanuts
+    I can never have peanuts
+    I must never eat shellfish
+    I should never have dairy
+    I avoid only shellfish
+    My throat gets scratchy when I have walnuts
+    My lips go numb when I eat mango
+    Peanuts = hospital
+    nuts --> ER
+    kiwi means hives
+    Soy gives me a rash, what can I have for lunch?
+    Soy gives me a rash, any lunch ideas?
+    Soy gives me a rash can I have tofu?
+    Dairy bloats me so what can I have?
+    Peanuts make my throat swell - can I have pad thai?
+    If I eat kiwi, my throat swells, what can I have?
+    My stomach hurts when I eat dairy, can I have rice?`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
   it("says from where to where it goes", () => {
     expect(foodRulesTold("Hi! I'm vegan and allergic to kiwi. What can I have?")).toEqual(["i am vegan and allergic to kiwi"]);
     expect(foodRulesTold("I can't have kiwi and I'm allergic to eggs")).toEqual(["i cant have kiwi and i am allergic to eggs"]);
     expect(foodRulesTold("I'm allergic to eggs, kiwi and mango, what can I have?")).toEqual(["i am allergic to eggs", "kiwi and mango"]);
     expect(foodRulesTold("I'm allergic to eggs, how much chicken should I have?")).toEqual(["i am allergic to eggs"]);
+  });
+  it("keeps the question out of what they told", () => {
+    expect(foodRulesTold("Soy gives me a rash, what can I have for lunch?")).toEqual(["soy gives me a rash"]);
+    expect(foodRulesTold("Dairy bloats me so what about yogurt?")).toEqual(["dairy bloats me"]);
+    expect(foodRulesTold("If I eat kiwi, my throat swells, what can I have with rice?")).toEqual(["if i eat kiwi my throat swells"]);
   });
   it("loses no food of a list, and none of the next sentence", () => {
     const foods: Record<string, string[]> = {
@@ -254,5 +275,23 @@ describe("food talk that tells no rule", () => {
     I'm doing chest today
     My diet is boring, more fish please
     Pizza destroys my macros
-    Dairy goes well with tea`))("%s", (message) => { expect(foodRulesTold(message)).toEqual([]); });
+    Dairy goes well with tea
+    Kiwi gives me hives, right?
+    Kiwi gives me hives, is that true?
+    If kiwi gives me hives, what should I do?
+    Does soy, which is in tofu, give me a rash?
+    What foods, for example dairy, give me gas?
+    I don't know what gives me hives, soy or kiwi?
+    My son gets hives from soy so what can I cook?
+    I feel sick, can I have chicken soup?
+    Soy gives me energy, what can I have for lunch?
+    I can never have enough peanuts
+    I can never have too much chicken
+    I can never eat just one cookie
+    I can never have coffee after 2 pm
+    I can never eat breakfast
+    I can never cook rice right
+    My hands go numb from cycling
+    3 eggs = 18 g protein
+    More beans means more gas`))("%s", (message) => { expect(foodRulesTold(message)).toEqual([]); });
 });
