@@ -78,6 +78,15 @@ describe.skipIf(!HAS_DB)("support replies on the migrated schema", () => {
     expect([settle(reply, 1, "sent"), caseOf(c.id)]).toEqual(["unknown", "escalated 3"]);
   });
 
+  it.each([["status = 'escalated'", "escalated billing 3"], ["category = 'restricted'", "waiting restricted 3"],
+    ["category = 'technical', status = 'open'", "open technical 3"]])("does not repeat a send after somebody set %s, and leaves the case alone", (change, left) => {
+    const c = newCase(), { reply } = claim(c.id, c.key), now = () => runSql(`select concat_ws(' ', status, category, revision) from public.support_cases where id = '${c.id}'`);
+    expireLease(reply);
+    runSql(`update public.support_cases set ${change} where id = '${c.id}'`);
+    for (let i = 0; i < 2; i++) expect(claim(c.id, c.key)).toEqual({ outcome: "held", reply, state: "unknown", attempts: "1", recipient: "" });
+    expect([now(), settle(reply, 1, "sent"), now()]).toEqual([left, "unknown", left]);
+  });
+
   it.each(["failed", "suppressed"])("leaves a case to a person when the reply is %s, unless somebody changed it first", (state) => {
     const [a, b] = [newCase(), newCase()];
     expect([settle(claim(a.id, a.key).reply, 1, state), caseOf(a.id)]).toEqual([state, "escalated 3"]);

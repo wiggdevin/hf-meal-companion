@@ -49,8 +49,9 @@ grant select, insert, update, delete on table public.support_replies to service_
 --   case_gone     no such case
 --   case_changed  the case is not open at this revision any more
 --   not_allowed   the template is not for this category of case
--- An unsettled reply can be claimed again after its lease, but only for 23 hours: the provider
--- recognises a repeated idempotency key for 24 hours. After that it is "unknown", for a person.
+-- An unsettled reply can be claimed again after its lease, but only while nobody has changed the case
+-- and only for 23 hours: the provider recognises a repeated idempotency key for 24 hours. Otherwise it
+-- becomes "unknown", for a person.
 create function public.support_claim_reply(
   p_case_id uuid, p_revision integer, p_category text, p_template text, p_operation_key text, p_lease_seconds integer
 ) returns table (outcome text, reply_id uuid, state text, attempts integer, recipient uuid)
@@ -82,7 +83,10 @@ begin
       return query select 'held', v_reply.id, v_reply.state, v_reply.attempts, null::uuid;
       return;
     end if;
-    if v_reply.created_at <= now() - interval '23 hours' then
+    -- The first try may have gone out, so a reply that may not be repeated is "unknown". A case that somebody has
+    -- taken over or sorted differently in the meantime stays as they left it.
+    if v_reply.created_at <= now() - interval '23 hours'
+       or (v_case.status, v_case.revision, v_case.category) is distinct from ('waiting', p_revision + 1, p_category) then
       update public.support_replies r set state = 'unknown', updated_at = now() where r.id = v_reply.id;
       update public.support_cases c set status = 'escalated'
        where c.id = p_case_id and c.status = 'waiting' and c.revision = p_revision + 1;
