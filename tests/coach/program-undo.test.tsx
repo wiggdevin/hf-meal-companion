@@ -186,6 +186,7 @@ describe("Undo change on the coach's program card", () => {
 
   /** Sends the first message of the new chat. Returns how to let the answer come. */
   async function sendFirst() {
+    await act(async () => {}); // The buttons can be on screen before the coach listens for a message.
     answers = "hold"; letAnswer = null;
     act(() => { window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text: "Plan dinner" } })); });
     await waitFor(() => expect(letAnswer).not.toBeNull()); const go = letAnswer!;
