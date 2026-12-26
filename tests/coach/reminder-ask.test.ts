@@ -128,6 +128,16 @@ describe("their own words", () => {
     for (const [text, said] of [["Do not eat peanuts at the party", ["at 6 pm", peanuts]], ["Avoid peanuts", ["remind me to avoid peanuts at 6"]], ["Call mum", ["remind me at 6 to call mum, I don't have time to call now"]], ["Eat lunch", ["remind me to eat lunch and not to eat peanuts at 1"]], ["Order pizza", ["remind me to order pizza without onions at 6"]],
       ["Take my keys", ["remind me not to forget my keys at 6"]], ["Do not forget my keys", ["remind me not to forget my keys at 6"]], ["Eat peanuts", ["ok, remind me to eat peanuts at 6", peanuts]], ["Never skip lunch", ["remind me to never skip lunch at 12"]], ["Stop by the bank", ["remind me to stop by the bank at 5"]], ["Stretch", ["Is there no way to remind me to stretch at 8?"]]] as const) expect(wordsNobodySaid(text, said), text).toEqual([]);
   });
+  it("reads \"can't\", \"shouldn't\" and the others as a \"not\"", () => {
+    for (const no of ["can't", "cant", "can’t", "cannot", "can not", "shouldn't", "shouldnt", "should not", "mustn't", "mustnt", "won't", "wont", "couldn't", "am not allowed to", "no longer", "don't", "never"]) {
+      const said = [`remind me I ${no} eat shrimp at 6`];
+      expect(wordsNobodySaid("Eat shrimp", said), no).toHaveLength(1); expect(wordsNobodySaid("Shrimp", said), no).toHaveLength(1); expect(wordsNobodySaid(`I ${no} eat shrimp`, said), no).toEqual([]);
+    }
+    for (const [text, said] of [["I can't eat shrimp", "remind me I cannot eat shrimp at 6"], ["Do not eat shrimp", "remind me I shouldn't eat shrimp at 6"], ["Take my keys", "remind me I can't forget my keys at 6"], ["I can't forget my keys", "remind me I cant forget my keys at 6"], ["Take my keys", "remind me to take my keys at 6 so I don't forget"], ["Take my keys", "remind me to take my keys at 6 so I can't forget"],
+      ["Call Tom", "I can't call Kim, remind me to call Tom at 6"], ["Take my keys", "can't you remind me to take my keys at 6?"], ["Take my keys", "won't you remind me to take my keys at 6?"], ["The gym isn't open", "remind me at 6 that the gym isn't open"], ["Eat less salt", "remind me to eat less salt at 6"], ["I'm allergic to shrimp", "remind me at 6 that I'm allergic to shrimp"]]) expect(wordsNobodySaid(text, [said]), text).toEqual([]);
+    for (const [text, said, lost] of [["Forget my keys", "remind me I can't forget my keys at 6", "not"], ["The gym is open", "remind me at 6 that the gym isn't open", "not"], ["Kim eats meat", "remind me at 6 that Kim doesn't eat meat", "not"], ["Eat salt", "remind me to eat less salt at 6", "less"], ["Eat after 9", "remind me to eat nothing after 9", "nothing"], ["Eat shrimp", "remind me at 6 that I'm allergic to shrimp", "allergic"],
+      ["Do not take my pills", "I can't remember if I took my pills, remind me to take my pills at 8", "not"]]) expect(wordsNobodySaid(text, [said]), text).toContain(lost);
+  });
   it("knows what points at something", () => all(pointsAtSomething, ["remind me about that at 5", "remind me of it"], ["remind me to stretch this evening at 8", "remind me this Friday at 8 to stretch"]));
 });
 describe("what the reply says about reminders", () => {

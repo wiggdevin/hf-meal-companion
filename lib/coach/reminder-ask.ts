@@ -47,7 +47,9 @@ const SMALL = new Set(("a an the to of for and or in on at by with from about my
   + "up out off down back then now please time am pm take get have go remember").split(" "));
 const NUMBERS: Record<string, string> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12" };
 const SHORT: Record<string, string> = { appt: "appointment", txt: "text", msg: "message", dr: "doctor", doc: "doctor", meds: "medication", med: "medication", bday: "birthday", vit: "vitamin", tmrw: "tomorrow" };
-const wordsIn = (text: string): string[] => tidy(text).toLowerCase().replace(/'s\b/g, "").replace(/\b(?:do not|don'?t|never|not)\b/g, " not ").match(/\d+(?:[.,:]\d+)*|\p{L}+/gu) ?? [];
+/** "Can't", "cannot" and "cant" are "can not". */
+const NOTS = /\b(ca|wo|sha|do|does|did|is|are|was|were|has|have|had|could|should|would|must|might|need|ai)n'?t\b/g, WHOLE: Record<string, string> = { ca: "can", wo: "will", sha: "shall", ai: "am" };
+const wordsIn = (text: string): string[] => tidy(text).toLowerCase().replace(/'s\b/g, "").replace(NOTS, (_, verb: string) => `${WHOLE[verb] ?? verb} not`).replace(/\bcannot\b/g, "can not").replace(/\b(?:do not|never|not)\b/g, " not ").match(/\d+(?:[.,:]\d+)*|\p{L}+/gu) ?? [];
 /** "Stretches", "stretching" and "stretch" are one word here. */
 const root = (word: string) => NUMBERS[word] ?? (word.length > 3 ? word.replace(/(?:ies|ing|ed|es|s|y|e)$/, "") : word).replace(/(\p{L})\1$/u, "$1");
 /** One letter wrong, too many or too few in a long word: "strech" is "stretch". */
@@ -60,30 +62,42 @@ function nearly(a: string, b: string): boolean {
   return Math.max(x.length, y.length) <= 1 || (x.length === 2 && x === [...y].reverse().join(""));
 }
 /** The words of a text that say what it is about, each as its root. */
-export const topicWords = (text: string): string[] => wordsIn(text).filter((word) => !SMALL.has(word) && !/^\d/.test(word)).flatMap((word) => [root(word), ...(SHORT[word] ? [root(SHORT[word])] : [])]);
+const NO_TOPIC = new Set("not no can will shall should could would must might did does was were has had".split(" "));
+export const topicWords = (text: string): string[] => wordsIn(text).filter((word) => !SMALL.has(word) && !NO_TOPIC.has(word) && !/^\d/.test(word)).flatMap((word) => [root(word), ...(SHORT[word] ? [root(SHORT[word])] : [])]);
 export const sameWord = (a: string, b: string): boolean => a === b || nearly(a, b);
-const FORGETS = /\b(?:(?:don'?t|do not|never) (?:let me |you )?forget|so (?:that )?i (?:don'?t|do not|won'?t) forget|i (?:don'?t|do not) forget|why don'?t you|(?:can|could|would)n'?t you)\b/gi;
+const FORGETS = /\b(?:(?:don'?t|do not|never) (?:let me |you )?forget|so (?:that )?i (?:don'?t|do not|won'?t|can'?t|cannot) forget|i (?:don'?t|do not) forget|why don'?t you|(?:ca|could|would|wo)n'?t you)\b/gi;
 /** "Not to eat peanuts" has to stay a "not". Of "not to forget the keys" only the first word is denied, because they want the keys. */
-const DENIES = new Set(["not", "no", "without", "avoid", "skip", "stop", "quit"]), DENIED_ALONE = new Set(["forget", "miss", "skip", "stop", "quit"]);
+const DENIES = new Set(["not", "no", "nothing", "none", "neither", "nor", "without", "less", "fewer", "avoid", "allergic", "skip", "stop", "quit"]), DENIED_ALONE = new Set(["forget", "miss", "skip", "stop", "quit"]);
+/** What a message wants, and what it leaves out with which word. "Stop" can leave something out, and "do not stop" is about the stop alone. */
+function wishedIn(said: string): { wanted: Set<string>; denied: Map<string, [by: string, alone?: true]> } {
+  const wanted = new Set<string>(), denied = new Map<string, [by: string, alone?: true]>();
+  for (const part of tidy(said).replace(FORGETS, " ").split(/[.,;:!?\n]+|\b(?:and|but|then|so|because|since|remind(?:ing)?(?: me)?|reminders?|alarms?)\b/i)) {
+    let by = "";
+    for (const word of wordsIn(part)) {
+      if (by && DENIED_ALONE.has(word)) { denied.set(root(word), [by, true]); by = ""; }
+      else if (DENIES.has(word)) by = word;
+      else if (SMALL.has(word) || /^\d/.test(word)) continue;
+      else if (by) denied.set(root(word), [by]);
+      else wanted.add(root(word));
+    }
+  }
+  return { wanted, denied };
+}
 /** The word that leaves something out in the request, when the text has the same thing without such a word. The newest message comes first, and what it wants is wanted. */
 function lostNot(text: string, request: readonly string[]): string | null {
   const words = wordsIn(text), wanted = new Set<string>(), kept = words.some((word) => DENIES.has(word));
   for (const asked of request) {
-    const denied = new Map<string, [by: string, alone?: true]>();
-    for (const part of tidy(asked).replace(FORGETS, " ").split(/[.,;:!?\n]+|\b(?:and|but|then|so|because|since|remind(?:ing)?(?: me)?|reminders?|alarms?)\b/i)) {
-      let by = "";
-      for (const word of wordsIn(part)) {
-        if (by && DENIED_ALONE.has(word)) { denied.set(root(word), [by, true]); by = ""; }
-        else if (DENIES.has(word)) by = word;
-        else if (SMALL.has(word) || /^\d/.test(word)) continue;
-        else if (by) denied.set(root(word), [by]);
-        else wanted.add(root(word));
-      }
-    }
+    const wish = wishedIn(asked);
+    for (const word of wish.wanted) wanted.add(word);
     // "Never skip lunch" needs its "not" beside the "skip".
-    for (const [word, [by, alone]] of denied) if (!wanted.has(word) && !(alone ? words.includes("not") : kept) && words.some((other) => root(other) === word || nearly(root(other), word))) return by;
+    for (const [word, [by, alone]] of wish.denied) if (!wanted.has(word) && !(alone ? words.includes("not") : kept) && words.some((other) => sameWord(root(other), word))) return by;
   }
   return null;
+}
+/** "Do not take my pills", when their "not" is about something else: "I can't remember if I took my pills, remind me to take them." */
+function wrongNot(text: string, request: readonly string[]): boolean {
+  const ours = [...wishedIn(text).denied].flatMap(([word, [by]]) => (by === "not" ? [word] : []));
+  return ours.length > 0 && !request.some((asked) => { const { wanted, denied } = wishedIn(asked); return [...denied.keys()].some((word) => !wanted.has(word) && ours.some((our) => sameWord(our, word))); });
 }
 /**
  * The words of a reminder that nobody said. `request`: the messages that ask for it, the newest first. A number has to be in these, before the
@@ -99,7 +113,7 @@ export function wordsNobodySaid(text: string, said: readonly string[], request: 
     if (/^\d/.test(plain)) return !counted(plain, words[at + 1] && root(words[at + 1]));
     return !SMALL.has(word) && !known.some((other) => other === plain || nearly(plain, other));
   });
-  const lost = lostNot(text, request);
+  const lost = lostNot(text, request) ?? (wrongNot(text, request) ? "not" : null);
   if (lost) unsaid[unsaid.length] = lost;
   return [...new Set(unsaid)];
 }

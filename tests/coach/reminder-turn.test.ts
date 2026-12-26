@@ -273,6 +273,8 @@ describe("a message with two wishes, when a reminder is there", () => {
     const tables = { ...PHONE, reminders: [{ ...row, body: "Take my medication", at_time: "20:00:00" }] }, question = "Does pad thai often have peanuts? Also delete my 8 pm reminder", out = "I deleted your reminder: every weekday at 8:00 pm.";
     expect(await ask(question, [finalStep("Yes, pad thai often has peanuts. Skipping a pill is fine.", { actions: [del] })], { tables })).toMatchObject({ actions: [GONE], said: `Yes, pad thai often has peanuts. ${out}` });
     expect(await ask(question, [finalStep("Skipping a pill is fine.", { actions: [del] })], { tables })).toMatchObject({ actions: [GONE], said: `${LEFT_OUT} ${out}` });
+    // "Not" and "can" are no words of a question.
+    expect(await ask("What can't I eat tonight? Also delete my 8 pm reminder", [finalStep("It can not hurt to wait an hour.", { actions: [del] })], { tables })).toMatchObject({ actions: [GONE], said: `${LEFT_OUT} ${out}` });
   });
   it("does not say \"done\" right after a reminder was set, with nothing done", async () => {
     const THREAD = "3f1b1a2c-0000-4000-8000-000000000a03", tables = { ...THERE, coach_threads: [{ id: THREAD, user_id: "u1", kind: "chat", deleted_at: null, summary: null }], coach_messages: [
