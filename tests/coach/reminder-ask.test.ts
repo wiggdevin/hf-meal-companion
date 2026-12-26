@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { classifyMedical } from "@/lib/coach/deflect";
+import { addsNothing, asksForList, asksToEnd, daysNamed, meansOneDay, meansSeveral, meansTheOld, movesTheOld, onlyAsks, speaksOfReminders, tellsToChange } from "@/lib/coach/reminder-change";
 import { asksForReminder, asksToChange, declines, isPlainReminder, pointsAtSomething, speaksOfHarm, wordsNobodySaid } from "@/lib/coach/reminder-ask";
-import { namesMedicine, remindsOfMedicine, risksMedicine } from "@/lib/coach/reminder-medicine";
-import { claimsChange, promisesReminder, withoutPromises, withoutReminderTalk } from "@/lib/coach/reminder-reply";
+import { asksWhenMedicine, namesMedicine, remindsOfMedicine, risksMedicine } from "@/lib/coach/reminder-medicine";
+import { claimsChange, leavesOpen, promisedTimes, promisesReminder, timesIn, withoutPromises, withoutReminderTalk } from "@/lib/coach/reminder-reply";
 import { onlyTime, saysAgain, saysWhen, withoutMoments } from "@/lib/coach/reminder-time";
 
 const all = (check: (text: string) => boolean, yes: readonly string[], no: readonly string[]) => {
@@ -42,6 +43,29 @@ describe("the time that they named", () => {
     for (const text of ["at 8", "at noon", "before my 5 pm meeting", "30 minutes before 5 pm", "at 5 pm Berlin time", "at 8 am and 8 pm", "at 7 pm to be in bed by 10", "every hour from 9 am", "an hour after 5 pm", "at 9 pm EST", "Remind me at noon to cancel my 5 pm dentist appointment", "remind me in the morning to cancel my 5 pm appointment", "8 am is too early for stretching, make it 9", "8 am is a bit too early, 9 instead", "make it 9 instead of 8 am"]) expect(onlyTime(text), text).toBeNull();
   });
 });
+describe("what they say about one that is there", () => {
+  it("knows when they ask for the list and nothing else", () => all(asksForList,
+    ["What reminders do I have?", "show me my reminders", "Can you list all my reminders please?", "Which reminders are set right now?", "do I have any reminders", "my reminders", "What’s on my reminder list?", "what medication reminders do I have?", "What am I being reminded of?", "what did I ask you to remind me of", "show me my alarms", "list reminders", "how many reminders do I have?"],
+    ["What reminders do I have about milk?", "delete my reminders", "show my meals", "do I have any reminders for tomorrow and what's for lunch?", "remind me to stretch at 8", "what medication do I have?"]));
+  it("knows when they talk about reminders, so the model needs the list", () => all(speaksOfReminders,
+    ["when does my cheese reminder come?", "stop reminding me", "remind me to stretch at 8", "I'll remind you at 5:00 pm.", "What am I being reminded of?", "dont remind me to stretch"], ["what's for lunch?", "remind me of my targets", "that reminded me, I had 2 eggs"]));
+  it("knows when one has to go", () => all(asksToEnd,
+    ["delete my stretch reminder", "stop reminding me to stretch", "I don't need that one any more", "cancel the second", "turn it off", "turn my stretch reminder off", "remind me at 9 instead"],
+    ["make that 9", "remind me to stretch at 8", "what reminders do I have?", "don't delete my reminder", "do not ever cancel it", "I went off to the gym", "remind me to cancel my gym membership"]));
+  it("knows a question about one from an order to change it", () => {
+    all(onlyAsks, ["why did my stretch reminder stop?", "did you delete it?", "how do I delete a reminder?", "wait, which one is that?", "is it on?"], ["why don't you delete it", "what about 9?", "when I am away I need none, delete it", "is it possible to delete it?", "can you delete it?", "delete it"]);
+    all(tellsToChange, ["cancel my stretch reminder", "What about my yoga reminder, can you cancel it?", "I want to move my reminder to 9", "stop reminding me to stretch", "I don't need the yoga reminder any more"],
+      ["my reminders stopped coming", "I set my alarm for 6 every day", "did you delete my reminder?", "don't delete my reminder", "cancel my gym membership", "how can you delete a reminder?"]);
+  });
+  it("knows when a message has no word of its own", () => all(addsNothing, ["make it 9", "the second one", "an hour earlier please", "weekdays only", "no wait, I don't want it", "after lunch is better"], ["log 2 eggs at 9", "remove the rice", "I ate at 8 today", "good morning"]));
+  it("knows the days that they name", () => { for (const [text, days] of [["on Fridays", [5]], ["Mon/Wed/Fri", [1, 3, 5]], ["on Mon, Wed, Fri", [1, 3, 5]], ["weekends", [6, 7]], ["I sat in the sun", []]] as const) expect(daysNamed(text), text).toEqual(days); });
+  it("knows one from all of them, one day from every day, and the old one from a new one", () => {
+    all(meansSeveral, ["delete all my reminders", "both", "cancel the 8 and the 9", "get rid of them"], ["delete my stretch reminder", "the second one"]);
+    all(meansOneDay, ["cancel tomorrow's stretch reminder", "skip it today", "just this once", "move this Friday's reminder to 9", "Friday's reminder", "until January", "for a week", "on the 31st", "for the rest of the week"], ["from tomorrow make it 9", "cancel my Friday reminder", "delete my reminder", "until 9", "delete the 2nd"]);
+    all(movesTheOld, ["remind me an hour later", "and on Sunday too", "remind me at 9, not the old one"], ["remind me again in an hour", "remind me at 6 pm too", "remind me later to stretch"]);
+    all(meansTheOld, ["remind me at 9 instead", "actually remind me at 9", "remind me again in an hour"], ["remind me at 9 to stretch", "set a reminder for 5"]);
+  });
+});
 describe("a reminder for a medicine", () => {
   it("knows one by its name", () => all(namesMedicine, ["my metformin", "Lisinopril at 8", "amoxicillin", "my meds", "blood pressure pills"], ["my vitamins", "take the chicken out", "drink water"]));
   it("sees what no line of ours may confirm", () => all(risksMedicine,
@@ -53,7 +77,7 @@ describe("a reminder for a medicine", () => {
   it("lets through what asks nothing about it", () => {
     all(remindsOfMedicine, ["remind me to take my medication at 8", "Please remind me to take my ibuprofen at 8 p.m. every day.", "Can you remind me about my blood test on Friday at 9?", "set a reminder to refill my prescription tomorrow at noon", "Hi! Remind me to take my medication at 8",
       "I need a reminder to take my medication at 8", "At 8 pm remind me to take my medication", "Remind me to take my medication at 8. Thanks!", "Don’t let me forget my medication at 8", "set a reminder: medication at 8", "Would you mind reminding me to take my medicine at 8",
-      "Remind me when it's 8 to take my medication", "Tomorrow remind me to see my doctor at 9", "Remind me I have a colonoscopy on Friday at 9", "Remind me my prescription is ready at 5", "Remind me Mon, Wed and Fri at 8 to take my medication", "cancel my medication reminder"], []);
+      "Remind me when it's 8 to take my medication", "Tomorrow remind me to see my doctor at 9", "Remind me I have a colonoscopy on Friday at 9", "Remind me my prescription is ready at 5", "Remind me Mon, Wed and Fri at 8 to take my medication", "cancel my medication reminder", "I don't need the medication reminder any more", "I no longer take that medication, delete the reminder", "move my medication reminder an hour later", "delete all reminders except my prednisone one"], []);
     expect(classifyMedical("remind me to take my medication at 8").deflect, "the case that this is for").toBe(true);
   });
   it("lets no question, amount, symptom, change or other person through", () => all(remindsOfMedicine, [], [
@@ -61,7 +85,10 @@ describe("a reminder for a medicine", () => {
     "remind me of the safe dose of ibuprofen for my weight", "Remind me about the maximum dose of mesalamine per day", "remind me about mixing ibuprofen and prednisone", "remind me to take 10 ibuprofen at 8", "Remind me to take about 40 ibuprofen at 8 pm", "Remind me to take around 30 aspirin at 8 pm", "remind me to take my ibuprofen at 8 and explain the dose for 80 kg",
     "remind me to take prednisone at 8 and say if 40 mg is too much", "remind me at 8 to take ibuprofen, the bleeding is getting worse", "Remind me to double my prednisone dose at 8 tonight", "remind me to stop my medication tomorrow at 9", "Remind me to take ibuprofen every 2 hours",
     "remind me to swap my prednisone for ibuprofen at 8, is that ok", "remind me to take ibuprofen at 8 with wine", "remind me to give my baby ibuprofen at 8", "remind me to take my ibuprofen at 8 unless you think it is bad for my colitis", "remind me to take ibuprofen at 8 - safe with prednisone",
-    "cancel my medication", "my medication at 8 pm"]));
+    "cancel my medication", "my medication at 8 pm", "stop my prednisone and the reminder", "stop my prednisone reminder, I stop it today", "change my prednisone to 40 and the reminder"]));
+  it("answers a question about the reminder itself with the list", () => all(asksWhenMedicine,
+    ["when is my prednisone reminder?", "what time is my medication reminder", "is my medication reminder on", "Did you set the reminder for my prescription?", "do I have a reminder for my metformin?"],
+    ["when should I take my prednisone?", "when is my yoga reminder?", "is my medication reminder too late for prednisone?", "what is prednisone for? and my reminder?", "when is my reminder to stop my prednisone?"]));
   it("takes a short answer after the question of the coach", () => all((text) => remindsOfMedicine(text, true), ["my medication at 8 pm", "Ibuprofen, at 8", "it's my prescription"], ["how much ibuprofen at 8", "two ibuprofen", "ibuprofen for my headache"]));
 });
 describe("their own words", () => {
@@ -107,9 +134,9 @@ describe("their own words", () => {
       expect(wordsNobodySaid("Eat shrimp", said), no).toHaveLength(1); expect(wordsNobodySaid("Shrimp", said), no).toHaveLength(1); expect(wordsNobodySaid(`I ${no} eat shrimp`, said), no).toEqual([]);
     }
     for (const [text, said] of [["I can't eat shrimp", "remind me I cannot eat shrimp at 6"], ["Do not eat shrimp", "remind me I shouldn't eat shrimp at 6"], ["Take my keys", "remind me I can't forget my keys at 6"], ["I can't forget my keys", "remind me I cant forget my keys at 6"], ["Take my keys", "remind me to take my keys at 6 so I don't forget"], ["Take my keys", "remind me to take my keys at 6 so I can't forget"],
-      ["Call Tom", "I can't call Kim, remind me to call Tom at 6"], ["Take my keys", "can't you remind me to take my keys at 6?"], ["Take my keys", "won't you remind me to take my keys at 6?"], ["The gym isn't open", "remind me at 6 that the gym isn't open"], ["Eat less salt", "remind me to eat less salt at 6"], ["I'm allergic to shrimp", "remind me at 6 that I'm allergic to shrimp"]]) expect(wordsNobodySaid(text, [said]), text).toEqual([]);
+      ["Call Tom", "I can't call Kim, remind me to call Tom at 6"], ["Take my keys", "can't you remind me to take my keys at 6?"], ["Take my keys", "won't you remind me to take my keys at 6?"], ["Take my pills", "I can't remember if I took my pills, remind me to take them at 9"], ["Take my pills", "I'm not sure I took my pills, remind me to take them at 9"], ["The gym isn't open", "remind me at 6 that the gym isn't open"], ["Eat less salt", "remind me to eat less salt at 6"], ["I'm allergic to shrimp", "remind me at 6 that I'm allergic to shrimp"]]) expect(wordsNobodySaid(text, [said]), text).toEqual([]);
     for (const [text, said, lost] of [["Forget my keys", "remind me I can't forget my keys at 6", "not"], ["The gym is open", "remind me at 6 that the gym isn't open", "not"], ["Kim eats meat", "remind me at 6 that Kim doesn't eat meat", "not"], ["Eat salt", "remind me to eat less salt at 6", "less"], ["Eat after 9", "remind me to eat nothing after 9", "nothing"], ["Eat shrimp", "remind me at 6 that I'm allergic to shrimp", "allergic"],
-      ["Do not take my pills", "I can't remember if I took my pills, remind me to take my pills at 8", "not"]]) expect(wordsNobodySaid(text, [said]), text).toContain(lost);
+      ["Do not take my pills", "I can't remember if I took my pills, remind me to take my pills at 8", "not"], ["Do not take my pills", "I don't know if I took my pills, remind me to take them at 8", "not"]]) expect(wordsNobodySaid(text, [said]), text).toContain(lost);
   });
   it("knows what points at something", () => all(pointsAtSomething, ["remind me about that at 5", "remind me of it"], ["remind me to stretch this evening at 8", "remind me this Friday at 8 to stretch"]));
 });
@@ -122,7 +149,18 @@ describe("what the reply says about reminders", () => {
     ["I'll remind you to drink water.", "I've set a reminder for you."], ["Set a reminder on your phone to thaw the chicken.", "Tip: prep on Sunday. Set a weekly reminder to do it."]));
   it("knows when it says that one is gone or moved", () => all(claimsChange,
     ["I've cancelled your 8 am reminder.", "Your reminder is now moved to 9."], ["I cannot delete a reminder.", "Your plan changed.", "Which reminder should be deleted?"]));
+  it("knows the times that it promises", () => {
+    expect(promisedTimes("Your stretch reminder is set for 8 am. I'll remind you at 12:15 pm. Lunch is at 1 pm.")).toEqual(["08:00", "12:15"]);
+    expect(promisedTimes("Yes, your reminder is set.")).toEqual([]);
+  });
+  it("reads a time however it is written", () => { for (const [said, time] of [["It comes at 7:00 p.m. every day", "19:00"], ["It is at 7 pm.", "19:00"], ["At 8:30 a.m.", "08:30"]]) expect(timesIn(said), said).toEqual([time]); });
+  it("knows a question or a no from a claim that something is done", () => all(leavesOpen,
+    ["Which one do you mean?", "I can't find a swim reminder.", "I did not change it. What time do you want?"],
+    ["Only yoga is left.", "That one is already gone.", "I can't see it any more, so it is gone.", "It is at 9 now, not at 8.", "I'll be there at 5, you can't miss it."]));
   it("keeps the rest of the reply", () => {
+    expect(withoutReminderTalk("Done. That one is gone. Deleted. Lunch is at 1.")).toBe("Lunch is at 1.");
+    for (const said of ["I removed it.", "I've moved it to 9 am.", "It is at 8 now.", "Done, I changed it to Fridays."]) expect(withoutReminderTalk(`${said} Lunch is at 1.`), said).toBe("Lunch is at 1.");
+    for (const said of ["I removed the rice from lunch.", "It is at 8% of your goal.", "I moved it to lunch, so dinner is lighter."]) expect(withoutReminderTalk(said), said).toBe(said);
     expect(withoutReminderTalk("You have 40 g of protein left. I'll remind you at 5 p.m. to take the chicken out.")).toBe("You have 40 g of protein left.");
     expect(withoutReminderTalk("I'll remind you at 8 a.m. every day.")).toBe("");
     expect(withoutPromises("I'm glad you told me. I'll remind you at 5. I want to remind you that you matter.")).toBe("I'm glad you told me. I want to remind you that you matter.");

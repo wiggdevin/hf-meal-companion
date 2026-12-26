@@ -9,3 +9,6 @@ export const wishesOf = (text: string): string[] => tidy(text).split(NEXT).filte
 const TO_DO = /(\b(?:remind|ping|nudge|buzz|notify|alert|wake|text|message|tell) me\b[^.?!;\n]*?)\b(?:to|about|that)\b.*$/i;
 /** "Remind me to put the party in my calendar" without what they want to remember. */
 export const withoutTheTask = (wish: string): string => wish.replace(TO_DO, "$1");
+const NEW = new RegExp(`^(?:(?:and|then|plus|but) )?${ASIDE}${BEGINS}\\b`, "i");
+/** Starts with an order or a question of its own. "I am away tomorrow" goes with the wish before it. */
+export const beginsAnew = (wish: string): boolean => NEW.test(wish);

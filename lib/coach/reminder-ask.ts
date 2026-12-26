@@ -17,10 +17,10 @@ const ASKS = anyOf(
 export const asksForReminder = (text: string): boolean => ASKS.test(tidy(text).replace(NONE, " "));
 /** Wants one that is there gone or another way, and no new one. */
 export const CHANGE = "(?:change|move|shift|push|edit|update|reschedule|switch|delay|postpone|make|set|cancel|delete|remove|stop|clear|drop|end|get rid of|turn off)";
-const CHANGES = anyOf(`\\b${CHANGE}\\b[^.?!\\n]*\\b(?:my|the|that|this|all|those|these|your)\\b[^.?!\\n]*\\b${NOUN}\\b`, "\\bstop reminding me\\b");
+const CHANGES = anyOf(`\\b${CHANGE}\\b[^.?!\\n]*\\b(?:my|the|that|this|all|those|these|your|[a-z]+'s)\\b[^.?!\\n]*\\b${NOUN}\\b`, "\\bstop reminding me\\b");
 export const asksToChange = (text: string): boolean => CHANGES.test(tidy(text)) && !asksForReminder(text);
 /** Says no to a question about a reminder. "No, at 9" does not. */
-export const declines = (text: string): boolean => /\b(?:never ?mind|forget (?:it|that|about)|cancel|leave it|skip it|no need|don'?t)\b/i.test(tidy(text)) || (/^\W*(?:no|nope|nah)\b/i.test(text) && !saysWhen(text));
+export const declines = (text: string): boolean => /\b(?:never ?mind|forget (?:it|that|about)|cancel|leave it|keep (?:it|them|that|this|both|all)(?! (?:but|at|to)\b)|skip it|no need|not yet|don'?t)\b/i.test(tidy(text)) || (/^\W*(?:no|nope|nah)\b/i.test(text) && !saysWhen(text));
 
 const MEDICINE = "(?:insulin|pills?|tablets?|meds|medications?|medicines?|doses?)";
 /** Never put on a phone as a reminder, whoever asked for it: harm to themselves, purging, and a change to a medicine. */
@@ -61,7 +61,11 @@ function nearly(a: string, b: string): boolean {
   const x = a.slice(from, a.length - back), y = b.slice(from, b.length - back);
   return Math.max(x.length, y.length) <= 1 || (x.length === 2 && x === [...y].reverse().join(""));
 }
-const FORGETS = /\b(?:(?:don'?t|do not|never) (?:let me |you )?forget|so (?:that )?i (?:don'?t|do not|won'?t|can'?t|cannot) forget|i (?:don'?t|do not) forget|why don'?t you|(?:ca|could|would|wo)n'?t you)\b/gi;
+/** The words of a text that say what it is about, each as its root. */
+const NO_TOPIC = new Set("not no can will shall should could would must might did does was were has had".split(" "));
+export const topicWords = (text: string): string[] => wordsIn(text).filter((word) => !SMALL.has(word) && !NO_TOPIC.has(word) && !/^\d/.test(word)).flatMap((word) => [root(word), ...(SHORT[word] ? [root(SHORT[word])] : [])]);
+export const sameWord = (a: string, b: string): boolean => a === b || nearly(a, b);
+const FORGETS = /\b(?:(?:don'?t|do not|never) (?:let me |you )?forget|so (?:that )?i (?:don'?t|do not|won'?t|can'?t|cannot) forget|i (?:don'?t|do not) forget|why don'?t you|(?:ca|could|would|wo)n'?t you|i (?:can'?t|cannot|don'?t|do not) (?:remember|recall|know)|(?:i'?m|i am) not sure)\b/gi;
 /** "Not to eat peanuts" has to stay a "not". Of "not to forget the keys" only the first word is denied, because they want the keys. */
 const DENIES = new Set(["not", "no", "nothing", "none", "neither", "nor", "without", "less", "fewer", "avoid", "allergic", "skip", "stop", "quit"]), DENIED_ALONE = new Set(["forget", "miss", "skip", "stop", "quit"]);
 /** What a message wants, and what it leaves out with which word. "Stop" can leave something out, and "do not stop" is about the stop alone. */
@@ -79,7 +83,6 @@ function wishedIn(said: string): { wanted: Set<string>; denied: Map<string, [by:
   }
   return { wanted, denied };
 }
-const same = (one: string, other: string) => one === other || nearly(one, other);
 /** The word that leaves something out in the request, when the text has the same thing without such a word. The newest message comes first, and what it wants is wanted. */
 function lostNot(text: string, request: readonly string[]): string | null {
   const words = wordsIn(text), wanted = new Set<string>(), kept = words.some((word) => DENIES.has(word));
@@ -87,14 +90,14 @@ function lostNot(text: string, request: readonly string[]): string | null {
     const wish = wishedIn(asked);
     for (const word of wish.wanted) wanted.add(word);
     // "Never skip lunch" needs its "not" beside the "skip".
-    for (const [word, [by, alone]] of wish.denied) if (!wanted.has(word) && !(alone ? words.includes("not") : kept) && words.some((other) => same(root(other), word))) return by;
+    for (const [word, [by, alone]] of wish.denied) if (!wanted.has(word) && !(alone ? words.includes("not") : kept) && words.some((other) => sameWord(root(other), word))) return by;
   }
   return null;
 }
 /** "Do not take my pills", when their "not" is about something else: "I can't remember if I took my pills, remind me to take them." */
 function wrongNot(text: string, request: readonly string[]): boolean {
   const ours = [...wishedIn(text).denied].flatMap(([word, [by]]) => (by === "not" ? [word] : []));
-  return ours.length > 0 && !request.some((asked) => { const { wanted, denied } = wishedIn(asked); return [...denied.keys()].some((word) => !wanted.has(word) && ours.some((our) => same(our, word))); });
+  return ours.length > 0 && !request.some((asked) => { const { wanted, denied } = wishedIn(asked); return [...denied.keys()].some((word) => !wanted.has(word) && ours.some((our) => sameWord(our, word))); });
 }
 /**
  * The words of a reminder that nobody said. `request`: the messages that ask for it, the newest first. A number has to be in these, before the

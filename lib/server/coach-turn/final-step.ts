@@ -29,7 +29,8 @@ import { asksTime, claimsFree, doubtsFree, LOOK_FIRST, READ_FIRST, withoutFree, 
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
-import { besideReminders, remindsHere, settleReminders } from "@/lib/server/coach-turn/reminder-gate";
+import { besideReminders } from "@/lib/server/coach-turn/reminder-beside";
+import { remindsHere, settleReminders } from "@/lib/server/coach-turn/reminder-gate";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { remindersOn } from "@/lib/server/vapid";
@@ -75,8 +76,10 @@ export async function settleFinalStep(
   const vouched = remindsHere(turn.question, cardShown, finalStep.actions), reminds = vouched || remindersOn();
   // "Put dinner in my calendar and remind me at 5": the reminder says nothing about the dinner.
   const beside = vouched ? besideReminders(turn.question) : turn.question, both = beside !== turn.question;
-  const talk = { said: beside, before: env.lastCoachMessage, card: env.calendarCard, acted: finalStep.actions?.some((a) => !both || a.kind !== "set_reminder") || (!both && state.reminderRefused !== null), reminds, vouched }, said = sanitiseReply(finalStep.text);
-  const line = calendarLine(said, talk) ?? (both && said === (state.reminderSaid ?? state.reminderRefused) ? leftOut(talk) : null);
+  const talk = { said: beside, before: env.lastCoachMessage, card: env.calendarCard, acted: finalStep.actions?.some((a) => !both || (a.kind !== "set_reminder" && a.kind !== "delete_reminder")) || (!both && state.reminderRefused !== null), reminds, vouched };
+  // Our own line about the reminder is true, so it stands apart from what is checked here.
+  const whole = sanitiseReply(finalStep.text), ours = (vouched && (state.reminderSaid ?? state.reminderRefused)) || "", own = ours && whole.endsWith(ours) ? ours : "", said = whole.slice(0, whole.length - own.length).trim();
+  const line = calendarLine(said, talk) ?? (both && !said ? leftOut(talk) : null);
   const free: FreeTalk = { ...env.calendar, today: turn.clock.date, said: turn.question, read: state.busyDays };
   const noLook = !state.busyDays.length && state.toolCalls.some((c) => c.name === "get_busy_times");
   if (round < TURN_LIMITS.maxToolCalls) {
@@ -88,8 +91,8 @@ export async function settleFinalStep(
     if (time) { state.freeCorrectionRequested = true; state.transcript.push(madeUp || free.state !== "connected" ? LOOK_FIRST : READ_FIRST); }
     if (calendar || time) return "retry";
   }
-  if (cardShown) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
-  else if (!post && line) finalStep.text = besideCalendar(said, talk, line);
+  if (cardShown) finalStep.text = [besideCalendar(said, talk, CALENDAR_READY), own].filter(Boolean).join(" ");
+  else if (!post && line) finalStep.text = [besideCalendar(said, talk, line), own].filter(Boolean).join(" ");
   if (post) { finalStep.text = besidePost(sanitiseReply(finalStep.text), turn.question, postReady(post)); finalStep.suggestions = []; }
   else if (!cardShown && claimsPosted(sanitiseReply(finalStep.text), { said: turn.question, before: env.lastCoachMessage, card: env.postCard })) {
     if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(env.postCard ? CARD_CORRECTION : POST_CORRECTION); return "retry"; }
@@ -123,7 +126,7 @@ export async function settleFinalStep(
     loggedNames, groundedLogged, pendingActions);
   const groundedFinal = await beforeDeadline(async () => {
     const grounded = await groundAndExpandActions(userId, pendingActions, profile, {
-      searchFoods: turnPorts.searchFoods, newActionId: newId, training: { plan: req.trainingPlan, today: kit.blocks.today },
+      searchFoods: turnPorts.searchFoods, newActionId: newId, knownReminders: env.reminders, training: { plan: req.trainingPlan, today: kit.blocks.today },
       clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
       workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),

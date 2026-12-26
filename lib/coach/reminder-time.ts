@@ -23,6 +23,10 @@ const TIMES = new RegExp([...MOMENT, `\\b(?:(?:every|each|on|next|this|in the|th
 export const withoutMoments = (text: string): string => tidy(text).replace(MOMENTS, " ");
 export const withoutTimes = (text: string): string => tidy(text).replace(TIMES, " ");
 
+/** "On the 31st", "Dec 5". "The 2nd" can be the second one of a list. */
+export const saysDate = (text: string): boolean => A_DATE.test(tidy(text));
+const A_DATE = anyOf("\\bon (?:the )?\\d{1,2}(?:st|nd|rd|th)\\b", ...MOMENT.slice(6));
+
 /** Beside such words the clock is not when it has to come: "at noon to cancel my 5 pm appointment", "8 am is too early, make it 9". */
 const ELSEWHERE = /\b(?:noon|midday|midnight|instead of|[ap]m (?:is|was|seems|feels)(?: \w+){0,2} too|(?:it|that) \d{1,2}(?!\d|(?:[:.]\d{2})? ?[ap]m)|(?:my|our|their|the|this|that) \d{1,2}(?:[:.]\d{2})? ?[ap]m [a-z]+)\b/i;
 /** The one time that they named, as "17:00". Null when there is more than one, when it has no am or pm, or when it is counted from ("before 5 pm", "5 pm Berlin time"). */

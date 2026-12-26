@@ -15,6 +15,8 @@ const cake = { ...food, foodRefId: REF2, name: "cake", grams: 80, kcalPer100g: 3
 const act = (actionId: string, body: Record<string, unknown>, flagged: string[] = []) =>
   ({ actionId, flagged, ...body }) as unknown as CoachAction;
 
+export const STRETCH = { id: "3f1b1a2c-0000-4000-8000-000000000777", text: "Stretch", time: "08:00", date: null, days: [1, 3], zone: "UTC" };
+
 export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a1", { kind: "log_meal", date: TODAY, slot: "meal-1", title: "Chicken", items: [chicken] }),
   act("a2", { kind: "log_meal", date: TODAY, slot: "snack", title: "Cake & chicken",
@@ -60,6 +62,8 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a42", { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [chicken] }, { date: "2026-09-19", slot: "meal-4", title: "Chicken & cake", items: [chicken, cake] }] }, ["cake"]),
   act("a43", { kind: "set_reminder", text: "Take the chicken out", time: "17:00", date: TODAY }),
   act("a44", { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 2, 3, 4, 5] }),
+  act("a45", { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [0], was: STRETCH }), act("a46", { kind: "delete_reminder", reminders: [STRETCH] }),
+  act("a47", { kind: "delete_reminder", reminders: [STRETCH, { ...STRETCH, text: "Take the chicken out", date: TODAY, days: null }] }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -127,6 +131,7 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("plan_meals", { stringArgs: ["2026-09-18 dinner | Chicken | chicken 180", "2026-09-19 meal-4 | Eggs | 2 eggs"] }), w("plan_meals"),
   w("set_reminder", { date: "2026-09-12", stringArgs: [" Take the  chicken out ", "17:00"] }), w("set_reminder", { stringArgs: ["Stretch", "8:00"] }),
   w("set_reminder", { date: "2026-09-12", weekdays: [0], stringArgs: ["Stretch", "08:00"] }), w("set_reminder", { stringArgs: ["Stretch"] }),
+  w("set_reminder", { entryId: STRETCH.id, weekdays: [2], stringArgs: ["Stretch", "08:00"] }), w("delete_reminder", { stringArgs: [STRETCH.id] }), w("delete_reminder", { stringArgs: ["1"] }), w("delete_reminder"),
   w("set_reminder", { stringArgs: ["x".repeat(141), "08:00"] }), w("set_reminder", { stringArgs: ["Stretch", "5 pm"] }), w("set_reminder", { stringArgs: ["Stretch", "8"] }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];

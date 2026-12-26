@@ -3,13 +3,14 @@ import { MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
 import { needsDoctor } from "@/lib/coach/everyday-asks";
 import { asksMedicineDose } from "@/lib/coach/medicine-questions";
 import { asksForReminder, asksToChange } from "@/lib/coach/reminder-ask";
+import { speaksOfReminders } from "@/lib/coach/reminder-change";
 import { namesMedicine, remindsOfMedicine, risksMedicine } from "@/lib/coach/reminder-medicine";
 import { saysWhen } from "@/lib/coach/reminder-time";
 import { byModel } from "@/lib/provenance";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { ModelState } from "@/lib/server/coach-turn/model-state";
 import type { TurnOutcome } from "@/lib/server/coach-turn/outcome";
-import { asksAbout, IN_SETTINGS, NO_TIME, NOT_SET } from "@/lib/server/coach-turn/reminder-gate";
+import { asksAbout, KEPT, NO_TIME, NOT_SET } from "@/lib/server/coach-turn/reminder-gate";
 import type { Started } from "@/lib/server/coach-turn/setup";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { remindersOn } from "@/lib/server/vapid";
@@ -28,7 +29,7 @@ export async function whoAnswers(turn: OpenTurn, started: Started): Promise<Turn
   const { question, req } = turn, rest = deflect(turn) ?? "model";
   if (rest === "model" && !namesMedicine(question)) return rest;
   const risks = risksMedicine(question);
-  if (risks && asksForReminder(question)) return TO_THE_DOCTOR;
+  if (risks && speaksOfReminders(question)) return TO_THE_DOCTOR;
   if (!remindersOn() || question !== req.text) return rest;
   if (remindsOfMedicine(question)) return "lines";
   if (!risks && !remindsOfMedicine(question, true)) return rest;
@@ -37,11 +38,11 @@ export async function whoAnswers(turn: OpenTurn, started: Started): Promise<Turn
   return risks ? TO_THE_DOCTOR : "lines";
 }
 
-/** The answer to such a request says when the reminder comes, or why none is set. It has no word, card or food of the model. */
+/** The answer to such a request says when the reminder comes, that it is gone, or why nothing was done. It has no word, card or food of the model. */
 export function medicineReply(question: string, state: ModelState): TurnOutcome {
-  const actions = state.actions.filter((action) => action.kind === "set_reminder");
+  const actions = state.actions.filter((action) => action.kind === "set_reminder" || action.kind === "delete_reminder");
   const content = actions.length ? state.reminderSaid : state.reminderSaid ? NOT_SET
-    : state.reminderRefused ?? (asksToChange(question) ? IN_SETTINGS : asksForReminder(question) && !saysWhen(question) ? NO_TIME : null);
+    : state.reminderRefused ?? (asksToChange(question) ? KEPT : asksForReminder(question) && !saysWhen(question) ? NO_TIME : null);
   if (!content) return TO_THE_DOCTOR;
   return { kind: "fast_path", content, messages: "full", provenance: byModel("coach"), telemetry: async () => undefined,
     toolCalls: { calls: [], actions, suggestions: [], composed: [] },
