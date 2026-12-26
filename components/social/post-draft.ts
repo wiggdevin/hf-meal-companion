@@ -26,15 +26,21 @@ export function keepOutcome(account: AccountHandle, draftId: string, outcome: Po
   writeAccountItem(account, ITEM, JSON.stringify(Object.fromEntries([...others.slice(1 - KEPT), [draftId, outcome]])));
 }
 
-async function mealPicture({ entryId }: MealPhoto): Promise<Blob> {
-  const url = await entryThumbnailUrl(entryId), res = url ? await fetch(url).catch(() => null) : null;
-  if (!res?.ok) throw new Error("That photo could not be loaded. Check your connection, or choose another photo.");
-  return res.blob();
+const PICTURE_MAX_MS = 20_000;
+export async function pictureAt(url: string | null): Promise<Blob> {
+  try {
+    const res = url ? await fetch(url, { signal: AbortSignal.timeout(PICTURE_MAX_MS) }) : null;
+    if (res?.ok) return await res.blob();
+  } catch { /* Said below. */ }
+  throw new Error("That photo could not be loaded. Check your connection, or choose another photo.");
 }
 /** Drawn again as a JPEG: a smaller file, and nothing in it but the picture. */
 const phonePicture = (file: File): Promise<Blob> => resizeImage(file).catch(() => {
   throw new Error("That photo could not be read. Choose a JPEG, PNG or WebP photo.");
 });
+/** A Blob that is no File is the published photo, as it is. */
+export const pictureOf = async (photo: MealPhoto | Blob): Promise<Blob> =>
+  photo instanceof File ? phonePicture(photo) : photo instanceof Blob ? photo : pictureAt(await entryThumbnailUrl(photo.entryId));
 
 /** `account` is the one the card was opened for. */
 export async function publishDraft({ account, draftId, caption, photo, tribe }: {
@@ -45,7 +51,7 @@ export async function publishDraft({ account, draftId, caption, photo, tribe }: 
   // Someone else can sign in on this phone while a step runs. Nothing of this person goes on under their name.
   assertCurrent(account);
   if (!photo) return (await createSocialPost({ kind: "tip", caption, tribe, requestId })).post;
-  const picture = await (photo instanceof File ? phonePicture(photo) : mealPicture(photo));
+  const picture = await pictureOf(photo);
   assertCurrent(account);
   const mimeType = ["image/png", "image/webp"].find((type) => type === picture.type) ?? "image/jpeg";
   const upload = await requestUploadUrl({ mimeType, byteLength: picture.size });

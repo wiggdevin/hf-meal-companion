@@ -44,7 +44,7 @@ import type { IntentRead } from "@/lib/server/coach-turn/intent";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks, type TurnOutcome } from "@/lib/server/coach-turn/outcome";
-import { POST_READY } from "@/lib/server/coach-turn/post-claim";
+import { postReady } from "@/lib/server/coach-turn/post-claim";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules } from "@/lib/server/rules-stamp";
 import type { CoachSuggestion } from "@/lib/coach/types";
@@ -165,7 +165,8 @@ export async function modelReply(
     if (next && chips) { content = reaskMessage(held, next.foods); blocks = [...blocks, chips]; }
   }
   // The post stays when the rest of the answer does not.
-  if (blocks.some((b) => b.kind === "post_draft") && !content.includes(POST_READY)) content = `${POST_READY} ${content}`;
+  const post = blocks.find((b) => b.kind === "post_draft"), ready = post ? postReady(post) : "";
+  if (!content.includes(ready)) content = `${ready} ${content}`;
 
   // Fail closed on the events that the model wrote on a card: the food rules read every word.
   const eventCard = blocks.find((b) => b.kind === "calendar_events");
