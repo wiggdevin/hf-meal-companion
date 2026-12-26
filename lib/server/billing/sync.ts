@@ -87,7 +87,8 @@ async function moneyIsBack(provider: SyncDeps["provider"], subscriptionRef: stri
   if (payment === null) return false;
   const behind = (await allMovements(provider, payment))
     .filter((m) => m.status !== "failed" && ["charge", "refund", "dispute"].includes(m.kind));
-  return behind.length > 0 && behind.reduce((sum, m) => sum + m.grossMinor, 0) <= 0;
+  // A refund can have its movement before the payment has one. Without the payment nothing can be compared yet.
+  return behind.some((m) => m.kind === "charge" && m.grossMinor > 0) && behind.reduce((sum, m) => sum + m.grossMinor, 0) <= 0;
 }
 
 async function allMovements(provider: SyncDeps["provider"], objectRef: string): Promise<ProviderMovement[]> {

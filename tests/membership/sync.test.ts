@@ -353,6 +353,19 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("payment events and access", () => {
     expect(await allowed(user, END1)).toBe(false);
   });
 
+  it("a part refund that is recorded before its payment does not stop access, and a full one does once both are there", async () => {
+    const { user, w } = buyer();
+    const charge = w.pay(`ch_${randomUUID()}`, T0);
+    const payment = w.money.get(charge)!.pop()!; // Its movement does not exist yet.
+    await send(w, w.moves("refund", charge, `re_${randomUUID()}`, T0, -400));
+    expect(await allowed(user, T0)).toBe(true);
+    await send(w, w.moves("refund", charge, `re_${randomUUID()}`, T0, -600));
+    expect(await allowed(user, T0)).toBe(true);
+    w.money.get(charge)!.push(payment);
+    await send(w, charge, "charge.updated");
+    expect(await allowed(user, T0)).toBe(false);
+  });
+
   it("a dispute stops access while it is open, and a won one gives it back", async () => {
     const { user, w } = buyer();
     const charge = w.pay(`ch_${randomUUID()}`, T0);
