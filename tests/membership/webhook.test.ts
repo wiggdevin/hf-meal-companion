@@ -1,8 +1,10 @@
 /** Payment events: signature first, stored once, nothing of the payload kept, and safe to send again. */
 import { randomUUID } from "node:crypto";
+import Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderEvent } from "@/lib/billing/contracts";
 import { acceptEvent, claimEvents, finishEvent, retryEvent, type ClaimedEvent } from "@/lib/server/billing/event-store";
+import { receivePaymentEvent } from "@/lib/server/billing/webhook";
 import { HAS_BRANCH, HAS_DB, adminClient as branchAdmin, runSql } from "../helpers/supabase";
 
 const SIGNATURE = "good-signature";
@@ -136,6 +138,32 @@ describe("POST /api/billing/webhook", () => {
   it("answers 500, not a refusal, when the provider is not set up", async () => {
     state.configured = false;
     expect([(await send(bodyOf(event()))).status, state.adminCalls]).toEqual([500, 0]);
+  });
+});
+
+describe("receivePaymentEvent with the real provider", () => {
+  const secret = `whsec_${"t".repeat(32)}`;
+  const e = event({ ref: "evt_real", objectRef: "sub_real" });
+  const payload = JSON.stringify({ id: e.ref, object: "event", type: e.type, livemode: false,
+    created: Date.parse(e.createdAt) / 1000, data: { object: { id: e.objectRef, object: "subscription", email: MARKER } } });
+  const receive = async (body: string, options: { secret?: string; timestamp?: number } = {}) => {
+    const { stripeProvider } = await vi.importActual<typeof import("@/lib/server/billing/stripe")>("@/lib/server/billing/stripe");
+    const accept = vi.fn(async (_event: ProviderEvent) => "stored" as const);
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret, ...options });
+    const { verifyEvent } = stripeProvider({ STRIPE_SECRET_KEY: "sk_test_key1", STRIPE_WEBHOOK_SECRET: secret });
+    return { result: await receivePaymentEvent(Buffer.from(body), signature, { verifyEvent, accept }), accept };
+  };
+
+  it("accepts a genuine event, reduced to its five fields", async () => {
+    const { result, accept } = await receive(payload);
+    expect([result, accept.mock.calls]).toEqual(["stored", [[e]]]);
+  });
+
+  it("refuses a changed body, another secret and an old signature", async () => {
+    const old = Math.floor(Date.now() / 1000) - 3600;
+    const tries = [await receive(`${payload} `), await receive(payload, { secret: `whsec_${"x".repeat(32)}` }),
+      await receive(payload, { timestamp: old })];
+    expect(tries.map((t) => [t.result, t.accept.mock.calls.length])).toEqual([["refused", 0], ["refused", 0], ["refused", 0]]);
   });
 });
 

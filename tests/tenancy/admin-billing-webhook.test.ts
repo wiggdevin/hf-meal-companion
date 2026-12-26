@@ -29,7 +29,7 @@ const others = () => runSql(`select json_build_array(
 describe.skipIf(!LOCAL_READY)("payment webhook (canary)", () => {
   beforeAll(() => {
     for (const [key, value] of Object.entries({ MEMBERSHIP_ENABLED: "1", VERCEL_ENV: "development",
-      STRIPE_SECRET_KEY: "sk_test_canary", STRIPE_WEBHOOK_SECRET: SECRET })) vi.stubEnv(key, value);
+      STRIPE_SECRET_KEY: "sk_test_canary1", STRIPE_WEBHOOK_SECRET: SECRET })) vi.stubEnv(key, value);
   });
   afterAll(() => {
     vi.unstubAllEnvs();
