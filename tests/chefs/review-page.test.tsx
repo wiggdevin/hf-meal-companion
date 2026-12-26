@@ -198,6 +198,7 @@ describe("checking a chef", () => {
     const sent = server(list(live));
     await open(); await tap("Feature");
     const label = "Why this chef? People read this. Name any tie to us.";
+    expect(screen.queryByRole("button", { name: "Sponsor" }), "no paid spot").toBeNull();
     expect(screen.getByLabelText(label)).toBe(document.activeElement);
     expect((screen.getByRole("button", { name: "Put on top" }) as HTMLButtonElement).disabled).toBe(true);
     write(label, "The stew\nwe still talk about."); await tap("Put on top");

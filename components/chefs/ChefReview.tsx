@@ -22,14 +22,13 @@ const HOW: Record<CheckKind, string> = {
   background: "Read the report at the screening company. It counts for one year. Don't keep a copy.",
   tasting: "Taste the food. For a chef who comes home, watch them cook once.",
 };
-type Asked = "changes" | "reopen" | "decline" | "hold" | "pick" | "paid";
+type Asked = "changes" | "reopen" | "decline" | "hold" | "pick";
 const ASKS: Record<Asked, { title: string; label: string; button: string }> = {
   changes: { title: "Ask for a change", label: "What should change? The chef reads this.", button: "Send to the chef" },
   reopen: { title: "Open it again", label: "What should change? The chef reads this and can send it again.", button: "Let them send it again" },
   decline: { title: "Decline", label: "Why? The chef reads this.", button: "Decline this chef" },
   hold: { title: "Pause", label: "Why? The chef reads this. You can leave it empty.", button: "Take off the list" },
   pick: { title: "Feature", label: "Why this chef? People read this. Name any tie to us.", button: "Put on top" },
-  paid: { title: "Sponsor", label: "What do people read? It says Sponsored too.", button: "Put on top, as sponsored" },
 };
 const dayIn = (years: number, days: number) => {
   const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() + years, d.getUTCMonth(), d.getUTCDate() + days); return d.toISOString().slice(0, 10);
@@ -49,7 +48,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
   // The sheet is long: the words at its end come into view.
   useEffect(() => { if (error) wrong.current?.focus(); }, [error]);
   const { listing, details } = chef;
-  const asks: Asked[] = chef.status === "declined" ? ["reopen"] : [...(chef.live && !chef.featured ? ["pick", "paid"] as const : []), "changes",
+  const asks: Asked[] = chef.status === "declined" ? ["reopen"] : [...(chef.live && !chef.featured ? ["pick"] as const : []), "changes",
     ...(chef.live && !chef.heldBy ? ["hold"] as const : []), "decline"];
   const form = asks.find((k) => k === asked); // a colleague's answer can take the question away
   const act = async (action: ReviewAction) => {
@@ -58,7 +57,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
   };
   const answer = () => {
     const said = cleanText(text); if (!form || !(said || form === "hold")) return;
-    void act(form === "pick" || form === "paid" ? { action: "feature", as: form, why: said.replace(/\s+/g, " ") } : { action: form, note: said });
+    void act(form === "pick" ? { action: "feature", as: form, why: said.replace(/\s+/g, " ") } : { action: form, note: said });
   };
   const button = (label: string, onClick: () => void, off = false) =>
     <Button key={label} variant="secondary" size="sm" disabled={busy || off} onClick={onClick}>{label}</Button>;
@@ -111,7 +110,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
           {asks.map((k) => button(ASKS[k].title, () => { if (k !== asked) setText(""); setAsked(k); }))}
         </div>
         {form && <form ref={words} className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); answer(); }}>
-          <TextBox label={ASKS[form].label} value={text} rows={3} max={form === "pick" || form === "paid" ? 160 : 500} onChange={setText} />
+          <TextBox label={ASKS[form].label} value={text} rows={3} max={form === "pick" ? 160 : 500} onChange={setText} />
           <Button type="submit" variant={form === "decline" || form === "hold" ? "danger" : "primary"} block disabled={form !== "hold" && !text.trim()}
             status={busy ? "pending" : "idle"}>{ASKS[form].button}</Button>
         </form>}

@@ -59,7 +59,9 @@ where they write the state. Taking a state out hides its chefs at once; nothing 
 
 ## Featured
 Featured chefs come first, each with the reason in words. `pick` was chosen by the team. `paid` is a paid
-spot and the page says "Sponsored". A tie between a chef and the people who run the app belongs in the
+spot and the page says "Sponsored". Nobody can set `paid` for now: in California, money from a chef who cooks in
+homes can make the app a job agency ([Civil Code 1812.501](https://codes.findlaw.com/ca/civil-code/civ-sect-1812-501/)),
+with a bond, contracts and notices. It opens again when a lawyer has answered that. A tie between a chef and the people who run the app belongs in the
 reason. A featured chef passes the same checks, and stops being shown the day after one ends (UTC).
 
 ## When something goes wrong

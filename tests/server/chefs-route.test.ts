@@ -158,8 +158,14 @@ describe("the review", () => {
     "takes %s with the words %j: %i", async (action, note, status) => {
       expect((await review.POST(post({ action, id: CHEF_ID, rev: 3, note }, "/review"))).status).toBe(status);
     });
-  it.each(["pick", "paid"])("refuses an allergy promise on a featured card too (%s)", async (as) => {
-    const body = { action: "feature", id: CHEF_ID, rev: 3, as, why: "100% gluten-free and so good" };
+  it("takes no paid spot: money from a chef needs its own legal answer first", async () => {
+    const body = (as: string) => ({ action: "feature", id: CHEF_ID, rev: 3, as, why: "The stew we still talk about" });
+    expect((await review.POST(post(body("paid"), "/review"))).status).toBe(400);
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect((await review.POST(post(body("pick"), "/review"))).status).toBe(200);
+  });
+  it("refuses an allergy promise on a featured card too", async () => {
+    const body = { action: "feature", id: CHEF_ID, rev: 3, as: "pick", why: "100% gluten-free and so good" };
     expect(await expectJson(await review.POST(post(body, "/review")), 400)).toMatchObject({ error: "chef_words" });
     expect(db.rpc).not.toHaveBeenCalled();
   });
