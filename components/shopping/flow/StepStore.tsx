@@ -30,7 +30,9 @@ export type StepStoreProps = {
   askCountry: boolean; onRetry: () => void;
   onPick: (storeId: string) => void; onLocate: () => void; onFind: (area: string, country: string) => void; onAsk: () => void;
   /** Set when the account's stores are full: one has to go before this one can be kept. */
-  full: boolean; onForget: (placeId: string) => void;
+  full: boolean; onForget: (store: SavedStore) => void; /** The name of the store that was just removed. */ gone: string | null;
+  /** A save is on its way: no store can go until it has ended. */ busy: boolean;
+  /** The stores that the open list is split over now, in words. The picked store takes all of it. */ split: string | null;
 };
 
 function Area({ error, area, country, askCountry, onLocate, onFind }: Pick<StepStoreProps, "area" | "country" | "askCountry" | "onLocate" | "onFind"> & { error: string | null }) {
@@ -54,8 +56,13 @@ function Area({ error, area, country, askCountry, onLocate, onFind }: Pick<StepS
   </form>;
 }
 
+const SavedStores = ({ saved, onForget, busy }: Pick<StepStoreProps, "saved" | "onForget" | "busy">) => <ul className="m-0 flex list-none flex-col p-0">
+  {saved.map((s) => <li key={s.placeId} className="flex min-h-11 items-center justify-between gap-2">
+    <span className="min-w-0 truncate text-body text-charcoal">{s.name}</span>
+    <Button variant="tertiary" size="sm" aria-label={`Remove ${s.name}`} disabled={busy} onClick={() => onForget(s)}>Remove</Button></li>)}</ul>;
+
 /** Step 2: one store for the whole list, picked already, on a map of what is nearby. */
-export default function StepStore({ phase, trip, saved, country, area, newFoods, askCountry, onRetry, onPick, onLocate, onFind, onAsk, full, onForget }: StepStoreProps) {
+export default function StepStore({ phase, trip, saved, country, area, newFoods, askCountry, onRetry, onPick, onLocate, onFind, onAsk, full, onForget, gone, busy, split }: StepStoreProps) {
   if (phase.kind === "idle" || phase.kind === "busy") return <div role="status" className="flex flex-col gap-3">
     <p className="m-0 text-caption text-muted">{phase.kind === "busy" ? phase.text : "Finding stores near you…"}</p>
     <span aria-hidden="true" className="week-ghost week-ghost-map" /><span aria-hidden="true" className="week-ghost" />
@@ -68,11 +75,10 @@ export default function StepStore({ phase, trip, saved, country, area, newFoods,
   const savedIds = new Set(saved.map((s) => s.placeId)), found = trip.others.length + 1, far = (s: PlaceStore) => distanceLabel(s.distanceM, country);
   return <div className="flex flex-col gap-4">
     <p role="status" className="sr-only">{found} {found === 1 ? "store" : "stores"} near {phase.near}. {trip.main.name} is picked.</p>
+    <p role="status" className="sr-only">{gone && `${gone} is removed.`}</p>
     {full && <div className="flex flex-col gap-2">
       <Notice tone="attention" title="You can keep 12 stores. Remove one to add this one." />
-      <ul className="m-0 flex list-none flex-col p-0">{saved.map((s) => <li key={s.placeId} className="flex min-h-11 items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-body text-charcoal">{s.name}</span>
-        <Button variant="tertiary" size="sm" aria-label={`Remove ${s.name}`} onClick={() => onForget(s.placeId)}>Remove</Button></li>)}</ul>
+      <SavedStores saved={saved} onForget={onForget} busy={busy} />
     </div>}
     <MapBoundary><StoreMap center={phase.center} stores={phase.stores} mainId={trip.main.id} secondId={trip.second?.id ?? null} onPick={(s) => onPick(s.id)} /></MapBoundary>
     <div className="week-store">
@@ -83,6 +89,7 @@ export default function StepStore({ phase, trip, saved, country, area, newFoods,
       </span>
       <Check size={20} aria-hidden="true" className="shrink-0 text-charcoal" />
     </div>
+    {split && <Notice tone="attention" title={`Your list is split between ${split}.`}>This moves all of it to {trip.main.name}.</Notice>}
     {trip.second && <p className="m-0 text-caption text-muted">
       Backup: {trip.second.name}, {distanceLabel(metresBetween(trip.main, trip.second), country)} from {trip.main.name}, for anything it doesn&apos;t have.</p>}
     {trip.others.length > 0 && <Disclosure variant="row" title="Other stores" count={trip.others.length}>
@@ -92,6 +99,7 @@ export default function StepStore({ phase, trip, saved, country, area, newFoods,
             <span className="text-tiny text-muted">{storeReason(s, savedIds)}</span></span>
           <span className="shrink-0 text-caption tabular-nums text-muted">{far(s)}</span></button></li>)}</ul>
     </Disclosure>}
+    {!full && saved.length > 0 && <Disclosure variant="row" title="Your stores" count={saved.length}><SavedStores saved={saved} onForget={onForget} busy={busy} /></Disclosure>}
     <p className="m-0 flex flex-wrap items-center gap-x-1 text-caption text-muted">Near {phase.near}
       <button type="button" onClick={onAsk} className="tap inline-flex min-h-11 items-center px-2 font-semibold text-charcoal underline">Change</button></p>
   </div>;

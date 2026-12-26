@@ -21,10 +21,11 @@ import { deleteShoppingPeriod, renameShoppingPeriod } from "@/lib/shopping/list-
 import { listAsText } from "@/lib/shopping/quick-add";
 import { cycleOrder, listName } from "@/lib/shopping/saved-lists";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
+import { onStoresChange } from "@/lib/shopping/stores-client";
 import type { PantryItem, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 import { newShoppingDraft } from "@/lib/shopping/week/draft";
 import { usesMetric } from "@/lib/shopping/week/foods";
-import { shopRows } from "@/lib/shopping/week/rows";
+import { laterFoods, shopRows } from "@/lib/shopping/week/rows";
 import { saveRunning } from "@/lib/shopping/week/save";
 import { loadStore } from "@/lib/store";
 import type { WeekStep } from "@/components/shopping/flow/WeekFlow";
@@ -74,8 +75,14 @@ function storeOf(lines: readonly ShoppingLine[], stores: readonly SavedStore[]):
   return ids.size === 1 ? stores.find((s) => ids.has(s.placeId)) ?? null : null;
 }
 const deleteLine = (line: ShoppingLine) => deleteShoppingLine(line).catch((c) => { if (!goneRow(c)) throw c; });
+/** `/shop#week` asks for the guided shop. It takes the same way as the button, which reads this week's list first. */
+function Begin({ onBegin }: { onBegin: (wanted: () => boolean) => void }) {
+  const begin = useRef(onBegin);
+  useEffect(() => { let wanted = true; begin.current(() => wanted); return () => { wanted = false; }; }, []);
+  return null;
+}
 const freshRefs = () => ({
-  selectedId: null as string | null, hasSelection: false,
+  selectedId: null as string | null, hasSelection: false, /** The list on screen was read only in part. */ partial: false,
   // The list being opened, until it is on screen. A refresh that starts meanwhile must not go back to the old one.
   opening: undefined as string | null | undefined, blankRequestId: null as string | null,
   unread: null as string | null,
@@ -96,12 +103,17 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   /** The list that foods just went on, until it is read or the person opens another one. The ref is the same, for the reads. */
   const [unread, setUnread] = useState<string | null>(null);
   const [kitchenItem, setKitchenItem] = useState<string | null>(null);
+  /** The step whose button was tapped, while its list is read first. */
+  const [opening, setOpening] = useState<WeekStep | null>(null);
   const s = useRef(freshRefs());
   const serials = useRef({ refresh: 0, selection: 0, newView: 0 });
   const held = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>());
   const sending = useRef(new Set<string>());
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  /** The sheet that is open now, and how often one was asked for: a sheet that had to wait for a read opens only when nothing else did. */
+  const sheetNow = useRef(sheet), asked = useRef(0);
+  useEffect(() => { sheetNow.current = sheet; });
   const listFeedback = useActionFeedback();
   const extras = useShoppingExtras(owner);
   useIdlePreload(SHEETS);
@@ -163,7 +175,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
       if (next.period) next = { ...next, period: newest(next.period) };
       const changed = refs.selectedId !== (next.period?.id ?? null);
       if (changed) setViewKey(next.period?.id ?? `new:${++serials.current.newView}`);
-      refs.selectedId = next.period?.id ?? null; refs.hasSelection = true;
+      refs.selectedId = next.period?.id ?? null; refs.hasSelection = true; refs.partial = next.readComplete === false;
       refs.opening = undefined;
       if (next.period) {
         const listed = new Set(next.lines.map((line) => line.name));
@@ -210,7 +222,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     const resetView = (nextOwner: AccountHandle | null) => {
       resetRefs();
       setOwner(nextOwner); setSnapshot(EMPTY_SNAPSHOT); setPeriods([]); setPantry([]);
-      setViewKey("new"); setFlow(null); setUnread(null); setStatus("loading");
+      setViewKey("new"); setFlow(null); setOpening(null); setUnread(null); setStatus("loading");
     };
     const ready = onAccountReady((account) => {
       flushDeletes(account);
@@ -244,6 +256,14 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
       sendHeld();
     };
   }, [refresh, flushDeletes, sendHeld]);
+
+  // The server takes a removed store off every food. The page does the same at once, or a food would seem to be at that store still.
+  useEffect(() => onStoresChange((change, epoch) => {
+    const account = currentAccountOrNull();
+    if (change.kind !== "remove" || account?.epoch !== epoch) return;
+    setSnapshot((cur) => ({ ...cur, lines: cur.lines.map((l) => (l.storePlaceId === change.placeId ? { ...l, storePlaceId: null } : l)) }));
+    if (!saveRunning(account.userId)) void refresh(account).catch(() => undefined);
+  }), [refresh]);
 
   const update = () => refresh(accountHandle());
   const setLines = (fn: (cur: ShoppingLine[]) => ShoppingLine[], periodId?: string) =>
@@ -304,6 +324,12 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
       return false;
     }
   }
+  /** Reads a list and waits until it is on the page, also when a newer read took over. Answers false when it did not load, or when another list was opened. */
+  async function showList(account: AccountHandle, id: string): Promise<boolean> {
+    const reading = openList(account, id), choice = serials.current.selection;
+    if (!await reading || choice !== serials.current.selection) return false;
+    return s.current.selectedId === id || (await openList(account, id) && s.current.selectedId === id);
+  }
   async function createList(title: string | null, dates: { startDate: string; endDate: string }) {
     const account = accountHandle(), next = { ...newShoppingDraft(), ...dates, title, people: snapshot.period?.people ?? 1 };
     const key = JSON.stringify([title, dates.startDate, dates.endDate]);
@@ -356,9 +382,9 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     });
   }
 
-  /** The list with the marks of the food rules of this moment. A newer read that took over is waited for by reading once more. */
+  /** The list with the marks of the food rules of this moment, and all of it. A newer read that took over is waited for by reading once more. */
   async function recheckList(account: AccountHandle): Promise<boolean> {
-    try { return await refresh(account) || await refresh(account); } catch { return false; }
+    try { return (await refresh(account) || await refresh(account)) && !s.current.partial; } catch { return false; }
   }
   const setStoreForLines = (account: AccountHandle, lines: ShoppingLine[], placeId: string) => runLineBatch(
     lines, (line) => patchShoppingLine(line, { storePlaceId: placeId }, account),
@@ -433,23 +459,31 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   // New foods go on the list on screen while it still runs. A finished or a past list is left as it is.
   const covers = period !== null && period.startDate <= today && period.endDate >= today;
   const running = covers && (lines.length === 0 || lines.some((l) => !l.checked)) ? period.id : null;
-  const start = async (step: WeekStep) => {
+  /** Opens nothing when the list for these foods could not be read. `wanted` says that no other sheet opened meanwhile. */
+  const start = async (step: WeekStep, wanted = () => sheetNow.current === null || sheetNow.current === "week") => {
+    const turn = ++asked.current;
     // Foods went on a list that did not load since: read it first, or they are offered, and saved, a second time.
     // Next week's, an old or a finished list is on screen: this week's foods go on this week's list, so show that one first.
-    const week = currentShoppingPeriod(periods, today)?.id;
-    const first = step === "foods" ? unread ?? (running || week === period?.id ? null : week) : !period || unread === period.id ? unread : null;
+    const week = currentShoppingPeriod(periods, today)?.id, part = period && snapshot.readComplete === false ? period.id : null;
+    const first = step === "foods" ? unread ?? (running || week === period?.id ? part : week) : !period || unread === period.id ? unread : part;
     // Without that list the foods would go on a second one for the same week.
-    if (first && !await openList(owner, first)) return;
-    if (mounted.current && sameEpoch(owner)) setFlow({ start: step });
+    setOpening(first ? step : null);
+    if (first) {
+      const shown = await showList(owner, first);
+      if (mounted.current && turn === asked.current) setOpening(null);
+      if (!shown) { if (sheetNow.current === "week") onSheet?.(null); return; }
+    }
+    if (mounted.current && sameEpoch(owner) && turn === asked.current && wanted()) setFlow({ start: step });
   };
-  const open = flow ?? (sheet === "week" ? { start: "foods" as const, savedTo: undefined } : null);
+  const press = (step: WeekStep) => { if (!opening) void start(step); };
+  const open = flow;
   const closeSheet = () => { setFlow(null); setKitchenItem(null); onSheet?.(null); };
   // A sheet just saved to a list: that list is the one on screen, also when the sheet began without one.
   const target = open?.savedTo ?? (open?.start === "foods" ? unread ?? running : period?.id ?? null), onScreen = target !== null && target === period?.id;
-  const shown = new Set(lines.map((l) => l.id));
   return (
     <div className="flex flex-col gap-4">
       <h2 className="sr-only">Shopping</h2>
+      {!flow && sheet === "week" && <Begin onBegin={(wanted) => void start("foods", wanted)} />}
       {error && <Notice tone="error" title={error} action={retryAction} />}
       {period && snapshot.readComplete === false && (
         <Notice tone="error" title="Part of this list didn't load. Ticks still save." action={retryAction} />
@@ -462,7 +496,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
             action={{ label: "See it", onClick: () => onSheet?.("kitchen") }} />}
         </>}
         metric={usesMetric(loadStore().settings)} overrides={extras.overrides} onMoveSection={extras.moveSection} actions={actions}
-        onStart={() => void start("foods")} onAddFoods={() => void start("foods")} onStore={() => void start(store ? "ready" : "store")}
+        onStart={() => press("foods")} onAddFoods={() => press("foods")} onStore={() => press(store ? "ready" : "store")} opening={opening}
         onKitchen={(id) => { setKitchenItem(id); onSheet?.("kitchen"); }}
         onShare={(shown) => void copyOrShare(period ? listName(period) : "Shopping list",
           listAsText(period ? listName(period) : "Shopping list", shown, { stores: extras.stores, includeRuleMarks: false })).then((said) => {
@@ -470,8 +504,8 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         })} />
       {open && <WeekFlow key={`${owner.epoch}`} account={owner} country={loadStore().settings.countryCode ?? null} today={today}
         start={open.start} periodId={target} draft={{ ...base, people: period?.people ?? periods[0]?.people ?? 1 }}
-        lines={onScreen ? lines : []} later={onScreen ? snapshot.lines.filter((l) => !shown.has(l.id)) : []}
-        loaded={target === null || (onScreen && unread !== target)} store={store} stores={extras.stores}
+        lines={onScreen ? lines : []} later={onScreen ? laterFoods(lines, snapshot.lines, snapshot.purchaseWindows ?? []) : []}
+        loaded={target === null || (onScreen && unread !== target && snapshot.readComplete !== false)} store={store} stores={extras.stores}
         overrides={extras.overrides} onStoreForLines={(moved, placeId) => setStoreForLines(owner, moved, placeId)} onRecheck={() => recheckList(owner)}
         onSaved={(id) => { expectList(id); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}
       {!open && sheet === "kitchen" && <KitchenSheet pantry={pantry} today={today} recalls={recalls.pantry} focusId={kitchenItem} {...kitchen} onClose={closeSheet} />}

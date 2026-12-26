@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 /** ShoppingRoot: which list opens, how items are saved, what an account switch stops, and where new foods and the store come from. */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
+import { bindAccount, currentAccountOrNull, markAccountReady, unbindAccount } from "@/lib/device/account";
 import ShoppingRoot from "@/components/ShoppingRoot";
 import type { WeekFlowProps } from "@/components/shopping/flow/WeekFlow";
 import { ShoppingRequestFailed, ShoppingStaleRevision } from "@/lib/shopping-client";
 import { localToday } from "@/lib/shopping/labels";
+import { removeStore } from "@/lib/shopping/stores-client";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import type { ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
@@ -188,6 +189,27 @@ describe("where new foods go, and the store of the list", () => {
     clickBtn("Add this week's foods"); await opened();
     expect([flow().periodId, flow().lines.map((l) => l.name), list().includes("Oats")]).toEqual(["p1", ["Oats"], true]);
   });
+  it("reads this week's list first from /shop#week too, and opens nothing when that did not work or another sheet opened", async () => {
+    const later = mkPeriod("p5", d(9), d(15), "Later"), onSheet = vi.fn(), page = (sheet: "week" | "kitchen" | null) => <ShoppingRoot sheet={sheet} onSheet={onSheet} />;
+    const behind = async () => {
+      api.listShoppingPeriods.mockReset().mockResolvedValue([later, PAST]); api.getShoppingPeriod.mockReset().mockResolvedValue({ period: later, lines: [item("Rice")], readComplete: true });
+      const v = render(page(null)); await screen.findByRole("heading", { name: "Your list" });
+      api.listShoppingPeriods.mockResolvedValue([later, WEEK, PAST]); await act(async () => { setVisible(); }); return v;
+    };
+    let v = await behind(); api.getShoppingPeriod.mockResolvedValue({ period: WEEK, lines: [item("Oats")], readComplete: true }); v.rerender(page("week")); await opened();
+    expect([flow().start, flow().periodId, flow().loaded, flow().lines.map((l) => l.name)]).toEqual(["foods", "p1", true, ["Oats"]]); expect(onSheet).not.toHaveBeenCalled(); cleanup();
+    v = await behind(); api.getShoppingPeriod.mockRejectedValue(new Error("Could not open this list.")); v.rerender(page("week")); await fTxt("Could not open this list.");
+    expect([screen.queryByRole("dialog", { name: "Week flow" }), onSheet.mock.calls]).toEqual([null, [[null]]]); cleanup();
+    v = await behind(); const slow = held<unknown>(); api.getShoppingPeriod.mockReturnValue(slow.promise); v.rerender(page("week")); await act(async () => {}); v.rerender(page("kitchen"));
+    await act(async () => { slow.resolve({ period: WEEK, lines: [], readComplete: true }); }); expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
+  });
+  it("reads a list again that came only in part before it offers foods, and does not call it checked or loaded while a part is missing", async () => {
+    serve(WEEK, [item("Oats")], { readComplete: false }); await open(); clickBtn("Add this week's foods"); await opened(); expect(api.getShoppingPeriod).toHaveBeenCalledTimes(2);
+    let ok: boolean | null = null; await act(async () => { ok = await flow().onRecheck(); }); expect([flow().loaded, ok]).toEqual([false, false]);
+    serve(WEEK, [item("Oats"), item("Rice")]); await act(async () => { ok = await flow().onRecheck(); }); expect([flow().loaded, ok, flow().lines.map((l) => l.name)]).toEqual([true, true, ["Oats", "Rice"]]); cleanup();
+    serve(WEEK, [item("Oats")], { readComplete: false }); await open(); serve(WEEK, [item("Oats"), item("Rice")]); clickBtn("Add this week's foods"); await opened();
+    expect([flow().loaded, flow().lines.map((l) => l.name)]).toEqual([true, ["Oats", "Rice"]]);
+  });
   it("reads the list that foods went on before it offers foods again", async () => {
     serve(null); await open(); clickBtn("Get my groceries"); await opened(); const first = flow();
     api.listShoppingPeriods.mockRejectedValue(new Error("Could not open this list.")); await act(async () => { first.onSaved("p1"); first.onClose(); }); await fTxt("Could not open this list.");
@@ -237,6 +259,45 @@ describe("where new foods go, and the store of the list", () => {
     serve(month, [mkPlanLine({ name: "Oats", id: "oats", periodId: "m1" }), mkPlanLine({ name: "Beans", id: "beans", periodId: "m1" })], { purchaseWindows: [win("oats", -2), win("beans", 5)] });
     await open(); clickBtn("Find a store near me"); await opened();
     expect([flow().lines.map((l) => l.name), flow().later?.map((l) => l.name)]).toEqual([["Oats"], ["Beans"]]);
+  });
+  it("also hands it the foods that are ticked for this week and that a later week needs", async () => {
+    const month = mkPeriod("m1", d(-2), d(28), "Month"), win = (lineId: string, from: number, checked: boolean) => ({ id: `w-${lineId}${from}`, periodId: "m1", lineId, windowStartDate: d(from), windowEndDate: d(from + 6),
+      needGrams: 100, confirmedStockGrams: 0, buyGrams: 100, checked, revision: 1 });
+    serve(month, ["Oats", "Milk", "Eggs"].map((name) => mkPlanLine({ name, id: name, periodId: "m1" })), { purchaseWindows: [win("Oats", -2, false), win("Milk", -2, true), win("Milk", 5, false), win("Eggs", -2, true), win("Eggs", 5, true)] });
+    await open(); clickBtn("Find a store near me"); await opened();
+    expect([flow().lines.map((l) => [l.name, l.checked]), flow().later?.map((l) => [l.name, l.checked])]).toEqual([[["Oats", false], ["Milk", true], ["Eggs", true]], [["Milk", false]]]);
+  });
+  it("takes a removed store off the foods at once, and reads the list again", async () => {
+    const at = (name: string, storePlaceId: string | null) => item(name, { storePlaceId }), stores = () => [flow().stores.map((s) => s.placeId), flow().lines.map((l) => l.storePlaceId)];
+    shop.stores.mockResolvedValue([mkStore("a", "Alder Market"), mkStore("b", "Birch Grocer")]); serve(WEEK, [at("Oats", "a"), at("Rice", "b")]); await open(); tap(await fBtn("Find a store near me")); await opened();
+    await waitFor(() => expect(stores()).toEqual([["a", "b"], ["a", "b"]])); const slow = held<ShoppingPeriod[]>(); api.listShoppingPeriods.mockReturnValueOnce(slow.promise);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}"))); onTestFinished(() => { vi.unstubAllGlobals(); }); await act(async () => { await removeStore(currentAccountOrNull()!, "b"); });
+    expect(stores()).toEqual([["a"], ["a", null]]); serve(WEEK, [at("Oats", "a"), at("Rice", null), at("Tea", "a")]); await act(async () => { slow.resolve([WEEK]); });
+    await waitFor(() => expect(stores()).toEqual([["a"], ["a", null, "a"]]));
+  });
+  describe("while the list for the foods is read first", () => {
+    const later = mkPeriod("p5", d(9), d(15), "Later"), week = { period: WEEK, lines: [item("Oats")], readComplete: true }, next = { period: later, lines: [item("Rice")], readComplete: true };
+    const Shop = ({ sheet = null }: { sheet?: "lists" | "kitchen" | null }) => <ShoppingRoot sheet={sheet} onSheet={() => {}} />, noSheet = () => expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
+    /** Next week's list is on screen, this week's is there too, and its first read is on its way. */
+    const reading = async () => {
+      api.listShoppingPeriods.mockReset().mockResolvedValue([later, PAST]); api.getShoppingPeriod.mockReset().mockResolvedValue(next); const v = render(<Shop />); await screen.findByRole("heading", { name: "Your list" });
+      api.listShoppingPeriods.mockResolvedValue([later, WEEK, PAST]); await act(async () => { setVisible(); });
+      const slow = held<unknown>(); api.getShoppingPeriod.mockImplementation(async (id: string) => (id === "p1" ? week : next)).mockReturnValueOnce(slow.promise);
+      clickBtn("Add this week's foods"); await act(async () => {}); expect(btn("Opening…").getAttribute("aria-busy")).toBe("true"); return { v, slow, answer: () => act(async () => { slow.resolve(week); }) };
+    };
+    it("the button says so, and no other one opens a sheet on the wrong list", async () => {
+      const { answer } = await reading(); clickBtn("Find a store near me"); await act(async () => {}); noSheet();
+      await answer(); await opened(); expect([flow().start, flow().periodId, flow().lines.map((l) => l.name), qBtn("Opening…")]).toEqual(["foods", "p1", ["Oats"], null]);
+    });
+    it("another sheet that is opened stays", async () => { const { v, answer } = await reading(); v.rerender(<Shop sheet="kitchen" />); await answer(); noSheet(); });
+    it("another list that is opened stays, and nothing opens on it", async () => {
+      const { v, answer } = await reading(); v.rerender(<Shop sheet="lists" />); fireEvent.click(await fBtn(/^Later/)); v.rerender(<Shop />); await answer(); noSheet();
+      expect([list().includes("Rice"), qBtn("Opening…")]).toEqual([true, null]);
+    });
+    it("reads it once more when a newer read took over, and opens nothing when that one fails", async () => {
+      let { answer } = await reading(); await act(async () => { setVisible(); }); await answer(); await opened(); expect([flow().periodId, flow().loaded]).toEqual(["p1", true]); cleanup();
+      ({ answer } = await reading()); api.listShoppingPeriods.mockRejectedValue(new Error("offline")); await act(async () => { setVisible(); }); await answer(); noSheet(); await fTxt("offline"); expect(qBtn("Opening…")).toBeNull();
+    });
   });
   it("starts a new list when the one that foods went on is gone", async () => {
     serve(null); await open(); clickBtn("Get my groceries"); await opened(); const first = flow();
