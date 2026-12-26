@@ -49,10 +49,10 @@ describe("on the server", () => {
     expect(setMealTimes.history(two)).toBe(" meal-1 auto, meal-4 19:00 every day");
     expect(buildSystemPrompt({ today: DAY, constraints: NO_RULES })).toContain("set_meal_times { stringArgs: [...times] } — the usual time of a meal, every day from now on");
   });
-  it("is for Today and Settings, not for the card of one meal on one day", () => {
+  it("works from every page, not from the card of one meal on one day", () => {
     const kept = (scope: object) => actionsInScope([{ kind: "set_meal_times" as const }], scope as never).length;
     expect([kept({ kind: "global" }), kept({ kind: "page", page: "today" }), kept({ kind: "page", page: "settings" }), kept({ kind: "page", page: "foods" }),
-      kept({ kind: "component", slotId: "meal-2", date: DAY })]).toEqual([1, 1, 1, 0, 0]);
+      kept({ kind: "component", slotId: "meal-2", date: DAY })]).toEqual([1, 1, 1, 1, 0]);
   });
 });
 
@@ -80,7 +80,7 @@ it("hands the times over in a turn, and says so when they cannot be set from her
   try {
     const open = await turn("u-t1"); expect(open.actions).toMatchObject([times(["meal-4", "19:00"])]); expect(open.answer).toContain(said);
     const vague = await turn("u-t3", undefined, "dinner 19:00"); expect(vague.actions).toEqual([]); expect(vague.answer).toContain("so no usual time changed"); expect(vague.answer).not.toContain(said);
-    const foods = await turn("u-t2", { kind: "page", page: "foods" }); expect(foods.actions).toEqual([]); expect(foods.answer).not.toContain(said);
-    expect(foods.answer).toContain("I did not do that: it cannot be done from the Foods page. Ask on Today or Settings or the main coach.");
+    const card = await turn("u-t2", { kind: "component", slotId: "meal-4", date: DAY }); expect(card.actions).toEqual([]); expect(card.answer).not.toContain(said);
+    expect(card.answer).toContain("from this meal card I can only change this meal on this day");
   } finally { vi.unstubAllEnvs(); }
 });
