@@ -61,7 +61,7 @@ export async function turnOnHere(h: AccountHandle, key: string, words: boolean |
   address ??= await inTime(app.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytesOf(key) }));
   const { endpoint, keys } = address.toJSON();
   const answer = await remindersRequest<PhoneAnswer>(h, "/devices", "PUT", { endpoint, p256dh: keys?.p256dh, auth: keys?.auth, words });
-  keepOwner(h.userId);
+  keepOwner(h.userId, address.endpoint);
   return answer;
 }
 /** Off also without a connection: then the browser gives the address up, and the server finds out when it sends. */

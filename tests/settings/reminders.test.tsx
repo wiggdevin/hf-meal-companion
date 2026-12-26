@@ -30,11 +30,12 @@ const tap = async (el: HTMLElement) => { await act(async () => { fireEvent.click
 
 describe("the list", () => {
   it("shows each one with its time, and says what became of it", async () => {
-    list = [reminder(1, "Stretch", { lastResult: "missed" }), reminder(2, "Water", { lastResult: "sent", days: [6] }), reminder(3, "Chicken", { ...DONE, lastResult: "sent" }), reminder(4, "Call", { ...DONE, lastResult: "no_phone" }), reminder(5, "Walk", { ...DONE, lastResult: "failed" })];
+    list = [reminder(1, "Stretch", { lastResult: "missed" }), reminder(2, "Water", { lastResult: "sent", days: [6] }), reminder(3, "Chicken", { ...DONE, lastResult: "sent" }), reminder(4, "Call", { ...DONE, lastResult: "no_phone" }), reminder(5, "Walk", { ...DONE, lastResult: "failed" }), reminder(6, "Swim", DONE)];
     render(<RemindersView />); await screen.findByText("Stretch");
     expect(rows()).toEqual([
       ["Stretch", "Every weekday at 8:00 am. The last one did not come, because it was more than an hour late."], ["Water", "Every Saturday at 8:00 am"], ["Chicken", "Thu, Jan 2, 2020 at 8:00 am. Sent."],
       ["Call", "Thu, Jan 2, 2020 at 8:00 am. It did not come, because reminders were off on every phone."], ["Walk", "Thu, Jan 2, 2020 at 8:00 am. It did not come, because no phone took it."],
+      ["Swim", "Thu, Jan 2, 2020 at 8:00 am. It is not known if it came."],
     ]);
   });
   it("deletes one, and Undo brings it back as it was", async () => {

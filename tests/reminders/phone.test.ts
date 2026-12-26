@@ -78,8 +78,45 @@ describe("a phone that more than one person uses", () => {
     await turnOnHere(h, KEY); unbindAccount(); markAccountReady(bindAccount(A)); await settle(); expect(phone.address, "the same person").not.toBeNull();
     unbindAccount(); markAccountReady(bindAccount(B)); await settle(); expect([phone.address, localStorage.getItem(OWNER)]).toEqual([null, null]);
   });
+  it("leaves the list of the server before the session ends", async () => {
+    await turnOnHere(h, KEY); server.mockClear(); __setDepartureDeps({ reload: vi.fn(), quietMs: 1, settleMs: 50 });
+    const signOut = vi.fn(async () => { expect(server.mock.calls).toEqual([["DELETE", { endpoint: "https://service.test/1", which: "this" }]]); });
+    expect(await beginDeparture({ signOut })).toBe("leaving"); expect(signOut).toHaveBeenCalledOnce();
+    expect(new Headers(vi.mocked(fetch).mock.lastCall![1]!.headers).get("x-smc-account")).toBe(A);
+  });
+  it("asks the server nothing at a sign-out when reminders were never on here, and signs out when the server does not answer", async () => {
+    __setDepartureDeps({ reload: vi.fn(), quietMs: 1, settleMs: 50 }); expect(await beginDeparture({ signOut: async () => undefined })).toBe("leaving"); expect(server).not.toHaveBeenCalled();
+    __resetDeparture(); unbindAccount(); h = bindAccount(A); await turnOnHere(h, KEY); server.mockImplementation(() => { throw new TypeError("offline"); });
+    __setDepartureDeps({ reload: vi.fn(), quietMs: 1, settleMs: 50 }); expect(await beginDeparture({ signOut: async () => undefined })).toBe("leaving"); expect(phone.address).toBeNull();
+  });
   it("does not hold up a sign-out when the browser is slow", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); await turnOnHere(h, KEY); phone.address!.unsubscribe = () => new Promise(() => {}); const { giveUpAddress } = await import("@/lib/reminders/this-phone");
     const done = vi.fn(); void giveUpAddress().then(done); await vi.advanceTimersByTimeAsync(2_000); expect(done).toHaveBeenCalled(); expect(localStorage.getItem(OWNER), "so it is tried again").toBe(A);
+  });
+});
+
+describe("a browser that gives out another address by itself", () => {
+  const OLD = "https://service.test/1", NEW = "https://service.test/2", ANSWER = { key: KEY, reminders: [] };
+  /** The app starts again, and the browser has ended the address. */
+  const start = async (old: { here: boolean; words: boolean; others: number }, next: (typeof phone)["address"] = null) => {
+    await turnOnHere(h, KEY); phone.address = next; server.mockReset().mockImplementation((method, body) => (method === "POST" && body.endpoint === OLD ? old : HERE));
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => Response.json(url === "/api/reminders" ? ANSWER : server(String(init.method), JSON.parse(String(init.body))))));
+    unbindAccount(); markAccountReady(bindAccount(A)); await new Promise((done) => setTimeout(done, 30));
+  };
+  it("gives the server the new one, with the same choice for the lock screen, and takes the old one off", async () => {
+    await start({ here: true, words: true, others: 0 });
+    expect(server.mock.calls).toEqual([["POST", { endpoint: OLD }], ["PUT", { endpoint: NEW, p256dh: `p-${NEW}`, auth: `a-${NEW}`, words: true }], ["DELETE", { endpoint: OLD, which: "this" }]]);
+    expect(localStorage.getItem("smc:device:reminders-at")).toBe(NEW);
+  });
+  it("comes back when the server dropped the old one because no message arrived", async () => {
+    await start({ here: false, words: false, others: 0 }); expect(server.mock.calls.map(([method]) => method)).toEqual(["POST", "PUT"]);
+  });
+  it("stays off when another phone turned it off", async () => {
+    await start({ here: false, words: false, others: 1 }); expect(server.mock.calls.map(([method]) => method)).toEqual(["POST"]); expect(phone.address).toBeNull();
+    expect(localStorage.getItem("smc:device:reminders-at"), "so it is not asked again").toBeNull();
+  });
+  it("asks nobody anything while the address is the same, or when the browser may not show messages", async () => {
+    await start(HERE, giveAddress(OLD)); expect(server).not.toHaveBeenCalled();
+    phone.permission = "denied"; phone.address = null; unbindAccount(); markAccountReady(bindAccount(A)); await new Promise((done) => setTimeout(done, 30)); expect(server).not.toHaveBeenCalled();
   });
 });
