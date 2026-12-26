@@ -101,15 +101,21 @@ const postPath = (id: string, suffix = "") => `/api/social/posts/${encodeURIComp
 const clubAct = <T>(action: string, data: Record<string, unknown>, budget: "prefs" | "propose" = "prefs") =>
   req<T>("/api/social/clubs", budget, "POST", { action, ...data });
 const createIds = new Map<string, string>();
-/** The safety check can take 20 s. The same draft keeps its request id until it is saved, so pressing Create again adds no second one. */
-const clubCreate = async <T>(action: string, data: Record<string, unknown>): Promise<T> => {
-  const draft = JSON.stringify([action, data]);
+/** The safety check can take 20 s. The same draft keeps its request id until it is saved, so sending it again adds no second one. */
+const createOnce = async <T>(draft: string, save: (requestId: string) => Promise<T>): Promise<T> => {
   const requestId = createIds.get(draft) ?? crypto.randomUUID();
   createIds.set(draft, requestId);
-  const created = await clubAct<T>(action, { ...data, requestId }, "propose");
-  createIds.delete(draft);
-  return created;
+  try {
+    const created = await save(requestId);
+    createIds.delete(draft);
+    return created;
+  } catch (error) {
+    if (error instanceof SocialApiError && error.code === "post_removed") createIds.delete(draft);
+    throw error;
+  }
 };
+const clubCreate = <T>(action: string, data: Record<string, unknown>): Promise<T> =>
+  createOnce(JSON.stringify([action, data]), (requestId) => clubAct<T>(action, { ...data, requestId }, "propose"));
 
 export const getSocialMe = () => req<SocialMeResponse>("/api/social/profile", "prefs");
 export const saveSocialProfile = (input: {
@@ -129,12 +135,15 @@ export const getFreshMediaUrl = async (post: SocialPostView): Promise<string | n
 export const requestUploadUrl = (input: { mimeType: string; byteLength: number; durationSec?: number }) =>
   req<{ bucket: string; path: string; signedUrl: string; token: string | null }>("/api/social/media/upload-url", "prefs", "POST", input);
 /** The server reads and stores the whole photo or video here, and has it reviewed. */
-export const createSocialPost = (input: {
+export const createSocialPost = ({ file, ...input }: {
   kind: PostKind; caption: string; tribe: Tribe; city?: string | null; tags?: string[];
-  mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
+  mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null; file?: File | null;
   durationSec?: number | null; previewFramesBase64?: string[]; mealCostCents?: number | null;
   recipePayload?: SocialPostView["recipePayload"];
-}) => req<{ post: SocialPostView }>("/api/social/posts", "publish", "POST", input);
+}) => createOnce(
+  // Each try uploads the file under a new name, so the draft goes by the file on the phone.
+  JSON.stringify(["post", { ...input, mediaPath: null, previewFramesBase64: null }, file && [file.name, file.size, file.lastModified]]),
+  (requestId) => req<{ post: SocialPostView }>("/api/social/posts", "publish", "POST", { ...input, requestId }));
 export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
 /** The server wrote the recipe, so the phone pulls it now and not at its next sync. */
 const thenSync = <T>(saved: T): T => { announceQueued(); return saved; };
