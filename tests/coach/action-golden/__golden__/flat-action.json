@@ -162,7 +162,8 @@
         "log_workout",
         "correct_amount",
         "mark_eaten",
-        "mark_not_eaten"
+        "mark_not_eaten",
+        "set_meal_times"
       ],
       "type": "string"
     },
@@ -280,6 +281,14 @@
     },
     "time": {
       "type": "string"
+    },
+    "times": {
+      "items": {
+        "maxLength": 40,
+        "type": "string"
+      },
+      "maxItems": 6,
+      "type": "array"
     },
     "title": {
       "maxLength": 120,

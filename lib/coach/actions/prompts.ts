@@ -26,7 +26,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
   set_slot_item: {},
   move_slot: {
     prompt: { rank: 40, lines: [
-      "  move_slot { date, slot, stringArgs: [time] } changes a slot time; move_entry uses",
+      "  move_slot { date, slot, stringArgs: [time] } changes a slot time on that date; move_entry uses",
       "    { entryId, stringArgs: [at] } for an entry time.",
     ] },
   },
@@ -259,4 +259,16 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     ] },
   },
   mark_not_eaten: {},
+  set_meal_times: {
+    prompt: { rank: 41, lines: [
+      "  set_meal_times { stringArgs: [...times] } — the usual time of a meal, every day from now on: \"I always eat",
+      "    lunch at 1\", \"dinner at 7 from now on\". Each is \"meal-2 13:00\". Put all of them in one action. \"meal-2",
+      "    auto\" goes back to the app's own time. A date that got a time of its own keeps it. It cannot set some",
+      "    weekdays only: say so, and offer move_slot for the next one.",
+    ] },
+    example: { rank: 21, lines: () => [
+      '  User: "from now on I have dinner at 7" (YOUR DAY has dinner as Meal 4 at 18:30)',
+      '  Final: { "kind": "final", "text": "Set Meal 4 to 19:00, every day.", "actions": [{ "kind": "set_meal_times", "stringArgs": ["meal-4 19:00"] }] }',
+    ] },
+  },
 };
