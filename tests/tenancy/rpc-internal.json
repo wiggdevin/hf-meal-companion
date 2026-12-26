@@ -131,6 +131,13 @@
     "definer": false,
     "reason": "Security invoker on purpose: it only raises rev and stamps updated_at on the row being updated."
   },
+  "_support_case_changed()": {
+    "class": "private_trigger",
+    "table": "support_cases",
+    "trigger": "support_case_changed",
+    "definer": false,
+    "reason": "Security invoker on purpose: it only raises revision and stamps updated_at on the row being updated."
+  },
   "_household_grant_log()": {
     "class": "private_trigger",
     "table": "household_grants",

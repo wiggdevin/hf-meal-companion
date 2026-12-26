@@ -136,6 +136,8 @@ create index billing_transactions_customer on public.billing_transactions (custo
 create index billing_transactions_occurred on public.billing_transactions (occurred_at);
 
 create table public.billing_reconciliation (
+  provider text not null,
+  mode text not null check (mode in ('test', 'live')),
   period_start timestamptz not null,
   period_end timestamptz not null,
   currency text not null check (currency ~ '^[A-Z]{3}$'),
@@ -143,11 +145,11 @@ create table public.billing_reconciliation (
   observed_minor bigint,
   state text not null default 'pending' check (state in ('pending', 'matched', 'mismatched')),
   checked_at timestamptz,
-  primary key (period_start, period_end, currency),
+  primary key (provider, mode, period_start, period_end, currency),
   check (period_end > period_start)
 );
 comment on table public.billing_reconciliation is
-  'Recorded money against the provider''s own total, per period and currency.';
+  'Recorded money against the provider''s own total, per provider, mode, period and currency.';
 
 do $$
 declare t text;

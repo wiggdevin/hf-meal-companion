@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 27,
+    "routes": 29,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 126,
+    "total": 128,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -1635,6 +1635,36 @@
       "featureFlags": ["MEMBERSHIP_ENABLED"],
       "a11yNotes": "One h1, each plan a labelled region; public auth-exempt route",
       "evidence": ["app/pricing/page.tsx:9-15", "components/billing/Pricing.tsx"]
+    },
+    {
+      "id": "UI-126",
+      "category": "route",
+      "path": "app/billing/return/page.tsx",
+      "route": "/billing/return",
+      "howReached": "Return address of the payment page",
+      "statesPresent": ["waiting", "confirmed", "error", "signed-out", "access-off"],
+      "verificationStatus": "untested",
+      "targetHome": "Membership",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "notFound() while membership is off. Shows only what the server says",
+      "featureFlags": ["MEMBERSHIP_ENABLED"],
+      "a11yNotes": "h1 present; the status is a role='status' region",
+      "evidence": ["app/billing/return/page.tsx", "components/billing/ReturnWatch.tsx"]
+    },
+    {
+      "id": "UI-127",
+      "category": "route",
+      "path": "app/refunds/page.tsx",
+      "route": "/refunds",
+      "howReached": "Direct URL",
+      "statesPresent": ["static"],
+      "verificationStatus": "untested",
+      "targetHome": "Membership",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "notFound() while membership is off. Placeholder text is marked for the owner",
+      "featureFlags": ["MEMBERSHIP_ENABLED"],
+      "a11yNotes": "h1 present; one h2 per section",
+      "evidence": ["app/refunds/page.tsx", "components/billing/RefundPolicy.tsx"]
     }
   ]
 }
