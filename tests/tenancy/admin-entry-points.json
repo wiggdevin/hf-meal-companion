@@ -151,6 +151,10 @@
     "test": "tests/tenancy/admin-onboarding-extract.test.ts",
     "via": "@/app/api/onboarding/extract/route"
   },
+  "app/api/ops/v1/events/delivery/route.ts": {
+    "test": "tests/tenancy/admin-delivery-events.test.ts",
+    "via": "@/app/api/ops/v1/events/delivery/route"
+  },
   "app/api/ops/v1/releases/current/route.ts": {
     "test": "tests/tenancy/admin-ops-release.test.ts",
     "via": "@/app/api/ops/v1/releases/current/route"
@@ -372,6 +376,10 @@
   "lib/server/day-totals.ts": {
     "test": "tests/tenancy/admin-libs.test.ts",
     "via": "@/lib/server/day-totals"
+  },
+  "lib/server/delivery/callbacks.ts": {
+    "test": "tests/tenancy/admin-delivery-events.test.ts",
+    "via": "@/app/api/ops/v1/events/delivery/route"
   },
   "lib/server/delivery/notices.ts": {
     "test": "tests/tenancy/admin-membership-notices.test.ts",
