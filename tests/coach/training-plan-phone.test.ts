@@ -26,13 +26,17 @@ describe("the phone's plan", () => {
     expect(plan.program).toEqual({ name: doc.name, week: 1, weeks: 4 }); expect(readTrainingPlan(h, "2027-03-22")!.program!.week).toBe(3);
     expect(readTrainingPlan(h, "2027-03-07"), "it starts tomorrow").not.toHaveProperty("program");
     expect(readTrainingPlan(h, "2027-03-15")!.days[0].date, "a week back").toBe(MONDAY); expect(readTrainingPlan(h, "2027-03-16")!.days[0].date).toBe(WEDNESDAY);
-    expect(plan.covers).toEqual({ from: MONDAY, to: "2027-04-04" });
+    expect(plan.covers).toEqual({ from: MONDAY, to: "2027-04-04" }); expect([plan.equipment, readTrainingPlan(h, "2027-03-07")!.equipment, readTrainingPlan(h, "2027-04-05")!.equipment], "until it is over").toEqual(["dumbbells", "dumbbells", undefined]);
     expect(readTrainingPlan(h, "2027-05-01")).toMatchObject({ days: [], workouts: [] });
   });
   it("says of a moved workout what it asks for, on its new day", () => {
     const h = bindAccount(A), doc = program(); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ ...doc, moves: Array.from({ length: 4 }, (_, n) => ({ from: shiftCalendarDay(MONDAY, 7 * n), to: shiftCalendarDay(MONDAY, 7 * n + 1) })) }));
     const plan = readTrainingPlan(h, WEDNESDAY)!; expect(plan.days[0]).toEqual({ date: "2027-03-09", workout: doc.days[0].name });
     expect(plan.workouts[0]).toMatchObject({ name: doc.days[0].name, kind: doc.days[0].kind, guide: guideSummary(doc.days[0].guide) });
+  });
+  it("holds the exercises of a single day with that day, and those of every week with the workout", () => {
+    const h = bindAccount(A), doc = program(), last = "2027-03-29"; writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ ...doc, once: [{ date: last, exercises: ["Dead bug"] }] }));
+    const plan = readTrainingPlan(h, WEDNESDAY)!; expect(plan.workouts[0].exercises).toEqual(doc.days[0].exercises); expect(plan.days.filter((d) => d.exercises)).toEqual([{ date: last, workout: doc.days[0].name, exercises: ["Dead bug"] }]);
   });
   it("holds a week that was planned by name, after a program that is over too", () => {
     const h = bindAccount(A); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: MONDAY, count: 2, name: "Upper body" }));
@@ -44,7 +48,8 @@ describe("the phone's plan", () => {
   it("holds all of a plan that starts in four weeks, and no plan that is too long to send", () => {
     const h = bindAccount(A); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-04-07")));
     expect(readTrainingPlan(h, WEDNESDAY)!.days).toHaveLength(12);
-    const long = program(); long.days = long.days.map((d, i) => ({ ...d, name: `${i}${"x".repeat(59)}`, exercises: Array.from({ length: MAX_EXERCISES }, (_, n) => `${n}${"y".repeat(115)}`) }));
+    const long = program(), list = (x: string) => Array.from({ length: MAX_EXERCISES }, (_, n) => `${n}${x.repeat(115)}`); long.days = long.days.map((d, i) => ({ ...d, name: `${i}${"x".repeat(59)}`, exercises: list("y") }));
+    long.once = [WEDNESDAY, FRIDAY, "2027-03-15"].map((date) => ({ date, exercises: list("z") }));
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(long)); expect(readTrainingPlan(h, WEDNESDAY)).toBeUndefined();
   });
   it("is empty with no plan, and never the plan of another account", () => {

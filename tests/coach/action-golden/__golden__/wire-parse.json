@@ -437,6 +437,53 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "change_exercises",
+      "workout": "Upper Body",
+      "date": "2026-09-21",
+      "changes": [
+        {
+          "remove": "Push-up",
+          "add": "Pike push-up"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "change_exercises",
+      "workout": "Upper Body",
+      "everyWeek": true,
+      "changes": [
+        {
+          "add": "Forearm plank"
+        },
+        {
+          "remove": "Superman pull"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "change_exercises",
+      "changes": [
+        {
+          "remove": "Superman pull"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {

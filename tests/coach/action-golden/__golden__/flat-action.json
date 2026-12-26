@@ -19,6 +19,14 @@
       "minimum": 0,
       "type": "number"
     },
+    "changes": {
+      "items": {
+        "maxLength": 260,
+        "type": "string"
+      },
+      "maxItems": 8,
+      "type": "array"
+    },
     "date": {
       "type": "string"
     },
@@ -136,7 +144,8 @@
         "restore_slot",
         "set_shopping_focus",
         "log_gut",
-        "move_workout"
+        "move_workout",
+        "change_exercises"
       ],
       "type": "string"
     },

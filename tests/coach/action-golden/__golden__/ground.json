@@ -664,6 +664,30 @@
       "clarifications": [
         "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?"
       ]
+    },
+    {
+      "actions": [
+        {
+          "kind": "change_exercises",
+          "workout": "Upper Body",
+          "date": "2026-09-21",
+          "changes": [
+            {
+              "remove": "Push-up",
+              "add": "Pike push-up"
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull."
+      ]
     }
   ],
   "batch": {
@@ -1198,6 +1222,19 @@
         "everyWeek": true,
         "actionId": "g29",
         "flagged": []
+      },
+      {
+        "kind": "change_exercises",
+        "workout": "Upper Body",
+        "date": "2026-09-21",
+        "changes": [
+          {
+            "remove": "Push-up",
+            "add": "Pike push-up"
+          }
+        ],
+        "actionId": "g30",
+        "flagged": []
       }
     ],
     "clarifications": [
@@ -1208,7 +1245,8 @@
       "I could not find \"mystery\" — what should I log it as?",
       "I could not find that entry — which one do you mean?",
       "I could not find \"mystery\" — what should I log it as?",
-      "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?"
+      "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?",
+      "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull."
     ]
   },
   "noEntries": {

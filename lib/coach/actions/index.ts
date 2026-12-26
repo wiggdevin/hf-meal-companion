@@ -2,6 +2,7 @@
 import type { z } from "zod";
 import { buildActionSchemas } from "@/lib/coach/actions/schemas";
 import { addToShoppingList } from "@/lib/coach/actions/add-to-shopping-list";
+import { changeExercisesOf } from "@/lib/coach/actions/change-exercises";
 import { deleteEntry } from "@/lib/coach/actions/delete-entry";
 import { addToAvoid, addToEats, removeFromAvoid, removeFromEats } from "@/lib/coach/actions/food-lists";
 import { logGut } from "@/lib/coach/actions/log-gut";
@@ -26,7 +27,7 @@ export const ACTION_SPECS = [
   addToAvoid, removeFromAvoid, setSlotMeal, deleteEntry, moveEntry,
   saveRecipe, shiftSchedule, logWater, logWeight, updateProfile,
   setTargets, addToEats, removeFromEats, addToShoppingList,
-  skipSlot, restoreSlot, setShoppingFocus, logGut, moveWorkout,
+  skipSlot, restoreSlot, setShoppingFocus, logGut, moveWorkout, changeExercisesOf,
 ] as const;
 
 export type RegisteredTypes = TypesOf<(typeof ACTION_SPECS)[number]>;

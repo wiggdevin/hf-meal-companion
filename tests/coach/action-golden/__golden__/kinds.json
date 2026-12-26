@@ -22,5 +22,6 @@
   "restore_slot",
   "set_shopping_focus",
   "log_gut",
-  "move_workout"
+  "move_workout",
+  "change_exercises"
 ]

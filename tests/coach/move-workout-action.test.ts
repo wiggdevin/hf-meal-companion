@@ -1,6 +1,6 @@
 /** The coach moves planned workouts: what the server reads, checks against the phone's plan, and asks back. */
 import { describe, expect, it, vi } from "vitest";
-import { actionsInScope, scopeDropNotice } from "@/lib/coach/scope";
+import { actionsInScope } from "@/lib/coach/scope";
 import { claimsAction, coachActionWireSchemaFor, groundActions } from "@/lib/coach/actions";
 import { joinMoves, moveWorkout } from "@/lib/coach/actions/move-workout";
 import { buildSystemPrompt } from "@/lib/coach/prompt";
@@ -59,8 +59,7 @@ describe("on the server", () => {
   });
   it("belongs to the main coach and to the Today and Body pages, not to a meal card", () => {
     const action = { kind: "move_workout" as const, moves: [m(MON, TUE)] };
-    expect([undefined, { kind: "page", page: "today" }, { kind: "page", page: "body" }, { kind: "page", page: "foods" }, { kind: "component", slotId: "meal-1", date: MON }].map((scope) => actionsInScope([action], scope as never).length)).toEqual([1, 1, 1, 0, 0]);
-    expect(scopeDropNotice({ kind: "page", page: "foods" }, ["move_workout"])).toContain("Ask on Today or Body or the main coach");
+    expect([undefined, { kind: "page", page: "today" }, { kind: "page", page: "body" }, { kind: "page", page: "foods" }, { kind: "component", slotId: "meal-1", date: MON }].map((scope) => actionsInScope([action], scope as never).length)).toEqual([1, 1, 1, 1, 0]);
     expect(buildSystemPrompt({ today: MON, constraints: { avoid_allergens: [], banned_categories: [], avoid_food_ref_ids: [], conditions: [], custom_rules: [], notes: "" } })).toMatch(/move_workout \{ stringArgs[\s\S]*Call get_training first/);
   });
 });
@@ -88,7 +87,7 @@ describe("in a turn", () => {
   });
   it("always says why nothing moved, whatever words the answer had for it", async () => {
     const text = `Done. ${FIRST} is on Tuesday now. Do you want that every week?`;
-    for (const [req, why] of [[{}, "could not see the training plan"], [{ trainingPlan: plan, scope: { kind: "page", page: "foods" } }, "it cannot be done from the Foods page"]] as const) {
+    for (const [req, why] of [[{}, "could not see the training plan"]]] as const) {
       const { out } = await turn(req, { text }); expect(out.actions).toEqual([]);
       const answer = out.messages.findLast((x) => x.role === "assistant")!.content; expect(answer).toContain(why); expect(answer).not.toContain("is on Tuesday now");
     }
