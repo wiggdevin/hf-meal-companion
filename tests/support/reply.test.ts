@@ -2,16 +2,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetRateLimits } from "@/lib/server/ratelimit";
+import { REPLY_TEMPLATES, templateHash } from "@/lib/server/support/templates";
 
 const db = vi.hoisted(() => ({ client: null as SupabaseClient | null }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => { if (!db.client) throw new Error("database used"); return db.client; } }));
 const { GET: CASES } = await import("@/app/api/ops/v1/cases/route");
+const { GET: TEXTS } = await import("@/app/api/ops/v1/cases/templates/route");
 const { GET: READ, POST: REPLY } = await import("@/app/api/ops/v1/cases/[ref]/reply/route");
 
 const MARKER = "marker-person", ADDRESS = `${MARKER}@example.test`, USER = "11111111-1111-4111-8111-111111111111";
 const REPLY_ID = "22222222-2222-4222-8222-222222222222", HEX = "0f8fad5bd9cb469fa16570867728950e";
 const [READ_KEY, REPLY_KEY] = ["r".repeat(40), "w".repeat(40)];
-const BODY = { version: 1, revision: 3, templateRef: "billing_overview.v1", operationKey: "op:1" };
+const BILLING = REPLY_TEMPLATES["billing_overview.v1"]!;
+const BODY = { version: 1, revision: 3, templateRef: "billing_overview.v1", templateHash: templateHash(BILLING), operationKey: "op:1" };
 const mail = vi.fn<typeof fetch>();
 const logged: unknown[][] = [];
 const looks: unknown[][] = [];
@@ -51,6 +54,7 @@ const post = (body: unknown = BODY, key: string | null = REPLY_KEY, ref?: string
   body: typeof body === "string" ? body : JSON.stringify(body), headers: key ? { authorization: `Bearer ${key}` } : {} }), ctx(ref));
 const get = (query: string, key = READ_KEY) => READ(new Request(url + query, { headers: { authorization: `Bearer ${key}` } }), ctx());
 const cases = (query = "", key = READ_KEY) => CASES(new Request(`https://app.test/api/ops/v1/cases${query}`, { headers: { authorization: `Bearer ${key}` } }));
+const texts = (key: string | null = READ_KEY) => TEXTS(new Request("https://app.test/api/ops/v1/cases/templates", { headers: key ? { authorization: `Bearer ${key}` } : {} }));
 const outcome = async (res: Response) => { const b = await res.json(); return [res.status, b.error ?? b.reply?.state]; };
 
 beforeEach(() => {
@@ -98,6 +102,25 @@ describe("GET /api/ops/v1/cases", () => {
   it("refuses a bad cursor", async () => { world(); expect((await cases("?cursor=1")).status).toBe(400); });
 });
 
+describe("GET /api/ops/v1/cases/templates", () => {
+  it("gives the approved texts exactly as they are sent, without touching the database", async () => {
+    const res = await texts(), body = await res.json();
+    expect([res.status, res.headers.get("cache-control")]).toEqual([200, "no-store"]);
+    expect(body).toEqual({ version: 1, observedAt: expect.any(String), templates: [{ ref: "billing_overview.v1", revision: 1, ...BILLING, hash: BODY.templateHash }] });
+    world(); await post({ ...BODY, templateHash: body.templates[0].hash });
+    const { subject, text } = JSON.parse(String(mail.mock.calls[0]![1]?.body));
+    expect({ subject, text }).toEqual({ subject: body.templates[0].subject, text: body.templates[0].text });
+  });
+
+  it("is empty until one is approved, and closed to other keys and with membership off", async () => {
+    vi.stubEnv("SUPPORT_REPLY_TEMPLATES", "");
+    expect((await (await texts()).json()).templates).toEqual([]);
+    expect([(await texts(REPLY_KEY)).status, (await texts(null)).status]).toEqual([403, 401]);
+    vi.stubEnv("MEMBERSHIP_ENABLED", "");
+    expect((await texts()).status).toBe(404);
+  });
+});
+
 describe("POST /api/ops/v1/cases/:ref/reply", () => {
   it("sends the approved text to the person behind the case, and says nothing about them", async () => {
     const rpc = world(), res = await post(), text = await res.text();
@@ -116,7 +139,8 @@ describe("POST /api/ops/v1/cases/:ref/reply", () => {
   });
 
   it.each([{ to: "x@example.test" }, { recipient: "x" }, { text: "Hi" }, { subject: "Hi" }, { version: 2 }, { revision: 0 }, { revision: "3" },
-    { operationKey: "" }, { operationKey: "a b" }, { operationKey: undefined }, { templateRef: 1 }])("refuses the request with %j before any query", async (over) => {
+    { operationKey: "" }, { operationKey: "a b" }, { operationKey: undefined }, { templateRef: 1 },
+    { templateHash: undefined }, { templateHash: "" }, { templateHash: BODY.templateHash.toUpperCase() }])("refuses the request with %j before any query", async (over) => {
     expect(await outcome(await post({ ...BODY, ...over }))).toEqual([400, "bad_request"]);
   });
 
@@ -131,6 +155,14 @@ describe("POST /api/ops/v1/cases/:ref/reply", () => {
       expect(await outcome(await post({ ...BODY, templateRef }))).toEqual([422, "template_not_allowed"]);
     }
     expect(rpc).toEqual([]);
+  });
+
+  it("refuses a text that is not the approved one any more before any query", async () => {
+    const rpc = world();
+    for (const text of [`${BILLING.text} `, REPLY_TEMPLATES["technical_first_steps.v1"]!.text]) {
+      expect(await outcome(await post({ ...BODY, templateHash: templateHash({ ...BILLING, text }) }))).toEqual([409, "template_changed"]);
+    }
+    expect([rpc, mail.mock.calls]).toEqual([[], []]);
   });
 
   it("claims nothing while email is not set up", async () => {
@@ -189,6 +221,11 @@ describe("POST /api/ops/v1/cases/:ref/reply", () => {
   it("answers normally when the account was deleted during the send", async () => {
     world({ settle: null });
     expect(await outcome(await post())).toEqual([200, "sent"]);
+  });
+
+  it.each([[1, "failed"], [2, "unknown"]])("says after attempt %i without an email, with the account deleted, that the reply is %s", async (attempts, state) => {
+    world({ user: null, settle: null, claim: { attempts } });
+    expect([await outcome(await post()), mail.mock.calls.length]).toEqual([[200, state], 0]);
   });
 });
 

@@ -88,6 +88,15 @@ describe.skipIf(!HAS_DB)("support replies on the migrated schema", () => {
     expect([now(), settle(reply, 1, "sent"), now()]).toEqual([left, "unknown", left]);
   });
 
+  // Without the trigger the revision stays, so each check has to hold by itself.
+  it.each(["priority = 'urgent'", "category = 'technical'"])("does not repeat a send for %s at the same revision either", (change) => {
+    const c = newCase(), { reply } = claim(c.id, c.key);
+    expireLease(reply);
+    runSql(`begin; alter table public.support_cases disable trigger user; update public.support_cases set ${change} where id = '${c.id}';
+      alter table public.support_cases enable trigger user; commit`);
+    expect([claim(c.id, c.key), caseOf(c.id)]).toEqual([{ outcome: "held", reply, state: "unknown", attempts: "1", recipient: "" }, "escalated 3"]);
+  });
+
   it.each(["failed", "suppressed"])("does not let a second try that is %s hide a first one that may have gone out", (state) => {
     const c = newCase(), { reply } = claim(c.id, c.key);
     expect(settle(reply, 1, "sending")).toBe("sending");
