@@ -261,7 +261,7 @@ export function defaultPorts(
         pendingSlots: () => pendingMealSlots(admin, userId, clock), slotClock: day.slotClock, timeOfDay: day.timeOfDay,
       });
     },
-    recipes: async (userId) => (await (await import("@/lib/server/coach-context")).recipeSummaries(client, userId)).recipes,
+    recipes: async (userId, query) => (await import("@/lib/server/coach-context")).recipeLookup(client, userId, query),
     dayPlan: async (userId, date) => {
       const { unseenPlates, UNSEEN_PLATES, withShownDay } = await import("@/lib/server/day-context");
       const day = withShownDay(await loadDayContext(admin, userId, date, clock.tz), clock.shown);
