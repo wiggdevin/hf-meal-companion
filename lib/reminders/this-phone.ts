@@ -6,7 +6,14 @@ const OWNER = "smc:device:reminders-for", ADDRESS = "smc:device:reminders-at", W
 const kept = (name: string): string | null => { try { return safeLocalStorage()?.getItem(name) ?? null; } catch { return null; } };
 export const addressHere = async (): Promise<PushSubscription | null> =>
   (await globalThis.navigator?.serviceWorker?.getRegistration())?.pushManager?.getSubscription() ?? null;
-export function keepOwner(userId: string, endpoint: string): void { try { safeLocalStorage()?.setItem(OWNER, userId); safeLocalStorage()?.setItem(ADDRESS, endpoint); } catch { /* ignore */ } }
+/** Until it is `sure` that the server has the new address, an older one of the same person stays: that is the one the server knows. */
+export function keepOwner(userId: string, endpoint: string, sure: boolean): void {
+  try {
+    if (sure || keptAddress(userId) === null) safeLocalStorage()?.setItem(ADDRESS, endpoint);
+    safeLocalStorage()?.setItem(OWNER, userId);
+  } catch { /* ignore */ }
+}
+export const keptAddress = (userId: string): string | null => (kept(OWNER) === userId ? kept(ADDRESS) : null);
 /** Another tab can have kept a newer one. */
 export function forgetAddress(endpoint: string): void { if (kept(ADDRESS) === endpoint) safeLocalStorage()?.removeItem(ADDRESS); }
 
@@ -17,9 +24,11 @@ async function briefly(work: Promise<unknown>): Promise<void> {
   clearTimeout(timer);
 }
 /** The service of the browser stops taking messages for it, so this works without the server and without a session. */
-export const giveUpAddress = (): Promise<void> => briefly(addressHere().then(async (address) => {
-  await address?.unsubscribe(); safeLocalStorage()?.removeItem(OWNER); safeLocalStorage()?.removeItem(ADDRESS);
-}));
+export const giveUpAddress = (): Promise<void> => briefly((async () => {
+  // First of all. When the browser is slow or the page closes, the next start must not take this for an address that changed by itself.
+  safeLocalStorage()?.removeItem(ADDRESS);
+  await (await addressHere())?.unsubscribe(); safeLocalStorage()?.removeItem(OWNER);
+})());
 /** Before a sign-out, while there is a session: the server takes this phone off its list. Without it the server finds out when it sends the next reminder. */
 export const leaveServer = (userId: string): Promise<void> => briefly((async () => {
   if (kept(OWNER) !== userId) return;

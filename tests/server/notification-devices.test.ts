@@ -31,6 +31,11 @@ describe("the phones that get the reminders", () => {
     expect(await answer(await call(POST, "POST", { endpoint: at("b1") }))).toEqual({ here: false, words: false, others: 2 });
     expect(await answer(await call(POST, "POST", { endpoint: null }))).toEqual({ here: false, words: false, others: 2 });
   });
+  it("tells an address that has ended from one that somebody turned off", async () => {
+    for (const r of tables.notification_devices) if (r.user_id === A) r.gone_at = "2026-12-01T00:00:00Z";
+    expect(await answer(await call(POST, "POST", { endpoint: at("a1") }))).toEqual({ here: false, words: true, others: 0, ended: true });
+    expect(await answer(await call(POST, "POST", { endpoint: at("a9") }))).toEqual({ here: false, words: false, others: 0 });
+  });
   it("turns one on for the account that is signed in", async () => {
     expect(await answer(await call(PUT, "PUT", { endpoint: at("new"), ...KEYS, words: null }, B))).toEqual({ here: true, words: false, others: 1 });
     expect(rpc).toHaveBeenCalledExactlyOnceWith("notification_device_save", { p_user_id: B, p_endpoint: at("new"), p_p256dh: KEYS.p256dh, p_auth: KEYS.auth, p_show_words: null });

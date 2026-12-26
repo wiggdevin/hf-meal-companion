@@ -21,8 +21,8 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
    is more than an hour late is not sent; Settings says that it did not come.
 4. **Off is off.** The switch takes the phone's address away at once. So do sign-out on that phone,
    another person who signs in there, and deleting the account. A browser can give out a new address by
-   itself; the app then gives it to the server the next time it opens, unless this phone was turned off
-   from another one.
+   itself; the app then gives it to the server the next time it opens, unless this phone was turned off,
+   here or from another one.
 5. **At most 20 waiting reminders** an account, of at most 140 characters each. One that is done stays
    in the list for a week.
 
@@ -31,8 +31,11 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 - `reminders` holds a time of day and one date or the days of the week, in the time zone where it was
   set. The database works out the next moment, so a change of the clock in spring or autumn is right.
   Somebody who travels keeps the zone where they set it; the list shows it when it is another one.
+  When the database does not know a zone any more, that one reminder ends ("It did not come") and the
+  others go out.
 - `notification_devices` holds the address that the browser gives out after "Allow", with its two keys.
-  Only the server reads it.
+  Only the server reads it. When the service of the browser ends an address, the row is marked and stays
+  90 days, so that this phone can come back with a new one. A phone that somebody turned off has no row.
 - A job runs every minute (`/api/jobs/reminders`), takes what is due with `reminders_claim`, and sends it.
   A busy service is asked a second time. When no answer comes, the phone may have the message already,
   so it is not sent again, and the list says that no phone took it. The service of a phone that is off

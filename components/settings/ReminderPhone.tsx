@@ -57,9 +57,9 @@ export default function ReminderPhone({ serverKey }: { serverKey: string }) {
     setProblem(null);
     const res = await control.run(op);
     asked.current += 1; // The question of the browser hides the page for a moment, and a look that began then is older than this.
-    if (res.ok) { setCannot(null); setPhone(res.value); return; }
-    if (res.error instanceof AccountChanged) return;
-    setCannot(phoneCannot()); setProblem(said(res.error));
+    if (!res.ok && res.error instanceof AccountChanged) return;
+    setCannot(phoneCannot()); // Also after a change that worked: the other phones can be turned off from one that is blocked.
+    if (res.ok) setPhone(res.value); else setProblem(said(res.error));
   };
   const on = phone?.here ?? false, showsWords = phone?.words ?? false, more = phone?.others ?? 0;
   return <CardFrame as="section" aria-label="On this phone"><AutoHeight><div className="flex flex-col gap-4">
