@@ -149,20 +149,35 @@ describe("POST /api/ops/v1/cases/:ref/reply", () => {
     expect((await post(" ".repeat(3000))).status).toBe(413);
   });
 
-  it("refuses a template that is unknown or not approved before any query", async () => {
-    const rpc = world();
+  it("refuses a template that is unknown or not approved, and claims nothing", async () => {
+    const rpc = world({ rows: [] });
     for (const templateRef of ["technical_first_steps.v1", "nothing.v1", "toString"]) {
       expect(await outcome(await post({ ...BODY, templateRef }))).toEqual([422, "template_not_allowed"]);
     }
     expect(rpc).toEqual([]);
   });
 
-  it("refuses a text that is not the approved one any more before any query", async () => {
-    const rpc = world();
+  it("refuses a text that is not the approved one any more, and claims nothing", async () => {
+    const rpc = world({ rows: [] });
     for (const text of [`${BILLING.text} `, REPLY_TEMPLATES["technical_first_steps.v1"]!.text]) {
       expect(await outcome(await post({ ...BODY, templateHash: templateHash({ ...BILLING, text }) }))).toEqual([409, "template_changed"]);
     }
     expect([rpc, mail.mock.calls]).toEqual([[], []]);
+  });
+
+  it.each(["sending", "sent", "unknown"])("tells a repeat that an earlier reply is %s, also when its text no longer counts", async (state) => {
+    const rpc = world({ rows: [{ id: REPLY_ID, case_revision: 3, template: BODY.templateRef, state }] });
+    expect(await outcome(await post({ ...BODY, templateHash: "0".repeat(64) }))).toEqual([200, state]);
+    vi.stubEnv("SUPPORT_REPLY_TEMPLATES", "");
+    expect(await outcome(await post())).toEqual([200, state]);
+    // Another revision or template under the same key is not that reply.
+    expect(await outcome(await post({ ...BODY, revision: 4 }))).toEqual([422, "template_not_allowed"]);
+    expect([rpc, mail.mock.calls]).toEqual([[], []]);
+  });
+
+  it("does not call a reply refused when it cannot see whether there was an earlier one", async () => {
+    world({ rows: null });
+    expect([await outcome(await post({ ...BODY, templateHash: "0".repeat(64) })), mail.mock.calls.length]).toEqual([[503, "reply_unavailable"], 0]);
   });
 
   it("claims nothing while email is not set up", async () => {
