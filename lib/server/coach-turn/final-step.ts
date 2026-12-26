@@ -30,7 +30,7 @@ import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
-import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, POST_READY } from "@/lib/server/coach-turn/post-claim";
+import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
 import { mayPropose } from "@/lib/server/coach-turn/reply";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
@@ -63,7 +63,8 @@ export async function settleFinalStep(
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
-  if (state.blocks.some((b) => b.kind === "post_draft")) { finalStep.text = besidePost(sanitiseReply(finalStep.text), req.text, POST_READY); finalStep.suggestions = []; }
+  const post = state.blocks.find((b) => b.kind === "post_draft");
+  if (post) { finalStep.text = besidePost(sanitiseReply(finalStep.text), req.text, postReady(post)); finalStep.suggestions = []; }
   else if (claimsPosted(sanitiseReply(finalStep.text), { said: req.text, before: env.lastCoachMessage, card: env.postCard })) {
     if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(env.postCard ? CARD_CORRECTION : POST_CORRECTION); return "retry"; }
     finalStep.text = besidePost(sanitiseReply(finalStep.text), req.text, env.postCard ? ON_THE_CARD : NOT_POSTED);

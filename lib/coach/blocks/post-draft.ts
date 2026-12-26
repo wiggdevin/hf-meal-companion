@@ -1,4 +1,4 @@
-// A Community post that the coach wrote. Only a tap of the person on the card publishes it.
+// A post that the coach wrote. Only a tap of the person on the card publishes it in Community, or shares it in another app.
 import { z } from "zod";
 import { mealPhotoSchema, type MealPhoto } from "@/lib/coach/blocks/photos";
 
@@ -6,6 +6,8 @@ export const MAX_CAPTION = 800, MAX_CHOICES = 8;
 export const postDraftBlockV1Schema = z.object({
   kind: z.literal("post_draft"), v: z.literal(1), id: z.string().min(1),
   caption: z.string().trim().min(1).max(MAX_CAPTION), photos: z.array(mealPhotoSchema).max(MAX_CHOICES),
+  /** For another app: nothing goes to Community. */
+  place: z.literal("other").optional(),
   /** They named days, and no meal of these has a photo. */
   noPhoto: z.literal(true).optional(),
 }).strict();
@@ -20,5 +22,5 @@ export function photoChoices(photos: readonly MealPhoto[], at?: string): MealPho
 /** What the model reads later, so that it can change its own words. Whether they published it is not known here. */
 export function postDraftLine(blocks: unknown): string | null {
   const drafts = (Array.isArray(blocks) ? blocks : []).flatMap((b) => { const p = postDraftBlockV1Schema.safeParse(b); return p.success ? [p.data] : []; });
-  return drafts.length ? `[post on a card, for them to publish: ${drafts[0].caption}]` : null;
+  return drafts.length ? `[post on a card, for them to ${drafts[0].place ? "share" : "publish"}: ${drafts[0].caption}]` : null;
 }

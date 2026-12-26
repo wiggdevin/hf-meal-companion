@@ -37,17 +37,17 @@ export const GO = /^\W*(?:yes|yep|yeah|sure|ok(?:ay)?|please|go|do (?:it|that)|p
 export const words = (text: string) => (text.match(/[\p{L}\d'’]+/gu) ?? []).length;
 
 /** Each of these lines is one sentence, so that a reply has room for the rest of the answer.
- *  The words under a post card are always these: the card has the post, and only their tap publishes it. */
-export const POST_READY = "Your post is on the card: change what you like, and nothing is posted until you tap Publish.";
+ *  The words under a post card are always these: the card has the post, and only their tap publishes or shares it. */
+export const postReady = ({ place }: { place?: "other" }) => `Your post is on the card: change what you like, and nothing is posted until you tap ${place ? "Share" : "Publish"}.`;
 export const POST_CORRECTION = "SYSTEM: You cannot publish, nothing is posted, and no card has a post. If they asked for a post, call draft_post to put it on a card. If they asked something else, answer that, and say nothing about posting.";
-export const NOT_POSTED = "I have not posted anything: I can write a post for Community, and you publish it with a tap.";
+export const NOT_POSTED = "I have not posted anything: I can write a post, and you publish it with a tap.";
 /** With a post on a card further up. */
-export const CARD_CORRECTION = "SYSTEM: You cannot publish, and you cannot see if their post is out. It is on a card in this chat: only their tap on it publishes it, and then the card says so. Answer again without saying that it is posted. Call draft_post only if they want another post or a change.";
-export const ON_THE_CARD = "Your post is on the card further up: only your tap posts it, and then the card says so.";
+export const CARD_CORRECTION = "SYSTEM: You cannot publish, and you cannot see if their post is out. It is on a card in this chat: only their tap on it publishes it, and it says \"Published\" when it is in Community. Answer again without saying that it is posted. Call draft_post only if they want another post or a change.";
+export const ON_THE_CARD = "Your post is on the card further up: only your tap posts it, and it says \"Published\" when it is in Community.";
 
 /** What the person said now, what the coach said before that, and if the chat has a post on a card already. */
 export type PostTalk = { said: string; before?: string | null; card?: boolean };
-const OURS = [POST_READY, NOT_POSTED, ON_THE_CARD];
+const OURS = [postReady({}), postReady({ place: "other" }), NOT_POSTED, ON_THE_CARD];
 /** Our own line about a post is not a question about one, or all that follows it would be. A bare "yes" after it is about the post. */
 function isAbout({ said, before }: PostTalk, text: string): boolean {
   const ours = GO.test(said) && words(said) <= 4 ? [] : OURS;
