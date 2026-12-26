@@ -7,7 +7,7 @@ vi.mock("@/lib/store", async (orig) => ({ ...(await orig<typeof import("@/lib/st
 vi.mock("@/lib/foods/eligible-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/foods/eligible-client")>()), loadEligibleLocalFoodIds: mocks.eligible,
 }));
-vi.mock("@/lib/favorites-client", () => ({ listFavorites: mocks.favorites }));
+vi.mock("@/lib/favorites-client", async (orig) => ({ ...await orig<typeof import("@/lib/favorites-client")>(), listFavorites: mocks.favorites }));
 vi.mock("@/lib/foods/taste-client", () => ({ loadTaste: mocks.taste }));
 vi.mock("@/lib/shopping-client", () => ({ listPantry: mocks.pantry }));
 vi.mock("@/lib/recipes/accepted-client", () => ({ loadAcceptedRecipeSelections: mocks.recipes }));
@@ -142,6 +142,9 @@ describe("readWeek", () => {
     mocks.favorites.mockResolvedValue([{ kind: "food", name: "Kefir", foodRefId: "kefir-star" }]);
     const week = await readWeek(account, TODAY), of = Object.fromEntries(week.liked.map((f) => [f.name, f.identity]));
     expect(of).toEqual({ Kefir: own("kefir-star"), "Chicken breast, roasted": own("chicken"), "Peanut butter": own("pb-shop"), "Tofu, firm": undefined });
+    // The star in My foods is on the own record, which nothing holds against. The list still gets the one that could not be checked.
+    mocks.favorites.mockResolvedValue([{ kind: "food", name: "Peanut butter", foodRefId: "pb-own" }]);
+    const [star] = (await readWeek(account, TODAY)).liked; expect([star.name, star.why, star.mark?.verdict, star.identity]).toEqual(["Peanut butter", "starred", "unknown", own("pb-shop")]);
     expect((await week.parts(1)).slice(0, 2).map((p) => [p.name, p.identity])).toEqual([["Chicken breast, roasted", own("chicken")], ["Halibut", undefined]]);
   });
   it("stops standing on its verdicts when the rules, the Avoid list or a verdict changed, and when it is too old", async () => {
@@ -182,6 +185,8 @@ describe("readWeek", () => {
     const [scanned, ...rest] = await starred(["Granola", PB_REF]);
     expect([scanned, rest]).toEqual([["Granola", "unknown", false, PB_REF], [["Oatmeal", null, true, "oats-own"]]]);
     expect(await starred(["Granola", OWN], ["Oatmeal", "oats-shop"])).toEqual([["Granola", null, true, OWN], ["Oatmeal", null, true, "oats-shop"]]);
+    // Another phone made these stars and kept their names. A food of the account has its name here too, a scanned product has none.
+    expect(await starred(["Saved food", OWN], ["Saved food", PB_REF])).toEqual([["Granola", null, true, OWN], ["Oatmeal", null, true, "oats-own"]]);
     // The list line keeps the product's own record, and that is what the food rules read.
     const line = { origin: "manual" as const, purchaseConversionStatus: "unknown" as const, name: "Granola", identity: { foodRefId: PB_REF, foodDbId: null, catalogFoodRevisionId: 7, purchaseState: "as_purchased" as const, variantKey: "as_purchased" } };
     expect(shoppingRuleMark(line, ruleCtx({ avoid_allergens: ["peanut"] }, { byIdentity: { [`ref:${PB_REF}`]: ruleFacts({ foodName: "Granola", allergenTags: ["peanut"] }) } }))?.verdict).toBe("blocked");

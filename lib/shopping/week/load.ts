@@ -1,7 +1,8 @@
 "use client";
 /** Reads what the app already knows for the grocery flow: the day plans, the likes, the Avoid list and the kitchen. */
 import { AccountChanged, assertCurrent, type AccountHandle } from "@/lib/device/account";
-import { listFavorites } from "@/lib/favorites-client";
+import { listFavorites, UNNAMED_FAVORITE } from "@/lib/favorites-client";
+import type { FavoriteRow } from "@/lib/favorites";
 import type { Food, FoodUnit } from "@/lib/foods";
 import { sameBaseName } from "@/lib/foods/base-name";
 import { loadEligibleLocalFoodIds, type StampedEligibleSet } from "@/lib/foods/eligible-client";
@@ -121,15 +122,21 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
   const roleOf = (name: string) => all.find((f) => f.status !== "avoid" && sameBaseName(f.name, name))?.role ?? null;
   // The rule check clears a whole family. Here the food itself must be the checked one: "Milk, oat" says nothing of "Milk, whole".
   const checked = new Set([...all.filter((f) => view?.ids.has(f.id)), ...(admitted ?? [])].map((f) => weekKey(f.name)));
-  // A star is for one product. That product can have the name of a checked food and still be another one.
-  const checkedRefs = new Set(all.filter((f) => view?.ids.has(f.id)).flatMap((f) => [refs[f.id]?.userRefId, refs[f.id]?.catalogRefId]));
-  const likedMark = (name: string, ref: string | null): RuleMark | null => markOf(name) ?? ((ref ? checkedRefs.has(ref) : checked.has(weekKey(name))) ? null
+  const likedMark = (name: string, isChecked = checked.has(weekKey(name))): RuleMark | null => markOf(name) ?? (isChecked ? null
     : { verdict: "unknown", reason: `${name} could not be checked against your food rules yet.` });
-  const like = (why: LikedFood["why"], ref: string | null = null) => (name: string): LikedFood =>
-    ({ name, why, role: roleOf(name), mark: likedMark(name, ref), identity: record(ref, null) ?? recordOf(name) });
+  const like = (why: LikedFood["why"]) => (name: string): LikedFood => ({ name, why, role: roleOf(name), mark: likedMark(name), identity: recordOf(name) });
+  const owner = new Map(all.flatMap((f) => [refs[f.id]?.userRefId, refs[f.id]?.catalogRefId].flatMap((ref) => (ref ? [[ref, f] as const] : []))));
+  /** A star is for one product. That product can have the name of a checked food and still be another one, so only its own record counts. */
+  const starred = ({ name: said, foodRefId: ref }: FavoriteRow): LikedFood[] => {
+    const own = ref ? owner.get(ref) : undefined, name = own?.name ?? said;
+    if (!name.trim() || name === UNNAMED_FAVORITE) return [];
+    // A food of the account can have two records. The one its mark is about goes on the list, or the mark would be gone there.
+    return [ref ? { ...like("starred")(name), mark: likedMark(name, own !== undefined && view?.ids.has(own.id) === true),
+      identity: record((own && eligible.markedRefs.get(own.id)) ?? ref, null) } : like("starred")(name)];
+  };
   const newest = (a: Food, b: Food) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name);
   const liked = [
-    ...favorites.filter((r) => r.kind === "food" && r.name.trim()).map((r) => like("starred", r.foodRefId ?? null)(r.name)),
+    ...favorites.filter((r) => r.kind === "food").flatMap(starred),
     ...(taste.status === "ok" ? taste.items : []).map((r) => r.name).map(like("often")),
     ...all.filter((f) => f.status === "eats").sort(newest).map((f) => f.name).map(like("favorite")),
   ];

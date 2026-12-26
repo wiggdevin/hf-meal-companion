@@ -1,4 +1,4 @@
-// Period read pagination, partial-read failures, create-line idempotency, and purchase-window boundaries.
+// Period read pagination, partial-read failures, create-line idempotency, renamed lines, and purchase-window boundaries.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PAGE_SIZE } from "@/lib/server/paged-read";
@@ -15,7 +15,7 @@ vi.mock("@/lib/server/shopping-rule-marks", () => ({
 import { GET } from "@/app/api/shopping/periods/[id]/route";
 import { POST } from "@/app/api/shopping/periods/[id]/lines/route";
 import { acceptPreview } from "@/lib/server/recipe-plan";
-import { getPeriod, patchPurchaseWindow } from "@/lib/shopping/repository";
+import { getPeriod, patchLine, patchPurchaseWindow } from "@/lib/shopping/repository";
 const [ID, PERIOD] = ["00000000-0000-4000-8000-0000000000c1", "00000000-0000-4000-8000-0000000000f1"];
 const pad = (n: number) => `r${String(n).padStart(6, "0")}`;
 const rowsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ id: pad(i) }));
@@ -164,5 +164,28 @@ describe("period reads, line create idempotency, and purchase windows", () => {
       await expect(patchPurchaseWindow(rpc(status), userId, periodId, windowId, 1, requestId, patch))
         .rejects.toMatchObject({ status: 409, code: status });
     }
+  });
+});
+
+describe("a renamed line", () => {
+  const record = { foodRefId: "yogurt", foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased" as const, variantKey: "as_purchased" as const };
+  const patched = async (patch: Parameters<typeof patchLine>[6], held: Row = {}) => {
+    let sent: Row = {};
+    const client = { from: (table: string) => {
+      const chain: Row = { maybeSingle: async () => ({ data: table === "shopping_periods" ? { id: ID } : { ...lineRow, name: "Greek yogurt", identity: record, ...held, ...sent }, error: null }) };
+      for (const name of ["select", "eq", "is"]) chain[name] = () => chain;
+      chain.update = (values: Row) => { sent = values; return chain; };
+      return chain;
+    } } as unknown as SupabaseClient;
+    await patchLine(client, "u1", ID, "l1", 1, "req-1", patch);
+    return sent;
+  };
+  it("loses the first food's record, also when an older version of the app sends only the name", async () => {
+    expect(await patched({ name: "Oat milk" })).toMatchObject({ name: "Oat milk", identity: null });
+    expect(await patched({ name: "Oat milk", identity: { ...record, foodRefId: "oat" } })).toMatchObject({ identity: { foodRefId: "oat" } });
+  });
+  it("keeps the record when the name stays, when another part changes, and on a line of the plan", async () => {
+    for (const sent of [await patched({ name: "Greek yogurt", checked: true }), await patched({ note: "ripe" }), await patched({ name: "Yogurt" }, { origin: "plan" })])
+      expect(sent).not.toHaveProperty("identity");
   });
 });

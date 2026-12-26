@@ -9,7 +9,7 @@ import ShoppingRoot, { type ShopSheet } from "@/components/ShoppingRoot";
 import EmptyState from "@/components/ui/EmptyState";
 import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
-import { onAccountReady, type AccountHandle } from "@/lib/device/account";
+import { onAccountGone, onAccountReady } from "@/lib/device/account";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
 
 const SHEETS: readonly (readonly [ShopSheet, string])[] = [["lists", "Your lists"], ["kitchen", "Your kitchen"]];
@@ -38,12 +38,12 @@ export default function ShopView() {
     if (next === null) dropLink();
     setSheet(next);
   };
-  const person = useRef<AccountHandle | null>(null);
-  useEffect(() => onAccountReady((account) => {
-    // Another person starts at their own page: nothing that the one before had open stays open.
-    if (person.current && person.current.epoch !== account.epoch) { dropLink(); setSheet(null); setMenuOpen(false); setVisited(false); }
-    person.current = account; setAccountEpoch(account.epoch);
-  }), []);
+  useEffect(() => {
+    const ready = onAccountReady((account) => setAccountEpoch(account.epoch));
+    // The next person starts at their own page: what this one had open goes, and so does its link, which would open it again.
+    const gone = onAccountGone(() => { dropLink(); setSheet(null); setMenuOpen(false); setVisited(false); });
+    return () => { ready(); gone(); };
+  }, []);
   useEffect(() => {
     if (!menuOpen) return;
     const onDoc = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false); };

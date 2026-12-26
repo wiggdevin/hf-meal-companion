@@ -216,13 +216,21 @@ export async function createLineOnce(client: SupabaseClient, userId: string, per
   return { line: value, created };
 }
 
+/** A manual line with another name is another food. An app version that does not say so would leave the first food's record on it,
+ * and the food rules and the recall reports would answer for the wrong food. */
+async function otherFood(client: SupabaseClient, userId: string, id: string, patch: LinePatch): Promise<Db> {
+  if (patch.name === undefined || patch.identity !== undefined) return {};
+  const held = await client.from("shopping_lines").select("name, origin").eq("id", id).eq("user_id", userId).maybeSingle();
+  if (held.error) issue(held.error);
+  return held.data?.origin === "manual" && held.data.name !== patch.name ? { identity: null } : {};
+}
 export async function patchLine(client: SupabaseClient, userId: string, periodId: string,
   id: string, expectedRevision: number, requestId: string, patch: LinePatch, remove = false): Promise<ShoppingLine> {
   const live = await client.from("shopping_periods").select("id").eq("id", periodId).eq("user_id", userId).is("deleted_at", null).maybeSingle();
   if (live.error) issue(live.error);
   if (!live.data) absent();
   const now = new Date().toISOString();
-  const values: Db = { rev: expectedRevision + 1, last_request_id: requestId, updated_at: now, ...pickCols(patch, LINE_COLS), ...(remove ? { deleted_at: now } : {}) };
+  const values: Db = { rev: expectedRevision + 1, last_request_id: requestId, updated_at: now, ...pickCols(patch, LINE_COLS), ...await otherFood(client, userId, id, patch), ...(remove ? { deleted_at: now } : {}) };
   const { updated, current } = await casUpdate(client, "shopping_lines", { id, user_id: userId, period_id: periodId }, expectedRevision, values, "*",
     (e) => { if (e.code === "23503") issue(unknownStore()); });
   if (updated) return line(updated);
