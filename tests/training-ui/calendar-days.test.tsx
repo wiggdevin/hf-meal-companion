@@ -38,7 +38,7 @@ it("shows the week of a program that is added while the calendar is on the page,
   await act(async () => { await commitProgram(h, added, server); }); expect(lit()).toBe("12,15,17");
   expect([screen.getByLabelText("Plan name"), screen.getByLabelText("Start date")].map((f) => (f as HTMLInputElement).value)).toEqual([added.name, "2027-03-12"]);
   fireEvent.change(screen.getByLabelText("Plan name"), { target: { value: "My week" } }); press("Next training week"); press("Replace schedule");
-  expect(screen.getByRole("status").textContent).toBe("Saved in Train on this device"); expect(lit()).toBe("19,21,23");
+  expect(screen.getByRole("status").textContent).toBe("Saved in Train"); expect(lit()).toBe("19,21,23");
   press("Undo"); expect(screen.getByLabelText("Plan name")).toHaveProperty("value", added.name); expect(lit()).toBe("12,15,17");
 });
 it("spreads the days evenly for a week planned by hand, with a program or without, and while one is edited", async () => {

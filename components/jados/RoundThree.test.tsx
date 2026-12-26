@@ -119,7 +119,7 @@ describe("Round 3 live actions", () => {
   it("supports training preview/undo and hides Lock Screen readings until shown", () => {
     render(<Training source="Hill day" />); fireEvent.click(txt("Plan a training week")); fireEvent.click(txt("4 days"));
     tap("Next training week"); expect(txt("Week 2 of 4")).toBeTruthy();
-    tap("Save schedule"); expect(txt("Saved in Train on this device")).toBeTruthy();
+    tap("Save schedule"); expect(txt("Saved in Train")).toBeTruthy();
     fireEvent.click(txt("Undo")); expect(txt("Save schedule")).toBeTruthy(); cleanup();
     render(<Widgets row={null} sleep={null} minutes={45} protein={98} partial={false} next={null}
       onWater={vi.fn()} onPlan={vi.fn()} onScore={vi.fn()} />);

@@ -111,7 +111,7 @@ export default function ProgramBuilder({
         onToggleWeekday={(wd) => edit(toggleProgramWeekday(draftDoc, wd))}
         onCommit={() => { void (async () => { if (await commit(draftDoc, (_saved, undoSaved) => onDone?.(undoSaved))) setPhase("result"); })(); }} onBack={back} />}
       {phase === "result" && draftDoc && <ProgramResult doc={draftDoc}
-        body={`${draftDoc.name} is active on this device and your training days are saved to Routines.`}
+        body={`${draftDoc.name} is active now, and your training days are saved to Routines.`}
         primaryLabel={source?.title ? "Back to post" : today && onStartDay ? `Start ${today.name}` : onClose ? "Done" : undefined}
         onPrimary={source?.title || !today || !onStartDay ? onClose : () => { onStartDay(today, draftDoc.equipment); onClose?.(); }}
         onUndo={() => { void undo(() => setPhase("review")); }} />}</Stack>);
