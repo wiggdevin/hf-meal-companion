@@ -19,9 +19,10 @@ type Row = { id: string; user_id: string; status: ChefStatus; listing: ChefDraft
 type ReviewRow = Row & { open: ReviewChef["reports"] };
 type ShownRow = { id: string; mine: boolean; live: ChefListing; featured: FeaturedAs | null; featured_why: string | null; checks: ShownCheck[] };
 
+export const chefsOpen = (env: Env = process.env): boolean => env.CHEF_PARTNERS_ENABLED === "1";
 /** Off everywhere until it is switched on. Off reads as "there is no such page". */
 export function assertChefsOpen(env: Env = process.env): void {
-  if (env.CHEF_PARTNERS_ENABLED !== "1") throw new HttpError(404, "chefs_unavailable", "Chefs are not available yet.");
+  if (!chefsOpen(env)) throw new HttpError(404, "chefs_unavailable", "Chefs are not available yet.");
 }
 /** Named accounts only. There is no "everyone" value, and nobody is a reviewer by default. */
 export const isChefReviewer = (userId: string, env: Env = process.env): boolean =>

@@ -12,7 +12,7 @@ type Phone = Device & { id: string; user_id: string; show_words: boolean };
 type Deps = { site: string; fetch?: typeof fetch; now?: () => number; wait?: (ms: number) => Promise<void> };
 export type SendRun = Record<ReminderResult, number>;
 /** Two groups of 20 take 25 seconds when no service answers, so a pass that starts in time also ends in time (`maxDuration` of the job). */
-const PASS = 40, AT_ONCE = 20, START_MS = 30_000;
+const PASS = 40, AT_ONCE = 20, START_MS = 25_000;
 /** After an hour a reminder is not sent any more, so no service holds one longer than that. */
 const WORTH_MS = 3_600_000, LEAST_S = 60;
 const UNAVAILABLE = "Reminders are not available yet.";
@@ -32,7 +32,7 @@ export async function sendDueReminders(admin: SupabaseClient, keys: VapidKeys, d
     const keepS = Math.max(LEAST_S, Math.floor((Date.parse(due.due_at) + WORTH_MS - now()) / 1_000));
     const answers = await Promise.all(phones.map(async (phone) => {
       const answer = await deliver(phone, messageOf(due, phone.show_words), keys, { ...how, keepS });
-      // It is marked and not deleted, so that this phone can come back with a new address (lib/reminders/renew.ts).
+      // It is marked and not deleted, so that this phone can come back with a new address (renewAddress in lib/reminders/phone.ts).
       // The key is named too: the same browser may have turned reminders on again a moment ago.
       if (answer === "gone") await admin.from("notification_devices").update({ gone_at: new Date(now()).toISOString() }).eq("id", phone.id).eq("p256dh", phone.p256dh);
       return answer;

@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountChanged, accountHandle, AccountNotBound, onAccountGone } from "@/lib/device/account";
-import { remindersRequest } from "@/lib/reminders/phone";
+import { remindersRequest } from "@/lib/reminders/request";
 import type { RemindersAnswer } from "@/lib/reminders/types";
 
 /** The reminders of the account. They are read again when the person comes back to the app, because one can have come in the meantime. */

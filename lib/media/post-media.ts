@@ -12,6 +12,8 @@ const PNG_ALSO = new Set(["iCCP", "sBIT", "cICP", "mDCV", "cLLI", "acTL", "fcTL"
 const WEBP_KEEPS = new Set(["VP8X", "ICCP", "ANIM", "ANMF", "ALPH", "VP8 ", "VP8L"]);
 /** Far more frames than a short animation has. */
 const MOST_FRAMES = 10_000;
+/** The whole segment that says how a JPEG writes its colours. */
+const ADOBE_SIZE = 16;
 const EXIF = "Exif\0\0", TURN_TAG = 0x0112;
 const text = (b: Buffer, from: number, length: number) => b.toString("latin1", from, from + length);
 const written = (word: string) => Buffer.from(word, "latin1");
@@ -43,7 +45,8 @@ function plainJpeg(b: Buffer): Uint8Array {
     const end = at + 2 + b.readUInt16BE(at + 2), name = text(b, at + 4, 12);
     if (marker === 0xe1 && name.startsWith(EXIF)) turn ||= turnOf(b.subarray(at + 10, end));
     // How to read the colours.
-    if ((marker === 0xe2 && name === "ICC_PROFILE\0") || (marker === 0xee && name.startsWith("Adobe"))) kept.push(b.subarray(at, end));
+    if (marker === 0xe2 && name === "ICC_PROFILE\0") kept.push(b.subarray(at, end));
+    if (marker === 0xee && name.startsWith("Adobe") && end >= at + ADOBE_SIZE) kept.push(Buffer.from([0xff, 0xee, 0, ADOBE_SIZE - 2]), b.subarray(at + 4, at + ADOBE_SIZE));
     at = end;
   }
   const record = turn <= 1 ? [] : [Buffer.from([0xff, 0xe1, 0, 34]), written(EXIF), turnRecord(turn)];

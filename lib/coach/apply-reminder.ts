@@ -4,7 +4,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { isoDays, REMINDER_GONE, reminderCopy, zoneOf, type ReminderCopy } from "@/lib/coach/actions/set-reminder";
 import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
 import { accountHandle, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
-import { lookHere, phoneCannot, remindersRequest } from "@/lib/reminders/phone";
+import { remindersRequest } from "@/lib/reminders/request";
 import { REMINDERS_MAX, type Reminder, type RemindersAnswer, type ReminderSetStatus } from "@/lib/reminders/types";
 
 type SetAction = Extract<CoachAction, { kind: "set_reminder" }>;
@@ -21,14 +21,20 @@ export const ON_ANOTHER_PHONE = "It comes to your other phone or browser. Remind
 const set = (h: AccountHandle, reminder: ReminderCopy) => remindersRequest<SetAnswer>(h, "", "POST", reminder);
 const reasonOf = (error: unknown) => { rethrowAccountChanged(error); return error instanceof Error && !(error instanceof TypeError) ? error.message : "That did not save. Try again."; };
 
+/** It is set. Whether this phone shows it is a second question, and no answer to that changes the first. */
+async function onThisPhone(h: AccountHandle, key: string): Promise<{ shows: boolean; others: number } | null> {
+  try {
+    const { lookHere, phoneCannot } = await import("@/lib/reminders/phone"), { here, others } = await lookHere(h, key);
+    return { shows: here && !phoneCannot(), others };
+  } catch (error) { rethrowAccountChanged(error); return null; }
+}
 export async function applySetReminder(action: SetAction, ctx: Pick<ApplyContext, "tz" | "account">): Promise<ApplyResult> {
   const h = ctx.account ?? accountHandle(), { was } = action, id = was?.id ?? action.actionId;
   try {
     const { status, key } = await set(h, { id, text: action.text, time: action.time, date: action.date ?? null, days: isoDays(action.weekdays), zone: zoneOf(action, was, ctx.tz) });
     if (status !== "set") return { status: "failed", reason: NOT_SET[status] };
-    // It is set. Whether this phone shows it is a second question, and no answer to that changes the first.
-    const phone = key ? await lookHere(h, key).catch((error: unknown) => { rethrowAccountChanged(error); return null; }) : null;
-    return { status: "applied", token: { kind: "set_reminder", id, ...(was && { was }) }, ...(phone && (!phone.here || phoneCannot()) && { notices: [phone.others ? ON_ANOTHER_PHONE : ON_NO_PHONE] }) };
+    const phone = key ? await onThisPhone(h, key) : null;
+    return { status: "applied", token: { kind: "set_reminder", id, ...(was && { was }) }, ...(phone && !phone.shows && { notices: [phone.others ? ON_ANOTHER_PHONE : ON_NO_PHONE] }) };
   } catch (error) { return { status: "failed", reason: reasonOf(error) }; }
 }
 const PAST = "Its time is over, so it cannot come back.";
