@@ -9,7 +9,7 @@ vi.mock("@/lib/server/phone-message", () => ({ deliver: vi.fn() }));
 const [A, B] = ["a", "b"].map(repeatUuid), KEYS = vapidKeys({ VAPID_PRIVATE_KEY: Buffer.alloc(32, 7).toString("base64") })!;
 const DUE_AT = "2026-12-26T17:00:00+00:00", NOW = Date.parse(DUE_AT) + 20_000, SITE = "https://app.test";
 const due = (user_id: string, id: string, more: DbRow = {}): DbRow => ({ user_id, id, body: `Words of ${id}`, at_time: "17:00:00", time_zone: "UTC", due_at: DUE_AT, late: false, ...more });
-const device = (user_id: string, id: string, show_words = false): DbRow => ({ id, user_id, endpoint: `at-${id}`, p256dh: `p-${id}`, auth: `a-${id}`, show_words });
+const device = (user_id: string, id: string, show_words = false): DbRow => ({ id, user_id, endpoint: `at-${id}`, p256dh: `p-${id}`, auth: `a-${id}`, show_words, gone_at: null });
 let tables: Record<string, DbRow[]>, waiting: DbRow[], clock: number, broken: (state: QueryState) => boolean;
 const takes: number[] = [];
 const run = () => sendDueReminders(makeFakeSupabase(tables, {
@@ -49,10 +49,13 @@ describe("a reminder that is due", () => {
 });
 
 describe("a phone that takes no more", () => {
-  it("is taken off the list, and the others stay", async () => { phonesAnswer({ "at-a1": "gone" }); setUp(due(A, "one")); await run(); expect(tables.notification_devices.map((row) => row.id)).toEqual(["a2", "b1"]); });
+  it("is marked as ended, gets nothing any more, and the others stay", async () => {
+    phonesAnswer({ "at-a1": "gone" }); setUp(due(A, "one")); await run(); expect(tables.notification_devices.map((row) => [row.id, row.gone_at])).toEqual([["a1", new Date(NOW).toISOString()], ["a2", null], ["b1", null]]);
+    vi.mocked(deliver).mockClear(); setUp(due(A, "two")); await run(); expect(sentTo()).toEqual([["at-a2", "Words of two"]]);
+  });
   it("stays when it was turned on again meanwhile", async () => {
     vi.mocked(deliver).mockImplementation(async () => { tables.notification_devices = [{ ...device(A, "a1"), p256dh: "new" }]; return "gone"; });
-    tables.notification_devices = [device(A, "a1")]; setUp(due(A, "one")); await run(); expect(tables.notification_devices).toHaveLength(1);
+    tables.notification_devices = [device(A, "a1")]; setUp(due(A, "one")); await run(); expect(tables.notification_devices).toMatchObject([{ id: "a1", gone_at: null }]);
   });
 });
 

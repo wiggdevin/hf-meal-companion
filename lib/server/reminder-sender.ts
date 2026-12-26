@@ -22,7 +22,7 @@ export const messageOf = (due: Pick<Due, "id" | "body" | "at_time">, words: bool
   JSON.stringify({ id: due.id, body: words ? due.body : `Your reminder for ${clock12(due.at_time)}. Tap to read it.` });
 
 async function phonesOf(admin: SupabaseClient, userIds: string[]): Promise<Phone[]> {
-  return (ok(await admin.from("notification_devices").select("id, user_id, endpoint, p256dh, auth, show_words").in("user_id", userIds), "notification devices read", UNAVAILABLE) ?? []) as unknown as Phone[];
+  return (ok(await admin.from("notification_devices").select("id, user_id, endpoint, p256dh, auth, show_words").in("user_id", userIds).is("gone_at", null), "notification devices read", UNAVAILABLE) ?? []) as unknown as Phone[];
 }
 
 export async function sendDueReminders(admin: SupabaseClient, keys: VapidKeys, deps: Deps): Promise<SendRun> {
@@ -32,8 +32,9 @@ export async function sendDueReminders(admin: SupabaseClient, keys: VapidKeys, d
     const keepS = Math.max(LEAST_S, Math.floor((Date.parse(due.due_at) + WORTH_MS - now()) / 1_000));
     const answers = await Promise.all(phones.map(async (phone) => {
       const answer = await deliver(phone, messageOf(due, phone.show_words), keys, { ...how, keepS });
+      // It is marked and not deleted, so that this phone can come back with a new address (lib/reminders/renew.ts).
       // The key is named too: the same browser may have turned reminders on again a moment ago.
-      if (answer === "gone") await admin.from("notification_devices").delete().eq("id", phone.id).eq("p256dh", phone.p256dh);
+      if (answer === "gone") await admin.from("notification_devices").update({ gone_at: new Date(now()).toISOString() }).eq("id", phone.id).eq("p256dh", phone.p256dh);
       return answer;
     }));
     return answers.includes("sent") ? "sent" : answers.includes("failed") ? "failed" : "no_phone";
