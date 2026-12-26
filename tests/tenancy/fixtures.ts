@@ -71,6 +71,14 @@ const DEFS: Record<string, Def> = {
     expires_at: TS }), { price_ref: "touched" }),
   billing_entitlements: key(() => ({ feature: "advanced_reports", source_ref: uid() }),
     { mode: "test", source_kind: "grant", valid_from: TS }, { valid_until: TS41 }),
+  // An account organizes one household and is in one, so the last one goes before the next is made.
+  household_members: raw(async (t, o) => {
+    const household_id = uid();
+    const { error } = await admin().from("households").delete().eq("organizer_id", o);
+    if (error) throw new Error(`clear households: ${error.message}`);
+    await ins("households", { id: household_id, organizer_id: o });
+    return mk(t, { household_id, user_id: o }, {}, { joined_at: TS41 }, { user_id: o });
+  }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),
   change_log: key(() => ({ seq: randSeq() }), { entity: "water_log", entity_key: "tenancy", rev: 1, op: "create" }, { rev: 2 }),

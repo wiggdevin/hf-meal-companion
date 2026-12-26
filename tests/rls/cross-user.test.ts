@@ -10,11 +10,13 @@ const USER_TABLES = [
   "health_samples", "change_seq", "change_log", "duplicate_groups", "log_items", "duplicate_group_members",
   "weigh_ins",
 ] as const;
-/** Billing tables no signed-in user may touch, their own rows included, each with a column to write and filter on. */
+/** Billing and household tables no signed-in user may touch, their own rows included, each with a column to write and filter on. */
 const SERVER_ONLY_TABLES = [
   ["billing_customers", "provider"], ["billing_checkouts", "price_ref"], ["billing_events", "event_type"],
   ["billing_subscriptions", "price_ref"], ["billing_entitlements", "feature"], ["billing_transactions", "provider"],
   ["billing_reconciliation", "currency"],
+  ["households", "id"], ["household_members", "user_id"], ["household_invitations", "secret_hash"],
+  ["household_grants", "resource"], ["household_grant_log", "event"],
 ] as const;
 const must = <T>(res: { data: T; error: unknown }) => { expect(res.error).toBeNull(); return res.data; };
 const forbidden = (res: { data: unknown; error: { message?: string } | null }) =>
