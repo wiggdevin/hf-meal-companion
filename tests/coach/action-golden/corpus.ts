@@ -53,6 +53,7 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a34", { kind: "change_exercises", workout: "Upper Body", changes: [{ add: "Forearm plank" }, { remove: "Superman pull" }] }),
   act("a35", { kind: "log_workout", modality: "endurance", title: "Run", start: "2026-09-18T14:30:00.000Z", end: "2026-09-18T15:00:00.000Z", tz: "America/New_York", distanceM: 5000, unit: "km", effort: 6, burned: 310 }),
   act("a36", { kind: "log_workout", modality: "strength", start: "2026-09-17T22:00:00.000Z", end: "2026-09-17T22:45:00.000Z", tz: "America/New_York" }),
+  act("a37", { kind: "correct_amount", entryId: ENTRY, what: "Lunch at 12:30", foods: [{ name: "chicken breast", grams: 200, itemId: REF1, was: 150 }, { name: "Rice", grams: 75.5, itemId: REF2, was: 100 }] }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -112,6 +113,7 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("change_exercises", { stringArgs: ["- Superman pull"] }), w("change_exercises", { name: "Upper Body" }), w("change_exercises", { name: "Upper Body", date: "Monday", stringArgs: ["+ Forearm plank"] }),
   w("log_workout", { name: "Run", numericArgs: [30, 0, 0], stringArgs: ["", "cardio", "5 km"] }), w("log_workout", { name: "Leg day", date: "2026-09-17", numericArgs: [45, 7, 300], stringArgs: ["18:00", "strength", ""] }),
   w("log_workout", { numericArgs: [30] }), w("log_workout", { name: "Run" }), w("log_workout", { name: "Run", numericArgs: [30, 12, 0] }), w("log_workout", { name: "Run", date: "yesterday", numericArgs: [30, 0, 0] }),
+  w("correct_amount", { entryId: ENTRY, items: [{ name: "chicken", grams: 200 }] }), w("correct_amount", { entryId: ENTRY, items: [{ name: "rice", grams: 0 }] }), w("correct_amount", { entryId: ENTRY }), w("correct_amount", { items: eggs50 }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -135,6 +137,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "move_workout", moves: [{ from: TODAY, to: "2026-09-22" }] }, { kind: "move_workout", moves: [] }, { kind: "move_workout", from: TODAY, to: "2026-09-22" },
   { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", changes: [{}] }, { kind: "change_exercises", workout: "Upper Body", changes: [] },
   { kind: "log_workout", name: "Run", minutes: 30, distance: "5 km" }, { kind: "log_workout", minutes: 1441 }, { kind: "log_workout", minutes: 30, effort: 11 },
+  { kind: "correct_amount", entryId: ENTRY, items: eggs50 }, { kind: "correct_amount", entryId: "lunch", items: eggs50 }, { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs", grams: 2001 }] },
 ];
 
 export const REPLAY_SAMPLES: Record<string, unknown>[] = [

@@ -24,5 +24,6 @@
   "log_gut",
   "move_workout",
   "change_exercises",
-  "log_workout"
+  "log_workout",
+  "correct_amount"
 ]

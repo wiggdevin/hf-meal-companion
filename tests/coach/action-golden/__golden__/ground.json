@@ -727,6 +727,44 @@
       "clarifications": [
         "How long did Leg day take? Then I log it."
       ]
+    },
+    {
+      "actions": [
+        {
+          "kind": "correct_amount",
+          "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+          "what": "eggs at 09:00",
+          "foods": [
+            {
+              "name": "Egg, whole, boiled",
+              "grams": 120,
+              "itemId": "3f1b1a2c-0000-4000-8000-000000000011",
+              "was": 100
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "How much eggs was it? I cannot take a food out of a logged meal: for that, delete eggs at 09:00 and log it again without it."
+      ]
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "Which food in eggs at 09:00 was it, and how much?"
+      ]
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "I could not find that entry — which one do you mean?"
+      ]
     }
   ],
   "batch": {
@@ -1297,6 +1335,21 @@
         "tz": "America/New_York",
         "actionId": "g32",
         "flagged": []
+      },
+      {
+        "kind": "correct_amount",
+        "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+        "what": "eggs at 09:00",
+        "foods": [
+          {
+            "name": "Egg, whole, boiled",
+            "grams": 120,
+            "itemId": "3f1b1a2c-0000-4000-8000-000000000011",
+            "was": 100
+          }
+        ],
+        "actionId": "g33",
+        "flagged": []
       }
     ],
     "clarifications": [
@@ -1309,7 +1362,10 @@
       "I could not find \"mystery\" — what should I log it as?",
       "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?",
       "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull.",
-      "How long did Leg day take? Then I log it."
+      "How long did Leg day take? Then I log it.",
+      "How much eggs was it? I cannot take a food out of a logged meal: for that, delete eggs at 09:00 and log it again without it.",
+      "Which food in eggs at 09:00 was it, and how much?",
+      "I could not find that entry — which one do you mean?"
     ]
   },
   "noEntries": {
