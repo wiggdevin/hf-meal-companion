@@ -36,21 +36,25 @@ describe("Oura server", () => {
     expect([u.origin + u.pathname, ...["client_id", "response_type", "scope", "state"].map((k) => u.searchParams.get(k)),
       u.search.includes("secret")]).toEqual(["https://cloud.ouraring.com/oauth/authorize", "cid", "code", "daily personal", "abc", false]);
     const first = connectDb({ user_id: "user-1" }), fetchFn = vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => tokenRes());
-    expect(await completeOura(first.admin, { state: "good", code: "c" }, { fetchFn })).toEqual({ sourceId: "src-new", userId: "user-1" });
+    expect(await completeOura(first.admin, { state: "good", code: "c", userId: "user-1" }, { fetchFn })).toEqual({ sourceId: "src-new" });
     const stored = first.insertRow.mock.calls[0][0] as { oauth: string };
     expect([String((fetchFn.mock.calls[0][1] as RequestInit).body).includes("client_secret=secret"),
       stored.oauth.includes("access_token"), openOauth(stored.oauth).access_token, first.insertRow.mock.calls[0][0],
       first.updateRow.mock.calls.length]).toEqual([true, false, "at",
       expect.objectContaining({ user_id: "user-1", kind: "oura", revoked_at: null }), 0]);
     const again = connectDb({ user_id: "user-1" }, { id: "src-o" });
-    expect(await completeOura(again.admin, { state: "good", code: "c" }, { fetchFn })).toEqual({ sourceId: "src-o", userId: "user-1" });
+    expect(await completeOura(again.admin, { state: "good", code: "c", userId: "user-1" }, { fetchFn })).toEqual({ sourceId: "src-o" });
     expect([again.updateRow.mock.calls[0][0], again.insertRow.mock.calls.length])
       .toEqual([expect.objectContaining({ revoked_at: null }), 0]);
     const bad = connectDb(null);
-    await expect(completeOura(bad.admin, { state: "nope", code: "c" })).rejects.toMatchObject({ status: 400, code: "bad_state" });
+    await expect(completeOura(bad.admin, { state: "nope", code: "c", userId: "user-1" })).rejects.toMatchObject({ status: 400, code: "bad_state" });
     expect([bad.insertRow, bad.updateRow].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+    // The state is looked up with the signed-in account and with this service.
+    const eq = vi.fn(), states = { eq: (...f: unknown[]) => { eq(...f); return states; }, is: () => states, gt: () => states, select: () => states, maybeSingle: () => dbOk(null) };
+    await expect(completeOura({ from: () => ({ update: () => states }) } as never, { state: "s", code: "c", userId: "user-2" })).rejects.toMatchObject({ code: "bad_state" });
+    expect(eq.mock.calls).toEqual([["state_hash", expect.any(String)], ["provider", "oura"], ["user_id", "user-2"]]);
     const failFetch = vi.fn(async () => new Response("nope", { status: 400 }));
-    await expect(completeOura(connectDb({ user_id: "user-1" }).admin, { state: "good", code: "c" }, { fetchFn: failFetch }))
+    await expect(completeOura(connectDb({ user_id: "user-1" }).admin, { state: "good", code: "c", userId: "user-1" }, { fetchFn: failFetch }))
       .rejects.toMatchObject({ status: 502, code: "exchange_failed" });
   });
 
