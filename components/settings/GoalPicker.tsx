@@ -9,9 +9,9 @@ import { CAPTION, FIELD_LABEL } from "./settings-styles";
 export type GoalChoice = { goal: Goal; goalRateBpWeek: number };
 const GOALS = [["lose_fat", Flame], ["recomp", RefreshCw], ["maintain", Equal], ["gain_muscle", Dumbbell]] as const;
 
-/** The goal, and how fast for the two goals that have a pace. A note takes the place of what the pace comes to. Plain values in, one choice out, so a chat card can show it too. */
-export default function GoalPicker({ goal, rate, note, onChange }: {
-  goal: Goal | null; rate: number | null; note?: string | null; onChange: (choice: GoalChoice) => void;
+/** The goal, and how fast for the two goals that have a pace. A note takes the place of what the pace comes to. A pace that is held is not offered. Plain values in, one choice out, so a chat card can show it too. */
+export default function GoalPicker({ goal, rate, held = false, note, onChange }: {
+  goal: Goal | null; rate: number | null; held?: boolean; note?: string | null; onChange: (choice: GoalChoice) => void;
 }) {
   const paces = goal ? RATE_PRESETS_BP[goal] : [];
   const pct = goal && rate && paces.includes(rate) ? Math.abs(rate) / 100 : null;
@@ -20,7 +20,7 @@ export default function GoalPicker({ goal, rate, note, onChange }: {
       <PickButton key={id} on={goal === id} aria-pressed={goal === id} className="min-h-16 gap-2.5 px-3.5 text-left"
         onClick={() => goal !== id && onChange({ goal: id, goalRateBpWeek: DEFAULT_RATE_BP[id] })}>
         <Icon size={20} className="shrink-0" aria-hidden="true" />{GOAL_LABEL[id]}</PickButton>)}</div>
-    {goal && paces.length > 1 && <div className="flex flex-col gap-2">
+    {goal && !held && paces.length > 1 && <div className="flex flex-col gap-2">
       <span className={FIELD_LABEL}>How fast</span>
       <div role="group" aria-label="How fast" className="grid grid-cols-3 gap-2">{paces.map((bp, i) =>
         <PickButton key={bp} on={rate === bp} aria-pressed={rate === bp} className="justify-center px-2"

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { AccountChanged, accountHandle, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { AccountChanged, accountHandle, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
 import type { TargetsRequest, TargetsResponse } from "@/lib/api-types";
 import { syncProfileSettings } from "@/lib/coach/apply-profile";
 import { canOpenTargetsSheet, postTargets, targetsToSheetInitial } from "@/lib/estimator-client";
@@ -114,8 +114,10 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
   const commit = (patch: Partial<Settings>) => setStore(localPatch(null, loadStore(), patch));
   const pinCaption = (v: number | null, ok: boolean) => (v === null || !ok ? null : changedToday ? "Changed today by you." : "Pinned by you.");
   const queuePin = <T,>(fn: () => Promise<T>, onOk: (v: T) => void, errMsg: string, onSettled?: () => void, ignoreAcct = true) => {
+    const h = currentAccountOrNull();
     void inTurn(fn).then((v) => { onSettled?.(); onOk(v); }, (e: unknown) => {
-      onSettled?.(); if (ignoreAcct && e instanceof AccountChanged) return; setSaveError(refusalMessage(e, errMsg));
+      onSettled?.(); if ((ignoreAcct && e instanceof AccountChanged) || (h !== null && !isCurrent(h))) return;
+      setSaveError(refusalMessage(e, errMsg));
     });
   };
   const writePin = (pin: TargetPin, shown: PendingPins) => {
@@ -163,9 +165,7 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
     /** Takes its place in line at the call, so give it to `useSettingsWrite` with `queue: false`. A patch that adds to a list is a function: it gets what is saved by then. */
     writeProfile: (patch: ProfilePatch | ((saved: Settings) => ProfilePatch)) => {
       setSaveError(null);
-      const h = currentAccountOrNull();
       return inTurn(() => {
-        if (h !== null) assertCurrent(h);
         const now = loadStore();
         return persistProfilePatch(now, typeof patch === "function" ? patch(now.settings) : patch);
       }).then(showSaved,
