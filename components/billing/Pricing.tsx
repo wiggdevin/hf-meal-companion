@@ -70,8 +70,11 @@ const Items = ({ items }: { items: readonly string[] }) => (
 );
 const LINK = "tap inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-caption font-medium text-link underline underline-offset-2";
 
-/** `available`: the server can sell the plan. `price`: what it costs, when that could be read. `chosen`: the visitor chose it before signing in. */
-export default function Pricing({ available, price, chosen }: { available: boolean; price: string | null; chosen: boolean }) {
+/**
+ * `available`: the server can sell the plan. `price`: what it costs, when that could be read. `chosen`: the visitor chose it before signing in.
+ * `back`: the query that brings somebody back here from sign-in.
+ */
+export default function Pricing({ available, price, chosen, back }: { available: boolean; price: string | null; chosen: boolean; back: string }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   /** One key for each purchase: a repeat after a lost answer must not open a second checkout. */
@@ -89,7 +92,7 @@ export default function Pricing({ available, price, chosen }: { available: boole
     requestKey.current ??= crypto.randomUUID();
     const outcome = await startCheckout(requestKey.current);
     if (outcome.kind === "pay") { window.location.assign(outcome.url); return; }
-    if (outcome.kind === "sign-in") { window.location.assign(signedOutHref("/pricing", `?plan=${TIER}`)); return; }
+    if (outcome.kind === "sign-in") { window.location.assign(signedOutHref("/pricing", back)); return; }
     if (outcome.code === "invalid_request") requestKey.current = null;
     setFailure(FAILURE_TEXT[outcome.code] ?? TRY_AGAIN);
     setBusy(false);
