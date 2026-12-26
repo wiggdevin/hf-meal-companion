@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request): Promise<Response> {
   return runPrivateNoStore(async () => {
     const { userId } = await requireUser(req);
-    await enforceRateLimit(`chefs:review:${userId}`, 120, 60);
     assertChefsOpen(); assertChefReviewer(userId);
+    await enforceRateLimit(`chefs:review:${userId}`, 120, 60);
     return privateNoStoreJson(await chefsToReview(adminClient(), userId, chefTake(req), chefAlso(req)));
   });
 }
@@ -20,8 +20,8 @@ export async function GET(req: Request): Promise<Response> {
 export async function POST(req: Request): Promise<Response> {
   return runPrivateNoStore(async () => {
     const { userId } = await requireUser(req);
-    await enforceRateLimit(`chefs:review:write:${userId}`, 120, 60);
     assertChefsOpen(); assertChefReviewer(userId);
+    await enforceRateLimit(`chefs:review:write:${userId}`, 120, 60);
     const input = await readJson(req, chefReviewSchema, 4096);
     await reviewChef(adminClient(), userId, input);
     return privateNoStoreJson(await chefsToReview(adminClient(), userId, chefTake(req), input.id));

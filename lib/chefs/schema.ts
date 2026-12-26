@@ -2,7 +2,7 @@
  *  ./words, which the phone runs too, so a person never gets only "that didn't fit". */
 import { z } from "zod";
 import { CHEF_TERMS } from "./terms";
-import { CHEF_PAGE, CHEF_STYLES, PAPERS, REPORT_KINDS, type ChefStyle, type ReportKind } from "./types";
+import { CHEF_MOST, CHEF_PAGE, CHEF_STYLES, PAPERS, REPORT_KINDS, type ChefStyle, type ReportKind } from "./types";
 
 const keys = <K extends string>(of: Record<K, string>) => Object.keys(of) as [K, ...K[]];
 /** No control, invisible or direction-changing characters, which could make a name read as another one. The joiner (200d)
@@ -32,7 +32,7 @@ export const chefMeSchema = z.discriminatedUnion("action", [
 export type ChefMeInput = z.infer<typeof chefMeSchema>;
 
 /** How many chefs a page asks for. Anything else reads as the first page. */
-const take = z.coerce.number().int().min(CHEF_PAGE).max(100_000).catch(CHEF_PAGE);
+const take = z.coerce.number().int().min(CHEF_PAGE).max(CHEF_MOST).catch(CHEF_PAGE);
 export const chefTake = (req: Request): number => take.parse(new URL(req.url).searchParams.get("take"));
 
 const id = z.uuid();

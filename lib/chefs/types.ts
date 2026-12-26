@@ -27,8 +27,9 @@ export type ChefDraft = {
   listing: Partial<ChefListing & { contact: ChefContact }>; details: Partial<ChefDetails>; papers: ChefPaper[];
 };
 
-/** Chefs on a page at first, and how many each "show more" adds (`?take=`). `more` in an answer says that there are others. */
-export const CHEF_PAGE = 50;
+/** Chefs on a page at first, how many each "show more" adds (`?take=`), and the longest page. `more` in an answer says that
+ *  there are others. */
+export const CHEF_PAGE = 50, CHEF_MOST = 500;
 
 /** The checks a listing needs, in the order they are done. The database holds the same list and decides (`chef_partner_missing`). */
 export const checksFor = (service: ChefService): CheckKind[] => service === "home"
