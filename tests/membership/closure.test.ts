@@ -32,9 +32,15 @@ function fakeProvider() {
   const fake = fakeCheckoutProvider();
   const subs = new Map<string, ProviderSubscription>();
   const cancels: string[] = [];
+  /** What each paid session started. */
+  const started = new Map<string, string>();
   const read = (ref: string) => ({ ...subs.get(ref)!, providerTime: at(0) });
   const provider: CheckoutProvider = {
     ...fake.provider,
+    readCheckout: async (ref) => {
+      const session = await fake.provider.readCheckout(ref);
+      return session.state === "completed" ? { ...session, subscriptionRef: started.get(ref) } : session;
+    },
     retrieve: async (ref) => read(ref),
     cancel: async (ref, key) => {
       cancels.push(key);
@@ -52,7 +58,7 @@ function fakeProvider() {
     subs.set(sub.ref, sub);
     return sub;
   };
-  return { ...fake, provider, subs, cancels, subscribe };
+  return { ...fake, provider, subs, cancels, started, subscribe };
 }
 
 let fake: ReturnType<typeof fakeProvider>;
@@ -70,16 +76,36 @@ describe("without a database", () => {
     auth: { admin: { deleteUser: vi.fn(async () => ({ data: null, error: null })) } },
   });
 
+  const answering = (answer: (table: string) => object) => {
+    const tables: string[] = [];
+    const from = (table: string) => makeQueryBuilder((q) => { tables.push(q.table); return answer(q.table) as never; }, table);
+    const admin = { ...removal(), from };
+    return { admin: admin as unknown as SupabaseClient, rpc: admin.rpc, tables };
+  };
+
   it.each([["the switch off", "MEMBERSHIP_ENABLED", ""], ["a preview", "VERCEL_ENV", "preview"]])(
-    "with %s deletion reads no billing table and builds no provider", async (_, name, value) => {
+    "with %s an account that never bought is deleted without the provider", async (_, name, value) => {
       vi.stubEnv(name, value);
       ctx.provider = null;
-      const tables: string[] = [];
-      const from = (table: string) => makeQueryBuilder((q) => { tables.push(q.table); return { data: null, error: null }; }, table);
-      const admin = { ...removal(), from };
-      expect(await deleteAccount(admin as unknown as SupabaseClient, "u")).toEqual({ status: "deleted" });
-      expect(tables.filter((t) => t.startsWith("billing_"))).toEqual([]);
-      expect(admin.rpc).toHaveBeenCalledTimes(1);
+      const { admin, rpc, tables } = answering((t) => ({ data: t.startsWith("billing_") ? [] : null, error: null, count: 0 }));
+      expect(await deleteAccount(admin, "u")).toEqual({ status: "deleted" });
+      expect(tables.filter((t) => t.startsWith("billing_"))).toEqual(["billing_checkouts", "billing_customers"]);
+      expect(rpc).toHaveBeenCalledTimes(1);
+    });
+
+  it.each(["42P01", "PGRST205"])("with the switch off, missing tables (%s) do not stop a deletion", async (code) => {
+    vi.stubEnv("MEMBERSHIP_ENABLED", "");
+    ctx.provider = null;
+    const { admin } = answering(() => ({ data: null, error: { code, message: "no such table" }, count: null }));
+    expect(await deleteAccount(admin, "u")).toEqual({ status: "deleted" });
+  });
+
+  it.each([["fails", { data: null, error: { code: "57014", message: "timeout" }, count: null }], ["has no count", { data: [], error: null, count: null }]])(
+    "with the switch off, a billing read that %s deletes nothing", async (_, answer) => {
+      vi.stubEnv("MEMBERSHIP_ENABLED", "");
+      const { admin, rpc } = answering(() => answer);
+      expect(await refusal(deleteAccount(admin, "u"))).toEqual([500, "internal"]);
+      expect(rpc).not.toHaveBeenCalled();
     });
 
   it("does not take an empty answer without a count for 'nothing to end'", async () => {
@@ -123,6 +149,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("on the migrated schema", () => {
     const session = fake.sessions.at(-1)!;
     session.state = "completed";
     const sub = fake.subscribe(session.input.checkoutRef);
+    fake.started.set(session.ref, sub.ref);
     customers.push(sub.customerRef);
     return sub;
   }
@@ -194,13 +221,45 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("on the migrated schema", () => {
     expect([exists(), fake.openSessions()]).toEqual([false, []]);
   });
 
-  it("waits for a payment it has not heard of yet, then ends that subscription too", async () => {
+  it.each(["active", "incomplete"])("ends a paid checkout whose payment event never came (%s)", async (status) => {
     const sub = await pay();
-    expect(await refusal(deleteAccount(admin, user))).toEqual([409, "payment_pending"]);
-    expect([exists(), checkouts(), fake.cancels]).toEqual([true, "open:false", []]);
-    await syncSubscription({ admin, provider: fake.provider }, "stripe", sub.ref);
+    fake.subs.set(sub.ref, { ...sub, status });
+    expect([checkouts(), stored(sub.ref)]).toEqual(["open:false", ""]);
     expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
-    expect([fake.subs.get(sub.ref)!.endedAt === null, stored(sub.ref)]).toEqual([false, "expired:true:nobody"]);
+    expect([exists(), fake.subs.get(sub.ref)!.endedAt === null, stored(sub.ref)]).toEqual([false, false, "expired:true:nobody"]);
+    expect(fake.cancels).toHaveLength(1);
+  });
+
+  it("deletes nothing while the provider does not name or not end the subscription of a paid checkout", async () => {
+    const sub = await pay();
+    const [session] = fake.started.keys();
+    fake.started.clear();
+    expect(await refusal(deleteAccount(admin, user))).toEqual(UNAVAILABLE);
+    fake.started.set(session, sub.ref);
+    const cancel = vi.spyOn(fake.provider, "cancel").mockImplementation(offline);
+    expect(await refusal(deleteAccount(admin, user))).toEqual(UNAVAILABLE);
+    expect([exists(), checkouts(), stored(sub.ref)]).toEqual([true, "open:false", ""]);
+    cancel.mockRestore();
+    expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
+    expect(stored(sub.ref)).toBe("expired:true:nobody");
+  });
+
+  it("with the switch off, still ends what an account bought before", async () => {
+    const sub = await member();
+    vi.stubEnv("MEMBERSHIP_ENABLED", "");
+    vi.stubEnv("STRIPE_PRICE_INDIVIDUAL", "");
+    const cancel = vi.spyOn(fake.provider, "cancel").mockImplementation(offline);
+    expect([await refusal(deleteAccount(admin, user)), exists()]).toEqual([UNAVAILABLE, true]);
+    cancel.mockRestore();
+    expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
+    expect([exists(), stored(sub.ref)]).toEqual([false, "expired:true:nobody"]);
+  });
+
+  it("with the switch off, still closes an open checkout", async () => {
+    await buy();
+    vi.stubEnv("MEMBERSHIP_ENABLED", "");
+    expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
+    expect([exists(), fake.openSessions()]).toEqual([false, []]);
   });
 
   it("leaves no payable session of a checkout that is being opened at that moment", async () => {

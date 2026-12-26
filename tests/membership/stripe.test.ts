@@ -72,6 +72,8 @@ describe("checkout", () => {
     }).provider;
     expect(await at("open", "https://pay.test/1").readCheckout("cs_1")).toEqual({ state: "open", url: "https://pay.test/1" });
     expect(await at("complete").readCheckout("cs_1")).toEqual({ state: "completed" });
+    const paid = setup({ "GET checkout/sessions/cs_1": { ...session, status: "complete", url: null, subscription: "sub_1" } }).provider;
+    expect(await paid.readCheckout("cs_1")).toEqual({ state: "completed", subscriptionRef: "sub_1" });
     expect(await at("open", "https://pay.test/1").closeCheckout("cs_1")).toBe("expired");
     expect(await at("complete").closeCheckout("cs_1")).toBe("completed");
     expect(await at("expired").closeCheckout("cs_1")).toBe("expired");

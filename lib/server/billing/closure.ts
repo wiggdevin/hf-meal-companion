@@ -5,6 +5,7 @@ import { acceptsProviderMode, type BillingEnv } from "@/lib/billing/config";
 import { HttpError } from "@/lib/server/auth";
 import type { CheckoutProvider } from "@/lib/server/billing/stripe";
 import { syncSubscription } from "@/lib/server/billing/sync";
+import { isMissingSchemaOrTable } from "@/lib/server/query-helpers";
 
 /**
  * Ends everything that could still charge an account, before the account is removed. Afterwards nothing
@@ -22,11 +23,11 @@ const ATTEMPTS = 4;
 /** Marks a row in `billing_checkouts` that is no checkout. No provider reference starts like this. */
 const SEAL = "closing_";
 const COUNTED = { count: "exact" } as const;
+/** The name the webhook stores with each customer. */
+const PROVIDER = "stripe";
 
 const unavailable = (cause: unknown) => new HttpError(502, "provider_unavailable",
   "We could not confirm that your membership has ended, so your account was not deleted. Try again.", { cause });
-const paymentPending = () => new HttpError(409, "payment_pending",
-  "A payment for your membership is still being processed, so your account was not deleted. Try again in a few minutes.");
 /** Holds a code only: the database's message can quote the row. */
 const failed = (step: string, code = "unknown") => new HttpError(500, "internal", `billing closure ${step} failed`, { cause: { code } });
 
@@ -43,16 +44,68 @@ async function asked<T>(work: () => Promise<T>): Promise<T> {
   try { return await work(); } catch (e) { throw e instanceof HttpError ? e : unavailable(e); }
 }
 
+type OpenCheckout = { id: string; session_ref: string | null };
+async function openCheckout(admin: SupabaseClient, userId: string): Promise<OpenCheckout | undefined> {
+  return listed<OpenCheckout>(await admin.from("billing_checkouts")
+    .select("id, session_ref", COUNTED).eq("user_id", userId).eq("state", "open"), "checkout read")[0];
+}
+
+type Running = { subscription_ref: string; provider: string; mode: string };
+async function runningSubscriptions(admin: SupabaseClient, userId: string): Promise<Running[]> {
+  const [customer] = listed<{ id: string }>(
+    await admin.from("billing_customers").select("id", COUNTED).eq("account_id", userId), "customer read");
+  if (!customer) return [];
+  return listed<Running>(await admin.from("billing_subscriptions")
+    .select("subscription_ref, provider, mode", COUNTED).eq("customer_id", customer.id).neq("state", "expired"), "subscription read");
+}
+
+/**
+ * Whether the account has anything that could still charge it. Asked while membership is switched off, when a
+ * subscription from before goes on at the provider. False where the tables were never made; any other failed
+ * read throws.
+ */
+export async function mayStillCharge(admin: SupabaseClient, userId: string): Promise<boolean> {
+  try {
+    return await openCheckout(admin, userId) !== undefined || (await runningSubscriptions(admin, userId)).length > 0;
+  } catch (e) {
+    if (e instanceof HttpError && isMissingSchemaOrTable(e.cause as { code?: string })) return false;
+    throw e;
+  }
+}
+
+/** Ends one subscription at the provider now, then stores its final state for the bookkeeping. */
+async function endSubscription({ admin, provider, env }: ClosureDeps, name: string, ref: string): Promise<void> {
+  await asked(async () => {
+    // A new key each time: the provider answers a repeated key with its first answer, a failure included.
+    const { endedAt } = await provider().cancel(ref, `closing-${randomUUID()}`);
+    if (endedAt === null) throw unavailable({ code: "not_cancelled" });
+    await syncSubscription({ admin, provider: provider(), env }, name, ref);
+  });
+}
+
+/**
+ * Makes sure that nobody can pay through a session, and ends what somebody already paid for through it. That
+ * is asked of the provider and waits for no payment event, which may never come.
+ */
+async function endSession(deps: ClosureDeps, sessionRef: string): Promise<"failed" | "completed"> {
+  const ended = await asked(() => deps.provider().closeCheckout(sessionRef));
+  if (ended === "expired") return "failed";
+  const session = await asked(() => deps.provider().readCheckout(sessionRef));
+  if (session.state !== "completed" || !session.subscriptionRef) throw unavailable({ code: "subscription_unnamed" });
+  await endSubscription(deps, PROVIDER, session.subscriptionRef);
+  return "completed";
+}
+
 /**
  * Closes the account's open checkout and puts a seal in its place. The database allows one open row per
  * account, so until the seal is gone no request can open another payment page. The removal takes the seal
  * and the account in one transaction, which leaves no moment in between.
  */
-async function sealCheckouts({ admin, provider }: ClosureDeps, userId: string, seal: string): Promise<void> {
+async function sealCheckouts(deps: ClosureDeps, userId: string, seal: string): Promise<void> {
+  const { admin } = deps;
   const rows = () => admin.from("billing_checkouts");
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
-    const [open] = listed<{ id: string; session_ref: string | null }>(
-      await rows().select("id, session_ref", COUNTED).eq("user_id", userId).eq("state", "open"), "checkout read");
+    const open = await openCheckout(admin, userId);
     const ref = open?.session_ref ?? null;
 
     if (open && ref?.startsWith(SEAL)) {
@@ -64,10 +117,10 @@ async function sealCheckouts({ admin, provider }: ClosureDeps, userId: string, s
       continue;
     }
     if (open) {
-      if (ref !== null && await asked(() => provider().closeCheckout(ref)) === "completed") throw paymentPending();
       // Without a session another request is opening one right now. It finds its row ended, closes the
       // session and gives out no address.
-      const end = rows().update({ state: "failed" }).eq("id", open.id).eq("state", "open");
+      const state = ref === null ? "failed" : await endSession(deps, ref);
+      const end = rows().update({ state }).eq("id", open.id).eq("state", "open");
       const { error } = await (ref === null ? end.is("session_ref", null) : end.eq("session_ref", ref));
       if (error) throw failed("checkout update", error.code);
     }
@@ -84,26 +137,12 @@ async function sealCheckouts({ admin, provider }: ClosureDeps, userId: string, s
   throw failed("seal", "too_many_changes");
 }
 
-/** Ends each running subscription at the provider now, and keeps its final state for the bookkeeping. */
-async function endSubscriptions({ admin, provider, env }: ClosureDeps, userId: string): Promise<void> {
-  const [customer] = listed<{ id: string }>(
-    await admin.from("billing_customers").select("id", COUNTED).eq("account_id", userId), "customer read");
-  if (!customer) return;
-  const running = listed<{ subscription_ref: string; provider: string; mode: string }>(await admin.from("billing_subscriptions")
-    .select("subscription_ref, provider, mode", COUNTED).eq("customer_id", customer.id).neq("state", "expired"), "subscription read");
-  for (const { subscription_ref: ref, provider: name, mode } of running) {
+async function endSubscriptions(deps: ClosureDeps, userId: string): Promise<void> {
+  for (const { subscription_ref: ref, provider: name, mode } of await runningSubscriptions(deps.admin, userId)) {
     const live = mode === "live";
-    if (!acceptsProviderMode(live, env)) {
-      // A test subscription charges nobody. A live one does, and this server cannot end it.
-      if (live) throw unavailable({ code: "subscription_mode" });
-      continue;
-    }
-    await asked(async () => {
-      // A new key each time: the provider answers a repeated key with its first answer, a failure included.
-      const { endedAt } = await provider().cancel(ref, `closing-${randomUUID()}`);
-      if (endedAt === null) throw unavailable({ code: "not_cancelled" });
-      await syncSubscription({ admin, provider: provider(), env }, name, ref);
-    });
+    if (acceptsProviderMode(live, deps.env)) await endSubscription(deps, name, ref);
+    // A test subscription charges nobody. A live one does, and this server cannot end it.
+    else if (live) throw unavailable({ code: "subscription_mode" });
   }
 }
 

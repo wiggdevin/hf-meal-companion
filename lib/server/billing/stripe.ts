@@ -11,7 +11,8 @@ export class BillingProviderError extends Error {
   }
 }
 
-export type CheckoutSession = { state: "open"; url: string } | { state: "completed" } | { state: "expired" };
+/** `subscriptionRef`: what a completed checkout started, when the provider names it. */
+export type CheckoutSession = { state: "open"; url: string } | { state: "completed"; subscriptionRef?: string } | { state: "expired" };
 
 /** What the checkout needs on top of the shared contract: look at a session it opened, and close it. */
 export interface CheckoutProvider extends BillingProvider {
@@ -61,7 +62,10 @@ async function guarded<T>(work: () => Promise<T>): Promise<T> {
 }
 
 function checkoutSession(session: Stripe.Checkout.Session): CheckoutSession {
-  if (session.status === "complete") return { state: "completed" };
+  if (session.status === "complete") {
+    const subscriptionRef = idOf(session.subscription);
+    return { state: "completed", ...(subscriptionRef ? { subscriptionRef } : {}) };
+  }
   if (session.status === "expired") return { state: "expired" };
   if (session.status !== "open" || !session.url?.startsWith("https://")) throw new BillingProviderError("unreadable_session");
   return { state: "open", url: session.url };
