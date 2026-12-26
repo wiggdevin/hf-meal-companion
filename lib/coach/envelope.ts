@@ -9,7 +9,7 @@ export const sanitizeText = (s: string) => String(s)
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "")
   .replace(/[\u202A-\u202E\u2066-\u2069]/g, "")
   .replace(/[\u200B-\u200D\uFEFF]/g, "")
-  .replace(/<<\/?untrusted-data>>/g, "[removed]")
+  .replace(/<<\/?untrusted-data>>/gi, "[removed]")
   .replace(/https?:\/\//gi, "[link removed]");
 
 export function wrapUntrusted<T>(value: T): Untrusted<T> {

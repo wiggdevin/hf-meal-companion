@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { messageMemory } from "@/lib/coach/memory-note";
-import { emptyPorts, finalStep, makeDb, modelSteps, msgWrites, noClassify, promptOf, replyOf, stubCoachEnv, turnReq, uid, type Row } from "./_w4c3_turn_harness";
+import { emptyPorts, finalStep, makeDb, mapHit, modelSteps, msgWrites, noClassify, promptOf, replyOf, stubCoachEnv, turnReq, uid, type Row } from "./_w4c3_turn_harness";
 
 const [ME, OTHER] = [uid("a1"), uid("b2")];
 const fact = (user_id: string, n: string, body: string, over: Row = {}): Row => ({ user_id, id: uid(n), topic: "life", body, basis: "typed",
@@ -111,6 +111,43 @@ describe("what a turn learns", () => {
     const { calls } = await say(ME, "I hate mushrooms and I train at noon on weekdays", { memory: ["food|Dislikes mushrooms|I hate mushrooms", NOON] });
     expect((calls.blocks as Row[]).map((b) => b.kind)).toContain("dietary_profile_proposal");
     expect(calls.memory).toMatchObject([{ body: "Trains at noon on weekdays" }]); expect(calls.memory).toHaveLength(1);
+  });
+  it("keeps nothing from an answer that ran out of time, or that was asked for again", async () => {
+    const log = { kind: "log_meal", date: "2026-12-24", slot: "meal-1", items: [{ name: "rice", grams: 100 }] }, text = "Log 100 g rice for breakfast. I train at noon on weekdays";
+    const late = await say(ME, text, { actions: [log], memory: [NOON, "health|Has asthma|I have asthma"] }, { deps: { wallClockMs: 100, replyDeadlineMs: 150, ports: emptyPorts({ searchFoods: () => new Promise(() => {}) }) } });
+    expect(replyOf(late.res)).toContain("ran out of time"); expect(replyOf(late.res)).not.toContain("memory");
+    expect(Object.keys(late.calls).filter((k) => k.startsWith("memory"))).toEqual([]);
+    // The first answer claims a log that is not there, and the second one says nothing to keep.
+    const d = makeDb({}), generate = modelSteps(finalStep("I've logged your lunch.", { memory: [NOON] }), finalStep("Lunch is at noon.")); let n = 10;
+    await runTurn(d.client, d.client, ME, { ...turnReq("I train at noon on weekdays", { showsMemory: true }), tz: "America/New_York" } as never,
+      { classifyIntent: noClassify(), verifyReply: async ({ reply }: { reply: string }) => ({ flagged: reply.includes("logged"), p: 1 }), generate: generate as never, ports: emptyPorts() as never, now: () => Date.parse("2026-12-24T16:00:00Z"), newId: () => uid(String(n++)) } as never);
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(msgWrites(d.writes).find((w) => w.row.role === "assistant")!.row.tool_calls).not.toHaveProperty("memory");
+  });
+  it("says where an allergy belongs when nothing took it, beside the card for a taste too", async () => {
+    const reply = "Got it, I'll avoid that in your meals.", own = "They belong in your food rules";
+    const told = async (text: string, tables: Record<string, Row[]> = {}) => { const { res, calls } = await say(ME, text, { text: reply }, { tables }); return { said: replyOf(res), kinds: ((calls.blocks ?? []) as Row[]).map((b) => b.kind) }; };
+    const kiwi = await told("I get hives from kiwi"); expect(kiwi.said).toContain(own); expect(kiwi.kinds).not.toContain("dietary_profile_proposal");
+    const both = await told("I hate mushrooms. Also kiwi gives me hives"); expect(both.said).toContain(own);
+    const card = await told("I'm vegan"); expect(card.kinds).toContain("dietary_profile_proposal"); expect(card.said, "the card takes it").not.toContain(own);
+    const held = { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: ["egg"], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] }] };
+    expect((await told("I can't have eggs, what can I eat?", held)).said, "their rules hold it").not.toContain(own);
+    expect((await told("I can't have eggs or kiwi, what can I eat?", held)).said, "the rules hold one of the two").toContain(own);
+    const two = await told("I'm vegan and allergic to kiwi"); expect(two.kinds).toContain("dietary_profile_proposal"); expect(two.said, "the card takes the diet alone").toContain(own);
+    expect((await told("Vegan dinner ideas please")).said).not.toContain(own);
+    const pointed = async (text: string, quote: string, tables: Record<string, Row[]> = {}) => replyOf((await say(ME, text, { text: reply, memory: [`rule||${quote}`] }, { tables })).res);
+    expect(await pointed("Soy alérgico a los cacahuetes", "Soy alérgico a los cacahuetes"), "the model points at it").toContain(own);
+    expect(await pointed("I'm allergic to eggs, what can I eat?", "I'm allergic to eggs, what can I eat?", held), "their rules hold it").not.toContain(own);
+  });
+  it("lets a mark on the avoid list answer for its own food alone", async () => {
+    const own = "They belong in your food rules";
+    const mark = async (text: string, name: string) => {
+      const food = { ...(mapHit(uid("5a"), {}) as Row), name, foodRefId: uid("5a"), id: uid("5a") };
+      const { res, calls } = await say(ME, text, { text: "Done.", actions: [{ kind: "add_to_avoid", name }] }, { deps: { verifyReply: async () => ({ flagged: false, p: 0 }), ports: emptyPorts({ searchFoods: async () => [food] }) } });
+      expect((calls.actions as Row[]).map((a) => a.kind)).toEqual(["add_to_avoid"]); return replyOf(res);
+    };
+    expect(await mark("I'm allergic to kiwi, put kiwi on my avoid list", "kiwi")).not.toContain(own);
+    expect(await mark("I'm allergic to kiwi. Also put mushrooms on my avoid list", "mushrooms")).toContain(own);
   });
   it("keeps the line when the meal check writes the message again", async () => {
     const seen: unknown[] = [], sanity = (_c: unknown, _u: string, _m: string, calls: Row) => { seen.push(calls); return { actions: [], settled: Promise.resolve() }; };
