@@ -8,8 +8,10 @@ import type { LogDraftBlockContext, LogDraftCommit } from "@/components/coach/bl
 import { toCachedRevision } from "@/lib/barcode/client";
 import { commitDraft } from "@/lib/capture-client";
 import { draftEatenAt, draftZone } from "@/lib/capture/draft-eaten-at";
+import { photoCopyFor } from "@/lib/capture/photo-copy";
 import type { ProposeResponse } from "@/lib/capture/types";
 import { offPlanFor } from "@/lib/catalog-client";
+import { currentAccountOrNull } from "@/lib/device/account";
 import { commitLogEntry, LOG_QUEUED_EVENT } from "@/lib/log-commit-client";
 import { buildCommitRequest } from "@/lib/log-client";
 import { catalogCard, scanItemAmount } from "@/lib/log/catalog-card";
@@ -67,7 +69,8 @@ async function commitBarcode(b: LogDraftBlockV1, edits: BarcodeDraftEdits, tz0: 
 async function commitCapture(b: LogDraftBlockV1, e: CaptureDraftEdits, tz0: string, savedAt?: string): Promise<LogDraftCommit> {
   if (!isCapture(b.draft)) throw new Error("That photo draft is no longer available.");
   const { tz, at: eatenAt, entryId } = timing(b, tz0, savedAt);
-  const res = await commitDraft(b.draft, e.items, { entryId, eatenAt, tz, slot: e.slot ?? slotOf(b), saveLabelAsFood: e.saveLabelAsFood });
+  const res = await commitDraft(b.draft, e.items, { entryId, eatenAt, tz, slot: e.slot ?? slotOf(b), saveLabelAsFood: e.saveLabelAsFood,
+    thumbnailPath: photoCopyFor(currentAccountOrNull(), b.draft.draftId) });
   const saved = savedFrom(res); if (!saved.ok) throw new Error(saved.message);
   const removed = new Set(Object.entries(e.items).filter(([, x]) => x.removed === true).map(([s]) => Number(s)));
   const names = b.draft.items.filter((i) => !removed.has(i.seq)).map((i) => e.items[i.seq]?.label ?? i.label);
