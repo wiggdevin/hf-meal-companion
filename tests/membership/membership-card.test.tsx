@@ -69,7 +69,7 @@ describe("the membership card", () => {
     serve(() => json(PAID));
     fireEvent.click(again);
     await manage();
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Individual membership" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Individual membership" })));
   });
 
   it("leaves the focus alone when nobody pressed Try again", async () => {
