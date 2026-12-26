@@ -22,7 +22,7 @@ const CAME: Record<ReminderResult, string> = {
 };
 /** What became of the last one: "The last one did not come, …" where more follow. */
 const resultOf = ({ lastResult, nextAt }: Reminder): string | null =>
-  !lastResult || (nextAt && lastResult === "sent") ? null : nextAt ? CAME[lastResult].replace("It", "The last one") : CAME[lastResult];
+  !lastResult ? (nextAt ? null : "It is not known if it came.") : nextAt && lastResult === "sent" ? null : nextAt ? CAME[lastResult].replace("It", "The last one") : CAME[lastResult];
 const said = (error: unknown) => (error instanceof Error ? error.message : "That did not work. Try again.");
 
 export default function RemindersView() {
