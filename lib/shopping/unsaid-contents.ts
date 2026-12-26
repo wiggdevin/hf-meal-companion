@@ -41,14 +41,17 @@ function notEaten([title, ...more]: readonly string[], query: string, about: str
 }
 
 /** What the closed lists above do not know, and no less a thing: "Stanley Quencher H2.0 Tumbler 40 oz". Its name has the word for a thing and none for a food, or they looked for a thing. That is not enough for an allergy. It is for a rule such as halal, where the answer is only a mark.
- *  Some words for a thing are food as often: "Breakfast Skillet 16 oz", "Old Bay Shaker 6 oz". There the shop has to write what it never writes of food: what the thing is made of, in its name, or how to care for it. */
-const FOOD_TOO = has("skillets?|(?:protein\\s)?shakers?|flasks?|(?:water|drinking|sports?|gym|blender)\\s(?:bottles?|jugs?)"), CARED_FOR = /\b(?:warranty|dishwasher|cordless|rechargeable|machine wash\w*|bluetooth|polyester|nylon|spandex|elastane|(?:mid|out|in)soles?)\b/i;
+ *  Some words for a thing are food as often: "Breakfast Skillet 16 oz", "Old Bay Shaker 6 oz". There the shop has to write what it never writes of food: how to care for it, or a stuff in its name that no food comes in. "Slow Cooker 13 oz" is a meal for one. */
+const FOOD_TOO = has("skillets?|(?:protein\\s)?shakers?|flasks?|(?:water|drinking|sports?|gym|blender)\\s(?:bottles?|jugs?)"), STURDY = has("silicone|non-?\\s?stick|(?:carbon\\s|stainless\\s)?steel|stainless|cast\\siron|bpa[\\s-]free|leak-?\\s?proof|insulated"), HOLDS_A_DRINK = has("tumblers?|mugs?|flasks?|(?:protein\\s)?shakers?|(?:water|drinking|sports?|gym|blender)\\s(?:bottles?|jugs?)"), CARED_FOR = /\b(?:warranty|dishwasher|cordless|rechargeable|machine wash\w*|bluetooth|polyester|nylon|spandex|elastane|(?:mid|out|in)soles?)\b/i;
 const MORE_MEALS = /\b(?:pork|lamb|veal|duck|turkey|steaks?|bacon|sausages?|hams?|salmon|cod|shrimps?|wings?|ribs?|belly|burgers?|patt(?:y|ies)|nuggets?|fillets?|strips|tenders|bowls?\sof|marinades?|rubs?|glazes?|oil|vinegar|salt|sugar|rice|onions?|garlic|potato\w*|vegetables?|veggies|kits?|refills?|pods)\b/i;
+/** "Tray is microwave and dishwasher safe" is about the box of a meal, and "works in the air fryer" about food. */
+const OF_THE_PACK = /\b(?:trays?|microwav\w*|packag\w*|containers?|bowl|film|lid)\b/i, COOKED_IN = /\b(?:works?|cooks?|made|ready|bake|heat|prepare|crisps?|goes?)\s(?:\w+\s){0,3}(?:in|for)\s(?:the|an?|your)\b/i;
 function isGear([title, ...more]: readonly string[], query: string, about: string): boolean {
   const names = [title, ...more].map((words) => words.replace(OF_THINGS, " ")), looked = A_THING.test(query) && allKnown(query, OF_THINGS, OF_GEAR), last = [...title.matchAll(OF_THINGS)].at(-1);
   // "Air Fryer Samosas": what stands behind the thing is what they sell.
-  const ends = !!last && allKnown(title.slice(last.index + last[0].length), OF_THINGS, OF_GEAR, HEAVY) && (OF_THIS.test(title) || (A_THING.test(title) && (!FOOD_TOO.test(title) || CARED_FOR.test(about))));
-  return (ends || (looked && !last && !BY_WEIGHT.test(title) && (OF_THIS.test(title) || CARED_FOR.test(about)))) && !FULL.test(about) && !TO_EAT.test(about) && !names.some((words) => A_FOOD.test(words) || MORE_MEALS.test(words) || A_TREAT.test(words) || lexiconMentions(words).length > 0);
+  const cared = CARED_FOR.test(about) && !COOKED_IN.test(about) && about.split(/[.!?;]/).some((said) => CARED_FOR.test(said) && !OF_THE_PACK.test(said)), light = !BY_WEIGHT.test(title) || A_WEIGHT.test(title) || (HOLDS_A_DRINK.test(title) && !/\bskillets?\b/i.test(title));
+  const ends = !!last && light && allKnown(title.slice(last.index + last[0].length), OF_THINGS, OF_GEAR, HEAVY) && (FOOD_TOO.test(title) ? STURDY.test(title) || cared : A_THING.test(title) || OF_THIS.test(title));
+  return (ends || (looked && !last && light && (STURDY.test(title) || cared))) && !FULL.test(about) && !TO_EAT.test(about) && !names.some((words) => A_FOOD.test(words) || MORE_MEALS.test(words) || A_TREAT.test(words) || lexiconMentions(words).length > 0);
 }
 
 /** Words of a warning, also in other languages. A food or a supplement with one of these is no longer plain: nobody here can read what it warns of. */

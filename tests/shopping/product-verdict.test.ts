@@ -206,24 +206,25 @@ describe("a rule that the words of a shop do not check", () => {
     await seeking("air fryer", async () => {
       for (const [title, text] of [["Adjustable Dumbbell"], ["Instant Vortex Plus 6 Quart", "<p>The basket is dishwasher safe.</p>"], ["Vegan Leather Belt"]]) await rows("shown", [[eats("halal"), title, text], [allergic("mustard"), title, text]]);
       // A food with no word that is known here comes back too.
-      for (const title of ["Air Fryer Samosas", "Kielbasa 14 oz", "Spam 12 oz", "Pierogi 12 ct"]) await rows("a halal mark", [[eats("halal"), title], [eats("halal"), title, "<p>Dishwasher safe tray.</p>"]].slice(0, /oz/.test(title) ? 2 : 1) as never);
+      for (const title of ["Air Fryer Samosas", "Kielbasa 14 oz", "Spam 12 oz", "Pierogi 12 ct", "Wood Smoked Kielbasa"]) await rows("a halal mark", [[eats("halal"), title], [eats("halal"), title, "<p>Works in the air fryer. Tray is dishwasher safe.</p>"]]);
     });
     // These words name a thing and a food. What it is made of, or how to care for it, tells them apart.
-    for (const [title, text] of [["Jimmy Dean Breakfast Skillet 16 oz"], ["Old Bay Shaker 6 oz"], ["Smirnoff Flask 200 ml"], ["Gatorade Sports Bottle 20 oz"], ["Kids Lunch Box", "<p>Comes in a plastic tray.</p>"], ["Unagi Bento Box", "<p>Comes in a plastic tray.</p>"]]) { await rows("a halal mark", [[eats("halal"), title, text]]); await rows("mustard", [[allergic("mustard"), title, text]]); }
-    for (const [title, text] of [["Acme Skillet 12 in", "<p>Limited lifetime warranty.</p>"], ["Acme Cast Iron Skillet 12 in"], ["Acme Shaker 28 oz", "<p>Dishwasher safe.</p>"]]) await rows("shown", [[eats("halal"), title, text], [allergic("mustard"), title, text]]);
+    for (const [title, text] of [["Jimmy Dean Breakfast Skillet 16 oz"], ["Old Bay Shaker 6 oz"], ["Smirnoff Flask 200 ml"], ["Smirnoff Glass Flask 200 ml"], ["Campbell's Slow Cooker 13 oz"], ["Knorr Instant Pot 4 oz"], ["Cast Iron Fajita Skillet 20 oz"], ["Breakfast Skillet 16 oz", "<p>Tray is microwave and dishwasher safe.</p>"], ["Gatorade Sports Bottle 20 oz"], ["Kids Lunch Box", "<p>Comes in a plastic tray.</p>"], ["Unagi Bento Box", "<p>Comes in a plastic tray.</p>"]]) { await rows("a halal mark", [[eats("halal"), title, text]]); await rows("mustard", [[allergic("mustard"), title, text]]); }
+    for (const [title, text] of [["Acme Skillet 12 in", "<p>Limited lifetime warranty.</p>"], ["Acme Cast Iron Skillet 12 in"], ["Acme Shaker 28 oz", "<p>Dishwasher safe.</p>"], ["Acme Insulated Flask 500 ml"], ["Acme Slow Cooker 6 Quart"]]) await rows("shown", [[eats("halal"), title, text], [allergic("mustard"), title, text]]);
   });
   it("takes a bird for a bird only when every word of its name is known", async () => {
     const mammals = [ownRule("red meat"), ofProfile("alpha_gal", "mammalian_derived")];
     for (const who of mammals) for (const title of ["Chicken Breast 2 lb", "Perdue Boneless Skinless Chicken Thighs 3 lb"]) await rows("shown", [[who, title]]);
     for (const title of ["Chicken Breast Cordon Bleu", "Turkey Breast Pastrami", "Buttermilk Chicken Tenderloins", "Chicken Breast in Lard", "Chicken Breast Gravy"]) { await rows("red meat", [[mammals[0], title]]); await rows("anything of mammals", [[mammals[1], title]]); }
+    for (const page of ["Ingredients: chicken breast, beef broth, salt.", "Ingredients: chicken, buttermilk, salt.", "Wrapped in smoked bacon.", "Marinated in lard and spices."]) await rows("anything of mammals", [[mammals[1], "Chicken Breast 2 lb", `<p>${page}</p>`]]);
   });
   it("reads every food of a condition, and only what stands behind a \"no\" is not so", async () => {
     const ill = (...conditions: string[]) => profile({ conditions }), sauce = "Smoky BBQ Sauce";
     const list: Record<string, string[]> = {
-      lupin: ["allergy (lupin)", "Lupin allergy since childhood", "asthma, lupin allergy"], "peanuts,lupin": ["lupin and peanut allergy", "allergies: peanuts, lupin"], "lupin,annatto": ["lupin/annatto allergy", "food allergies (lupin, annatto)"],
-      peanuts: ["peanut allergy no epipen", "peanut allergy and no asthma", "peanut allergy - not airborne", "peanut allergy since past year", "hypertension, peanut allergy", "weight loss, peanut allergy"], milk: ["non-IgE milk allergy", "no dairy due to milk allergy"], nuts: ["not vegan but nut allergy", "former smoker with nut allergy"],
+      lupin: ["Hypertension, lupin allergy", "medically confirmed lupin allergy", "allergy test positive for lupin", "allergy (lupin)", "Lupin allergy since childhood", "asthma, lupin allergy"], "peanuts,lupin": ["lupin and peanut allergy", "allergies: peanuts, lupin"], "lupin,annatto": ["lupin/annatto allergy", "food allergies (lupin, annatto)"],
+      peanuts: ["severe allergy to peanuts and no asthma", "peanut allergy no epipen", "peanut allergy and no asthma", "peanut allergy - not airborne", "peanut allergy since past year", "hypertension, peanut allergy", "weight loss, peanut allergy", "no allergies except peanuts", "anaphylaxis to peanuts in the past", "no asthma and a peanut allergy", "not vegan and has a peanut allergy", "non-allergic rhinitis and peanut allergy", "can not eat peanuts (allergy)", "allergy: no peanuts"], egg: ["outgrew milk allergy but still allergic to eggs", "outgrew milk allergy and now allergic to eggs"], "milk,lupin": ["type 2 diabetes with lupin and milk allergy"], "smoked paprika": ["smoked paprika allergy"], shellfish: ["No allergies except shellfish"], "peanuts,sesame": ["not only peanut but also sesame allergy"], milk: ["outgrew egg allergy but still allergic to milk", "outgrew egg allergy, still allergic to milk", "non-IgE milk allergy", "no dairy due to milk allergy"], nuts: ["no medication for my nut allergy", "no nuts (allergy)", "nut allergy, not eggs", "not vegan but nut allergy", "former smoker with nut allergy"],
       sunflower: ["sunflower allergy"], seasonings: ["allergic to seasonings"], "bee pollen": ["bee pollen allergy"], "animal fat": ["animal fat allergy"], msg: ["MSG sensitivity"], "the food of your allergy": ["severe allergies", "anaphylaxis", "food allergies and diabetes"],
-      shown: ["outgrew peanut allergy", "former peanut allergy", "allergies: none", "denies allergies", "allergy free", "seasonal allergies", "sun allergy", "insulin sensitivity", "sensitive stomach", "asthma, allergies", "non-allergic rhinitis"],
+      shown: ["outgrew peanut allergy", "former peanut allergy", "allergies: none", "denies allergies", "allergy free", "seasonal allergies", "sun allergy", "insulin sensitivity", "sensitive stomach", "highly sensitive person", "asthma, allergies", "allergies", "mild allergies", "spring allergies", "allergic to Bactrim", "lisinopril allergy", "allergies: no nut allergies", "No known food allergies", "pollen allergy", "non-allergic rhinitis"],
     };
     for (const [want, conditions] of Object.entries(list)) for (const text of conditions) expect(await verdict(ill(text), sauce), text).toBe(want);
   });
@@ -232,6 +233,8 @@ describe("a rule that the words of a shop do not check", () => {
     for (const [rule, against] of [["oyster mushrooms", "Oyster Mushrooms 1 lb"], ["butter lettuce", "Butter Lettuce"]]) await rows("out", [[ownRule(rule), against]]);
     await rows("nuts,garlic", [[ownRule("nuts & garlic"), "Garlic Bread"]]);
     await rows("oyster mushrooms", [[ownRule("oyster mushrooms"), "Vegetable Soup"]]); await rows("butter lettuce", [[ownRule("butter lettuce"), "Vegetable Soup"]]);
+    await rows("shown", [[ownRule("oyster mushrooms"), "Brown Rice 5 lb"], [ownRule("cottage cheese"), "Brown Rice 5 lb"], [ownRule("mixed nuts"), "Brown Rice 5 lb"], [ownRule("scrambled eggs"), "Brown Rice 5 lb"]]);
+    await rows("oyster mushrooms", [[ownRule("oyster mushrooms"), "Mushrooms 1 lb"]]); await rows("kiwi", [[ownRule("milk/kiwi"), "Dairy Free Kiwi Bar"]]);
     await rows("shown", [[ownRule("smoked salmon"), "Fish Free Sauce"], [ownRule("fish sauce"), "Fish Free Crackers"]]);
   });
   it("asks for gelatin when a name says how many of a pill and not its form", async () => {
