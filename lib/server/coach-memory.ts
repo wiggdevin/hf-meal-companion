@@ -58,7 +58,7 @@ export async function changeCoachMemory(client: SupabaseClient, admin: SupabaseC
     ok(await admin.from("coach_memories").delete().eq("user_id", userId), "coach memory clear", UNAVAILABLE);
     return "kept";
   }
-  // Off means off, for a tap on an older message too.
+  // Off means off, for a tap on an older message or an older Settings page too.
   if (change.op === "add" || change.op === "keep") {
     const set = ok(await client.from("coach_memory_settings").select("learning").eq("user_id", userId).maybeSingle(), "coach memory switch", UNAVAILABLE) as { learning: boolean } | null;
     if (set?.learning === false) throw new HttpError(409, "memory_off", "The memory is off.");

@@ -5,7 +5,8 @@
  * It is kept without a question only when it is a plain statement and leaves nothing out (`plain`).
  */
 import { z } from "zod";
-import { checkFact, FACT_TOPICS, factWords, type CoachFact, type FactTopic, type MemoryOp } from "@/lib/coach/account-memory";
+import { checkFact, FACT_TOPICS, type CoachFact, type FactTopic, type MemoryOp } from "@/lib/coach/account-memory";
+import { factWords } from "@/lib/coach/fact-rules";
 import {
   A_TIME, AGAINST, AIMS, ALWAYS, CHANGED, CHANGES, CUTS, DATED, FILLER, FIRST_PERSON, FOOD_SAID, FORGETS, GOALS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NO_FOOD, NOT_PLAIN, NOT_SURE, NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER,
   PEOPLE, PLAIN, QUESTION, REMINDS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
