@@ -103,7 +103,7 @@ describe("show_card & ui blocks", () => {
     }
     const card = hydrateShowCard("card-1", showCardArgsSchema.parse({ parts: [question] }), context)!;
     expect([cardTexts(card), askedLine([{ kind: "chart" }, card]), askedLine([TREE]), askedLine(undefined)])
-      .toEqual([{ said: ["Which of these look good?", "Tofu", "Eggs"], planned: [] }, "[asked on a card: Which of these look good? (Tofu / Eggs)]", null, null]);
+      .toEqual([{ said: ["Which of these look good?", "Tofu", "Eggs"], choices: ["Tofu", "Eggs"], joined: ["Which of these look good? Tofu", "Which of these look good? Eggs"], planned: [] }, "[asked on a card: Which of these look good? (Tofu / Eggs)]", null, null]);
   });
 
   it("never cuts a choice, lets a question name a meal, and says which parts are missing", async () => {

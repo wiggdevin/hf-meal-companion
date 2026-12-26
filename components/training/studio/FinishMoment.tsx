@@ -1,19 +1,19 @@
 "use client";
 import { useEffect, useMemo, useRef } from "react";
-import { workoutAfter, workoutOn } from "@/lib/training/active-program";
 import type { AccountHandle } from "@/lib/device/account";
 import Button from "@/components/ui/Button";
 import { localIsoDate } from "@/lib/settings/date";
 import { preferredDistance } from "@/components/training/ui";
-import { finishedOn, liftLines, liftTotals, todaysWorkout } from "@/lib/training/day-brief";
+import { liftLines, liftTotals } from "@/lib/training/day-brief";
 import { distanceText, titleText } from "@/lib/training/figures";
-import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { activeMs, isRefusedSession } from "@/lib/training/shared";
+import { nextCard, workoutOf, type Calendar } from "@/lib/training/week-calendar";
+import { away, dayName } from "../week/WeekView";
 
 type Props = { h: AccountHandle; held: LocalTrainingSession; sessions: readonly LocalTrainingSession[]; recent: readonly TrainingSummary[];
-  program: ProgramDoc | null; planned: string | null; today: string;
+  c: Calendar;
   /** The session ended just now, on this screen: the page moves here. Reopened from history, it stays put. */
   arrived: boolean; onClose: () => void };
 const SHOWN = 3;
@@ -21,10 +21,10 @@ const SHOWN = 3;
 export default function FinishMoment(props: Props) {
   const { session } = props.held;
   if (isRefusedSession(props.held) || session.status !== "finished" || session.endedAt === null
-    || localIsoDate(new Date(session.endedAt)) !== props.today) return null;
+    || localIsoDate(new Date(session.endedAt)) !== props.c.today) return null;
   return <Moment {...props} endedAt={session.endedAt} />;
 }
-function Moment({ h, held, sessions, recent, program, planned, today, arrived, onClose, endedAt }: Props & { endedAt: string }) {
+function Moment({ h, held, sessions, recent, c, arrived, onClose, endedAt }: Props & { endedAt: string }) {
   const session = held.session; const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (arrived) heading.current?.focus(); }, [arrived]);
   const lift = session.kind === "lift";
@@ -33,8 +33,8 @@ function Moment({ h, held, sessions, recent, program, planned, today, arrived, o
   const gains = lines.filter((l) => l.up).length;
   const ms = activeMs(session, new Date(endedAt));
   // Today's own session comes next while it is open: after another activity, or a lift that ran past midnight.
-  const day = todaysWorkout(workoutOn(program, planned, today), finishedOn(today, sessions, recent));
-  const after = day.planned && !day.met ? { name: day.planned.name, when: "today" } : workoutAfter(program, today);
+  const { planned, met } = workoutOf(c, c.today), next = nextCard(c, c.today);
+  const after = planned && !met ? { name: planned.name, when: "today" } : next && { name: next.title, when: away(next.date, c.today).toLowerCase() || dayName(next.date, c.today) };
   const figures: [string, string][] = [ms < 60_000 ? [String(Math.round(ms / 1000)), "sec"] : [String(Math.round(ms / 60_000)), "min"],
     ...(totals ? [[String(totals.sets), totals.sets === 1 ? "set" : "sets"] as [string, string]] : []),
     ...(totals?.volume ? [[totals.volume, "lifted"] as [string, string]] : []),

@@ -12,14 +12,14 @@ import { SessionHeader, type LiveProps } from "./studio/session-controls";
 import { preferredDistance } from "./ui";
 
 /** One session: live lift/run/ride, or finished/closed review. */
-export default function SessionView({ store, held, onFinished, onDiscarded, onClose }: {
-  store: TrainingStore; held: LocalTrainingSession; onFinished: () => void; onDiscarded: () => void; onClose: () => void;
+export default function SessionView({ store, held, planDate, onFinished, onDiscarded, onClose }: {
+  store: TrainingStore; held: LocalTrainingSession; planDate?: string | null; onFinished: () => void; onDiscarded: () => void; onClose: () => void;
 }) {
   const { session, blocked } = held;
   const closed = blocked !== null && blockedMessage(blocked).way === "remove";
   if (!isLive(session) || closed) return <SessionReview store={store} session={held.recorded} conflicts={held.conflicts}
     readOnly={closed} synced={held.sync === "synced"} onClose={isLive(session) ? undefined : onClose} />;
-  return session.kind === "lift" ? <LiveLift store={store} session={session} onFinished={onFinished} onDiscarded={onDiscarded} />
+  return session.kind === "lift" ? <LiveLift store={store} session={session} planDate={planDate} onFinished={onFinished} onDiscarded={onDiscarded} />
     : <LiveRun store={store} session={session} onFinished={onFinished} onDiscarded={onDiscarded} />;
 }
 function LiveRun({ store, session, onFinished, onDiscarded }: LiveProps) {

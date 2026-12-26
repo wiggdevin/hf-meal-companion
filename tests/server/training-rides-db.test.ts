@@ -84,6 +84,8 @@ describe.skipIf(!HAS_BRANCH)("first-class rides on Postgres", () => {
     const listed = await listSessions(a.client, a.userId);
     expect([listed.active, listed.recent.map((r) => [r.id, r.kind, r.title])])
       .toEqual([null, [[run.id, "run", "Evening run"], [ride.id, "ride", "Morning ride"]]]);
+    const detailed = await listSessions(a.client, a.userId, { detail: true });
+    expect(detailed.recent.map((r) => [r.kind, r.minutes, r.distanceM, r.lifts])).toEqual([["run", 30, 5000, []], ["ride", 40, 18_500, []]]);
     const fix = [op("details", 130, { baseRev: finished.session.detailsRev, patch: { distanceM: 19_200 } })];
     await applySessionOps(a.client, a.userId, ride.id, fix, NOW);
     const afterFix = await workoutsOf();
