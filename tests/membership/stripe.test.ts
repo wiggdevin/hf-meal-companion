@@ -100,6 +100,22 @@ describe("checkout", () => {
   });
 });
 
+describe("prices", () => {
+  const price = { id: "price_a", object: "price", active: true, livemode: false, billing_scheme: "per_unit", transform_quantity: null,
+    currency: "usd", unit_amount: 123_456, recurring: { interval: "month", interval_count: 3, usage_type: "licensed" } };
+  const read = (o: object = {}) => setup({ "GET prices/price_a": { ...price, ...o } }).provider.price("price_a");
+
+  it("reads the amount, currency and interval", async () => {
+    expect(await read()).toEqual({ amountMinor: 123_456, currency: "USD", interval: "month", intervalCount: 3 });
+  });
+
+  it.each([{ active: false }, { livemode: true }, { recurring: null }, { unit_amount: null }, { billing_scheme: "tiered" },
+    { transform_quantity: { divide_by: 10, round: "up" } }, { recurring: { ...price.recurring, usage_type: "metered" } }, { recurring: { ...price.recurring, interval: "decade" } },
+  ])("refuses a price that does not say what a member pays: %j", async (change) => {
+    expect(await codeOf(read(change))).toBe("unreadable_price");
+  });
+});
+
 describe("subscriptions", () => {
   const sub = (o: object = {}) => ({
     id: "sub_1", object: "subscription", customer: "cus_1", status: "active", livemode: false, start_date: T - 100, ended_at: null,
