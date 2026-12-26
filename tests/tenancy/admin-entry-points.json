@@ -373,6 +373,14 @@
     "test": "tests/tenancy/admin-libs.test.ts",
     "via": "@/lib/server/day-totals"
   },
+  "lib/server/delivery/notices.ts": {
+    "test": "tests/tenancy/admin-membership-notices.test.ts",
+    "via": "@/lib/server/delivery/notices"
+  },
+  "lib/server/delivery/suppression.ts": {
+    "test": "tests/tenancy/admin-membership-notices.test.ts",
+    "via": "@/lib/server/delivery/suppression"
+  },
   "lib/server/expenditure-intake.ts": {
     "test": "tests/tenancy/admin-jobs.test.ts",
     "via": "@/app/api/jobs/estimate/route"
