@@ -7,12 +7,13 @@ const CARD = "(?:boxes|buttons|card|checklist|choices|ideas|options|picks|questi
 const SOME = "(?:a few|four|several|some|three|two)";
 /** The reply sends the person to the card: "Tap the ones you like", "Here are three breakfasts.", "Your options are ready." */
 const POINTS_AT_IT = new RegExp([
-  `\\b(?:tap|tick|click|swipe|select|pick|choose|check off) (?!it up\\b)(?:from |on |the )*(?:all|an? (?:card|choice|option)|any|as many|each|every|everything|it|ones?|that|them|these|those|what|which|whichever|your|${SOME})\\b`,
-  `\\bwhich (?:of (?:the|them|these|those)|ones?)\\b`, `\\b(?:the|these|this|those|your) (?:\\w+ )?${CARD} (?:is |are )?(?:above|below|here|ready|shown)\\b`,
+  `\\b(?:tap|tick|click|swipe|select|pick|choose|check off) (?!(?:it|that|them|these|those) (?:off|up)\\b)(?:from |on |the )*(?:all|an? (?:card|choice|option)|any|as many|each|every|everything|it|list below|ones?|that|them|these|those|which|whichever|what (?:fits|looks|sounds|you)|${SOME}|your (?:\\w+ )?(?:answers?|breakfast|choices?|days?|dinner|favou?rites?|lunch|meals?|options?|snacks?))\\b`,
+  `\\bwhich (?:one )?of (?:them|these|those)\\b`, `\\b(?:that|the|this) (?:card|checklist)\\b(?! at\\b)`,
+  `\\b(?:the|these|this|those|your) (?:\\w+ )?${CARD} (?:is |are )?(?:above|below|here|ready|shown)\\b`,
   `\\b(?:from|in|on|see|use|using|with) (?:the|these|this|those) (?:\\w+ )?${CARD}\\b`, `\\banswer (?:both|the|these|those) (?:\\w+ )?questions?\\b`,
   `\\b(?:built|drew|found|have|made|picked out|put together) (?:you )?(?:an? (?:card|checklist)|${SOME} (?:\\w+ )?${CARD})\\b`,
-  `\\bhere(?:'s| is| are| you go| it is| they are)\\b(?! (?:how|to|what|why)\\b)[^:\\n]*(?:[.!\\u2026]|:?\\s*$|:\\s*\\n|[^\\p{L}\\p{N}\\p{P}\\s])`,
-  `\\b(?:from|listed|look|ones?|see|shown|them|these|those) (?:above|below)\\b`, `[\\u{1F447}\\u2B07]`,
+  `(?<=^|[.!?:,\\n*] *|\\b(?:and|so) )here(?:'s| is| are| you go| it is| they are)\\b(?! (?:how|to|what|why)\\b)[^:\\n]*(?:[.!\\u2026]|:?\\s*$|:\\s*\\n|[^\\p{L}\\p{N}\\p{P}\\s])`,
+  `\\b(?:from|listed|look|ones?|see|shown|them|these|those) (?:above|below)\\b`, `\\bis below(?=[.!:?]|\\s*$)`, `[\\u{1F447}\\u2B07]`,
 ].join("|"), "iu");
 
 /**

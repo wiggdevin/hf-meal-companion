@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import raw from "@/lib/food-db.json";
 import { withoutLeftOutCard } from "@/lib/coach/card-left-out";
-import { cardLines, namesAround, readText, spoken, spokenNames } from "@/lib/coach/card-words";
+import { cardLines, namesAround, namesToo, readText, spoken, spokenNames } from "@/lib/coach/card-words";
 import { isPlainWord } from "@/lib/coach/plain-words";
 import { lexiconMentions } from "@/lib/coach/reply-mentions";
 import { ALLERGEN_RULES } from "@/lib/policy/allergens";
@@ -98,7 +98,7 @@ describe("the foods of a card", () => {
   it.each([
     ["5-Hour Energy", "a 5-hour energy at noon", true], ["7UP", "One 7 Up", true], ["7 Up", "Warm up first, 7 min", false],
     ["Mom’s Mix", "Mom's mix", true], ["Grab & Go Mix", "a grab and go mix", true], ["Big Easy Morning Mix Plus", "Big easy morning mix plus fruit", true],
-    ["Sugar-Free Gum", "some sugar free gum", true], ["Low Fat Granola", "low-fat granola", true], ["Pretzels & Cheese", "Pretzels 'n' cheese", true], ["Sugar Free Gum", "sugar gum", false], ["Nuts, salted", "salty nuts", false], ["Spring Mix", "Spring, or a mix", false],
+    ["Sugar-Free Gum", "some sugar free gum", true], ["Low Fat Granola", "low-fat granola", true], ["Pretzels & Cheese", "Pretzels 'n' cheese", true], ["Salted butter", "low-salt butter", false], ["Sugar Free Gum", "sugar gum", false], ["Nuts, salted", "salty nuts", false], ["Spring Mix", "Spring, or a mix", false],
   ])("reads the name %s in %s the way it is said", (name, text, there) => {
     expect(spokenNames(text, new Set([spoken(name)])).includes(spoken(name))).toBe(there);
   });
@@ -106,6 +106,8 @@ describe("the foods of a card", () => {
   it("tries the longer names around a word", () => {
     const [line] = cardLines("a bowl of rice krispies tonight", [])!;
     expect(namesAround(line, line.open[0])).toEqual(["krispies tonight", "rice krispies", "bowl of rice krispies"].slice(0, 2).concat("rice krispies tonight"));
+    const too = (text: string) => cardLines(text, [])!.flatMap((l) => l.open.flatMap((at) => namesToo(l, at)));
+    expect([too("Caesar salad with chicken"), too("Granola fruit parfait"), too("Falafel")]).toEqual([["caesar salad", "caesar salad"], ["fruit parfait", "granola fruit parfait", "fruit parfait"], []]);
   });
 });
 
@@ -117,7 +119,8 @@ describe("the reply without its card", () => {
     "You trained hard, so eat soon. Which of these sounds right?", "Protein is on track.\n\nHere's your day:", "Here’s where you stand.", "Here are some ideas! 👇", "**Here are a few ideas.**",
     "Here are three breakfasts that fit. Let me know what you think.", "I made a card with your options.", "See the options above.", "Your options are ready.",
     "Choose your breakfast.", "Pick two.", "Use the buttons to choose.", "Answer the two questions and I will plan dinner.", "Look below.",
-    "I put together a few options for you.", "Tick every food you like.", "Select all that apply.", "Tap a choice to go on.", ""])("a note takes the place of: %s", (text) => {
+    "I put together a few options for you.", "Tick every food you like.", "Select all that apply.", "Tap a choice to go on.",
+    "This card shows your day.", "Check the card.", "Pick from the list below.", "Everything you need is below.", ""])("a note takes the place of: %s", (text) => {
     expect(withoutLeftOutCard(text, "", "unchecked")).toBe(`${NOTE} ${ASK}`);
   });
 
@@ -126,7 +129,9 @@ describe("the reply without its card", () => {
     "Select a rest day this week.", "Today so far:\n- Protein is done\n- Carbs are not", "Here is why: you slept badly.", "Here are two ideas: eggs or tofu.",
     "Which food should I leave out of breakfast?", "Eat e.g. the salmon at 1.30 p.m. today.",
     "Your best option is an early dinner.", "You are well below. Eat a full dinner.", "Here's to a good week.", "Your list is ready for Saturday.",
-    "Which of your sessions was the hardest?", "Pick it up again on Friday.", "This list is long, so take your time.", "In your question you said rice."])("keeps every word of: %s", (text) => {
+    "Which of your sessions was the hardest?", "Pick it up again on Friday.", "This list is long, so take your time.", "In your question you said rice.",
+    "The best option here is rest.", "Which one of the two sessions did you skip?", "Which ones hurt your knee?", "Tick that off, well done.",
+    "Pick them up at the store tomorrow.", "Choose what feels easy today.", "Pick your battles this week.", "Swipe your card at the gym."])("keeps every word of: %s", (text) => {
     expect(withoutLeftOutCard(text, "", "unchecked")).toBe(`${NOTE}\n\n${text}`);
   });
 

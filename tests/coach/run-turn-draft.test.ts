@@ -429,9 +429,10 @@ describe("a generative card inside a coach turn", () => {
   });
 
   it("looks a longer name up too, when the last word of it is a food", async () => {
-    for (const [short, long] of [["Salad", "Garden salad"], ["Cake", "Birthday cake"], ["Smoothie", "Power smoothie"]]) {
-      const ask = { choice: long, allergens: ["dairy"] }, base = [QUINOA, dairy(short, "73", [])];
-      expect([long, (await answered({ ...ask, foods: base })).kinds, (await answered({ ...ask, foods: [...base, dairy(long, "74")] })).kinds]).toEqual([long, ["ui"], []]);
+    for (const [short, long] of [["Salad", "Garden salad"], ["Cake", "Birthday cake"], ["Smoothie", "Power smoothie"], ["Salad", "Caesar salad"], ["Shake", "Chocolate shake"],
+      ["Parfait", "Granola fruit parfait"], ["Melt", "Tuna melt"], ["Latte", "Oat latte"]]) {
+      const ask = { choice: long, allergens: ["dairy"] }, base = [QUINOA, ...[short, "Caesar", "Chocolate", "Granola", "Fruit", "Tuna", "Oat"].map((name, i) => dairy(name, `7${i}`, []))];
+      expect([long, (await answered({ ...ask, foods: base })).kinds, (await answered({ ...ask, foods: [...base, dairy(long, "79")] })).kinds]).toEqual([long, ["ui"], []]);
     }
   });
 
