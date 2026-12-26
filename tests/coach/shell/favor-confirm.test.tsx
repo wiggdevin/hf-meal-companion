@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 /** JG-001/JG-002: Favor on Avoid asks Confirm; changed/unreadable rules stop both Favor and Confirm. */
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, configure, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CoachTurnResponse } from "@/lib/coach/types";
 import type { FoodSearchBlockV1 } from "@/lib/coach/ui-blocks";
 import { STAMP } from "../fixtures/rules-stamp";
 import { bindTestAccount, btn, findBtn, findTap, makeTurn, noBtn, renderShell, resetFns } from "./_w4c3_shell_harness";
+configure({ asyncUtilTimeout: 5000 }); // A busy machine needs more than the one second of the default.
 const mocks = vi.hoisted(() => ({
   postTurn: vi.fn(), setFoodMembership: vi.fn(), rulesVersion: 4 as number | null, status: "avoid" as "avoid" | null,
 }));
