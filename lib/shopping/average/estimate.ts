@@ -41,12 +41,12 @@ export function averageFor(name: string, usd: AveragePrices["usd"]): AverageFood
   const want = readWanted(name), aisle = shopAisle(name), raw = aisle === "produce";
   // Fresh pasta and fresh bread are other foods than the dry pasta and the pan bread of the averages.
   if (!want || GRADE.test(name) || (/\bfresh(?:ly)?\b/i.test(name) && !["produce", "protein", "dairy_eggs"].includes(aisle))) return null;
-  const said = wordsOf(name).filter((w) => w === "ground" || w === "whole" || !isHow(w)), isFresh = /\b(?:fresh(?:ly)?|raw)\b/i.test(name), boneless = /\bboneless\b/i.test(name);
+  const said = wordsOf(name).filter((w) => w === "ground" || w === "whole" || !isHow(w)), isFresh = /\bfresh(?:ly)?\b/i.test(name), isRaw = /\braw\b/i.test(name), boneless = /\bboneless\b/i.test(name);
   if (said.length === 1 && VAGUE.has(said[0])) return null;
   let best: { food: AverageFood; far: number } | null = null;
   for (const food of AVERAGE_FOODS) {
-    // Fresh peas and dates are not the frozen and the dried ones, and boneless legs cost more than legs.
-    if (!(usd[food.key] > 0) || (isFresh && /^ers:(?:Frozen|Dried|Canned):/.test(food.key)) || (boneless && food.raw === BONES)) continue;
+    // Fresh or raw peas and dates are not the frozen and the dried ones, but raw lentils are the dry ones that nobody cooked yet. Boneless legs cost more than legs.
+    if (!(usd[food.key] > 0) || ((isFresh || (isRaw && !food.labels[0].startsWith("Dry "))) && /^ers:(?:Frozen|Dried|Canned):/.test(food.key)) || (boneless && food.raw === BONES)) continue;
     for (const label of food.labels) {
       const kept = KEPT.exec(label)?.[1].toLowerCase();
       if (namesOtherSort(want, label) || (kept && want.keeping !== kept)) continue;
