@@ -107,9 +107,9 @@ describe("buildSystemPrompt", () => {
 });
 
 describe("buildToolSpec", () => {
-  it("emits 17 JSON Schema entries with no $schema key", () => {
+  it("emits 18 JSON Schema entries with no $schema key", () => {
     const spec = buildToolSpec(REGISTRY);
-    expect(spec).toHaveLength(17);
+    expect(spec).toHaveLength(18);
     for (const t of spec) { expect(t.inputSchema.$schema).toBeUndefined(); expect(t.inputSchema.type).toBe("object"); }
   });
 });

@@ -20,13 +20,19 @@ async function portsFor(scopes: string[]) {
   await (await POST(new Request("https://app.test/api/ag-ui", { method: "POST", headers: { authorization: "Bearer test" },
     body: JSON.stringify({ threadId: "t", runId: "r", messages: [{ id: "m", role: "user", content: "How did I sleep?" }] }) }))).text();
   expect(runTurn).toHaveBeenCalledOnce();
-  return runTurn.mock.calls[0][4].ports as { bodyDays?: () => Promise<unknown>; training?: () => Promise<unknown> } | undefined;
+  return runTurn.mock.calls[0][4].ports as Partial<Record<"bodyDays" | "training" | "shopping", () => Promise<unknown>>>;
 }
 
 it("reads sleep, body and training data for a connection only when it holds health:read", async () => {
-  const ports = await portsFor(["read"]);
-  await expect(ports?.bodyDays?.()).rejects.toMatchObject({ status: 403 });
-  await expect(ports?.training?.()).rejects.toMatchObject({ status: 403 });
+  const ports = await portsFor(["read", "shopping:read"]);
+  await expect(ports.bodyDays?.()).rejects.toMatchObject({ status: 403 });
+  await expect(ports.training?.()).rejects.toMatchObject({ status: 403 });
+  expect(ports.shopping).toBeUndefined();
+});
+it("reads the shopping list and the pantry for a connection only when it holds shopping:read", async () => {
+  const ports = await portsFor(["read", "health:read"]);
+  await expect(ports.shopping?.()).rejects.toMatchObject({ status: 403 });
+  expect(Object.keys(ports)).toEqual(["shopping"]);
   runTurn.mockReset();
-  expect(await portsFor(["read", "health:read"])).toBeUndefined();
+  expect(await portsFor(["read", "health:read", "shopping:read"])).toEqual({});
 });
