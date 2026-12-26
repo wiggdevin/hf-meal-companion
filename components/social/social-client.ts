@@ -80,7 +80,7 @@ async function parseRes<T>(h: AccountHandle, res: Response): Promise<T> {
   throw err;
 }
 
-async function req<T>(path: string, budget: "prefs" | "search" | "upload" | "propose", method = "GET", body?: unknown): Promise<T> {
+async function req<T>(path: string, budget: "prefs" | "search" | "propose" | "publish", method = "GET", body?: unknown): Promise<T> {
   const h = accountHandle();
   const init: RequestInit = method === "GET" ? { cache: "no-store" }
     : body === undefined ? { method }
@@ -128,12 +128,13 @@ export const getFreshMediaUrl = async (post: SocialPostView): Promise<string | n
 };
 export const requestUploadUrl = (input: { mimeType: string; byteLength: number; durationSec?: number }) =>
   req<{ bucket: string; path: string; signedUrl: string; token: string | null }>("/api/social/media/upload-url", "prefs", "POST", input);
+/** The server reads and stores the whole photo or video here, and has it reviewed. */
 export const createSocialPost = (input: {
   kind: PostKind; caption: string; tribe: Tribe; city?: string | null; tags?: string[];
   mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
   durationSec?: number | null; previewFramesBase64?: string[]; mealCostCents?: number | null;
   recipePayload?: SocialPostView["recipePayload"];
-}) => req<{ post: SocialPostView }>("/api/social/posts", "upload", "POST", input);
+}) => req<{ post: SocialPostView }>("/api/social/posts", "publish", "POST", input);
 export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
 /** The server wrote the recipe, so the phone pulls it now and not at its next sync. */
 const thenSync = <T>(saved: T): T => { announceQueued(); return saved; };

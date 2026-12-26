@@ -1,11 +1,11 @@
 export type Budget =
   | "sign" | "upload" | "propose" | "barcode" | "commit" | "coach" | "search" | "timings"
-  | "transcribe" | "prefs" | "undo" | "ideas" | "signIn" | "accountDelete" | "nudge" | "places" | "rank";
+  | "transcribe" | "prefs" | "undo" | "ideas" | "signIn" | "accountDelete" | "nudge" | "places" | "rank" | "publish";
 /** Per-hop client fetch ceilings (ms); callers may tighten, never loosen. */
 export const DEADLINES: Record<Budget, number> = {
   sign: 5_000, upload: 20_000, propose: 25_000, barcode: 8_000, commit: 10_000,
   coach: 40_000, search: 6_000, prefs: 6_000, transcribe: 8_000, timings: 10_000,
-  undo: 10_000, ideas: 9_000, signIn: 10_000, accountDelete: 65_000, nudge: 4_000, places: 12_000, rank: 5_000,
+  undo: 10_000, ideas: 9_000, signIn: 10_000, accountDelete: 65_000, nudge: 4_000, places: 12_000, rank: 5_000, publish: 60_000,
 };
 const OVER = Symbol("deadline over");
 let live = 0;

@@ -6,6 +6,7 @@ import { enforceRateLimit, HttpError, readJson, readySocial, requireUser, social
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 120;
 
 const ALLOWED_KINDS = new Set<PostKind>(["photo", "video", "recipe", "routine", "tip"]);
 const ALLOWED_TRIBES = new Set<Tribe>(["sweet", "salty"]);
