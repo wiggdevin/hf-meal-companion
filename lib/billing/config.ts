@@ -15,15 +15,24 @@ const PRICE_VARIABLE = {
 } as const satisfies Record<PaidTier, keyof BillingEnv>;
 
 /**
- * The one switch for everything about membership. Off unless exactly "1", and always off in a preview
- * deployment, because previews share the production project's public database address.
+ * The provider mode for each environment where membership may be on. Any other one, a preview above all,
+ * has none: previews share the production project's public database address.
  */
-export const membershipEnabled = (env: BillingEnv = process.env): boolean =>
-  env.MEMBERSHIP_ENABLED === "1" && env.VERCEL_ENV !== "preview";
+const providerMode = (env: BillingEnv): "live" | "test" | null => {
+  switch (env.VERCEL_ENV || "development") {
+    case "production": return "live";
+    case "development": return "test";
+    default: return null;
+  }
+};
 
-/** Production accepts live provider objects only; everywhere else accepts test-mode objects only. */
+/** The one switch for everything about membership. Off unless exactly "1" in a named environment. */
+export const membershipEnabled = (env: BillingEnv = process.env): boolean =>
+  env.MEMBERSHIP_ENABLED === "1" && providerMode(env) !== null;
+
+/** Live provider objects in production only, test-mode objects in development only, neither in a preview. */
 export const acceptsProviderMode = (live: boolean, env: BillingEnv = process.env): boolean =>
-  live === (env.VERCEL_ENV === "production");
+  providerMode(env) === (live ? "live" : "test");
 
 const configuredPrice = (tier: PaidTier, env: BillingEnv): string | null => {
   const ref = env[PRICE_VARIABLE[tier]]?.trim() ?? "";
@@ -41,6 +50,12 @@ export function priceForTier(tier: unknown, env: BillingEnv = process.env): stri
   return shared ? null : ref;
 }
 
-/** The tier a provider price pays for, or null for any price this deployment does not sell. */
-export const tierForPrice = (priceRef: string, env: BillingEnv = process.env): PaidTier | null =>
-  PAID_TIERS.find((tier) => priceForTier(tier, env) === priceRef) ?? null;
+/**
+ * The tier a provider price is sold as now, or null for every other value. Null does not mean "not paid":
+ * a price that is no longer sold gives null too. A running subscription therefore keeps its stored tier
+ * and raises an alert; a changed price never takes access away.
+ */
+export function tierForPrice(priceRef: unknown, env: BillingEnv = process.env): PaidTier | null {
+  if (typeof priceRef !== "string" || priceRef === "") return null;
+  return PAID_TIERS.find((tier) => priceForTier(tier, env) === priceRef) ?? null;
+}

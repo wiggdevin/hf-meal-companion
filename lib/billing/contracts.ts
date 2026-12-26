@@ -17,6 +17,8 @@ export type Membership = {
 /** Totals for one period, in integer minor units. Never per account. */
 export type CommerceSummaryV1 = {
   version: 1;
+  /** Which provider mode the totals come from. Test totals are never income. */
+  mode: "test" | "live";
   periodStart: string;
   periodEnd: string;
   currency: "USD";
@@ -47,10 +49,14 @@ export type ProviderSubscription = {
   ref: string;
   customerRef: string;
   priceRef: string;
+  /** Our own random checkout id, from the subscription's metadata. Ties a first purchase to its account. */
+  checkoutRef: string | null;
   /** The provider's own word for the state; the server maps it to a `Membership` status. */
   status: string;
   paidThrough: string | null;
   cancelAtPeriodEnd: boolean;
+  /** When the subscription ended for good, or null while it has not. */
+  endedAt: string | null;
   /** When the provider said this. An older value never overwrites a newer one. */
   providerTime: string;
   /** False for a test-mode object, which never gives access in production. */
@@ -66,6 +72,36 @@ export type ProviderEvent = {
   live: boolean;
 };
 
+/**
+ * One movement of money at the provider. Amounts are signed integer minor units: money that leaves the
+ * balance is negative. Refunds and disputes appear here only, because they do not change a subscription.
+ */
+export type ProviderMovement = {
+  ref: string;
+  /** "adjustment" is anything the other kinds do not name, so that no movement is dropped. */
+  kind: "charge" | "refund" | "dispute" | "fee" | "payout" | "adjustment";
+  status: "pending" | "available" | "failed";
+  /** Null for a movement of no single customer or subscription, such as a payout. */
+  customerRef: string | null;
+  subscriptionRef: string | null;
+  /** The provider object behind the movement: the charge, refund, dispute or payout. */
+  sourceRef: string | null;
+  grossMinor: number;
+  feeMinor: number;
+  taxMinor: number;
+  netMinor: number;
+  /** Three capital letters. */
+  currency: string;
+  occurredAt: string;
+  availableAt: string | null;
+  /** The payout that carried the money to the bank, once there is one. */
+  payoutRef: string | null;
+  live: boolean;
+};
+
+/** Either what stands behind one event's `objectRef`, or a period: `from` included, `to` excluded. */
+export type MovementQuery = { objectRef: string } | { from: string; to: string };
+
 export interface BillingProvider {
   checkout(input: {
     checkoutRef: string;
@@ -75,6 +111,13 @@ export interface BillingProvider {
   }): Promise<{ sessionRef: string; url: string }>;
   portal(customerRef: string): Promise<{ url: string }>;
   retrieve(subscriptionRef: string): Promise<ProviderSubscription>;
+  /** Ends the subscription now, with no later renewal. One that has already ended is returned as it is. */
+  cancel(subscriptionRef: string, idempotencyKey: string): Promise<ProviderSubscription>;
+  /** One page of movements. Pass `nextCursor` back with the same query until it is null. */
+  movements(query: MovementQuery, cursor?: string): Promise<{
+    movements: readonly ProviderMovement[];
+    nextCursor: string | null;
+  }>;
   /** Throws when the signature does not match the raw body. */
   verifyEvent(raw: Uint8Array, signature: string): ProviderEvent;
 }

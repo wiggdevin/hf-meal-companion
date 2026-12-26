@@ -16,10 +16,13 @@ describe("the switch", () => {
     expect(tierForPrice("price_testIndividual", env)).toBeNull();
   });
 
-  it("is on only for exactly 1, and never in a preview", () => {
-    expect(membershipEnabled(ON)).toBe(true);
-    expect(membershipEnabled({ ...ON, VERCEL_ENV: "production" })).toBe(true);
-    expect(membershipEnabled({ ...ON, VERCEL_ENV: "preview" })).toBe(false);
+  it("is on only for exactly 1 in a named environment, and never in a preview", () => {
+    for (const VERCEL_ENV of [undefined, "", "development", "production"]) {
+      expect(membershipEnabled({ ...ON, VERCEL_ENV })).toBe(true);
+    }
+    for (const VERCEL_ENV of ["preview", "staging", "Production"]) {
+      expect(membershipEnabled({ ...ON, VERCEL_ENV })).toBe(false);
+    }
     expect(priceForTier("individual", { ...ON, VERCEL_ENV: "preview" })).toBeNull();
   });
 
@@ -50,10 +53,16 @@ describe("price selection", () => {
     expect(tierForPrice(ref, ON)).toBeNull();
   });
 
-  it.each([undefined, "", "  ", "prod_abc", "price_", "price_a b", "49.99"])("sells nothing when the price is %j", (value) => {
+  it.each([null, undefined, "", 0, false, {}, ["price_testIndividual"]])("gives no tier for the value %j, on or off", (ref) => {
+    for (const env of [ON, {}, { MEMBERSHIP_ENABLED: "1" }, { ...ON, VERCEL_ENV: "preview" }]) {
+      expect(tierForPrice(ref, env)).toBeNull();
+    }
+  });
+
+  it.each([undefined, "", "  ", "prod_abc", "price_", "price_a b", "12.34"])("sells nothing when the price is %j", (value) => {
     const env = { ...ON, STRIPE_PRICE_INDIVIDUAL: value };
     expect(priceForTier("individual", env)).toBeNull();
-    expect(tierForPrice(value ?? "", env)).toBeNull();
+    expect(tierForPrice(value, env)).toBeNull();
   });
 
   it("keeps household closed even with a price", () => {
@@ -72,12 +81,16 @@ describe("price selection", () => {
 });
 
 describe("provider mode", () => {
-  it("takes live objects in production only, and test objects everywhere else", () => {
+  it("takes live objects in production only, test objects in development only, and neither elsewhere", () => {
     expect(acceptsProviderMode(true, { VERCEL_ENV: "production" })).toBe(true);
     expect(acceptsProviderMode(false, { VERCEL_ENV: "production" })).toBe(false);
-    for (const env of [{}, { VERCEL_ENV: "preview" }, { VERCEL_ENV: "development" }]) {
+    for (const env of [{}, { VERCEL_ENV: "development" }]) {
       expect(acceptsProviderMode(true, env)).toBe(false);
       expect(acceptsProviderMode(false, env)).toBe(true);
+    }
+    for (const env of [{ VERCEL_ENV: "preview" }, { VERCEL_ENV: "staging" }]) {
+      expect(acceptsProviderMode(true, env)).toBe(false);
+      expect(acceptsProviderMode(false, env)).toBe(false);
     }
   });
 });
