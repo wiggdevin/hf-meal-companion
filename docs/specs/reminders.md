@@ -34,7 +34,8 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
   When the database does not know a zone any more, that one reminder ends ("It did not come") and the
   others go out.
 - `notification_devices` holds the address that the browser gives out after "Allow", with its two keys.
-  Only the server reads it.
+  Only the server reads it. When the service of the browser ends an address, the row is marked and stays
+  90 days, so that this phone can come back with a new one. A phone that somebody turned off has no row.
 - A job runs every minute (`/api/jobs/reminders`), takes what is due with `reminders_claim`, and sends it.
 - On an iPhone, notifications of a website need iOS 16.4 and the app on the Home Screen. The app says
   so where the switch would be. The iPhone app has its own meal reminders (JA-008) and is not changed.

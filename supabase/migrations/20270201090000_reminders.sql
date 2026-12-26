@@ -51,8 +51,8 @@ create table if not exists public.notification_devices (
   auth text not null check (auth ~ '^[A-Za-z0-9_-]{22}$'),
   -- Off: the lock screen says only that there is a reminder. On: it shows their words.
   show_words boolean not null default false,
-  -- The service says that this address has ended. The row stays, so that its phone can come back with a new
-  -- address. A phone that a person turned off has no row, and stays off.
+  -- The service says that this address has ended. The row stays 90 days, so that its phone can come back with
+  -- a new address. A phone that a person turned off has no row, and stays off.
   gone_at timestamptz,
   created_at timestamptz not null default now(),
   seen_at timestamptz not null default now()
@@ -125,6 +125,7 @@ returns table (user_id uuid, id uuid, body text, at_time time, time_zone text, d
 begin
   -- One that is done stays a week, so that the person can still see that it came.
   delete from public.reminders r where r.next_at is null and r.last_at < pg_catalog.now() - interval '7 days';
+  delete from public.notification_devices d where d.gone_at < pg_catalog.now() - interval '90 days';
   return query
     with due as (
       select r.user_id, r.id, r.next_at, r.on_days is not null as repeats,
