@@ -8,10 +8,10 @@ import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { SHOP_IMAGES } from "@/lib/security-headers";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
-import { besides, promisedBy } from "@/lib/shopping/name-claims";
+import { alongWith, besides, namesFood, promisedBy, without } from "@/lib/shopping/name-claims";
 import { LEFT_OPEN, type OpenFood } from "@/lib/shopping/known-words";
 import { lookedFor, ofItsKind, ofItsKindIn, optionOfKind } from "@/lib/shopping/own-kind";
-import { avoidedIn, contentsOf, inIt, personal, refused, wanted } from "@/lib/shopping/product-words";
+import { avoidedIn, contentsOf, inIt, named, personal, refused, wanted } from "@/lib/shopping/product-words";
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 import { withShoppingRuleMarks, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { openIn } from "@/lib/shopping/unsaid-contents";
@@ -66,8 +66,8 @@ function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, { 
     const more = (variant.data.title ?? "").split(" / ").map((one) => one.replace(data.title, " ").trim()).filter((one) => one && !options.includes(one)), all = [...kinds, ...more.map((label) => ({ of: "", label }))];
     const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, all), its = ofItsKind(data.title, promises), shop = plain(seller?.name ?? "", 60);
     return [{ id, title, kind: kind || null, shop: shop || host, host, url, price, image: image?.url ?? null,
-      said: said.map((name) => besides(name, promises)), kinds: [its.name, ...all.flatMap((one) => optionOfKind(one, its.own, promises, data.title))],
-      contents: about.flatMap((text) => read(ofItsKindIn(text, its.own, promises))), ...openIn({ said, query, about, promises }) }];
+      said: [data.title, ...all.flatMap((one) => without(one) ? [] : [one.label, namesFood(one)])].map((name) => besides(name, promises)), kinds: [its.name, ...all.flatMap((one) => optionOfKind(one, its.own, promises, data.title))],
+      contents: about.flatMap((text) => read(ofItsKindIn(text, its.own, promises, data.title))), ...openIn({ said: [...said, ...all.map((one) => alongWith(one, data.title)).filter(Boolean)], query, about, promises, options: [data.title, ...all.map(({ of, label }) => `${of ? `${of}: ` : ""}${label.replace(/\s*[+(]*\s*[$€£]\s?\d.*$/, "")}`)] }) }];
   });
   const first = offers.find((o) => fits(o.price)) ?? offers[0] ?? null;
   return sort === "price" && first ? offers.filter((o) => o.price.currency === first.price.currency).reduce((low, o) => o.price.amount < low.price.amount ? o : low, first) : first;
@@ -106,9 +106,9 @@ async function askShops(query: ProductQuery, country: string | null, fits: (pric
 }
 
 /** Why the food rules leave these words out, or null. Only words can be judged: a shop sends no label. */
-function against(said: readonly string[], contents: readonly string[], rules: ShoppingRuleContext, named = said): string | null {
+function against(said: readonly string[], contents: readonly string[], rules: ShoppingRuleContext, judged = said): string | null {
   // Vegan cheese is no milk for the rules, and still a cheese for somebody who has cheese on Avoid.
-  const words = said.map(inIt).filter(Boolean), kinds = named.map(inIt).filter(Boolean), avoided = avoidedIn([...words, ...contents].join(" | "), rules.avoid?.names ?? []);
+  const kinds = judged.map(inIt).filter(Boolean), avoided = avoidedIn([...said.map(named), ...kinds, ...contents].join(" | "), rules.avoid?.names ?? []);
   const [item] = withShoppingRuleMarks([{ name: kinds[0] ?? "", identity: null, sources: [...kinds, ...contents, ...avoided].map((ingredientName) => ({ ingredientName })) }], rules);
   return item.ruleMark?.reason ?? null;
 }

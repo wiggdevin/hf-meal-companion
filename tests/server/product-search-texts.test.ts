@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EMPTY_PROFILE } from "@/lib/policy/constraints";
+import type { ShoppingRuleContext } from "@/lib/shopping/rule-marks";
+import { setRateLimitStore } from "@/lib/server/ratelimit";
+import { contentsOf, textOf } from "@/lib/shopping/product-words";
+
+/** Pages of made-up shops, written as shops write them: what a person with an allergy sees of them, and what is kept from them. */
+vi.mock("server-only", () => ({}));
+const mocks = vi.hoisted(() => ({ rules: vi.fn() }));
+vi.mock("@/lib/server/shopping-rule-marks", () => ({ loadShoppingRuleContext: mocks.rules }));
+const { findProducts } = await import("@/lib/server/product-search");
+
+const NO_RULES: ShoppingRuleContext = { profile: EMPTY_PROFILE, avoid: { refIds: new Set(), names: new Set(), foodDbIds: new Set() }, evidence: { status: "ready", preferenceFlags: [], facts: new Map() } };
+const allergic = (...avoid_allergens: string[]) => ({ ...NO_RULES, profile: { ...EMPTY_PROFILE, avoid_allergens } }) as ShoppingRuleContext;
+const avoids = (...names: string[]): ShoppingRuleContext => ({ ...NO_RULES, avoid: { refIds: new Set(), names: new Set(names), foodDbIds: new Set() } });
+const client = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { country_code: "US" }, error: null }) }) }) }) } as never;
+const shown = async (who: ShoppingRuleContext, title: string, text = "", options: Record<string, string> = {}) => {
+  mocks.rules.mockResolvedValue(who);
+  const variant = { id: "v", title: Object.values(options).join(" / ") || undefined, options: Object.entries(options).map(([name, label]) => ({ name, label })), price: { amount: 900, currency: "USD" }, availability: { available: true }, url: "https://www.shop.example/products/p", seller: { name: "Corner Shop", domain: "corner.example" } };
+  const body = { jsonrpc: "2.0", id: 1, result: { structuredContent: { products: [{ id: "p", title, description: { html: text }, variants: [variant] }] } } };
+  return (await findProducts(client, "u1", { query: "dinner" }, async () => new Response(JSON.stringify(body)))).products.length > 0;
+};
+const all = async (want: boolean, who: string, title: string, texts: readonly string[]) => { for (const text of texts) expect(await shown(allergic(who), title, text), `${who} | ${title} | ${text}`).toBe(want); };
+const allOf = async (want: boolean, rows: readonly (readonly [string, string, Record<string, string>])[]) => { for (const [who, title, options] of rows) expect(await shown(allergic(who), title, "", options), `${who} | ${title} | ${JSON.stringify(options)}`).toBe(want); };
+
+beforeEach(() => { vi.spyOn(console, "warn").mockImplementation(() => undefined); setRateLimitStore({ hit: async () => ({ allowed: true, remaining: 1, resetAt: Date.now() + 1000 }) }); });
+afterEach(() => { vi.restoreAllMocks(); setRateLimitStore(null); });
+
+describe("the page of a product", () => {
+  it("is read as a person sees it: a bullet, a line and a cell end what was said", () => {
+    expect(textOf("<p>Soft &amp; chewy.</p><ul><li>No preservatives</li><li>Egg noodles</li></ul>")).toBe("Soft & chewy. • No preservatives • Egg noodles");
+    expect(textOf("<table><tr><td>Gluten</td><td>Yes</td></tr></table>")).toBe("Gluten | Yes");
+    expect(textOf("No soy\nNo nuts\n\nServed with toast\nand jam")).toBe("No soy • No nuts • Served with toast and jam");
+    expect(textOf("Cr&egrave;me fra&icirc;che, &frac12; cup &#8211; mac &rsquo;n&rsquo; cheese")).toBe("Creme fraiche, 1/2 cup – mac and cheese");
+    expect(textOf("Crème brûlée, jalapeño")).toBe("Creme brulee, jalapeno"); expect(contentsOf("<ul><li>Oats</li><li>Milk</li></ul>")).toEqual(["Oats", "Milk"]);
+    expect(textOf("Carbs <2 g and fat >20 g")).toBe("Carbs 2 g and fat 20 g");
+  });
+  it("keeps a product back when a food stands in a list, behind a word that denies another one", async () => {
+    await all(false, "gluten", "Gluten Free Chicken Soup", ["<ul><li>No preservatives</li><li>Egg noodles</li></ul>", "No added sugar\nEgg noodles\nChicken", "<p>Dairy free</p><p>Served with croutons</p>", "<b>What you get:</b><br>Soup<br>Sourdough roll"]);
+    await all(false, "dairy", "Vegan Bowl", ["<li>Rice</li><li>Cr&egrave;me fra&icirc;che</li>", "Rice, beans &amp; mac &#39;n&#39; cheese."]);
+    await all(true, "gluten", "Gluten Free Chicken Soup", ["<ul><li>No noodles</li><li>No croutons</li><li>Chicken, carrots, celery</li></ul>", "<p>Ready in 5 minutes.</p><p>Serves 2.</p>"]);
+  });
+  it("keeps back a food that comes behind a cooking word", async () => {
+    await all(false, "gluten", "Gluten Free Cheesecake", ["On a base of graham crackers.", "Cream cheese filling, base of digestive biscuits."]);
+    await all(false, "gluten", "Gluten Free Turkey Melt", ["Turkey and cheddar melt on ciabatta.", "The best turkey on sourdough.", "Served on a brioche bun with lettuce."]);
+    await all(false, "gluten", "Gluten Free Soup", ["Finished with a topping of croutons.", "Perfect for lunch, with croutons.", "Delicious with the croutons we add."]);
+    await all(false, "dairy", "Dairy Free Pasta", ["Blend of pecorino and asiago.", "Tomato, basil, sprinkle of pecorino.", "With the addition of gruyere."]);
+    await all(false, "egg", "Vegan Ramen", ["Topping of ajitama."]); await all(false, "fish", "Vegan Ramen", ["Base of dashi."]);
+    await all(false, "soy", "Soy Free Bowl", ["Chicken, drizzle of ponzu.", "Toss in tamari."]); await all(false, "tree_nut", "Nut Free Cake", ["Filling of frangipane.", "Swirl of nutella."]);
+  });
+  it("shows what only speaks of the food: how it tastes, what it replaces, what to eat with it", async () => {
+    await all(true, "gluten", "Gluten Free Bread", ["Toasts like regular bread, soft inside.", "Finally, a sandwich bread that does not fall apart.", "Great for sandwiches, French toast and croutons.", "Made without wheat, dairy or eggs.", "Baked fresh in our dedicated gluten free bakery."]);
+    await all(true, "gluten", "Gluten Free All Purpose Flour", ["Use it cup for cup in place of wheat flour in cakes, cookies and muffins.", "A blend of rice flour, potato starch and tapioca flour."]);
+    await all(true, "gluten", "Gluten Free Pasta Sauce", ["Pour over your favorite pasta.", "Slow simmered tomatoes, garlic and basil."]);
+    await all(true, "gluten", "Gluten Free Tacos", ["Corn tortillas filled with spiced beans.", "Rice noodles on the side."]); await all(true, "dairy", "Vegan Pizza", ["Topped with cashew mozzarella and basil."]);
+    await all(true, "dairy", "Vegan Cheddar Slices", ["Melts like the real thing. Great on burgers and in grilled cheese.", "Ingredients: water, coconut oil, modified potato starch, sea salt."]);
+    await all(true, "dairy", "Dairy Free Chocolate Chips", ["Bake them into cookies, muffins and pancakes.", "Made without milk, soy or nuts."]);
+    await all(true, "egg", "Egg Free Mayo", ["Creamy, tangy and made without a single egg."]);
+    await all(true, "tree_nut", "Nut Free Granola", ["Crunchy clusters of oats and pumpkin seeds. Lovely with yogurt."]);
+  });
+});
+
+describe("what a shop warns of itself", () => {
+  it("counts above the promise in the name", async () => {
+    await all(false, "gluten", "Gluten Free Cookies", ["Baked in the same kitchen as our wheat breads.", "Our facility also handles wheat.", "Cross contact can occur.", "Celiacs can sometimes eat these.", "Most celiacs can eat these.", "If there is a celiac in your family, order with care.", "Our founder is celiac but the kitchen handles wheat.", "Mixed on a line that sees wheat too.", "Not certified gluten free.", "<b>Allergens:</b> wheat, milk", "<table><tr><td>Gluten free</td><td>No</td></tr></table>", "May contain: gluten"]);
+    await all(false, "dairy", "Vegan Burger", ["Dairy free if you skip the cheddar.", "Can be made dairy free.", "Dairy free option available.", "Made on equipment that also processes milk.", "Not vegan.", "Vegan: No"]);
+    await all(false, "peanut", "Peanut Free Bars", ["Made in a facility that also processes peanuts.", "Peanuts are used in our kitchen."]);
+  });
+  it("does not count when it names only other foods, or says that it is safe", async () => {
+    await all(true, "gluten", "Gluten Free Cookies", ["Contains milk and eggs.", "Made in a facility that also processes tree nuts and soy.", "Allergens: milk, soy.", "Safe for celiacs.", "Tested to below 20 ppm gluten.", "Our facility does not process wheat.", "Our celiac founder bakes every batch.", "<table><tr><td>Gluten free</td><td>Yes</td></tr></table>"]);
+    await all(true, "dairy", "Dairy Free Cookies", ["Made in a facility that also processes peanuts.", "Contains wheat."]);
+  });
+});
+
+describe("an option of a product", () => {
+  it("is part of what they buy, whatever the name of the product promises", async () => {
+    await allOf(false, [["dairy", "Vegan Burger", { "Add Cheese": "Yes" }], ["gluten", "Gluten Free Pizza", { Crust: "Regular" }], ["gluten", "Gluten Free Pizza", { Crust: "Sourdough" }], ["gluten", "Gluten Free Meatballs", { "Add Garlic Knots": "2" }], ["gluten", "Gluten Free Tomato Soup", { "Grilled Cheese": "1" }], ["gluten", "Gluten Free Tomato Soup", { "Slider Flavor": "Vanilla" }],
+      ["dairy", "Vegan Chili Bowl", { "Add Frosting": "2" }], ["peanut", "Nut Free Granola", { "Mixed Nuts": "2" }], ["fish", "Vegan Pad Thai", { "Add Shrimp Paste & Fish Sauce": "1" }], ["gluten", "Gluten Free Brownies", { "Regular Brownie Quantity": "6" }], ["gluten", "Gluten Free Pizza", { Size: "Large (gluten free on request)" }], ["gluten", "Gluten Free Cookies", { Quantity: "6 + 6 Regular" }], ["dairy", "Cookies Duo", { "Flavor 1": "Vegan", "Flavor 2": "Vanilla" }], ["dairy", "Vegan Cookies", { Type: "Conventional" }],
+      ["gluten", "Gluten Free Pancake Mix", { Bundle: "Mix + Waffles" }], ["gluten", "Creatine Monohydrate Powder", { "Free Cookie": "1" }], ["dairy", "Protein Shaker", { "Protein Bar": "1" }], ["dairy", "Vegan Burger", { "Remove Cheese": "No" }], ["gluten", "Gluten Free Burger", { Bun: "No Preference" }], ["dairy", "Vegan Pizza", { "Vegan Cheese": "Without" }]]);
+  });
+  it("is nothing to hide for when it is a size, a wrap, or a food left out", async () => {
+    await allOf(true, [["gluten", "Gluten Free Cookies", { Size: "Regular" }], ["gluten", "Gluten Free Cookies", { Size: "Regular Size" }], ["gluten", "Gluten Free Cookies", { Quantity: "1 Dozen" }], ["gluten", "Gluten Free Cookies", { "Gift Wrap": "No" }], ["gluten", "Gluten Free Burger", { Bun: "No Bun" }], ["dairy", "Vegan Burger", { Cheese: "No Cheese" }], ["dairy", "Vegan Burger", { Onion: "No" }], ["gluten", "Gluten Free Meal", { "Spice Level": "Mild" }],
+      ["dairy", "Vegan Protein Powder", { "Protein Type": "Pea", Flavor: "Vanilla" }], ["dairy", "Vegan Mac and Cheese", { Size: "Family Pack" }], ["dairy", "Vegan Ice Cream", { Flavor: "Salted Caramel" }], ["gluten", "Gluten Free Pasta", { Shape: "Penne", Size: "12 oz" }], ["gluten", "Cookies", { Type: "Gluten Free" }], ["gluten", "Pizza", { "Select Type": "Gluten Free" }], ["dairy", "Birthday Cake", { Diet: "Vegan", Size: "6 inch" }]]);
+  });
+});
+
+describe("a food on their Avoid list", () => {
+  it("is found in an option, in a list and in each of its kinds", async () => {
+    for (const [name, title, text, options] of [["pickles", "Smash Burger", "", { Pickles: "Extra" }], ["cheese", "Smash Burger", "", { "Add Cheese": "1" }], ["pretzels", "Snack Box", "<ul><li>Nuts</li><li>Pretzels</li></ul>", {}], ["cheese", "Turkey Sandwich", "With swiss and mustard.", {}], ["bread", "Soup Box", "Comes with a baguette.", {}], ["pasta", "Dinner Kit", "Rigatoni in tomato sauce.", {}], ["nuts", "Oat Bar", "Oats, honey and cashews.", {}], ["mayo", "Club Sandwich", "Chicken, bacon, mayo.", {}]] as const) expect(await shown(avoids(name), title, text, options), `${name}: ${title} ${text}`).toBe(false);
+  });
+  it("is not there when the shop leaves it out", async () => {
+    for (const [name, title, text, options] of [["pickles", "Smash Burger", "", { Pickles: "No Pickles" }], ["cheese", "Smash Burger", "", { Cheese: "None" }], ["onion", "Smash Burger", "Made without onions.", {}], ["cheese", "Oat Bar", "Oats, honey and cashews.", {}]] as const) expect(await shown(avoids(name), title, text, options), `${name}: ${title} ${text}`).toBe(true);
+  });
+});

@@ -3,6 +3,7 @@
  *  And a name counts only when it is about one thing: in "Croissants & Gluten Free Muffins" and "Cake with Vegan Frosting" the promise is about a part of it. */
 import { BAKED, DISH, dishesWith } from "@/lib/shopping/dishes";
 import { allKnown, COUNT, MASS, only, VOLUME } from "@/lib/shopping/known-words";
+import { OF_IT } from "@/lib/shopping/what-it-is";
 import { ABOUT_FOOD, FOOD, GRATIS, GROUP, LIST, ONE } from "@/lib/shopping/product-words";
 
 /** GF is also grass fed, a girlfriend and a part number, so it counts only before something to eat, or at the end. */
@@ -17,17 +18,19 @@ const MANY = /\b(?:box(?:es)?|hampers?|baskets?|bundles?|sets?|kits?|samplers?|a
 const DOUBT = new RegExp(`${MANY.source}|\\b(?:no|non|not|never|nor|neither|also|too|other|another|range|versions?|opt(?:s|ions?|ional)?|avail\\w*|request|ask|order|swap|upgrade|choice|select|try|see|sold|separate\\w*|if|can|may|might|could|soon|some|most|many|few|half|part(?:ial|ially|ly)?|semi|except|only|unless|regular|classic|original|standard|traditional|normal|vegetarian|veggie|meat|instead|unlike|like|similar|than|vs|versus|or|plus|incl\\w*|inc|with|w|using|contains?|from|in|on|for|of|featuring|topped|dipped|coated|covered|filled|stuffed|drizzled|tired|before|after|until|minus|without|former|cheat|forget|goodbye|bye|screw|sorry|nothing)\\b|n['’]t\\b|[?:✗✘✖❌🚫⛔👎⬜]`, "iu");
 /** Tastes, colours and sizes: what stands beside the thing and is no other thing. */
 const SAVOURY = "(?:sea\\s)?salt(?:ed)?|rosemary|garlic|herbs?|onion|chives?|pepper|paprika|chilli|chili|vinegar|lemon|lime|ginger|cinnamon|honey|maple";
-export const TASTES = `${SAVOURY}|sour\\scream|bbq|smoky|spicy|sweet|lightly|plain|unsalted|chocolate|choc\\schip|chocolate\\schip|cocoa|vanilla|strawberry|(?:blue|rasp|cran|black)?berr(?:y|ies)|orange|apple|banana|mango|cherry|peach|raisin|caramel|brown\\ssugar|mint|pumpkin|spice|white|dark|brown|multi-?\\s?seed|seeded|thin|crispy|crunchy|chewy|soft|mini|large|small|medium|family|sliced|wholegrain|frozen|fresh|value|size|pack|bag|tub|pouch|jar|each|x`;
+export const TASTES = `${SAVOURY}|(?:mint|dark)\\s(?:chocolate\\s)?chip|cookie\\sdough|sour\\scream|bbq|smoky|spicy|sweet|lightly|plain|unsalted|chocolate|choc\\schip|chocolate\\schip|cocoa|vanilla|strawberry|(?:blue|rasp|cran|black)?berr(?:y|ies)|orange|apple|banana|mango|cherry|peach|raisin|caramel|brown\\ssugar|mint|pumpkin|spice|white|dark|brown|multi-?\\s?seed|seeded|thin|crispy|crunchy|chewy|soft|mini|large|small|medium|family|sliced|wholegrain|frozen|fresh|value|size|pack|bag|tub|pouch|jar|each|x`;
 /** What such a thing is made from, or how it comes. */
-export const MADE_FROM = "almond|cashew|coconut|oat|soya?|rice|pea|macadamia|hemp|american|greek|smoked|shredded|grated|creamy|whipped|organic|natural|unsweetened";
-export const SIZES = only(`${MASS}|${VOLUME}|${COUNT}`); export const BESIDE_IT = only(TASTES), FROM = only(MADE_FROM), WITH_TASTE = new RegExp(`\\bwith\\s(?:${SAVOURY})(?:(?:\\s(?:and|&)\\s|\\s)(?:${SAVOURY}))*(?=\\s*(?:$|[,;|()§-]))`, "iu");
+export const MADE_FROM = "ground|potato|cauliflower|chickpea|lentil|corn|almond|cashew|coconut|oat|soya?|rice|pea|macadamia|hemp|american|greek|smoked|shredded|grated|creamy|whipped|organic|natural|unsweetened";
+export const SIZES = only(`${MASS}|${VOLUME}|${COUNT}`); export const BESIDE_IT = only(TASTES), FROM = only(MADE_FROM), ON_IT = `${SAVOURY}|(?:toasted\\s)?(?:walnuts?|pecans?|almonds?|cashews?|pistachios?|hazelnuts?|seeds)|olive\\soil|raisins|cranberr(?:y|ies)|blueberries|dates|basil|thyme|oregano|dill|jalape[nñ]os?|peanut\\sbutter|honey\\snut|coconut`, WITH_TASTE = new RegExp(`\\bwith\\s(?:${ON_IT})(?:(?:\\s(?:and|&)\\s|\\s)(?:${ON_IT}))*(?=\\s*(?:$|[,;|()§-]))`, "iu");
+/** "Maple Pecan" and "Rosemary & Olive Oil" are one taste each. */
+const PAIR = new RegExp(`(?<=[-,(|]\\s?)(?:${ON_IT}|chocolate|vanilla|(?:chocolate|choc|mint)\\schips?)(?:\\s(?:and\\s|&\\s)?(?:${ON_IT}|chocolate|vanilla|chips?))+(?=\\s*(?:$|[-,)|]))`, "giu");
 const A_FLAVOUR = /\b(?:cookies|strawberr(?:y|ies)|peach(?:es)?)\s(?:and|&|n['’]?)\scream\b/gi, A_PHRASE = /\b(?:mac(?:aroni)?\s(?:and|&|n['’]?)\scheese|(?:pb|peanut butter)\s(?:and|&)\s(?:j|jelly|jam)|(?:cheese|sour cream)\s(?:and|&)\s(?:onion|chives?)|pancake\s(?:and|&)\swaffle|waffle\s(?:and|&)\spancake)\b/gi;
 /** What can also be only a part of a dish: "Vegan Sausage Breakfast Sandwich". And what is only put on something: "Red Velvet Vegan Buttercream". */
 const PART = new RegExp(`^\\s*(?:(?:${TASTES})\\s+)*(?:sausages?|eggs?|honey|broth|bacon|ham|chicken|beef|pepperoni|patt(?:y|ies)|meatballs?|(?:(?:mozzarella|cheddar)\\s)?cheese|mozzarella|cheddar|mayo(?:nnaise)?|butter|cream(?:\\scheese)?|burger(?:\\sbuns?)?|rennet|sauce|dressing|bread(?:\\s(?:loaf|loaves|buns|rolls))?|bun|roll|dough|crust|base|wrap|tortilla|pasta(?:\\s(?:penne|fusilli|spaghetti|elbows|macaroni|rotini|shells|noodles))?|noodles?|marshmallows?|sprinkles|bread\\s?crumbs|panko|pesto|alfredo|ranch|chorizo|queso|feta|parmesan|ricotta)(?=\\s|$)`, "iu");
 /** Behind such a word: then it is the thing itself. "Vegan Sausage Patties", "Vegan Feta Cheese", "Dairy Free Ranch Dressing". A word that is not here makes it a dish. */
-const HEAD = only("mix|flour|crumbs|bread\\s?crumbs|rolls|patt(?:y|ies)|links|sticks?|slices|spreads?|sauce|pasta\\ssauce|dips?|dressings?|toppings?|styles?|alternatives?|replacers?|replacements?|substitutes?|blocks?|shreds|crumbles|cubes|wedges|wheels?|powder|dogs?|nuggets|tenders|strips|jerky|mince|cheese|sausages?|chips");
+const HEAD = only("mix|flour|crumbs|bread\\s?crumbs|rolls|patt(?:y|ies)|links|sticks?|slices|spreads?|sauce|pasta\\ssauce|dips?|dressings?|toppings?|styles?|alternatives?|replacers?|replacements?|substitutes?|blocks?|shreds|crumbles|cubes|wedges|wheels?|powder|dogs?|nuggets|tenders|strips|jerky|mince|cheese|sausages?|chips|broth|stock|bouillon|seasoning|flour\\sblend");
 /** How a food comes: "Vegan Cheese Slices", "Dairy Free Ice Cream Cones". */
-export const FORMS = "shreds|slices?|blocks?|spreads?|sticks?|cubes|crumbles|bars?|pints?|tubs?|alternatives?|twists|rods|styles?|toppings?|sauces?|dips?|dressings?|mix|blends?|substitutes?|replacers?|replacements?|sandwich(?:es)?|cones?|cups?|pops?|bites|wheels?|wedges?|rounds?|logs?|crumbs|bread\\s?crumbs|patt(?:y|ies)|links?|rolls?|strips|nuggets|tenders|cutlets?|fillets?|chunks|jerky|mince|powders?|flour|bread|noodles?|loaf|loaves|buns|sheets|wrappers|batter|chips|pasta(?=\\ssauce)|snacks?";
+export const FORMS = "shreds|slices?|blocks?|spreads?|sticks?|cubes|crumbles|bars?|pints?|tubs?|alternatives?|twists|rods|styles?|toppings?|sauces?|dips?|dressings?|mix|blends?|substitutes?|replacers?|replacements?|sandwich(?:es)?|cones?|cups?|pops?|bites|wheels?|wedges?|rounds?|logs?|crumbs|bread\\s?crumbs|patt(?:y|ies)|links?|rolls?|strips|nuggets|tenders|cutlets?|fillets?|chunks|jerky|mince|powders?|flour|bread|noodles?|loaf|loaves|buns|sheets|wrappers|frosting|icing|batter|chips|pasta(?=\\ssauce)|snacks?";
 const FORM = only(FORMS);
 const aPart = (behind: string): boolean => { const found = behind.match(PART); return !!found && !allKnown(behind.slice(found[0].length), HEAD, SIZES, BESIDE_IT, FROM); };
 const ON_TOP = /\b(?:buttercream|icing|frosting|glaze|ganache|fondant|gravy|casings?|sprinkles|crust|filling|topping|dressing|shell|packaging|rennet|breadcrumbs|oats)\b/i;
@@ -48,7 +51,7 @@ const flat = (name: string) => name.normalize("NFKC").replace(/[§¤\uE000-\uF8F
 export const MARKS = /[\uE000-\uE0FF]/g;
 /** The promises in it, each of them now a §, or null when one of them is turned round. In `marked` every promise has a sign of its own (the first is \uE000), and what is only said next to it is \uE0FF. */
 export function read(name: string): { promises: string[]; rest: string; marked: string } | null {
-  const said = flat(name).replace(A_FLAVOUR, "vanilla").replace(A_PHRASE, "bites"), promises: string[] = []; let turned = said.length > 200;
+  const said = flat(name).replace(A_FLAVOUR, "vanilla").replace(A_PHRASE, "bites"), promises: string[] = []; let turned = said.length > 200 || /[*†]$/.test(said);
   const marked = said.replace(PROMISE, (words: string, ...more) => {
     const at = more.find((one): one is number => typeof one === "number")!;
     const before = said.slice(0, at);
@@ -58,67 +61,98 @@ export function read(name: string): { promises: string[]; rest: string; marked: 
   }).replace(BESIDE, " \uE0FF ");
   return turned || !promises.length ? null : { promises, rest: marked.replace(/[\uE000-\uE0FF]/g, "§").replace(/§[\s§]*§/g, "§"), marked };
 }
+/** Meat, cheese and butter have no gluten, so in "Gluten Free Chicken Noodle Soup" and "Gluten Free Butter Cookies" the promise is about all of it. */
+const NO_GRAIN = new RegExp(`^\\s*(?:(?:${TASTES}|beef|chicken|turkey|pork|ham|bacon|pepperoni|sausages?|meatballs?|eggs?|cheese|mozzarella|cheddar|parmesan|feta|ricotta|butter|honey|pasta|noodles?)\\s+)+(?=\\p{L})`, "iu"), ON_BREAD = /\b(?:beef|chicken|turkey|pork|ham|bacon|pepperoni|sausages?|meatballs?|eggs?)\b.*\b(?:biscuits?|rolls?|spaghetti|buns?|naans?|breads?|toast|pasta|noodles?|sandwich(?:es)?|wraps?|sliders?)\s*$/i, OF_GRAIN_ONLY = /^(?:gluten|gf\b|grain|wheat)(?!.*\b(?:dairy|lactose|vegan)\b)/i;
 /** One thing, and the promise stands before it, behind it, or after a brand. */
-function ofTheWhole(rest: string): boolean {
-  const name = rest.replace(SIZES, " ").replace(WITH_TASTE, " ");
-  if (DOUBT.test(name) || /§\s*(?:&|\+|\/|\band\b)\s*(?!§)[\p{L}]/iu.test(name) || /[\p{L}]\s*(?:&|\+|\/|\band)\s*§/iu.test(name)) return false;
+function ofTheWhole(rest: string, promises: readonly string[]): boolean {
+  const name = rest.replace(SIZES, " ").replace(WITH_TASTE, " ").replace(PAIR, "salt").replace(/[\s,-]+$/, "").replace(/,\s*,/g, ",");
+  if (DOUBT.test(!promises.some((one) => /\bvegan\b/i.test(one)) ? name.replace(/\b(?:veggie|vegetarian|meat)\b/gi, " ") : name) || /§\s*(?:&|\+|\/|\band\b)\s*(?!§)[\p{L}]/iu.test(name) || /[\p{L}]\s*(?:&|\+|\/|\band)\s*§/iu.test(name)) return false;
   const parts = name.split(/[&+,/|;()[\]]|\s-\s|\band\b/i).map((part) => part.trim()).filter((part) => /[\p{L}\d]/u.test(part)), beside = parts.filter((part) => !part.includes("§") && allKnown(part, BESIDE_IT)), things = parts.filter((part) => !allKnown(part, BESIDE_IT));
   if (things.length > 1 || beside.length > 1 || (beside.length && (name.match(/,/g)?.length ?? 0) > 1)) return false;
-  const [before, ...after] = (things[0] ?? "").split("§"), behind = after.join(" ");
+  const [before, ...after] = (things[0] ?? "").split("§"), all = after.join(" "), behind = promises.every((one) => OF_GRAIN_ONLY.test(one)) && !ON_BREAD.test(all) ? all.replace(NO_GRAIN, " ") : all;
   return !after.length || (!aPart(behind) && (!before.trim() || (!ON_TOP.test(behind) && (!EATEN.test(before) || allKnown(behind, BESIDE_IT)))));
 }
 const OF_AN_OPTION = only("pack|bag|tub|pouch|jar|size|small|medium|large|family|regular\\ssize");
 /** The shop sells this kind next to the one that is free of it. */
-const OTHER_KIND = /\b(?:non|not|no|un|regular|standard|original|classic|traditional|normal|contains?|with|vegetarian|veggie|wheat|sourdough|rye|spelt|barley|choose|pick)\b/i;
+const OTHER_KIND = /\b(?:non|not|no|un|regular|standard|original|classic|traditional|normal|contains?|with|vegetarian|veggie|wheat|sourdough|rye|spelt|barley|choose|pick|conventional)\b/i, USUAL = /\b(?:non|regular|original|classic|traditional|normal|standard)\b/i;
 
 /** "Type: Vegan" is said of the whole product, "Frosting: Vegan" of a part of it. Without a name nobody knows. */
 const ofTheProduct = (name: string): boolean => /^\s*(?:(?:choose|select|pick)\s)?(?:(?:your|an?|the)\s)?(?:title|options?|types?|kinds?|diet(?:ary)?(?:\s\w+)?|styles?|variet(?:y|ies)|versions?|variants?|recipes?|flavou?rs?|products?)(?:\s\d)?\s*$/i.test(name);
 /** The names of options, as shops write them: "Choose your size", "Flavor 1". */
 const optionNamed = (names: string) => new RegExp(`^\\s*(?:(?:choose|select|pick)\\s)?(?:(?:your|an?|the)\\s)?(?:${names})(?:\\s\\d)?\\s*$`, "i");
 /** These say nothing of what is in it. The word behind them is still judged by itself. */
-const HARMLESS = optionNamed("(?:[\\w-]+\\s)?colou?rs?|scents?|(?:[\\w-]+\\s)?flavou?rs?|tastes?|delivery|shipping|subscription|frequency|purchase\\s\\w+|occasion|expiry(?:\\sdate)?|expiration(?:\\sdate)?|best\\s(?:by|before)|material|shapes?");
+const HARMLESS = optionNamed("(?:[\\w-]+\\s)?colou?rs?|scents?|(?:[\\w-]+\\s)?flavou?rs?|tastes?|delivery|shipping|subscription|frequency|purchase\\s\\w+|occasion|expiry(?:\\sdate)?|expiration(?:\\sdate)?|best\\s(?:by|before)|material|shapes?|heat(?:\\slevel)?|spic(?:e|iness)(?:\\slevel)?|grind|roast|ripeness|texture|consistency");
 /** Only a taste can have the name of a cake without having cake in it. */
 export const ofTaste = (name: string): boolean => !name || optionNamed("(?:[\\w-]+\\s)?flavou?rs?|tastes?").test(name) || ofTheProduct(name);
 const OF_AMOUNT = optionNamed("(?:[\\w-]+\\s){0,3}(?:size|quantity|qty|count|weight|volume|amount|length|width)s?|number\\sof\\s(?:[\\w-]+\\s?){1,3}|pack(?:age|s)?|servings?|pieces|units?|format|bundles?|slices?"), OF_A_GIFT = optionNamed("gift\\s\\w+"), WRAPPED = only("yes|gift|wrap(?:ped|ping)?|card|paper|box|bag|birthday|christmas"), OF_DIET = optionNamed("diet(?:ary)?(?:\\s\\w+)?|(?:food\\s)?allerg(?:y|ies|ens?)");
 /** Bread and the like beside it, also in "Bun flavor" and "Crackers: 4 packs". */
-const OF_BREAD = new RegExp(`(?<![\\p{L}\\d])(?:${BAKED}|${dishesWith("wheat")}|rolls?|wraps?|shells?|cones?|dough|pastry|batter|breading)(?![\\p{L}\\d])`, "iu");
-const AMOUNTS = only("x{0,3}-?(?:small|large)|x{0,3}[sl]|m|medium|single|double|triple|mini|family|party|jumbo|king|full|half|trial|travel|sampler?|refill|standard|regular|one|two|three|four|six|eight|ten|twelve|dozen|sizes?|packs?|packets?|bags?|tubs?|pouch(?:es)?|jars?|box(?:es)?|cases?|cartons?|bottles?|cans?|sachets?|canister|bucket|bulk|each|servings?|pieces|scoops?|personal|individual|value|economy|of|per|and|inch(?:es)?|in|cm|mm|round|square|thick|thin");
+const OF_BREAD = new RegExp(`(?<![\\p{L}\\d])(?:${BAKED}|${dishesWith("wheat")}|rolls?|wraps?|shells?|cones?|dough|pastr(?:y|ies)|batter|breading|bread\\s?sticks?|sandwich(?:es)?|cup\\s?cakes?|do(?:ugh)?nuts?|pies?|tarts?|brownies?|loaf|loaves)(?![\\p{L}\\d])`, "iu");
+const AMOUNTS = only("x{0,3}-?(?:small|large)|x{0,3}[sl]|m|medium|single|double|triple|mini|family|party|jumbo|king|full|half|trial|travel|sampler?|refill|standard|regular|one|two|three|four|six|eight|ten|twelve|dozen|sizes?|packs?|packets?|bags?|tubs?|pouch(?:es)?|jars?|box(?:es)?|cases?|cartons?|bottles?|cans?|sachets?|canister|bucket|bulk|each|servings?|serves|feeds|individually\\swrapped|snack|single-?serve|dough\\sballs?|people|persons?|portions?|tablets|capsules|soft\\s?gels|gummies|ct|count|pieces|scoops?|personal|individual|value|economy|of|per|and|inch(?:es)?|in|cm|mm|round|square|thick|thin");
 const PRICE = /[+(]*\s*[$€£]\s?\d+(?:[.,]\d+)?\)?/g;
-const NO = /^\s*(?:no|none|without|n\/a|0|default\stitle)(?:\s[\p{L}-]+)?\s*$/iu, PLANTS = only("almond|cashew|coconut|oat|soya?|rice|pea|macadamia|hemp"), OF_A_CRUST = only("thin|thick|crispy|plain|standard|regular");
+const NONE = /^\s*(?:no|none|without|n\/a|0|default\stitle)\s*$/i, NONE_OF = /^\s*(?:no|without)\s([\p{L}-]+)\s*$/iu, LEAVES_OUT = /\b(?:hold|remove|without|no|skip|leave|omit|minus)\b/i, PLANTS = only("almond|cashew|coconut|oat|soya?|rice|pea|macadamia|hemp"), OF_A_CRUST = only("thin|thick|crispy|plain|standard|regular");
 /** What a "Type" or a "Style" can be. Bread and noodles are not here: on a "Gluten Free Turkey Sandwich" the type "Seeded Bread" can be of wheat. */
-const OF_A_TYPE = only("shreds|slices?|blocks?|sticks?|cubes|crumbles|bars?|spreads?|bites|strips|chunks|wedges?|powders?|mix|crumbs|ground|whole|rolled|steel[\\s-]cut|quick|instant|plain|standard|regular"), SHAPED = only("penne|fusilli|spaghetti|elbows|macaroni|rotini|rigatoni|linguine|fettuccine|shells"), PASTA = /\bpasta\b/i, OF_GRAIN = /\b(?:white|brown|dark|whole\s?grain|seeded|multi-?\s?seed)\b/i;
+const OF_A_TYPE = only("shreds|slices?|blocks?|sticks?|cubes|crumbles|bars?|spreads?|bites|strips|chunks|wedges?|powders?|mix|crumbs|ground|whole|rolled|steel[\\s-]cut|quick|instant|plain|standard|regular"), SHAPED = only("penne|fusilli|spaghetti|elbows|macaroni|rotini|rigatoni|linguine|fettuccine|shells"), PASTA = new RegExp(`\\bpasta\\b(?!${OF_IT})`, "iu"), CHEESES = only("(?:sharp\\s|mild\\s)?cheddar|mozzarella|parmesan|feta|gouda|provolone|swiss|pepper\\sjack|colby(?:\\sjack)?|mexican(?:\\sblend)?"), OF_GRAIN = /\b(?:white|brown|dark|whole\s?grain|seeded|multi-?\s?seed)\b/i;
 /** "6 loaves", and not "large sandwich" or "in a cone", unless the title is of one too. */
 const COUNTED = only("shreds|slices?|blocks?|sticks?|cubes|bars?|bites|strips|chunks|wedges?|pints?|cups?|pops?|wheels?|rounds?|logs?|patt(?:y|ies)|links?|fillets?|nuggets|tenders|loaf|loaves");
-const withoutTitle = (label: string, title: string): string => { const one = (word: string) => word.toLowerCase().replace(/s$/, ""), its = new Set(title.split(/[^\p{L}]+/u).map(one)); return label.replace(/\p{L}{3,}/gu, (word) => its.has(one(word)) ? " " : word); };
+const OF_ANOTHER = new RegExp(`(?<![\\p{L}\\d])(?:${BAKED})(?=${OF_IT})`, "giu");
+const withoutTitle = (label: string, title: string): string => { const one = (word: string) => word.toLowerCase().replace(/s$/, ""), its = new Set(title.replace(OF_ANOTHER, " ").split(/[^\p{L}]+/u).map(one)); return label.replace(/\p{L}{3,}/gu, (word) => its.has(one(word)) ? " " : word); };
+/** Names of options that bring nothing with them: "Drink Flavor", "Onions", "Add Avocado". With "Milk: Oat" the label says of which plant it is. */
+const OF_A_TASTE = only("(?:choose|select|pick|your|an?|the)|flavou?rs?|tastes?|colou?rs?|scents?|\\d+|first|second|third|main|cake|shell|bar|drink|powder|gumm(?:y|ies)|protein|bottle|pack|delivery|shipping|subscription|frequency|purchase|options?|type|occasion|expiry|expiration|date|best|by|before|material|shapes?|heat|level|spic(?:e|iness)|grind|roast|ripeness|texture|consistency|plan|method");
+const OF_A_THING = only("(?:choose|select|pick|your|an?|the|add|extra|with|side|of|number|no|per|fresh|sliced|chopped|source|type|kind|variety)|onions?|pickles?|mushrooms?|lettuce|tomato(?:es)?|(?:bell\\s)?peppers?|jalape[nñ]os?|avocados?|guacamole|spinach|kale|broccoli|carrots?|cucumbers?|corn|beans?|rice|potato(?:es)?|fruits?|berries|lemon|lime|garlic|herbs?|salt|sugar|ice|sweetener|sweetness|servings?|pieces?|slices?|slicing|units?|utensils?|cutlery|napkins?|spoons?|straws?|milk|cheese|cream|creamer|butter|flour|yogh?urt|protein|strength|dose|potency|cut|thickness|temperature|engraving|label|lid|box|bag|packag(?:e|ing)|wrap(?:ping)?|notes?|message|card|store|location|region|gender|age|height|condition|brand|line|series|model|edition|year|grade|quality");
 /** "Shape: Penne" on a "Gluten Free Pasta". */
 export const isShape = (label: string, title: string): boolean => PASTA.test(title) && allKnown(label, SHAPED, SIZES, BESIDE_IT);
 /** What can be of plants: "Topping: Vegan Cheddar". */
 const COPIED = only("cheeses?|cheddar|mozzarella|parmesan|feta|sausages?|bacon|ham|chicken|beef|turkey|pepperoni|tofu|tempeh|buttercream|frosting|icing|cream|butter|mayo|ranch|milk|eggs?|crust|tortillas?|wraps?|pita|meatballs?|protein|tuna|salmon|shrimp|frosted|glaze");
+/** "Pickles: No", "Bun: No Bun". Not "Remove Cheese: No" and "Cheese: No Preference". */
+export const without = ({ of, label }: Option): boolean => !!of.trim() && !/^\s*(?:options?|types?|title|variants?)\s?\d*\s*$/i.test(of) && !LEAVES_OUT.test(of) && (NONE.test(label) || (NONE_OF.test(label) && !withoutTitle(label.replace(NONE_OF, "$1"), of).trim()));
 /** "Protein: Salmon" on a "Vegan Poke Bowl", "Tortilla: Flour", "Choice: Ahi", "Size: Croissant": then nobody knows what the promise of the name is about. So behind an option stands a word that is known here, or a promise of its own that says as much ("Topping: Vegan Cheddar"), and nothing else. */
-function takesAway({ of, label }: Option, promised: readonly string[], title: string): boolean {
-  if (OF_DIET.test(of) && NO.test(label)) return true;
-  if (NO.test(label)) return false;
+function takesAway(option: Option, promised: readonly string[], title: string): boolean {
+  const { of, label } = option;
+  if (OF_DIET.test(of) && NONE.test(label)) return true;
+  if (without(option)) return false;
   const its = read(label.replace(PRICE, " ")), bread = !OF_A_GIFT.test(of) && OF_BREAD.test(withoutTitle(of, title)), grain = promised.some((one) => /gluten|\bgf\b|wheat|grain/i.test(one));
-  if (HARMLESS.test(of) && !bread) return false;
+  if (HARMLESS.test(of) && !bread) return !allKnown(withoutTitle(of, title), OF_A_TASTE);
+  // "Bundle: Soup + Loaf".
+  if (OF_AMOUNT.test(of) && /[+&]|\b(?:and|with|plus)\b/i.test(label) && (USUAL.test(label) || !allKnown(label, SIZES, AMOUNTS))) return true;
   if (OF_DIET.test(of)) return !its && !allKnown(flat(label).replace(BESIDE, " "), BESIDE_IT);
   if (its && !/[+&/,(]|\b(?:and|or|with|plus)\b/i.test(its.marked) && allKnown(its.marked.replace(MARKS, " "), SIZES, AMOUNTS, BESIDE_IT, FROM, FORM, COPIED)) {
-    const said = its.promises.join(" ").toLowerCase();
-    if (promised.every((one) => said.includes(one.toLowerCase()) || (/\bvegan\b/.test(said) && /^(?:dairy|milk|lactose|egg|fish|shellfish|meat)\b/i.test(one)))) return false;
+    // "Bacon Vegan Mozzarella" is bacon, and a cheese that is vegan.
+    const said = its.promises.join(" ").toLowerCase(), sides = [its.marked.slice(0, its.marked.search(MARKS)), its.marked.slice(its.marked.search(MARKS))].map((side) => allKnown(side.replace(MARKS, " "), SIZES, AMOUNTS, BESIDE_IT, FROM));
+    if (sides.some(Boolean) && promised.every((one) => said.includes(one.toLowerCase()) || (/\bvegan\b/.test(said) && /^(?:dairy|milk|lactose|egg|fish|shellfish|meat)\b/i.test(one)))) return false;
   }
   if (bread) return true;
-  return !allKnown(OF_AMOUNT.test(of) ? withoutTitle(label, title) : label, SIZES, AMOUNTS, ...(OF_AMOUNT.test(of) ? [COUNTED] : OF_A_GIFT.test(of) ? [WRAPPED] : /\b(?:crust|base)\b/i.test(of) ? [OF_A_CRUST] : ofTheProduct(of) ? [...(grain && OF_GRAIN.test(label) ? [] : [BESIDE_IT, FROM]), OF_A_TYPE, ...(PASTA.test(title) ? [SHAPED] : [])] : [PLANTS]));
+  // "Add Churros: 2", "Pork Broth: Soy": the thing itself has to be known too.
+  if (!OF_AMOUNT.test(of) && !OF_A_GIFT.test(of) && !ofTheProduct(of) && !/\b(?:crust|base)\b/i.test(of) && !allKnown(withoutTitle(of, title), OF_A_THING)) return true;
+  return !allKnown(OF_AMOUNT.test(of) ? withoutTitle(label, title) : label, SIZES, AMOUNTS, ...(OF_AMOUNT.test(of) ? [COUNTED] : OF_A_GIFT.test(of) ? [WRAPPED] : /\b(?:crust|base)\b/i.test(of) ? [OF_A_CRUST] : ofTheProduct(of) ? [...(grain && OF_GRAIN.test(label) ? [] : [BESIDE_IT, FROM]), OF_A_TYPE, ...(PASTA.test(title) ? [SHAPED] : []), ...(/\bcheeses?\b/i.test(title) ? [CHEESES] : [])] : [PLANTS]));
 }
 /** The name of an option is read too: "Egg: 1", "Extra Cheese: Double". Not with "none" behind it, and not "Milk: Oat". */
-export const namesFood = ({ of, label }: Option): string => NO.test(label) || allKnown(label, PLANTS) || read(label) ? "" : of;
+export const namesFood = (option: Option): string => without(option) || allKnown(option.label, PLANTS) || read(option.label) ? "" : option.of;
 export type Option = { of: string; label: string };
+/** What a person adds: "Add Bacon: 1", "Extra Cheese: Double". Nothing in the name of the product speaks of that. */
+export const added = (option: Option, title: string): string => allKnown(option.label, SIZES, AMOUNTS, only("yes|add|extra|with")) ? /^\s*(?:add|extra|with|side)\b/i.test(option.of) ? namesFood(option) : withoutTitle(namesFood(option), title) : "";
+/** What is sold next to this product, and is no part of it: "Free Cookie: 1" with a protein shaker. */
+export const alongWith = (option: Option, title: string): string => { const { of } = option; return OF_AMOUNT.test(of) || HARMLESS.test(of) || OF_A_GIFT.test(of) || ofTheProduct(of) || allKnown(withoutTitle(of, title), OF_A_THING) ? "" : added(option, title); };
+const OF_THE_USUAL = /\b(?:non|regular|original|classic|traditional|normal|standard)[\s-](?!(?:sizes?|quantity|qty|count|packs?|weight|volume|price)\b)\w/i;
+/** Another kind than the one that is promised: "Crust: Regular", "Regular Muffins: 6", "Gluten Free Bun: No". Not "Size: Regular" and "Flavor: Original". */
+function ofAnotherKind(one: string | Option): boolean {
+  if (typeof one === "string") return OTHER_KIND.test(flat(one));
+  if (without(one)) return /\b(?:vegan|gf|\w+[\s-]free)\b/i.test(one.of);
+  if (OF_THE_USUAL.test(one.of)) return true;
+  if ((OF_AMOUNT.test(one.of) && allKnown(one.label, SIZES, AMOUNTS)) || (/\b(?:flavou?rs?|tastes?)\b/i.test(one.of) && /^\s*(?:original|classic|traditional|plain)\b/i.test(one.label) && !/\bnon\b|n't\b/i.test(one.label))) return false;
+  return OTHER_KIND.test(flat(one.label));
+}
+/** "Flavor 1: Vegan" with "Flavor 2: Vanilla" next to it speaks of half of it. */
+const unnumbered = (name: string) => name.toLowerCase().replace(/\s*\d+\s*$/, "").trim();
+const ofHalf = (one: Option, promises: readonly string[], options: readonly (string | Option)[]): boolean => options.some((other) => typeof other !== "string" && other !== one && !!other.of && unnumbered(other.of) === unnumbered(one.of) && !promises.every((words) => other.label.toLowerCase().includes(words.toLowerCase())));
 /** `title`: what it is called. `options`: the kind that is sold here, and what each of them is about when the shop says so. */
 export function promisedBy(title: string, options: readonly (string | Option)[]): string {
   const labels = options.map((one) => typeof one === "string" ? one : one.label), named = read(title);
-  const out: string[] = named && ofTheWhole(named.rest) && !labels.some((label) => OTHER_KIND.test(flat(label))) ? [...named.promises] : [];
-  if (!MANY.test(title)) for (const one of options) { const label = typeof one === "string" ? one : ofTheProduct(one.of) ? one.label : "", found = read(label); if (found && allKnown(found.rest, SIZES, OF_AN_OPTION)) out.push(...found.promises); }
+  if (options.some(ofAnotherKind)) return "";
+  const out: string[] = named && ofTheWhole(named.rest, named.promises) ? [...named.promises] : [];
+  if (!MANY.test(title)) for (const one of options) { const label = typeof one === "string" ? one : ofTheProduct(one.of) ? one.label : "", found = read(label); if (found && allKnown(found.rest, SIZES, OF_AN_OPTION) && (typeof one === "string" || !ofHalf(one, found.promises, options))) out.push(...found.promises); }
   if (options.some((one) => typeof one !== "string" && takesAway(one, out, title))) return "";
   const whole = out.reduce((words, promise) => words.replace(promise, " "), flat([title, ...labels].join(" ")));
-  return out.filter((words) => !(OF_FEED.test(words) && ANIMAL.test(whole)) && !(/^vegan$/i.test(words) && (PILLS.test(whole) || NO_ANIMAL.test(whole))) && !(/^gf$/i.test(words) && GIFT.test(whole)) && !(/dairy|milk/i.test(words) && OTHER_MILK.test(whole))).join(", ");
+  return out.filter((words) => !(OF_FEED.test(words) && ANIMAL.test(whole) && !(/\bsoya?\b/i.test(words) && (/\b(?:whey|veggie|plant)\b/i.test(whole) || out.some((one) => /\bvegan\b/i.test(one))))) && !(/^vegan$/i.test(words) && (PILLS.test(whole) || NO_ANIMAL.test(whole))) && !(/^gf$/i.test(words) && GIFT.test(whole)) && !(/dairy|milk/i.test(words) && OTHER_MILK.test(whole))).join(", ");
 }
 /** The name without what it promises, so that nobody takes "nut" in "nut free" for a nut. */
 export const besides = (name: string, promises: string): string => promises ? promises.split(", ").reduce((words, promise) => words.replace(promise, " "), flat(name)) : name;

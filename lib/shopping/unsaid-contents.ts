@@ -107,10 +107,10 @@ function supplement(said: readonly string[], about: string): readonly OpenFood[]
   return [...[...found, ...NAMED.filter(({ name }) => name.test(listed))].flatMap(({ open }) => open), ...(SOFT.test(words) ? ["soy", "peanut", "fish"] as const : []), ...(/\binstant/i.test(about) ? ["soy"] as const : []), ...(PRESSED.test(words) && !A_LOOSE.test(words) && !SOFT.test(words) ? ["milk"] as const : []), ...(/\bcollagen\b/i.test(words) && /\b(?:multi|types?|complex|joint)\b/i.test(words) ? ["egg"] as const : [])];
 }
 
-/** `open`: the foods that can be in this product without a word of it. `warned`: those that the shop warns of, whatever the name says. `said`: its title, then its flavour and options. `about`: what the shop writes of it. `promises`: what its name says that is not in it. */
-export function openIn({ said, query, about, promises }: { said: readonly string[]; query: string; about: readonly string[]; promises: string }): { open: OpenFood[]; warned: readonly OpenFood[] } {
+/** `open`: the foods that can be in this product without a word of it. `warned`: those that the shop warns of, whatever the name says. `said`: its title, then its flavour and options, and `options` the same with their names. `about`: what the shop writes of it. `promises`: what its name says that is not in it. */
+export function openIn({ said, query, about, promises, options = [] }: { said: readonly string[]; query: string; about: readonly string[]; promises: string; options?: readonly string[] }): { open: OpenFood[]; warned: readonly OpenFood[] } {
   const names = said.slice(0, 12).map((words) => words.slice(0, 300).trim()), text = about.map(textOf).join(" ");
   if (!names.length || notEaten(names, query, text)) return { open: [], warned: [] };
   const open = plainFood(names, query, text) ?? supplement(names, text) ?? ALL;
-  return { open: LEFT_OPEN.filter(({ food, says }) => open.includes(food) && !says.test(promises)).map(({ food }) => food), warned: warnedOf(about, names[0], promises) };
+  return { open: LEFT_OPEN.filter(({ food, says }) => open.includes(food) && !says.test(promises)).map(({ food }) => food), warned: warnedOf([...about, ...options], names[0], promises) };
 }
