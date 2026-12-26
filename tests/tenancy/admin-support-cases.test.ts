@@ -37,7 +37,7 @@ describe.skipIf(!LOCAL_READY)("support cases (canary)", () => {
 
   it("stores words once, sorts the case, and lets no word, account or screen out", async () => {
     const start = (await readAll(null, 100)).cursor;
-    expect(await send("a", `Where is my invoice? ${marker}`)).toBe(201);
+    expect(await send("a", "Where is my invoice?")).toBe(201);
     expect(await send("a", `My allergy got worse ${marker}`)).toBe(201);
     expect(await send("b", `Hello ${marker}`)).toBe(201);
     expect(casesOf(c.a.id).map((r) => r.slice(1))).toEqual([["billing", "open", "normal", "1"], ["restricted", "escalated", "normal", "1"]]);
