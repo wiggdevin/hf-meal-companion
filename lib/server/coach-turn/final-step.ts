@@ -113,7 +113,8 @@ export async function settleFinalStep(
   state.rules = groundedFinal.rules;
   const skips = gateSkips({ actions: policy.actions, userText: req.text, lastCoachMessage: env.lastCoachMessage ?? null,
     previewedThisTurn: state.toolCalls.some((c) => c.name === "preview_skip") });
-  state.actions = markSeries(skips.actions);
+  const series = markSeries(skips.actions, kit.blocks.today, context?.day.date === kit.blocks.today ? context.day.slots.flatMap((s) => (s.state === "eaten" ? [s.slot] : [])) : []);
+  state.actions = series.actions;
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,
     items: logItemsOf(policy.actions, context), mealTitles: plannedMealTitles(policy.actions),
     listMarks: policy.actions.flatMap((a) => "name" in a && isListMark(a.kind) ? [{ kind: a.kind, name: a.name }] : []) });
@@ -121,7 +122,7 @@ export async function settleFinalStep(
   state.recipeRefusals = policy.recipeRefusals;
   state.actionClarifications = [
     ...grounded.clarifications.map((l) => l === GUT_CARD_TAP && !gutCardShown ? GUT_CARD_ABSENT : l),
-    ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
+    ...series.said, ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
   ];
   const reply = sanitiseReply(finalStep.text), actions = state.actions;
   const claimsAnyWrite = claimsSkip(reply) || claimsAction(reply) || claimsListMark(reply);

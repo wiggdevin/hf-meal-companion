@@ -14,6 +14,8 @@ These wait for a Confirm tap, besides what 2026-12-08 names:
 - `set_targets`.
 - `update_profile` with a `goal` or an `activityLevel`, because the targets are worked out from them.
 - `set_slot_meal` for more than one date, and `plan_meals` always.
+- Each `set_slot_meal` of an answer that changes meals on more than one day, when the days cannot be
+  one plan (`markSeries`). A part for a day that is over, or for a meal they had, is left out and named.
 
 These still apply at once with Undo: a change to one meal, one day or one entry, a mark, a weigh-in,
 body facts such as height or birth year, units, the usual meal times, and the training plan.

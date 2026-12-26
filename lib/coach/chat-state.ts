@@ -1,5 +1,5 @@
 "use client";
-import { ACTION_TIMEOUT_REASON, UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
+import { ACTION_TIMEOUT_REASON, MAYBE_DONE_REASON, UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { placeOf } from "@/lib/coach/actions/plan-lines";
@@ -76,7 +76,11 @@ function mealsOf(a: CoachAction): Meal[] {
   return CHANGES.has(a.kind) ? [a as unknown as Meal] : [];
 }
 const mealKey = (m: Meal) => `${m.date} ${m.slot}`;
-const SAID = "left out here, because you changed it after this.";
+const SAID = "left out here, because you changed it after this.", LOST_REASON = "That action may not have finished. Try again.";
+const MAYBE = "This may be saved already.", ASK_AGAIN = ", so ask for the others again.", LOOK_FIRST = ". Look on Today before you ask for the others again.";
+/** When nobody knows how its try ended, the other days can be there already. */
+const closedReason = (reason: string | undefined, places: string) => reason === LOST_REASON || reason === MAYBE_DONE_REASON
+  ? `${MAYBE} You changed ${places} after this${LOOK_FIRST}` : [reason, `You changed ${places} after this${ASK_AGAIN}`].filter(Boolean).join(" ");
 /** "Make Monday salmon" after a week that still waits: its tap would take the salmon away again. Only once the salmon is saved, or a failure would lose both.
  *  A week that failed has no Retry from then on: a part of it can be saved, and the note of its try holds all of its meals. */
 function withoutMeals(entries: ChatAction[], done: ChatAction): ChatAction[] {
@@ -85,10 +89,11 @@ function withoutMeals(entries: ChatAction[], done: ChatAction): ChatAction[] {
   return !changed.size ? entries : entries.map((e, i): ChatAction => {
     const a = e.action, own = mealsOf(a), gone = own.filter((m) => !kept(m)), open = e.status === "proposed" || (e.status === "failed" && !e.token && !e.closed);
     if (!(i < at || together(e)) || !open || !gone.length || !PLANS.has(a.kind)) return e;
-    if (gone.length === own.length) return { ...e, status: "dismissed", reason: SUPERSEDED_COPY };
-    const places = gone.map(placeOf).join("; "), reason = [e.reason, e.status === "failed" ? `You changed ${places} after this, so ask for the others again.` : `${places}: ${SAID}`].filter(Boolean).join(" ");
-    if (e.status === "failed") return { ...e, closed: true, reason };
-    return { ...e, reason, action: a.kind === "plan_meals" ? { ...a, meals: a.meals.filter(kept) } : { ...a, dates: own.filter(kept).map((m) => m.date) } as CoachAction };
+    // "Chicken on all days, but salmon on Tuesday" is two cards that wait. The tap on the first one does not answer the second.
+    if (gone.length === own.length) return together(e) && needsConfirmation(done.action) && (i > at || mealsOf(done.action).length > own.length) ? e : { ...e, status: "dismissed", reason: SUPERSEDED_COPY };
+    const places = gone.map(placeOf).join("; ");
+    if (e.status === "failed") return { ...e, closed: true, reason: closedReason(e.reason, places) };
+    return { ...e, reason: [e.reason, `${places}: ${SAID}`].filter(Boolean).join(" "), action: a.kind === "plan_meals" ? { ...a, meals: a.meals.filter(kept) } : { ...a, dates: own.filter(kept).map((m) => m.date) } as CoachAction };
   });
 }
 /** A newer one that waits too takes the place of an older one, when it sets all of it. Else the person would lose the rest: "2,300 on training days", then "2,000 on rest days". */
@@ -154,7 +159,8 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
     case "restore": return {
       ...state, messages: event.messages,
       actions: event.actions?.map((e): ChatAction =>
-        e.status === "pending" ? { ...e, status: "failed", reason: "That action may not have finished. Try again." }
+        e.status === "pending" ? { ...e, status: "failed", reason: LOST_REASON }
+          : e.closed && e.reason?.startsWith(ACTION_TIMEOUT_REASON) ? { ...e, reason: e.reason.replace(ACTION_TIMEOUT_REASON, MAYBE).replace(ASK_AGAIN, LOOK_FIRST) }
           : e.status === "undoing" ? { ...e, status: "failed", reason: "That undo may not have finished. Try again." } : e) ?? state.actions,
     };
     case "action_applied": {
@@ -163,6 +169,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       return done ? { ...next, actions: withoutMeals(next.actions, done) } : next;
     }
     case "action_failed": return patchAction(state, event.actionId, (e) => {
+      if (e.status === "dismissed") return e; // A newer change took its place while it was saved, so there is nothing to try again.
       if (e.closed) return { ...e, reason: e.reason?.replace(ACTION_TIMEOUT_REASON, event.reason) }; // A slow save that ends after the newer change.
       if (!event.askConfirm) return { ...e, status: "failed", reason: event.reason };
       const { confirmed: _c, ...rest } = e;

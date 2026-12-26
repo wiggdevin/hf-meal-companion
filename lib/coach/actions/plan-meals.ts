@@ -37,13 +37,23 @@ export function joinMeals<A extends { kind: string }>(actions: readonly A[], tod
   return actions.flatMap((a) => (a === parts[0] ? [plan] : parts.includes(a) ? [] : [a]));
 }
 
-/** Meals of one answer for more days that `joinMeals` could not make one plan of: each is a part of a series, so each waits for its own tap. */
-export function markSeries<A extends { kind: string }>(actions: readonly A[]): A[] {
-  const datesOf = (action: A): (string | undefined)[] => {
-    const a = action as { kind: string; date?: string; from?: string; dates?: string[]; meals?: { date: string }[] };
-    return a.kind === "plan_meals" ? (a.meals ?? []).map((m) => m.date) : a.kind === "set_slot_meal" ? a.dates ?? [a.from ?? a.date] : [];
+const LINES: ReadonlySet<string> = new Set(["add_slot_item", "remove_slot_item", "set_slot_item"]);
+/** Meals of one answer for more days that `joinMeals` could not make one plan of: each is a part of a series, so each waits for its own tap. A change of one food counts as
+ *  a day too, and is saved at once itself. A plan never changes a day that is over or a meal that they had (`eaten`: the slots of today), so here such a part is left out and named. */
+export function markSeries<A extends { kind: string }>(actions: readonly A[], today: string, eaten: readonly string[] = []): { actions: A[]; said: string[] } {
+  type Read = { date?: string; from?: string; dates?: string[]; meals?: { date: string }[]; slot: string };
+  const datesOf = (action: A): string[] => {
+    const a = action as unknown as Read;
+    return a.meals?.map((m) => m.date) ?? (action.kind === "set_slot_meal" || LINES.has(action.kind) ? a.dates ?? [a.from ?? a.date].filter((d) => d !== undefined) : []);
   };
-  return new Set(actions.flatMap(datesOf)).size < 2 ? [...actions] : actions.map((a) => (a.kind === "set_slot_meal" ? { ...a, series: true } : a));
+  const several = (list: readonly A[]) => new Set(list.flatMap(datesOf)).size > 1, left = new Map<A, LeftOut>();
+  if (!several(actions)) return { actions: [...actions], said: [] };
+  for (const a of actions) {
+    const [date, ...more] = datesOf(a), { slot } = a as unknown as Read, why = date < today ? "that day is over" : date === today && eaten.includes(slot) ? "you had it already" : null;
+    if (a.kind === "set_slot_meal" && !more.length && why) left.set(a, { place: placeOf({ date, slot }), why });
+  }
+  const open = actions.filter((a) => !left.has(a));
+  return { actions: several(open) ? open.map((a) => (a.kind === "set_slot_meal" ? { ...a, series: true } : a)) : open, said: leftOut([...left.values()]) };
 }
 
 /** The same food on six days is looked up once. */
