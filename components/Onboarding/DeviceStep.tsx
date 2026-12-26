@@ -11,7 +11,6 @@ import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 import { OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut } from "./OnboardingSignOut";
 
-// Three pages open this sheet. Loaded on demand it ships once, not once per page.
 
 export type DeviceCapability = { enabled: boolean; ouraConfigured: boolean };
 

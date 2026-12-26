@@ -21,7 +21,6 @@ import { useToday } from "@/components/training/useToday";
 import { parseProgramDoc, programOver, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/active-program";
 import { useBodyDashboard } from "@/lib/health/body-page";
 
-// Three pages open this sheet. Loaded on demand it ships once, not once per page.
 
 export default function TrainView() {
   const [sheetOpen, setSheetOpen] = useState(false);

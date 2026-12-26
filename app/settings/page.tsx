@@ -40,7 +40,6 @@ import Notice from "@/components/ui/Notice";
 import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
-// Three pages open this sheet. Loaded on demand it ships once, not once per page.
 
 const SHORTCUTS = [["#health", "Health"], ["#goals", "Goals"], ["#schedule", "Schedule"], ["#account", "Account"]] as const;
 
