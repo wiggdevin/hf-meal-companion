@@ -27,8 +27,8 @@ export function against(said: readonly string[], contents: readonly string[], ru
   return item.ruleMark?.reason ?? null;
 }
 
-/** Mostly set with gelatin, and few shops say so. */
-const JELLIED = /\b(?:marsh)?mallows?\b|\bgumm(?:y|ies|i)\b|\bjell-?o\b|\bkrisp(?:y|ie|ies)\streats?\b|(?<!\b(?:dried|dry|crispy|crunchy)\s)\bfruit\ssnacks\b/i;
+/** Mostly set with gelatin, and few shops say so. Collagen is the same thing by another name. */
+const JELLIED = /\bcollagen\b|\b(?:marsh)?mallows?\b|\bgumm(?:y|ies|i)\b|\bjell-?o\b|\bkrisp(?:y|ie|ies)\streats?\b|(?<!\b(?:dried|dry|crispy|crunchy)\s)\bfruit\ssnacks\b/i;
 /** The rules of a person in three parts: the foods that a shop often does not name, how they eat, and all the rest. Of the rest the words of a shop can only name the food, never clear it: that is `others`. */
 export type AskedRules = { all: ShoppingRuleContext; foods: readonly Open[]; diet: ShoppingRuleContext | null; rest: ShoppingRuleContext; others: readonly OtherRule[] };
 const flagsOf = ({ evidence }: ShoppingRuleContext) => evidence.status === "ready" ? evidence.preferenceFlags : [];

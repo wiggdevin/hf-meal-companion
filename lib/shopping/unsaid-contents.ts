@@ -40,13 +40,15 @@ function notEaten([title, ...more]: readonly string[], query: string, about: str
   return (A_THING.test(name) || (A_VESSEL.test(name) && OF_THIS.test(name))) && all.every((words) => allKnown(words, OF_THINGS, ...(A_WEIGHT.test(name) ? [HEAVY] : []), OF_GEAR)) && !FULL.test(about) && (A_THING.test(name) || !A_MEAL.test(about));
 }
 
-/** What the closed lists above do not know, and no less a thing: "Stanley Quencher H2.0 Tumbler 40 oz". Its name has the word for a thing and none for a food, or they looked for a thing. That is not enough for an allergy. It is for a rule such as halal, where the answer is only a mark. */
+/** What the closed lists above do not know, and no less a thing: "Stanley Quencher H2.0 Tumbler 40 oz". Its name has the word for a thing and none for a food, or they looked for a thing. That is not enough for an allergy. It is for a rule such as halal, where the answer is only a mark.
+ *  Some words for a thing are food as often: "Breakfast Skillet 16 oz", "Old Bay Shaker 6 oz". There the shop has to write what it never writes of food: what the thing is made of, in its name, or how to care for it. */
+const FOOD_TOO = has("skillets?|(?:protein\\s)?shakers?|flasks?|(?:water|drinking|sports?|gym|blender)\\s(?:bottles?|jugs?)"), CARED_FOR = /\b(?:warranty|dishwasher|cordless|rechargeable|machine wash\w*|bluetooth|polyester|nylon|spandex|elastane|(?:mid|out|in)soles?)\b/i;
 const MORE_MEALS = /\b(?:pork|lamb|veal|duck|turkey|steaks?|bacon|sausages?|hams?|salmon|cod|shrimps?|wings?|ribs?|belly|burgers?|patt(?:y|ies)|nuggets?|fillets?|strips|tenders|bowls?\sof|marinades?|rubs?|glazes?|oil|vinegar|salt|sugar|rice|onions?|garlic|potato\w*|vegetables?|veggies|kits?|refills?|pods)\b/i;
 function isGear([title, ...more]: readonly string[], query: string, about: string): boolean {
   const names = [title, ...more].map((words) => words.replace(OF_THINGS, " ")), looked = A_THING.test(query) && allKnown(query, OF_THINGS, OF_GEAR), last = [...title.matchAll(OF_THINGS)].at(-1);
   // "Air Fryer Samosas": what stands behind the thing is what they sell.
-  const ends = !!last && allKnown(title.slice(last.index + last[0].length), OF_THINGS, OF_GEAR, HEAVY) && (A_THING.test(title) || OF_THIS.test(`${title} ${about}`));
-  return (ends || (looked && !last)) && !FULL.test(about) && !TO_EAT.test(about) && !names.some((words) => A_FOOD.test(words) || MORE_MEALS.test(words) || A_TREAT.test(words) || lexiconMentions(words).length > 0);
+  const ends = !!last && allKnown(title.slice(last.index + last[0].length), OF_THINGS, OF_GEAR, HEAVY) && (OF_THIS.test(title) || (A_THING.test(title) && (!FOOD_TOO.test(title) || CARED_FOR.test(about))));
+  return (ends || (looked && !last && !BY_WEIGHT.test(title) && (OF_THIS.test(title) || CARED_FOR.test(about)))) && !FULL.test(about) && !TO_EAT.test(about) && !names.some((words) => A_FOOD.test(words) || MORE_MEALS.test(words) || A_TREAT.test(words) || lexiconMentions(words).length > 0);
 }
 
 /** Words of a warning, also in other languages. A food or a supplement with one of these is no longer plain: nobody here can read what it warns of. */
@@ -101,7 +103,7 @@ const TASTES = "un-?flavou?red|flavou?r(?:ed)?|citrus|lemon|lime|lemonade|orange
 const SUPPLEMENT_WORDS = `${EVERYDAY}|monohydrate|hcl|nitrate|acetyl|sublingual|methylcobalamin|methylfolate|microni[sz]ed|creapure|high|strength|potency|absorption|extra|ultra|triple|double|daily|plus|and|with|for|per|men|women|adults|vegan|vegetarian|vegetable|veggie|hypromellose|hpmc|complex|chelated?|buffered|packets?|sticks?|husks?|root|extract|rosea|[ld]|fib(?:er|re)|sleep|immune|bone|joint|heart|support|hydration|rose\\ships|black\\spepper|gluten[\\s-]free|dairy[\\s-]free|soy[\\s-]free|lab\\stested|third[\\s-]party\\stested|organic|natural|pure|bulk|non-gmo|bags?|jars?|bottles?|packs?|pouch|tub|\\d+\\s?servings|optimum\\snutrition|now(?:\\sfoods)?|thorne|myprotein|nutricost|bulksupplements|lmnt|nuun|nordic\\snaturals|solgar|nature\\smade|doctor['’]?s\\sbest|life\\sextension|jarrow`;
 /** What else is in a capsule. */
 const FILLERS = "ingredients?|other|(?:microcrystalline\\s|vegetable\\s)?cellulose|hypromellose|hpmc|capsules?|shell|(?:vegetable\\s)?magnesium\\sstearate|stearic\\sacid|silica|silicon\\sdioxide|rice\\s(?:flour|bran|concentrate)|water|purified|sunflower\\s(?:lecithin|oil)|citric\\sacid|ascorbic\\sacid|stevia|sucralose|monk\\sfruit|(?:sea\\s)?salt|(?:sodium|potassium|calcium|magnesium)\\s(?:chloride|citrate|bicarbonate)|ferrous\\sbisglycinate|l-?[a-z]+ine|none|as|from|contains?|per\\sserving|mg|g";
-const NAMED = [...SUPPLEMENTS.map(([name, open]) => ({ name: has(name), open, form: false })), ...NEEDS_FORM.map(([name, open]) => ({ name: has(name), open, form: true }))], OF_PILLS = only([...SUPPLEMENTS, ...NEEDS_FORM].map(([name]) => name).join("|"));
+const NAMED = [...SUPPLEMENTS.map(([name, open]) => ({ name: has(name), open, form: false })), ...NEEDS_FORM.map(([name, open]) => ({ name: has(name), open, form: true }))], OF_PILLS = only([...SUPPLEMENTS, ...NEEDS_FORM].map(([name]) => name).join("|")), NEEDS_FORM_NAMED = has(NEEDS_FORM.map(([name]) => name).join("|"));
 const OF_FORM = only(`${FORM}|${TASTES}|${SUPPLEMENT_WORDS}|${MASS}|${VOLUME}|${COUNT}`), A_FORM = has(FORM), A_LOOSE = has(LOOSE), OF_COLLAGEN = only("hydroly[sz]ed|peptides?|marine|bovine|grass[\\s-]fed|type|types|i{1,3}|multi"), A_DRINK = only("drink\\smix"), OF_FILLERS = only(FILLERS);
 /** Pressed pills are often filled with milk sugar, and a dose without a form can be such a pill. */
 const PRESSED = has("tablets?|lozenges?|\\d+(?:[.,]\\d+)*\\s?(?:mg|mcg|µg|iu)");
@@ -124,15 +126,15 @@ const A_SHELL = has("capsules?|caps|soft-?\\s?gels?|gel\\s?caps"), OF_PLANTS = /
 const SEA_FREE = /\b(?:alga[el]|flax\s?(?:seeds?)?|linseeds?|chia|hemp|perilla|ahiflower|walnuts?|corn|plant[\s-]based)\b/i;
 /** "Non-Vegetarian Capsules", "Not a Vegan Capsule", "Vegan: No". */
 export const NOT_OF_PLANTS = /\b(?:not|non|no|never|without|isn['’]?t|aren['’]?t)(?:\s(?:an?|in|for|yet|certified|suitable|100%))*[\s-]+(?:veg(?:gie|etable|etarian|an)?|plant|cellulose|hypromellose|hpmc)\b|\b(?:vegan|vegetarian|veggie)\b\s?[:?|–-]\s?(?:no\b|not\b|[❌✗✘])/i;
-/** "Zinc 50 mg 100 Count" does not say what it is, and most of these are capsules of gelatin. */
-const A_DOSE = has("\\d+(?:[.,]\\d+)*\\s?(?:mg|mcg|µg|iu)|\\d+\\s?(?:ct|count|pcs?|pieces?)"), NO_SHELL = has("powders?|tablets?|lozenges?|drops|liquid|sticks?|packets?|pouch|tinctures?|sprays?|chewables?|servings");
+/** "Zinc 50 mg 100 Count" and "Magnesium Glycinate 90 Servings" do not say what they are, and most of these are capsules of gelatin. Creatine by the serving is a powder. */
+const A_DOSE = has("\\d+(?:[.,]\\d+)*\\s?(?:mg|mcg|µg|iu)|\\d+\\s?(?:ct|count|pcs?|pieces?)"), NO_SHELL = has("powders?|tablets?|lozenges?|drops|liquid|sticks?|packets?|tinctures?|sprays?|chewables?"), SERVED = has("\\d+\\s?servings");
 /** What of an animal can be in a pill that does not say so: fish oil, the shells of shrimp in glucosamine, and the capsule itself. Also with a brand that is not known here. Only the name answers it: a page speaks of other products too ("also in vegetable capsules"). */
 const A_PILL = has("capsules?|caps|soft-?\\s?gels?|gel\\s?caps|tablets?|lozenges?|pills?");
 function ofAnimals(said: readonly string[], known: boolean): string[] {
   const words = said.join(" | "); if (!known && !A_PILL.test(words)) return [];
   const plants = !NOT_OF_PLANTS.test(words);
   const open = NAMED.filter(({ name }) => name.test(words)).flatMap((one) => one.open), sea = plants && SEA_FREE.test(words) && !/\b(?:fish|krill|cod)\b/i.test(words) ? [] : [...(open.includes("fish") ? ["fish"] : []), ...(open.includes("shrimp") ? ["shellfish"] : [])];
-  return [...sea, ...((A_SHELL.test(words) || (known && A_DOSE.test(words) && !NO_SHELL.test(words))) && !(plants && OF_PLANTS.test(words)) ? ["gelatin"] : [])];
+  return [...sea, ...((A_SHELL.test(words) || (known && !NO_SHELL.test(words) && (SERVED.test(words) ? NEEDS_FORM_NAMED.test(words) : A_DOSE.test(words)))) && !(plants && OF_PLANTS.test(words)) ? ["gelatin"] : [])];
 }
 
 /** `known`: what it is when every word of its name is known here. `open`: the foods that can be in this product without a word of it. `warned`: those that the shop warns of, whatever the name says. `said`: its title, then its flavour and options, and `options` the same with their names. `about`: what the shop writes of it. `promises`: what its name says that is not in it. */

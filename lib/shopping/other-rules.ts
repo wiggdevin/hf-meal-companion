@@ -5,7 +5,7 @@ import { isCustomRule } from "@/lib/policy/custom-rules";
 import { namedAllergenHints } from "@/lib/policy/allergens";
 import type { RuleItem } from "@/lib/policy/profiles/types";
 import { ruleLabel } from "@/lib/reference";
-import { LEFT_OPEN, type OpenFood } from "@/lib/shopping/known-words";
+import { allKnown, COUNT, LEFT_OPEN, MASS, only, type OpenFood } from "@/lib/shopping/known-words";
 import type { ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { NOT_OF_PLANTS } from "@/lib/shopping/unsaid-contents";
 
@@ -29,8 +29,9 @@ const noDrops = (one: Named): boolean => pill(one) && !says(one, /\b(?:drops|liq
 /** Vinegar is made of wine or cider, and drops are often in alcohol. */
 const noAlcohol = (one: Named): boolean => is("egg", "fish")(one) || (one.known === "plant" && !says(one, /\bvinegar\b/i)) || noDrops(one);
 const noMeat = (one: Named): boolean => is("plant", "egg", "fish")(one) || pill(one) || calledVegan(one), noPart = (one: Named): boolean => noMeat(one) || one.known === "meat";
-/** "Chicken Breast 1 lb". Not "Chicken Breast in Bacon", and not a sausage, which can have a casing of pork. */
-const isBird = (one: Named): boolean => says(one, /\b(?:chicken|turkey)\s(?:breasts?|thighs?|wings?|legs?|drumsticks?|tenderloins?|cutlets?)\b/i) && !says(one, /\b(?:beef|pork|lamb|veal|steaks?|bacon|ham|sausages?|chorizo|pancetta|prosciutto|stuffed|wrapped|filled|with)\b/i);
+/** "Chicken Breast 1 lb", when every word is known here. "Chicken Breast Cordon Bleu" has ham in it, "Buttermilk Chicken" milk, and a sausage can have a casing of pork. */
+const BIRD = "chicken|turkey|breasts?|thighs?|wings?|legs?|drumsticks?|tenderloins?|cutlets?", OF_BIRD = only(`${BIRD}|default\\stitle|title|premium|quality|natural|organic|all|raw|fresh|frozen|never|chilled|air|boneless|skinless|skin|bone|on|in|whole|halves|quarters|portions?|pieces?|lean|extra|large|small|medium|jumbo|thin|sliced|diced|trimmed|cut|hand|free|range|cage|pastures?|raised|antibiotics?|hormones?|no|added|usda|grade|a|and|or|the|of|size|weight|family|value|bulk|packs?|bags?|trays?|approx|per|each|halal|kosher|farms?|perdue|tyson|foster|sanderson|bell|evans|just\\sbare|butterball|jennie-?o|kirkland|signature|${MASS}|${COUNT}`);
+const isBird = (one: Named): boolean => says(one, new RegExp(`\\b(?:chicken|turkey)\\s(?:${BIRD})\\b`, "i")) && one.said.every((words) => allKnown(words, OF_BIRD));
 /** A plain food is just that one. */
 const isPlain = is("plant", "egg", "fish", "meat"), notRaw = (one: Named): boolean => thing(one) || pill(one) || (one.known === "plant" && !says(one, /\b(?:raw|vinegar)\b/i));
 /** None of these is in a plain food, unless it is that food (`unasked`). */
@@ -84,9 +85,10 @@ export function asChoices(rules: ShoppingRuleContext): { rules: ShoppingRuleCont
 }
 
 /** "Peanut allergy" that somebody wrote among their conditions. That sets no food rule, so it leaves nothing out, but nothing is cleared for it either. An allergy to penicillin or to cats is about no food. */
-const ILL = /allerg|intoleran|anaphyla|co?eliac|sensitiv/i, NOT_ILL = /\b(?:no|none|not|non(?![\s-]co?eliac)|never|without|denies|outgr[eo]w\w*|former(?:ly)?|past|allerg\w*[\s-]free)\b/i;
-/** "Nut allergy, not eggs" is about nuts. */
-const statedIn = (conditions: readonly unknown[]): string[] => conditions.flatMap((one) => { const text = typeof one === "string" ? one.slice(0, 200).toLowerCase().split(/[,;(]/).filter((part) => !NOT_ILL.test(part)).join(", ") : ""; return ILL.test(text) ? [text] : []; });
+const ILL = /allerg|intoleran|anaphyla|co?eliac|sensitiv/i, IS_OVER = /\b(?:outgr[eo]w\w*|former(?:ly)?\s(?!smok)(?:\w+\s){0,2}?allerg\w*|in the past|allerg\w*[\s-]free|non[\s-]allerg\w*)\b|\b(?:allerg|intoleran)\w*\s*[:=–-]?\s*(?:none|nil|n\/a|no(?:ne)?\sknown|no$)/;
+/** "Nut allergy, not eggs" is about nuts, and "peanut allergy without asthma" about peanuts: only what stands behind the "no" is not so. */
+const DENIED_PART = /\b(?:no|none|not|never|without|denie[sd])\b.*?(?=\b(?:but|except|only|besides|due to|because)\b|$)|\bnon[\s-](?!co?eliac)\w+/g;
+const statedIn = (conditions: readonly unknown[]): string[] => conditions.flatMap((one) => { const text = typeof one === "string" ? one.slice(0, 200).toLowerCase().split(/[,;(]/).filter((part) => !IS_OVER.test(part)).map((part) => part.replace(DENIED_PART, " ")).join(", ") : ""; return ILL.test(text) ? [text] : []; });
 /** The key of the allergy for each food in `LEFT_OPEN`. */
 export const KEY_OF: Readonly<Record<OpenFood, string>> = { wheat: "gluten", milk: "dairy", egg: "egg", fish: "fish", shrimp: "shellfish", almond: "tree-nut", peanut: "peanut", soy: "soy", sesame: "sesame" };
 /** Marked wherever it can be in, and never left out for it. */
@@ -94,22 +96,38 @@ const softly = (food: OpenFood, called: string): OtherRule => ({ called: [called
   clear: (one) => thing(one) || (!one.open.includes(food) && !one.warned.includes(food) && !namedAllergenHints([...one.said, ...one.contents].join(", ")).includes(KEY_OF[food])) });
 const ofTheNine = (text: string) => { const keys = [...namedAllergenHints(text), ...(/co?eliac/i.test(text) ? ["gluten"] : [])]; return LEFT_OPEN.filter(({ food }) => keys.includes(KEY_OF[food])); };
 /** Allergies and intolerances to something that nobody eats with a meal. A word that is not in this list is asked, known or not: a food too few is worse than a mark too many. */
-const NO_FOOD = /\b(?:season\w*|\w*pollen|gras+(?:es)?|ragweed|birch|hay|dust|mites?|mou?lds?|cats?|dogs?|pets?|horses?|animals?|dander|fur|bees?|wasps?|hornets?|insects?|stings?|bites?|latex|nickel|metals?|adhesives?|plasters?|perfumes?|fragrances?|soaps?|detergents?|cosmetics?|make-?up|skin|contact|eyes?|nasal|nose|rhinitis|asthma|conjunctivitis|dermatitis|eczema|sun\w*|light|heat|cold|exercise|glucose|insulin|orthostatic|statins?|\w*(?:cillin|mycin|oxacin|cycline|caine|sulfa)s?|ibuprofen|aspirin|nsaids?|naproxen|paracetamol|acetaminophen|codeine|morphine|opioids?|metformin|antibiotics?|drugs?|medic\w*|vaccines?|contrast|an(?:a)?esthe\w*|shots?|tests?|smoke|chemicals?|environment\w*|indoor|outdoor|respiratory|airborne|tattoos?)\b/i;
-const NO_NAME = /\b(?:allerg\w*|(?:hyper)?intoleran\w*|anaphyla\w*|co?eliac\w*|(?:hyper)?sensitiv\w*|severe\w*|mild\w*|moderate|serious|bad|life|threatening|known|suspected|possible|confirmed|diagnosed|multiple|several|many|some|various|other|certain|foods?|oral|syndrome|reactions?|disease|i|i['’]?m|am|is|are|have|has|had|with|my|the|an?|any|all|to|of|on|for|from|since|in|as|child\w*|adult|history|type|\d+)\b|[^\p{L}\s-]/giu;
-/** "Lupin allergy" is about lupin, also when no list here knows it. */
-const unknownIn = (text: string): string[] => { const toAll = /^\W*(?:i\W?a?m\s)?(?:\w+\s)?allerg\w+\sto\b/.test(text); return text.split(/[,;/&+]|\band\b|\bor\b/).flatMap((part) => {
-  const left = part.replace(NO_NAME, " ").replace(/\s+/g, " ").replace(/^[\s-]+|[\s-]+$/g, "");
-  return (toAll || /allerg|intoleran|anaphyla/.test(part)) && !NO_FOOD.test(part) && !ofTheNine(part).length && !lexiconMentions(part).length ? left ? [left.slice(0, 40)] : /\b(?:foods?|oral)\b/.test(part) && !ofTheNine(text).length && !lexiconMentions(text).length ? ["the food of your allergy"] : [] : [];
-}); };
-function forStated(text: string, asked: ReadonlySet<OpenFood>): OtherRule[] {
+const NO_FOOD = /\b(?:seasons?|seasonal|(?<!bee\s)\w*pollen|gras+(?:es)?|ragweed|birch|hay|dust|mites?|mou?lds?|cats?|dogs?|pets?|horses?(?!\smeat)|animals?(?!\s(?:fats?|proteins?|products?|milk))|dander|fur|bees?(?!\s(?:pollen|propolis))|wasps?|hornets?|insects?|stings?|bites?|latex|nickel|metals?|adhesives?|plasters?|perfumes?|fragrances?|soaps?|detergents?|cosmetics?|make-?up|skin|contact|eyes?|nasal|nose|rhinitis|asthma|conjunctivitis|dermatitis|eczema|sun(?:light|burn|shine)?|light|heat|cold(?!\s(?:cuts?|brew))|exercise|glucose|insulin|sensory|noise|sounds?|touch|temperature|pressure|teeth|tooth|dental|gluten-?\s?free\sdiet|orthostatic|statins?|\w*(?:cillin|mycin|oxacin|cycline|caine|sulfa)s?|ibuprofen|aspirin|nsaids?|naproxen|paracetamol|acetaminophen|codeine|morphine|opioids?|metformin|antibiotics?|drugs?|medic\w*|vaccines?|contrast|an(?:a)?esthe\w*|shots?|tests?|smoke(?!\s(?:flavou?r|taste))\w*|chemicals?|environment\w*|indoor|outdoor|respiratory|airborne|tattoos?)\b/i;
+/** What else somebody writes in the same line: "hypertension, peanut allergy". */
+const OTHER_ILL = /\b(?:(?:pre-?)?diabet\w*|hyper\w+|hypo\w+|thyroid|hashimoto\w*|blood|pressure|cholesterol|triglycerides|heart|cardi\w*|kidneys?|renal|liver|gout|pcos|ib[sd]|crohn\w*|divertic\w*|gerd|reflux|heartburn|ulcers?|gastr\w*|gall\w*|stomach|iron|anaemi\w*|weight|gut|bowel|digest\w*|constipat\w*|bloating|migraines?|headaches?|epilep\w*|depress\w*|anxiety|adhd|autis\w*|insomnia|sleep|cancer|copd|stroke|lupus|psoriasis|acne|menopaus\w*|fibr\w+|pregnan\w*|breast-?\s?feeding|lactating|nursing|obes\w*|overweight|underweight|pain|injur\w*|disorder|fatigue|deficien\w*|vegan|vegetarian|pescatarian|halal|kosher|keto|paleo|\w+(?:itis|osis|algia|pathy|emia|noea|pnea|ectomy))\b/i;
+const NO_NAME = /\b(?:allerg\w*|(?:hyper)?intoleran\w*|anaphyla\w*|co?eliac\w*|(?:hyper)?sensitiv\w*|severe\w*|mild\w*|moderate|serious|bad|life|threatening|known|suspected|possible|confirmed|diagnosed|multiple|several|many|some|various|other|certain|foods?|oral|syndrome|reactions?|disease|years?|months?|last|past|ago|now|also|but|except|only|besides|etc|epi-?\s?pens?|doctors?|allergists?|says?|said|want|lose|loss|i|i['’]?m|am|is|are|have|has|had|with|my|the|an?|any|all|to|of|on|for|from|since|in|as|child\w*|adult|history|type|\d+)\b|[^\p{L}\s-]/giu;
+const AND = /[,;/&+]|\band\b|\bor\b/;
+/** "Lupin allergy" is about lupin, also when no list here knows it, and so is "allergies: peanuts, lupin". */
+const unknownIn = (text: string): string[] => {
+  if (!ILL.test(text)) return [];
+  const names = text.split(AND).flatMap((part) => {
+    const left = part.replace(NO_NAME, " ").replace(/\s+/g, " ").replace(/^[\s-]+|[\s-]+$/g, "");
+    return !left || NO_FOOD.test(part) || OTHER_ILL.test(part) || ofTheNine(part).length || lexiconMentions(part).length ? [] : [left.slice(0, 40)];
+  });
+  return names.length || NO_FOOD.test(text) || (OTHER_ILL.test(text) && !/allerg|intoleran|anaphyla/.test(text)) || ofTheNine(text).length || lexiconMentions(text).length ? names : ["the food of your allergy"];
+};
+function forStated(text: string, asked: ReadonlySet<OpenFood>, covered: (name: string) => boolean): OtherRule[] {
   const others = [...lexiconMentions(text).filter((food) => !ofTheNine(food).length), ...unknownIn(text)];
-  return [...ofTheNine(text).filter(({ food }) => !asked.has(food)).map(({ food, called }) => softly(food, food === "milk" && /lactose/.test(text) ? "lactose" : called)), ...others.flatMap((name) => byName(name, asked))];
+  return [...ofTheNine(text).filter(({ food }) => !asked.has(food)).map(({ food, called }) => softly(food, food === "milk" && /lactose/.test(text) ? "lactose" : called)), ...others.flatMap((name) => byName(name, asked, covered))];
 }
 /** Parts of milk that somebody wrote down themselves. "Lactose Free Milk" is milk, and no lactose. */
 export const PART_OF_MILK = /^(?:lactose|whey|casein)$/i;
+/** Beside one of the nine foods these name no other food: "smoked salmon", "fish sauce". The lettuce in "butter lettuce" is one. */
+const KIND_OF_IT = only("and|or|any|all|raw|cooked|fresh|smoked|roasted|toasted|(?:un)?salted|ground|whole|skim(?:med)?|semi|low|full|fat|reduced|organic|tinned|canned|frozen|dried|wild|farmed|atlantic|pacific|cow(?:['’]?s)?|goat(?:['’]?s)?|sheep(?:['’]?s)?|buffalo|tree|pine|brazil|macadamia|king|tiger|jumbo|white|brown|black|blue|red|yellow|dark|light|oils?|sauces?|powders?|flours?|pastes?|seeds?|nuts?|whites?|yolks?|proteins?|products?|foods?|meat|fillets?|spreads?|starch|bran|germ|solids?|allerg(?:y|ies)|free");
+const onlyOfTheNine = (name: string): boolean => name.split(/\s+/).every((word) => ofTheNine(word).length > 0 || allKnown(word, KIND_OF_IT));
 /** A rule that is only a name: an allergy with no list of words here, a food that they wrote themselves, or a category. Walnut can be where nuts can be, and salmon where fish can be. */
-function byName(key: string, asked: ReadonlySet<OpenFood>): OtherRule[] {
+function byName(key: string, asked: ReadonlySet<OpenFood>, covered: (name: string) => boolean): OtherRule[] {
   const name = ruleLabel(key.toLowerCase()).replace(/_/g, " ").toLowerCase(), known = own(OF_PROFILE, name.replace(/ /g, "_")), nine = known ? [] : ofTheNine(name);
+  if (nine.length && !onlyOfTheNine(name)) {
+    // "Nuts & garlic" is two rules. Without an "and" it is one food that only sounds like one of the nine: "oyster mushrooms".
+    const parts = name.split(AND).map((part) => part.trim()).filter(Boolean);
+    return parts.length > 1 ? parts.flatMap((part) => covered(part) ? [] : byName(part, asked, covered)) : [{ called: [name], clear: thing }];
+  }
+  if (covered(key)) return [];
   if (nine.length) return nine.filter(({ food }) => !(asked.has(food) && PART_OF_MILK.test(name))).map(({ food }) => softly(food, name));
   return [{ called: [name], clear: known?.clear ?? (SINGLE.test(name) ? isPlain : /^(?:onion_garlic|beans)$/i.test(key) ? noPulses : thing) }];
 }
@@ -117,10 +135,10 @@ function byName(key: string, asked: ReadonlySet<OpenFood>): OtherRule[] {
 /** `covered`: a food in `LEFT_OPEN` that is asked already, and `asked` those foods. A food that they only put on Avoid is judged by the name. */
 export function otherRules(rules: ShoppingRuleContext, flags: readonly PolicyPreferenceFlag[], covered: (name: string) => boolean, asked: ReadonlySet<OpenFood>): OtherRule[] {
   const profile = rules.profile, texts = (list: readonly unknown[] | null | undefined) => (list ?? []).flatMap((one) => typeof one === "string" && /[\p{L}\d]/u.test(one) ? [one.trim()] : []);
-  const keys = [...texts(profile?.avoid_allergens), ...texts(profile?.banned_categories), ...ownWords(rules)].filter((key) => !covered(key));
+  const keys = [...texts(profile?.avoid_allergens), ...texts(profile?.banned_categories), ...ownWords(rules)];
   return [
-    ...keys.flatMap((key) => byName(key, asked)),
-    ...statedIn(profile?.conditions ?? []).flatMap((text) => forStated(text, asked)),
+    ...keys.flatMap((key) => byName(key, asked, covered)),
+    ...statedIn(profile?.conditions ?? []).flatMap((text) => forStated(text, asked, covered)),
     ...flags.flatMap((one) => own(EATS as Readonly<Record<string, OtherRule>>, one) ?? []),
     ...itemsOf(rules).flatMap((one): OtherRule[] => {
       const mark = byItsMark(one), called = wordsOf(one.facet);
@@ -133,7 +151,7 @@ export function otherRules(rules: ShoppingRuleContext, flags: readonly PolicyPre
 const SAYS: Readonly<Record<Mark, RegExp>> = { halal: /\bhalal\b(?!.*\b(?:style|type|inspired|friendly|ish|carts?|guys|street|trucks?|restaurants?|platter|over\srice|sauce)\b)/i, kosher: /\bkosher\b(?!.*\b(?:style|type|inspired|friendly|ish|deli)\b)/i };
 /** "Kosher" is also a kind of pickle, and of salt. */
 const OF_A_PICKLE = /\b(?:dills?|salt(?:ed)?|rub|pickle[ds]?|spears?|petites?|gherkins?|cucumbers?|cukes?|flakes?|wholes?|halves|sours?|stackers|chips|garlic|relish|zesty)\b/i, OF_A_PART = /\b(?:with|in|on|for|of|from|by|over|like)\b.*\b(?:halal|kosher)\b/i;
-const IN_DOUBT = /[&+/,|?]|\b(?:and|or|non|not|no|without|option\w*|optional|available|request|some|select\w*|choose|choice)\b/i;
+const IN_DOUBT = /[&+/,|?]|\b(?:and|or|non|not|no|without|nearly|almost|previously|formerly|soon|option\w*|optional|available|request|some|select\w*|choose|choice)\b/i;
 const DENIED = /\b(?:not?|non|isn['’]?t|aren['’]?t|without|cannot|can['’]?t|never|unable|unsuitable|unfit)[\s-](?:[\w'’-]{1,20}\s){0,6}(?:halal|kosher)\b|\b(?:halal|kosher|certified)(?:\s[\w-]{1,20}){0,2}\s?[?:|–-]?\s?(?:(?:unfortunately|sorry|currently|sadly),?\s)?(?:no|not|n\/a|none|pending|unknown|expired|only|where|sold\sout|[❌✗✘🚫])(?![\p{L}\d])/iu;
 const A_SIZE = /[,|(]\s?\d+(?:[.,]\d+)?\s?(?:g|kg|oz|lbs?|ml|l|ct|count|packs?|pieces)\b\)?/gi;
 /** Only the name can have the mark: an option is about a flavour or a part as often. `around`: all that the shop says beside the name. */
