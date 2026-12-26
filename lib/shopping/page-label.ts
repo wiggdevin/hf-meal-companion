@@ -1,9 +1,9 @@
 /** What the page of a product says itself, for the products that their name alone does not clear. Many shops write "gluten free" only on the page, and long pages speak of bread and cheese that are not in it.
  *  So nothing here clears a product: it only decides whether to leave it out, or to show it as "Not verified". Left out is what the list of ingredients, "contains" or a warning of the shop names. */
 import { textNames } from "@/lib/policy/allergens";
-import { BAKED } from "@/lib/shopping/dishes";
+import { BAKED, foodsIn } from "@/lib/shopping/dishes";
 import { LEFT_OPEN, type OpenFood } from "@/lib/shopping/known-words";
-import { textOf } from "@/lib/shopping/product-words";
+import { textOf, withFoods } from "@/lib/shopping/product-words";
 
 const ALL = LEFT_OPEN.map(({ food }) => food);
 const KEY: Record<OpenFood, string> = { wheat: "gluten", milk: "dairy", egg: "egg", fish: "fish", shrimp: "shellfish", almond: "tree-nut", peanut: "peanut", soy: "soy", sesame: "sesame" };
@@ -26,13 +26,19 @@ const PLANTS_ONLY = /\bvegan\b|\bvegetarian\b|\bplant[\s-]?based\b|(?<=\b(?:for|
 const NOT_THIS = /\b(?:(?:may|might|will|would)\salso\s(?:like|love|enjoy)|see\sall|categor(?:y|ies)|more\sfrom\sus|next\sto|where\spossible|(?:one|two|three|four|some|many|most|half)\sof\s(?:them|these|the|our)|(?:and|or|&)\s(?:classic|regular|traditional|conventional|standard)|related|choose\sfrom|with\s?(?:or|\/)\s?without|needed|required|necessary|order\sit|hardly|no\slonger|used\sto\sbe|formerly|also\savailable|not|cannot|(?:tried|trying|try|hope|hoping|plan\w*|working)\s(?:to|on)|try\sour|check\sout|see\sour|shop\sour|never\sbeen|options?|optional|versions?|varieties|alternatives?\savailable|like\s(?:an?|your|any)|available\s(?:as|in|with|without)|on\srequest|upon\srequest|can\s(?:also\s)?be\s(?:made|ordered|prepared)|to\smake\sit|for\s(?:a|an)\s(?:vegan|\w+[\s-]free)|also\s(?:offer|make|have|sell|carry|bake)|we\s(?:offer|carry|sell)|our\sother|other\s(?:vegan|\w+[\s-]free)|substitut\w*|swap|replace|if\syou|are\syou|looking\sfor|almost|nearly|mostly|virtually)\b|\b9\d(?:\.\d+)?\s?%|n't\b/i, MEANT = /\bnot\s(?:only|just|fried|tested\son|(?:made|manufactured|produced|formulated)\swith)\b|\b(?:do(?:es)?|did)(?:\snot|n't)\s(?:contain|use|have|include|need|compromise|taste|know)\b|\b(?:can't|won't|couldn't|wouldn't|never)\s(?:\w+\s)?(?:believe|tell|guess|know|taste)\b/gi;
 
 /** Words for the product itself, whatever it is called. */
-const OF_ITSELF = /^(?:product|recipe|food|snack|treat|formula|blend|mix|ingredient|goodness|delight|alternative|dessert|diet|lifestyle|eating|living|capsule|softgel|gumm(?:y|ie)|tablet|powder|supplement|protein|flavou?r|line|range|collection|item|batch|bite|bar|version|choice|indulgence|powerhouse|promise|facilit(?:y|ie)|kitchen|baker(?:y|ie)|factor(?:y|ie)|environment|oven|one|everything|all|they|it|this|these)s?$/i;
+const OF_ITSELF = /^(?:product|recipe|food|snack|treat|formula|blend|mix|ingredient|goodness|deliciousness|favou?rite|perfection|twist|delight|alternative|dessert|diet|lifestyle|eating|living|capsule|softgel|gumm(?:y|ie)|tablet|powder|supplement|protein|flavou?r|line|range|collection|item|batch|bite|bar|version|choice|indulgence|powerhouse|promise|facilit(?:y|ie)|kitchen|baker(?:y|ie)|factor(?:y|ie)|environment|oven|one|everything|all|they|it|this|these)s?$/i;
 /** After a promise it goes on about the same thing: "vegan and organic", "gluten free for everyone". */
 const GOES_ON = /^(?:and|or|but|with|without|in|for|to|so|as|by|at|on|if|of|from|too|also|that|which|while|have|has|had|is|are|was|contains?|made|no|not|non|status|society|registered|yes|we|you|i|he|its|our|your|the|an?|yet|than|like|because|since|when|where|plus|free|gluten|dairy|egg|nut|soy|vegan|vegetarian|organic|kosher|halal|keto|paleo|gmo|gf|df)\b/i;
 const stem = (word: string) => word.toLowerCase().replace(/(?:ies|y)$/, "i").replace(/(?:es|s|e)$/, "");
 const CHEESE = /^(?:chees|cheddar|mozzarella|parm|feta|gouda|brie|provolon|ricotta|fromag|mayo)/i;
+/** What shops say of the same kind next to it: "our garden pizza is vegan", "add vegan cheese for $2", "vegan croissants ship on Fridays". */
+const A_SIBLING = /\b(?:add|ask|contact|pair|upgrade|extra|(?<!\b(?:is|are)\s)also|new|besides?|from\sour|unlike|try|except|near|packed|flavou?rs?(?=\s*:|\s(?:is|are)\b)|choose|crust|base|shop\sby|collections?|menu)\b[^.!?•]*$/i, ELSEWHERE = /^[^.!?•]{0,60}(?:\b(?:available|coming|ships?|on\sits\sway|see|next|its\sown|page|link|menu|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|too)\b|[+(]?\s?[$€£]\s?\d)/i;
+const PLAIN = /^(?:our|the|these|this|all|every|each|of|and|it|they|are|is|delicious|handmade|fresh|small|batch|new|own|entire|whole|made|both|100|certified|always|completely|totally|fully|entirely|naturally|also)$/i;
+/** The words of its name and its options, and of its name alone, without "7 oz". */
+type Its = { own: ReadonlySet<string>; called: ReadonlySet<string> };
+const wordsIn = (words: string) => new Set(words.split(/[^\p{L}\d]+/u).filter((word) => word.length > 2 && !/^(?:\d.*|and|the|with|for|pack|pint|ounce|gram)$/i.test(word)).map(stem));
 /** "Vegan ranch" and "dairy free oil" on a page of cheddar crackers, "the crackers are vegan" on one of a gift box. */
-function ofAnotherThing(said: string, at: number, length: number, own: ReadonlySet<string>, strictly = false): boolean {
+function ofAnotherThing(said: string, at: number, length: number, { own, called }: Its, strictly = false): boolean {
   const before = said.slice(Math.max(0, at - 80), at), after = said.slice(at + length, at + length + 120), itself = !strictly || !/\b(?:our|other|more|all|new|different)\s(?:\w+\s)?$/i.test(before);
   const ours = (words: string) => words.split(/[^\p{L}\d]+/u).some((word) => own.has(stem(word)) || (itself && OF_ITSELF.test(word)) || (CHEESE.test(word) && [...own].some((one) => CHEESE.test(one))));
   const words = (after.replace(/^[\s-](?:friendly|certified|approved|tested|safe)\b/i, "").match(/^\s((?:[\p{L}\d'’-]+\s?){1,5})/u)?.[1] ?? "").trim().split(/\s+/), end = words.findIndex((word) => GOES_ON.test(word)), thing = words.slice(0, end < 0 ? undefined : end).join(" ");
@@ -40,7 +46,11 @@ function ofAnotherThing(said: string, at: number, length: number, own: ReadonlyS
   const where = after.match(/^\s(?:in|on)\sthe\s([\p{L}'’-]+)/u)?.[1];
   if (where && !ours(where) && !OF_ITSELF.test(where)) return true;
   const who = before.match(/\b(?:the|our|their|its|his)\s((?:[\p{L}'’-]+\s){1,3})(?:is|are|comes?|contains?|has|have)\s(?:\w+\s){0,2}$/iu)?.[1];
-  return !!who && !ours(who);
+  if (who && !ours(who)) return true;
+  if (!strictly) return false;
+  // "Our sea salt crackers are vegan" on a page of cheddar crackers: every word has to be about this product.
+  const whose = before.match(/(?:^|[.!?•,;:]\s?)((?:[\p{L}'’-]+\s){1,6})(?:is|are)\s(?:[\w%]+\s){0,2}$/iu)?.[1].trim().split(/\s+/) ?? [];
+  return A_SIBLING.test(before) || ELSEWHERE.test(after) || (whose.some((word) => !PLAIN.test(word) && !OF_ITSELF.test(word) && !own.has(stem(word))) && ![...called].every((one) => whose.some((word) => stem(word) === one)));
 }
 
 /* What is in it. */
@@ -51,7 +61,7 @@ const MADE_OF_WHEAT = /\b(?:enriched|bleached|unbleached|all[\s-]purpose|plain|s
 /** The first word of a text that has nothing to do with ingredients any more. */
 const NEXT_PART = /\b(?:nutrition\w*|directions?|instructions?|storage|store\s(?:in|at)|servings?|serving\s(?:size|suggestion\w*)|how\sto|allerg\w+|shipping|net\sw\w+|benefits|features|perfect|enjoy|great|pairs?|faqs?|recommended|suggested|disclaimer|warnings?|shelf\slife|manufactured|processed|produced|packed\sin|dietary|may\scontain|contains?|calories|why|who|what|we|you|your|this|these|it|our|made\sin|please|keep|best|product\sof|upc|sku)\b|[?!]/i;
 const INGREDIENTS = /\bingredients?(?:\s(?:list|statement|include|are))?\s*(?:\((?!s\))[^)]{0,40}\)\s*)?[:•|–-]\s*/gi;
-const HOLDS = /(?<!\b(?:may|might|not|never|n't|can|could)\s(?:\w+\s){0,2}|\b(?:free\s(?:of|from)|without|no|zero|not|n't)\s(?:[\w.]+\s){0,8}|\ballergens?\s)\b(?:contains?|containing|allergens?(?:\s(?:info\w*|advice|warnings?|statements?|notes?|notice))?\s*:)\s*:?\s*([^.•|!?]{1,240})(?!\?|[^.•|!?]*\?)/gi;
+const HOLDS = /(?<!\b(?:may|might|not|never|n't|can|could|usually|typically|normally|often)\s(?:\w+\s){0,2}|\b(?:free\s(?:of|from)|without|no|zero|not|n't)\s(?:[\w.]+\s){0,8}|\ballergens?\s)\b(?:contains?|containing|allergens?(?:\s(?:info\w*|advice|warnings?|statements?|notes?|notice))?\s*:)\s*:?\s*([^.•|!?]{1,240})(?!\?|[^.•|!?]*\?)/gi;
 const MADE_WITH = /(?<!\b(?:enjoy|serve[ds]?|best|great|delicious|try|when|can\sbe|or|perfect|eat|spread|amazing|good|tasty|than|like|unlike|yours|it)\s(?:\w+\s)?)\b(?:made|crafted|baked|cooked|blended|packed|loaded|filled|topped|coated|covered|dipped|drizzled|sprinkled|finished|enrobed|bursting|mixed|studded|layered|rolled|derived|sourced|protein|collagen|omega[\s-]3s?)\s(?:\w+\s){0,2}?(?:with|from|of|using)\s([^.•|!?]{1,160})|\b(?:base|bed|crust|layers?|swirls?|ribbons?|ripples?|dollops?|coating|filling|topping|centre|center)\sof\s([^.•|!?]{1,160})|\b(?:we|they|it|recipes?|breads?|bagels?|cookies|cakes|bars)\s(?:(?:only|also|do)\s)?uses?\s([^.•|!?]{1,160})|\b(?:real|crunchy|roasted|toasted|chopped|sliced|whole|creamy|chunks\sof|pieces\sof|bits\sof)\s((?:\w+\s){0,2}\w+)\sin\severy\b/gi;
 
 /* What it warns of. */
@@ -97,13 +107,17 @@ const THEIR_ALLERGY = /\b(?:[\w-]{1,30}\s)?[\w-]{1,30}[\s-](?:allerg(?:y|ies|ic|
 const ITS_NAME = "(?:\\s(?!(?:with|and|or|in|on|plus|but|contains?|made|from|wheat|barley|rye)\\b)[\\w'-]+){0,4}";
 const FREE_THINGS = PROMISES.filter((one) => one !== FREE_OF && one !== NONE_OF).map((one) => new RegExp(`(${one.source})${ITS_NAME}`, one.flags));
 const clean = (words: string) => PROMISES.reduce((left, one) => left.replace(one, " ; "), words.replace(REPLACED, " ; "));
+/** A dish with its own list behind it, "ranch seasoning (salt, garlic)", says itself what is in it. Soy sauce says soy; whether there is wheat in it, nobody knows. */
+const listedAs = (words: string, called?: ReadonlySet<string>) => withFoods((called ? words.replace(/\p{L}+/gu, (word) => called.has(stem(word)) && foodsIn(word).length ? " " : word) : words).replace(/\b(?:[\w-]+\*?\s){1,3}(?=\()|\b(?:[\w-]+\s){0,2}[\w-]+:/g, " ").replace(/\bsoy\ssauce\b/gi, "soy"));
 /** What is left of a text when all that it calls free of this food is gone. */
 const besidesFree = (words: string, says: RegExp) => clean(FREE_THINGS.reduce((left, one) => left.replace(one, (its: string, promise: string) => says.test(promise) ? " ; " : its), words));
 const withoutPlants = (words: string) => besidesFree(words, /vegan/i).replace(NOT_OF_MILK, " ");
 /** A sentence that says what is not in it, or what people cook with it. */
-const NOT_IN_IT = /^\W*(?:shell)?fish(?:\W+(?:and\s)?(?:shell)?fish)?\W*$|\b(?:most|many|much|market|marinat\w+|instead|replac\w*|unlike|typically|traditional(?:ly)?|usually|often|alternatives?|substitut\w*|like|tastes?|serve[ds]?|serving|enjoy|pairs?|add|try|use|toss|sprinkle|(?:for|on|over|to|with)\s(?:your|any|all|every)|your\sfavou?rite)\b/i, FROM_A_NO = /(?:\b(?:no|not|without|never|zero|free\s(?:of|from))\b|n't\b).*$/i;
+const NOT_IN_IT = /^\W*(?:shell)?fish(?:\W+(?:and\s)?(?:shell)?fish)?\W*$|\b(?:most|many|much|market|marinat\w+|instead|replac\w*|unlike|typically|traditional(?:ly)?|usually|often|alternatives?|substitut\w*|like|tastes?|serve[ds]?|serving|enjoy|pairs?|recommend\w*|add|try|used?|toss|sprinkle|(?:for|on|over|to|with)\s(?:your|any|all|every)|your\sfavou?rite)\b/i, FROM_A_NO = /(?:\b(?:no|not|without|never|zero|free\s(?:of|from))\b|n't\b).*?(?=,?\s(?:just|only|but)\b|$)/i;
 /** What it is compared with is not in it: "rice noodles instead of wheat noodles". */
 const COMPARED = /\b(?:instead\sof|rather\sthan|in\splace\sof|unlike|whereas|like|alternatives?|compared|mimic\w*|as\s(?:our|the|any|regular|traditional)|than|(?:this|these|our|it|they)\s|without\sthe\sneed)\b.*$/i;
+/** The same for whole sentences. */
+const LIKE_IT = /\b(?:instead\sof|rather\sthan|in\splace\sof|unlike|whereas|like|alternatives?|compared|mimic\w*|as\s(?:our|the|any|regular|traditional)|than|without\sthe\sneed|(?:perfect|ideal|great|good|works?|goes|delicious|wonderful|excellent)\s(?:\w+\s){0,2}(?:for|on|over)|(?:perfect|ideal|great|good|works?|goes)\s(?:well\s)?with|(?:pour|spread|brush|rub|drizzle)\w*\s(?:\w+\s)?(?:on|over|onto)|(?:marinade|rub|glaze|sauce|dip|topping|seasoning)\s(?:for|on))\b.*$/i;
 const names = (food: OpenFood, words: string): boolean => food === "wheat" ? textNames(KEY.wheat, words) || MADE_OF_WHEAT.test(words) : textNames(KEY[food], food === "milk" ? words.replace(NOT_OF_MILK, " ") : words);
 const saysOf = (food: OpenFood) => LEFT_OPEN.find((one) => one.food === food)!.says;
 const namedIn = (words: string) => LEFT_OPEN.filter(({ food, says }) => names(food, besidesFree(words, says))).map(({ food }) => food);
@@ -148,20 +162,22 @@ function lists(text: string): string[] {
 export type OnPage = { free: readonly OpenFood[]; surely: readonly OpenFood[]; holds: readonly OpenFood[]; warned: readonly OpenFood[]; usual: readonly OpenFood[]; plants: boolean; name: string; told: readonly string[]; listed: readonly string[] };
 /** `beside`: what comes with it when a person picks it, "Extra Cheese: 1". `ofAnother`: an option says that this one is of the usual kind, "Crust: Regular", so what the shop promises is not about it.
  *  `free`: what the name or the page says that it is free of. `surely`: the same, where the words can be about nothing else; only that stands against a cheese in its name. `holds`: what is in it by its list of ingredients. `warned`: what the shop warns of. `usual`: what such a food mostly has in it, when no list says otherwise. `plants`: whether it is called vegan or vegetarian. `told`: what the page says, without what is not in it. `name` and `listed`: what it is called and made of, without all that is called vegan. */
-export function onPage(title: string, options: readonly string[], about: readonly string[], beside: readonly string[] = [], ofAnother = false): OnPage {
+export function onPage(title: string, options: readonly string[], about: readonly string[], beside: readonly string[] = [], ofAnother = false, parts: readonly string[] = []): OnPage {
   const plainly = (words: string) => words.replace(/\beggless\b/gi, "egg free"), text = plainly(about.map(textOf).join(" • ")), free = new Set<OpenFood>(), holds = new Set<OpenFood>(), warned = new Set<OpenFood>(), told = new Set<OpenFood>();
   // A heading and its bullets are one sentence: "May contain: • Milk • Soy".
   const joined = text.replace(/([?:])\s•\s/g, "$1 ").replace(/,\s(?=(?:may\s)?contains?\b|free\sfrom\b)/gi, ". "), sentences = joined.split(/(?<=[.!?])\s+(?=["'(]?[\p{Lu}\d*])|(?<=\.)\s(?=(?:may\s)?contains?\b|free\sfrom\b)|\s[•|]\s/u);
-  const its = [title, ...options].map(plainly), own = new Set(its.join(" ").split(/[^\p{L}\d]+/u).filter((word) => word.length > 2).map(stem)); let plants = false, called = false;
+  const whole = [title, ...options].map(plainly), its = [...whole, ...parts.map(plainly)], own = { own: wordsIn(whole.join(" ")), called: wordsIn(clean(whole[0])) }; let plants = false, called = false;
   const surely = new Set<OpenFood>();
-  for (const said of [...its, ...sentences]) {
+  for (const said of [...whole, ...sentences]) {
     // "Gluten free oats" and "dairy free chocolate chips" in a list are only these.
     if (NOT_THIS.test(said.replace(MEANT, " ")) || said.endsWith("?") || isList(said) || /^\W*(?:\w+\s){0,3}ingredients?\s?:/i.test(said)) continue;
-    for (const { 0: words, index } of said.matchAll(PLANTS_ONLY)) if (!ofAnotherThing(said, index, words.length, own)) { plants = true; called ||= its.includes(said); }
+    for (const { 0: words, index } of said.matchAll(PLANTS_ONLY)) if (!ofAnotherThing(said, index, words.length, own, true)) { plants = true; called ||= said === whole[0]; }
     for (const form of PROMISES) for (const { 0: words, index } of said.matchAll(form)) if (!ofAnotherThing(said, index, words.length, own)) for (const { food, says } of LEFT_OPEN) if (says.test(words.replace(/\bplant[\s-]?based\b/i, "vegan")) || ALL_OF_THEM.test(words)) { free.add(food); if (form !== OF_PLANTS) told.add(food); if (!ofAnotherThing(said, index, words.length, own, true)) surely.add(food); }
   }
   const listed = lists(text), listing = [...listed, ...[...joined.matchAll(HOLDS)].map(([, one]) => one.replace(COMPARED, " ").replace(THEIR_ALLERGY, " "))];
   for (const words of [...listing, ...beside]) for (const food of namedIn(words)) holds.add(food);
+  // "Pecorino", "croutons" and "udon" in a list are milk and wheat. What the product is called itself is judged below.
+  for (const words of listing) for (const { food, says } of LEFT_OPEN) if (names(food, listedAs(besidesFree(words, says), own.called))) holds.add(food);
   // The page can not take back what the name says: "Almond Butter" is of almonds. Only of vegan cheese the names are those of real cheese.
   for (const words of its) for (const food of namedIn(words)) if ((!surely.has(food) || names(food, besidesFree(words, saysOf(food)).replace(ALSO_WITHOUT, " "))) && (food !== "milk" || REAL_MILK.test(besidesFree(words, /dairy|milk|vegan/i).replace(NOT_OF_MILK, " ")))) holds.add(food);
   for (const [, one, part, used, other] of joined.matchAll(MADE_WITH)) { const words = (one ?? part ?? used ?? other).replace(COMPARED, " ").replace(THEIR_ALLERGY, " "); for (const food of namedIn(words)) if (food !== "milk" || !free.has("milk") || REAL_MILK.test(besidesFree(words, /dairy|milk|vegan/i).replace(NOT_OF_MILK, " "))) holds.add(food); }
@@ -189,5 +205,5 @@ export function onPage(title: string, options: readonly string[], about: readonl
   }
   const usual = listed.some((words) => words.split(",").length > 2) ? [] : ALL.filter((food) => !free.has(food) && (its.some((words) => USUAL[food]?.test(words)) || (USUAL[food] && calledIn(sentences, USUAL[food]))));
   const copies = surely.has("milk") ? OF_A_COPY : /$^/;
-  return { free: [...free], surely: [...surely], holds: [...holds], warned: [...warned], usual, plants, told: called ? [] : sentences.flatMap((said) => NOT_IN_IT.test(said) || NEARBY.test(said) || SHARED.test(said) || MAY.test(said) ? [] : [withoutPlants(said).replace(COMPARED, " ").replace(FROM_A_NO, " ").replace(copies, " ")]), name: withoutPlants(its.join(", ")).replace(copies, " "), listed: listing.map(withoutPlants) };
+  return { free: [...free], surely: [...surely], holds: [...holds], warned: [...warned], usual, plants, told: called ? [] : sentences.flatMap((said) => NOT_IN_IT.test(said) || NEARBY.test(said) || SHARED.test(said) || MAY.test(said) ? [] : [withoutPlants(said).replace(LIKE_IT, " ").replace(FROM_A_NO, " ").replace(copies, " ")]), name: withoutPlants(its.join(", ")).replace(copies, " "), listed: listing.map((words) => listedAs(withoutPlants(words))) };
 }
