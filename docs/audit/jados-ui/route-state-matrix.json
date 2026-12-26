@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 28,
+    "routes": 29,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 127,
+    "total": 128,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -1621,6 +1621,20 @@
       "legacyDuplicateUnreachable": "unreachable",
       "legacyNotes": "Hardcoded false; legacy Sprout companion code still present",
       "evidence": ["app/settings/page.tsx:31,183"]
+    },
+    {
+      "id": "UI-124",
+      "category": "route",
+      "path": "app/pricing/page.tsx",
+      "route": "/pricing",
+      "howReached": "Direct link; also where a cancelled checkout returns. Not found while membership is off",
+      "statesPresent": ["static", "loading", "error"],
+      "verificationStatus": "present",
+      "targetHome": "Profile",
+      "legacyDuplicateUnreachable": "none",
+      "featureFlags": ["MEMBERSHIP_ENABLED"],
+      "a11yNotes": "One h1, each plan a labelled region; public auth-exempt route",
+      "evidence": ["app/pricing/page.tsx:9-15", "components/billing/Pricing.tsx"]
     },
     {
       "id": "UI-126",
