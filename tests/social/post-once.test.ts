@@ -27,7 +27,10 @@ const publish = async (over: Record<string, unknown> = {}) => {
   const res = await POST(req(URL_, "POST", { kind: "tip", caption: "Cook on Sunday", tribe: "sweet", requestId: REQUEST, ...over }));
   return { status: res.status, body: await res.json() as { post?: { id: string; caption: string; mediaUrl: string | null }; error?: string } };
 };
-const posts = () => state.db!.tables["social.posts"] as { id: string; status: string; author_profile_id: string; media_path?: string }[];
+const posts = () => state.db!.tables["social.posts"] as { id: string; status: string; author_profile_id: string; media_path?: string; poster_path?: string }[];
+/** Puts a photo in the private storage, as the phone does before each press. */
+const upload = (...paths: string[]) => { for (const path of paths) state.db!.storageFiles.set(path, Buffer.from(extraJpeg()).toString("base64")); };
+const stored = () => [...state.db!.storageFiles.keys()];
 
 beforeEach(() => {
   resetRateLimits();
@@ -48,19 +51,19 @@ describe("the same draft sent twice", () => {
   });
 
   it("keeps one post and one photo when both are being reviewed at once", async () => {
-    const db = state.db!, files = [`${ANN_PROFILE}/one.jpg`, `${ANN_PROFILE}/two.jpg`];
-    for (const f of files) db.storageFiles.set(f, Buffer.from(extraJpeg()).toString("base64"));
+    const files = [`${ANN_PROFILE}/one.jpg`, `${ANN_PROFILE}/two.jpg`], cover = (path: string) => path.replace(".jpg", "-cover.jpg");
+    for (const f of files) upload(f, cover(f));
     let open = () => {};
     const gate = new Promise<void>((resolve) => { open = resolve; });
     state.review = () => gate;
-    const both = files.map((mediaPath) => publish({ kind: "photo", mediaPath, mimeType: "image/jpeg" }));
+    const both = files.map((mediaPath) => publish({ kind: "photo", mediaPath, posterPath: cover(mediaPath), mimeType: "image/jpeg" }));
     await vi.waitFor(() => expect(state.reviews).toBe(2));
     open();
     const [a, b] = await Promise.all(both);
     expect([a.status, b.status]).toEqual([201, 201]);
     expect(a.body.post!.id).toBe(b.body.post!.id);
     expect(posts()).toHaveLength(1);
-    expect([...db.storageFiles.keys()]).toEqual([posts()[0].media_path]);
+    expect(new Set(stored())).toEqual(new Set([posts()[0].media_path, posts()[0].poster_path]));
   });
 
   it("does not bring back a post that was taken down, and says so", async () => {
@@ -71,6 +74,51 @@ describe("the same draft sent twice", () => {
     expect(posts().map((p) => p.status)).toEqual(["removed"]);
     posts()[0].status = "rejected";
     expect((await publish()).body.error).toBe("post_moderated");
+  });
+});
+
+describe("the photo that the second press uploads again", () => {
+  const photo = (name: string) => ({ kind: "photo", mediaPath: `${ANN_PROFILE}/${name}.jpg`, mimeType: "image/jpeg" });
+  const press = (name: string, over: Record<string, unknown> = {}) => { upload(photo(name).mediaPath); return publish({ ...photo(name), ...over }); };
+
+  it("goes away, and the post keeps its own", async () => {
+    const first = await press("one"), own = posts()[0].media_path;
+    upload(`${ANN_PROFILE}/cover.jpg`);
+    const again = await press("two", { posterPath: `${ANN_PROFILE}/cover.jpg` });
+    expect([again.status, again.body.post!.id]).toEqual([201, first.body.post!.id]);
+    expect(stored()).toEqual([own]);
+  });
+
+  it("goes away too when the post was taken down in the meantime", async () => {
+    await press("one");
+    posts()[0].status = "removed";
+    expect((await press("two")).body.error).toBe("post_removed");
+    expect(stored()).toEqual([posts()[0].media_path]);
+  });
+
+  it("goes away when the first press was saved and taken down during the review of the second", async () => {
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    state.review = () => gate;
+    const second = press("two");
+    await vi.waitFor(() => expect(state.reviews).toBe(1));
+    state.review = null;
+    await press("one");
+    posts()[0].status = "removed";
+    open();
+    expect((await second).body.error).toBe("post_removed");
+    expect(stored()).toEqual([posts()[0].media_path]);
+  });
+
+  it("stays when a post or the profile picture uses it, or when nobody can tell", async () => {
+    await press("one");
+    const db = state.db!, [mine, face, other] = [posts()[0].media_path!, `${ANN_PROFILE}/face.jpg`, `${ANN_PROFILE}/other.jpg`];
+    upload(face, other);
+    db.tables["social.profiles"].find((p) => p.public_profile_id === ANN_PROFILE)!.avatar_path = face;
+    expect((await publish({ ...photo("one"), mediaPath: mine, posterPath: face })).status).toBe(201);
+    db.setOnQuery(({ mode, key, filters }) => { if (mode === "select" && key === "social.posts" && filters.some((f) => f.kind === "in")) return { data: null, error: { message: "gone" } }; });
+    expect((await publish({ ...photo("one"), mediaPath: other })).status).toBe(201);
+    expect(stored()).toEqual([mine, face, other]);
   });
 });
 
