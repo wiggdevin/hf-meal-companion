@@ -1,7 +1,9 @@
 /** What a shop leaves open. It sends no label, so "Croissants" does not say that there is wheat, milk and egg in it, and no list of dishes is ever complete.
  *  So for somebody who may not eat one of these foods it is the other way round: the name has to say that the product is free of it (`name-claims.ts`).
  *  Not asked of a thing that nobody eats, a plain single food and a supplement that never has it. These are closed lists: every word of the name is known here, or the shop is asked. The description never clears a product, it only makes one doubtful. */
+import { lexiconMentions } from "@/lib/coach/reply-mentions";
 import { allKnown, COUNT, has, LEFT_OPEN, MASS, only, type OpenFood, VOLUME } from "@/lib/shopping/known-words";
+import type { Nature } from "@/lib/shopping/other-rules";
 import { textOf } from "@/lib/shopping/product-words";
 import { warnedOf } from "@/lib/shopping/shop-warnings";
 
@@ -36,6 +38,15 @@ function notEaten([title, ...more]: readonly string[], query: string, about: str
   const name = title.replace(/\bbuttery\s(?=soft\b)/i, " "), all = [name, ...more];
   if (A_SPORT.test(query) && allKnown(query, OF_SPORT, OF_GEAR) && (A_SPORT.test(name) || OF_GEAR_ONLY.test(`${name} ${about}`)) && !TO_EAT.test(about) && !FULL.test(about) && !A_MEAL.test(about.replace(/\benergy\s(?=gels?|bars?)/gi, "snack ").replace(OF_A_SHOE, " ")) && !all.some((words) => A_FOOD.test(words) || A_TREAT.test(words) || BY_WEIGHT.test(words))) return true;
   return (A_THING.test(name) || (A_VESSEL.test(name) && OF_THIS.test(name))) && all.every((words) => allKnown(words, OF_THINGS, ...(A_WEIGHT.test(name) ? [HEAVY] : []), OF_GEAR)) && !FULL.test(about) && (A_THING.test(name) || !A_MEAL.test(about));
+}
+
+/** What the closed lists above do not know, and no less a thing: "Stanley Quencher H2.0 Tumbler 40 oz". Its name has the word for a thing and none for a food, or they looked for a thing. That is not enough for an allergy. It is for a rule such as halal, where the answer is only a mark. */
+const MORE_MEALS = /\b(?:pork|lamb|veal|duck|turkey|steaks?|bacon|sausages?|hams?|salmon|cod|shrimps?|wings?|ribs?|belly|burgers?|patt(?:y|ies)|nuggets?|fillets?|strips|tenders|bowls?\sof|marinades?|rubs?|glazes?|oil|vinegar|salt|sugar|rice|onions?|garlic|potato\w*|vegetables?|veggies|kits?|refills?|pods)\b/i;
+function isGear([title, ...more]: readonly string[], query: string, about: string): boolean {
+  const names = [title, ...more].map((words) => words.replace(OF_THINGS, " ")), looked = A_THING.test(query) && allKnown(query, OF_THINGS, OF_GEAR), last = [...title.matchAll(OF_THINGS)].at(-1);
+  // "Air Fryer Samosas": what stands behind the thing is what they sell.
+  const ends = !!last && allKnown(title.slice(last.index + last[0].length), OF_THINGS, OF_GEAR, HEAVY) && (A_THING.test(title) || OF_THIS.test(`${title} ${about}`));
+  return (ends || (looked && !last)) && !FULL.test(about) && !TO_EAT.test(about) && !names.some((words) => A_FOOD.test(words) || MORE_MEALS.test(words) || A_TREAT.test(words) || lexiconMentions(words).length > 0);
 }
 
 /** Words of a warning, also in other languages. A food or a supplement with one of these is no longer plain: nobody here can read what it warns of. */
@@ -87,7 +98,7 @@ const NEEDS_FORM: readonly (readonly [string, readonly OpenFood[]])[] = [
 const LOOSE = "capsules?|caps|powders?|drops|liquid", FORM = `${LOOSE}|tablets?|softgels?|soft\\sgels?|gel\\s?caps|lozenges?|glycinate|bisglycinate|citrate|malate|threonate|l-threonate|taurate|picolinate|gluconate|oxide|\\d+(?:[.,]\\d+)*\\s?(?:mg|mcg|µg|iu)`;
 /** A taste of fruit adds none of these foods. Chocolate, vanilla and cream can, and a name with "protein", "shake" or "formula" is asked too. */
 const TASTES = "un-?flavou?red|flavou?r(?:ed)?|citrus|lemon|lime|lemonade|orange|(?:mixed\\s)?berry|(?:blue\\s)?raspberry|blueberry|strawberry|cherry|watermelon|grape|tropical|fruit\\spunch|peach|mango|apple|pineapple|salt|sugar[\\s-]free|zero\\ssugar|no\\ssugar|unsweetened";
-const SUPPLEMENT_WORDS = `${EVERYDAY}|monohydrate|hcl|nitrate|acetyl|sublingual|methylcobalamin|methylfolate|microni[sz]ed|creapure|high|strength|potency|absorption|extra|ultra|triple|double|daily|plus|and|with|for|per|men|women|adults|vegan|vegetarian|vegetable|veggie|complex|chelated?|buffered|packets?|sticks?|husks?|root|extract|rosea|[ld]|fib(?:er|re)|sleep|immune|bone|joint|heart|support|hydration|rose\\ships|black\\spepper|gluten[\\s-]free|dairy[\\s-]free|soy[\\s-]free|lab\\stested|third[\\s-]party\\stested|organic|natural|pure|bulk|non-gmo|bags?|jars?|bottles?|packs?|pouch|tub|\\d+\\s?servings|optimum\\snutrition|now(?:\\sfoods)?|thorne|myprotein|nutricost|bulksupplements|lmnt|nuun|nordic\\snaturals|solgar|nature\\smade|doctor['’]?s\\sbest|life\\sextension|jarrow`;
+const SUPPLEMENT_WORDS = `${EVERYDAY}|monohydrate|hcl|nitrate|acetyl|sublingual|methylcobalamin|methylfolate|microni[sz]ed|creapure|high|strength|potency|absorption|extra|ultra|triple|double|daily|plus|and|with|for|per|men|women|adults|vegan|vegetarian|vegetable|veggie|hypromellose|hpmc|complex|chelated?|buffered|packets?|sticks?|husks?|root|extract|rosea|[ld]|fib(?:er|re)|sleep|immune|bone|joint|heart|support|hydration|rose\\ships|black\\spepper|gluten[\\s-]free|dairy[\\s-]free|soy[\\s-]free|lab\\stested|third[\\s-]party\\stested|organic|natural|pure|bulk|non-gmo|bags?|jars?|bottles?|packs?|pouch|tub|\\d+\\s?servings|optimum\\snutrition|now(?:\\sfoods)?|thorne|myprotein|nutricost|bulksupplements|lmnt|nuun|nordic\\snaturals|solgar|nature\\smade|doctor['’]?s\\sbest|life\\sextension|jarrow`;
 /** What else is in a capsule. */
 const FILLERS = "ingredients?|other|(?:microcrystalline\\s|vegetable\\s)?cellulose|hypromellose|hpmc|capsules?|shell|(?:vegetable\\s)?magnesium\\sstearate|stearic\\sacid|silica|silicon\\sdioxide|rice\\s(?:flour|bran|concentrate)|water|purified|sunflower\\s(?:lecithin|oil)|citric\\sacid|ascorbic\\sacid|stevia|sucralose|monk\\sfruit|(?:sea\\s)?salt|(?:sodium|potassium|calcium|magnesium)\\s(?:chloride|citrate|bicarbonate)|ferrous\\sbisglycinate|l-?[a-z]+ine|none|as|from|contains?|per\\sserving|mg|g";
 const NAMED = [...SUPPLEMENTS.map(([name, open]) => ({ name: has(name), open, form: false })), ...NEEDS_FORM.map(([name, open]) => ({ name: has(name), open, form: true }))], OF_PILLS = only([...SUPPLEMENTS, ...NEEDS_FORM].map(([name]) => name).join("|"));
@@ -107,10 +118,27 @@ function supplement(said: readonly string[], about: string): readonly OpenFood[]
   return [...[...found, ...NAMED.filter(({ name }) => name.test(listed))].flatMap(({ open }) => open), ...(SOFT.test(words) ? ["soy", "peanut", "fish"] as const : []), ...(/\binstant/i.test(about) ? ["soy"] as const : []), ...(PRESSED.test(words) && !A_LOOSE.test(words) && !SOFT.test(words) ? ["milk"] as const : []), ...(/\bcollagen\b/i.test(words) && /\b(?:multi|types?|complex|joint)\b/i.test(words) ? ["egg"] as const : [])];
 }
 
-/** `open`: the foods that can be in this product without a word of it. `warned`: those that the shop warns of, whatever the name says. `said`: its title, then its flavour and options, and `options` the same with their names. `about`: what the shop writes of it. `promises`: what its name says that is not in it. */
-export function openIn({ said, query, about, promises, options = [] }: { said: readonly string[]; query: string; about: readonly string[]; promises: string; options?: readonly string[] }): { open: OpenFood[]; warned: readonly OpenFood[] } {
+/** Most capsules are of gelatin. "Vegetable capsules" and "hypromellose" are not. */
+const A_SHELL = has("capsules?|caps|soft-?\\s?gels?|gel\\s?caps"), OF_PLANTS = /\b(?:veg(?:gie|etable|etarian|an)?|plant(?:[\s-]based)?|cellulose)[\s-](?:cellulose\s)?(?:caps?|capsules?|shells?)\b|\bhypromellose\b|\bhpmc\b/i;
+/** Plants that omega-3 and glucosamine are made of too. */
+const SEA_FREE = /\b(?:alga[el]|flax\s?(?:seeds?)?|linseeds?|chia|hemp|perilla|ahiflower|walnuts?|corn|plant[\s-]based)\b/i;
+/** "Non-Vegetarian Capsules", "Not a Vegan Capsule", "Vegan: No". */
+export const NOT_OF_PLANTS = /\b(?:not|non|no|never|without|isn['’]?t|aren['’]?t)(?:\s(?:an?|in|for|yet|certified|suitable|100%))*[\s-]+(?:veg(?:gie|etable|etarian|an)?|plant|cellulose|hypromellose|hpmc)\b|\b(?:vegan|vegetarian|veggie)\b\s?[:?|–-]\s?(?:no\b|not\b|[❌✗✘])/i;
+/** "Zinc 50 mg 100 Count" does not say what it is, and most of these are capsules of gelatin. */
+const A_DOSE = has("\\d+(?:[.,]\\d+)*\\s?(?:mg|mcg|µg|iu)|\\d+\\s?(?:ct|count|pcs?|pieces?)"), NO_SHELL = has("powders?|tablets?|lozenges?|drops|liquid|sticks?|packets?|pouch|tinctures?|sprays?|chewables?|servings");
+/** What of an animal can be in a pill that does not say so: fish oil, the shells of shrimp in glucosamine, and the capsule itself. Also with a brand that is not known here. Only the name answers it: a page speaks of other products too ("also in vegetable capsules"). */
+const A_PILL = has("capsules?|caps|soft-?\\s?gels?|gel\\s?caps|tablets?|lozenges?|pills?");
+function ofAnimals(said: readonly string[], known: boolean): string[] {
+  const words = said.join(" | "); if (!known && !A_PILL.test(words)) return [];
+  const plants = !NOT_OF_PLANTS.test(words);
+  const open = NAMED.filter(({ name }) => name.test(words)).flatMap((one) => one.open), sea = plants && SEA_FREE.test(words) && !/\b(?:fish|krill|cod)\b/i.test(words) ? [] : [...(open.includes("fish") ? ["fish"] : []), ...(open.includes("shrimp") ? ["shellfish"] : [])];
+  return [...sea, ...((A_SHELL.test(words) || (known && A_DOSE.test(words) && !NO_SHELL.test(words))) && !(plants && OF_PLANTS.test(words)) ? ["gelatin"] : [])];
+}
+
+/** `known`: what it is when every word of its name is known here. `open`: the foods that can be in this product without a word of it. `warned`: those that the shop warns of, whatever the name says. `said`: its title, then its flavour and options, and `options` the same with their names. `about`: what the shop writes of it. `promises`: what its name says that is not in it. */
+export function openIn({ said, query, about, promises, options = [] }: { said: readonly string[]; query: string; about: readonly string[]; promises: string; options?: readonly string[] }): Nature & { open: OpenFood[]; warned: readonly OpenFood[] } {
   const names = said.slice(0, 12).map((words) => words.slice(0, 300).trim()), text = about.map(textOf).join(" ");
-  if (!names.length || notEaten(names, query, text)) return { open: [], warned: [] };
-  const open = plainFood(names, query, text) ?? supplement(names, text) ?? ALL;
-  return { open: LEFT_OPEN.filter(({ food, says }) => open.includes(food) && !says.test(promises)).map(({ food }) => food), warned: warnedOf([...about, ...options], names[0], promises) };
+  if (!names.length || notEaten(names, query, text)) return { known: names.length ? "thing" : null, gear: names.length > 0, ofAnimals: [], open: [], warned: [] };
+  const food = plainFood(names, query, text), pill = food ? null : supplement(names, text), open = food ?? pill ?? ALL;
+  return { known: food ? (MEAT.test(names[0]) && !food.length ? "meat" : food.includes("egg") ? "egg" : food.includes("fish") ? "fish" : "plant") : pill ? "supplement" : null, gear: isGear(names, query, text), ofAnimals: food ? [] : ofAnimals(names, !!pill), open: LEFT_OPEN.filter(({ food, says }) => open.includes(food) && !says.test(promises)).map(({ food }) => food), warned: warnedOf([...about, ...options], names[0], promises) };
 }

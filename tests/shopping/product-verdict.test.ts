@@ -14,10 +14,12 @@ const NO_RULES: ShoppingRuleContext = { profile: EMPTY_PROFILE, avoid: { refIds:
 const allergic = (...avoid_allergens: string[]) => ({ ...NO_RULES, profile: { ...EMPTY_PROFILE, avoid_allergens } }) as ShoppingRuleContext;
 const eats = (...preferenceFlags: string[]) => ({ ...NO_RULES, evidence: { status: "ready", preferenceFlags, facts: new Map() } }) as unknown as ShoppingRuleContext;
 const client = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { country_code: "US" }, error: null }) }) }) }) } as never;
+/** What they looked for. A plain food such as "Apples" counts only when they looked for that: else it can be a taste. */
+let looked = "snack";
 type Page = { title: string; text?: string; options?: Record<string, string>; price?: number };
 const search = async (pages: readonly Page[], sort?: "price", user = "u1") => {
   const products = pages.map(({ title, text = "", options = {}, price = 900 }) => ({ id: title, title, description: { html: text }, variants: [{ id: title, title: Object.values(options).join(" / ") || undefined, options: Object.entries(options).map(([name, label]) => ({ name, label })), price: { amount: price, currency: "USD" }, availability: { available: true }, url: "https://www.shop.example/products/p", seller: { name: "Corner Shop", domain: "corner.example" } }] }));
-  return findProducts(client, user, { query: "snack", ...(sort ? { sort } : {}) }, async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { structuredContent: { products } } })));
+  return findProducts(client, user, { query: looked, ...(sort ? { sort } : {}) }, async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { structuredContent: { products } } })));
 };
 /** "shown": the name says enough. "out": not shown. Otherwise the foods to look for. */
 const verdict = async (who: ShoppingRuleContext, title: string, text = "", options: Record<string, string> = {}) => {
@@ -99,7 +101,7 @@ describe("a product that its name does not clear", () => {
   it("is judged by every rule of a person, also when one of them is an allergy", async () => {
     const who = { ...allergic("gluten"), evidence: eats("no_shellfish").evidence } as ShoppingRuleContext;
     for (const [title, text] of [["Garlic Shrimp"], ["Lobster Bisque"], ["Gluten Free Shrimp Fried Rice"], ["Rice Bowl", "<p>Rice with shrimp.</p>"]]) expect(await verdict(who, title, text), title).toBe("out");
-    expect(await verdict(who, "Seaweed Chips")).toBe("gluten");
+    expect(await verdict(who, "Seaweed Chips")).toBe("gluten,shellfish"); expect(await verdict(who, "Brown Rice 5 lb")).toBe("shown");
   });
   it("stands behind the ones that their name clears, and the ones that nobody calls free of it come last", async () => {
     mocks.rules.mockResolvedValue(allergic("gluten"));
@@ -110,6 +112,102 @@ describe("a product that its name does not clear", () => {
   it("follows the rules of the person who asks", async () => {
     mocks.rules.mockImplementation(async (_client: unknown, user: string) => user === "one" ? allergic("gluten") : NO_RULES); const page = [{ title: "Seaweed Chips" }];
     expect((await search(page, undefined, "one")).products[0].check).toEqual(["gluten"]); expect((await search(page, undefined, "two")).products[0]).not.toHaveProperty("check");
+  });
+});
+
+/** A shop that does not say "mustard" says nothing about mustard. */
+describe("a rule that the words of a shop do not check", () => {
+  const profile = (over: object) => ({ ...NO_RULES, profile: { ...EMPTY_PROFILE, ...over } }) as ShoppingRuleContext;
+  const ofProfile = (profileId: string, ...facets: string[]) => profile({ profileRules: { asOf: new Date(), items: facets.map((facet) => ({ id: `${profileId}::${facet}`, profileId, facet, strength: "never", hardBasis: "user_rule", evidenceStrength: null, confirmation: "confirmed", expiresAt: null })) } });
+  const rows = async (want: string, list: readonly (readonly [who: ShoppingRuleContext, title: string, text?: string, options?: Record<string, string>])[]) => { for (const [who, title, text, options] of list) expect(await verdict(who, title, text, options), `${JSON.stringify(who.profile)} ${JSON.stringify(who.evidence)} | ${title} | ${text ?? ""} | ${JSON.stringify(options ?? {})}`).toBe(want); };
+  const plain: typeof rows = async (want, list) => { for (const one of list) { looked = one[1]; try { await rows(want, [one]); } finally { looked = "snack"; } } };
+  const ownRule = (text: string) => profile({ custom_rules: [{ id: "11111111-1111-4111-8111-111111111111", kind: "ingredient", text }, { id: "22222222-2222-4222-8222-222222222222", kind: "guidance", text: "eat slowly" }] });
+  it("gives the mark with its own name, and leaves the product out when the shop names it", async () => {
+    const list: [ShoppingRuleContext, string, string][] = [[allergic("mustard"), "mustard", "Honey Mustard Dressing"], [allergic("kiwi"), "kiwi", "Dried Kiwi Slices"], [ownRule("palm oil"), "palm oil", "Palm Oil Spread"], [profile({ banned_categories: ["onion_garlic"] }), "onion and garlic", "Red Onions"], [ofProfile("statin_grapefruit", "grapefruit_family"), "grapefruit", "Grapefruit Soda"], [eats("halal"), "a halal mark", "Pork Rinds"], [eats("kosher"), "a kosher mark", "Shrimp Chips"], [eats("no_pork"), "pork", "Smoked Ham"], [eats("no_beef"), "beef", "Beef Jerky"], [eats("pescatarian"), "meat", "Chicken Jerky"], [eats("low_fodmap"), "onion,garlic,beans", "Black Beans 1 lb"], [eats("no_shellfish"), "shellfish", "Shrimp Chips"], [ofProfile("allergy_crustacean", "crustacean_shellfish"), "shellfish", "Shrimp Chips"], [ofProfile("allergy_wheat", "contains_wheat"), "gluten", "Wheat Crackers"], [ofProfile("allergy_egg", "contains_egg"), "egg", "Egg Noodles"], [ofProfile("allergy_sesame", "contains_sesame"), "sesame", "Sesame Sticks"], [ofProfile("no_alcohol", "alcohol"), "alcohol", "Beer Bread Mix"]];
+    for (const [who, look, against] of list) { expect(await verdict(who, "Smoky BBQ Sauce"), look).toBe(look); expect(await verdict(who, against), against).toBe("out"); expect(await verdict(who, "Adjustable Dumbbell"), look).toBe("shown"); }
+    await rows("out", [[allergic("mustard"), "BBQ Sauce", "<p>Ingredients: tomato, vinegar, mustard seed.</p>"], [eats("halal"), "Snack Mix", "<p>Ingredients: rice, pork gelatin.</p>"]]);
+    await rows("gluten,mustard", [[allergic("mustard", "gluten"), "Smoky BBQ Sauce"]]); await rows("shown", [[NO_RULES, "Smoky BBQ Sauce"]]);
+  });
+  it("clears a plain food only for a rule that its name answers", async () => {
+    const RAW = "<p>Raw.</p>", diets = ["halal", "kosher", "no_pork", "no_beef", "pescatarian", "low_fodmap"].map((one) => eats(one)), answered = [...diets, allergic("mustard"), allergic("celery"), ofProfile("statin_grapefruit", "grapefruit_family"), ofProfile("no_alcohol", "alcohol"), ofProfile("lactation", "high_mercury_fish"), ofProfile("immunocompromised", "raw_or_undercooked_animal", "unpasteurized", "high_listeria_risk"), ofProfile("x", "blood_product"), ofProfile("allergy_mollusc", "mollusc"), ofProfile("jain", "honey")];
+    for (const who of answered) await plain("shown", [[who, "Brown Rice 5 lb"], [who, "Apples 3 lb"]]);
+    // A word for a group of foods says nothing about "Lemons", and nobody here knows the food behind "<name>".
+    for (const [word, title] of [["citrus", "Lemons 2 lb"], ["nightshades", "Tomatoes 2 lb"], ["legumes", "Red Lentils 1 lb"], ["alliums", "Garlic 1 lb"], ["caffeine", "Green Tea 100 g"], ["grains", "Brown Rice 5 lb"], ["sulfites", "Red Wine Vinegar 500 ml"], ["added sugar", "Honey 500 g"], ["corn", "Erythritol 1 lb"]]) await plain(word, [[allergic(word), title], [ownRule(word), title]]);
+    await plain("poultry", [[ownRule("poultry"), "Chicken Breast 2 lb", RAW]]);
+    for (const title of ["Garlic 1 lb", "Smoky BBQ Sauce"]) { await plain("the food of your allergy", [[ofProfile("allergy_other_named", "contains_allergen:<name>"), title]]); await plain("the food that you avoid", [[ofProfile("eosinophilic_esophagitis", "contains_ingredient:<name>"), title]]); }
+    await plain("a halal mark", [[eats("halal"), "Chicken Breast 2 lb", RAW], [eats("halal"), "Red Wine Vinegar 500 ml"], [ofProfile("halal", "pork", "alcohol", "blood_product"), "Beef Sausage"]]); await plain("a kosher mark", [[eats("kosher"), "Chicken Breast 2 lb", RAW], [eats("kosher"), "Salmon Fillets 1 lb", RAW]]);
+    await plain("raw or undercooked animal foods", ["Ground Beef 2 lb", "Salmon Fillets 1 lb", "Eggs 12 ct"].map((title) => [ofProfile("pregnancy", "raw_or_undercooked_animal"), title, RAW] as const)); await plain("alcohol", [[ofProfile("pregnancy", "alcohol"), "Red Wine Vinegar 500 ml"]]);
+    await plain("shown", [[eats("no_beef"), "Chicken Breast 2 lb", RAW], [eats("no_pork"), "Ground Beef 2 lb", RAW], [eats("pescatarian"), "Eggs 12 ct"], [eats("halal"), "Eggs 12 ct"]]);
+    for (const title of ["Sirloin Steak 2 lb", "Beef Brisket 5 lb", "Ground Beef 2 lb"]) await rows("out", [[eats("no_beef"), title, RAW], [eats("pescatarian"), title, RAW], [ofProfile("pollotarian", "red_meat"), title, RAW]]);
+    for (const title of ["Pork Chops 2 lb", "Ground Pork 1 lb"]) await rows("out", [[eats("no_pork"), title, RAW], [eats("halal"), title, RAW]]);
+    await plain("grain,legume", [[ofProfile("paleo", "contains_grain", "contains_ingredient:legume (beans, lentils)"), "Brown Rice 5 lb"]]);
+  });
+  it("asks of a pill what is in its kind, and of what it is made", async () => {
+    for (const title of ["Omega-3 1000mg Softgels", "Glucosamine Tablets", "Collagen Peptides", "Acme Labs Omega-3 1000 mg Softgels", "Glucosamine Chondroitin MSM Tablets"]) for (const who of ["vegan", "vegetarian"]) await rows("out", [[eats(who), title]]);
+    await rows("out", [[eats("no_shellfish"), "Glucosamine Tablets"]]); await rows("shown", [[eats("vegan"), "Vegan Omega-3 Softgels"], [eats("vegan"), "Algae Oil DHA Vegetable Capsules"], [eats("vegan"), "Vitamin D3 5000 IU Softgels Vegan"]]); await rows("fish,gelatin", [[eats("vegan"), "Vitamin D3 5000 IU Softgels"], [eats("vegetarian"), "Non-Vegan Vitamin D3 Capsules"]]);
+    for (const [who, look] of [["vegan", "gelatin"], ["vegetarian", "gelatin"], ["halal", "a halal mark"], ["no_pork", "pork"], ["pescatarian", "meat"]]) {
+      await rows("shown", [[eats(who), "Magnesium Glycinate 120 Vegetable Capsules"], [eats(who), "Magnesium Glycinate 120 Capsules Hypromellose"], [eats(who), "Creatine Monohydrate Powder 500 g"]]);
+      // A page speaks of other products too.
+      for (const text of ["", "<p>Not in vegetable capsules.</p>", "<p>Also available in vegetable capsules.</p>"]) await rows(look, [[eats(who), "Magnesium Glycinate 120 Capsules", text]]);
+    }
+    await rows("a halal mark", [[eats("halal"), "Vitamin B12 Liquid Drops"]]);
+  });
+  it("asks the profile of a vegetarian or a vegan the same as that choice", async () => {
+    const titles = ["Tomato Soup", "Eggs 12 ct", "Honey 500 g", "Gummy Bears", "Magnesium 120 Capsules", "Beef Jerky", "Smoked Salmon", "Creamy Pasta Sauce", "Omega-3 1000mg Softgels", "Cheddar Style Block"], vegetarian = ["meat", "fish_seafood", "gelatin"], vegan = ["animal_product", "gelatin", "honey", "insect_derived"];
+    for (const title of titles) for (const [way, one] of [["vegetarian", ofProfile("vegetarian_lacto_ovo", ...vegetarian)], ["vegetarian", ofProfile("hindu_vegetarian", ...vegetarian, "beef")], ["vegan", ofProfile("vegan", ...vegan)]] as const) for (const text of ["", "<p>Our recipe is vegan.</p>"]) expect(await verdict(one, title, text), `${way} ${title} ${text}`).toBe(await verdict(eats(way), title, text));
+    await rows("egg", [[ofProfile("lacto_vegetarian", ...vegetarian, "contains_egg"), "Tomato Soup"]]); await rows("out", [[ofProfile("lacto_vegetarian", ...vegetarian, "contains_egg"), "Eggs 12 ct"]]);
+  });
+  it("takes the word of the shop for halal and kosher only when it says so of all of it", async () => {
+    const [halal, kosher] = [eats("halal"), eats("kosher")];
+    await rows("shown", [[halal, "Halal Beef Sausage"], [halal, "Halal Beef Sausage, 2 lb"], [halal, "Halal Beef Sausage", "<p>No pork, no alcohol, 100% halal.</p>"], [kosher, "Kosher Beef Franks"], [eats("no_pork"), "Halal Beef Sausage"], [ofProfile("kosher", "pork", "shellfish", "mixes_meat_and_dairy"), "Kosher Beef Franks"]]);
+    await rows("a halal mark", [...["Beef Sausage", "Halal Style Beef Sausage", "Halal & Regular Beef Sausage", "Non-Halal Beef Sausage", "Halal White Sauce", "Halal Street Food Spice Mix", "Halal Cart Chicken"].map((title) => [halal, title] as const), ...["Not halal certified.", "Halal option on request.", "We cannot guarantee that this is halal.", "Halal certification pending.", "Halal: no"].map((text) => [halal, text.includes("option") ? "Beef Sausage" : "Halal Beef Sausage", `<p>${text}</p>`] as const),
+      [halal, "Halal Beef Sausage", "", { Certified: "No" }],
+      ...["Beef Pizza with Halal Pepperoni", "Beef Sausage in Halal Casing", "Marshmallow Treats with Halal Gelatin", "Halal Over Rice Seasoning"].map((title) => [halal, title] as const), ...["Halal? Unfortunately not.", "Unsuitable for a halal diet.", "Halal: N/A", "Halal certificate no longer valid.", "We do not hold a halal certificate.", "Halal only where stated on the pack."].map((text) => [halal, "Halal Beef Sausage", `<p>${text}</p>`] as const),
+      // An option is about a flavour, a dip or one of two meats as often as about all of it.
+      ...["Type", "Dip", "Meat", "Extra"].map((name) => [halal, "Beef Sausage", "", { [name]: "Halal" }] as const)]);
+    await rows("a kosher mark", ["Kosher Dill Pickles", "Kosher Spears", "Acme Kosher Garlic Pickles", "New York Kosher Deli Mustard", "Beef Jerky Kosher Himalayan Salt", "Kosher Sea Salt Crackers", "Kosher Baby Wholes", "Kosher Hamburger Chips", "Zesty Garlic Kosher", "Kosher Salted Pretzels", "Kosher Rub Beef Jerky", "Beef Sausage with Kosher Mustard"].map((title) => [kosher, title] as const));
+    await rows("pork", [[eats("no_pork"), "Beef Pizza", "", { Topping: "Halal" }]]);
+  });
+  it("does not clear a product for an allergy that stands among the conditions only", async () => {
+    const ill = (...conditions: string[]) => profile({ conditions });
+    await rows("gluten", [[ill("celiac disease"), "Flour Tortillas"], [ill("Coeliac"), "Smoky BBQ Sauce"]]); await rows("peanuts", [[ill("Peanut allergy"), "Peanut Butter"]]); await rows("the food of your allergy", [[ill("food allergies"), "Smoky BBQ Sauce"]]);
+    await rows("shown", [[ill("no known allergies"), "Smoky BBQ Sauce"], [ill("type 2 diabetes"), "Smoky BBQ Sauce"], [profile({ conditions: ["celiac disease"], avoid_allergens: ["gluten"] }), "Gluten Free Crackers"], [ownRule("gluten"), "Gluten Free Crackers"]]); await rows("milk", [[ownRule("Milk"), "Smoky BBQ Sauce"]]);
+    await rows("the kind of tuna", [[ill("pregnancy"), "Tuna Salad Kit"]]); await rows("shown", [[ill("pregnancy"), "Skipjack Tuna Pouch"]]);
+  });
+  it("does not clear the food itself", async () => {
+    // "Celery 1 lb" is a plain food, and it is celery.
+    for (const [word, title] of [["celery", "Celery 1 lb"], ["mustard", "Mustard 500 g"], ["grapefruit", "Grapefruit 4 ct"]]) { await plain(word, [[profile({ conditions: [`${word} allergy`] }), title]]); for (const who of [allergic(word), ownRule(word)]) { mocks.rules.mockResolvedValue(who); expect((await search([{ title }])).products, title).toEqual([]); } await plain("shown", [[profile({ conditions: [`${word} allergy`] }), "Brown Rice 5 lb"]]); }
+    await plain("kiwi", [[allergic("kiwi"), "Kiwifruit 1 lb"]]);
+    await plain("onion,garlic,beans", [[eats("low_fodmap"), "Yellow Peas 1 lb"]]);
+  });
+  it("marks a food of one of the nine groups where that group can be, and no plain food", async () => {
+    for (const word of ["walnut", "salmon", "crab", "tofu", "barley", "tahini"]) { await plain("shown", [[allergic(word), "Brown Rice 5 lb"], [allergic(word), "Apples 3 lb"], [allergic(word), "Adjustable Dumbbell"]]); await rows(word, [[allergic(word), "Protein Bar"]]); }
+    await rows("shown", [[allergic("walnut"), "Nut Free Granola"], [ownRule("lactose"), "Lactose Free Milk"]]); await rows("lactose", [[ownRule("lactose"), "Cheddar Cheese"]]); await rows("out", [[allergic("walnut"), "Walnut Bread"]]);
+  });
+  it("reads a condition for the food that it names, once", async () => {
+    const ill = (...conditions: string[]) => profile({ conditions });
+    await rows("nuts,seed", [[ill("nut and seed allergy, not eggs"), "Protein Bar"]]); await rows("nuts", [[{ ...ill("walnut allergy"), profile: { ...ill("walnut allergy").profile, avoid_allergens: ["tree-nut"] } } as ShoppingRuleContext, "Protein Bar"]]);
+    await rows("gluten", [["coeliac (not confirmed)"], ["no known allergies", "coeliac"], ["no known allergies, coeliac"], ["non-celiac gluten sensitivity"]].map((list) => [ill(...list), "Protein Bar"] as const));
+    // No list here knows lupin or annatto. A food too few is worse than a mark too many.
+    for (const [text, look] of [["lupin allergy", "lupin"], ["severe allergy to annatto", "annatto"], ["Allergic to kiwi, annatto and MSG", "kiwi,annatto,msg"], ["type 2 diabetes and sulfite allergy", "sulfite"], ["oral allergy syndrome", "the food of your allergy"]]) await rows(look, [[ill(text), "Protein Bar"]]);
+    await rows("shown", ["Allergies: none", "None (no allergies)", "outgrown egg allergy", "penicillin allergy", "Seasonal allergies", "allergic to cats", "hay fever and allergic rhinitis", "statin intolerance", "chemical sensitivity", "impaired glucose tolerance", "cold intolerance"].map((one) => [ill(one), "Protein Bar"] as const));
+  });
+  it("asks for gelatin when a pill says no form, and when only its capsule is vegan", async () => {
+    for (const title of ["Magnesium 400 mg 180 Count", "Melatonin 5 mg 120 ct", "Vitamin C 1000 mg", "Biotin 10000 mcg"]) await rows("gelatin", [[eats("vegetarian"), title]]);
+    for (const title of ["Magnesium Non-Vegetarian Capsules", "Vitamin C 1000 mg Non Vegetarian Capsules"]) expect(await verdict(eats("vegetarian"), title), title).toMatch(/gelatin|^out$/);
+    for (const [title, text] of [["Bovine Collagen Vegan Capsules"], ["Marine Collagen Vegan Capsules"], ["Beef Liver Vegan Capsules"], ["Cod Liver Oil Vegan Capsules"], ["Krill Oil Vegan Softgels"], ["Magnesium 120 Vegetable Capsules", "<p>Ingredients: magnesium oxide, gelatin.</p>"]]) { await rows("out", [[eats("vegan"), title, text]]); expect(await verdict(eats("no_pork"), title, text), title).toBe("pork"); }
+    // Of a plant, so nothing of a fish is in it. Its capsule can still be of gelatin.
+    for (const title of ["Flaxseed Omega-3 Softgels", "Omega-3 from Algae Capsules", "Corn Glucosamine Capsules"]) await rows("gelatin", [[eats("vegetarian"), title]]);
+    await rows("shown", [[eats("vegetarian"), "Flaxseed Omega-3 Softgels", "<p>Vegan.</p>"], [eats("vegetarian"), "Algal DHA 200 mg Vegetable Capsules"]]);
+    for (const text of ["", "<p>Vegan: No</p>", "<p>Never vegan.</p>"]) expect(await verdict(eats("vegetarian"), "Omega-3 Softgels Never Vegan", text), text).toMatch(/^(?:out|fish,shellfish,gelatin)$/);
+  });
+  it("asks nothing of a thing that nobody eats, and still asks of food with the word for one in its name", async () => {
+    for (const title of ["Adjustable Dumbbell", "Instant Vortex Plus 6 Quart", "Vegan Leather Belt"]) { looked = "air fryer"; try { await rows("shown", [[eats("halal"), title], [allergic("mustard"), title]]); } finally { looked = "snack"; } }
+    looked = "air fryer"; try { await rows("a halal mark", [[eats("halal"), "Air Fryer Samosas"]]); } finally { looked = "snack"; }
+  });
+  it("reads odd stored rules without a fall", async () => {
+    await rows("kiwi", [[profile({ avoid_allergens: [null, "", "  ", "kiwi"], banned_categories: [null, ""], conditions: [null, ""], custom_rules: [null, {}] }), "Smoky BBQ Sauce"]]); await rows("constructor", [[ofProfile("odd", "constructor"), "Smoky BBQ Sauce"]]);
+    const start = performance.now(); for (const text of ["no-no-", "not a ", "halal is ", "certified "]) await rows("shown", [[eats("halal"), "Halal Beef Sausage", `<p>${text.repeat(6_000)}</p>`]]); expect(performance.now() - start).toBeLessThan(3_000);
   });
 });
 

@@ -131,7 +131,8 @@ describe("a food on their Avoid list", () => {
   });
   it("reads a long list in one way only, so that no shop can hold up the search", () => {
     const longs: [string, string, string][] = [["Our facility handles ", "sesame seeds ", "daily."], ["We also process nuts, ", "milk, sesame seeds, ", "and more."], ["Free from: fish, ", "meat, ", "x"], ["Free of dairy, ", "added sugar, ", "x"], ["No gluten, ", "palm oil, ", "x"], ["Great with raisins ", "thyme ", "x"],
-      ["Gluten free ", "cake flour ", "cakey"], ["Vegan ", "crab sticks ", "crabby"], ["Dairy free ", "dark chocolate chip ", "x"], ["Tastes like jasmine, ", "two swiss, ", "x"], ["Perfect on ", "grilled cheese sandwiches, ", "x"], ["Vegan ", "milk cream cheesecakes ", "x"], ["With ", "mahi mahi broth ", "x"], ["Snickers ", "bread crumbs ", "x"]];
+      ["Gluten free ", "cake flour ", "cakey"], ["Vegan ", "crab sticks ", "crabby"], ["Dairy free ", "dark chocolate chip ", "x"], ["Tastes like jasmine, ", "two swiss, ", "x"], ["Perfect on ", "grilled cheese sandwiches, ", "x"], ["Vegan ", "milk cream cheesecakes ", "x"], ["With ", "mahi mahi broth ", "x"], ["Snickers ", "bread crumbs ", "x"],
+      ["Free of ", "milk, ", "x"], ["Free of ", "soy, ", "x"], ["Great on ", "cookies and cream and ", "x"], ["Free of ", "palm oil, ", "ten sentences."]];
     for (const [start, again, end] of longs) for (const times of [30, 200]) {
       const text = start + again.repeat(times) + end, title = `Gluten Free, Vegan ${again.repeat(12)}`.trim(), at = performance.now(), promises = promisedBy(title, []);
       ofItsKind(title, promises); contentsOf(ofItsKindIn(text, ["crackers"], "Gluten Free, Vegan", "Gluten Free Vegan Crackers")); openIn({ said: [title], query: "crackers", about: [text], promises }); onPage(title, [again.repeat(12)], [text]);
