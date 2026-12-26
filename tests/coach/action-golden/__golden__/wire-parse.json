@@ -594,6 +594,38 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "log_meal",
+      "date": "2026-09-18",
+      "slot": "meal-3",
+      "title": "Eggs",
+      "items": [
+        {
+          "name": "eggs",
+          "grams": 50
+        }
+      ],
+      "instead": true
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "log_meal",
+      "date": "2026-09-18",
+      "slot": "meal-3",
+      "title": "Eggs",
+      "items": [
+        {
+          "name": "eggs",
+          "grams": 50
+        }
+      ],
+      "at": "12:30"
+    }
+  },
+  {
     "ok": false
   },
   {

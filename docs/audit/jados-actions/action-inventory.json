@@ -29,7 +29,7 @@
       "confirmation": "yes (components/coach/blocks/log_draft.tsx:95 user Save tap; none for Dash log_meal direct apply — lib/coach/actions/confirm.ts:18)",
       "idempotencyKey": "yes (lib/server/log.ts:63 opIdFor(entry_id, base_rev); components/coach/blocks/log_draft.tsx:70 deterministic; DEFECT JG-004: lib/coach/apply-log.ts:71 mints randomUUID per call)",
       "revisionOrStalenessCheck": "yes (lib/server/log.ts:63 base_rev CAS via apply_sync_op)",
-      "undo": "yes (lib/coach/apply-log.ts:110 undoLog; lib/server/coach-undo.ts:138)",
+      "undo": "yes (lib/coach/apply-log.ts:81 undoLog; lib/coach/apply-instead.ts:37 backToPlan when it took the place of the planned meal, phone only; lib/server/coach-undo.ts:138)",
       "policyOrAllergyCheckAtExecution": "yes (lib/coach/log-policy.ts:29 flags/notes at Dash grounding; none at /api/log/commit execution)",
       "offlineBehaviour": "Queues log_entries sync op in IndexedDB outbox (lib/log-commit-client.ts) and projects local extra",
       "existingTest": "tests/capture/commit-capture.test.ts, tests/coach/apply-client.test.ts, tests/coach/blocks-client/log-draft.test.tsx",
@@ -1917,9 +1917,9 @@
     {
       "id": "ACT-077",
       "description": "Mark a planned meal as eaten, or take the mark off",
-      "ownerModule": "lib/plan-day-client.ts:147",
+      "ownerModule": "lib/plan-day-client.ts:160",
       "entryPoints": {
-        "ui": "app/page.tsx:232 -> lib/plan-day-client.ts:147",
+        "ui": "app/page.tsx:232 -> lib/plan-day-client.ts:160",
         "dash": "lib/coach/actions/mark-eaten.ts:1 -> lib/coach/apply-eaten.ts:25",
         "mcp": "none",
         "native": "none"

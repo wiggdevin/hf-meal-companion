@@ -55,6 +55,7 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a36", { kind: "log_workout", modality: "strength", start: "2026-09-17T22:00:00.000Z", end: "2026-09-17T22:45:00.000Z", tz: "America/New_York" }),
   act("a37", { kind: "correct_amount", entryId: ENTRY, what: "Lunch at 12:30", foods: [{ name: "chicken breast", grams: 200, itemId: REF1, was: 150 }, { name: "Rice", grams: 75.5, itemId: REF2, was: 100 }] }),
   act("a38", { kind: "mark_eaten", date: TODAY, slot: "meal-2" }), act("a39", { kind: "mark_not_eaten", date: "2026-09-17", slot: "meal-5" }),
+  act("a40", { kind: "log_meal", date: TODAY, slot: "meal-3", title: "Chicken", at: "12:30", items: [chicken], instead: true }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -116,6 +117,7 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("log_workout", { numericArgs: [30] }), w("log_workout", { name: "Run" }), w("log_workout", { name: "Run", numericArgs: [30, 12, 0] }), w("log_workout", { name: "Run", date: "yesterday", numericArgs: [30, 0, 0] }),
   w("correct_amount", { entryId: ENTRY, items: [{ name: "chicken", grams: 200 }] }), w("correct_amount", { entryId: ENTRY, items: [{ name: "rice", grams: 0 }] }), w("correct_amount", { entryId: ENTRY }), w("correct_amount", { items: eggs50 }),
   w("mark_eaten", { date: TODAY, slot: "meal-2" }), w("mark_eaten", { slot: "meal-2" }), w("mark_not_eaten", { date: TODAY }), w("mark_not_eaten", { date: TODAY, slot: "snack" }),
+  w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, stringArgs: ["", "", "instead"] }), w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, stringArgs: ["12:30"], numericArgs: [1] }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 

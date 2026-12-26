@@ -631,6 +631,32 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a40",
+      "flagged": [],
+      "kind": "log_meal",
+      "date": "2026-09-18",
+      "slot": "meal-3",
+      "title": "Chicken",
+      "items": [
+        {
+          "name": "chicken",
+          "foodRefId": "3f1b1a2c-0000-4000-8000-000000000011",
+          "catalogFoodRevisionId": 77,
+          "kcalPer100g": 165,
+          "proteinPer100g": 31,
+          "carbsPer100g": 0,
+          "fatPer100g": 3.6,
+          "verdict": "allowed",
+          "grams": 150
+        }
+      ],
+      "at": "12:30",
+      "instead": true
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

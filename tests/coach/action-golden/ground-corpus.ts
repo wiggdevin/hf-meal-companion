@@ -70,4 +70,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "log_workout", name: "run", minutes: 30, distance: "3 mi", effort: 6 }, { kind: "log_workout", name: "Leg day", at: "7 am", minutes: 45, sport: "strength" }, { kind: "log_workout", name: "Leg day" },
   { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs", grams: 120.04 }] }, { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs" }] }, { kind: "correct_amount", entryId: ENTRY }, { kind: "correct_amount", entryId: REF1, items: [{ name: "eggs", grams: 10 }] },
   { kind: "mark_eaten", date: "2026-09-16", slot: "meal-2" }, { kind: "mark_eaten", date: "2026-09-19", slot: "meal-2" }, { kind: "mark_not_eaten", date: "2026-09-17", slot: "meal-5" },
+  lm("meal-3", [it("chicken", 150)], { title: "Chicken" }, { instead: true }),
 ] as CoachActionInput[];
