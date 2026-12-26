@@ -27,4 +27,4 @@ drop table if exists public.household_invitations;
 drop table if exists public.household_members;
 drop table if exists public.households;
 drop function if exists public._household_grant_log();
-drop function if exists public._household_member_lock();
+drop function if exists public._household_lock();

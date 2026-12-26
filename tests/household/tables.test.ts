@@ -70,7 +70,7 @@ describe.skipIf(!HAS_DB)("household tables", () => {
     expect(runSql(`select p.proname || ':' || has_function_privilege('anon', p.oid, 'execute') || ':'
       || has_function_privilege('authenticated', p.oid, 'execute') || ':' || has_function_privilege('service_role', p.oid, 'execute')
       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^_?household_' order by p.proname collate "C"`).split("\n"))
-      .toEqual(["_household_grant_log:false:false:false", "_household_member_lock:false:false:false",
+      .toEqual(["_household_grant_log:false:false:false", "_household_lock:false:false:false",
         ...["accept", "create", "invite", "leave", "remove"].map((f) => `household_${f}:false:false:true`)]);
   });
 
@@ -224,12 +224,41 @@ describe.skipIf(!HAS_DB)("the end of a membership", () => {
     expect([grants(organizer), members(householdOf(organizer))]).toEqual([0, 1]);
   });
 
-  it("takes the household's lock when only the row is deleted, as account deletion does", () => {
-    const [, b] = household(1);
-    const lock = (who: string) => runSql(`begin; delete from public.household_members where user_id = '${who}';
-      select 'locks:' || count(*) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid(); rollback`);
-    expect(lock(b)).toContain("locks:1");
-    expect(lock(person())).toContain("locks:0");
+  // The first session holds the lock before the second one starts, and touches the second one's rows afterwards.
+  it.each([
+    ["removing a member", (o: string, b: string) => `select public.household_remove('${o}', '${b}')`, 1],
+    ["that member leaving", (_: string, b: string) => `select public.household_leave('${b}')`, 1],
+    ["the organizer closing it", (o: string) => `select public.household_leave('${o}')`, 1],
+    ["the organizer closing it", (o: string) => `select public.household_leave('${o}')`, 0],
+    ["a grant to that member", (o: string, b: string) => `delete from public.household_grants where owner_id = '${b}'; ${
+      grantSql("HOUSEHOLD", o, b, "shopping_list")}`, 1],
+  ] as const)("%s and an account deletion at the same moment both finish", async (_, sql, deleted) => {
+    const people = household(2);
+    const [organizer, b, c] = people;
+    const id = householdOf(organizer);
+    const results = await Promise.allSettled([
+      psql(`begin; set local role service_role; select status from public.household_invite('${organizer}', '${hash()}', 6);
+        select pg_sleep(0.4); ${sql(organizer, b).replace("HOUSEHOLD", id)}; commit`),
+      psql(`select pg_sleep(0.1); set role service_role; select public.delete_account('${people[deleted]}') ->> 'status'`)]);
+    expect(results.map((r) => (r.status === "rejected" ? String(r.reason) : r.status))).toEqual(["fulfilled", "fulfilled"]);
+    expect([grants(people[deleted]), householdOf(people[deleted])]).toEqual([0, ""]);
+    expect(grants(c)).toBe(members(id) === 2 ? 2 : 0);
+  });
+
+  it("every change of a member, an invitation or a grant takes the one lock first", () => {
+    const [organizer, b] = household(1);
+    const id = householdOf(organizer);
+    for (const change of [
+      `delete from public.households where id = '${id}'`,
+      `delete from public.household_members where user_id = '${b}'`,
+      `delete from public.household_members where user_id = '${randomUUID()}'`,
+      `delete from public.household_invitations where household_id = '${id}'`,
+      `delete from public.household_grants where owner_id = '${b}'`,
+      grantSql(id, b, organizer, "shopping_list"),
+    ]) {
+      expect(runSql(`begin; ${change}; select 'locks:' || count(*) from pg_locks
+        where locktype = 'advisory' and pid = pg_backend_pid(); rollback`), change).toContain("locks:1");
+    }
   });
 });
 

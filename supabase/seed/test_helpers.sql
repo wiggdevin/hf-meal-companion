@@ -59,7 +59,7 @@ begin
     grant select on table public.household_grant_log to service_role;
     grant select, insert, delete on table public.households, public.household_members,
       public.household_invitations, public.household_grants to service_role;
-    revoke all on function public._household_grant_log(), public._household_member_lock() from service_role;
+    revoke all on function public._household_grant_log(), public._household_lock() from service_role;
   end if;
   if exists (select 1 from pg_namespace where nspname = 'social') then
     grant usage on schema social to service_role;

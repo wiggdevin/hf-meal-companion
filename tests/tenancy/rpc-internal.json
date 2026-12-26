@@ -136,11 +136,11 @@
     "table": "household_grants",
     "trigger": "household_grants_log"
   },
-  "_household_member_lock()": {
+  "_household_lock()": {
     "class": "private_trigger",
     "table": "household_members",
-    "trigger": "household_members_lock",
+    "trigger": "household_lock",
     "definer": false,
-    "reason": "Security invoker on purpose: it only takes the household's advisory lock before a membership ends."
+    "reason": "Security invoker on purpose: it only takes the advisory lock that orders every change of household rows."
   }
 }
