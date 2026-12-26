@@ -74,6 +74,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
           ["Price", listing.weekFrom && listing.weekTo && priceText({ weekFrom: listing.weekFrom, weekTo: listing.weekTo })], ["In their words", listing.about]]
           .map(([k, v]) => <div key={k} className="flex flex-col"><dt className="text-tiny text-muted">{k}</dt><dd className="m-0 break-words">{v || "Missing"}</dd></div>)}
       </dl>
+      <p className="m-0 text-caption text-muted">Read their words for promises about allergies and health, and for titles nobody proved. The app does not catch them all.</p>
       {kinds.map((kind) => {
         const of = chef.checks.filter((c) => c.kind === kind && (c.fits || c.state === "verified")), paper = kind === "food_safety" || kind === "kitchen" || kind === "insurance";
         const [good, waiting, refused] = (["verified", "given", "refused"] as const).map((state) => of.find((c) => c.state === state));

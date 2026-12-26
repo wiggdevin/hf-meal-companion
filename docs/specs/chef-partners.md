@@ -95,8 +95,8 @@ Deleting the account deletes the chef's row, papers, leads and reports.
 
 ## What a chef writes
 `lib/chefs/words.ts` holds one set of rules for the phone and the server. The usual ways to promise something
-about allergies or health are refused, and so are a link, an email or a phone number outside the contact
-step. The line on a featured card holds to the same rule. No list of words is complete: a reviewer reads
+about allergies or health are refused, and so are titles and certificates, which nobody can check in a text, and a
+link, an email or a phone number outside the contact step. The line on a featured card holds to the same rule. No list of words is complete: a reviewer reads
 every listing after that.
 
 ## API

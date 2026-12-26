@@ -20,10 +20,17 @@ it.each(["All meals are gluten-free", "Gluten\u2011free bowls", "nut free kitche
   "Every meal is free from food allergens.", "free of hidden gluten", "free from other allergens", "Free of refined sugar, gluten and dairy.",
   "My food doesn't contain gluten.", "It doesn\u2019t contain dairy", "No sugar, gluten or dairy in anything I cook.", "no added sugar or gluten", "Suitable for celiacs",
   "Great for diabetics", "Gluten-free delivery in Austin", "nut-free delivery meals", "gluten-free samples", "Gluten free tasting menu",
-  "Clients were cured of diabetes by my food"])(
+  "Clients were cured of diabetes by my food", "Gluten - free delivery", "Dairy \u2013 free samples", "Nut - free tasting on Friday", "No cross-contamination in my kitchen",
+  "I avoid cross contact", "Zero cross\u200b-contamination", "Lowers blood sugar", "Good for your cholesterol", "Keeps insulin steady", "Boosts immunity", "A 5-day detox menu",
+  "My gluten-free range changes every week", "A dairy-free range of cakes", "nut-free range of snacks", "Dairy - free delivery", "Fresh food. Wheat - free samples", "Meals that detoxify you",
+  "Gentle detoxification", "Balances blood sugars", "Low-cholesterol dinners", "For stable blood sugar", "Egg-free range of cakes", "Steadies your blood  sugar", "Autoimmune friendly", "Immunity-boosting soups", "Cholesterol lowering bowls",
+  "Helps with high blood pressure", "Supports your immune system", "We prevent any cross contamination", "Never any risk of cross-contact"])(
   "refuses the promise in %j", (text) => expect(wordsProblem(text)).toMatch(/promises about allergies or health/));
 it.each(["Grilled fish, eggs and milk bread", "Sweet treats on Friday", "House cured ham and smoked fish", "I cook nut roasts, soy glazed salmon and cheese",
-  "Fresh fish\nFree delivery in Austin", "Eggs - free range, from a farm nearby", "Eggs - free-range, from a farm nearby", "Smoked fish \u2013 free tasting on Friday",
+  "Butter and cheese from a local dairy - free delivery in Austin", "We mill our own wheat - free delivery on Sundays", "Local dairy - free-range eggs", "Eggs free range, from a farm nearby", "My father had high blood pressure, and he loved my soups.", "Dairy - free-range eggs too",
+  "I cook with nuts, so cross-contamination can happen.", "Cross contact is possible in my kitchen", "No detox, no diets, just dinner", "Nobody is immune to my chocolate cake",
+  "My mother had high cholesterol, so I learned to cook.", "Gift certificates for a week of dinners", "Certified Black Angus beef", "Certified-Angus burgers",
+  "Fresh fish\nFree delivery in Austin", "Roasted nuts - free tasting on Friday", "Soy glazed fish - free delivery", "Certified Angus beef", "Cooked under pressure, never in a rush", "Blood orange salad",  "Eggs - free range, from a farm nearby", "Eggs - free-range, from a farm nearby", "Smoked fish \u2013 free tasting on Friday",
   "Fresh fish - free samples on your first order.", "No frozen fish", "No frozen meat or fish", "Meals are safe for 3-4 days in the fridge.",
   "Meals are safe for 3 to 4 days in the fridge when kept cold.", "Containers are safe for reheating in the microwave and the oven.",
   "I was treated for cancer in 2015 and learned to cook for myself.", "Healing after an illness taught me to cook simple food.",
@@ -32,11 +39,14 @@ it.each(["Grilled fish, eggs and milk bread", "Sweet treats on Friday", "House c
   "keeps ordinary words: %j", (text) => expect(wordsProblem(text)).toBeNull());
 it("reads the longest text at once, also one made to be slow", () => {
   const start = performance.now();
-  for (const part of ["sugar, ", "no sugar, salt, ", "free from any all added the ", "gluten - ", "treat a ", "safe for 3 to 4 ", "a.b-", "1 2 3 "]) wordsProblem(part.repeat(200).slice(0, 600));
+  for (const part of ["sugar, ", "no sugar, salt, ", "free from any all added the ", "gluten - ", "treat a ", "safe for 3 to 4 ", "boost your own good ", "no never without ", "wheat, ", "low ", "a.b-", "1 2 3 "]) wordsProblem(part.repeat(200).slice(0, 600));
   expect(performance.now() - start).toBeLessThan(500);
 });
 it.each(["Write me at a@b.co", "see www.example.com", "find me on mychef.com", "Call 512-555-0100", "call (512) 555 0100", "I am @mychef on there", "linktr.ee/mychef", "512/555/0100"])(
   "sends a way around the contact step back: %j", (text) => expect(wordsProblem(text)).toMatch(/contact step/));
+
+it.each(["Registered dietitian", "Meals by a dietician", "I am a nutritionist", "Kosher certified", "Certified organic greens", "ServSafe certification", "certi\u00adfied kitchen", "An accredited chef"])(
+  "leaves out a title or a certificate nobody can check here: %j", (text) => expect(wordsProblem(text)).toMatch(/titles and certificates/));
 
 it("takes a contact people can use, and no address that hides something", () => {
   for (const value of ["http://chef.example.com", "javascript:alert(1)", "https://user:pw@chef.example.com", "https://localhost", "https://chef.example.com:8443", "chef",
@@ -64,6 +74,7 @@ it("checks a draft step by step, and the whole of it when it is sent", () => {
 it("does not let a cook who comes home call it catering, which needs other permits", () => {
   const about = "Catering for families, cooked fresh every Monday.";
   expect(draftProblem(whole({ about }), TODAY)).toMatch(/personal chef/);
+  expect(draftProblem(whole({ about: about.replace("Cat", "Cat\u200b") }), TODAY), "with an invisible character").toMatch(/personal chef/);
   expect(draftProblem(whole({ about, service: "delivery" }), TODAY)).toBeNull();
   expect([draftProblem(whole({ name: "Caterina's Kitchen" }), TODAY), draftProblem(whole({ name: "Test Caterers" }), TODAY)]).toEqual([null, expect.any(String)]);
 });
