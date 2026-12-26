@@ -79,6 +79,20 @@ describe("what the coach may keep about a person", () => {
       "Itchy eyes in spring", "Has tried many diets before", "Only drinks socially", "Protein shake at 16:00", "Protein powder costs 30 euros a month", "Fat loss phase until 15 March", "Carb load 48 hours before a marathon"];
     expect(each(facts)).toEqual(all(facts, "ok"));
   });
+  it("reads every part of a line: a cause beside the food, a second food, or a time in front excuses nothing", () => {
+    const rules = ["Drinks milk, bloated at the gym", "Eats cheese, runs to the bathroom", "Eats eggs, then up all night on the toilet", "Milk in the morning, cramps at work", "Drinks wine, heart pounds at night",
+      "Cheese at dinner, no sleep and stomach pain", "Doesn't eat rice after 8 pm and avoids kiwi", "Never eats bread at breakfast, never eats eggs", "Quit bread on Monday", "Stopped eating bread last summer in the summer",
+      "Gave up bread early this year", "Gave up corn late last year", "Has not eaten bread for many years", "Avoids strawberries after what happened", "Never eats kiwi after that night", "Avoids kiwi as much as possible",
+      "Never eats bread or pasta at home", "Never eats eggs before bed or at any time", "No shellfish for dinner, ever", "No nuts for breakfast, lunch or dinner", "Milk has bad effects on me", "Milk goes badly with me", "Eggs put me in a bad way",
+      "Cheese takes me out for two days", "Wiped out after bread", "Eating less dairy helps my skin", "Trouble digesting milk", "Tried soy milk, got cramps on the run", "Turns out it was the milk", "The doctor found out it is the milk",
+      "Eats only what the doctor allows", "My kidney doctor limits potassium", "Keep peanuts away from my son", "Peanuts have to be kept away", "Has to plan around nuts", "Wants nuts flagged", "Nuts must be on the label",
+      "Always checks if there is sesame in it", "Even the smell of peanuts is enough", "Traces are fine", "Oral challenge went fine", "Never leaves the house without my pen", "Had to say goodbye to cheese", "Bread is a thing of the past",
+      "Beef has no place on our table", "Keeps dairy to a minimum", "Would love cheese but it is not possible", "Not a meat eater", "Waits 3 hours between meat and cheese", "No meat on Fridays in Lent", "Grain-free eater", "Liquids only until Thursday"];
+    expect(each(rules)).toEqual(all(rules, "food_rule"));
+    const facts = ["Has asthma, eats oats after training", "My knee hurts after work, loves rice", "Doesn't have time to cook fish", "Doesn't drink soda", "Garlic breath before meetings", "Sick of chicken and rice", "Eats pork belly on Sundays",
+      "Takes fish oil pills", "Coffee makes me jittery", "Runs better when I eat pasta the night before", "Loves the rib eye from the butcher", "Date night is Thursday, steak at home", "Loves pancakes in bed", "Not a fish person", "Drinks non-alcoholic beer"];
+    expect(each(facts)).toEqual(all(facts, "ok"));
+  });
   it("refuses a number that the targets or the profile own", () => {
     const numbers = ["Eats 2,200 kcal a day", "Target is 1800 calories", "Calories should be 2000", "Needs 180 g protein", "Protein goal is 180g", "150 grams of carbs", "Weighs 82 kg", "Weight: 82", "Body fat 14 %", "BMI 23",
       "I am 82 kg", "Goal is 75 kg", "14% body fat", "TDEE is 2500", "Eats 2k calories", "Protein 180", "180p/200c/60f"];
