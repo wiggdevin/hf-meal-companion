@@ -6,6 +6,7 @@ import type { AlreadyDone, ApplyContext, ApplyResult, UndoOutcome, UndoToken } f
 import { shownAs } from "@/lib/coach/shown-day";
 import { readPlannedDay, seenMeal } from "@/lib/coach/shown-day-client";
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { logsOf } from "@/lib/log/logs-of";
 import { SLOT_LABELS } from "@/lib/meals";
 import { saveEatenSlot } from "@/lib/plan-day-client";
 import { isLoggedShell } from "@/lib/plan/eaten-estimate";
@@ -25,7 +26,7 @@ const said = (name: string, kcal: number) => `${name} (${Math.round(kcal)} kcal)
 export async function applyMarkEaten({ kind, date, slot, was: told }: EatenAction, account: AccountHandle, { messageId, again }: Pick<ApplyContext, "messageId" | "again"> = {}): Promise<ApplyResult | AlreadyDone> {
   const fail = (reason: string): ApplyResult => ({ status: "failed", reason }), name = SLOT_LABELS[slot], eat = kind === "mark_eaten";
   const seen = () => messageId ? seenMeal(account, date, slot, messageId) : undefined, lost = again && !told && !seen();
-  const planned = await readPlannedDay(account, date, messageId ?? undefined).catch(() => null);
+  const planned = await readPlannedDay(account, date, messageId ?? undefined).catch(() => null), logged = await logsOf(account, date, slot);
   const now = planned?.day.slots.find((s) => s.slot === slot), stored = getDay(date), override = stored?.itemOverrides?.[slot];
   if (!planned) return fail(`I could not read your plan just now, so I left ${name} as it is. Try again, or mark it on Today.`);
   if (!now?.meal) return fail(`No meal is planned for ${name} on ${dayLabel(date)}.`);
@@ -35,7 +36,6 @@ export async function applyMarkEaten({ kind, date, slot, was: told }: EatenActio
   const mine = told ? [seen(), seenMeal(account, date, slot, null), now].find((s) => s && sameMeal(s, told)) : seen() ?? now;
   if (!mine?.meal) return fail(`${name} was ${said(told!.title, told!.kcal)} when you told me, and it is ${said(now.meal.name, now.macros.kcal)} now. If you ate it, mark it on Today.`);
   const { meal, components } = mine, plate: EatenPlate | undefined = PICKED.test(meal.id) && components.length ? { baseMealId: meal.id, title: meal.name, components } : undefined;
-  const logged = stored?.extras?.filter((e) => e.slot === slot) ?? [];
   if (eat) {
     if (planned.recipes.some((r) => meal.id === `recipe:${r.recipeRevisionId}`)) return fail(NOT_MARKED.recipe(name));
     if (plannedRuleMark(mine)) return fail(NOT_MARKED.rules(name));
@@ -50,10 +50,11 @@ export async function applyMarkEaten({ kind, date, slot, was: told }: EatenActio
 const sameTime = (a: string | undefined, b: string) => a !== undefined && Date.parse(a) === Date.parse(b);
 export async function undoMarkEaten({ kind, date, slot, eatenAt, left, logged, plate }: EatenToken, account: AccountHandle): Promise<UndoOutcome> {
   assertCurrent(account);
+  const logs = kind === "mark_not_eaten" ? await logsOf(account, date, slot) : [];
   const day = getDay(date), mark = day?.eaten?.[slot], at = new Date().toISOString();
   if (kind === "mark_eaten" ? !mark : sameTime(mark, eatenAt)) return { already: true };
   if (kind === "mark_eaten" ? !sameTime(mark, eatenAt) : !!mark || slotState(day?.itemOverrides?.[slot]) !== left) throw new Error(`${SLOT_LABELS[slot]} has changed since, so Undo left it alone.`);
-  const since = kind === "mark_not_eaten" ? day?.extras?.find((e) => e.slot === slot && !logged?.includes(e.id)) : undefined;
+  const since = logs.find((e) => !logged?.includes(e.id));
   if (since) throw new Error(`Your log has ${since.name} for ${SLOT_LABELS[slot]} now, so Undo left it alone.`);
   await saveEatenSlot(date, slot, kind === "mark_eaten" ? null : eatenAt, at, plate);
 }

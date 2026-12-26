@@ -5,7 +5,7 @@ import type { AlreadyDone, ApplyResult, UndoToken, UndoWriteContext } from "@/li
 import { evidenceFor, writeSlot } from "@/lib/coach/plan-write";
 import { readPlannedDay } from "@/lib/coach/shown-day-client";
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
-import { logsOf } from "@/lib/log/plan-again";
+import { logsOf } from "@/lib/log/logs-of";
 import { SLOT_LABELS } from "@/lib/meals";
 import { slotListFor } from "@/lib/plan";
 import { saveItemOverride, saveSlotAndMark } from "@/lib/plan-day-client";

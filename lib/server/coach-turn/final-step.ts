@@ -46,9 +46,10 @@ export async function settleFinalStep(
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
   let scopeDropped: string | null = null; const asks = askedFor(finalStep.actions ?? [], kit.blocks.today).filter(mustSay).length;
   if (req.scope && finalStep.actions) {
-    const kept = actionsInScope(finalStep.actions, req.scope);
-    const dropped = finalStep.actions.filter((a) => !kept.includes(a));
-    if (dropped.length) scopeDropped = scopeDropNotice(req.scope, dropped.map((a) => a.kind));
+    // Each mark on its own: one action can name the meal of this card and another one.
+    const each = marksFirst(finalStep.actions), kept = actionsInScope(each, req.scope);
+    const dropped = each.filter((a) => !kept.includes(a));
+    if (dropped.length) scopeDropped = scopeDropNotice(req.scope, dropped.map((a) => a.kind), kept.length > 0);
     finalStep.actions = kept;
   }
   if (round < TURN_LIMITS.maxToolCalls && needsRefusalCorrection({
