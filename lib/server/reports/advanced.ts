@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { theilSen } from "@/lib/expenditure-slope";
+import { median, theilSen } from "@/lib/expenditure-slope";
 import { addIsoDays } from "@/lib/server/account-day";
 import { weighInsKg } from "@/lib/server/health-daily";
 import { readIntakeWindow, type ChartIntakeDay } from "@/lib/server/intake-window";
@@ -18,6 +18,8 @@ const DAY_MS = 86_400_000;
 const MIN_DAYS = { period: 7, week: 3, weekday: 2 } as const;
 /** A day is near its calorie target within this share of it. */
 const NEAR = 0.1;
+/** Kilocalories. Takes up decimal rounding, so that exactly 10 % is always near. */
+const ROUNDING = 1e-6;
 const MIN_WEIGH_INS = 4;
 const MIN_WEIGHT_SPAN_DAYS = 14;
 
@@ -39,7 +41,7 @@ export type AdvancedReport = {
   weeks: (ReportPeriod & { kcal: ReportAverage; protein: ReportAverage })[];
   /** Always seven, Sunday (0) first. */
   weekdays: { weekday: number; kcal: ReportAverage; protein: ReportAverage }[];
-  /** The straight-line trend of the period's weigh-ins; null when there are too few or they are too close together. */
+  /** The straight-line trend of the period; `weighIns` counts days with one. Null when they are too few or too close together. */
   weight: { kgPerWeek: number; weighIns: number } | null;
 };
 
@@ -69,13 +71,20 @@ function againstTarget(days: readonly ChartIntakeDay[]): AdvancedReport["calorie
     const [kcal, target] = [known(day, "kcal"), day.target?.kcal ?? 0];
     if (kcal === null || target <= 0) continue;
     out.days += 1;
-    out[Math.abs(kcal - target) <= target * NEAR ? "near" : kcal > target ? "above" : "below"] += 1;
+    out[Math.abs(kcal - target) <= target * NEAR + ROUNDING ? "near" : kcal > target ? "above" : "below"] += 1;
   }
   return out;
 }
 
+/** One weight for each day, the median of its readings, so the order of the rows never matters. */
 function weightTrend(weighIns: readonly { date: string; kg: number }[]): AdvancedReport["weight"] {
-  const line = theilSen(weighIns.map(({ date, kg }) => ({ day: dayNumber(date), kg })));
+  const byDay = new Map<number, number[]>();
+  for (const { date, kg } of weighIns) {
+    if (!Number.isFinite(kg) || kg <= 0) continue;
+    const day = dayNumber(date);
+    byDay.set(day, [...(byDay.get(day) ?? []), kg]);
+  }
+  const line = theilSen([...byDay].map(([day, readings]) => ({ day, kg: median(readings) })));
   if (!line || line.points < MIN_WEIGH_INS || line.spanDays < MIN_WEIGHT_SPAN_DAYS) return null;
   return { kgPerWeek: Math.round(line.slopeKgPerDay * 7 * 100) / 100, weighIns: line.points };
 }

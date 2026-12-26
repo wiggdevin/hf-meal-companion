@@ -72,6 +72,12 @@ describe("what counts", () => {
     expect(report.calorieTarget).toEqual({ days: 5, near: 3, above: 1, below: 1 });
   });
 
+  it("counts exactly 10 % as near when the amounts are decimals", () => {
+    const target = { ...TARGET, kcal: 2003 };
+    const report = buildAdvancedReport(TODAY, [2203.3, 1802.7, 2203.4, 1802.6].map((kcal, i) => day(i + 1, { kcal, target })), []);
+    expect(report.calorieTarget).toEqual({ days: 4, near: 2, above: 1, below: 1 });
+  });
+
   it("is complete and empty for an account that logged nothing", () => {
     const report = buildAdvancedReport(TODAY, [], []);
     expect(report).toMatchObject({ loggedDays: 0, weight: null, calorieTarget: { days: 0, near: 0, above: 0, below: 0 } });
@@ -87,6 +93,17 @@ describe("weight", () => {
     expect(buildAdvancedReport(TODAY, [], weighed(...steady)).weight).toEqual({ kgPerWeek: -0.35, weighIns: 5 });
     const odd = buildAdvancedReport(TODAY, [], weighed(...steady, [10, 90])).weight!;
     expect(Math.abs(odd.kgPerWeek + 0.35)).toBeLessThan(0.1);
+  });
+  it("takes the middle of several readings on one day, in whatever order they come", () => {
+    const [first, extra] = [weighed([25, 70], [18, 70], [11, 70]), weighed([4, 70], [4, 73])];
+    const trends = [extra, [...extra].reverse()].map((last) => buildAdvancedReport(TODAY, [], [...first, ...last]).weight);
+    // The last day is 71.5 kg: the slopes are 0, 0, 0 and 0.5, 0.75, 1.5 kg a week.
+    expect(trends).toEqual([{ kgPerWeek: 0.25, weighIns: 4 }, { kgPerWeek: 0.25, weighIns: 4 }]);
+  });
+  it.each([0, -70])("ignores a reading of %d kg, for the line and for the minimum", (kg) => {
+    const three = weighed([28, 70], [14, 70], [1, 70]);
+    expect(buildAdvancedReport(TODAY, [], [...three, ...weighed([7, kg])]).weight).toBeNull();
+    expect(buildAdvancedReport(TODAY, [], [...three, ...weighed([21, 70], [7, kg])]).weight).toEqual({ kgPerWeek: 0, weighIns: 4 });
   });
   it.each([
     ["three weigh-ins", weighed([28, 70], [14, 70], [1, 70])],
