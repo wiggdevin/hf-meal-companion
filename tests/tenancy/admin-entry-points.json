@@ -249,6 +249,10 @@
     "test": "tests/tenancy/admin-account-delete.test.ts",
     "via": "@/app/api/account/delete/route"
   },
+  "lib/server/billing/access.ts": {
+    "test": "tests/tenancy/admin-membership.test.ts",
+    "via": "@/lib/server/billing/access"
+  },
   "lib/server/billing/checkout.ts": {
     "test": "tests/tenancy/admin-billing-checkout.test.ts",
     "via": "@/app/api/billing/checkout/route"
