@@ -21,7 +21,7 @@ import type { OpenTurn } from "@/lib/server/coach-turn/types";
 
 export type ModelEnv = {
   context: Awaited<ReturnType<typeof buildCoachContext>> | null;
-  blockContext: BlockHydrationContext; intent: ClassifiedAsk; lastCoachMessage?: string | null;
+  blockContext: BlockHydrationContext; intent: ClassifiedAsk; lastCoachMessage?: string | null; postCard?: boolean;
 };
 export type ToolFailure = { kind: "invalid_args"; args: ArgIssue[] } | { kind: "refused" } | { kind: "unknown_tool" }
   | { kind: "threw"; errorName: string; status?: number };
@@ -33,7 +33,7 @@ export type ModelState = {
   draft: CoachDraft | null; composed: ComposedMeal[]; blocks: UiBlock[];
   seenEntries: Map<string, string>; planReads: PlanRead[]; shopping: unknown; step: TurnStep; actions: CoachAction[];
   rules: RulesStamp | null | undefined; actionClarifications: string[]; recipeRefusals: string[]; logPolicyNotices: string[];
-  claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean;
+  claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean; postCorrectionRequested: boolean;
   claimWithoutAction: boolean; replyClaimDropped: boolean; groundingLate: boolean;
   lookupSources: LookupSource[]; suggestMessage: string | null; used: number; modelMs: number; groundMs: number;
   evidence: EvidenceByName; replyScan: { text: string; scan: Promise<ReplyScan> } | null;
@@ -44,7 +44,7 @@ export const newModelState = (transcript: string[], preGroundMs: number): ModelS
   draft: null, composed: [], blocks: [], seenEntries: new Map(), planReads: [], shopping: null,
   step: { kind: "abort", reason: "empty_tool_step" }, actions: [], rules: undefined,
   actionClarifications: [], recipeRefusals: [], logPolicyNotices: [],
-  claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false,
+  claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false, postCorrectionRequested: false,
   claimWithoutAction: false, replyClaimDropped: false, groundingLate: false,
   lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, evidence: {}, replyScan: null,
 });

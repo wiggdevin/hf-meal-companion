@@ -41,6 +41,7 @@ import type { IntentRead } from "@/lib/server/coach-turn/intent";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks, type TurnOutcome } from "@/lib/server/coach-turn/outcome";
+import { POST_READY } from "@/lib/server/coach-turn/post-claim";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules } from "@/lib/server/rules-stamp";
 import type { CoachSuggestion } from "@/lib/coach/types";
@@ -151,13 +152,15 @@ export async function modelReply(
   if (content !== text) {
     const catalogReview = checked.replaced?.incomplete === false && catalogReviewIntent(req.text) !== null;
     composed = [];
-    blocks = retainedRecord ? [] : blocks.filter((b) => b.kind === "dietary_profile_proposal"
-      || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(req.text, b.query) === b.intent));
+    blocks = blocks.filter((b) => b.kind === "post_draft" || (!retainedRecord && (b.kind === "dietary_profile_proposal"
+      || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(req.text, b.query) === b.intent))));
     const held = !retainedRecord && !report && checked.replaced?.by === "reply_scan" && !blocks.length ? checked.replaced.held ?? [] : [];
     const next = held.length ? reaskNextStep(held, accountFoodNames(env.context?.lists)) : null;
     const chips = next ? hydrateQuickReplies(newId(), next.options) : null;
     if (next && chips) { content = reaskMessage(held, next.foods); blocks = [...blocks, chips]; }
   }
+  // The post stays when the rest of the answer does not.
+  if (blocks.some((b) => b.kind === "post_draft") && !content.includes(POST_READY)) content = `${POST_READY} ${content}`;
 
   // Fail closed on generative `show_card` text: drop if actions ran, writes claimed, or rule check fails.
   const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;

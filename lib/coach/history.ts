@@ -9,13 +9,13 @@ export const MEMORY_LABEL = "stored preference items as kind|value; the server k
 export const MEMORY_MESSAGES = 12;
 export const MEMORY_TOKEN_CAP = 6_000;
 /** `refused`: a medical question that got the fixed reply, or that reply. The model must not answer it a turn later. */
-export type HistoryMessage = { role: "user" | "assistant"; content: string; actions?: CoachAction[]; refused?: true };
+export type HistoryMessage = { role: "user" | "assistant"; content: string; actions?: CoachAction[]; refused?: true; card?: string };
 
 export const actionLine = (action: CoachAction) =>
   `[action: ${action.kind}${actionSpecFor(action.kind)?.history(action) ?? ""}]`;
 
 const render = (message: HistoryMessage) => {
-  const lines = [sanitizeText(message.content).trim(), ...(message.actions ?? []).map((a) => sanitizeText(actionLine(a)))];
+  const lines = [sanitizeText(message.content).trim(), sanitizeText(message.card ?? ""), ...(message.actions ?? []).map((a) => sanitizeText(actionLine(a)))];
   return renderDataBlock("earlier", message.role === "user" ? "USER" : "COACH", lines.filter(Boolean).join("\n")).trimEnd();
 };
 

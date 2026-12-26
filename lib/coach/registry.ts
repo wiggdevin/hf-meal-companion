@@ -1,13 +1,14 @@
 // Static frozen coach tool registry; lookup uses Array.find so prototype keys never resolve.
 import { z } from "zod";
 import { MEAL_SLOT_IDS, SLOT_IDS } from "@/lib/coach/types";
+import { MAX_CAPTION } from "@/lib/coach/blocks/post-draft";
 import { showCardArgsSchema } from "@/lib/coach/blocks/show-card";
 
 export type ToolName =
   | "get_day" | "get_week_totals" | "get_targets" | "get_expenditure_status"
   | "search_foods" | "get_constraints" | "get_recent_gut_log" | "draft_log_entry"
   | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip" | "get_body_days" | "get_training" | "get_shopping";
-export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "show_photos";
+export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "show_photos" | "draft_post";
 export type RegistryToolName = ToolName | BlockToolName;
 export type CoachTool = {
   name: RegistryToolName; description: string; input: z.ZodType;
@@ -108,6 +109,10 @@ export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
     description: "Show a gut check-in card (good, iffy or flare) for today, or for an earlier date the person names. Call it when they say how their gut or digestion is, or ask to log a check-in. The card logs nothing until they tap a state." },
   { name: "show_photos", effect: "read", maxCallsPerTurn: 2, input: rangeInput,
     description: "Show the photos of the meals they logged, from one local date to another, at most 31 days. For one day give the same date twice. Only photos taken while logging a meal in this app are there: no other pictures of their phone, and no photo of a meal that they typed in. The card shows each picture with its foods, day and time." },
+  { name: "draft_post", effect: "draft", maxCallsPerTurn: 2,
+    input: z.object({ caption: z.string().trim().min(1).max(MAX_CAPTION), from: z.string().regex(LOCAL_DATE).optional(), to: z.string().regex(LOCAL_DATE).optional(),
+      at: z.string().regex(/^\d{2}:\d{2}$/).optional() }),
+    description: "Put a post for Community on a card. You write the caption, and give the local dates of the meal whose photo goes with it (from and to, at most 31 days, and `at`, the time of that meal, when show_photos gave it). Leave the dates out for a post without a meal photo. It publishes nothing: the person reads it, can change the words and the photo, and taps Publish." },
   { name: "show_card", input: showCardArgsSchema, effect: "read", maxCallsPerTurn: 1,
     description: "Show a card built from parts you pick, in your order: progress (today's calories and macros against target; nutrients picks which), meal (a planned meal by slot id, from YOUR DAY, optional view plate or prep for a checklist), note (one short line you write, with an optional eyebrow) and replies (1-3 short choices that send their text as the person's next message). Never supply numbers, foods or macros: the server fills them. The card writes nothing." },
 ] as const satisfies readonly CoachTool[]);

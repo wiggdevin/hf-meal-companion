@@ -130,7 +130,7 @@ export const requestUploadUrl = (input: { mimeType: string; byteLength: number; 
   req<{ bucket: string; path: string; signedUrl: string; token: string | null }>("/api/social/media/upload-url", "prefs", "POST", input);
 export const createSocialPost = (input: {
   kind: PostKind; caption: string; tribe: Tribe; city?: string | null; tags?: string[];
-  mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
+  mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null; requestId?: string;
   durationSec?: number | null; previewFramesBase64?: string[]; mealCostCents?: number | null;
   recipePayload?: SocialPostView["recipePayload"];
 }) => req<{ post: SocialPostView }>("/api/social/posts", "upload", "POST", input);
