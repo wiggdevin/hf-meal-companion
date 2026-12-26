@@ -1,36 +1,14 @@
 import { randomBytes } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_HEADER } from "@/lib/server/auth";
 import { openOauth, sealOauth } from "@/lib/server/crypto";
 import { CALENDAR_SCOPE, calendarConfigured, completeCalendar, disconnectCalendar, readCalendarStatus, startCalendar } from "@/lib/server/google-calendar";
 import { resetRateLimits } from "@/lib/server/ratelimit";
+import { calendarDb, type Row } from "./_calendar_helpers";
 import { expectHttpError } from "./_helpers";
 
-type Row = Record<string, unknown>;
 const ORIGIN = "https://app.test", A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", NOW = new Date("2027-01-04T12:00:00Z");
-/** The two tables, with the filters that the code uses. A filter it does not know is an error. */
-function database() {
-  const tables: Record<string, Row[]> = { oauth_states: [], calendar_connections: [] };
-  let broken: string | null = null;
-  const from = (name: string) => {
-    const tests: ((r: Row) => boolean)[] = []; let act: () => Row[] = () => tables[name].filter(hit), kind = "select";
-    const hit = (r: Row) => tests.every((t) => t(r)), run = async () => broken === `${name} ${kind}` ? { data: null, error: { code: "XX000" } } : { data: act(), error: null };
-    const q = {
-      select: () => q, eq: (k: string, v: unknown) => { tests[tests.length] = (r) => r[k] === v; return q; }, is: (k: string, v: null) => { tests[tests.length] = (r) => (r[k] ?? null) === v; return q; },
-      gt: (k: string, v: string) => { tests[tests.length] = (r) => String(r[k]) > v; return q; },
-      insert: (r: Row) => { kind = "insert"; act = () => { tables[name] = [...tables[name], { ...r }]; return []; }; return q; },
-      update: (r: Row) => { kind = "update"; act = () => tables[name].filter(hit).map((o) => Object.assign(o, r)); return q; },
-      upsert: (r: Row) => { kind = "upsert"; act = () => { tables[name] = [...tables[name].filter((o) => o.user_id !== r.user_id), { ...tables[name].find((o) => o.user_id === r.user_id), ...r }]; return []; }; return q; },
-      delete: () => { kind = "delete"; act = () => { const gone = tables[name].filter(hit); tables[name] = tables[name].filter((r) => !hit(r)); return gone; }; return q; },
-      maybeSingle: async () => { const { data, error } = await run(); return { data: data?.[0] ?? null, error }; },
-      then: (done: (v: unknown) => unknown, no: (e: unknown) => unknown) => run().then(done, no),
-    };
-    return q;
-  };
-  return { tables, client: { from } as unknown as SupabaseClient, fail: (what: string | null) => { broken = what; } };
-}
-let db = database(), signedIn: string | null = A;
+let db = calendarDb(), signedIn: string | null = A;
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => db.client }));
 vi.mock("@/lib/supabase/server", async (orig) => ({ ...(await orig<object>()), createRequestClient: () => ({ auth: { getClaims: async () => ({ data: signedIn ? { claims: { sub: signedIn } } : null, error: null }) } }) }));
 const route = await import("@/app/api/calendar/route"), { GET: callback } = await import("@/app/api/calendar/callback/route");
@@ -51,7 +29,7 @@ const req = (method: string, body?: unknown, account = signedIn ?? A) => new Req
 const landed = async (query: string) => { const res = await callback(new Request(`${ORIGIN}/api/calendar/callback?${query}`)); expect(res.status).toBe(302); expect(res.headers.get("cache-control")).toBe("no-store"); return res.headers.get("location"); };
 
 beforeEach(() => {
-  resetRateLimits(); db = database(); signedIn = A;
+  resetRateLimits(); db = calendarDb(); signedIn = A;
   for (const [k, v] of Object.entries({ HEALTH_TOKEN_KEY: randomBytes(32).toString("base64"), GOOGLE_CALENDAR_CLIENT_ID: "client-1", GOOGLE_CALENDAR_CLIENT_SECRET: "secret-1", GOOGLE_CALENDAR_REDIRECT_URI: `${ORIGIN}/api/calendar/callback` })) vi.stubEnv(k, v);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });

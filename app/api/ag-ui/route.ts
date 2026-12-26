@@ -25,7 +25,8 @@ export const maxDuration = 60;
 const refused = (what: string) => async () => { throw new HttpError(403, "forbidden", `This connection may not read ${what}.`); };
 const noHealth: StageDeps["ports"] = { bodyDays: refused("sleep and body data"), training: refused("training data") };
 const portsFor = (scopes: readonly string[]): StageDeps["ports"] => ({
-  ...(scopes.includes("health:read") ? {} : noHealth), ...(scopes.includes("shopping:read") ? {} : { shopping: refused("the shopping list") }) });
+  ...(scopes.includes("health:read") ? {} : noHealth), ...(scopes.includes("shopping:read") ? {} : { shopping: refused("the shopping list") }),
+  busyTimes: refused("the calendar") }); // No permission of an app covers it.
 
 async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient, ports?: StageDeps["ports"], connected = false) {
   const raw = await readCappedText(req);

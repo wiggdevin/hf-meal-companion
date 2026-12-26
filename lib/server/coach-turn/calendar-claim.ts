@@ -1,4 +1,5 @@
 import { REPLY_MAX_SENTENCES } from "@/lib/coach/turn";
+import { saysTheirDay } from "@/lib/server/coach-turn/free-claim";
 import { A_TIME, agrees, bare, IS_TIME, YES } from "@/lib/server/coach-turn/short-answer";
 
 /** What a reply says about their calendar. The app cannot write in one, so "I put it in your calendar" is never true: only their tap on a card does that. */
@@ -57,14 +58,24 @@ const says = (part: string, form: RegExp) => { const text = plain(part), claim =
 const A_STEP = /^\W*(?:(?:then|and|now|just|first|also|please|or|so|yes|sure|ok(?:ay)?)\W+)*(?:(?:tap|press|click|subscribe|open (?:Settings|the card)|export|connect|turn (?:it |that )?on)\b|(?:add|save|put|copy|paste|write|block|mark|note|link|sync|import|share|plan|enter|schedule|choose|use)\b.*\b(?:calendar|link|feed)\b)/i;
 /** "It is planned and in your calendar", "Monday legs, Friday back, all in your calendar": the second half has no verb of its own. */
 const AND_IN = any(`^\\W*(?:(?:and|now|already|also)\\s)+(?:${DID}\\s)?${YOURS}`), ALL_IN = any(`^\\W*(?:and\\s)?(?:all|both|everything)\\s(?:of (?:it|them)\\s|now\\s)?${YOURS}`), IS_NOW = /\b(?:is|are|has been|have been|was|were)\b|['’](?:s|re)\b/i;
+/** "Your calendar shows a block from 9 to 10:30" is about their day, and the check on busy times (free-claim.ts) looks at it. "The event is in your calendar" and "a block for your run is in it" are about ours. */
+const A_THING = "(?<!\\b(?:after|before|around|with|until|than|over|near|by|to|of|from|next)\\s)\\b(?:the|your|for)\\s(?:(?!calendar|after|before|around|with|until|near|by)\\w+\\s){0,2}?(?:run|ride|workout|training|session|gym|swim|walk|yoga|legs?|dinner|lunch|breakfast|meal|snack)s?\\b";
+const OUR_THING = any(A_THING), OURS = any("\\b(?:the|your)\\s(?:\\w+\\s){0,2}?(?:events?|blocks?)\\s(?:is|are)\\b", A_THING);
+/** "Your calendar shows a block from 9 to 10:30 and your run at 7": the second half has no verb of its own. */
+const A_VERB = /\b(?:is|are|was|were|has|have|can|will|should|starts?|ends?|fits?|goes|needs?)\b|['’]s\b/i, AND_YOURS = /^\W*(?:and\s)?(?:the|your)\s/i, IT_SHOWS = /\bcalendar(?:\s(?:now\s)?(?:has|shows|holds|lists|says)\b|:\s*$)/i;
+/** "A block for your run is in your calendar", "one event in your calendar is your run", "your calendar has a block for your run". */
+const AN_ENTRY = any(`\\b(?:events?|blocks?)\\b[^,;]*\\b(?:is|are)\\s(?:now\\s|already\\s|also\\s)*${IN_IT}`, `\\b(?:events?|blocks?)\\s${IN_IT}\\s(?:is|are)\\s(?:for\\s)?(?:your|the)\\s`, "\\bcalendar\\s(?:now\\s)?(?:has|shows|holds|lists|says)\\s(?!(?:\\w+\\s){0,3}?(?:hours?|minutes?|min|time|room|space)\\b)");
 const partsBefore = (part: string, all: string) => split(all.slice(0, Math.max(0, all.indexOf(part))));
 const afterStep = (part: string, all: string) => partsBefore(part, all).some((one) => A_STEP.test(one));
+const listed = (text: string, part: string, all: string) => AND_YOURS.test(text) && OUR_THING.test(text) && !A_VERB.test(text) && IT_SHOWS.test(partsBefore(part, all).at(-1) ?? "");
 const isThere = (part: string, all: string) => {
   const text = plain(part), at = IT_HAS.exec(text);
+  if (saysTheirDay(text) && !OURS.test(text)) return false;
   // "In your calendar, 9 to 10:30 is busy" names a place, and no more.
   if (part !== all && !words(text.replace(HERE, ""))) return false;
   if (afterStep(part, all) || (AND_IN.test(text) && !IS_NOW.test(partsBefore(part, all).at(-1) ?? ""))) return false;
   if (THERE.test(text) && any(OWN).test(all) && !STARTS_IF.test(all)) return true;
+  if (listed(text, part, all)) return true;
   return at !== null && !/\?\W*$/.test(all) && !DENIES.test(text) && !STARTS_IF.test(text) && !/\b(?:once|if|when|until|unless|because|what|whether|around)\b/i.test(text.slice(0, at.index)) && !TO_THEM.test(text) && !A_STEP.test(text) && !OTHERS.test(text) && !/\byou (?:said|told me|asked|wanted)\b/i.test(all) && !THE_APP.test(all);
 };
 /** "I looked for a free hour and put your run in your calendar": the second half has no "I" of its own. */
@@ -157,7 +168,7 @@ const IS_BOOKED = any("^\\W*(?:(?:done|ok(?:ay)?|yes|sure|great)\\W+)*(?:your|th
 function untrue(part: string, said: string, talk: CalendarTalk, asked = asksAny(talk), hasCard = false): boolean {
   if (wrote(part, said) || (!APP_REMINDS.test(said) && (says(part, REMINDS_AT) || (asksForEvent(talk) && says(part, I_REMIND))))) return true;
   if (asksIfIn(talk) && THERE.test(plain(part)) && !DENIES.test(plain(part))) return true;
-  if (isThere(part, said) && !theySay(talk) && (asksAny(talk) || (!explains(talk) && ([IS_THERE, IN_IT_NOW, AND_IN, ALL_IN].some((form) => says(part, form)) || (THERE.test(plain(part)) && /^\W*(?:check|look (?:in|at))\b/i.test(said)))))) return true;
+  if (isThere(part, said) && !theySay(talk) && (asksAny(talk) || (!explains(talk) && ([IS_THERE, IN_IT_NOW, AND_IN, ALL_IN].some((form) => says(part, form)) || (OUR_THING.test(part) && (AN_ENTRY.test(part) || listed(plain(part), part, said))) || (THERE.test(plain(part)) && /^\W*(?:check|look (?:in|at))\b/i.test(said)))))) return true;
   // "I added milk" is true when the turn did that. "Done!" alone says too much.
   if (talk.acted && (words(part) > 3 || /\bI\b/.test(part))) return false;
   if (IN_APP.test(part) || afterStep(part, said) || (part.match(APP_THINGS) ?? []).some((word) => !talk.said.toLowerCase().includes(word.toLowerCase()))) return false;

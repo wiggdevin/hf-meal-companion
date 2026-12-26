@@ -45,6 +45,7 @@ export type ExecutorPorts = {
   bodyDays: (userId: string, range: { from: string; to: string }) => Promise<unknown>;
   training: (userId: string, range: { from: string; to: string }) => Promise<unknown>;
   shopping: (userId: string) => Promise<unknown>;
+  busyTimes?: (userId: string, days: { from: string; to: string }) => Promise<unknown>;
 };
 export type Executor = (userId: string, args: unknown) => Promise<unknown>;
 export type DraftResult = { draft: CoachDraft | null; dropped: string[] };
@@ -76,6 +77,7 @@ export function makeExecutors(ports: ExecutorPorts): Record<ToolName, Executor> 
     get_body_days: (u, a) => ports.bodyDays(u, a as { from: string; to: string }),
     get_training: (u, a) => ports.training(u, a as { from: string; to: string }),
     get_shopping: (u) => ports.shopping(u),
+    get_busy_times: async (u, a) => ports.busyTimes ? ports.busyTimes(u, a as { from: string; to: string }) : { ok: false, reason: "Their calendar cannot be read here." },
     draft_log_entry: async (u, a): Promise<DraftResult> => {
       const { slot, items: rows } = a as { slot: string; items: { name: string; grams: number }[] };
       const items: CoachDraft["items"] = [], dropped: string[] = [];

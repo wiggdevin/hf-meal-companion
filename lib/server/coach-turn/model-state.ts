@@ -2,8 +2,10 @@
 import type { CoachFact } from "@/lib/coach/account-memory";
 import { NOTHING_LEARNED, type Learned } from "@/lib/coach/learn";
 import type { CoachAction } from "@/lib/coach/actions";
+import type { CalendarState } from "@/lib/coach/calendar";
 import type { ArgIssue } from "@/lib/coach/dispatch";
 import type { BlockHydrationContext } from "@/lib/coach/blocks";
+import type { HistoryMessage } from "@/lib/coach/history";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { LookupSource } from "@/lib/coach/lookup-types";
 import type { EvidenceByName } from "@/lib/coach/policy";
@@ -26,6 +28,7 @@ export type ModelEnv = {
   blockContext: BlockHydrationContext; intent: ClassifiedAsk; lastCoachMessage?: string | null; calendarCard?: string | null; postCard?: boolean; shopCard?: boolean;
   /** The facts m1, m2, … that the model saw. Null: the coach learns nothing in this turn. */
   memory?: readonly CoachFact[] | null;
+  calendar: { state: CalendarState; before: readonly HistoryMessage[] };
 };
 export type ToolFailure = { kind: "invalid_args"; args: ArgIssue[] } | { kind: "refused" } | { kind: "unknown_tool" }
   | { kind: "threw"; errorName: string; status?: number };
@@ -35,9 +38,9 @@ export type ModelState = {
   toolCalls: { name: string; ok: boolean; error?: string; result?: unknown; failure?: ToolFailure }[];
   toolsUsed: string[]; toolRuns: Record<string, { ran: number; invalid: number }>;
   draft: CoachDraft | null; composed: ComposedMeal[]; blocks: UiBlock[];
-  seenEntries: Map<string, string>; planReads: PlanRead[]; shopping: unknown; step: TurnStep; actions: CoachAction[];
+  seenEntries: Map<string, string>; planReads: PlanRead[]; shopping: unknown; busyDays: string[]; step: TurnStep; actions: CoachAction[];
   rules: RulesStamp | null | undefined; actionClarifications: string[]; recipeRefusals: string[]; logPolicyNotices: string[];
-  claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean; calendarCorrectionRequested: boolean; postCorrectionRequested: boolean; buyCorrectionRequested: boolean;
+  claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean; calendarCorrectionRequested: boolean; postCorrectionRequested: boolean; buyCorrectionRequested: boolean; freeCorrectionRequested: boolean;
   claimWithoutAction: boolean; replyClaimDropped: boolean; groundingLate: boolean;
   lookupSources: LookupSource[]; suggestMessage: string | null; used: number; modelMs: number; groundMs: number;
   learned: Learned; evidence: EvidenceByName; replyScan: { text: string; scan: Promise<ReplyScan> } | null;
@@ -45,10 +48,10 @@ export type ModelState = {
 
 export const newModelState = (transcript: string[], preGroundMs: number): ModelState => ({
   transcript, modelId: COACH_MODEL_ID, fallbackReason: null, toolCalls: [], toolsUsed: [], toolRuns: {},
-  draft: null, composed: [], blocks: [], seenEntries: new Map(), planReads: [], shopping: null,
+  draft: null, composed: [], blocks: [], seenEntries: new Map(), planReads: [], shopping: null, busyDays: [],
   step: { kind: "abort", reason: "empty_tool_step" }, actions: [], rules: undefined,
   actionClarifications: [], recipeRefusals: [], logPolicyNotices: [],
-  claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false, calendarCorrectionRequested: false, postCorrectionRequested: false, buyCorrectionRequested: false,
+  claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false, calendarCorrectionRequested: false, postCorrectionRequested: false, buyCorrectionRequested: false, freeCorrectionRequested: false,
   claimWithoutAction: false, replyClaimDropped: false, groundingLate: false,
   lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, learned: NOTHING_LEARNED, evidence: {}, replyScan: null,
 });

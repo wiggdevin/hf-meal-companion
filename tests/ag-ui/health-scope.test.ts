@@ -20,7 +20,7 @@ async function portsFor(scopes: string[]) {
   await (await POST(new Request("https://app.test/api/ag-ui", { method: "POST", headers: { authorization: "Bearer test" },
     body: JSON.stringify({ threadId: "t", runId: "r", messages: [{ id: "m", role: "user", content: "How did I sleep?" }] }) }))).text();
   expect(runTurn).toHaveBeenCalledOnce();
-  return runTurn.mock.calls[0][4].ports as Partial<Record<"bodyDays" | "training" | "shopping", () => Promise<unknown>>>;
+  return runTurn.mock.calls[0][4].ports as Partial<Record<"bodyDays" | "training" | "shopping" | "busyTimes", () => Promise<unknown>>>;
 }
 
 it("reads sleep, body and training data for a connection only when it holds health:read", async () => {
@@ -32,7 +32,10 @@ it("reads sleep, body and training data for a connection only when it holds heal
 it("reads the shopping list and the pantry for a connection only when it holds shopping:read", async () => {
   const ports = await portsFor(["read", "health:read"]);
   await expect(ports.shopping?.()).rejects.toMatchObject({ status: 403 });
-  expect(Object.keys(ports)).toEqual(["shopping"]);
+  expect(Object.keys(ports)).toEqual(["shopping", "busyTimes"]);
   runTurn.mockReset();
-  expect(await portsFor(["read", "health:read", "shopping:read"])).toEqual({});
+  const all = await portsFor(["read", "health:read", "shopping:read"]);
+  expect(Object.keys(all)).toEqual(["busyTimes"]);
+  // No permission of an app covers the calendar.
+  await expect(all.busyTimes?.()).rejects.toMatchObject({ status: 403 });
 });

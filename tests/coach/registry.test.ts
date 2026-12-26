@@ -36,14 +36,14 @@ function schemaKeys(node: unknown, propsOnly: boolean, out: string[] = []): stri
 }
 
 describe("coach tool registry and input schemas", () => {
-  it("freezes 18 tools (15 read, 3 draft), caps, descriptions, forbidden names, and allowed keywords", () => {
-    expect(REGISTRY).toHaveLength(18);
+  it("freezes 19 tools (16 read, 3 draft), caps, descriptions, forbidden names, and allowed keywords", () => {
+    expect(REGISTRY).toHaveLength(19);
     expect([...TOOL_NAMES]).toEqual([
       "get_day", "get_plan", "get_entries", "get_recipes", "get_week_totals", "get_targets",
       "get_expenditure_status", "search_foods", "lookup", "get_constraints", "get_recent_gut_log",
-      "draft_log_entry", "compose_meal", "suggest_options", "preview_skip", "get_body_days", "get_training", "get_shopping",
+      "draft_log_entry", "compose_meal", "suggest_options", "preview_skip", "get_body_days", "get_training", "get_shopping", "get_busy_times",
     ]);
-    expect(REGISTRY.filter((t) => t.effect === "read")).toHaveLength(15);
+    expect(REGISTRY.filter((t) => t.effect === "read")).toHaveLength(16);
     expect(REGISTRY.filter((t) => t.effect === "draft").map((t) => t.name))
       .toEqual(["draft_log_entry", "compose_meal", "suggest_options"]);
     for (const tool of REGISTRY) {

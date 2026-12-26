@@ -9,7 +9,7 @@ import { showCardArgsSchema } from "@/lib/coach/blocks/show-card";
 export type ToolName =
   | "get_day" | "get_week_totals" | "get_targets" | "get_expenditure_status"
   | "search_foods" | "get_constraints" | "get_recent_gut_log" | "draft_log_entry"
-  | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip" | "get_body_days" | "get_training" | "get_shopping";
+  | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip" | "get_body_days" | "get_training" | "get_shopping" | "get_busy_times";
 export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "show_photos" | "draft_post" | "find_products" | "calendar_card";
 export type RegistryToolName = ToolName | BlockToolName;
 export type CoachTool = {
@@ -83,6 +83,9 @@ export const REGISTRY: readonly CoachTool[] = Object.freeze([
     description: "Their workouts from one local date to another, at most 31 days, newest first: kind, minutes, distance, heart rate and effort, and for a lift the weight and reps of each set they did. Also their saved routines. To find the last time they did an exercise, look back 31 days at a time. An empty list means nothing was recorded, not that they did not train. `plan` is their training plan, whatever dates you ask for: which day is `today`, the days ahead with the workout of each, the `days_off` of the next two weeks, the last week, and the exercises, sets and rest of each workout. Exercises behind a day are for that day only. A day that `planned` leaves out is a rest day. `library` names the exercises that the app can show, by what they train, for their equipment. It holds no weights to lift. With no `plan` you cannot see it: say so." },
   { name: "get_shopping", input: noArgs, effect: "read", maxCallsPerTurn: 1,
     description: "Their shopping list for today and their pantry: what is still to buy with grams, what is ticked off, what they already have enough of (`covered_at_home`), the budget, and the food at home with its grams and the day they last checked it. A line without grams has no known amount. `rule_mark` says why their food rules do not clear that food. `list` is null when no list covers today or a later day. Call it for a question about shopping, the list, the pantry, or what they can make with what they have." },
+  { name: "get_busy_times", effect: "read", maxCallsPerTurn: 2,
+    input: z.object({ from: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), to: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD") }),
+    description: "When their calendar says that they are busy, for each local date from `from` to `to` (at most 14 days), in their own clock: \"09:00-10:30\", or \"all day\". An empty list means that nothing is in their main calendar on that day. It never says what, where or with whom." },
 ] as const satisfies readonly CoachTool[]);
 
 const SEARCH_FOODS_BLOCK_TOOL = {

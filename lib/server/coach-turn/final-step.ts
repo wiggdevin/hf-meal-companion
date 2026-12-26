@@ -25,6 +25,7 @@ import { claimsChart, heuristic, verifyReply } from "@/lib/coach/verify";
 import { logItemsOf } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
+import { asksTime, claimsFree, doubtsFree, LOOK_FIRST, READ_FIRST, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
@@ -66,17 +67,23 @@ export async function settleFinalStep(
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
-  const post = state.blocks.find((b) => b.kind === "post_draft");
+  const post = state.blocks.find((b) => b.kind === "post_draft"), cardShown = state.blocks.some((b) => b.kind === "calendar_events");
   const talk = { said: turn.question, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length) }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
-  if (state.blocks.some((b) => b.kind === "calendar_events")) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
-  else if (!post) {
+  const free: FreeTalk = { ...env.calendar, today: turn.clock.date, said: turn.question, read: state.busyDays };
+  const noLook = !state.busyDays.length && state.toolCalls.some((c) => c.name === "get_busy_times");
+  if (round < TURN_LIMITS.maxToolCalls) {
     // "I added lunges" in a workout they get to read is no word about a calendar that nobody named.
     const justWorkout = line === null && hasWorkout(said, turn.question) && !/calend|agenda|remind|schedul|event/i.test(`${turn.question} ${said}`);
-    if (!justWorkout && doubtsCalendar(said, talk) && round < TURN_LIMITS.maxToolCalls && !state.calendarCorrectionRequested) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); return "retry"; }
-    if (line) finalStep.text = besideCalendar(said, talk, line);
+    // Both checks ask in one go, so that an answer that both doubt costs one more try.
+    const calendar = !cardShown && !post && !justWorkout && !state.calendarCorrectionRequested && doubtsCalendar(said, talk), madeUp = claimsFree(said, free), time = !noLook && !state.freeCorrectionRequested && (madeUp || doubtsFree(said, free));
+    if (calendar) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); }
+    if (time) { state.freeCorrectionRequested = true; state.transcript.push(madeUp || free.state !== "connected" ? LOOK_FIRST : READ_FIRST); }
+    if (calendar || time) return "retry";
   }
+  if (cardShown) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
+  else if (!post && line) finalStep.text = besideCalendar(said, talk, line);
   if (post) { finalStep.text = besidePost(sanitiseReply(finalStep.text), turn.question, postReady(post)); finalStep.suggestions = []; }
-  else if (!state.blocks.some((b) => b.kind === "calendar_events") && claimsPosted(sanitiseReply(finalStep.text), { said: turn.question, before: env.lastCoachMessage, card: env.postCard })) {
+  else if (!cardShown && claimsPosted(sanitiseReply(finalStep.text), { said: turn.question, before: env.lastCoachMessage, card: env.postCard })) {
     if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(env.postCard ? CARD_CORRECTION : POST_CORRECTION); return "retry"; }
     finalStep.text = besidePost(sanitiseReply(finalStep.text), turn.question, env.postCard ? ON_THE_CARD : NOT_POSTED);
   }
@@ -91,6 +98,8 @@ export async function settleFinalStep(
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {
     finalStep.text = state.suggestMessage;
   }
+  const talked: FreeTalk = cardShown || post ? { ...free, line: post ? postReady(post) : CALENDAR_READY } : free;
+  if ((noLook && asksTime(free)) || claimsFree(finalStep.text, talked)) finalStep.text = withoutFree(sanitiseReply(finalStep.text), talked);
   // Only an answer that is final keeps what it learned: a second try and one that comes too late keep nothing.
   const learned = env.memory ? learnFrom(finalStep.memory, { message: turn.question, lastCoach: env.lastCoachMessage ?? null, facts: env.memory }, newId) : NOTHING_LEARNED;
   state.learned = NOTHING_LEARNED;

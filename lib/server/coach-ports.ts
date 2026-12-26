@@ -286,6 +286,7 @@ export function defaultPorts(
     bodyDays: async (userId, range) => (await import("@/lib/server/coach-body")).bodyDays(client, userId, range, realDay()),
     training: async (userId, range) => (await import("@/lib/server/coach-training")).trainingDays(client, userId, range, clock.now ? new Date(clock.now) : new Date(), clock.training && { plan: clock.training, today: realDay().today }),
     shopping: async (userId) => (await import("@/lib/server/coach-shopping")).shoppingNow(client, userId, realDay()),
+    busyTimes: async (userId, days) => (await import("@/lib/server/calendar-busy")).readBusyTimes(admin, userId, days, clock.tz),
     newDraftId: newId,
   };
   return ports;
