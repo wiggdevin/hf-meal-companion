@@ -1,7 +1,7 @@
 import "server-only";
 import { acceptsProviderMode } from "@/lib/billing/config";
 import type { MovementQuery, ProviderMovement } from "@/lib/billing/contracts";
-import { chunks, counted, ledgerFailure, monthOf, movementsIn, saveMovements, storedRefs,
+import { chunks, counted, ledgerFailure, monthOf, movementsIn, saveMovements, storedRefs, written,
   type LedgerScope, type OwnedMovement, type Period, type StoredMovement } from "@/lib/server/billing/ledger";
 import { syncSubscription, type SyncDeps } from "@/lib/server/billing/sync";
 
@@ -112,6 +112,9 @@ async function recordPayout(run: Run, payoutRef: string): Promise<boolean> {
   return unclear === 0;
 }
 
+const netIn = (rows: readonly StoredMovement[], currency: string): number =>
+  rows.reduce((sum, r) => (r.currency === currency ? sum + r.net_minor : sum), 0);
+
 const same = (m: ProviderMovement, row: StoredMovement | undefined): boolean => row !== undefined
   && row.kind === m.kind && row.currency === m.currency && row.gross_minor === m.grossMinor
   && row.fee_minor === m.feeMinor && row.tax_minor === m.taxMinor && row.net_minor === m.netMinor;
@@ -138,33 +141,43 @@ async function reconcileMonth(run: Run, period: Period, startedAt: number): Prom
 
   const rows = [...stored.values()];
   const currencies = new Set(["USD", ...rows.map((r) => r.currency), ...owned.map((o) => o.movement.currency)]);
-  const { error } = await admin.from("billing_reconciliation").upsert([...currencies].map((currency) => ({
-    period_start: period.start, period_end: period.end, currency, state, checked_at: new Date(startedAt).toISOString(),
-    expected_minor: rows.reduce((sum, r) => (r.currency === currency ? sum + r.net_minor : sum), 0),
+  written(await admin.from("billing_reconciliation").upsert([...currencies].map((currency) => ({
+    ...run.scope, period_start: period.start, period_end: period.end, currency, state, checked_at: new Date(startedAt).toISOString(),
+    expected_minor: netIn(rows, currency),
     observed_minor: owned.reduce((sum, { movement: m }) => (m.currency === currency ? sum + m.netMinor : sum), 0),
-  })), { onConflict: "period_start,period_end,currency" });
-  if (error) throw ledgerFailure("reconciliation write", error.code);
+  })), { onConflict: "provider,mode,period_start,period_end,currency" }), "reconciliation write");
   return state;
 }
 
-/** This month and the last one, and every month since the first customer that has not matched yet. The newest first. */
-async function openMonths({ deps, scope }: Run, now: number): Promise<Period[]> {
-  const first = counted<{ created_at: string }>(await deps.admin.from("billing_customers").select("created_at", { count: "exact" })
+type Check = { period_start: string; currency: string; state: string; expected_minor: number };
+/** False when a movement came into a matched month later, for example with a customer who was linked after it. */
+async function stillMatches({ deps, scope }: Run, month: Period, checks: readonly Check[]): Promise<boolean> {
+  if (checks.length === 0 || checks.some((c) => c.state !== "matched")) return false;
+  const rows = await movementsIn(deps.admin, scope, month);
+  return rows.every((r) => checks.some((c) => c.currency === r.currency))
+    && checks.every((c) => netIn(rows, c.currency) === c.expected_minor);
+}
+
+/**
+ * This month and the last one, and every earlier month that does not match, back to the first customer or to the
+ * oldest month that is still open. The newest first.
+ */
+async function openMonths(run: Run, now: number): Promise<Period[]> {
+  const { deps: { admin }, scope } = run;
+  const first = counted<{ created_at: string }>(await admin.from("billing_customers").select("created_at", { count: "exact" })
     .eq("provider", scope.provider).eq("mode", scope.mode).order("created_at").limit(1), "customer read").rows[0];
-  const since = Math.min(Date.parse(first?.created_at ?? new Date(now).toISOString()), Date.parse(monthOf(now, -1).start));
-  const checked = counted<{ period_start: string; state: string }>(await deps.admin.from("billing_reconciliation")
-    .select("period_start, state", { count: "exact" }).gte("period_start", monthOf(since).start), "reconciliation read").rows;
-  const states = new Map<number, string[]>();
-  for (const row of checked) {
-    const start = Date.parse(row.period_start);
-    states.set(start, [...states.get(start) ?? [], row.state]);
-  }
+  const oldest = counted<{ period_start: string }>(await admin.from("billing_reconciliation").select("period_start", { count: "exact" })
+    .eq("provider", scope.provider).eq("mode", scope.mode).neq("state", "matched").order("period_start").limit(1), "reconciliation read").rows[0];
+  const since = Math.min(Date.parse(monthOf(now, -1).start), ...[first?.created_at, oldest?.period_start].flatMap((t) => (t ? [Date.parse(t)] : [])));
+  const checks = counted<Check>(await admin.from("billing_reconciliation")
+    .select("period_start, currency, state, expected_minor", { count: "exact" }).eq("provider", scope.provider).eq("mode", scope.mode)
+    .gte("period_start", monthOf(since).start), "reconciliation read").rows;
   const months: Period[] = [];
   for (let back = 0; ; back -= 1) {
     const month = monthOf(now, back);
+    const start = Date.parse(month.start);
     if (Date.parse(month.end) <= since) return months;
-    const found = states.get(Date.parse(month.start));
-    if (back >= -1 || !found || found.some((state) => state !== "matched")) months.push(month);
+    if (back >= -1 || !await stillMatches(run, month, checks.filter((c) => Date.parse(c.period_start) === start))) months.push(month);
   }
 }
 

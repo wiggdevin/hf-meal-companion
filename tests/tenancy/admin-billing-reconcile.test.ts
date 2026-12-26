@@ -38,7 +38,7 @@ describe.skipIf(!LOCAL_READY)("billing reconciliation (canary)", () => {
     vi.unstubAllEnvs();
     runSql(`delete from public.billing_transactions where transaction_ref in ('${paid}', '${canary}');
       delete from public.billing_customers where customer_ref in ('${customer}', '${canary}');
-      delete from public.billing_reconciliation where period_end > now() - interval '40 days' and period_start <= now()`);
+      delete from public.billing_reconciliation where provider = 'stripe' and mode = 'test' and period_end > now() - interval '40 days' and period_start <= now()`);
   });
   const stored = (ref: string) => runSql(`select t.*, c.customer_ref from public.billing_transactions t
     join public.billing_customers c on c.id = t.customer_id where t.transaction_ref = '${ref}'`);

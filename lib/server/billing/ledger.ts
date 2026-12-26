@@ -52,6 +52,11 @@ export const movementsIn = (admin: SupabaseClient, scope: LedgerScope, period: P
     .eq("provider", scope.provider).eq("mode", scope.mode).gte("occurred_at", period.start).lt("occurred_at", period.end)
     .gt("transaction_ref", after).order("transaction_ref").limit(PAGE));
 
+/** A write that got no answer is no write: the client reports an empty 404 as a success with another status. */
+export function written({ error, status }: { error: { code?: string } | null; status: number }, step: string): void {
+  if (error || (status !== 200 && status !== 201)) throw ledgerFailure(step, error?.code ?? "not_written");
+}
+
 export function chunks<T>(items: readonly T[], size = REFS): T[][] {
   return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 }
@@ -83,8 +88,7 @@ export async function saveMovements(admin: SupabaseClient, scope: LedgerScope, o
   // Rows of one request share their columns, so those with and without a payout go separately.
   for (const same of [owned.filter((o) => o.movement.payoutRef === null), owned.filter((o) => o.movement.payoutRef !== null)]) {
     for (const some of chunks(same, PAGE)) {
-      const { error } = await admin.from("billing_transactions").upsert(some.map(row), { onConflict: "provider,transaction_ref" });
-      if (error) throw ledgerFailure("transaction write", error.code);
+      written(await admin.from("billing_transactions").upsert(some.map(row), { onConflict: "provider,transaction_ref" }), "transaction write");
     }
   }
 }
@@ -122,20 +126,23 @@ export function moneyTotals(rows: readonly StoredMovement[]) {
 
 /**
  * What reached the bank in the period: the part of each payout that is stored here, whatever month it was earned in.
- * A payout that came back is taken off again in the period in which it did.
+ * Money that leaves the balance is a payout. Money that comes into it is a payout that came back, or one that the
+ * bank had to pay for because more was refunded than earned: both take away. The sign alone decides, because the
+ * other movement of the same payout may not be stored yet.
  */
 export function settledIn(period: Period, rows: readonly StoredMovement[]): number {
   const [start, end] = [Date.parse(period.start), Date.parse(period.end)];
-  const refs = new Set(rows.flatMap((r) => (r.kind === "payout" && r.payout_ref !== null ? [r.payout_ref] : [])));
-  return add([...refs].map((ref) => {
-    const behind = rows.filter((r) => r.payout_ref === ref);
-    const carried = add(behind.filter((r) => r.kind !== "payout").map((r) => r.net_minor));
-    return add(behind.filter((r) => r.kind === "payout").map((r) => Date.parse(r.occurred_at)).sort((a, b) => a - b)
-      .map((at, i) => (at < start || at >= end ? 0 : i === 0 ? carried : 0 - carried)));
+  const within = rows.filter((r) => r.kind === "payout" && Date.parse(r.occurred_at) >= start && Date.parse(r.occurred_at) < end);
+  return add(within.map((payout) => {
+    const carried = add(rows.filter((r) => r.kind !== "payout" && r.payout_ref !== null && r.payout_ref === payout.payout_ref).map((r) => r.net_minor));
+    return payout.gross_minor < 0 ? carried : 0 - Math.abs(carried);
   }));
 }
 
-/** Members at the end of the period or now, and those who began or ended in it. One who never paid is none. */
+/**
+ * Members at the end of the period or now, and those who began or ended in it. One who never paid is none. Past states
+ * are not stored: for an earlier month, a subscription that has not ended counts by its state of today.
+ */
 export function memberCounts(period: Period, now: number, all: readonly StoredSubscription[]) {
   const [start, end] = [Date.parse(period.start), Date.parse(period.end)];
   const at = Math.min(end, now);
@@ -156,7 +163,7 @@ export async function commerceSummary(
   // The comparison first: money that is stored after it then shows as a difference and not as a checked amount.
   const checks = counted<{ currency: string; state: string; expected_minor: number; checked_at: string | null }>(
     await admin.from("billing_reconciliation").select("currency, state, expected_minor, checked_at", { count: "exact" })
-      .eq("period_start", period.start).eq("period_end", period.end), "reconciliation read").rows;
+      .eq("provider", scope.provider).eq("mode", scope.mode).eq("period_start", period.start).eq("period_end", period.end), "reconciliation read").rows;
   const check = checks.find((c) => c.currency === "USD");
   if (!check || check.checked_at === null) return null;
 

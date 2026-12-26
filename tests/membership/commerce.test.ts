@@ -59,6 +59,8 @@ describe("money totals", () => {
     expect([settledIn(LAST, [...carried, paid]), settledIn(MONTH, [...carried, paid])]).toEqual([841, 0]);
     expect([settledIn(LAST, [back, ...carried, paid]), settledIn(MONTH, [back, ...carried, paid])]).toEqual([841, -841]);
     expect(settledIn(MONTH, [row("charge", 1000)])).toBe(0);
+    // The months are read from the newest back, so the return can be stored before the payout itself.
+    expect(settledIn(MONTH, [...carried, back])).toBe(-841);
   });
 
   it("settles less than nothing when the bank had to pay in", () => {
@@ -154,16 +156,16 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("the stored month", () => {
   afterEach(() => {
     runSql(`delete from public.billing_transactions where provider = '${name}'; delete from public.billing_subscriptions where provider = '${name}';
       delete from public.billing_customers where provider = '${name}'; delete from auth.users where id = '${user}';
-      delete from public.billing_reconciliation where period_start in ('${iso(DEC)}', '${iso(JAN)}')`);
+      delete from public.billing_reconciliation where provider = '${name}'`);
   });
   const store = (rows: StoredMovement[], mode = "test") => rows.forEach((r) => runSql(`insert into public.billing_transactions
     (provider, transaction_ref, customer_id, mode, kind, status, currency, gross_minor, fee_minor, tax_minor, net_minor, occurred_at, payout_ref)
     values ('${name}', '${name}${r.transaction_ref}', '${customer}', '${mode}', '${r.kind}', 'available', '${r.currency}', ${r.gross_minor}, ${r.fee_minor},
       ${r.tax_minor}, ${r.net_minor}, '${r.occurred_at}', ${r.payout_ref === null ? "null" : `'${r.payout_ref}'`})`));
-  const check = (expected: number, state = "matched", currency = "USD") => runSql(`insert into public.billing_reconciliation
-    (period_start, period_end, currency, expected_minor, observed_minor, state, checked_at)
-    values ('${iso(JAN)}', '${iso(FEB)}', '${currency}', ${expected}, ${expected}, '${state}', '${iso(FEB + DAY)}')
-    on conflict (period_start, period_end, currency) do update set expected_minor = excluded.expected_minor, state = excluded.state`);
+  const check = (expected: number, state = "matched", currency = "USD", mode = "test") => runSql(`insert into public.billing_reconciliation
+    (provider, mode, period_start, period_end, currency, expected_minor, observed_minor, state, checked_at)
+    values ('${name}', '${mode}', '${iso(JAN)}', '${iso(FEB)}', '${currency}', ${expected}, ${expected}, '${state}', '${iso(FEB + DAY)}')
+    on conflict (provider, mode, period_start, period_end, currency) do update set expected_minor = excluded.expected_minor, state = excluded.state`);
   const read = (mode: "test" | "live" = "test") => commerceSummary(admin, { provider: name, mode }, MONTH, FEB + 2 * DAY);
 
   it("gives one mode's totals for a month, with a payout that carried money from the month before", async () => {
@@ -179,7 +181,11 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("the stored month", () => {
       activeSubscriptions: 1, newSubscriptions: 1, cancellations: 0, grossMinor: 1000, refundMinor: 0, disputeMinor: 0, feeMinor: 59, taxMinor: 80,
       settledMinor: 1641, reconciled: true, observedAt: iso(FEB + DAY) });
     expect(JSON.stringify(summary)).not.toMatch(new RegExp(`${user}|${customer}|cus_|sub_|po_`));
-    expect(await read("live")).toMatchObject({ mode: "live", grossMinor: 77777, activeSubscriptions: 0, reconciled: false });
+    // A comparison in test mode says nothing about live money.
+    expect(await read("live")).toBeNull();
+    check(77777, "matched", "USD", "live");
+    expect(await read("live")).toMatchObject({ mode: "live", grossMinor: 77777, activeSubscriptions: 0, reconciled: true });
+    expect(await read()).toEqual(summary);
   });
 
   it("is reconciled only when the month matched and nothing is left out of the totals", async () => {

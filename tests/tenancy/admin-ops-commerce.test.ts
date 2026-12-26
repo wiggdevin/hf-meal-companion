@@ -20,7 +20,7 @@ describe.skipIf(!LOCAL_READY)("commerce totals (canary)", () => {
       await mustInsert("billing_transactions", { provider: "stripe", transaction_ref: ref, customer_id: customer.id, mode: "live",
         kind: "charge", status: "available", currency: "USD", gross_minor: 500, net_minor: 500, occurred_at: "2001-05-05T00:00:00Z" }, admin);
     }
-    await mustInsert("billing_reconciliation", { period_start: start, period_end: end, currency: "USD", expected_minor: 1000,
+    await mustInsert("billing_reconciliation", { provider: "stripe", mode: "live", period_start: start, period_end: end, currency: "USD", expected_minor: 1000,
       observed_minor: 1000, state: "matched", checked_at: "2001-06-02T00:00:00Z" }, admin);
   });
   beforeEach(() => {
@@ -31,7 +31,7 @@ describe.skipIf(!LOCAL_READY)("commerce totals (canary)", () => {
     vi.unstubAllEnvs();
     runSql(`delete from public.billing_transactions where transaction_ref like 'canary-%-${id}';
       delete from public.billing_customers where customer_ref like 'canary-%-${id}';
-      delete from public.billing_reconciliation where period_start = '${start}'`);
+      delete from public.billing_reconciliation where provider = 'stripe' and mode = 'live' and period_start = '${start}'`);
   });
   it("gives one sum for both accounts and nothing of either", async () => {
     const get = (key: string) => GET(new Request("https://app.test/api/ops/v1/commerce?month=2001-05", { headers: { authorization: `Bearer ${key}` } }));
