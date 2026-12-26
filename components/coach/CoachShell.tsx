@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { coachExpression } from "@/components/dash/coach-expression";
-import Coach from "@/components/jados/Coach";
 import CoachComposedCard from "@/components/CoachComposedCard";
 import CoachSuggestions from "@/components/CoachSuggestions";
 import bubble from "@/components/CoachMessage.module.css";
@@ -12,6 +11,7 @@ import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import Thinking from "@/components/ui/Thinking";
 import CoachFrame from "@/components/coach/CoachFrame";
+import DashStart from "@/components/coach/DashStart";
 import ShellComposedCards from "@/components/coach/ShellComposedCards";
 import Transcript, { type TranscriptHandle } from "@/components/coach/Transcript";
 import { useAttachmentControls, type CoachShellControls } from "@/components/coach/attachments/useAttachmentTurn";
@@ -276,8 +276,8 @@ export default function CoachShell({
       renderExtras={renderExtras ? (m) => renderExtras(m, controls, messages,
         (action) => dispatch({ type: "compose_action", action, messageId: m.id }),
         (text) => send(text), state.rulesByMessage?.[m.id]) : undefined}>
-      {!restoring && !restoreError && !messages.length && !state.error && !shownActions.length
-        && <Coach send={send} disabled={composerOff} tz={tz} />}
+      {!restoring && !restoreError && !messages.length && !shownActions.length && (!state.error || state.error === COMPOSER_OFFLINE_COPY)
+        && <DashStart scope={scope} send={send} disabled={composerOff} tz={tz} />}
       {restoring && <p role="status">Loading saved messages…</p>}
       {restoreError && <RestoreNotice error={restoreError} restoring={restoring}
         onStart={() => { setRestoreId(null); setRestoreError(null); setOlderMessages([]); setHasOlder(false);

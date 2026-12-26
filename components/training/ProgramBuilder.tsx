@@ -69,7 +69,7 @@ export default function ProgramBuilder({
   const next = () => {
     tapFeedback("select");
     if (phase === 1) setPhase(2); else if (phase === 2) setPhase(3);
-    else if (phase === 3) { setDraftDoc(buildProgram(answers, { today: context.today })); setPhase("review"); }
+    else if (phase === 3) { setDraftDoc(buildProgram(answers, { today: context.today, held: context.activeProgram })); setPhase("review"); }
   };
   const back = () => setPhase(phase === 2 ? 1 : phase === 3 ? 2 : 3);
   const today = draftDoc && programDayOn(draftDoc, todayIso());

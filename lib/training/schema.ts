@@ -29,7 +29,7 @@ const group = text.trim().min(1).max(40).nullable();
 const suggestion = z.object({ load, unit, reps }).nullable();
 const restSeconds = z.number().int().min(1).max(3600);
 const setFields = z.object({ load, unit, reps, rpe: setRpe, side, group, suggestion, bodyweight: z.boolean() });
-const setSchema = setFields.extend({ id, exercise, done: z.boolean(), doneAt: iso.nullable(), addedAt: iso, removedAt: iso.nullable(), rev });
+export const setSchema = setFields.extend({ id, exercise, done: z.boolean(), doneAt: iso.nullable(), addedAt: iso, removedAt: iso.nullable(), rev });
 export type TrainingSet = z.infer<typeof setSchema>;
 
 const details = z.object({
@@ -70,7 +70,7 @@ export const trainingCreateSchema = z.object({ start: trainingStartSchema, ops: 
 export const trainingOpsSchema = z.object({ ops: ops.min(1) });
 
 const restSchema = z.object({ endsAt: iso, seconds: restSeconds, setId: id.nullable() });
-const pauseSchema = z.object({ startedAt: iso, endedAt: iso.nullable() });
+export const pauseSchema = z.object({ startedAt: iso, endedAt: iso.nullable() });
 const historySchema = z.object({ op: trainingOpSchema, receivedAt: iso, before: z.record(z.string(), z.unknown()).nullable(), refused: z.literal("stale").optional() });
 
 export function setTimestampsWithinEnd(session: { endedAt: string | null; sets: Pick<TrainingSet, "addedAt" | "doneAt" | "removedAt">[] }): boolean {
@@ -100,5 +100,9 @@ export const trainingSessionSchema = z.object({
   sets: z.array(setSchema), rest: restSchema.nullable(), history: z.array(historySchema), rev,
 }).transform(clampSetTimestamps);
 export type TrainingSession = z.infer<typeof trainingSessionSchema>;
-export type TrainingSummary = Pick<TrainingSession, "id" | "kind" | "startedAt" | "endedAt" | "tz"> & { title: string | null; rev?: number }; // No rev from a server that is a version behind.
+/** The completed sets of one exercise, in the order they were done. */
+export type LiftedExercise = { exercise: string; sets: Pick<TrainingSet, "load" | "unit" | "reps" | "rpe" | "side" | "bodyweight">[] };
+/** Null: the account holds it in a form that cannot be read. Missing: the list was asked for without it, or the server is a version behind. */
+export type SessionDetail = { minutes?: number | null; distanceM?: number | null; lifts?: LiftedExercise[] | null };
+export type TrainingSummary = Pick<TrainingSession, "id" | "kind" | "startedAt" | "endedAt" | "tz"> & { title: string | null; rev?: number } & SessionDetail;
 export type PriorPerformance = { sessionId: string; startedAt: string; sets: Pick<TrainingSet, "load" | "unit" | "reps" | "rpe" | "side" | "bodyweight">[] };

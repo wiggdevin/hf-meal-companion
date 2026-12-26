@@ -68,6 +68,18 @@ describe("training session store", () => {
     await createSession(other, OTHER_USER, start({ id }), [], at(62));
     expect([t.sess().length, (await t.get(id)).status]).toEqual([1, "finished"]);
   });
+  it("lists what was done in each finished session only when it is asked for, and says unknown for what cannot be read", async () => {
+    const [bench, warm, gone] = [randomUUID(), randomUUID(), randomUUID()];
+    const id = await t.finish([setAdd(bench, "Bench", at(1), { load: 60, unit: "kg", reps: 5 }), setDone(bench, 1, at(2)), pOp(10), rOp(20),
+      setAdd(warm, "Squat", at(21)), setAdd(gone, "bench ", at(22), { load: 60, unit: "kg", reps: 9 }), setDone(gone, 1, at(23)),
+      op({ type: "set_remove", setId: gone, baseRev: 2 }, at(24)), finOp(at(60))]);
+    const detailed = async () => (await listSessions(t.mine(), USER_ID, { detail: true })).recent[0];
+    expect((await t.list()).recent[0]).not.toHaveProperty("lifts");
+    expect(await detailed()).toMatchObject({ id, minutes: 50, distanceM: null, // Ten of the sixty minutes were a pause.
+      lifts: [{ exercise: "Bench", sets: [{ load: 60, unit: "kg", reps: 5, rpe: null, side: null, bodyweight: false }] }] });
+    t.sess()[0].sets = [{ id: "not a set" }] as never;
+    expect(await detailed()).toMatchObject({ id, minutes: null, lifts: null });
+  });
   it("returns newest earlier prior performance and quotes PostgREST special-char array elements", async () => {
     const lift = (m: number, load: number) => {
       const setId = randomUUID();

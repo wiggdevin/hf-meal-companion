@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Sheet, { AttachedSheetHost, InsetSheetHost } from "@/components/Sheet";
 import TabBar from "@/components/TabBar";
 import AskDash from "@/components/jados/AskDash";
-import { ProteinChart } from "@/components/jados/Coach";
+import ProteinChart from "@/components/jados/ProteinChart";
 import CommunityTop from "@/components/jados/CommunityTop";
 import DayRings from "@/components/jados/DayRings";
 import Discover from "@/components/jados/Discover";

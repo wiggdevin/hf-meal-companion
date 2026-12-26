@@ -4,16 +4,14 @@ import Sparkline from "@/components/Sparkline";
 import HealthMetricCard, { Figure } from "@/components/HealthMetricCard";
 import { Button, EmptyState } from "@/components/ui";
 import ProfileReadAlert from "@/components/ProfileReadAlert";
-import ProposalCard from "@/components/ProposalCard";
 import TdeeLines from "@/components/TdeeLines";
 import WeightTrend from "@/components/WeightTrend";
 import { sleepText } from "@/components/BodyTodayCard";
-import { visibleProposal, type Fresh } from "@/lib/estimator-client";
 import { formatWeight, kgToLb as kilogramsToPounds, lbToKg, type WeightUnit } from "@/lib/health/units";
 import { loadStore } from "@/lib/store";
 import type { DailyHealthResponse, DailyHealthRow } from "@/lib/health/contract";
 import { PROFILE_UNAVAILABLE, type ProfileState } from "@/lib/tdee";
-import type { ExpenditureResponse, ProposalSummary } from "@/lib/api-types";
+import type { ExpenditureResponse } from "@/lib/api-types";
 import type { ActivityContextV1 } from "@/lib/activity/summary";
 import { lastSeen } from "@/lib/health/last-seen";
 import type { EstimateStatus } from "@/lib/health/body-page";
@@ -36,8 +34,7 @@ export type ProfileFailureProps = { profileFailed: true; onRetryProfile: () => v
 export type BodyDashboardProps = {
   response: DailyHealthResponse; chart: DailyHealthRow[]; fetchedAt: string | null; offline: boolean;
   onOpenSources: () => void; estimate?: ExpenditureResponse | null; estimateStatus?: EstimateStatus;
-  onRetryEstimate?: () => void; pendingProposal?: Fresh<ProposalSummary[]> | null;
-  onProposalDecided?: (decision: "approve" | "reject") => void; profile?: ProfileState;
+  onRetryEstimate?: () => void; profile?: ProfileState;
 } & ProfileFailureProps;
 
 const latest = <T,>(pts: (T | null)[]) => { for (let i = pts.length - 1; i >= 0; i -= 1) if (pts[i] !== null) return pts[i]; return null; };
@@ -69,9 +66,9 @@ export const movementPattern = (ctx?: ActivityContextV1): MovementPattern => ({
 
 export default function BodyDashboard({
   response, chart, fetchedAt, offline, onOpenSources, estimate = null, estimateStatus,
-  onRetryEstimate, pendingProposal = null, onProposalDecided, profile = PROFILE_UNAVAILABLE, profileFailed, onRetryProfile,
+  onRetryEstimate, profile = PROFILE_UNAVAILABLE, profileFailed, onRetryProfile,
 }: BodyDashboardProps) {
-  const weightUnit = loadStore().settings.weightUnit ?? "lb", proposal = visibleProposal(pendingProposal);
+  const weightUnit = loadStore().settings.weightUnit ?? "lb";
   const series = bodyMetricSeries(chart, weightUnit);
   const hero = series.find((c) => c.key === "Weight" && daysWithData(c.points) > 0);
   const change = hero ? weekChange(hero.points, weightUnit) : null;
@@ -102,7 +99,6 @@ export default function BodyDashboard({
         </div>
       </>}
       {estimate && <WeightTrend status={estimate.status} weighInCount={estimate.weighInCount} phase={estimate.phase} trendKg={estimate.weightTrendSeriesKg ?? []} unit={weightUnit} />}
-      {proposal && onProposalDecided && <ProposalCard proposal={proposal} offline={pendingProposal?.stale ?? false} asOf={pendingProposal?.stale ? pendingProposal.asOf : undefined} onDecided={onProposalDecided} />}
       {estimate && <CardFrame as="section" size="sm" title="Movement pattern" meta={pattern.label}><p className={`m-0 ${MUTED}`}>{pattern.currentCoverage} · {pattern.baselineCoverage}</p></CardFrame>}
       <LiquidBody />
       <CardFrame as="section" size="md" title="What you burn">

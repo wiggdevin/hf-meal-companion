@@ -541,6 +541,9 @@ search, this is AI").
   `openCoach({ prompt, send, page })` (`components/dock/open-coach.ts`); it returns false where there is no dock.
   - **Nothing pops up over Dash.** A sheet opened inside it (Conversations, a scan, a review of a draft) is a full page of Dash with
     a Back button, sliding in from the right (`PageSheetHost` in `components/Sheet.tsx`).
+  - **The first screen** (`lib/genui/start.ts`) is generated for the page Dash opens on: the day against its target, protein by
+    day, or the targets, then four tiles to start from. A tile that Dash must answer is off while it cannot; the one with the
+    glow opens on the phone. With no figures to show, the orb asks a question instead.
   - **The box to ask in** sits at the foot: charcoal in both themes, 16 px cream text, "+" at the start, the voice button at the
     end. Unsent words, and what they are about, stay for the next time Dash opens. Closing Dash stops the microphone. "+" turns
     into a close mark and shows Camera, Upload and Weigh in above the box; there is no Scan tile (owner: "If we have the

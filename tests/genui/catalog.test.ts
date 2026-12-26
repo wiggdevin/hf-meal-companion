@@ -27,9 +27,11 @@ describe("the catalog of generated UI", () => {
   });
 
   it("accepts the spec of every card the server can store, and nothing outside the list", () => {
+    // Parts that only the phone's own first screen uses (tests/genui/start.test.tsx).
+    const PHONE_ONLY = ["Screen", "Greeting", "Bars", "Tiles", "Tile"];
     const spec = specFromUiNode(EVERY_PART);
     const used = new Set(Object.values(spec.elements).map((e) => e.type));
-    expect([...used].sort()).toEqual(Object.keys(GENUI_COMPONENTS).sort());
+    expect([...used, ...PHONE_ONLY].sort()).toEqual(Object.keys(GENUI_COMPONENTS).sort());
     expect(genUiCatalog.validate(spec)).toMatchObject({ success: true });
     for (const { type, props } of Object.values(spec.elements)) {
       expect(GENUI_COMPONENTS[type as keyof typeof GENUI_COMPONENTS].props.safeParse(JSON.parse(JSON.stringify(props))).success).toBe(true);

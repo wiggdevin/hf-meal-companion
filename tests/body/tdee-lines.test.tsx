@@ -5,7 +5,8 @@ import TdeeLines, { firstTdeeLine, fluidCycleLine, tdeeLines } from "@/component
 import { PROFILE_READ_ERROR } from "@/lib/body-profile-client";
 import type { ActivityContextV1 } from "@/lib/activity/summary";
 import type { ExpenditureResponse, ProposalSummary } from "@/lib/api-types";
-import type { Fresh } from "@/lib/estimator-client";
+import ProposalCard from "@/components/ProposalCard";
+import { visibleProposal, type Fresh } from "@/lib/estimator-client";
 import { EMPTY_BODY_PROFILE, PROFILE_UNAVAILABLE, profileState, type ProfileState } from "@/lib/tdee";
 import { expectText, healthRow, makeActivity, makeEstimate } from "./_fixtures";
 
@@ -197,9 +198,9 @@ describe("/body dashboard outage, proposal provenance, and metric strokes", () =
         onOpenSources={() => {}} onRetryProfile={() => {}} />);
     expect([noRetry, noFlag]).toHaveLength(2);
 
-    const propView = (p: Fresh<ProposalSummary[]> | null) => renderToStaticMarkup(
-      <BodyDashboard response={{ days: [], sources: [] }} chart={[]} fetchedAt={null}
-        offline={false} pendingProposal={p} onProposalDecided={() => {}} onOpenSources={() => {}} />);
+    // Train shows the proposal above the body data, from the same read.
+    const propView = (p: Fresh<ProposalSummary[]> | null) => { const shown = visibleProposal(p);
+      return shown ? renderToStaticMarkup(<ProposalCard proposal={shown} offline={false} onDecided={() => {}} />) : ""; };
     expect(propView(pending("corroborated"))).toContain(PROVENANCE);
     expectText(propView(pending("base")), ["Your training days could go to"], [PROVENANCE]);
     expect(propView(null)).not.toContain("Your training days could go to");

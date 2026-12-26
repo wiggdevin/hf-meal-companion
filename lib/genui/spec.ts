@@ -2,7 +2,7 @@ import type { Spec } from "@json-render/core";
 import type { GenUiActionName, GenUiActionParams, GenUiComponentName, GenUiProps } from "@/lib/genui/catalog";
 
 /** What a generated screen may ask the app to do. The catalog (server and tests) checks the arguments. */
-export const GENUI_ACTION_NAMES = ["say"] as const satisfies readonly GenUiActionName[];
+export const GENUI_ACTION_NAMES = ["say", "program"] as const satisfies readonly GenUiActionName[];
 
 export type GenUiAction = { [K in GenUiActionName]: { name: K; params: GenUiActionParams<K> } }[GenUiActionName];
 export type GenUiSpec = Spec;
