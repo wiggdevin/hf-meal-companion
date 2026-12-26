@@ -6,9 +6,8 @@ import { withCrossTabLock } from "@/lib/training/tab-lock";
 
 const ENDPOINT = "/api/training/plan", SAVED_KEY = "training-plan-saved", SENDING_KEY = "training-plan-sending", CHECK_MS = 60_000, LOST_MS = 600_000;
 type AccountPlan = Plan & { rev: number; unreadable?: true };
-/** What this phone and the account last had in common. Without it, an empty phone is a new one and not one where the plan was removed.
- *  `apart`: they never had it in common, because this phone could not read the one in the account. */
-type Saved = RawPlan & { rev: number; apart?: true };
+/** What this phone and the account last had in common. Without it, an empty phone is a new one and not one where the plan was removed. */
+type Saved = RawPlan & { rev: number };
 
 const sameRaw = (a: RawPlan, b: RawPlan) => a.program === b.program && a.week === b.week;
 const isEmpty = (plan: { program: unknown; week: unknown }) => !plan.program && !plan.week;
@@ -16,8 +15,8 @@ const rawOf = (plan: Plan): RawPlan => ({ program: plan.program && JSON.stringif
 function readItem(h: AccountHandle, key: string): (RawPlan & { rev?: unknown; at?: unknown }) | null {
   try { const v: unknown = JSON.parse(readAccountItem(h, key) ?? "null"); return isRawPlan(v) ? v : null; } catch { return null; }
 }
-const keep = (h: AccountHandle, rev: number, raw: RawPlan, apart?: true): Saved => {
-  const saved = { rev, program: raw.program, week: raw.week, ...(apart ? { apart } : {}) };
+const keep = (h: AccountHandle, rev: number, raw: RawPlan): Saved => {
+  const saved = { rev, program: raw.program, week: raw.week };
   // While the account is where it was, a plan that this phone gave up on can still arrive there.
   if (readItem(h, SAVED_KEY)?.rev !== rev) removeAccountItem(h, SENDING_KEY);
   writeAccountItem(h, SAVED_KEY, JSON.stringify(saved)); return saved;
@@ -26,7 +25,7 @@ const keep = (h: AccountHandle, rev: number, raw: RawPlan, apart?: true): Saved 
  *  After some minutes that is only sure for a first plan: weeks later another phone can make the change that never left this one. */
 function readSaved(h: AccountHandle, held: AccountPlan | null, now: number): { saved: Saved | null; unsure?: boolean } {
   const item = readItem(h, SAVED_KEY), saved = item && Number.isInteger(item.rev) ? (item as Saved) : null, sending = readItem(h, SENDING_KEY);
-  if (!sending || !held || planText(held) !== planText(planOf(sending))) return { saved };
+  if (!sending || !held || held.unreadable || planText(held) !== planText(planOf(sending))) return { saved };
   return !saved || Math.abs(now - Number(sending.at)) < LOST_MS ? { saved: keep(h, held.rev, sending) } : { saved, unsure: true };
 }
 
@@ -47,14 +46,13 @@ async function settle(h: AccountHandle, now: number, fetchImpl?: typeof fetch): 
     if (status !== 200 || !sent) return mine;
     const { saved, unsure } = readSaved(h, held, now), changed = !saved || !sameRaw(mine, saved);
     if (!held && isEmpty(mine)) return mine;
-    if (held?.unreadable) {
-      // A newer release wrote it. It stays until the person changes the plan on this phone.
-      if (!saved) keep(h, held.rev, mine, true);
-      if (!saved || !changed) return mine;
+    if (held && (held.unreadable || !planOf(rawOf(held)))) {
+      // The server or this phone can't read it, so a newer app wrote it. A phone that never had it sends nothing over it until it can read it too.
+      if (!saved || held.rev > saved.rev || !changed) return mine;
     } else if (held) {
       if (planText(held) === planText(sent)) { keep(h, held.rev, mine); return mine; }
       // Two plans that never met: the one in the account stays, so a plan only ever changes on the phone in the hand, where Train says it.
-      const met = saved !== null && !saved.apart, stays = met ? changed || held.rev <= saved.rev : isEmpty(held);
+      const met = saved !== null, stays = met ? changed || held.rev <= saved.rev : isEmpty(held);
       // Nobody can know which of the two the person wants, so the other one is kept here, and Train offers it.
       if ((!met || unsure || (changed && held.rev > saved.rev)) && !keepPlan(h, stays ? rawOf(held) : mine)) return mine;
       if (!stays) {

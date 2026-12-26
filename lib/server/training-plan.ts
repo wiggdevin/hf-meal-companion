@@ -24,7 +24,7 @@ const contentShape = {
 };
 export const trainingPlanSaveSchema = z.object({ baseRev: z.number().int().min(0).max(2_147_483_646), ...contentShape }).strict();
 const storedPlanSchema = z.object({ rev: z.number().int().min(1), ...contentShape });
-/** `unreadable`: something is there that this release can't read. A phone can save over it, because it gets the revision. */
+/** `unreadable`: something is there that this release can't read. A phone that knows that revision can save over it. */
 export type StoredTrainingPlan = z.infer<typeof storedPlanSchema> & { unreadable?: true };
 
 function fromRow(row: unknown): StoredTrainingPlan {

@@ -48,9 +48,9 @@ function saveKept(h: AccountHandle, plans: RawPlan[]): boolean {
   const saved = putItem(h, KEPT_KEY, plans.length ? JSON.stringify(plans) : null);
   window.dispatchEvent(new Event(KEPT_CHANGED)); return saved;
 }
-/** False: this phone is full, so the plan must stay where it is. */
+/** False: this phone is full or can't read the plan, so it must stay where it is. */
 export const keepPlan = (h: AccountHandle, plan: RawPlan): boolean =>
-  (!plan.program && !plan.week) || saveKept(h, [plan, ...keptPlans(h).filter((p) => !samePlan(p, plan))].slice(0, MAX_KEPT));
+  (!plan.program && !plan.week) || planOf(plan) !== null && saveKept(h, [plan, ...keptPlans(h).filter((p) => !samePlan(p, plan))].slice(0, MAX_KEPT));
 export const dropPlan = (h: AccountHandle, plan: RawPlan): void => { saveKept(h, keptPlans(h).filter((p) => !samePlan(p, plan))); };
 /** The plan that was in use is kept in its place, so the same tap takes it back. The other plans leave the list only once the new one is in use. */
 export function switchPlan(h: AccountHandle, plan: RawPlan): boolean {

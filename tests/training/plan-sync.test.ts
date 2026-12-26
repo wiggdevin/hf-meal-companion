@@ -192,11 +192,29 @@ describe("what it leaves alone", () => {
     for (const [program, week] of [[newer, MARCH_WEEK], [MARCH, { ...MARCH_WEEK, count: 7 }]]) { put(program, week); expect(await methods(() => sync())).toBe("GET"); } phone("two"); put(newer, null); await sync(); expect([held(), rows[0].rev]).toEqual([[newer, null], 1]);
     phone("three"); const answer = (async () => Response.json({ plan: { rev: 5, program: newer, week: null } })) as typeof fetch;
     await syncTrainingPlan(h, { fetchImpl: answer, now: () => (now += 61_000) }); expect(held(), "from a newer server").toEqual([null, null]);
-    vi.spyOn(console, "error").mockImplementation(() => {}); rows[0].program = newer; expect(await methods(() => sync())).toBe("GET"); expect(held()).toEqual([null, null]);
-    expect(await methods(() => sync()), "and it can stay so").toBe("GET"); put(APRIL, null); await sync(); expect(stored(), "until this phone has a plan").toEqual([[A, 2, APRIL, null]]);
-    phone("five"); put(MARCH, null); rows[0].program = newer; await sync(); rows[0].program = APRIL; await sync(); expect([held(), kept()], "a newer app can read it: they never met").toEqual([[APRIL, null], [MARCH.name]]); rows = [{ ...rows[0], rev: 1, week: MARCH_WEEK }];
-    phone("four"); rows[0].program = MARCH; await sync(); rows = [{ ...rows[0], rev: 2, program: newer }]; expect(await methods(() => sync())).toBe("GET"); expect(held()).toEqual([MARCH, MARCH_WEEK]);
-    put(moved(MARCH), MARCH_WEEK); await sync(); expect(stored(), "until the person changes the plan here").toEqual([[A, 3, moved(MARCH), MARCH_WEEK]]);
+  });
+  /** A newer app wrote the plan: then the server says that it can't read it, or, when it is newer too, only this phone can't. */
+  it.each(["the server", "only this phone"])("never writes over the plan of a newer app that %s can't read", async (whom) => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); const newer = { ...MARCH, weeks: 6 };
+    const pass = async () => { now += 61_000; calls = []; const real = net();
+      await syncTrainingPlan(h, { now: () => now, fetchImpl: (async (url: string, init?: RequestInit) => { const res = await real(url, init); if (whom === "the server" || init?.method === "POST") return res;
+        const { rev, program, week } = rows[0]; return Response.json({ plan: { rev, program, week } }); }) as typeof fetch }); return calls.map((c) => c.method).join(" "); };
+    put(MARCH, MARCH_WEEK); await sync(); rows = [{ ...rows[0], rev: 2, program: newer }];
+    expect(await pass()).toBe("GET"); expect(held()).toEqual([MARCH, MARCH_WEEK]);
+    put(moved(MARCH), MARCH_WEEK); expect([await pass(), await pass()], "a change on this phone").toEqual(["GET", "GET"]); expect([stored(), held(), kept()]).toEqual([[[A, 2, newer, MARCH_WEEK]], [moved(MARCH), MARCH_WEEK], []]);
+    phone("two"); expect([await pass(), held()], "a phone without a plan").toEqual(["GET", [null, null]]); put(APRIL, null); expect(await pass()).toBe("GET"); expect(stored()).toEqual([[A, 2, newer, MARCH_WEEK]]);
+    // The app is updated on both phones, and the plan can be read.
+    rows = [{ ...rows[0], program: build("2027-04-12", 2) }]; await sync(); expect([held()[0].schedule.start, kept()]).toEqual(["2027-04-12", [APRIL.name]]);
+    phone("one"); await sync(); expect([rows[0].rev, rows[0].program, kept().length], "its own change, and the other one beside it").toEqual([3, moved(MARCH), 1]);
+  });
+  it("does not take a plan that can't be read for the removal whose answer was lost", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); const newer = { ...MARCH, weeks: 6 }; put(MARCH, MARCH_WEEK); await sync(); put(null, null);
+    await sync({ before: (c) => { if (c.method === "POST") throw new TypeError("offline"); } }).catch(() => {}); rows = [{ ...rows[0], rev: 2, program: newer }];
+    expect(await methods(() => sync())).toBe("GET"); put(APRIL, null); expect(await methods(() => sync())).toBe("GET"); expect(stored()).toEqual([[A, 2, newer, MARCH_WEEK]]);
+  });
+  it("saves over its own revision when the server can't read that any more", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); put(MARCH, MARCH_WEEK); await sync(); rows = [{ ...rows[0], program: { broken: true } }]; expect(await methods(() => sync())).toBe("GET");
+    put(moved(MARCH), MARCH_WEEK); await sync(); expect(stored()).toEqual([[A, 2, moved(MARCH), MARCH_WEEK]]);
   });
   it("asks at once for the next account", async () => {
     await sync(); unbindAccount(); who = B; h = bindAccount(B); rows = [{ user_id: B, rev: 1, program: MARCH, week: null }]; await syncTrainingPlan(h, { fetchImpl: net(), now: () => now }); expect(held()).toEqual([MARCH, null]);
@@ -241,7 +259,7 @@ describe("the plan that gave way", () => {
     expect(kept()).toEqual(["Other 3", "Other 2", "Other 1"]); expect(switchPlan(h, keptPlans(h)[1])).toBe(true); expect([held()[1].name, kept()]).toEqual(["Other 2", ["Week 3", "Other 3", "Other 1"]]);
   });
   it("keeps each plan once, and none that this phone can't read", async () => {
-    const plan = { program: null, week: JSON.stringify(HAND) }; keepPlan(h, plan); keepPlan(h, { program: null, week: JSON.stringify({ name: HAND.name, start: HAND.start, count: HAND.count }) }); expect(kept()).toEqual(["By hand"]);
+    const plan = { program: null, week: JSON.stringify(HAND) }; keepPlan(h, plan); expect(keepPlan(h, { program: JSON.stringify({ ...MARCH, weeks: 6 }), week: null })).toBe(false); keepPlan(h, { program: null, week: JSON.stringify({ name: HAND.name, start: HAND.start, count: HAND.count }) }); expect(kept()).toEqual(["By hand"]);
     writeAccountItem(h, "training-plan-other", JSON.stringify([{ program: "{}", week: null }, { week: 3 }, plan])); expect(kept()).toEqual(["By hand"]); for (const bad of ["{", "{}"]) { writeAccountItem(h, "training-plan-other", bad); expect(kept()).toEqual([]); }
   });
   it("changes nothing when the phone is full, or belongs to another account now", async () => {
