@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { AccountChanged, accountHandle, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import type { StoredAgentPrefs } from "@/lib/agent-prefs";
+import { readAgentPrefs, saveAgentPrefs } from "@/lib/agent-prefs-client";
 import type { TargetsRequest, TargetsResponse } from "@/lib/api-types";
 import { syncProfileSettings } from "@/lib/coach/apply-profile";
 import { canOpenTargetsSheet, postTargets, targetsToSheetInitial } from "@/lib/estimator-client";
@@ -89,6 +91,7 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
       if (failed?.status === "rejected") setSaveError(refusalMessage(failed.reason, SETTINGS_WRITE_FAILED));
       setStore(loadStore()); refreshTargets();
     });
+    void inTurn(() => readAgentPrefs().catch(() => null), "agent").then((next) => { if (here && next) setStore(next); }, () => {});
     return () => { here = false; live.current = false; };
   }, []);
   useEffect(() => {
@@ -170,6 +173,11 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
         return persistProfilePatch(now, typeof patch === "function" ? patch(now.settings) : patch);
       }).then(showSaved,
         (e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
+    },
+    writeAgent: (patch: StoredAgentPrefs) => {
+      setSaveError(null);
+      return inTurn(() => saveAgentPrefs(patch), "agent")
+        .then(setStore, (e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
     },
     setTrainingKcal: (kcal: number) => writePin({ dayType: "training", kcal }, { training: kcal }),
     setRestKcal: (kcal: number) => writePin({ dayType: "rest", kcal }, { rest: kcal }),

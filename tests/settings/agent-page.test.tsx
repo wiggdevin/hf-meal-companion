@@ -14,9 +14,10 @@ const controller = vi.hoisted(() => ({ state: null as unknown, asked: [] as unkn
 vi.mock("@/components/settings/use-settings-controller", () => ({
   useSettingsController: (options: unknown) => { controller.asked.push(options); return controller.state; } }));
 const day = (kcal: number) => ({ kcal, protein: 150, carbs: 200, fat: 70 });
-const open = (settings: Partial<Settings>, writeProfile: (patch: object) => Promise<unknown> = async () => {}, saveError: string | null = null) => {
+type Write = (patch: object) => Promise<unknown>;
+const open = (settings: Partial<Settings>, writeProfile: Write = async () => {}, writeAgent: Write = async () => {}, saveError: string | null = null) => {
   const plan = { training: day(2310), rest: day(1980), ...settings.activeTargetProfile } as Settings["activeTargetProfile"];
-  controller.state = { settings: { ...defaultSettings(), ...settings, activeTargetProfile: plan }, writeProfile, saveError, clearSaveError: () => {} };
+  controller.state = { settings: { ...defaultSettings(), ...settings, activeTargetProfile: plan }, writeProfile, writeAgent, saveError, clearSaveError: () => {} };
   return render(<AgentPage />);
 };
 const LOSING = { goal: "lose_fat", goalRateBpWeek: -50 } as const;
@@ -31,7 +32,7 @@ describe("Your agent", () => {
     open(LOSING);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Your agent");
     expect(screen.getByText("I help you lose fat. That is 2,310 kcal on training days and 1,980 on rest days.")).toBeTruthy();
-    expect([row(/Its goal for you/), row(/What it looks like/)].map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
+    expect([row(/Its goal for you/), row(/How it talks/), row(/What it looks like/)].map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
     expect([row(/Its goal for you/).textContent, screen.queryByRole("group"), controller.asked[0]])
       .toEqual(["Its goal for youLose fat, steady", null, { health: false }]);
   });
@@ -68,7 +69,7 @@ describe("Your agent", () => {
       [[{ goal: "gain_muscle", goalRateBpWeek: 20 }], [{ goal: "lose_fat", goalRateBpWeek: -50 }]]]);
   });
   it("shows a save that failed after the person left the screen it was made on", () => {
-    open(LOSING, undefined, "Couldn't save that change"); expect(screen.getByRole("alert").textContent).toContain("Couldn't save that change");
+    open(LOSING, undefined, undefined, "Couldn't save that change"); expect(screen.getByRole("alert").textContent).toContain("Couldn't save that change");
   });
   it("promises a weekly change only while the pace is what sets the calories", () => {
     window.location.hash = "#goal"; const promise = () => screen.queryByText(/of your body weight lost each week/);
@@ -78,6 +79,31 @@ describe("Your agent", () => {
     expect([screen.getByText(/Your health answers keep your calories/), promise()]).toEqual([expect.anything(), null]);
     cleanup(); open(LOSING); expect([screen.queryByText(/The calories you set yourself/), promise()]).toEqual([null, expect.anything()]);
   });
+  it("lets a person hear each style before it is saved, and goes back when the save is refused", async () => {
+    window.location.hash = "#style"; let refuse = () => {};
+    const write = vi.fn(() => new Promise<void>((_done, no) => { refuse = () => no(new Error("offline")); }));
+    open({ ...LOSING, dietPrefs: { flags: [] } }, undefined, write);
+    expect([pressed("How it talks"), screen.getByText(/42 g of protein, with 78 g to go/).textContent]).toEqual([["Calm"], expect.stringContaining("Logged your lunch.")]);
+    await act(async () => { tap("Direct"); });
+    expect(write).toHaveBeenCalledExactlyOnceWith({ agentStyle: "direct" });
+    expect([pressed("How it talks"), row(/How it talks/).textContent, screen.getByText(/42 g protein\. 78 g left/)]).toEqual([["Direct"], "How it talksDirect", expect.anything()]);
+    await act(async () => { refuse(); });
+    expect([pressed("How it talks"), screen.getByRole("alert").textContent]).toEqual([["Calm"], expect.stringContaining("Couldn't save that change")]);
+  });
+  it("shows what it gives a push on in the row, and sends the new list at a tap", async () => {
+    window.location.hash = "#goal"; const write = vi.fn(async () => {});
+    open({ ...LOSING, dietPrefs: { flags: [], agentFocus: ["protein", "quick"] } as Settings["dietPrefs"] }, undefined, write);
+    expect([pressed("Give me an extra push on"), row(/Its goal for you/).textContent]).toEqual([["Protein", "Quick meals"], "Its goal for youLose fat, steady. Extra push: protein and quick meals"]);
+    await act(async () => { tap("Low cost"); });
+    await act(async () => { tap("Quick meals"); });
+    expect(write.mock.calls).toEqual([[{ agentFocus: ["quick", "spend"] }], [{ agentFocus: ["protein"] }]]);
+  });
+  it("saves how it talks while a goal is still on its way, and keeps the goal on the screen", async () => {
+    window.location.hash = "#style"; const writeAgent = vi.fn(async () => {});
+    open(LOSING, () => new Promise<void>(() => {}), writeAgent);
+    fireEvent.click(row(/Its goal for you/)); await act(async () => { tap("Gain muscle"); }); await act(async () => { tap("Direct"); });
+    expect([writeAgent.mock.calls, pressed("Goal")]).toEqual([[[{ agentStyle: "direct" }]], ["Gain muscle"]]);
+  });
   it("offers and names no pace while the health answers hold it, also for a goal that is still being saved", async () => {
     window.location.hash = "#goal";
     open({ ...LOSING, activeTargetProfile: { inputs: { goal: "lose_fat", goalRateBpWeek: 0 } } as Settings["activeTargetProfile"] }, () => new Promise<void>(() => {}));
@@ -86,7 +112,7 @@ describe("Your agent", () => {
     await act(async () => { tap("Gain muscle"); }); expect(shown()).toEqual(["Its goal for youGain muscle", null, true]);
     await act(async () => { tap("Maintain"); }); expect(shown()).toEqual(["Its goal for youMaintain", null, false]);
   });
-  it("shows the faces, the app colours and the background behind the second row", () => {
+  it("shows the faces, the app colours and the background behind the last row", () => {
     window.location.hash = "#look"; open(LOSING);
     expect([pressed("Face"), pressed("App colours"), screen.getByRole("radio", { name: "Black" }).getAttribute("aria-checked")])
       .toEqual([["Dash"], ["Wildtype"], "true"]);
