@@ -13,7 +13,6 @@ import "@/components/ui/Button";
 import "@/components/Segmented";
 import "@/components/HeaderAvatar";
 import "@/components/today/island/SproutFigure";
-import "@/components/social/tribe-preference";
 import "@/lib/shopping-client";
 import "@/lib/estimator-client";
 import "@/lib/body-profile-client";
@@ -21,7 +20,6 @@ import "@/lib/foods/starter-client";
 import "@/lib/foods/aisle";
 import "@/lib/rule-review-client";
 import "@/lib/constraints-client";
-import "@/components/custom-rule-text";
 import "@/lib/training/active-program";
 import "@/lib/training/tab-lock";
 import "@/lib/sync/idb";
@@ -34,3 +32,9 @@ import "@/components/body/NativeAppleHealthCard";
 import "@/components/MyFoods.list";
 import "@/components/ProposalCard";
 import "@/lib/health/workouts";
+import { isSavableText } from "@/components/custom-rule-text";
+import { readStashedTribePreference } from "@/components/social/tribe-preference";
+import { remindersRequest } from "@/lib/reminders/request";
+
+// The bundler drops an import when nothing uses it and the module does nothing by itself, so these are named here.
+Object.freeze([isSavableText, readStashedTribePreference, remindersRequest]);
