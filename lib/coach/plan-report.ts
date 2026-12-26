@@ -1,7 +1,7 @@
 import { hitNamesPhrase } from "@/lib/coach/reply-mentions";
 import { occasionAt } from "@/lib/meals/occasion";
 
-export type PlanRead = { date: string; slots: { slot: string; label: string; title: string; time: string; state: string; items: string[]; rule_mark?: string }[] };
+export type PlanRead = { date: string; slots: { slot: string; label: string; title: string; time: string; state: string; items: string[]; rule_mark?: string; from_phone?: true }[] };
 const key = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
 const clean = (s: string) => !/[.!?;]/.test(s.replace(/(\d)\.(?=\d)/g, "$1"))
   && !/\b(?:try|should|eat|have|then|instead|safe|allowed|fine|ok|okay|compliant|recommend\w*|healthy)\b|-free\b/i.test(s);
@@ -51,8 +51,9 @@ export function withoutPlanReports(text: string, reads: readonly PlanRead[], onE
   return sentences.filter((sentence, index) => {
     const body = key(sentence.replace(/[.!]$/, ""));
     for (const read of reads) for (const slot of read.slots) {
-      // A meal that Today marks against the food rules gets no pass: the reply that names it is checked like any other.
-      if (slot.state === "empty" || slot.rule_mark || !clean(slot.title)) continue;
+      // A meal that Today marks against the food rules gets no pass, and a meal that only the phone knows gets none either: a rule that was
+      // added on another device can be missing there. The reply that names it is checked like any other.
+      if (slot.state === "empty" || slot.rule_mark || slot.from_phone || !clean(slot.title)) continue;
       const date = new Date(`${read.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }).toLowerCase();
       const title = key(slot.title);
       const labels = [key(slot.label), key(slot.slot), occasionAt(slot.time)].filter(Boolean);

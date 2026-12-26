@@ -27,6 +27,8 @@ import type { LoggedFood, LoggedItem, Macros, ResolvedDay, SlotId, Store, Stored
 export type ContextSlot = {
   slot: SlotId; label: string; title: string; time: string; state: "empty" | "eaten" | "pending";
   items: string[]; macros: string; note?: string; prepAllowed?: boolean; totals: Macros; skipped?: true; rule_mark?: string;
+  /** The phone says what is in this meal, and its copy of the food rules can be old. */
+  from_phone?: true;
 };
 export type ContextEntry = {
   entryId: string; at: string; slot: string; name: string;
@@ -248,7 +250,7 @@ export function withShownDay(day: DayContext, shown: ShownDay | undefined): DayC
     return { ...slot, title: plate.title, state: "pending", macros: macroLine(totals), totals: round(totals),
       items: [...plate.items.map((item) => foodLine(`${item.qty} ${item.unit} ${item.name}`, unpacked(item.macros))),
         ...(plate.more ? [`and ${plate.more} more, not listed here`] : [])],
-      prepAllowed: plate.clear, ...(plate.clear ? {} : { rule_mark: RULE_MARK }) };
+      prepAllowed: plate.clear, from_phone: true as const, ...(plate.clear ? {} : { rule_mark: RULE_MARK }) };
   }) };
 }
 /** The meals the app picks are built on the phone. An open slot that its copy does not fill is unknown, not unplanned (prompt rule 11). */
