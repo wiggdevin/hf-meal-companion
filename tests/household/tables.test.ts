@@ -274,6 +274,12 @@ describe.skipIf(!HAS_DB)("the log", () => {
     expect([log(a), log(b)]).toEqual([["gone:granted", "gone:ended"], []]);
   });
 
+  it("is cleared with the test account that owns it", () => {
+    const [a, b] = household(1);
+    runSql(`select public.test_reset_user('${a}')`);
+    expect([log(a), log(b)]).toEqual([[], [`${a}:granted`, `${a}:ended`]]);
+  });
+
   it("never stops an account from being deleted directly", () => {
     const [a, b] = household(1);
     runSql(`delete from auth.users where id = '${b}'`);
@@ -282,11 +288,14 @@ describe.skipIf(!HAS_DB)("the log", () => {
 });
 
 describe.skipIf(!HAS_DB)("the down migration", () => {
-  it("refuses while a household exists, removes everything when told to, and the file applies again", () => {
+  it("refuses while a household or the history of a grant exists, removes everything when told to, and the file applies again", () => {
     const strip = (sql: string) => sql.replace(/^set local .*$/gm, "");
     const [up, down] = [strip(readMig(FILE)), strip(readDown(FILE))];
-    create(person());
+    const [organizer] = household(1);
     expect(() => runSql(`begin; ${down}; rollback;`)).toThrow(/households holds rows that cannot be rebuilt/);
+    expect(leave(organizer)).toBe("closed");
+    // Another test file may have a household open, so they are cleared inside the transaction.
+    expect(() => runSql(`begin; delete from public.households; ${down}; rollback;`)).toThrow(/household_grant_log holds rows that cannot be rebuilt/);
     const left = `select 'left:' || (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'
       and relname like 'household%') || ',' || (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname ~ '^_?household_')`;
     const out = runSql(`begin; set local app.allow_down_data_loss = 'on'; ${down}; ${left}; ${up}; ${left}; rollback;`);

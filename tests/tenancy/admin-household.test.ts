@@ -169,6 +169,11 @@ describe.skipIf(!LOCAL_READY)("household access (canary)", () => {
     await expect(acceptInvitation(admin, made.data.user!.id, secret)).rejects.toMatchObject({ code: "invite_unusable" });
   });
 
+  it("an account that is gone cannot accept", async () => {
+    const { secret } = await inviteMember(admin, a.id, "x@example.test");
+    await expect(acceptInvitation(admin, crypto.randomUUID(), secret)).rejects.toMatchObject({ status: 404, code: "invite_unusable" });
+  });
+
   it("only the organizer invites and removes, within the seats, and nobody joins two", async () => {
     await expect(inviteMember(admin, b.id, "x@example.test")).rejects.toMatchObject({ status: 403, code: "not_organizer" });
     await expect(removeMember(admin, b.id, c.id)).rejects.toMatchObject({ status: 404 });

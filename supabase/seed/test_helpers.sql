@@ -144,6 +144,10 @@ begin
       execute format('delete from %I where user_id = $1', t) using p_user_id;
     end if;
   end loop;
+  -- After the memberships: their end is what writes the last rows.
+  if to_regclass('public.household_grant_log') is not null then
+    execute 'delete from public.household_grant_log where owner_id = $1' using p_user_id;
+  end if;
   delete from change_log     where user_id = p_user_id;
   delete from change_seq     where user_id = p_user_id;
   delete from duplicate_groups where user_id = p_user_id;
