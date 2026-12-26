@@ -243,7 +243,7 @@ export function createMockDb(opts: MockDbOptions = {}) {
         return outRows[0] ? { data: outRows[0], error: null } : { data: null, error: { message: "Row not found" } };
       }
       if (singleMode === "maybe") return { data: outRows[0] ?? null, error: null };
-      return { data: outRows, error: null };
+      return { data: outRows, error: null, count: outRows.length } as DbResult;
     };
 
     const push = (f: Filter) => { filters.push(f); return builder; };
