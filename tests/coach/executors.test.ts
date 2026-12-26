@@ -28,7 +28,7 @@ const mkPorts = () => ({
   dayPlan: vi.fn(async () => ({ slots: [] })), recipes: vi.fn(async () => []),
   compose: vi.fn(async () => ({ wish: "", slot: null, items: [], flagged: [], fitsTarget: false,
     totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, target: { kcal: 0, protein: 0, carbs: 0, fat: 0 } })),
-  suggest: vi.fn(async () => []), dayEntries: vi.fn(async () => []), newDraftId: () => "draft-1",
+  suggest: vi.fn(async () => []), dayEntries: vi.fn(async () => []), bodyDays: vi.fn(async () => ({ days: [] })), newDraftId: () => "draft-1",
   lookup: vi.fn(async (_u: string, subject: string) => ({ ok: true as const, subject, resolvedName: subject,
     foodRefId: null, brand: null, answer: "", sources: [], webSearchQueries: 0,
     evidence: { level: "no_evidence" as const, labelComplete: false } })),

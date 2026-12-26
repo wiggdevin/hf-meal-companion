@@ -20,9 +20,12 @@ const HEALTH_ITEMS = [
     + "goes to the coach like any other message.",
   "A coach message that involves your health notes can go to Google Gemini on a paid plan, with request "
     + "log storage turned off in our project settings.",
+  "When your question needs them, the coach looks up your sleep, heart rate, heart rate variability, readiness, "
+    + "steps, active calories, weight and water for the days it needs, and sends them with your question to "
+    + "the AI model that answers.",
   "The weekly review sends only seven days of nutrition totals and an energy estimate, not your conditions or notes.",
   "TypeSafe (Jev) sorts and checks requests. It gets only the text a question needs, such as what you type "
-    + "to the coach, meal names and the coach's replies, so that text can include health details you wrote. "
+    + "to the coach, meal names and the coach's replies, so that text can include health details you wrote or that the coach read back to you. "
     + "The app does not add your name, email, saved health conditions, gut notes or stored notes.",
   "Requests through OpenRouter ask to go only to model providers that do not train on them and keep no copy "
     + "(OpenRouter's \u201cdeny data collection\u201d and \u201czero data retention\u201d settings).",

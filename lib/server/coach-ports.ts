@@ -7,7 +7,7 @@ import { getProfile, getRuleReviewStatus, type StoredProfile } from "@/lib/serve
 import { readPolicyProfile, readVerdictProfile } from "@/lib/server/policy-profile";
 import { latestEstimate } from "@/lib/server/expenditure";
 import { activeTargets } from "@/lib/server/targets";
-import { addIsoDays, resolveAccountDay } from "@/lib/server/account-day";
+import { addIsoDays, isoDateIn, resolveAccountDay } from "@/lib/server/account-day";
 import { isMealSlot } from "@/lib/meals";
 import { HttpError } from "@/lib/server/auth";
 import { mapCatalogFoodHit } from "@/lib/server/coach";
@@ -280,6 +280,9 @@ export function defaultPorts(
         { allergens: profile.avoid_allergens, conditions: profile.conditions }, { signal: opts.signal });
     },
     skipPreview: (userId, date, slot) => skipPreview(admin, userId, date, slot),
+    // `clock.date` can be a day the person is looking at, so today comes from the clock itself.
+    bodyDays: async (userId, range) => (await import("@/lib/server/coach-body")).bodyDays(client, userId, range,
+      { tz: clock.tz, today: isoDateIn(clock.tz, clock.now ? new Date(clock.now) : new Date()) }),
     newDraftId: newId,
   };
   return ports;
