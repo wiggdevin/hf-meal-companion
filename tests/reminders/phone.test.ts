@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, markAccountReady, unbindAccount, type AccountHandle } from "@/lib/device/account";
 import { __resetDeparture, __setDepartureDeps, beginDeparture } from "@/lib/device/departure";
 import { lookHere, phoneCannot, turnOffHere, turnOffOthers, turnOnHere } from "@/lib/reminders/phone";
+import type { PhoneAnswer } from "@/lib/reminders/types";
 import { giveAddress, installPhone, KEY, phone, removePhone } from "@/tests/helpers/fake-phone";
 
-const [A, B] = ["a", "b"].map((x) => `${x.repeat(8)}-${x.repeat(4)}-4${x.repeat(3)}-8${x.repeat(3)}-${x.repeat(12)}`), OWNER = "smc:device:reminders-for", HERE = { here: true, words: false, others: 0 };
+const [A, B] = ["a", "b"].map((x) => `${x.repeat(8)}-${x.repeat(4)}-4${x.repeat(3)}-8${x.repeat(3)}-${x.repeat(12)}`), OWNER = "smc:device:reminders-for", ADDRESS = "smc:device:reminders-at", HERE = { here: true, words: false, others: 0 };
 const server = vi.fn<(method: string, body: Record<string, unknown>) => unknown>();
 let h: AccountHandle;
 beforeEach(() => {
@@ -44,12 +45,33 @@ describe("turning reminders on", () => {
     await vi.advanceTimersByTimeAsync(3_000); await on; expect(phone.subscribe).not.toHaveBeenCalled();
   });
   it("takes a new address when the server has another key", async () => {
-    giveAddress("https://service.test/old", `B${"A".repeat(86)}`); expect(await lookHere(h, KEY)).toEqual(HERE); expect(server.mock.lastCall).toEqual(["POST", { endpoint: null }]);
+    giveAddress("https://service.test/old", `B${"A".repeat(86)}`); expect(await lookHere(h, KEY)).toEqual({ ...HERE, here: false }); expect(server.mock.lastCall).toEqual(["POST", { endpoint: "https://service.test/old" }]);
     await turnOnHere(h, KEY); expect(phone.unsubscribed.mock.calls).toEqual([["https://service.test/old"]]); expect(server.mock.lastCall![1]).toMatchObject({ endpoint: "https://service.test/1" });
     giveAddress("https://service.test/silent", null); await turnOnHere(h, KEY); expect(server.mock.lastCall![1], "a browser that does not say its key").toMatchObject({ endpoint: "https://service.test/silent" });
   });
   it("says so when the service of the browser fails", async () => {
     phone.subscribe.mockRejectedValue(new DOMException("x", "AbortError")); await expect(turnOnHere(h, KEY)).rejects.toMatchObject({ why: "no_answer" }); expect(server).not.toHaveBeenCalled();
+  });
+});
+
+describe("a browser with a service that the server does not know", () => {
+  const known = (method: string, { endpoint }: Record<string, unknown>) => (endpoint === null ? { here: false, words: false, others: 2 } : new Response(JSON.stringify({ error: "invalid_request" }), { status: 400 }));
+  it("gives the address up, says that it cannot, and is not stuck after that", async () => {
+    server.mockImplementation(known); await expect(turnOnHere(h, KEY)).rejects.toMatchObject({ why: "unsupported" });
+    expect([phone.address, localStorage.getItem(OWNER), localStorage.getItem(ADDRESS)]).toEqual([null, null, null]); expect(await lookHere(h, KEY)).toEqual({ here: false, words: false, others: 2 });
+  });
+  it("still sees the other phones, and turns them and itself off", async () => {
+    server.mockImplementation(known); giveAddress("https://service.test/1");
+    expect(await lookHere(h, KEY)).toMatchObject({ here: false, others: 2 }); await turnOffOthers(h); expect(server.mock.lastCall).toEqual(["DELETE", { endpoint: null, which: "others" }]);
+    await turnOffHere(h); expect(phone.address).toBeNull();
+  });
+});
+
+describe("a phone that is blocked", () => {
+  it("is not counted as another one, with its address and without it", async () => {
+    await turnOnHere(h, KEY); phone.permission = "denied"; await lookHere(h, KEY); expect(server.mock.lastCall).toEqual(["POST", { endpoint: "https://service.test/1" }]);
+    phone.address = null; expect(await lookHere(h, KEY), "the browser ended it").toEqual({ ...HERE, here: false }); expect(server.mock.lastCall).toEqual(["POST", { endpoint: "https://service.test/1" }]);
+    expect(await turnOffOthers(h)).toMatchObject({ here: false }); expect(server.mock.lastCall).toEqual(["DELETE", { endpoint: "https://service.test/1", which: "others" }]);
   });
 });
 
@@ -78,6 +100,10 @@ describe("a phone that more than one person uses", () => {
     await turnOnHere(h, KEY); unbindAccount(); markAccountReady(bindAccount(A)); await settle(); expect(phone.address, "the same person").not.toBeNull();
     unbindAccount(); markAccountReady(bindAccount(B)); await settle(); expect([phone.address, localStorage.getItem(OWNER)]).toEqual([null, null]);
   });
+  it("knows whose address it is when the answer of the server is lost", async () => {
+    server.mockImplementation(() => { throw new TypeError("offline"); }); await expect(turnOnHere(h, KEY)).rejects.toThrow(); expect([localStorage.getItem(OWNER), localStorage.getItem(ADDRESS)]).toEqual([A, "https://service.test/1"]);
+    unbindAccount(); markAccountReady(bindAccount(B)); await settle(); expect([phone.address, localStorage.getItem(OWNER)]).toEqual([null, null]);
+  });
   it("leaves the list of the server before the session ends", async () => {
     await turnOnHere(h, KEY); server.mockClear(); __setDepartureDeps({ reload: vi.fn(), quietMs: 1, settleMs: 50 });
     const signOut = vi.fn(async () => { expect(server.mock.calls).toEqual([["DELETE", { endpoint: "https://service.test/1", which: "this" }]]); });
@@ -93,12 +119,16 @@ describe("a phone that more than one person uses", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); await turnOnHere(h, KEY); phone.address!.unsubscribe = () => new Promise(() => {}); const { giveUpAddress } = await import("@/lib/reminders/this-phone");
     const done = vi.fn(); void giveUpAddress().then(done); await vi.advanceTimersByTimeAsync(2_000); expect(done).toHaveBeenCalled(); expect(localStorage.getItem(OWNER), "so it is tried again").toBe(A);
   });
+  it("stays off when the page closed while the browser was slow", async () => {
+    await turnOnHere(h, KEY); const { giveUpAddress } = await import("@/lib/reminders/this-phone"), ended = phone.address!; ended.unsubscribe = () => new Promise(() => {}); void giveUpAddress(); await settle();
+    phone.address = null; server.mockClear(); phone.subscribe.mockClear(); unbindAccount(); markAccountReady(bindAccount(A)); await settle(); expect([server.mock.calls.length, phone.subscribe.mock.calls.length]).toEqual([0, 0]);
+  });
 });
 
 describe("a browser that gives out another address by itself", () => {
   const OLD = "https://service.test/1", NEW = "https://service.test/2", ANSWER = { key: KEY, reminders: [] };
   /** The app starts again, and the browser has ended the address. */
-  const start = async (old: { here: boolean; words: boolean; others: number }, next: (typeof phone)["address"] = null) => {
+  const start = async (old: PhoneAnswer, next: (typeof phone)["address"] = null) => {
     await turnOnHere(h, KEY); phone.address = next; server.mockReset().mockImplementation((method, body) => (method === "POST" && body.endpoint === OLD ? old : HERE));
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => Response.json(url === "/api/reminders" ? ANSWER : server(String(init.method), JSON.parse(String(init.body))))));
     unbindAccount(); markAccountReady(bindAccount(A)); await new Promise((done) => setTimeout(done, 30));
@@ -106,14 +136,17 @@ describe("a browser that gives out another address by itself", () => {
   it("gives the server the new one, with the same choice for the lock screen, and takes the old one off", async () => {
     await start({ here: true, words: true, others: 0 });
     expect(server.mock.calls).toEqual([["POST", { endpoint: OLD }], ["PUT", { endpoint: NEW, p256dh: `p-${NEW}`, auth: `a-${NEW}`, words: true }], ["DELETE", { endpoint: OLD, which: "this" }]]);
-    expect(localStorage.getItem("smc:device:reminders-at")).toBe(NEW);
+    expect(localStorage.getItem(ADDRESS)).toBe(NEW);
   });
-  it("comes back when the server dropped the old one because no message arrived", async () => {
-    await start({ here: false, words: false, others: 0 }); expect(server.mock.calls.map(([method]) => method)).toEqual(["POST", "PUT"]);
+  it("comes back when the service ended the old one, also while other phones are on", async () => {
+    await start({ here: false, words: true, others: 1, ended: true }); expect(server.mock.calls.map(([method]) => method)).toEqual(["POST", "PUT", "DELETE"]); expect(server.mock.calls[1][1]).toMatchObject({ endpoint: NEW, words: true });
   });
-  it("stays off when another phone turned it off", async () => {
-    await start({ here: false, words: false, others: 1 }); expect(server.mock.calls.map(([method]) => method)).toEqual(["POST"]); expect(phone.address).toBeNull();
-    expect(localStorage.getItem("smc:device:reminders-at"), "so it is not asked again").toBeNull();
+  it.each([0, 1])("stays off when somebody turned it off, with %i others on now", async (others) => {
+    await start({ here: false, words: false, others }); expect(server.mock.calls.map(([method]) => method)).toEqual(["POST"]); expect(phone.address).toBeNull();
+    expect(localStorage.getItem(ADDRESS), "so it is not asked again").toBeNull();
+  });
+  it("asks about the old one again when the answer for the new one is lost", async () => {
+    await turnOnHere(h, KEY); phone.address = null; server.mockImplementation(() => { throw new TypeError("offline"); }); await expect(turnOnHere(h, KEY)).rejects.toThrow(); expect(phone.address!.endpoint).toBe(NEW); expect(localStorage.getItem(ADDRESS)).toBe(OLD);
   });
   it("asks nobody anything while the address is the same, or when the browser may not show messages", async () => {
     await start(HERE, giveAddress(OLD)); expect(server).not.toHaveBeenCalled();

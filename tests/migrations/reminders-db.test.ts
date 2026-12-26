@@ -78,6 +78,12 @@ describe.skipIf(!HAS_PG)("reminders on Postgres", () => {
     expect([1, 2, 3, 4].map(row)).toEqual(["true|false|true|-", "false|true|true|-", "false|true|true|missed", "false|true|false|-"]);
     due(1, "1 minute"); due(2, "2 minutes"); expect([claim(1), claim(1), claim(1)].map((c) => c.length)).toEqual([1, 1, 0]);
   });
+  it("ends one with a time zone that is not known any more, and sends the others", () => {
+    set(1, { days: [1], body: "Lost" }); set(2, { days: [1], body: "Weekly" }); set(3, { date: "2199-01-01", body: "Once" }); for (const n of [1, 2, 3]) due(n, `${4 - n} minutes`);
+    pg.must(`update public.reminders set time_zone = 'Mars/One' where id in ('${id(1)}', '${id(3)}')`);
+    expect(claim()).toEqual([`${id(1)}|Lost|true`, `${id(2)}|Weekly|false`, `${id(3)}|Once|false`]); expect(claim()).toEqual([]);
+    expect([1, 2, 3].map(row)).toEqual(["true|false|true|failed", "false|true|true|-", "true|false|true|-"]);
+  });
   it("gives two senders at once different reminders", async () => {
     for (const n of [1, 2]) { set(n, { days: [1] }); due(n, `${n} minutes`); }
     const first = pg.spawnPsql("begin; select id from public.reminders_claim(1); select pg_sleep(1.5); commit;"); let out = "";
@@ -95,10 +101,16 @@ describe.skipIf(!HAS_PG)("reminders on Postgres", () => {
   it("gives a browser to the account that is signed in there, with its words off the lock screen", () => {
     expect([device(A), device(A, "true"), device(A, "null", undefined, "C")]).toEqual(["f", "t", "t"]);
     expect(devices()).toEqual([`${A}|https://web.push.apple.com/one|C|true`]);
-    expect(device(B)).toBe("f"); expect(devices()).toEqual([`${B}|https://web.push.apple.com/one|B|false`]);
+    const ended = () => pg.must("select count(gone_at) from public.notification_devices"); pg.must("update public.notification_devices set gone_at = now()"); expect(ended()).toBe("1");
+    expect(device(B)).toBe("f"); expect(ended(), "it is given out again").toBe("0"); expect(devices()).toEqual([`${B}|https://web.push.apple.com/one|B|false`]);
     for (let n = 1; n <= 12; n += 1) device(A, "null", `https://web.push.apple.com/a${n}`);
     expect(devices().filter((d) => d.startsWith(A)).map((d) => d.split("|")[1].slice(28))).toEqual(["10", "11", "12", "3", "4", "5", "6", "7", "8", "9"]);
     expect(pg.sql(`select public.notification_device_save('${A}', 'http://x.test/1', '${"B".repeat(87)}', '${"a".repeat(22)}', null)`, { role: "service_role" }).ok).toBe(false);
+  });
+  it("keeps a phone whose address has ended for 90 days", () => {
+    device(A); device(A, "null", "https://web.push.apple.com/two"); device(A, "null", "https://web.push.apple.com/three");
+    for (const [name, ago] of [["one", "89 days"], ["two", "91 days"]]) pg.must(`update public.notification_devices set gone_at = now() - interval '${ago}' where endpoint like '%/${name}'`);
+    claim(); expect(devices().map((d) => d.split("|")[1].slice(27))).toEqual(["one", "three"]);
   });
   it("lets an owner read their reminders, and nobody anything else", () => {
     set(1, { days: [1] }); set(2, { days: [1], user: B }); device(A);
