@@ -14,7 +14,7 @@
       if (S[`skip.${k}`]) continue; add(plan, d); if (S[`ate.${k}`]) { add(eaten, d); n++; } else next ??= [k, label, D[`${k}.time`], d];
     }
     for (const x of (S.extra || "").split(",").filter(Boolean)) { const [id, k = 1] = x.split("*"), d = dishes[id]; if (d) { const part = Object.fromEntries(["kcal", "p", "c", "f"].map((m) => [m, d[m] * k])); add(eaten, part); add(plan, part); } }
-    if (+S.extraKcal) { eaten.kcal += +S.extraKcal; plan.kcal += +S.extraKcal; }
+    for (const m of ["kcal", "p", "c", "f"]) { const x = +S[`more.${m}`] || 0; eaten[m] += x; plan[m] += x; }
     for (const m of ["kcal", "p", "c", "f"]) { const left = target[m] - eaten[m]; D[`${m}Target`] = fmt(target[m]); D[`${m}Eaten`] = fmt(eaten[m]); D[`${m}Left`] = fmt(Math.max(0, left)); D[`${m}Over`] = left < 0 ? fmt(-left) : ""; D[`${m}Pct`] = Math.min(100, eaten[m] / target[m] * 100); D[`${m}LeftPct`] = Math.max(0, left / target[m] * 100); D[`${m}Plan`] = fmt(plan[m]); }
     D.mealsEaten = n; D.allEaten = n === slots.length ? "1" : ""; D.nextSlot = next ? next[0] : ""; D.next = next ? next[0] : "dinner"; D.nextLabel = next ? next[1] : "All done"; D.nextLower = next ? next[1].toLowerCase() : ""; D.nextTime = next ? next[2] : ""; D.nextName = next ? next[3].name : ""; D.nextKcal = next ? fmt(next[3].kcal) : ""; D.nextDish = next ? S[next[0]] : S.dinner; D.nextNumber = Math.min(n + 1, slots.length);
     D.nextShort = D.nextLower.split(" ").pop(); D.view = S.view || (next ? next[0] : "dinner"); D.v = S[D.view]; D["v.label"] = slots.find((x) => x[0] === D.view)[1]; D["v.lower"] = D["v.label"].toLowerCase(); D["v.short"] = D["v.lower"].split(" ").pop(); D["v.note"] = S[`note.${D.view}`] || ""; for (const m of ["name", "kcal", "time", "p", "c", "f"]) D[`v.${m}`] = D[`${D.view}.${m}`];
@@ -28,10 +28,10 @@
   function paint(root = phone) {
     const D = derive();
     for (const e of $("[data-if]", root)) e.hidden = !test(e.dataset.if, D);
-    for (const e of $("[data-on]", root)) e.setAttribute("aria-pressed", test(e.dataset.on, D));
+    for (const e of $("[data-on]", root)) { const on = test(e.dataset.on, D); if (e.getAttribute("role") === "switch") e.setAttribute("aria-checked", on); else if (e.tagName === "BUTTON") e.setAttribute("aria-pressed", on); else e.toggleAttribute("data-lit", on); }
     for (const e of $("[data-key]", root)) { const k = e.dataset.key.replace("@", D.view); if (e !== document.activeElement && k in S) e.value = S[k]; else if (e !== document.activeElement && e.dataset.key.includes("@")) e.value = ""; }
     for (const e of $("[data-delta]", root)) { const n = Math.round(dishes[e.dataset.delta].kcal - String(D["v.kcal"]).replace(",", "")); e.textContent = n === 0 ? "Same calories" : `${Math.abs(n)} kcal ${n > 0 ? "more" : "less"}`; }
-    for (const e of $("[data-text]", root)) { const v = String(D[e.dataset.text] ?? e.dataset.or ?? ""); if (e.textContent !== v) e.textContent = v; }
+    for (const e of $("[data-text]", root)) { const v = String((e.dataset.or && !D[e.dataset.text] ? e.dataset.or : D[e.dataset.text]) ?? ""); if (e.textContent !== v) e.textContent = v; }
     for (const e of $("[data-amt]", root)) { const [k, base] = e.dataset.per.split("/"), v = e.dataset.amt * (S[k] || base) / base; e.textContent = Math.round(v); }
     for (const e of $("[data-bar]", root)) e.style.setProperty("--v", `${D[e.dataset.bar] || 0}%`);
     for (const e of $("[data-href]", root)) e.setAttribute("href", `#${D[e.dataset.href]}`);
@@ -41,6 +41,7 @@
   function act(e) {
     const d = e.dataset; if (d.set) put(d.set); if (d.toggle) { const k = d.toggle.replace("@", derive().view); S[k] = S[k] ? "" : "1"; }
     if (d.step) { const by = +(d.by || 1), v = +(S[d.step] ?? d.from ?? 0) + by; S[d.step] = String(Math.round(Math.min(+(d.max ?? 1e9), Math.max(+(d.min ?? 0), v)) * 100) / 100); }
+    if (d.food) { const [name, ...n] = d.food.split("|"), [k, per, or] = (d.times || "").split("/"), z = k ? (S[k] || or) / per : 1; ["kcal", "p", "c", "f"].forEach((m, i) => { S[`more.${m}`] = String((+S[`more.${m}`] || 0) + n[i] * z); }); S["l.what"] = name; S["l.kcal"] = fmt(n[0] * z); S["l.added"] = "1"; }
     if (d.type) { const v = S[d.type] || ""; S[d.type] = d.ch === "back" ? v.slice(0, -1) : (v + d.ch).slice(0, +(d.len || 5)); }
     if (d.plan) { const day = S.pday || "Sun", slot = S.pslot || "dinner"; S[`plan.${d.plan}`] = "1"; if (day === "Sat") S[slot] = d.plan; else if (slot === "dinner") S[`w.${day}`] = d.plan; }
     if (d.q !== undefined) ask = d.q;

@@ -38,6 +38,7 @@ Put these on a button or link:
 | `data-step="k" data-by data-min data-max data-from` | Adds to a number |
 | `data-type="k" data-ch data-len` | One key of a keypad |
 | `data-eat="lunch"` | Marks a meal eaten. `next` and `view` work too |
+| `data-food="Egg\|72\|6\|0\|5"` | Adds a food to today: name, kcal, protein, carbs, fat. `data-times="key/100/150"` scales it by a typed amount |
 | `data-plan="slug"` | Puts a recipe on the chosen day and meal |
 | `data-tag="list:tag"` | Filters a list |
 | `data-toast="Saved"` | Shows a short message |
@@ -48,7 +49,7 @@ These show state:
 | Attribute | What it does |
 |---|---|
 | `data-if="a & !b & c=2"` | Shows the element only when true |
-| `data-on="k=v"` | Sets `aria-pressed` |
+| `data-on="k=v"` | Sets `aria-pressed` on a button, `aria-checked` on a switch, `data-lit` on anything else |
 | `data-text="k"`, `data-bar="k"`, `data-vis="lunch"` | Writes a value, sets a bar, shows a dish |
 | `data-amt data-per` | Scales an amount |
 | `data-key="k"` | Ties a field to a key |
