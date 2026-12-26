@@ -496,6 +496,14 @@
     "test": "tests/tenancy/admin-price-book.test.ts",
     "via": "@/app/api/shopping/prices/route"
   },
+  "lib/server/support/intake.ts": {
+    "test": "tests/tenancy/admin-support-cases.test.ts",
+    "via": "@/app/api/feedback/route"
+  },
+  "lib/server/support/restricted.ts": {
+    "test": "tests/tenancy/admin-support-cases.test.ts",
+    "via": "@/lib/server/support/restricted"
+  },
   "lib/server/stores.ts": {
     "test": "tests/tenancy/admin-stores.test.ts",
     "via": "@/app/api/shopping/stores/route"

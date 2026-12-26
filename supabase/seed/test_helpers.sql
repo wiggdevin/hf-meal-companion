@@ -51,6 +51,12 @@ begin
       public.billing_subscriptions, public.billing_transactions, public.billing_reconciliation to service_role;
     grant select, insert, update, delete on table public.billing_checkouts, public.billing_entitlements to service_role;
   end if;
+  -- Support cases: the database alone writes the id, the revision and the times.
+  if to_regclass('public.support_cases') is not null then
+    revoke all on table public.support_cases from service_role;
+    grant select, insert (feedback_id, category, status, priority), update (category, status, priority), delete
+      on table public.support_cases to service_role;
+  end if;
   if exists (select 1 from pg_namespace where nspname = 'social') then
     grant usage on schema social to service_role;
     grant select, insert, update, delete on all tables in schema social to service_role;
