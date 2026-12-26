@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatTime } from "@/components/SlotCard";
 import { POPOVER_GUTTER } from "@/lib/dom/popover-place";
+import { useModalTurn } from "@/lib/dom/one-modal";
 import { nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import { usePopoverPlacement } from "@/lib/dom/use-popover-placement";
 import { quarterHours } from "@/lib/today/presentation";
@@ -50,6 +51,7 @@ export default function TimeWheelSheet({ value, onChange, onClose }: TimeWheelSh
   const titleId = useId(), optionId = useId(), fieldId = useId();
   const dialog = useRef<HTMLDivElement>(null), wheel = useRef<HTMLDivElement>(null), card = useRef<HTMLDivElement>(null);
   const { placement } = usePopoverPlacement(dialog, card);
+  useModalTurn(true);
   const index = HOURS.indexOf(draft);
   const choose = (next: string) => { setDraft(next); setTyped(next); setTypedError(false); };
   const commitTyped = () => { const next = nearestQuarter(typed); if (next === null) setTypedError(true); else choose(next); };

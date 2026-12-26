@@ -215,7 +215,7 @@
 .jados .mealList button:nth-child(3) .foodIcon { background: #ffdac9 }
 .jados .mealList button:nth-child(4) .foodIcon { background: #dfd2ff }
 
-.jados .coach .screen, .jados .orbSet { background: #000 }
+.jados .coach .screen { background: #000 }
 .jados .coachContent { padding: 47px 16px 28px; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 6px }
 .jados .face {
   display: flex; align-items: center; justify-content: center; gap: 12%; width: 47px; height: 47px; flex: none;
@@ -224,7 +224,7 @@
 .jados .face i { height: 25%; width: 11%; border-radius: 10px; background: #121315 }
 .jados .wave { display: flex; gap: 2px; align-items: center; height: 24px; color: var(--face,#99e8ff) }
 .jados .wave i { width: 3px; background: currentColor; border-radius: 6px }
-.jados .orbSet { text-align: center; display: grid; justify-items: center; background: black }
+.jados .orbSet { text-align: center; display: grid; justify-items: center }
 .jados .coachOrbWrap { position: relative; width: 154px; height: 154px; display: grid; place-items: center }
 .jados .coachOrbWrap .orb { position: absolute; width: 154px }
 .jados .postNotice {

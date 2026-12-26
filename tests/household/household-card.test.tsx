@@ -45,7 +45,7 @@ describe("the household card", () => {
     view = () => json(NONE);
     await press("Try again");
     const heading = await screen.findByRole("heading", { name: "Household plan" });
-    expect(document.activeElement).toBe(heading);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
   it("sells the plan at the server's price, and keeps one key until the server refuses it", async () => {
@@ -89,7 +89,7 @@ describe("the household card", () => {
     change = () => json({ household: { role: "member", active: true, ownPlan: false } });
     await press("Join a household");
     const heading = await screen.findByRole("heading", { name: "You have a seat in a household" });
-    expect(document.activeElement).toBe(heading);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     await press("Leave the household");
     expect(sent()).toHaveLength(2);
     change = () => json({ household: NONE });
