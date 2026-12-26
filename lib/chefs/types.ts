@@ -68,4 +68,4 @@ export type ReviewList = { chefs: ReviewChef[]; more: boolean };
 export type ReviewAction =
   | { action: "verify"; kind: CheckKind; expiresOn?: string } | { action: "refuse"; kind: CheckKind }
   | { action: "approve" } | { action: "release" } | { action: "changes" | "reopen" | "decline" | "hold"; note: string }
-  | { action: "feature"; as: FeaturedAs; why: string } | { action: "unfeature" };
+  | { action: "feature"; as: "pick"; why: string } | { action: "unfeature" };

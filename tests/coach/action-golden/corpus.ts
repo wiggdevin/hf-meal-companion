@@ -15,6 +15,8 @@ const cake = { ...food, foodRefId: REF2, name: "cake", grams: 80, kcalPer100g: 3
 const act = (actionId: string, body: Record<string, unknown>, flagged: string[] = []) =>
   ({ actionId, flagged, ...body }) as unknown as CoachAction;
 
+export const STRETCH = { id: "3f1b1a2c-0000-4000-8000-000000000777", text: "Stretch", time: "08:00", date: null, days: [1, 3], zone: "UTC" };
+
 export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a1", { kind: "log_meal", date: TODAY, slot: "meal-1", title: "Chicken", items: [chicken] }),
   act("a2", { kind: "log_meal", date: TODAY, slot: "snack", title: "Cake & chicken",
@@ -58,6 +60,10 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a40", { kind: "log_meal", date: TODAY, slot: "meal-3", title: "Chicken", at: "12:30", items: [chicken], instead: true }),
   act("a41", { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }, { slot: "meal-4", time: null }] }),
   act("a42", { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [chicken] }, { date: "2026-09-19", slot: "meal-4", title: "Chicken & cake", items: [chicken, cake] }] }, ["cake"]),
+  act("a43", { kind: "set_reminder", text: "Take the chicken out", time: "17:00", date: TODAY }),
+  act("a44", { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 2, 3, 4, 5] }),
+  act("a45", { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [0], was: STRETCH }), act("a46", { kind: "delete_reminder", reminders: [STRETCH] }),
+  act("a47", { kind: "delete_reminder", reminders: [STRETCH, { ...STRETCH, text: "Take the chicken out", date: TODAY, days: null }] }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -123,6 +129,10 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("set_meal_times", { stringArgs: ["meal-2 13:00", "Meal 4 auto"] }), w("set_meal_times", { stringArgs: ["meal-3 7:30 pm"] }), w("set_meal_times", { stringArgs: ["dinner 19:00"] }), w("set_meal_times"),
   w("plan_meals", { stringArgs: ["2026-09-18 meal-4 | Chicken rice bowl | chicken breast 180; white rice 200", "2026-09-19 meal-2 | Eggs | eggs 100 g meal-4 | Salmon | salmon 160"] }),
   w("plan_meals", { stringArgs: ["2026-09-18 dinner | Chicken | chicken 180", "2026-09-19 meal-4 | Eggs | 2 eggs"] }), w("plan_meals"),
+  w("set_reminder", { date: "2026-09-12", stringArgs: [" Take the  chicken out ", "17:00"] }), w("set_reminder", { stringArgs: ["Stretch", "8:00"] }),
+  w("set_reminder", { date: "2026-09-12", weekdays: [0], stringArgs: ["Stretch", "08:00"] }), w("set_reminder", { stringArgs: ["Stretch"] }),
+  w("set_reminder", { entryId: STRETCH.id, weekdays: [2], stringArgs: ["Stretch", "08:00"] }), w("delete_reminder", { stringArgs: [STRETCH.id] }), w("delete_reminder", { stringArgs: ["1"] }), w("delete_reminder"),
+  w("set_reminder", { stringArgs: ["x".repeat(141), "08:00"] }), w("set_reminder", { stringArgs: ["Stretch", "5 pm"] }), w("set_reminder", { stringArgs: ["Stretch", "8"] }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -150,6 +160,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "mark_eaten", date: TODAY, slot: "meal-2" }, { kind: "mark_eaten", date: TODAY, slot: "lunch" }, { kind: "mark_not_eaten", slot: "meal-2" },
   { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }] }, { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }, { slot: "meal-2", time: null }] }, { kind: "set_meal_times", times: [] },
   { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Eggs", items: eggs50 }] }, { kind: "plan_meals", meals: [] }, { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", items: eggs50 }] },
+  { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [7] }, { kind: "set_reminder", text: "Stretch", time: "08:00", date: TODAY },
 ];
 
 export const REPLAY_SAMPLES: Record<string, unknown>[] = [

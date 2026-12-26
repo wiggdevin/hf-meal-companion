@@ -1,7 +1,7 @@
 /** Grounding inputs and deterministic fake catalog ports for the action-registry golden test. */
 import type { CoachActionInput, GroundActionPorts } from "@/lib/coach/actions";
 import type { FoodHit } from "@/lib/coach/executors";
-import { ENTRY, REF1, REF2, REF3, TODAY } from "@/tests/coach/action-golden/corpus";
+import { ENTRY, REF1, REF2, REF3, STRETCH, TODAY } from "@/tests/coach/action-golden/corpus";
 
 const hit = (over: Partial<FoodHit>): FoodHit => ({
   foodRefId: REF1, name: "Chicken breast, cooked", brand: null, kcalPer100g: 165, prefStatus: null,
@@ -25,6 +25,7 @@ export function groundPorts(over: Partial<GroundActionPorts> = {}): GroundAction
     searchFoods: async (_u, q, limit) => (CATALOG[q] ?? []).slice(0, limit),
     newActionId: () => `g${(next += 1)}`,
     knownEntries: async () => new Map([[ENTRY, "eggs at 09:00"]]),
+    knownReminders: new Map([[STRETCH.id, { ...STRETCH, nextAt: null, lastAt: null, lastResult: null }]]),
     sameNameRefIds: async () => [REF1, REF2, REF3],
     loggedFoods: async () => ({ title: "Eggs", foods: [{ itemId: REF1, name: "Egg, whole, boiled", grams: 100 }] }),
     training: { plan: { days: [{ date: "2026-09-21", workout: "Upper Body" }], workouts: [{ name: "Upper Body", kind: "lift", minutes: 35, guide: null, exercises: ["Push-up", "Superman pull"] }] }, today: TODAY },
@@ -73,4 +74,6 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   lm("meal-3", [it("chicken", 150)], { title: "Chicken" }, { instead: true }),
   { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }] },
   { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [it("chicken", 150)] }, { date: "2026-09-19", slot: "meal-4", title: "Mystery", items: [it("mystery", 150)] }] },
+  { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 3] },
+  { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [1, 3], entryId: STRETCH.id }, { kind: "delete_reminder", ids: [STRETCH.id, STRETCH.id, "3f1b1a2c-0000-4000-8000-000000000778"] },
 ] as CoachActionInput[];

@@ -106,7 +106,7 @@ describe("the chef application page", () => {
     const about = "Catering for families, cooked fresh every Monday.", chef = mine({ status: "approved", live: true, listed: true });
     const sent = server(me({ ...chef, listing: { ...chef.listing, service: "delivery", about } }));
     await open("You are listed"); await tap(/Where you cook/);
-    await tap("At the customer's home You use their kitchen. They buy the groceries.");
+    await tap("At the customer's home You use their kitchen and tools. They buy the groceries.");
     expect([sent.length, screen.getByRole("alert").textContent]).toEqual([0, expect.stringContaining("catering")]);
     await tap("Back"); await tap(/Kitchen permit/);
     expect(screen.getByRole("heading", { name: "Kitchen permit" })).toBeTruthy();

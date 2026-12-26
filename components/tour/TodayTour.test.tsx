@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import TodayTour, { AUTO_OPEN_DELAY_MS } from "./TodayTour";
+import TourLayer from "./TourLayer";
 import { TOUR_SEEN_NAME, hasSeenTour, readTourSeen } from "./tour-seen";
 import SproutStage from "@/components/today/island/Sprout";
 import { OFFER_MS } from "./TourOffer";
@@ -24,6 +25,11 @@ const mount = (onboardedAt: string | null, sprout = false) =>
   renderReduced(<><TodayTour onboardedAt={onboardedAt} />{sprout && <SproutStage state={FINE_PET} glance={null} bounce={0} />}</>);
 const openOffer = () => { const s = btn("Sprout. Say hello"); act(() => { s.focus(); fireEvent.click(s); }); };
 const acceptOffer = () => { const o = btn("How JADOS works?"); act(() => { o.focus(); fireEvent.click(o); }); };
+/** The overview is loaded when it opens for the first time. After that it is there at once. */
+beforeAll(async () => {
+  render(<TourLayer opening={{ origin: null, returnFocusTo: null, seq: 0 }} onClose={() => undefined} />);
+  await screen.findByRole("dialog", { name: "Meet JADOS" }); cleanup();
+});
 beforeEach(() => {
   localStorage.clear(); account.current = { userId: "a", epoch: 1 }; account.ready.clear(); account.gone.clear(); vi.useFakeTimers();
 });

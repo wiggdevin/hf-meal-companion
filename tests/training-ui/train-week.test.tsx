@@ -8,7 +8,7 @@ import { PROGRAM_DOC_KEY, readActiveProgram } from "@/lib/training/active-progra
 import { makeEndurancePlan } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import type { TrainingView } from "@/components/training/store";
-import { useCalendar } from "@/components/training/week/TrainWeek";
+import { useCalendar } from "@/components/training/useCalendar";
 import { liftPath } from "@/lib/training/week-calendar";
 import { button, FAILED, finishedLift, h, openRow, openTrain, sees, setUp, tap, type, wait } from "./_harness";
 

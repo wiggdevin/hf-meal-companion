@@ -64,6 +64,10 @@ describe("Dash over a page", () => {
     expect(document.activeElement).toBe(whole);
     cleanup(); setLoc("/?d=2026-10-02"); render(app()); open(); expect(scope()).toEqual(TODAY);
   });
+  it("says the name of the tab on the shop page", () => {
+    setLoc("/shop"); render(app()); open();
+    expect([scope(), Boolean(screen.getByText("On Shop"))]).toEqual([FOODS, true]);
+  });
   it("closes for same-page links without history.back, stays for other/new-tab links", async () => {
     render(app()); open();
     for (const [name, init] of [["Shop link", {}], ["Search all foods", { metaKey: true }]] as const) {

@@ -29,5 +29,7 @@
   "mark_eaten",
   "mark_not_eaten",
   "set_meal_times",
-  "plan_meals"
+  "plan_meals",
+  "set_reminder",
+  "delete_reminder"
 ]

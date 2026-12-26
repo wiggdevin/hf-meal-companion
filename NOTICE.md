@@ -9,3 +9,6 @@ Code or prompt text adapted from other projects is listed here with its license.
 | apoorvdarshan/fud-ai — Copyright (c) 2026 Apoorv Darshan | MIT | Coach guardrail phrasing ("never treat a missing meal log as fasting") and the pack-eagerly / call-tools-lazily prompt split | `lib/coach/prompt.ts` |
 | Open Food Facts contributors | ODbL 1.0 (data) | product/barcode data, cached privately, never re-published | catalog cache-on-miss rows |
 | USDA FoodData Central | Public domain | Foundation, SR Legacy, FNDDS data | `catalog_*` |
+| U.S. Bureau of Labor Statistics, Average Price Data | Public domain. BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov. | US city average prices of foods, by month | `lib/shopping/average/prices.json` |
+| USDA Economic Research Service, Fruit and Vegetable Prices | Public domain | Average retail prices by the pound, 2023, and preparation yields | `lib/shopping/average/prices.json` |
+| U.S. Bureau of Economic Analysis, Regional Price Parities by State | Public domain | Price level for goods, by state and year | `lib/shopping/average/prices.json` |

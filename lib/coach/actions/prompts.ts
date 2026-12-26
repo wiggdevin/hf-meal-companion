@@ -288,4 +288,37 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Set Meal 4 to 19:00, every day.", "actions": [{ "kind": "set_meal_times", "stringArgs": ["meal-4 19:00"] }] }',
     ] },
   },
+  set_reminder: {
+    prompt: { rank: 126, lines: [
+      "  set_reminder { date or weekdays, stringArgs: [text, time] } — their phone reminds them then.",
+      "    Only when they ask you to remind them, never as your own idea. text is what they want to",
+      "    remember, short and in their own words, with no amount, food or reason that they did not",
+      "    say. time is HH:MM on their clock: work out \"in 20 minutes\" from the time now. date is one",
+      "    day. One that comes again has weekdays (0 is Sunday) and no date; every day is",
+      "    [0,1,2,3,4,5,6]. For every other day, every 2 hours or once a month, say that it can come",
+      "    once or on days of the week. When they named no time, ask for it. \"Remind me\" is this one;",
+      "    calendar_card is for when they say calendar. To change one that is in THEIR REMINDERS, add its",
+      "    id as entryId and send all of it, as it is after the change, with its weekdays. One day of one",
+      "    that comes again cannot change or be left out: say so.",
+    ] },
+    example: { rank: 126, lines: (ctx) => [
+      '  User: "remind me to take the chicken out at 5"',
+      `  Final: { "kind": "final", "text": "I'll remind you today at 5:00 pm.", "actions": [{ "kind": "set_reminder", "date": "${ctx.today}", "stringArgs": ["Take the chicken out", "17:00"] }] }`,
+      '  User: "remind me to stretch every weekday at 8 am"',
+      '  Final: { "kind": "final", "text": "I\'ll remind you every weekday at 8:00 am.", "actions": [{ "kind": "set_reminder", "weekdays": [1, 2, 3, 4, 5], "stringArgs": ["Stretch", "08:00"] }] }',
+      '  User: "make that 9" (its id is in THEIR REMINDERS)',
+      '  Final: { "kind": "final", "text": "I\'ll remind you every weekday at 9:00 am.", "actions": [{ "kind": "set_reminder", "entryId": "<its id>", "weekdays": [1, 2, 3, 4, 5], "stringArgs": ["Stretch", "09:00"] }] }',
+    ] },
+  },
+  delete_reminder: {
+    prompt: { rank: 127, lines: [
+      "  delete_reminder { stringArgs: [ids] } — takes reminders away, only when they ask for it. The",
+      "    ids are in THEIR REMINDERS above, 8 in one action at most; never invent one. When you",
+      "    cannot tell which one they mean, ask.",
+    ] },
+    example: { rank: 127, lines: () => [
+      '  User: "stop reminding me to stretch"',
+      '  Final: { "kind": "final", "text": "I deleted your reminder.", "actions": [{ "kind": "delete_reminder", "stringArgs": ["<its id from THEIR REMINDERS>"] }] }',
+    ] },
+  },
 };

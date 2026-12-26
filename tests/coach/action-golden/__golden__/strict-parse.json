@@ -325,6 +325,18 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "set_reminder",
+      "text": "Stretch",
+      "time": "08:00",
+      "date": "2026-09-18"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -661,6 +673,39 @@
         }
       ]
     }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
   },
   {
     "ok": false

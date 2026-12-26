@@ -53,7 +53,8 @@ export const chefReviewSchema = z.discriminatedUnion("action", [
   z.strictObject({ ...on, action: z.enum(["changes", "reopen", "decline"]), note: words(500) }),
   // A pause may come without words, so a pause without words never means that somebody reported the chef.
   z.strictObject({ ...on, action: z.literal("hold"), note: z.literal("").or(words(500)) }),
-  z.strictObject({ ...on, action: z.literal("feature"), as: z.enum(["pick", "paid"]), why: line(160) }),
+  // No paid spot: money from a chef can make the app a job agency (docs/specs/chef-partners.md, "Featured").
+  z.strictObject({ ...on, action: z.literal("feature"), as: z.literal("pick"), why: line(160) }),
   z.strictObject({ ...on, action: z.literal("unfeature") }),
 ]);
 export type ChefReviewInput = z.infer<typeof chefReviewSchema>;

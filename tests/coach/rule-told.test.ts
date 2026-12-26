@@ -124,12 +124,95 @@ describe("a food rule that somebody tells of themselves", () => {
     I ate shrimp and my face swelled up
     Last time I had shrimp I ended up in the ER
     If I eat nuts I could die
-    I could die from peanuts`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
+    I could die from peanuts
+    I can never have peanuts
+    I must never eat shellfish
+    I should never have dairy
+    I avoid only shellfish
+    My throat gets scratchy when I have walnuts
+    My lips go numb when I eat mango
+    Peanuts = hospital
+    nuts --> ER
+    kiwi means hives
+    Soy gives me a rash, what can I have for lunch?
+    Soy gives me a rash, any lunch ideas?
+    Soy gives me a rash can I have tofu?
+    Dairy bloats me so what can I have?
+    Peanuts make my throat swell - can I have pad thai?
+    If I eat kiwi, my throat swells, what can I have?
+    My stomach hurts when I eat dairy, can I have rice?
+    Soy gives me a rash, is tofu ok?
+    My kids and I get hives from soy, what can I cook?
+    My mom's kiwi cake gives me hives
+    No dairy because it gives me hives
+    I can't eat kiwi without getting hives
+    I can't eat two foods: milk and eggs
+    I can't have three foods - nuts, eggs, milk
+    I can't have half and half
+    I can't have one percent milk
+    I avoid three-cheese pizza
+    I should never have fried eggs
+    diet = vegan
+    Diet => halal
+    I'm vegan => what can I have?
+    no nuts = allergy
+    No nuts -> allergy
+    Shellfish => instant hives
+    Walnuts make my lips numb
+    I don't react well to dairy
+    I don't react well to dairy, what can I have?
+    My body doesn't react well to gluten
+    Milk doesn't agree with me, what can I have?
+    Kiwi makes my whole face swell, what can I have?
+    Apparently kiwi gives me hives
+    I heard from my doctor that dairy causes my migraines
+    I don't get hives often but kiwi gives me hives
+    I don't have reactions except to kiwi
+    Me and my cousin get hives from eggs
+    I had peanuts and my neighbor drove me to the hospital
+    I avoid only two foods: milk and eggs
+    I avoid only one nut: cashews
+    Eggs never bother me but shrimp gives me hives
+    Milk doesn't make me sick but it bloats me
+    Soy didn't bother me before but now it gives me a rash
+    Kiwi doesn't always give me hives but sometimes it does
+    Shrimp makes my throat close, is crab ok?
+    Shrimp makes my throat close up
+    I get hives from low sugar yogurt
+    I get hives from low sugar and low fat yogurt
+    I get cramps from no sugar or low carb ice cream
+    I get headaches from low sugar drinks
+    I react to low calorie sweeteners
+    I get cramps from low carb bread
+    I break out from low fat instant noodles
+    I feel sick after no bake cookies
+    I get cramps from no sugar added ice cream
+    I get sick from not fresh fish
+    Shrimp makes my throat tight
+    My throat feels tight after eating nuts
+    Peanuts make my airways close
+    Peanuts make it hard to breathe
+    Peanuts make me wheeze
+    Shrimp gives me trouble breathing
+    I stop breathing if I eat nuts
+    Shrimp makes me faint
+    I pass out when I eat shrimp
+    If I eat shrimp I pass out
+    I had shrimp and fainted
+    I go into shock from peanuts
+    Peanuts put me in anaphylactic shock
+    Strawberries give me welts`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
   it("says from where to where it goes", () => {
     expect(foodRulesTold("Hi! I'm vegan and allergic to kiwi. What can I have?")).toEqual(["i am vegan and allergic to kiwi"]);
     expect(foodRulesTold("I can't have kiwi and I'm allergic to eggs")).toEqual(["i cant have kiwi and i am allergic to eggs"]);
     expect(foodRulesTold("I'm allergic to eggs, kiwi and mango, what can I have?")).toEqual(["i am allergic to eggs", "kiwi and mango"]);
     expect(foodRulesTold("I'm allergic to eggs, how much chicken should I have?")).toEqual(["i am allergic to eggs"]);
+  });
+  it("keeps the question out of what they told", () => {
+    expect(foodRulesTold("Soy gives me a rash, what can I have for lunch?")).toEqual(["soy gives me a rash"]);
+    expect(foodRulesTold("Dairy bloats me so what about yogurt?")).toEqual(["dairy bloats me"]);
+    expect(foodRulesTold("I'm allergic to nuts -> what can I have?")).toEqual(["i am allergic to nuts"]);
+    expect(foodRulesTold("If I eat kiwi, my throat swells, what can I have with rice?")).toEqual(["if i eat kiwi my throat swells"]);
   });
   it("loses no food of a list, and none of the next sentence", () => {
     const foods: Record<string, string[]> = {
@@ -254,5 +337,94 @@ describe("food talk that tells no rule", () => {
     I'm doing chest today
     My diet is boring, more fish please
     Pizza destroys my macros
-    Dairy goes well with tea`))("%s", (message) => { expect(foodRulesTold(message)).toEqual([]); });
+    Dairy goes well with tea
+    Kiwi gives me hives, right?
+    Kiwi gives me hives, is that true?
+    If kiwi gives me hives, what should I do?
+    Does soy, which is in tofu, give me a rash?
+    What foods, for example dairy, give me gas?
+    I don't know what gives me hives, soy or kiwi?
+    My son gets hives from soy so what can I cook?
+    I feel sick, can I have chicken soup?
+    Soy gives me energy, what can I have for lunch?
+    I can never have enough peanuts
+    I can never have too much chicken
+    I can never eat just one cookie
+    I can never have coffee after 2 pm
+    I can never eat breakfast
+    I can never cook rice right
+    My hands go numb from cycling
+    3 eggs = 18 g protein
+    More beans means more gas
+    I should never have eaten that pizza
+    I should never have cooked chicken
+    I should never have bought eggs
+    I may never have to eat fish again
+    I can never have eggs ready on time
+    I can never do eggs right
+    I want puffy pancakes with eggs
+    I love puffy tacos with cheese
+    My eyes are puffy from cutting onions
+    My throat is scratchy, can I have honey?
+    Soy doesn't make me sick, what can I have for lunch?
+    Soy never gives me a rash, can I have tofu?
+    Soy no longer gives me a rash, can I have tofu?
+    Soy doesn't really give me a rash
+    Kiwi does not mean hives
+    I don't get hives from kiwi, can I have it?
+    I don't think soy gives me a rash, can I have tofu?
+    Soy gives me no rash, can I have tofu?
+    I have no reaction to kiwi, can I have it?
+    I haven't had hives from kiwi, can I have it?
+    I stopped getting hives from kiwi, can I have it?
+    No food gives me hives, what can I have with rice?
+    Soy rarely gives me gas, can I have tofu?
+    I've read that soy causes migraines, what should I eat?
+    Google says milk makes us bloated, what can I have?
+    I was told soy causes migraines, what should I eat?
+    You said kiwi gives me hives, what do you mean?
+    Milk makes my boy sick, what can I cook?
+    My patient gets hives from soy, what can I cook?
+    Soy upsets my baby's stomach, what can I cook?
+    Hey so if soy gives me a rash what can I have?
+    Unless soy gives me a rash, what can I have?
+    For example soy gives me a rash, what can I have?
+    Kiwi gives me hives, how true is that?
+    Kiwi gives me hives, any truth to that?
+    Kiwi gives me hives, how can that be?
+    I should never have mixed milk with lemon
+    Squats make my chest tight
+    My throat is tight, can I have soup?
+    Can shrimp make my throat close?
+    I passed out on the couch after pizza
+    A faint taste of coconut
+    I get dizzy from not eating carbs
+    I get dizzy after training without carbs
+    I feel dizzy after sugar crashes
+    I get headaches from low sugar
+    I get dizzy from low sugar and low energy
+    I get headaches from low carbs and no sleep
+    I get dizzy from low carbs and training
+    I get headaches after no food all day
+    I get headaches from no sugar
+    I faint when I squat after no food
+    My schedule is tight, can I have eggs?
+    Kiwi gives me hives, or does it?
+    Kiwi gives me hives, am I right?
+    Kiwi gives me hives, is that possible?
+    Kiwi gives me hives, is that a myth?
+    Kiwi gives me hives, don't you think?
+    Kiwi gives me hives, you think?
+    Let's say kiwi gives me hives, what then?
+    Let's say kiwi gives me hives, what can I eat?
+    Imagine kiwi gives me hives, what can I eat?
+    Assuming kiwi gives me hives, what can I eat?
+    In case kiwi gives me hives, what can I eat?
+    When kiwi gives me hives, what can I eat?
+    I read that soy causes migraines, what should I eat?
+    Soy gives my baby a rash, what can I cook?
+    My niece gets hives from soy so what can I cook?
+    My son: kiwi = hives
+    Milk means a rash decision
+    5 eggs = hospital food`))("%s", (message) => { expect(foodRulesTold(message)).toEqual([]); });
 });

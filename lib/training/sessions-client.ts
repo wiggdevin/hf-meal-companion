@@ -132,6 +132,9 @@ async function call<T>(h: AccountHandle, url: string, body: unknown, opts: Train
   throw new NotDone(res.status, typeof answer?.error === "string" ? answer.error : null);
 }
 
+/** The finished sessions the account knows of, the newest first. Only reads: what this phone holds stays as it is. */
+export const recentTrainingSessions = async (h: AccountHandle, opts: TrainingClientOptions = {}): Promise<TrainingSummary[]> =>
+  (await call<{ recent: TrainingSummary[] }>(h, ENDPOINT, undefined, opts)).recent;
 export async function openLiveTrainingSession(h: AccountHandle, opts: TrainingClientOptions = {}): Promise<LiveTraining> {
   const beforeEntries = await withLock(() => readEntries(h), { userId: h.userId, tabId: opts.tabId, mode: "read" });
   const asked = new Map(beforeEntries.map((e) => [e.id, JSON.stringify(e)]));

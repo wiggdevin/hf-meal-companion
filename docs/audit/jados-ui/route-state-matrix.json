@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 34,
+    "routes": 35,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 133,
+    "total": 134,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -90,6 +90,21 @@
       "featureFlags": [],
       "a11yNotes": "Rows are Disclosure buttons in h2; #goal and #look open their row and move the focus there; choices use aria-pressed",
       "evidence": ["app/settings/agent/page.tsx", "tests/settings/agent-page.test.tsx"]
+    },
+    {
+      "id": "UI-130",
+      "category": "route",
+      "path": "app/settings/reminders/page.tsx",
+      "route": "/settings/reminders",
+      "howReached": "Settings -> Reminders; a tap on a notification (with the id of the reminder behind the #)",
+      "statesPresent": ["loading", "empty", "error", "permission-denied"],
+      "verificationStatus": "untested",
+      "targetHome": "Profile",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "Reminders that a person asks for (F-114). The row in Settings shows once the server has VAPID_PRIVATE_KEY",
+      "featureFlags": [],
+      "a11yNotes": "PageTitle h1 present; both switches are role=switch, named and described",
+      "evidence": ["app/settings/reminders/page.tsx", "components/settings/RemindersView.tsx", "components/settings/ReminderPhone.tsx"]
     },
     {
       "id": "UI-005",
@@ -1681,7 +1696,7 @@
       "evidence": ["app/settings/page.tsx:31,183"]
     },
     {
-      "id": "UI-130",
+      "id": "UI-134",
       "category": "route",
       "path": "app/pricing/page.tsx",
       "route": "/pricing",

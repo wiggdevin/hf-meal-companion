@@ -91,7 +91,7 @@ async function readAvoid(client: SupabaseClient, userId: string, ruleRefIds: Pro
   if (failed) logFailure("avoid", failed.reason);
   const said = names.flat();
   return { whole: !failed, avoid: { refIds: new Set([...refIds, ...(failed ? ruleIds : [])]), names: new Set(said.map(baseFoodName).filter(Boolean)),
-    foodDbIds: new Set(avoidedFoodDbIds(said)) } };
+    foodDbIds: new Set(avoidedFoodDbIds(said)), said } };
 }
 async function inTime<T>(work: Promise<T>): Promise<T> {
   const timer = cancellableWait(RULE_NAMES_MS);
