@@ -51,6 +51,9 @@ create table if not exists public.notification_devices (
   auth text not null check (auth ~ '^[A-Za-z0-9_-]{22}$'),
   -- Off: the lock screen says only that there is a reminder. On: it shows their words.
   show_words boolean not null default false,
+  -- The service says that this address has ended. The row stays, so that its phone can come back with a new
+  -- address. A phone that a person turned off has no row, and stays off.
+  gone_at timestamptz,
   created_at timestamptz not null default now(),
   seen_at timestamptz not null default now()
 );
@@ -147,7 +150,7 @@ begin
   insert into public.notification_devices as d (user_id, endpoint, p256dh, auth, show_words)
   values (p_user_id, p_endpoint, p_p256dh, p_auth, coalesce(p_show_words, false))
   on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
-    seen_at = pg_catalog.now(), show_words = coalesce(p_show_words, d.user_id = excluded.user_id and d.show_words)
+    seen_at = pg_catalog.now(), gone_at = null, show_words = coalesce(p_show_words, d.user_id = excluded.user_id and d.show_words)
   returning d.show_words into v_words;
   delete from public.notification_devices d where d.user_id = p_user_id and d.id in (
     select o.id from public.notification_devices o where o.user_id = p_user_id order by o.seen_at desc, o.id offset 10);

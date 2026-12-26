@@ -96,7 +96,8 @@ describe.skipIf(!HAS_PG)("reminders on Postgres", () => {
   it("gives a browser to the account that is signed in there, with its words off the lock screen", () => {
     expect([device(A), device(A, "true"), device(A, "null", undefined, "C")]).toEqual(["f", "t", "t"]);
     expect(devices()).toEqual([`${A}|https://web.push.apple.com/one|C|true`]);
-    expect(device(B)).toBe("f"); expect(devices()).toEqual([`${B}|https://web.push.apple.com/one|B|false`]);
+    const ended = () => pg.must("select count(gone_at) from public.notification_devices"); pg.must("update public.notification_devices set gone_at = now()"); expect(ended()).toBe("1");
+    expect(device(B)).toBe("f"); expect(ended(), "it is given out again").toBe("0"); expect(devices()).toEqual([`${B}|https://web.push.apple.com/one|B|false`]);
     for (let n = 1; n <= 12; n += 1) device(A, "null", `https://web.push.apple.com/a${n}`);
     expect(devices().filter((d) => d.startsWith(A)).map((d) => d.split("|")[1].slice(28))).toEqual(["10", "11", "12", "3", "4", "5", "6", "7", "8", "9"]);
     expect(pg.sql(`select public.notification_device_save('${A}', 'http://x.test/1', '${"B".repeat(87)}', '${"a".repeat(22)}', null)`, { role: "service_role" }).ok).toBe(false);
