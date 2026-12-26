@@ -28,7 +28,8 @@ describe("the published food behind a name", () => {
   it.each(["Greek yogurt", "Yogurt (Greek)", "Brown rice", "Rice (brown)", "Ribeye steak", "Beef (ribeye)", "Whole wheat bread", "Gluten free bread", "Bread, gluten free", "Gluten free pasta", "Gluten-free flour", "Almond milk", "Milk (oat)", "Milk (soy)", "Milk, dry", "Peanut butter", "Butter (plant based)", "Almond flour",
     "Flour (almond)", "Brown sugar", "Frozen yogurt", "Frozen okra", "Turnips, cooked", "Cranberries, raw", "Orange chicken", "Carrot cake", "Tomato sauce", "Tomato paste", "Green onions", "Cranberry juice", "Potato salad", "Egg whites", "Salmon", "Cream cheese", "Cheese (parmesan)", "Chocolate milk", "Chicken (thighs)",
     "Chicken breast, bone in", "Lemon grass", "Squash", "Paper towels", "Rice, wild", "Rice (wild)", "Fresh cranberries", "Cranberries (fresh)", "Cranberries", "Chicken (ground)", "Pork (ground)", "Beans, baked", "Peas (split)", "Flour (cassava)", "Bread (gluten free for Anna)", "Bread (GF x2)", "Milk (oat x2)", "Milk (non-dairy)", "Ice cream (non-dairy)", "Bacon (vegetarian)",
-    "Organic milk", "Milk (organic)", "Pasture raised eggs", "Cage-free eggs", "Organic strawberries", "Grass fed ground beef", "Heirloom tomatoes", "Fresh pasta", "Fresh bread", "Milk (goat)", "Rice (arborio)", "Steak (flank)", "Bread (no seeds)", "Bread (Dave's)", "Ground beef (no onions)", "Constructor"])("%s has no published price, and gets no other food's", (name) => expect(of(name)).toBeNull());
+    "Organic milk", "Milk (organic)", "Pasture raised eggs", "Cage-free eggs", "Organic strawberries", "Grass fed ground beef", "Heirloom tomatoes", "Fresh pasta", "Fresh bread", "Milk (goat)", "Rice (arborio)", "Steak (flank)", "Bread (no seeds)", "Bread (Dave's)", "Ground beef (no onions)", "Constructor",
+    "Beef", "Beef, cooked", "Chicken", "Chicken (cooked)", "Pork", "Chips", "Milk, raw", "Raw milk", "Raw sugar", "Sugar (raw)", "Prime sirloin steak", "Sirloin steak, prime", "00 flour", "Flour, 00", "Fresh peas", "Peas, raw", "Fresh dates", "Fresh olives", "Boneless chicken legs", "Boneless chicken drumsticks"])("%s has no published price, and gets no other food's", (name) => expect(of(name)).toBeNull());
 });
 
 describe("the table", () => {
@@ -109,6 +110,11 @@ describe("how much is bought", () => {
   it("gives cans no price of the fresh food", () => {
     expect(["Chicken breast", "Pears", "Carrots", "Asparagus"].map((name) => estimateList([line(name, "About 2 cans")], prices, null).unpriced)).toEqual([["Chicken breast"], ["Pears"], ["Carrots"], ["Asparagus"]]);
     expect([cost("Tomatoes", "About 2 cans"), cost("Olives", "About 2 cans")]).toEqual([30 / 16, expect.closeTo(12 / 16, 5)]);
+  });
+  it("gives chicken no price when the list does not say which cut", () => expect(estimateList([line("2 lb chicken"), line("Chicken, any kind"), line("Grilled chicken"), line("3 bags of chips")], prices, null)).toMatchObject({ total: 0, priced: [] }));
+  it("counts one of what nobody can weigh, as the card says", () => {
+    expect([cost("3 bunches of grapefruit"), cost("1 bunch of grapefruit")]).toEqual([cost("Grapefruit"), cost("Grapefruit")]);
+    expect(estimateList([line("3 bunches of grapefruit")], prices, null).single).toEqual(["3 bunches of grapefruit"]);
   });
   it("takes one pack, or one pound, when the list does not say, and tells for which", () => {
     expect([cost("Eggs"), cost("Ground beef"), cost("Butter"), cost("Spinach", "About 2 handfuls")]).toEqual([1, 1, 1, 0.5]);

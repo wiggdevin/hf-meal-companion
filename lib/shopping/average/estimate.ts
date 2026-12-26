@@ -1,11 +1,11 @@
 /** About what a list costs, from published average prices. An estimate for a whole list, never the price of one store. Pure. */
 import { isHousehold } from "@/lib/foods/aisle";
-import { AVERAGE_FOODS, shareKey, type AverageFood } from "@/lib/shopping/average/foods";
+import { AVERAGE_FOODS, BONES, shareKey, type AverageFood } from "@/lib/shopping/average/foods";
 import { asKind, saidAmount, type Amount } from "@/lib/shopping/kroger/amounts";
 import { weightsOf, type Weights } from "@/lib/shopping/kroger/measures";
 import { readLine } from "@/lib/shopping/kroger/line";
 import { shopAisle } from "@/lib/shopping/kroger/typed";
-import { distance, namesOtherSort, readWanted } from "@/lib/shopping/kroger/words";
+import { distance, isHow, namesOtherSort, readWanted, wordsOf } from "@/lib/shopping/kroger/words";
 
 export type AveragePrices = {
   /** The newest month of the monthly prices ("2026-11"), and the years of the produce tables and of the state levels. */
@@ -32,16 +32,21 @@ const POUND = 453.592;
 /** "Frozen Peas": the price is for a food that was kept this way, so the list has to say it too. */
 const KEPT = /^(frozen|canned|dried)\b/i;
 /** The averages are for the plain grade, and these cost a lot more. */
-const GRADE = /\b(?:organic|cage[- ]free|free[- ]range|pastured?|pasture[- ]raised|grass[- ](?:fed|finished)|heirloom|wild[- ]caught|usda prime|wagyu|artisan(?:al)?|raw milk|a2|ultra[- ]?filtered)\b/i;
+const GRADE = /\b(?:organic|cage[- ]free|free[- ]range|pastured?|pasture[- ]raised|grass[- ](?:fed|finished)|heirloom|wild[- ]caught|prime|wagyu|artisan(?:al)?|raw (?:milk|sugar)|(?:milk|sugar)\W+raw|00|a2|ultra[- ]?filtered)\b/i;
+/** A list that says only this can mean any cut, or any chips, and the averages are for one of them. */
+const VAGUE: ReadonlySet<string> = new Set(["beef", "chicken", "pork", "chip"]);
 const isMonthly = (food: AverageFood) => !food.key.startsWith("ers:");
 /** The published food that is the one on the list. Null when none is: a dearer cousin's price would be a wrong price. */
 export function averageFor(name: string, usd: AveragePrices["usd"]): AverageFood | null {
   const want = readWanted(name), aisle = shopAisle(name), raw = aisle === "produce";
   // Fresh pasta and fresh bread are other foods than the dry pasta and the pan bread of the averages.
   if (!want || GRADE.test(name) || (/\bfresh(?:ly)?\b/i.test(name) && !["produce", "protein", "dairy_eggs"].includes(aisle))) return null;
+  const said = wordsOf(name).filter((w) => w === "ground" || w === "whole" || !isHow(w)), isFresh = /\b(?:fresh(?:ly)?|raw)\b/i.test(name), boneless = /\bboneless\b/i.test(name);
+  if (said.length === 1 && VAGUE.has(said[0])) return null;
   let best: { food: AverageFood; far: number } | null = null;
   for (const food of AVERAGE_FOODS) {
-    if (!(usd[food.key] > 0)) continue;
+    // Fresh peas and dates are not the frozen and the dried ones, and boneless legs cost more than legs.
+    if (!(usd[food.key] > 0) || (isFresh && /^ers:(?:Frozen|Dried|Canned):/.test(food.key)) || (boneless && food.raw === BONES)) continue;
     for (const label of food.labels) {
       const kept = KEPT.exec(label)?.[1].toLowerCase();
       if (namesOtherSort(want, label) || (kept && want.keeping !== kept)) continue;
@@ -67,7 +72,8 @@ export function boughtAmount(food: AverageFood, said: Amount | null, w: Weights,
   if (said?.kind === "pack") {
     if (said.few && said.n > 12) return { n: guess, known: false };
     const one = pack ?? (said.bulk ? food.bag : piece ?? food.bag) ?? null;
-    return { n: said.n * (one ?? POUND), known: one !== null };
+    // "3 bunches of grapefruit": nobody knows how much that is, so it counts as one, and the card says so.
+    return one === null ? { n: guess, known: false } : { n: said.n * one, known: true };
   }
   if (said?.kind === "ct" && food.each) return { n: said.n * food.each, known: true };
   const same = said && asKind(said, food.kind, w);
