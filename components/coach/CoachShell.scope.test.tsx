@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CoachShell from "@/components/coach/CoachShell";
 import type { CoachAttachment } from "@/lib/coach/attachments";
-const mocks = vi.hoisted(() => ({ postTurn: vi.fn(), postAttachmentTurn: vi.fn() }));
+import { bindAccount, unbindAccount } from "@/lib/device/account";
+const mocks = vi.hoisted(() => ({ postTurn: vi.fn(), postAttachmentTurn: vi.fn(), readShownDay: vi.fn() }));
+vi.mock("@/lib/coach/shown-day-client", () => ({ readShownDay: mocks.readShownDay }));
 vi.mock("@/lib/coach-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach-client")>()),
   postTurn: mocks.postTurn, postAttachmentTurn: mocks.postAttachmentTurn,
@@ -27,5 +29,14 @@ describe("CoachShell turn scope", () => {
     expect(mocks.postAttachmentTurn.mock.calls[0][0]).toMatchObject({ attachment: cap, scope }); cleanup();
     mount(); send("Hi"); await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(2));
     expect("scope" in mocks.postTurn.mock.calls[1][0]).toBe(false);
+  });
+  it("sends the meals on screen with a question, for the day that is open", async () => {
+    unbindAccount(); const account = bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), shownDay = { date: "2026-10-04", slots: [] };
+    mocks.postTurn.mockReturnValue(new Promise(() => {})); mocks.readShownDay.mockResolvedValueOnce(shownDay).mockResolvedValueOnce(undefined);
+    mount(scope); send("What is for dinner?");
+    await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(1));
+    expect(mocks.readShownDay).toHaveBeenCalledWith(account, "2026-10-04"); expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ shownDay }); cleanup();
+    mount(scope); send("What is for dinner?"); await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(2));
+    expect("shownDay" in mocks.postTurn.mock.calls[1][0]).toBe(false); unbindAccount();
   });
 });
