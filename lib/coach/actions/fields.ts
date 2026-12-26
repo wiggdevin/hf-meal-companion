@@ -15,6 +15,8 @@ export const grams = z.number().positive().max(MAX_ITEM_GRAMS);
 export const actionItem = z.object({ name: foodName, grams });
 export const localDate = () => z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD");
 export const clockTime = () => z.string().regex(CLOCK_TIME, "must be HH:MM");
+/** The date that the model wrote, "Tue 2027-03-09" too. One that was filled in for it is not the model's. */
+export const writtenDate = (value: unknown): string | undefined => (typeof value === "string" ? /\d{4}-\d\d-\d\d/.exec(value)?.[0] ?? value : undefined);
 export const LOG_SLOT_IDS = [...SLOT_IDS, "snack"] as const;
 export type LogSlot = (typeof LOG_SLOT_IDS)[number];
 export type PlanSlot = (typeof SLOT_IDS)[number];

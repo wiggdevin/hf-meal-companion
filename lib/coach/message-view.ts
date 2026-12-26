@@ -1,6 +1,7 @@
 import { coachAttachmentSchema, type CoachAttachment } from "@/lib/coach/attachments";
 import { groundedCoachActionSchema, type CoachAction } from "@/lib/coach/actions";
 import type { ComposedMeal } from "@/lib/coach/compose";
+import { messageMemory, type MessageMemory } from "@/lib/coach/memory-note";
 import { composedMealSchema, uiBlockSchema, type UiBlock } from "@/lib/coach/ui-blocks";
 import { tasteChipsProposalSchema, type TasteChipsProposal } from "@/lib/coach/taste-chips-card";
 import { BY_APP, byJev, byModel, parseProvenance, type Provenance } from "@/lib/provenance";
@@ -9,7 +10,7 @@ export type HistoryCitation = { id: string; threadId: string; seq: number; creat
 export type CoachMessageView = {
   id: string; role: "user" | "assistant"; content: string; seq: number; createdAt: string;
   attachments?: CoachAttachment[]; blocks?: UiBlock[]; actions?: CoachAction[]; composed?: ComposedMeal[];
-  historySources?: HistoryCitation[]; tasteChips?: TasteChipsProposal; provenance?: Provenance;
+  historySources?: HistoryCitation[]; tasteChips?: TasteChipsProposal; memory?: MessageMemory; provenance?: Provenance;
 };
 export type CoachMessageViewRow = {
   id: string; role: "user" | "assistant"; content: string; seq: number; created_at?: string | null;
@@ -60,6 +61,7 @@ export function toMessageView(row: CoachMessageViewRow): CoachMessageView {
   const composedRaw = calls?.composed;
   const composed = validArray(Array.isArray(composedRaw) ? composedRaw : composedRaw ? [composedRaw] : [], parseWith(composedMealSchema, (m) => withCardProvenance(m as ComposedMeal)));
   const tasteChipsRead = row.role === "assistant" ? tasteChipsProposalSchema.safeParse(calls?.tasteChips) : null;
+  const memory = row.role === "assistant" ? messageMemory(calls) : null;
   const historySources = validArray(calls?.historySources, (item): HistoryCitation | null => {
     const s = objectOf(item);
     if (!s || typeof s.id !== "string" || typeof s.threadId !== "string" || typeof s.seq !== "number"
@@ -71,6 +73,6 @@ export function toMessageView(row: CoachMessageViewRow): CoachMessageView {
     id: row.id, role: row.role, content: row.content, seq: row.seq, createdAt: row.created_at ?? new Date(0).toISOString(),
     ...(attachments.length > 0 ? { attachments } : {}), ...(blocks.length > 0 ? { blocks } : {}), ...(actions.length > 0 ? { actions } : {}),
     ...(composed.length > 0 ? { composed } : {}), ...(historySources.length > 0 ? { historySources } : {}),
-    ...(tasteChipsRead?.success ? { tasteChips: tasteChipsRead.data } : {}), ...(provenance ? { provenance } : {}),
+    ...(tasteChipsRead?.success ? { tasteChips: tasteChipsRead.data } : {}), ...(memory ? { memory } : {}), ...(provenance ? { provenance } : {}),
   };
 }

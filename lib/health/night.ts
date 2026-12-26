@@ -40,6 +40,11 @@ const stretches = <S extends Span>(all: readonly S[]): Map<S, number> => new Map
   return run.map((s): [S, number] => [s, ran]);
 }));
 const isNap = (s: Span, minutes: number, tz: string) => minutes < NAP_UNDER_MIN && daytime(s, tz);
+/** The sleep that speaks for this evening is a nap: no night was recorded. */
+export const onlyANap = (n: FiledNight<Measured, Typed>, evening: string, tz: string): boolean => {
+  const spoken = n.day ? (n.day.sleeps ?? []).find((s) => s.minutes === n.minutes && eveningOf(s, tz) === evening) : n.manual;
+  return !!spoken && isNap(spoken, n.minutes ?? spanMinutes(spoken), tz);
+};
 const eveningOf = (s: Span, tz: string) => addDays(local(s.end, tz).date, -1);
 /** A later save replaces an earlier one only when it is of the same morning and covers at least half of it; hours that merely touch are another sleep. */
 const corrects = (later: Typed, s: Typed, tz: string) => Date.parse(later.savedAt) > Date.parse(s.savedAt) && eveningOf(later, tz) === eveningOf(s, tz)

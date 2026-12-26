@@ -36,12 +36,16 @@ export type ExecutorPorts = {
   recentGut: (userId: string, days: number) => Promise<GutRow[]>;
   dayPlan: (userId: string, date: string) => Promise<unknown>;
   dayEntries: (userId: string, date: string) => Promise<unknown>;
-  recipes: (userId: string) => Promise<unknown>;
+  recipes: (userId: string, query?: string) => Promise<unknown>;
   compose: (userId: string, args: ComposeArgs) => Promise<ComposedMeal>;
   suggest: (userId: string, args: SuggestInput) => Promise<ComposedMeal[] | RecipeSuggestionResult>;
   lookup: (userId: string, subject: string) => Promise<LookupToolResult>;
   newDraftId: () => string;
   skipPreview?: (userId: string, date: string, slot: string) => Promise<unknown>;
+  bodyDays: (userId: string, range: { from: string; to: string }) => Promise<unknown>;
+  training: (userId: string, range: { from: string; to: string }) => Promise<unknown>;
+  shopping: (userId: string) => Promise<unknown>;
+  busyTimes?: (userId: string, days: { from: string; to: string }) => Promise<unknown>;
 };
 export type Executor = (userId: string, args: unknown) => Promise<unknown>;
 export type DraftResult = { draft: CoachDraft | null; dropped: string[] };
@@ -62,7 +66,7 @@ export function makeExecutors(ports: ExecutorPorts): Record<ToolName, Executor> 
     get_recent_gut_log: (u, a) => ports.recentGut(u, (a as { days?: number }).days ?? DEFAULT_GUT_DAYS),
     compose_meal: (u, a) => ports.compose(u, a as ComposeArgs),
     suggest_options: (u, a) => ports.suggest(u, a as SuggestInput),
-    get_recipes: (u) => ports.recipes(u),
+    get_recipes: (u, a) => ports.recipes(u, (a as { query?: string }).query),
     get_plan: (u, a) => ports.dayPlan(u, (a as { date: string }).date),
     get_entries: (u, a) => ports.dayEntries(u, (a as { date: string }).date),
     lookup: (u, a) => ports.lookup(u, (a as { subject: string }).subject),
@@ -70,6 +74,10 @@ export function makeExecutors(ports: ExecutorPorts): Record<ToolName, Executor> 
       const { date, slot } = a as { date: string; slot: string };
       return ports.skipPreview ? ports.skipPreview(u, date, slot) : { ok: false, reason: "Skip previews are not available here." };
     },
+    get_body_days: (u, a) => ports.bodyDays(u, a as { from: string; to: string }),
+    get_training: (u, a) => ports.training(u, a as { from: string; to: string }),
+    get_shopping: (u) => ports.shopping(u),
+    get_busy_times: async (u, a) => ports.busyTimes ? ports.busyTimes(u, a as { from: string; to: string }) : { ok: false, reason: "Their calendar cannot be read here." },
     draft_log_entry: async (u, a): Promise<DraftResult> => {
       const { slot, items: rows } = a as { slot: string; items: { name: string; grams: number }[] };
       const items: CoachDraft["items"] = [], dropped: string[] = [];

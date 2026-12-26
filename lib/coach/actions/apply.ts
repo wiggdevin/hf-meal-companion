@@ -9,10 +9,13 @@ import { applyFoodListMark, undoFoodListMark } from "@/lib/coach/apply-prefs";
 import { applySetTargets, applyUpdateProfile, undoSettingsAction } from "@/lib/coach/apply-profile";
 import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedule";
 import { applyRestoreSlot, applySkipSlot, undoSkipSlot } from "@/lib/coach/apply-skip";
-import { applyMove, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
+import { applyMove, applyPlanMeals, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
+import { applyChangeExercises, applyMoveWorkout, undoChangeExercises, undoMoveWorkout } from "@/lib/coach/apply-training";
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RegisteredTypes } from "@/lib/coach/actions";
 import type { ApplyBinding, SpecTypes } from "@/lib/coach/actions/spec";
+import { COUNT_LOG_FAILURE } from "@/lib/today/count-log-once";
+import type { SlotId } from "@/lib/types";
 
 type Bindings = { [D in RegisteredTypes as D["kind"]]: ApplyBinding<D> };
 type Online = typeof import("@/lib/coach/apply-online");
@@ -28,13 +31,29 @@ async function online<T>(run: (m: Online, account: AccountHandle) => Promise<T>,
   return run(ready, account);
 }
 
+const logged: ApplyBinding<Extract<RegisteredTypes, { kind: "log_meal" }>> = {
+  apply: async (a, ctx) => {
+    const done = await applyLog(a, ctx);
+    if (!a.instead || done.status !== "applied") return done;
+    return online((m, acc) => m.inPlaceOfPlan(a.date, a.slot as SlotId, done, acc), ctx.account)
+      .catch(() => ({ ...done, notices: [COUNT_LOG_FAILURE] }));
+  },
+  undo: (t, ctx) => { const { instead } = t; return undoLog(t, instead && (() => online((m, acc) => m.backToPlan({ ...t, instead }, acc, ctx?.rules), ctx?.account))); },
+};
+
+type Marks = ApplyBinding<Extract<RegisteredTypes, { kind: "mark_eaten" | "mark_not_eaten" }>>;
+const eaten: Marks = {
+  apply: (a, ctx) => online((m, acc) => m.applyMarkEaten(a, acc, ctx), ctx.account),
+  undo: (t) => online((m, acc) => m.undoMarkEaten(t, acc)),
+};
+
 const BINDINGS: Bindings = {
-  log_meal: { apply: applyLog, undo: undoLog },
+  log_meal: logged,
   add_slot_item: slotItem, remove_slot_item: slotItem, set_slot_item: slotItem,
   move_slot: { apply: applyMove, undo: undoMove },
   add_to_avoid: foodList, remove_from_avoid: foodList,
   add_to_eats: foodList, remove_from_eats: foodList,
-  set_slot_meal: { apply: applySetSlotMeal, undo: undoSlot },
+  set_slot_meal: { apply: applySetSlotMeal, undo: undoSlot }, plan_meals: { apply: applyPlanMeals, undo: undoSlot },
   delete_entry: { apply: applyDeleteEntry, undo: undoDeleteEntry },
   move_entry: { apply: applyMoveEntry, undo: undoMoveEntry },
   save_recipe: {
@@ -61,6 +80,21 @@ const BINDINGS: Bindings = {
     undo: (t) => online((m, acc) => m.undoSetReminder(t, acc)),
   },
   log_gut: { apply: applyLogGut, undo: undoLogGut },
+  move_workout: { apply: applyMoveWorkout, undo: undoMoveWorkout },
+  change_exercises: { apply: applyChangeExercises, undo: undoChangeExercises },
+  log_workout: {
+    apply: (a, ctx) => online((m, acc) => m.applyLogWorkout(a, { ...ctx, account: acc }), ctx.account),
+    undo: (t) => online((m, acc) => m.undoLogWorkout(t, acc)),
+  },
+  correct_amount: {
+    apply: (a, ctx) => online((m, acc) => m.applyCorrectAmount(a, acc), ctx.account),
+    undo: (t) => online((m, acc) => m.undoCorrectAmount(t, acc)),
+  },
+  mark_eaten: eaten, mark_not_eaten: eaten,
+  set_meal_times: {
+    apply: (a, ctx) => online((m, acc) => m.applyMealTimes(a, acc, ctx), ctx.account),
+    undo: (t) => online((m, acc) => m.undoMealTimes(t, acc)),
+  },
 };
 
 export const applyBindingFor = (kind: string): ApplyBinding<SpecTypes> | undefined =>

@@ -1,4 +1,4 @@
-/** CAS re-seal of stored Oura token pairs under a new HEALTH_TOKEN_KEY. */
+/** CAS re-seal of the stored tokens of Oura and Google Calendar under a new HEALTH_TOKEN_KEY. */
 import { fileURLToPath } from "node:url";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient } from "@/lib/server/admin";
@@ -23,20 +23,27 @@ export function keyFromEnv(name: string, env: Record<string, string | undefined>
 
 export async function reseal(admin: SupabaseClient, oldKey: Buffer, newKey: Buffer, commit: boolean): Promise<Tally> {
   const tally: Tally = { total: 0, resealed: 0, alreadyNew: 0, raced: 0, failed: 0 };
+  await resealTable(admin, "health_sources", "id", oldKey, newKey, commit, tally);
+  await resealTable(admin, "calendar_connections", "user_id", oldKey, newKey, commit, tally);
+  return tally;
+}
+async function resealTable(admin: SupabaseClient, table: string, key: string, oldKey: Buffer, newKey: Buffer, commit: boolean, tally: Tally): Promise<void> {
   for (let last = ""; ;) {
-    const { data, error } = await admin.from("health_sources").select("id, oauth")
-      .not("oauth", "is", null).gt("id", last).order("id").limit(200);
+    const page = admin.from(table).select(`id:${key}, oauth`).not("oauth", "is", null);
+    const { data, error } = await (last ? page.gt(key, last) : page).order(key).limit(200);
+    // The calendar table comes with migration 20270131090000: before it there is nothing to re-seal.
+    if (error?.code === "PGRST205" && table === "calendar_connections") return;
     if (error) throw new Error(`read failed: ${error.code ?? "error"}`);
-    const rows = (data ?? []) as { id: string; oauth: string }[];
-    if (!rows.length) return tally;
+    const rows = (data ?? []) as unknown as { id: string; oauth: string }[];
+    if (!rows.length) return;
     for (const row of rows) {
       last = row.id; tally.total++;
       let next;
       try { next = resealOauth(row.oauth, oldKey, newKey); } catch { tally.failed++; continue; }
       if (!next.changed) { tally.alreadyNew++; continue; }
       if (!commit) { tally.resealed++; continue; }
-      const { data: upd, error: err } = await admin.from("health_sources")
-        .update({ oauth: next.sealed }).eq("id", row.id).eq("oauth", row.oauth).select("id");
+      const { data: upd, error: err } = await admin.from(table)
+        .update({ oauth: next.sealed }).eq(key, row.id).eq("oauth", row.oauth).select(key);
       if (err) tally.failed++;
       else if (Array.isArray(upd) && upd.length) tally.resealed++;
       else tally.raced++;

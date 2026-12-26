@@ -6,9 +6,17 @@ import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { GUT_CARD_ABSENT, GUT_CARD_TAP } from "@/lib/coach/actions/log-gut";
 import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
+import { promisesCard } from "@/lib/coach/actions/confirm";
+import { joinChanges } from "@/lib/coach/actions/change-exercises";
+import { chainWorkouts } from "@/lib/coach/actions/log-workout";
+import { marksFirst } from "@/lib/coach/actions/mark-eaten";
+import { joinMeals, markSeries } from "@/lib/coach/actions/plan-meals";
+import { joinMoves } from "@/lib/coach/actions/move-workout";
+import { changesPlan } from "@/lib/coach/training-plan";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
 import { hydrateComparison } from "@/lib/coach/blocks/hydrate-comparison";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
+import { learnFrom, NOTHING_LEARNED, withoutMemoryClaims } from "@/lib/coach/learn";
 import { isGenericRefusal, needsRefusalCorrection, REFUSAL_CORRECTION } from "@/lib/coach/refusal-guard";
 import { loggedFoodIdentities, type LoggedIdentities } from "@/lib/coach/reply-check";
 import { plannedMealTitles } from "@/lib/coach/plan-report";
@@ -17,15 +25,28 @@ import { claimsChart, heuristic, verifyReply } from "@/lib/coach/verify";
 import { logItemsOf } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
+import { asksTime, claimsFree, doubtsFree, LOOK_FIRST, READ_FIRST, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
-import { settleReminders } from "@/lib/server/coach-turn/reminder-gate";
+import { remindsHere, settleReminders } from "@/lib/server/coach-turn/reminder-gate";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
+import { remindersOn } from "@/lib/server/vapid";
+import { besideCalendar, CALENDAR_READY, calendarCorrection, calendarLine, doubtsCalendar } from "@/lib/server/coach-turn/calendar-claim";
+import { claimsPlanChange, hasWorkout, mayMeanThePlan } from "@/lib/server/coach-turn/plan-claim";
+import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
+import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, withoutBuying } from "@/lib/server/coach-turn/buy-claim";
+import { mayPropose } from "@/lib/server/coach-turn/reply";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
+/** What stopped one of these is always said: the words of a reply can claim them in more ways than a list of verbs holds. */
+const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
+/** A week can lose some of its meals, and that is said too. */
+const wishes = (actions: readonly { kind: string; meals?: unknown; left?: unknown }[]) => actions.filter(mustSay)
+  .reduce((n, { meals, left }) => n + (Array.isArray(meals) ? meals.length + (Array.isArray(left) ? left.length : 0) : 1), 0);
+const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string) => marksFirst(chainWorkouts(joinChanges(joinMoves(joinMeals(actions, today))), today));
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(
@@ -36,12 +57,12 @@ export async function settleFinalStep(
   const { profile, turnAbort, turnPorts } = kit, { context } = env;
   const recipeWidget = req.surface === "recipes";
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
-  let scopeDropped: string | null = null, reminderDropped = false;
+  let scopeDropped: string | null = null, reminderDropped = false; const asks = wishes(askedFor(finalStep.actions ?? [], kit.blocks.today));
   if (req.scope && finalStep.actions) {
-    const kept = actionsInScope(finalStep.actions, req.scope);
-    const dropped = finalStep.actions.filter((a) => !kept.includes(a));
-    reminderDropped = dropped.some((a) => a.kind === "set_reminder");
-    if (dropped.length) scopeDropped = scopeDropNotice(req.scope, dropped.map((a) => a.kind));
+    // Each mark on its own: one action can name the meal of this card and another one.
+    const each = marksFirst(finalStep.actions), kept = actionsInScope(each, req.scope);
+    if (kept.length < each.length) scopeDropped = scopeDropNotice(kept.length > 0);
+    reminderDropped = each.some((a) => a.kind === "set_reminder" && !kept.includes(a));
     finalStep.actions = kept;
   }
   if (!reminderDropped && await settleReminders(turn, env, state, finalStep, round < TURN_LIMITS.maxToolCalls) === "retry") return "retry";
@@ -50,11 +71,44 @@ export async function settleFinalStep(
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
+  const post = state.blocks.find((b) => b.kind === "post_draft"), cardShown = state.blocks.some((b) => b.kind === "calendar_events");
+  const vouched = remindsHere(turn.question, cardShown, finalStep.actions), reminds = vouched || remindersOn();
+  const talk = { said: turn.question, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length || state.reminderRefused), reminds, vouched }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
+  const free: FreeTalk = { ...env.calendar, today: turn.clock.date, said: turn.question, read: state.busyDays };
+  const noLook = !state.busyDays.length && state.toolCalls.some((c) => c.name === "get_busy_times");
+  if (round < TURN_LIMITS.maxToolCalls) {
+    // "I added lunges" in a workout they get to read is no word about a calendar that nobody named.
+    const justWorkout = line === null && hasWorkout(said, turn.question) && !/calend|agenda|remind|schedul|event/i.test(`${turn.question} ${said}`);
+    // Both checks ask in one go, so that an answer that both doubt costs one more try.
+    const calendar = !cardShown && !post && !justWorkout && !state.calendarCorrectionRequested && doubtsCalendar(said, talk), madeUp = claimsFree(said, free), time = !noLook && !state.freeCorrectionRequested && (madeUp || doubtsFree(said, free));
+    if (calendar) { state.calendarCorrectionRequested = true; state.transcript.push(calendarCorrection(reminds)); }
+    if (time) { state.freeCorrectionRequested = true; state.transcript.push(madeUp || free.state !== "connected" ? LOOK_FIRST : READ_FIRST); }
+    if (calendar || time) return "retry";
+  }
+  if (cardShown) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
+  else if (!post && line) finalStep.text = besideCalendar(said, talk, line);
+  if (post) { finalStep.text = besidePost(sanitiseReply(finalStep.text), turn.question, postReady(post)); finalStep.suggestions = []; }
+  else if (!cardShown && claimsPosted(sanitiseReply(finalStep.text), { said: turn.question, before: env.lastCoachMessage, card: env.postCard })) {
+    if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(env.postCard ? CARD_CORRECTION : POST_CORRECTION); return "retry"; }
+    finalStep.text = besidePost(sanitiseReply(finalStep.text), turn.question, env.postCard ? ON_THE_CARD : NOT_POSTED);
+  }
+  if (state.blocks.some((b) => b.kind === "products")) { finalStep.text = besideProducts(sanitiseReply(finalStep.text), turn.question); finalStep.suggestions = []; }
+  else {
+    const said = sanitiseReply(finalStep.text), acts = finalStep.actions ?? [], talk = { said: turn.question, before: env.lastCoachMessage, card: env.shopCard, acted: acts.length > 0, listed: acts.some((a) => a.kind === "add_to_shopping_list") };
+    const bought = claimsBought(said, talk), wrong = bought || namesPrice(said, talk);
+    if ((wrong || doubtsBuy(said, talk)) && round < TURN_LIMITS.maxToolCalls && !state.buyCorrectionRequested) { state.buyCorrectionRequested = true; state.transcript.push(BUY_CORRECTION); return "retry"; }
+    if (wrong) finalStep.text = withoutBuying(said, talk, env.shopCard ? ON_SHOP_CARD : bought ? NOT_BOUGHT : NO_PRICE);
+  }
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {
     finalStep.text = state.suggestMessage;
   }
-  const groundStarted = Date.now(), pendingActions = finalStep.actions ?? [];
+  const talked: FreeTalk = cardShown || post ? { ...free, line: post ? postReady(post) : CALENDAR_READY } : free;
+  if ((noLook && asksTime(free)) || claimsFree(finalStep.text, talked)) finalStep.text = withoutFree(sanitiseReply(finalStep.text), talked);
+  // Only an answer that is final keeps what it learned: a second try and one that comes too late keep nothing.
+  const learned = env.memory ? learnFrom(finalStep.memory, { message: turn.question, lastCoach: env.lastCoachMessage ?? null, facts: env.memory }, newId) : NOTHING_LEARNED;
+  state.learned = NOTHING_LEARNED;
+  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today);
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
   const groundedLogged = new Promise<LoggedIdentities>((resolve) => { resolveGroundedLogged = resolve; });
   const loggedNames = pendingActions.flatMap((raw) => {
@@ -66,7 +120,14 @@ export async function settleFinalStep(
     loggedNames, groundedLogged, pendingActions);
   const groundedFinal = await beforeDeadline(async () => {
     const grounded = await groundAndExpandActions(userId, pendingActions, profile, {
-      searchFoods: turnPorts.searchFoods, newActionId: newId,
+      searchFoods: turnPorts.searchFoods, newActionId: newId, training: { plan: req.trainingPlan, today: kit.blocks.today },
+      clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
+      workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
+      loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),
+      plannedMeal: async (uid, date, slot) => {
+        const day = context?.day.date === date ? context.day : await (await import("@/lib/server/day-context")).buildDayContext(admin, uid, date, turn.clock.tz);
+        return (await import("@/lib/server/planned-meal")).plannedMealOf(day, req.shownDay, slot);
+      },
       sameNameRefIds: async (uid, name) => (await import("@/lib/server/catalog-names")).sameNameRefIds(client, admin, uid, name),
       knownEntries: context === null && !state.seenEntries.size && !(req.recentEntries?.length ?? 0) ? undefined
         : async () => new Map([...(context?.day.entries ?? []).map((e) => [e.entryId, `${e.name} at ${e.at}`] as const),
@@ -94,7 +155,8 @@ export async function settleFinalStep(
   state.rules = groundedFinal.rules;
   const skips = gateSkips({ actions: policy.actions, userText: turn.question, lastCoachMessage: env.lastCoachMessage ?? null,
     previewedThisTurn: state.toolCalls.some((c) => c.name === "preview_skip") });
-  state.actions = skips.actions;
+  const series = markSeries(skips.actions, kit.blocks.today, context?.day.date === kit.blocks.today ? context.day.slots.flatMap((s) => (s.state === "eaten" ? [s.slot] : [])) : []);
+  state.actions = series.actions;
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,
     items: logItemsOf(policy.actions, context), mealTitles: plannedMealTitles(policy.actions),
     listMarks: policy.actions.flatMap((a) => "name" in a && isListMark(a.kind) ? [{ kind: a.kind, name: a.name }] : []) });
@@ -102,11 +164,13 @@ export async function settleFinalStep(
   state.recipeRefusals = policy.recipeRefusals;
   state.actionClarifications = [
     ...grounded.clarifications.map((l) => l === GUT_CARD_TAP && !gutCardShown ? GUT_CARD_ABSENT : l),
-    ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
+    ...series.said, ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
   ];
   const reply = sanitiseReply(finalStep.text), actions = state.actions;
   const claimsAnyWrite = claimsSkip(reply) || claimsAction(reply) || claimsListMark(reply);
   if (scopeDropped && claimsAnyWrite) state.replyClaimDropped = true;
+  // "Upper Body is on Wednesday now" claims a change too.
+  if (wishes(actions) < asks) state.replyClaimDropped = true;
   const pendingList = pendingActions.filter((a) => isListMark(a.kind)), actualList = actions.filter((a) => isListMark(a.kind));
   const allListsGrounded = pendingList.length === actualList.length && pendingList.every((p) =>
     pendingList.filter((a) => a.kind === p.kind).length === actualList.filter((a) => a.kind === p.kind).length);
@@ -121,10 +185,14 @@ export async function settleFinalStep(
   }
   if (skips.dropped && (claimsSkip(reply) || claimsAction(reply))) state.replyClaimDropped = true;
   if (recipeWidget && claimsAnyWrite) { state.actionClarifications = [...state.actionClarifications, RECIPE_WIDGET_NO_WRITE]; state.replyClaimDropped = true; }
-  const verdict = !actions.length && !recipeWidget
-    ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
-  const claimFlagged = verdict === null ? false : verdict === LATE ? heuristic(reply, actions) : verdict.flagged;
-  if (state.claimCorrectionRequested) { state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
+  // "Removed." about a fact is no claim to have changed a meal.
+  const claimed = withoutMemoryClaims(reply, learned, turn.question);
+  const verdict = !actions.length && !recipeWidget && claimed.trim()
+    ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply: claimed, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
+  const noSuchCard = promisesCard(claimed, env.lastCoachMessage ?? null) && !mayPropose(turn.question);
+  const planClaimed = claimsPlanChange(claimed, turn.question, req.trainingPlan) && (!hasWorkout(claimed, turn.question) || (!state.claimCorrectionRequested && mayMeanThePlan(claimed, turn.question, req.trainingPlan)));
+  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(claimed, actions) : verdict.flagged) || noSuchCard || planClaimed);
+  if (state.claimCorrectionRequested) { state.learned = learned; state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
   if (!state.actionClarifications.length && claimFlagged) {
     if (round < TURN_LIMITS.maxToolCalls) {
       state.claimCorrectionRequested = true;
@@ -139,5 +207,6 @@ export async function settleFinalStep(
     state.transcript.push("SYSTEM: Your reply refers to a chart or breakdown but no block came with it; reply again with the block, or without that reference.");
     return "retry";
   }
+  state.learned = learned;
   return "done";
 }

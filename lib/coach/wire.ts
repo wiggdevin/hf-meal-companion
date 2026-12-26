@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { actionSpecFor, coachActionWireSchemaFor, flatCoachActionSchema, providerActionSchema } from "@/lib/coach/actions";
 import { turnStepSchema, type TurnStep } from "@/lib/coach/turn";
-import { memoryParseSchema, memoryWireSchema } from "@/lib/coach/memory";
+import { learnParseSchema, learnWireSchema } from "@/lib/coach/learn";
 
 const callShape = z.object({ name: z.string().max(64), args: z.unknown() });
 const suggestionShape = z.object({
@@ -19,7 +19,7 @@ const flatTurnStep = z.object({
   actions: z.array(flatCoachActionSchema).max(3).optional(),
   suggestions: z.array(suggestionShape).max(8).optional(),
   text: z.string().max(4000).optional(),
-  memory: memoryParseSchema.optional(),
+  memory: learnParseSchema.optional(),
   reason: z.string().optional(),
 });
 
@@ -29,7 +29,7 @@ export const turnStepProviderSchema = z.object({
   actions: z.array(providerActionSchema).max(3),
   suggestions: z.array(suggestionShape).max(8),
   text: z.string().max(4000),
-  memory: memoryWireSchema,
+  memory: learnWireSchema,
   reason: z.string().max(200),
 });
 
@@ -77,7 +77,8 @@ export function turnStepCandidate(
       const parsed = actionSchema.safeParse(action);
       if (parsed.success) {
         kept.push(parsed.data);
-        if (parsed.data.kind === "set_slot_meal") for (const item of parsed.data.items) mealItemNames.add(nameKey(item.name));
+        const planned = parsed.data.kind === "plan_meals" ? parsed.data.meals.flatMap((m) => m.items) : parsed.data.kind === "set_slot_meal" ? parsed.data.items : [];
+        for (const item of planned) mealItemNames.add(nameKey(item.name));
       } else if (!placeholderAction(action)) {
         return { ok: false, reason: `action_${index}_${action.kind}_unsupported` };
       }
@@ -93,6 +94,12 @@ export function turnStepCandidate(
   return { ok: false, reason: `final_${typeof field === "string" ? field : "shape"}_invalid` };
 }
 
+/** The steps that these schemas made. Their actions are no longer in the form that the schemas read. */
+const READ = new WeakSet<object>();
+/** The model call reads the answer with `schema` already. A step that it made stays as it is, and is not read again. */
+export const turnStepOf = (answer: unknown, schema: z.ZodType<TurnStep>): TurnStep =>
+  typeof answer === "object" && answer !== null && READ.has(answer) ? answer as TurnStep : schema.parse(answer);
+
 export function turnStepWireSchemaFor(today?: string): z.ZodType<TurnStep> {
   const refuse = (ctx: z.RefinementCtx, reason: string) =>
     ctx.addIssue({ code: "custom", message: "the reply is not one of the three turn steps", params: { reason } });
@@ -101,7 +108,7 @@ export function turnStepWireSchemaFor(today?: string): z.ZodType<TurnStep> {
     .transform((wire, ctx): TurnStep => {
       const c = turnStepCandidate(wire, today);
       if (!c.ok) { refuse(ctx, c.reason); return z.NEVER; }
-      return c.step;
+      READ.add(c.step); return c.step;
     });
 }
 export const turnStepWireSchema = turnStepWireSchemaFor();

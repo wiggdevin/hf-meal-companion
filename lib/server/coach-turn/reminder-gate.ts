@@ -9,6 +9,7 @@ import { sourceIn } from "@/lib/coach/source";
 import type { TurnStep } from "@/lib/coach/turn";
 import { whenOf } from "@/lib/reminders/types";
 import { errMsg } from "@/lib/server/coach-helpers";
+import { asksForEvent } from "@/lib/server/coach-turn/calendar-claim";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { ModelEnv, ModelState } from "@/lib/server/coach-turn/model-state";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
@@ -24,11 +25,10 @@ export type ReminderTurn = {
   question: string; earlier: readonly string[]; coachSaid: string | null; about: string | null;
   /** The clock of the person: "2026-12-26" and "17:05". */
   today: string; time: string; zone: string;
-  /** This server can send. */ on: boolean; /** The model gets no second try. */ final: boolean;
+  /** The model gets no second try. */ final: boolean;
 };
 export type ReminderVerdict = { actions: CoachActionInput[]; /** What the model has to put right. */ correction?: string; /** Said instead of the reminder that was not set. */ refusal?: string };
 
-export const REMINDERS_OFF = "I cannot send reminders yet, so I have not set one.";
 export const NOT_SET = "I have not set a reminder. Tell me what to remind you of, and when.";
 export const NO_TIME = "When should I remind you?";
 export const WHOSE_WORDS = "I have not set a reminder yet. What should it say? I use your own words.";
@@ -49,7 +49,6 @@ export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   if (!asked.length && !promised && !changed && !changes) return { actions: others };
   const wrong = (refusal: string, why: string): ReminderVerdict =>
     turn.final ? { actions: others, refusal } : { actions: others, refusal, correction: `SYSTEM: ${why} Reply again with the whole final.` };
-  if (!turn.on) return { actions: others, refusal: REMINDERS_OFF };
   // The new time of an old reminder would make a second one.
   if (changes || (!asks && changed)) return { actions: others, refusal: IN_SETTINGS };
   if (!asks && !answers) return promised || /\b(?:remind|forget|alarm|alert|notif)/i.test(question) ? wrong(NOT_SET, "They did not ask for a reminder, so set none and promise none.") : { actions: others };
@@ -89,9 +88,14 @@ export function reminderGuidance({ question, clock }: OpenTurn, earlier: readonl
   return [`FOR A REMINDER: it is ${time} on ${day}, ${today} for them now.`];
 }
 
+/** The app reminds them itself. Without a key it cannot, and "put a reminder in my calendar" is for their calendar: then calendar-claim.ts answers. */
+export const remindsHere = (said: string, cardShown: boolean, actions: readonly CoachActionInput[] = []): boolean =>
+  speaksOfHarm(said) || (remindersOn() && (actions.some(isSet) || !(cardShown || asksForEvent({ said, reminds: true }))));
+
 /** Runs on the last step of the model, before anything is checked or saved. Changes its actions and its words. */
 export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: ModelState, step: Extract<TurnStep, { kind: "final" }>, mayRetry: boolean): Promise<"retry" | "go on"> {
   const { question, clock, req, admin, userId } = turn, now = nowOf(clock);
+  state.reminderSaid = state.reminderRefused = null;
   // Words like these need more than a line of ours, so what the coach says stays.
   if (speaksOfHarm(question) || step.actions?.some((action) => isSet(action) && (speaksOfHarm(action.text) || risksMedicine(action.text)))) {
     if (!step.actions?.some(isSet) && !promisesReminder(step.text)) return "go on";
@@ -103,8 +107,12 @@ export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: Mode
     step.text = [withoutPromises(step.text), NOT_THIS].filter(Boolean).join(" ");
     return "go on";
   }
+  if (!remindsHere(question, state.blocks.some((b) => b.kind === "calendar_events"), step.actions)) {
+    step.actions = step.actions?.filter((action) => !isSet(action));
+    return "go on";
+  }
   const { actions, correction, refusal } = gateReminders({ ...now, actions: step.actions ?? [], reply: step.text, question, earlier: env.earlier ?? [],
-    coachSaid: env.lastCoachMessage ?? null, about: sourceIn(req.text)?.title ?? null, on: remindersOn(), final: !mayRetry || state.reminderCorrected });
+    coachSaid: env.lastCoachMessage ?? null, about: sourceIn(req.text)?.title ?? null, final: !mayRetry || state.reminderCorrected });
   if (correction) { state.reminderCorrected = true; state.transcript.push(correction); return "retry"; }
   if (step.actions) step.actions = actions;
   const set = actions.filter(isSet);

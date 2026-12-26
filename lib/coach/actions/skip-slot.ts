@@ -26,19 +26,6 @@ const specFor = <K extends Kind>(kind: K, verb: string, pending: string, extra: 
 });
 
 export const skipSlot = specFor("skip_slot", "Skipped", "Skipping", {
-  prompt: { rank: 45, lines: [
-    "  skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.",
-    "    ONLY after the person said yes to a skip offered with preview_skip's numbers. restore_slot",
-    "    { date, slot } brings a skipped meal back.",
-  ] },
-  example: { rank: 95, lines: (ctx) => [
-    '  User: "I\'ll be at the office tonight, a couple of gummy worms then crash. I\'ll eat tomorrow."',
-    "  After preview_skip for the dinner slot, offer the skip with its choices and log nothing yet:",
-    '  { "kind": "tool", "calls": [{ "name": "quick_replies", "args": { "options": ["Skip and rebalance", "Leave my plan"] } }] }',
-    '  Final: { "kind": "final", "text": "Eating less on a busy day is fine, and tomorrow starts fresh. Want me to skip Meal 5 and log the gummy worms? Its ~520 kcal would move into Meal 4, which becomes ~900 kcal.", "actions": [] }',
-    '  User: "Skip and rebalance, and log 2 gummy worms"',
-    `  Final: { "kind": "final", "text": "Skipped Meal 5 and logged 2 gummy worms, 10 g.", "actions": [{ "kind": "skip_slot", "date": "${ctx.today}", "slot": "meal-5" }, { "kind": "log_meal", "date": "${ctx.today}", "slot": "snack", "title": "Gummy worms", "items": [{ "name": "gummy worms", "grams": 10 }] }] }`,
-  ] },
 });
 
 export const restoreSlot = specFor("restore_slot", "Brought back", "Bringing back");

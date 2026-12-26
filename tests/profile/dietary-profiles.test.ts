@@ -88,6 +88,12 @@ describe("dietary profile reads and policy profile", () => {
     const bad = [pRow("halal", "not-an-array" as unknown as unknown[])];
     await expect(readStoredProfileInstances(dbClient({ user_dietary_profiles: rpcOk(bad) }), "u1")).rejects.toThrow();
   });
+  it("reads the agent choices with the diet flags, and never lets a damaged one fail the read", async () => {
+    const read = async (agent: object) => (await readPolicyProfile(dbClient({ user_dietary_profiles: rpcOk([]),
+      user_settings: rpcOk({ diet_prefs: { flags: [], ...agent } }) }), "u1", ASOF)).agent;
+    expect([await read({ agentStyle: "teacher", agentFocus: ["cook"] }), await read({ agentStyle: 7, agentFocus: { a: 1 } })])
+      .toEqual([{ agentStyle: "teacher", agentFocus: ["cook"] }, { agentStyle: "calm", agentFocus: [] }]);
+  });
   it("keeps confirmed rules, arms pregnancy tuna check, and throws on 42P01/57014 read errors", async () => {
     const item = (facet: string, confirmation: string) => ({
       id: `halal:${facet}`, profileId: "halal", facet, strength: "never", hardBasis: "religious",

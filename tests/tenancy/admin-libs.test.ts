@@ -208,6 +208,20 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client helpers answer only for th
     }
   });
 
+  it("coach photo block: a meal photo of B is never shown to A", async () => {
+    const day = "2020-04-05", show = (userId: string) => runDirectBlockTool("show_photos", { from: day, to: day }, {
+      admin: db(), userId, date: day, tz: "UTC", context: null, profile: {} as never, newId: () => crypto.randomUUID(),
+    });
+    await seedLogDay(b.id, day, bRef, {});
+    expect((await show(b.id)).block, "a meal with no photo").toBeNull();
+    const entry = await db().from("log_entries").select("id").eq("user_id", b.id).eq("local_date", day).single();
+    await insert("media_objects", {
+      path: `media/${b.id}/${crypto.randomUUID()}.jpg`, user_id: b.id, kind: "image", bytes: 3, entry_id: entry.data?.id,
+    });
+    expect((await show(b.id)).block).toMatchObject({ photos: [{ entryId: entry.data?.id, date: day, at: "12:00", title: "canary food of B" }] });
+    expect(await show(a.id)).toMatchObject({ block: null, data: { available: false } });
+  });
+
   it("facet warming: judgments are written under the food's owner; A cannot warm B's food", async () => {
     vi.stubEnv("TYPESAFE_API_KEY", "tenancy-key");
     vi.stubEnv("AI_DAILY_SPEND_CAP_USD", "100000");

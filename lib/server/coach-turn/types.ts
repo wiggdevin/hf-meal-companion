@@ -1,6 +1,7 @@
 /** Shared types across coach-turn stages. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ZodType } from "zod";
+import type { MemoryOp } from "@/lib/coach/account-memory";
 import type { HistorySource } from "@/lib/coach/history-recall";
 import type { classifyIntent } from "@/lib/coach/intent";
 import type { verifyReply } from "@/lib/coach/verify";
@@ -15,13 +16,15 @@ import type { LogEntryExistsPort } from "@/lib/server/coach-unlogged-meal";
 import type { MessageRow, persist } from "@/lib/server/coach-threads";
 import type { DraftSink } from "@/lib/server/coach-turn/draft";
 
-export type SaveArgs = Parameters<typeof persist> extends [infer C, infer T, infer R, infer N, infer S, ...unknown[]] ? [C, T, R, N, S?] : never;
+export type SaveArgs = Parameters<typeof persist> extends [infer C, infer T, infer R, infer N, infer S, ...unknown[]] ? [C, T, R, N, S?, (readonly MemoryOp[])?] : never;
 export type StageDeps = {
   ports?: Partial<ExecutorPorts>; now?: () => number; newId?: () => string;
   classifyIntent?: typeof classifyIntent; verifyReply?: typeof verifyReply;
   sanity?: (...args: Parameters<typeof startPersistedCoachSanity> extends [...infer Head, unknown] ? Head : never) => ReturnType<typeof startPersistedCoachSanity>;
   attachment?: Pick<AttachmentTurnDeps, "propose">; blocks?: { weightUnit?: "lb" | "kg" };
   replyCheck?: Partial<ReplyCheckPorts>; logEntryExists?: LogEntryExistsPort;
+  /** A connected app asks, not the person: what the coach remembers about them stays out of the turn. */
+  connected?: boolean;
   wallClockMs?: number; replyDeadlineMs?: number; startedAt?: number; draft?: DraftSink; signal?: AbortSignal;
 };
 export type Turn = {

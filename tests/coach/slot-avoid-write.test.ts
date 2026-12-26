@@ -51,7 +51,7 @@ const avoid = (name: string) => {
 };
 const meal = (...components: FoodComponent[]) => saveItemOverride(DATE, SLOT, { baseMealId: null, components });
 const fetchImpl = (async () => Response.json({ error: "not_found" }, { status: 404 })) as typeof fetch;
-const apply = (action: CoachAction) => applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC", fetchImpl });
+const apply = (action: CoachAction) => applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC", now: new Date(`${DATE}T08:00:00Z`), fetchImpl, confirmed: true });
 const applied = async (action: CoachAction) => {
   const r = await apply(action); if (r.status !== "applied") throw new Error(`not applied: ${r.reason}`); return r.token;
 };

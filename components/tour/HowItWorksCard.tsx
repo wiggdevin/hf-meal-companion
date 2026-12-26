@@ -2,22 +2,16 @@
 
 import { APP_NAME } from "@/lib/brand";
 import { useRef, useState } from "react";
-import Button from "@/components/ui/Button";
-import Card from "@/components/settings/Card";
-import SettingsSection from "@/components/settings/Section";
-import { CAPTION } from "@/components/settings/settings-styles";
+import ActionRow from "@/components/settings/ActionRow";
+import OnPage from "@/components/settings/OnPage";
 import TourLayer, { type TourOpening } from "@/components/tour/TourLayer";
 
 export default function HowItWorksCard() {
   const [opening, setOpening] = useState<TourOpening | null>(null);
   const button = useRef<HTMLButtonElement>(null), seq = useRef(0);
-  return <SettingsSection title={`How ${APP_NAME} works`}>
-    <Card>
-      <p className={`m-0 ${CAPTION}`}>A short tour of your meal cards, what each tap does, and the swipe shortcuts.</p>
-      <Button ref={button} variant="secondary" className="self-start" aria-haspopup="dialog" onClick={() =>
-        setOpening({ origin: button.current?.getBoundingClientRect() ?? null, returnFocusTo: button.current, seq: ++seq.current })}>
-        Show me how it works</Button>
-    </Card>
-    <TourLayer opening={opening} onClose={() => setOpening(null)} />
-  </SettingsSection>;
+  return <>
+    <ActionRow ref={button} label={`How ${APP_NAME} works`} aria-haspopup="dialog" onClick={() =>
+      setOpening({ origin: button.current?.getBoundingClientRect() ?? null, returnFocusTo: button.current, seq: ++seq.current })} />
+    <OnPage><TourLayer opening={opening} onClose={() => setOpening(null)} /></OnPage>
+  </>;
 }

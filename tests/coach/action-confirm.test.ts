@@ -1,4 +1,4 @@
-/** F-119: safety-weakening actions wait as proposals until Confirm; all others apply with Undo. */
+/** F-119: what weakens food safety, sets the targets or changes several days waits until Confirm; all else applies with Undo. */
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { STAMP } from "./fixtures/rules-stamp";
@@ -26,13 +26,17 @@ const GATED = [
   { actionId: "g1", kind: "remove_from_avoid", flagged: [], ...named("blocked") },
   { actionId: "g2", kind: "add_to_eats", flagged: ["Peanuts, roasted"], ...named("blocked") },
   { actionId: "g3", kind: "add_to_eats", flagged: [], ...named("unverified") },
+  { actionId: "g4", kind: "set_targets", dayType: "both", kcal: null, proteinG: 50, flagged: [] },
+  { actionId: "g5", kind: "update_profile", weightKg: 50, goal: "maintain", flagged: [] },
+  { actionId: "g6", kind: "update_profile", activityLevel: "light", flagged: [] },
+  { actionId: "g7", kind: "set_slot_meal", slot: "meal-1", items: [], dates: ["2026-12-08", "2026-12-09"], from: "2026-12-08", flagged: [] },
 ] as CoachAction[];
 const UNGATED = [
   { actionId: "u1", kind: "add_to_eats", flagged: [], ...named("allowed") },
   { actionId: "u2", kind: "move_slot", date: "2026-12-08", slot: "meal-3", time: "19:30", flagged: [] },
   { actionId: "u3", kind: "add_to_avoid", flagged: [], ...named("allowed") },
-  { actionId: "u4", kind: "set_targets", dayType: "both", kcal: null, proteinG: 50, flagged: [] },
-  { actionId: "u5", kind: "update_profile", weightKg: 50, goal: "maintain", flagged: [] },
+  { actionId: "u4", kind: "set_slot_meal", slot: "meal-1", items: [], dates: ["2026-12-08", "2026-12-08"], from: "2026-12-08", flagged: [] },
+  { actionId: "u5", kind: "update_profile", weightKg: 50, birthYear: 1990, trainingWeekdays: [1], flagged: [] },
   { actionId: "u6", kind: "delete_entry", entryId: "e1", what: "breakfast", flagged: [] },
 ] as CoachAction[];
 const turn = (actions: CoachAction[], state = initialChatState("t1"), id = "m1", seq = 2) =>
@@ -41,7 +45,7 @@ const turn = (actions: CoachAction[], state = initialChatState("t1"), id = "m1",
 const st = (state: ChatState, id: string) => state.actions.find((e) => e.action.actionId === id)?.status;
 
 describe("needsConfirmation, ledger & lifecycle", () => {
-  it("gates only safety-weakening kinds, strips profile policy fields, and enforces proposal transitions", async () => {
+  it("gates only what weakens food safety, sets the targets or changes several days, strips profile policy fields, and enforces proposal transitions", async () => {
     expect([...GATED.map(needsConfirmation), ...UNGATED.map(needsConfirmation)])
       .toEqual([...GATED.map(() => true), ...UNGATED.map(() => false)]);
     expect(Object.keys(actionSpecFor("update_profile")!.input.parse({ kind: "update_profile", weightKg: 70,
@@ -95,10 +99,11 @@ describe("needsConfirmation, ledger & lifecycle", () => {
       .toBe("undone");
     const { applyBindingFor } = await vi.importActual<typeof import("@/lib/coach/actions/apply")>("@/lib/coach/actions/apply");
     for (const k of ["remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "shift_schedule", "move_entry",
-      "remove_from_eats", "log_weight", "restore_slot", "set_shopping_focus", "set_targets", "delete_entry", "update_profile", "set_reminder"]) {
+      "remove_from_eats", "log_weight", "restore_slot", "set_shopping_focus", "set_targets", "delete_entry", "update_profile", "move_workout", "change_exercises", "log_workout", "correct_amount",
+      "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_reminder"]) {
       expect(typeof applyBindingFor(k)?.undo, k).toBe("function");
     }
-    expect(actionSpecFor("set_targets")!.card.title(UNGATED[3])).toBe("Both days kcal back to automatic · 50 g protein");
+    expect(actionSpecFor("set_targets")!.card.title(GATED[3])).toBe("Both days kcal back to automatic · 50 g protein");
   });
 });
 
@@ -126,8 +131,8 @@ describe("applyCoachAction confirmation gate", () => {
     for (const kind of ACTION_KINDS) {
       mocks.apply.mockClear();
       const action = { ...food, kind, actionId: `plain-${kind}`, date: "2026-12-08", slot: "meal-1",
-        flagged: [], item: food, items: [food], names: ["oat milk"] } as unknown as CoachAction;
-      const asks = kind === "remove_from_avoid";
+        flagged: [], item: food, items: [food], names: ["oat milk"], meals: [{ date: "2026-12-08", slot: "meal-1", title: "Peanuts", items: [food] }] } as unknown as CoachAction;
+      const asks = kind === "remove_from_avoid" || kind === "set_targets" || kind === "plan_meals";
       expect(needsConfirmation(action)).toBe(asks);
       expect(await applyCoachAction(action, { ...opts, ...(asks ? { confirmed: true } : {}) })).toMatchObject({ status: "applied" });
       expect(mocks.apply).toHaveBeenCalledTimes(1);

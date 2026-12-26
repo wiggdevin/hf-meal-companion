@@ -19,6 +19,17 @@
       "minimum": 0,
       "type": "number"
     },
+    "burned": {
+      "type": "number"
+    },
+    "changes": {
+      "items": {
+        "maxLength": 260,
+        "type": "string"
+      },
+      "maxItems": 8,
+      "type": "array"
+    },
     "date": {
       "type": "string"
     },
@@ -30,6 +41,12 @@
       "maximum": 31,
       "minimum": 0,
       "type": "integer"
+    },
+    "distance": {
+      "type": "string"
+    },
+    "effort": {
+      "type": "number"
     },
     "entryId": {
       "maxLength": 64,
@@ -58,6 +75,10 @@
     },
     "heightUnit": {
       "description": "Allowed values: \"ft_in\", \"cm\"; \"\" means absent.",
+      "type": "string"
+    },
+    "instead": {
+      "description": "Allowed values: \"instead\"; \"\" means absent.",
       "type": "string"
     },
     "item": {
@@ -136,9 +157,25 @@
         "restore_slot",
         "set_shopping_focus",
         "log_gut",
+        "move_workout",
+        "change_exercises",
+        "log_workout",
+        "correct_amount",
+        "mark_eaten",
+        "mark_not_eaten",
+        "set_meal_times",
+        "plan_meals",
         "set_reminder"
       ],
       "type": "string"
+    },
+    "meals": {
+      "items": {
+        "maxLength": 2000,
+        "type": "string"
+      },
+      "maxItems": 8,
+      "type": "array"
     },
     "minutes": {
       "maximum": 720,
@@ -149,6 +186,22 @@
       "maximum": 3000,
       "minimum": 0,
       "type": "integer"
+    },
+    "more": {
+      "items": {
+        "maxLength": 20,
+        "type": "string"
+      },
+      "maxItems": 5,
+      "type": "array"
+    },
+    "moves": {
+      "items": {
+        "maxLength": 40,
+        "type": "string"
+      },
+      "maxItems": 7,
+      "type": "array"
     },
     "name": {
       "maxLength": 120,
@@ -190,6 +243,10 @@
         }
       ]
     },
+    "repeat": {
+      "description": "Allowed values: \"once\", \"weekly\"; \"\" means absent.",
+      "type": "string"
+    },
     "scope": {
       "description": "Allowed values: \"all\", \"remaining\"; \"\" means absent.",
       "type": "string"
@@ -214,6 +271,9 @@
       ],
       "type": "string"
     },
+    "sport": {
+      "type": "string"
+    },
     "state": {
       "description": "Allowed values: \"good\", \"iffy\", \"flare\"; \"\" means absent.",
       "type": "string"
@@ -223,7 +283,7 @@
         "maxLength": 2000,
         "type": "string"
       },
-      "maxItems": 8,
+      "maxItems": 24,
       "type": "array"
     },
     "text": {
@@ -234,6 +294,14 @@
     },
     "time": {
       "type": "string"
+    },
+    "times": {
+      "items": {
+        "maxLength": 40,
+        "type": "string"
+      },
+      "maxItems": 6,
+      "type": "array"
     },
     "title": {
       "maxLength": 120,

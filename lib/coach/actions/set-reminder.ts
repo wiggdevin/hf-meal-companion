@@ -38,21 +38,5 @@ export const setReminder: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("set_reminder"), text: text(), time: z.string().regex(CLOCK_TIME), date: z.string().regex(LOCAL_DATE).optional(), weekdays: weekdays().optional() }),
   ground: async (value) => passThrough(value),
   history: (a) => ` "${a.text}" ${a.date ?? `weekdays ${a.weekdays?.join(",")}`} ${a.time}`,
-  prompt: { rank: 126, lines: [
-    "  set_reminder { date or weekdays, stringArgs: [text, time] } — their phone reminds them then.",
-    "    Only when they ask you to remind them, never as your own idea. text is what they want to",
-    "    remember, short and in their own words, with no amount, food or reason that they did not",
-    "    say. time is HH:MM on their clock: work out \"in 20 minutes\" from the time now. date is one",
-    "    day. One that comes again has weekdays (0 is Sunday) and no date; every day is",
-    "    [0,1,2,3,4,5,6]. For every other day, every 2 hours or once a month, say that it can come",
-    "    once or on days of the week. When they named no time, ask for it. You cannot change or",
-    "    delete one: they delete it in Settings › Reminders and ask you for a new one.",
-  ] },
-  example: { rank: 126, lines: (ctx) => [
-    '  User: "remind me to take the chicken out at 5"',
-    `  Final: { "kind": "final", "text": "I'll remind you today at 5:00 pm.", "actions": [{ "kind": "set_reminder", "date": "${ctx.today}", "stringArgs": ["Take the chicken out", "17:00"] }] }`,
-    '  User: "remind me to stretch every weekday at 8 am"',
-    '  Final: { "kind": "final", "text": "I\'ll remind you every weekday at 8:00 am.", "actions": [{ "kind": "set_reminder", "weekdays": [1, 2, 3, 4, 5], "stringArgs": ["Stretch", "08:00"] }] }',
-  ] },
   card: { title: (a) => `Reminder: ${whenSaid(a)}`, lines: (a) => [{ name: a.text, grams: null }] },
 };

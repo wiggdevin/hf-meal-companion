@@ -23,6 +23,7 @@ import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { IngredientIdentity } from "@/lib/shopping/types";
 import { isCooked, OZ_G, usesMetric, weekKey, type HomeStock, type LikedFood, type PlannedPart } from "@/lib/shopping/week/foods";
 import { loadStore } from "@/lib/store";
+import { foodsAreRead } from "@/lib/sync/client";
 import { todayResolveInputs } from "@/lib/today/resolve-inputs";
 import type { ResolvedDay, RuleMark, Store } from "@/lib/types";
 
@@ -92,8 +93,9 @@ function rulesStamp({ foods, settings }: Store, eligible: StampedEligibleSet): s
     recipeVerdictEpoch()]);
 }
 class RulesMoved extends Error { constructor() { super("Your food rules must be read again."); this.name = "RulesMoved"; } }
-/** Throws when the food rules or the planned recipes cannot be read: an unchecked food is never offered as fine. */
+/** Throws when the person's foods, the food rules or the planned recipes cannot be read: an unchecked food is never offered as fine. */
 export async function readWeek(account: AccountHandle, today: string): Promise<WeekKnown> {
+  if (!await foodsAreRead(account)) throw new Error("Your foods could not be read.");
   const first = await readOnce(account, today).catch((cause) => { if (cause instanceof RulesMoved) return null; throw cause; });
   // The read itself can bring news of the rules, from another device or on the first visit. Then it counts for nothing, and one more is made.
   return first && !first.moved() ? first.week : (await readOnce(account, today)).week;

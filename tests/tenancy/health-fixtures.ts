@@ -28,7 +28,8 @@ export const healthFixtures: Record<string, Builder> = {
     const id = randomUUID();
     return mk("training_sessions", { user_id: o, id }, sessionRow(id, o), { rpe: 7 });
   }, training_routines: async (o) => mk("training_routines", { user_id: o, id: randomUUID() },
-    { name: "Upper A", exercises: ["Bench Press", "Row"], rev: 1 }, { name: "Upper B", rev: 2 }), training_import_links: async (o) => {
+    { name: "Upper A", exercises: ["Bench Press", "Row"], rev: 1 }, { name: "Upper B", rev: 2 }), training_plans: async (o) => mk("training_plans", { user_id: o },
+    { week: { start: "2040-01-02", count: 3, name: "Three days" }, rev: 1 }, { week: null, rev: 2 }), training_import_links: async (o) => {
     const [session_id, workout_id] = [randomUUID(), randomUUID()];
     await ins("training_sessions", sessionRow(session_id, o));
     await ins("health_workouts", await workoutRow(o, workout_id, "strength"));

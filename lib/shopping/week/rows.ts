@@ -23,5 +23,13 @@ export function shopRows(period: Pick<ShoppingPeriod, "startDate" | "endDate"> |
       buyGrams: week.buyGrams, sources: line.sources.filter((s) => s.localDate >= week.windowStartDate && s.localDate <= week.windowEndDate) } : line];
   });
 }
+/** The foods that a later week still needs: they are not on this week's list, or they are ticked on it already. */
+export function laterFoods(rows: readonly ShopRow[], lines: readonly ShoppingLine[], windows: readonly ShoppingPurchaseWindow[]): ShoppingLine[] {
+  const shown = new Map(rows.map((r) => [r.id, r]));
+  return lines.filter((line) => {
+    const row = shown.get(line.id), week = row?.week;
+    return !row || (week && row.checked && windows.some((w) => w.lineId === line.id && !w.checked && w.windowStartDate > week.windowStartDate));
+  });
+}
 /** Changes when the saved row does: a tick made on this phone holds only until then. */
 export const rowVersion = (row: ShopRow): string => (row.week ? `${row.revision}:${row.week.id}:${row.week.revision}` : String(row.revision));

@@ -20,9 +20,15 @@ const HEALTH_ITEMS = [
     + "goes to the coach like any other message.",
   "A coach message that involves your health notes can go to Google Gemini on a paid plan, with request "
     + "log storage turned off in our project settings.",
+  "When your question needs them, the coach looks up your sleep, heart rate, heart rate variability, readiness, "
+    + "steps, active calories, weight, water, workouts and saved routines for the days it needs, and sends them with your question to "
+    + "the AI model that answers.",
+  "What the coach remembers about you, health facts included, goes with your messages to the AI model that answers "
+    + "as the coach. Delete a fact or switch the memory off in Settings and the coach stops using it. "
+    + "A chat that already repeats it keeps it until you delete the chat.",
   "The weekly review sends only seven days of nutrition totals and an energy estimate, not your conditions or notes.",
   "TypeSafe (Jev) sorts and checks requests. It gets only the text a question needs, such as what you type "
-    + "to the coach, meal names and the coach's replies, so that text can include health details you wrote. "
+    + "to the coach, meal names and the coach's replies, so that text can include health details you wrote or that the coach read back to you. "
     + "The app does not add your name, email, saved health conditions, gut notes or stored notes.",
   "Requests through OpenRouter ask to go only to model providers that do not train on them and keep no copy "
     + "(OpenRouter's \u201cdeny data collection\u201d and \u201czero data retention\u201d settings).",
@@ -34,7 +40,7 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
 
 export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: boolean }) {
   const deleteCopy = deletionEnabled
-    ? "In Settings, under Data & account, Delete account removes your account and everything in it for good. "
+    ? "In Settings, under Account, Delete account removes your account and everything in it for good. "
       + "Backup copies of the database and of your photos and voice notes are not edited, so your data can stay "
       + "in them after you delete your account. You can download your food log first."
     : "Self-serve deletion is not switched on in this test version yet. "
@@ -56,6 +62,11 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         Some of it, such as your meals, is also kept on your phone so the app works offline.
         When the app crashes it sends an error code, the screen and the app version, with no account details.
       </p>
+      <p className={CAPTION}>
+        If you apply as a chef, the people who check chefs read your application once you sent it, and any change you
+        save after that. Other people see your listing once it is approved.
+        A chef does not see who asked for their contact or who reported a problem.
+      </p>
     </Section>
     <Section title="Health information">
       <ul className={LIST}>{HEALTH_ITEMS.map((item) => <li key={item}>{item}</li>)}</ul>
@@ -69,12 +80,12 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
     </Section>
     <Section title="Download your food log">
       <p className={BODY}>
-        In Settings, under Data &amp; account, Export downloads your logged meals and your daily totals as spreadsheets.</p>
+        In Settings, under Account, Download your data saves your logged meals and your daily totals as spreadsheets.</p>
     </Section>
     <Section title="Delete your account"><p className={BODY}>{deleteCopy}</p></Section>
     <Section title="Questions">
       <p className={BODY}>
-        Use Send feedback in Settings, under Data &amp; account. Your message is saved with your account so we can reply.</p>
+        Use Send feedback in Settings, under Account. Your message is saved with your account so we can reply.</p>
     </Section>
     <Link href="/" className="tap inline-flex min-h-11 min-w-11 items-center justify-center self-center rounded-full
       px-4 text-caption font-medium text-link underline underline-offset-2">Back to {APP_NAME}</Link>

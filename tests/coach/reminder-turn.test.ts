@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
-import { REMINDERS_OFF } from "@/lib/server/coach-turn/reminder-gate";
+import { CALENDAR_READY, NO_REMINDER, NOT_IN_CALENDAR } from "@/lib/server/coach-turn/calendar-claim";
 import { basePorts, CHEESE_REF, emptyPorts, finalStep, makeDb, noClassify, noVerify, promptOf, replyOf, RESTRICTED, TEST_ID, type Row } from "@/tests/coach/_w4c3_turn_harness";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 
@@ -92,11 +92,13 @@ it("shows no word of the model about any medicine that it has a name for", async
   expect(await ask(text, [finalStep("Take 2,000 mg. I'll remind you.", { actions: [metformin] })])).toMatchObject({ said: "I'll remind you today at 8:00 pm.", actions: [metformin] });
   expect(await ask("remind me to take my medication", [finalStep("Take two tablets now. What time?")])).toMatchObject({ said: "When should I remind you?", actions: [] });
 });
-it("sets none that nobody asked for, also when another action does not belong to the page", async () => {
+it("sets none that nobody asked for, and none from the card of a meal", async () => {
   const log = { kind: "log_meal", date: "2026-09-18", slot: "meal-2", items: [{ name: "chicken", foodRefId: null, grams: 200 }] }, water = { kind: "log_water", date: "2026-09-18", ml: 250 };
   const step = finalStep("Logged. I'll remind you at 8 pm.", { actions: [log, water, { ...EVENING, text: "Take 500 mg ibuprofen" }] });
   const { said, actions } = await ask("log 200 g chicken", [step, step], { req: { scope: { kind: "page", page: "body", date: "2026-09-18" } } });
   expect(actions.map(({ kind }) => kind)).toEqual(["log_water"]); expect(said).not.toMatch(/remind/i);
+  const meal = await ask("remind me to take the chicken out at 5", [finalStep("I'll remind you at 5.", { actions: [chicken] })], { req: { scope: { kind: "component", slotId: "meal-2", date: "2026-09-18" } } });
+  expect(meal.actions).toEqual([]); expect(meal.said).toMatch(/^I did not change anything: from this meal card/); expect(meal.said).not.toMatch(/remind/i);
 });
 it("sets the time that they named, and one reminder when the model sends it twice", async () => {
   const text = "remind me to take my pills at 8 pm", morning = finalStep("Ok.", { actions: [{ ...EVENING, time: "08:00", date: "2026-09-19" }] });
@@ -147,7 +149,18 @@ it("logs nothing for a reminder to log", async () => {
 });
 it("changes nothing while this server has no key", async () => {
   vi.stubEnv("VAPID_PRIVATE_KEY", "");
-  const off = await ask("remind me to take the chicken out at 5", [finalStep("I'll remind you at 5.", { actions: [chicken] })]);
-  expect(off).toMatchObject({ actions: [], said: REMINDERS_OFF }); expect(promptOf(off.model)).not.toContain("set_reminder {");
+  const promise = finalStep("I'll remind you at 5.", { actions: [chicken] }), off = await ask("remind me to take the chicken out at 5", [promise, promise]);
+  expect(off).toMatchObject({ actions: [], said: NO_REMINDER }); expect(promptOf(off.model)).not.toContain("set_reminder {"); expect(promptOf(off.model, 1)).toContain("or send a reminder, and this turn made no card");
   expect((await ask("remind me to take my medication at 8", [])).deflected).toBe(true);
+});
+it("knows a reminder from an event in their calendar", async () => {
+  const run = { kind: "tool", calls: [{ name: "calendar_card", args: { events: [{ title: "Easy run", date: "2026-09-19", start: "07:00", minutes: 45, foods: [], about: "training" }] } }] };
+  const stretch = { ...chicken, text: "Stretch" }, noted = finalStep("Done, it is in your calendar.");
+  // "I'll remind you today at 5:00 pm" is true here, so no word of the calendar stands beside it.
+  expect(await ask("remind me to stretch at 5", [finalStep("Done!", { actions: [stretch] })])).toMatchObject({ said: "I'll remind you today at 5:00 pm.", actions: [stretch] });
+  const both = await ask("put my easy run in my calendar for tomorrow at 7 and remind me to stretch at 5", [run, finalStep("It is on the card.", { actions: [stretch] })]);
+  expect(both.actions).toMatchObject([stretch]); expect(both.said).toContain(CALENDAR_READY); expect(both.said).toContain("I'll remind you today at 5:00 pm.");
+  const theirs = await ask("add a reminder to my calendar to stretch tomorrow at 7", [noted, noted]);
+  expect(theirs).toMatchObject({ actions: [], said: NOT_IN_CALENDAR }); expect(promptOf(theirs.model, 1)).toContain("call calendar_card"); expect(promptOf(theirs.model, 1)).not.toContain("a reminder or another time");
+  expect((await ask("add a reminder to my calendar to stretch tomorrow at 7", [run, finalStep("It is on the card.")])).said).toBe(CALENDAR_READY);
 });

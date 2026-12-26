@@ -31,7 +31,8 @@ describe.skipIf(!LOCAL_READY)("the job that sends reminders (canary)", () => {
       const [row] = await rowsOf("reminders", user.id, "body, last_at, last_result, next_at", c.admin) as { body: string; last_at: string; last_result: string; next_at: string | null }[];
       expect([row.body, row.last_result, Date.parse(row.last_at)]).toEqual([`Canary ${name} ${tag}`, "sent", Date.parse(dueAt)]);
       expect(row.next_at === null, "the one with days comes again").toBe(name === "a");
-      expect((await rowsOf("notification_devices", user.id, "endpoint", c.admin)).map((r) => (r as { endpoint: string }).endpoint)).toEqual([at(name)]);
+      const phones = await rowsOf("notification_devices", user.id, "endpoint, gone_at", c.admin) as { endpoint: string; gone_at: string | null }[];
+      expect(phones.map((one) => [one.endpoint, one.gone_at === null]).sort(), "the phone that is gone is marked, and stays").toEqual([[at(name), true], [at(`off-${name}`), false]]);
     }
   });
 });

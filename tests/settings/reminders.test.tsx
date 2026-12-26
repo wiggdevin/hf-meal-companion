@@ -90,7 +90,8 @@ describe("this phone", () => {
 
 describe("the row in Settings", () => {
   it("leads there with the number that waits, and is not there while the server cannot send", async () => {
-    list = [reminder(1, "Stretch"), reminder(2, "Chicken", { ...DONE, lastResult: "sent" })]; const view = render(<RemindersRow />); const link = await screen.findByRole("link", { name: /Reminders you asked for/ }); expect([link.getAttribute("href"), link.textContent]).toEqual(["/settings/reminders", "Reminders you asked for1 waiting"]); view.unmount();
+    list = [reminder(1, "Stretch"), reminder(2, "Chicken", { ...DONE, lastResult: "sent" })]; const view = render(<RemindersRow />); const link = await screen.findByRole("link", { name: /^Reminders/ }); expect([link.getAttribute("href"), link.textContent]).toEqual(["/settings/reminders", "Reminders1 waiting"]); view.unmount();
+    list = []; const free = render(<RemindersRow />); expect((await screen.findByRole("link", { name: /^Reminders/ })).textContent).toBe("RemindersThe ones you ask your coach for"); free.unmount();
     key = null; calls = []; const none = render(<RemindersRow />); await waitFor(() => expect(calls.length).toBe(1)); await act(async () => {}); expect(none.container.innerHTML).toBe("");
   });
 });
