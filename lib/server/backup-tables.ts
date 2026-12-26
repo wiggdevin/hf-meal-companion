@@ -58,6 +58,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("billing_reconciliation", "provider", "mode", "period_start", "period_end", "currency"),
   table("email_deliveries"), table("email_suppressions", "address_hash"),
   table("partner_referrals"),
+  table("households"), table("household_members", "household_id", "user_id"), table("household_grant_log"),
 ];
 
 export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
@@ -94,5 +95,7 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   oauth_states: "short-lived OAuth handshake state",
   capture_attempts: "short-lived capture repeat guard: the next capture prunes rows over ten minutes old",
   billing_checkouts: "short-lived checkout attempts: the provider holds the result",
+  household_grants: "on purpose: a restore must not bring back access that somebody took back",
+  household_invitations: "short-lived invitations: they run out within seven days",
   legacy_backfill_rows: "one-time legacy import ledger",
 };

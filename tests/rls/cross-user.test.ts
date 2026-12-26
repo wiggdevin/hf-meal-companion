@@ -17,6 +17,8 @@ const SERVER_ONLY_TABLES = [
   ["billing_reconciliation", "currency"], ["support_cases", "category"], ["campaign_visits", "campaign_ref"],
   ["campaign_signups", "campaign_ref"], ["email_deliveries", "template"], ["email_suppressions", "reason"],
   ["partner_referrals", "partner_ref"],
+  ["households", "id"], ["household_members", "user_id"], ["household_invitations", "secret_hash"],
+  ["household_grants", "resource"], ["household_grant_log", "event"],
 ] as const;
 const must = <T>(res: { data: T; error: unknown }) => { expect(res.error).toBeNull(); return res.data; };
 const forbidden = (res: { data: unknown; error: { message?: string } | null }) =>
