@@ -23,12 +23,15 @@ that cut is met.
 
 1. **A memory never decides what is safe to eat.** Allergies, intolerances and diet rules are never
    stored here: the coach sends the person to their food rules. This is a refusal, not a question: the
-   word list of `lib/coach/account-memory.ts` stands before every write (a turn, a tap on Remember,
+   word lists of `lib/coach/fact-rules.ts` stand before every write (a turn, a tap on Remember,
    Settings, Keep). Nothing in `lib/policy` or in the reply check reads the memory, so a fact cannot
    loosen or replace a rule.
    The list is a net for plain words in English (and the word allergy in other scripts), not a proof: a
    sentence it does not know can pass, and it still decides nothing about what is safe. A fact that names
-   milk, nuts, meat, fish or alcohol stays only when it tells a taste or a habit.
+   a food stays only when every part of it tells a taste, a habit or another plain thing about the food,
+   and nothing in it speaks of the body, a doctor or a refusal. It lets through on purpose: a soft taste
+   ("not into dairy"), a condition or a faith without a food ("has asthma"), and coffee, tea or water. It
+   refuses some harmless facts too ("wife is vegetarian"): those the person tells the coach in the chat.
 2. **It never holds a number the app already owns**: calories, macros, body weight. Those live in the
    target revision and the profile. How much they take of a supplement is not one of them: "Takes 30 g of
    whey protein after training" (one portion, up to 60 g) stays, in their words, after a tap on Remember. This is also the list of a
@@ -40,6 +43,18 @@ that cut is met.
    over, or a plan for one day. For an answer of up to six words, the coach's last question counts too,
    when it asks about the person's habits and offers nothing. None of this depends on the model, and
    only a chat that shows the line under the reply learns (`showsMemory`).
+   A clause about a food is refused under every topic when it names a reaction or a food that they cut
+   ("I get hives from strawberries" as `health`). Of a goal, a wish is asked about ("I want to eat less sugar").
+   An allergy or a diet that the message tells of this person never passes in silence: the saved reply
+   says that it belongs in the food rules, unless the reply itself says where it goes, or everything the
+   message tells is held already: by the food rules, by a card or by an Avoid action of the same turn
+   (`lib/server/coach-turn/rules-held.ts`). A diet holds no allergy: "vegan" does not answer for "allergic
+   to eggs". Two readers find what the message tells: a list of the common ways to say it
+   (`lib/coach/rule-told.ts`), and the model, which points at the words with a line `rule||<quote>` in
+   `memory`. Such a line stores nothing.
+   "I can't have eggs or kiwi" beside a rule for eggs still gets it. A message with a photo, and an answer
+   that comes without the model, do not go through this check. An answer that
+   ran out of time, or that was asked for again, keeps nothing.
 4. **It is data, never an instruction.** One line of at most 140 characters, no links, no control
    or invisible characters, and no order to the coach ("ignore the food rules", "you must …").
    A taste that a card or a list mark of the same turn keeps is not kept twice. Nothing is removed unless

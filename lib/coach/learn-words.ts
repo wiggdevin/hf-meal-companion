@@ -95,10 +95,14 @@ export const MOMENT = new RegExp(`^${FILL}(?:(?:im|i am) (?:at|on|in) (?:the|my)
 export const STOCK = new RegExp(`^${FILL}(?:i have|ive|i got|i need)\\b(?!.*\\b(?:breakfast|lunch|dinner|supper|every|always|usually|often|\\w+days)\\b)`);
 export const NOW = /\b(?:im|i am|we are|were) (?:\w+ )?(?!evening|morning)\w+ing\b/;
 export const REMINDS = /\b(?:remember|note|know|keep in mind) (?:that )?(?=i|im|my)|\bremember\b/;
+/** The question that tells: "Can you remember that I'm allergic to kiwi?", not "Do you remember my allergies?". */
+export const ASKS_TO_KEEP = /\b(?:remember|note|know|keep in mind) (?:that )?(?:i|im|ive|we)\b|\b(?:can|could|will|would) you (?:please )?(?:remember|note|keep in mind)\b/;
+/** How somebody eats, by its name. */
+export const DIET = "(?:vegan|vegetarian|pescatarian|kosher|halal|keto|paleo|plant based|(?:gluten|dairy|lactose|sugar|grain|nut) free|(?:low )?fodmap)";
 export const SAYS = /\b(?:says?|said|wrote|writes?|tells?|told|asks?|asked|motto|goes|from my)\b/;
 export const FILLER = new RegExp(`^${FILL}$`);
 /** Of a food, these are for the food rules too: "I quit sugar", "I only eat fish". */
-export const CUTS = /\b(?:(?:eats?|drinks?) (?:less|little|zero|minimal)|instead of|prefers? no)\b|\b(?:(?:not|dont|doesnt|never) (?:cooks?|do|takes?)|(?:im|i am) (?:off|done with)|low|without|watch(?:es)? my|small bits|only (?:eats?|drinks?|have)|skips?|quit|(?:gave|given|giving) up|limits?|cuts?|cutting)\b(?!.*\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|before|after|between|late|early|out|\w+days)\b)/;
+export const CUTS = /\b(?:(?:eats?|drinks?) (?:less|little|zero|minimal)|instead of|prefers? no)\b|\b(?:(?:not|dont|doesnt|never) (?:cooks?|do|takes?)|(?:im|i am) (?:off|done with)|low|without|watch(?:es)? my|small bits|only (?:eats?|drinks?|have)|skips?|quit|(?:gave|given|giving) up|limits?|cuts?|cutting)\b(?! (?:(?:an?|the|my) )?(?:microwave|oven|stove|hob|grill|toaster|air ?fryer|blender|kettle|freezer|kitchen)\b)(?!.*\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|before|after|between|late|early|out|\w+days)\b)/;
 /** "I never eat kiwi" is for the food rules, where every meal respects it. "I never eat breakfast" and "no rice after 8" are habits. */
 export const LEAVES_OUT = /\b(?:(?:never|not|dont|doesnt|cant|cannot|no longer) (?:ever |really )?(?:eats?|have(?! an?\b)|drinks?|touch)|(?:eats?|drinks?) no|avoids?|avoiding|plants? only|(?:only|mostly) plants?|eats? raw|cutting(?: out)?|cut out)\b(?!.*\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|before|after|until|between|late|early|out|alone|enough|much|home|work|\w+days?|morning|evening|night)\b)/;
 export const ORDERS = /^(?:(?:please|can you|could you|and|so|then|ok|also) )*(?:say|explain|write|log|add|make|give|put|swap|change|remove|delete|move|plan|cook|find|show|suggest)\b/;

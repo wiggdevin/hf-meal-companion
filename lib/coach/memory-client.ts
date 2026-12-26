@@ -19,8 +19,9 @@ export async function readCoachMemory(h: AccountHandle): Promise<MemoryRead> {
   if (navigator.onLine === false) return { state: "offline" };
   try {
     const res = await accountFetch(h, ENDPOINT, { cache: "no-store" }, { budget: "prefs" });
-    if (res.status === 503) return { state: "unavailable" };
-    const body = res.ok ? await accountJson<unknown>(h, res) : null, memory = memoryIn(body);
+    const body = res.ok || res.status === 503 ? await accountJson<unknown>(h, res) : null, memory = res.ok ? memoryIn(body) : null;
+    // Only the server that has no storage for it says so. A busy one can be asked again.
+    if (res.status === 503 && isObj(body) && body.error === "unavailable") return { state: "unavailable" };
     return memory ? { state: "read", memory, patterns: isObj(body) && Array.isArray(body.patterns) ? body.patterns.filter(isPattern) : [] } : { state: "failed" };
   } catch (e) { rethrowAccountChanged(e); return { state: "failed" }; }
 }

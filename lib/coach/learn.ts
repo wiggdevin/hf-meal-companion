@@ -5,24 +5,27 @@
  * It is kept without a question only when it is a plain statement and leaves nothing out (`plain`).
  */
 import { z } from "zod";
-import { checkFact, FACT_TOPICS, factWords, type CoachFact, type FactTopic, type MemoryOp } from "@/lib/coach/account-memory";
+import { checkFact, FACT_TOPICS, type CoachFact, type FactTopic, type MemoryOp } from "@/lib/coach/account-memory";
+import { factWords, namesFood, tellsFoodRule } from "@/lib/coach/fact-rules";
+import { foodRulesTold, ruleWords } from "@/lib/coach/rule-told";
 import {
-  A_TIME, AGAINST, AIMS, ALWAYS, CHANGED, CHANGES, CUTS, DATED, DOSE, FILLER, FIRST_PERSON, FOOD_SAID, FORGETS, GOALS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NO_FOOD, NOT_PLAIN, NOT_SURE, NOT_THEIRS, NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER, OWN_LIST,
-  PEOPLE, PLAIN, PORTIONED, QUESTION, REMINDS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, SUPPLEMENT, TAKES, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
+  A_TIME, AGAINST, AIMS, ALWAYS, ASKS_TO_KEEP, CHANGED, CHANGES, CUTS, DATED, DOSE, FILLER, FIRST_PERSON, FOOD_SAID, FORGETS, GOALS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NO_FOOD, NOT_PLAIN, NOT_SURE, NOT_THEIRS,
+  NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER, OWN_LIST, PEOPLE, PLAIN, PORTIONED, QUESTION, REMINDS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, SUPPLEMENT, TAKES, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
 } from "@/lib/coach/learn-words";
 import type { MemoryAsk } from "@/lib/coach/memory-note";
 import { mentionsSymptom } from "@/lib/profile/taste-safety";
 
-export const LEARN_MAX = 3, LEARN_LINE_MAX = 480;
+/** Three facts, and one line that points at a food rule. */
+export const LEARN_MAX = 4, LEARN_LINE_MAX = 480;
 export const learnWireSchema = z.array(z.string().max(LEARN_LINE_MAX)).max(LEARN_MAX);
 /** A line that is too long or no text is dropped, and no list is an empty one: it never costs the turn. */
 export const learnParseSchema = z.preprocess(
   (v) => Array.isArray(v) ? v.filter((e) => typeof e === "string" && e.length <= LEARN_LINE_MAX).slice(0, LEARN_MAX) : [], z.array(z.string()));
 
-/** `known`: the message told a fact that the memory has already. `was`: a changed or forgotten fact as it was, by id. */
-export type Learned = { ops: MemoryOp[]; asks: MemoryAsk[]; known: boolean; was: Record<string, { topic: FactTopic; text: string }> };
+/** `known`: the message told a fact that the memory has already. `was`: a changed or forgotten fact as it was, by id. `rules`: where the model saw an allergy or a diet in the message, in the words of the person. */
+export type Learned = { ops: MemoryOp[]; asks: MemoryAsk[]; known: boolean; was: Record<string, { topic: FactTopic; text: string }>; rules: string[] };
 export type Told = { message: string; lastCoach: string | null; facts: readonly CoachFact[] };
-export const NOTHING_LEARNED: Learned = { ops: [], asks: [], known: false, was: {} };
+export const NOTHING_LEARNED: Learned = { ops: [], asks: [], known: false, was: {}, rules: [] };
 
 /** Words that say nothing by themselves, the verbs that only frame a taste included: `TASTE` and `AGAINST` read those. */
 const EMPTY = new Set(("a an the and or but so of to in on at for with by from as my mine me i im ive id ill he they them their we us our it its this that these those there is are am was were be been being do does did doing done have has had having "
@@ -54,9 +57,13 @@ export const sameFact = (a: string, b: string) => factWords(a) === factWords(b) 
 const sentences = (text: string) => text.split(/(?<=[.!?])(?=\s)|(?=\n)/);
 const holds = (text: string, words: string) => ` ${spaced(text)} `.includes(` ${words} `);
 const CLAUSE = /[,;:]\s|\s[–—-]\s|\sbut\s|\sand\s(?=(?:i|i['’]?m|never|do ?n['’]?t|do not|hate)\b)|\sbecause\s(?=(?:i|i['’]?m|my|we|it|they)\b)|\s(?=(?:so |then )?(?:what|what['’]?s|how|should|can you|could you|can i|could i|which|where should|when should)\b)/i;
-const isRule = (text: string) => { const c = checkFact(text); return (!c.ok && c.why === "food_rule") || LEAVES_OUT.test(factWords(text)); };
+const isRule = (text: string) => tellsFoodRule(text) || LEAVES_OUT.test(factWords(text));
+/** What a food does to them, or that they cut it, whatever topic the model picks: "I get hives from strawberries" as `health`. Not "My knee hurts when I run", and not a wish: "I want to eat less sugar". */
+const cutsFood = (fact: string, clause: string, topic: FactTopic) => { const words = factWords(clause);
+  return (topic === "food" || namesFood(factWords(`${fact} ${clause}`), false)) && (mentionsSymptom(fact) || mentionsSymptom(clause) || (CUTS.test(words) && !(topic === "goal" && WANT.test(words)))); };
 /** They tell a food rule: not "can I have fish?", not "log my burger without cheese". */
-const tellsRule = (message: string) => sentences(message).some((s) => { const words = factWords(s); return !s.trim().endsWith("?") && !QUESTION.test(words) && !ORDERS.test(words) && isRule(s); });
+const ruleTold = (s: string) => { const words = factWords(s); return (ASKS_TO_KEEP.test(words) || (!s.trim().endsWith("?") && !QUESTION.test(words) && !ORDERS.test(words))) && isRule(s); };
+const tellsRule = (message: string) => foodRulesTold(message).length > 0 || sentences(message).some(ruleTold);
 
 /** Around a plain statement: a filler, a question, an order or another plain one. "When I travel", "because my gym is closed" and "sorry, 7" say more.
  * "What can I have tonight?" makes "I work late" one evening, and does nothing to a statement that `stays`. */
@@ -177,12 +184,15 @@ function standsIn(old: string, fact: string, sentence: string): boolean {
 }
 
 export function learnFrom(lines: readonly string[] | undefined, told: Told, newId: () => string): Learned {
-  const learned: Learned = { ops: [], asks: [], known: false, was: {} }, { message, facts } = told, used = new Set<string>(), ruled = tellsRule(message), story = STORY.test(factWords(message));
+  const learned: Learned = { ops: [], asks: [], known: false, was: {}, rules: [] }, { message, facts } = told, used = new Set<string>(), ruled = tellsRule(message), story = STORY.test(factWords(message));
   const leave = (old: CoachFact) => { used.add(old.id); learned.was[old.id] = { topic: old.topic, text: old.text }; return { id: old.id, rev: old.rev }; };
+  let count = 0;
   for (const line of (lines ?? []).slice(0, LEARN_MAX)) {
     const parts = line.split("|").map((p) => p.trim());
     if (parts.length < 3 || parts.length > 4) continue;
     const [kind, raw, quote, ref = ""] = parts, topic = FACT_TOPICS.find((t) => t === kind.toLowerCase()) ?? "life";
+    if (/^rules?$/i.test(kind)) { if (holds(message, spaced(quote))) learned.rules = [...learned.rules, ruleWords(quote)]; continue; }
+    if (++count >= LEARN_MAX) break;
     const old = /^m\d+$/i.test(ref) ? facts[Number(ref.slice(1)) - 1] : undefined;
     if (old && used.has(old.id)) continue;
     if (!raw) { if (old && mayForget(old, told)) learned.ops.push({ op: "remove", ...leave(old) }); continue; }
@@ -190,7 +200,7 @@ export function learnFrom(lines: readonly string[] | undefined, told: Told, newI
     const { text } = fact, fits = (s: Said | null) => s && carries(text, s.clause, topic) && takesIt(text, s, topic) && aboutThem(text, s.clause) ? s : null;
     const said = fits(around(message, quote, text)) ?? (holds(message, spaced(quote)) ? fits(answered(told, text)) : null);
     // Next to a food rule, "I never eat it" is part of the rule.
-    if (!said || isRule(text) || isRule(said.clause) || (topic === "food" && (mentionsSymptom(text) || CUTS.test(factWords(said.clause)))) || (ruled && (topic === "food" || topic === "health" || against(text) > 0)) || used.has(factWords(text))) continue;
+    if (!said || isRule(text) || isRule(said.clause) || cutsFood(text, said.clause, topic) || ((ruled || learned.rules.length > 0) && (topic === "food" || topic === "health" || against(text) > 0)) || used.has(factWords(text))) continue;
     used.add(factWords(text));
     const twin = facts.find((f) => sameFact(f.text, text)), changed = old && old !== twin && standsIn(old.text, text, said.sentence) ? old : undefined;
     if (twin) { learned.known = true; if (changed) learned.ops.push({ op: "remove", ...leave(changed) }); continue; }
@@ -215,13 +225,18 @@ export function withoutMemoryClaims(reply: string, learned: Learned, message: st
 /** "I'll remember that you train at noon." says nothing else. "Noted, have lentil soup." does. */
 const BARE = new Set("remember keep kept keeping mind note noted memory add added save saved got forget forgotten bear make made sure going go time now next great good done new detail details update updated coach store stored you your allergy allergies allergic diet".split(" ").map(stem));
 const bare = (sentence: string, told: string[]) => stems(sentence).every((w) => BARE.has(w) || (told.includes(w) && !/[,;:]/.test(sentence)));
-/** "I'll remember that" is only true when the line under the reply says so. `acted`: the turn did something that the reply may note. */
-export function honest(reply: string, learned: Learned, { message, acted }: { message: string; acted: boolean }): string {
-  if (!isPromise(reply, acted)) return reply;
-  const words = factWords(sentences(message).filter((s) => { const w = factWords(s); return !QUESTION.test(w) || REMINDS.test(w); }).join(" ")), kept = learned.ops.length > 0 || learned.known;
-  const said = tellsRule(message) ? BELONGS_IN_RULES : !kept && !learned.asks.length && (FIRST_PERSON.test(words) || REMINDS.test(words)) && !ONCE.test(words) ? NOT_LEARNED : null;
+/** Where the coach says itself that the food rules take it: "Add it to your food rules". Not "Add rice, it fits your food rules". */
+const SAYS_WHERE = /\b(?:add|put|save|enter|record|update|change|belongs?|goes?)\b[^.,:;!?\n]{0,40}\b(?:to|in|into|on|under)\s(?:(?:your|the|my)\s)?(?:food rules?|avoid list)\b/i;
+/** What the turn did next to the reply. `acted`: something that the reply may note. `card`: a card under it asks for a taste. `ruled`: a card, a list mark or the rules of this person hold all that the message tells. */
+export type Beside = { message: string; acted: boolean; card?: boolean; ruled?: boolean };
+/** "I'll remember that" is only true when the line under the reply says so. An allergy never passes without a word about the food rules: "Got it, I'll avoid almonds" stores nothing. */
+export function honest(reply: string, learned: Learned, { message, acted, card = false, ruled = false }: Beside): string {
+  if (!isPromise(reply, acted)) return !ruled && (learned.rules.length > 0 || foodRulesTold(message).length > 0) && !SAYS_WHERE.test(reply) ? `${reply}\n\n${BELONGS_IN_RULES}`.trim() : reply;
+  // Next to a rule that is held, "I'll remember that your gym closes at 9" still says too much.
+  const words = factWords(sentences(message).filter((s) => { const w = factWords(s); return (!QUESTION.test(w) || REMINDS.test(w)) && !(ruled && tellsRule(s)); }).join(" ")), kept = learned.ops.length > 0 || learned.known;
+  const said = !ruled && (learned.rules.length > 0 || tellsRule(message)) ? BELONGS_IN_RULES : card ? null : !kept && !learned.asks.length && (FIRST_PERSON.test(words) || REMINDS.test(words)) && !ONCE.test(words) ? NOT_LEARNED : null;
   // Under the reply it still asks: "Shall I remember this?"
-  const asks = !kept && learned.asks.length > 0;
+  const asks = !card && !kept && learned.asks.length > 0;
   if (!said && !asks) return reply;
   const rest = sentences(reply).filter((s) => !(isPromise(s.trim(), acted) && bare(s, stems(message)))).join("").trim();
   return said ? `${rest}\n\n${said}`.trim() : rest || "Okay.";
