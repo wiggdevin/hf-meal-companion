@@ -84,6 +84,8 @@ const DEFS: Record<string, Def> = {
   }, { kind: "log_water" }),
   coach_action_receipts: id(() => ({ action_id: uid(), kind: "log_meal", op_id: uid(), entity: "log_entries",
     entity_id: uid(), source_check: "none", applied: {} }), { source_check: "match" }),
+  support_cases: raw(async (t, o) => mk(t, { feedback_id: await par("feedback", o) },
+    { category: "billing", status: "open", priority: "normal" }, { priority: "urgent" })),
   taste_chip_receipts: id((o) => tasteRow(o), { added_dislikes: [] }),
   taste_dislike_removals: id(() => ({ action_id: uid(), key: "t:bitter", removed: true, settings_rev: 1 }), { key: "t:soft" }),
   taste_chip_holds: raw(async (t, o) => {
