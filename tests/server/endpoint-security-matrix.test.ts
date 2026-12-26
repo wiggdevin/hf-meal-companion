@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
 const ROOT = process.cwd();
-const IDENTITY = /\b(requireUser|requireRecipeUser|withTokenUser|resolveSourceByToken|cronSecretOk|bearerOk)\s*\(/;
+const IDENTITY = /\b(requireUser|requireRecipeUser|withTokenUser|resolveSourceByToken|cronSecretOk|bearerOk|requireOpsKey)\s*\(/;
 const BODY_LIMIT = /\b(readJson|readCappedText|readCappedBody|rejectDeclaredOversize|readLimited)\s*\(|content-length|byteLength/i;
 const RATE_LIMIT = /\benforceRateLimit\s*\(/;
 const READS_BODY = /\b(req|request)\.(json|text|formData|arrayBuffer|blob)\s*\(|\b(req|request)\.body\b|\breadJson\s*\(|readCapped/;
