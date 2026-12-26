@@ -14,22 +14,23 @@ import { MealPanel } from "@/components/jados/MealPanel";
 import PrivacyNotice from "@/components/privacy/PrivacyNotice";
 import AutoHeight from "@/components/ui/AutoHeight";
 import Disclosure, { DisclosurePanel } from "@/components/ui/Disclosure";
-import { clearCoachDockText } from "@/components/coach/use-dock-submit";
 import type { ChatScope } from "@/components/dock/chat-scope";
+import { attachedSource, clearUnsent } from "@/components/dock/unsent";
 import { FADES, INSTANT, SPRINGS, fade, spring, type SpringName } from "@/lib/design/motion";
 import { bottomClearance, px } from "@/tests/helpers/app-styles";
 import {
   ROOT, assertMinTarget, cssBlock, expectAttrs, expectClasses, expectContains,
-  expectMatches, hasRole, readRepo, renderCaps, setupAccount, stubDialog, tap, teardownUi, withAppStyles, withCaps,
+  expectMatches, hasRole, readRepo, renderCaps, setupAccount, tap, teardownUi, withAppStyles, withCaps,
 } from "./_harness";
-import { linkNav, mockNav } from "./_mocks";
+import { mockNav } from "./_mocks";
 
 vi.mock("next/navigation", async () => (await import("./_mocks")).mockNavigation());
 vi.mock("next/link", async () => ({ default: (await import("./_mocks")).MockLink }));
 vi.mock("@/lib/coach/speech-api", async () => (await import("./_mocks")).mockSpeechApi());
-vi.mock("@/components/dock/ChatOverlay", async () => {
+vi.mock("@/components/dock/DashScreen", async () => {
   const { scopeLabel } = await import("@/components/dock/chat-scope");
-  return { default: ({ scope }: { scope: ChatScope }) => <div role="dialog" aria-label="Chat">{scopeLabel(scope)}</div> };
+  return { default: ({ scope }: { scope: ChatScope }) =>
+    <div role="dialog" aria-label="Chat">{scopeLabel(scope)}</div> };
 });
 const collectPages = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
   const full = join(dir, e.name);
@@ -59,7 +60,7 @@ beforeAll(() => {
 afterAll(() => { if (prevMatchMedia) Object.defineProperty(window, "matchMedia", prevMatchMedia); });
 beforeEach(() => setupAccount("22222222-aaaa-4000-8111-123456789012"));
 afterEach(() => {
-  clearCoachDockText(); delete document.documentElement.dataset.look; delete document.documentElement.dataset.ground; teardownUi();
+  clearUnsent(); delete document.documentElement.dataset.look; delete document.documentElement.dataset.ground; teardownUi();
 });
 
 describe("dock layout, route-matrix sync, and navigation defects", () => {
@@ -120,21 +121,13 @@ describe("dock layout, route-matrix sync, and navigation defects", () => {
       }
     });
   });
-  it("JB-007: Send to Dash opens chat over the page with a dock, or navigates without one", () => {
-    stubDialog("silent"); mockNav.path = "/community";
-    const ask = <AskDash title="Rice bowl" context="620 kcal" flow="swap" />;
-    const { unmount } = renderCaps(<>{ask}<TabBar /></>);
-    tap("Ask Dash"); linkNav.askedInPage = null;
-    act(() => { fireEvent.click(screen.getByRole("link", { name: /Send to Dash/ })); });
-    expect(linkNav.askedInPage).toBe(true);
-    expect(document.querySelector("dialog.pass-sheet")!.hasAttribute("open")).toBe(false);
-    expect(document.querySelector("nav.morphing-dock")!.hasAttribute("data-composing")).toBe(true);
+  it("JB-007: Ask opens chat over the page, about what is on it", () => {
+    mockNav.path = "/community";
+    renderCaps(<><AskDash title="Rice bowl" context="620 kcal" flow="swap" /><TabBar /></>);
+    act(() => { tap("Ask Dash"); });
+    expect(document.querySelector("dialog")).toBeNull();
     expect(screen.getByRole("dialog", { name: "Chat" }).textContent).toBe("Whole app");
-    expect(mockNav.push).not.toHaveBeenCalled();
-    unmount(); clearCoachDockText();
-    renderCaps(ask); tap("Ask Dash"); linkNav.askedInPage = null;
-    fireEvent.click(screen.getByRole("link", { name: /Send to Dash/ }));
-    expect(linkNav.askedInPage).toBe(false);
+    expect([attachedSource()?.title, mockNav.push.mock.calls.length]).toEqual(["Rice bowl", 0]); clearUnsent();
   });
 });
 
@@ -151,7 +144,6 @@ describe("safe areas, dock suppression, visual tokens (JB-013/JB-015), and narro
         /\.sign-in-stage\s*\{[^}]*padding-top:\s*max\(24px,\s*calc\(var\(--safe-top\) \+ 16px\)\)/,
         /body:has\(\.today-surface\)::before\s*\{[^}]*#070708/,
         /body:has\(\.community-top\)::before\s*\{[^}]*var\(--dash-paper\)/,
-        /body:has\(\.live-coach\)::before\s*\{[^}]*#000000/,
         /body:has\(\.first-run\)::before\s*\{[^}]*display:\s*none/,
         /html\[data-ground="white"\]\s*#day-controls summary\s*\{[^}]*background:\s*var\(--color-surface\)/,
         /\.pass-sheet \.sheet\s*\{[^}]*border-radius:\s*28px 28px 0 0/,
@@ -164,7 +156,6 @@ describe("safe areas, dock suppression, visual tokens (JB-013/JB-015), and narro
         new RegExp("@layer components\\s*\\{[\\s\\S]*?\\.pill-in\\[role=\"group\"\\]"
           + ":not\\(\\.grid\\):not\\(\\[class\\*=\"gestureChips\"\\]\\)\\s*\\{[^}]*flex-wrap:\\s*wrap;"),
       ]],
-      ["app/jados-surfaces.css", [/\.jados-trip>div\s*\{[^}]*padding-block:\s*max\(16px,\s*calc\(var\(--safe-top\) \+ 12px\)\)/]],
       ["app/jados-ios.css", [/html\[data-ios\]\s*body:has\(\.sign-in-stage \.splash\)::before\s*\{[^}]*display:\s*none/]],
     ];
     for (const [file, patterns] of cssRules) expectMatches(readRepo(file), patterns);
@@ -172,17 +163,16 @@ describe("safe areas, dock suppression, visual tokens (JB-013/JB-015), and narro
     for (const [file, tokens] of [
       ...["app/shop/page.tsx", "app/train/TrainView.tsx", "app/foods/page.tsx",
         "app/settings/page.tsx", "app/week/page.tsx", "components/privacy/PrivacyNotice.tsx"].map((f) => [f, std] as const),
-      ["app/coach/CoachScreen.tsx", ["page-safe-top"]], ["app/page.tsx", ["gap-4 px-4"]],
+      ["components/coach/CoachHeader.tsx", ["page-safe-top"]], ["app/page.tsx", ["gap-4 px-4"]],
     ] as [string, string[]][]) expectContains(readRepo(file), tokens, file);
   });
-  it("suppresses .morphing-dock for .pass-sheet[open], .dash-dialog[open], and .jados-trip", () => {
+  it("suppresses .morphing-dock for .pass-sheet[open] and .dash-dialog[open]", () => {
     withAppStyles(() => {
       const wrap = (overlay: ReactNode) => withCaps(<>{overlay}<TabBar /></>);
       const { container, rerender } = render(wrap(<dialog className="pass-sheet" open />));
       const dock = container.querySelector<HTMLElement>("nav.morphing-dock")!;
       for (const overlay of [
         <dialog key="p" className="pass-sheet" open />, <dialog key="d" className="dash-dialog" open />,
-        <div key="t" className="jados-trip" />,
       ]) {
         rerender(wrap(overlay));
         expect([getComputedStyle(dock).visibility, getComputedStyle(dock).pointerEvents]).toEqual(["hidden", "none"]);

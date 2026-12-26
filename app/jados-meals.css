@@ -105,6 +105,8 @@ html[data-look] [data-print=small] .meal-energy .kcal { font-size: 6.5cqi; color
 .gen-goals b:before { content: ""; display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--arc) }
 .gen-metrics { display: flex; flex-wrap: wrap; gap: 15px; margin: 0 }
 .gen-metrics div { flex: 1 1 95px }
+.gen-metrics:has(>:nth-child(4)) div { flex-basis: 40% }
+.dash-answer .gen-metrics .kcal { color: inherit }
 .gen-metrics dd { margin: 5px 0 0; font: var(--dash-weight) 22px/1.1 var(--dash-head); letter-spacing: -.04em }
 .gen-list li { display: flex; gap: 10px; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #ffffff20 }
 .gen-list small { display: block }
@@ -116,10 +118,42 @@ html[data-look] [data-print=small] .meal-energy .kcal { font-size: 6.5cqi; color
   background: var(--jados-panel); color: white; min-height: 44px; padding: 8px 16px;
   font: 600 14px/1.3 var(--dash-text); border-radius: 24px; overflow-wrap: anywhere; border: 1px solid #ffffff40; }
 .gen-replies button[data-variant=primary] { background: var(--dash-hot); color: var(--jados-ink); border-color: transparent }
+.gen-question { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0 }
+.gen-question legend { padding: 0 0 12px; font: 650 17px/1.25 var(--dash-text) }
+.gen-choice {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 14px; text-align: left; color: white;
+  font: 600 15px/1.3 var(--dash-text); border: 1px solid #ffffff24; border-radius: 16px; background: var(--jados-ink) }
+.gen-choice i {
+  display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: 1px solid #ffffff70; border-radius: 50%; color: transparent }
+[data-pick=many] .gen-choice i { border-radius: 7px }
+.gen-choice[data-chosen] { border-color: var(--dash-hot) }
+.gen-choice[data-chosen] i { background: var(--dash-hot); border-color: transparent; color: var(--jados-ink) }
+.gen-question:disabled .gen-choice:not([data-chosen]) { color: #bcbec5 }
+.gen-send {
+  min-height: 48px; border-radius: 24px; background: var(--dash-hot); color: var(--jados-ink); font: 700 15px/1.3 var(--dash-text) }
+.gen-send:disabled { background: #ffffff1f; color: #c3c4ca }
+.gen-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 16px; border-radius: 24px;
+  border: 1px solid #ffffff40; color: white; font: 600 15px/1.3 var(--dash-text) }
+.gen-screen { display: flex; flex-direction: column; gap: 12px; padding: 12px 0 }
+.gen-greeting { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--color-text-primary) }
+.gen-greeting h3 { margin: 0; font: 700 25px/1.12 var(--dash-text); letter-spacing: -.04em }
+.gen-greeting p { margin: 0; font-size: 14px; color: var(--color-text-muted) }
+.gen-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+.gen-tile {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; min-height: 88px; padding: 14px;
+  border: 1px solid #ffffff24; border-radius: 20px; background: var(--jados-panel); color: white; text-align: left; font: 600 15px/1.28 var(--dash-text) }
+.gen-tile small { color: var(--dash-hot); font: 600 11px/1.3 var(--dash-mono); letter-spacing: .06em }
+.gen-tile[data-kind=tool] { border-color: color-mix(in srgb, var(--dash-hot) 45%, transparent); background: radial-gradient(ellipse at 100% 0, var(--jados-glow), transparent 72%), var(--jados-panel) }
+.gen-tile:disabled { color: #a6a8b0 }
+.gen-tile:first-child:nth-last-child(odd) { grid-column: 1 / -1; min-height: 72px }
+.gen-source p { margin: 0; color: #dcdde2; font-size: 14px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere }
+.gen-source p[data-folded] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden }
+.gen-source button { min-height: 44px; padding: 0 12px 0 0; color: var(--dash-hot); font: 600 14px/1.3 var(--dash-text) }
 .dash-answer>.gen-progress, .dash-answer>:is(p, ol, dl, .gen-note) { background: var(--jados-panel); padding: 16px; border-radius: 16px }
 @media (prefers-reduced-motion: no-preference) {
-  .gen-dial g, .meal-prep input+span, .gen-replies button { transition: stroke-width var(--dur-spring-snappy) var(--ease-spring-snappy), transform var(--dur-spring-snappy) var(--ease-spring-snappy) }
-  .meal-prep input:active+span, .gen-replies button:active { transform: scale(.94) }
+  .gen-dial g, .meal-prep input+span, .gen-replies button, .gen-choice, .gen-choice i, .gen-tile { transition: stroke-width var(--dur-spring-snappy) var(--ease-spring-snappy), transform var(--dur-spring-snappy) var(--ease-spring-snappy) }
+  .meal-prep input:active+span, .gen-replies button:active, .gen-choice:active i, .gen-tile:active { transform: scale(.94) }
 }
 
 /* Cover readout, ingredients, and share card. */

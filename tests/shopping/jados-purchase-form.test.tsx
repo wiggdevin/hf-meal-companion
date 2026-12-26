@@ -1,18 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ShoppingLineCard from "@/components/ShoppingLineCard";
-import ShoppingPreview from "@/components/ShoppingPreview";
 import ShoppingRow, { rowMeta } from "@/components/ShoppingRow";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { pilotRecipes } from "@/lib/recipe-catalog/pilot";
 import { aggregateShopping } from "@/lib/shopping/aggregate";
 import { buildCandidates } from "@/lib/shopping/build-candidates";
 import { ingredientIdentity } from "@/lib/shopping/ingredient-identity";
-import { pickSources } from "@/lib/shopping/pick-sources";
 import { purchaseLineName } from "@/lib/shopping/purchase-form";
 import { listAsText, parseListText } from "@/lib/shopping/quick-add";
 import { evidenceKey, shoppingRuleMark, withShoppingRuleMarks } from "@/lib/shopping/rule-marks";
+import { weekFoods, type PlannedPart } from "@/lib/shopping/week/foods";
 import {
   avoidRuleCtx, cand, dinnerUse, idOf, ing, planSynthetic, sLine as line, sManual as manual,
   sPeriod as period, sRecipe as recipe,
@@ -28,7 +26,7 @@ const agg = (
 const pilot = (id: string) => pilotRecipes().find((r) => r.recipeId === id)!;
 
 describe("JD-012: plain tap water never becomes a purchase line", () => {
-  it("omits tap water variants, keeps bought waters, passes locked planning, and filters pick/build decks", () => {
+  it("omits tap water variants, keeps bought waters, passes locked planning, and filters the week's foods and build decks", () => {
     const tap = [
       "water", "Water", "  tap water ", "cold water", "warm water", "hot water", "boiling water",
       "filtered water", "ice water", "room-temperature water", "water, tap", "water, municipal",
@@ -60,13 +58,10 @@ describe("JD-012: plain tap water never becomes a purchase line", () => {
     expect([plan.unfilledSlots, plan.choices.length, plan.shopping.lines.map((l) => l.name)])
       .toEqual([[], 1, ["Carrots"]]);
 
-    const picked = pickSources({
-      foods: {}, starred: () => false, starredRows: [{ name: "Water" }, { name: "Sparkling water" }],
-      taste: [{ key: "water", name: "Water", days180: 20 }, { key: "bottled", name: "Bottled water", days180: 5 }],
-      view: undefined, lines: [],
-    });
-    expect([picked.favorites.map((i) => i.name), picked.often.map((i) => i.name)])
-      .toEqual([["Sparkling water"], ["Bottled water"]]);
+    const part = (name: string): PlannedPart => ({ mealKey: "2026-12-14:meal-3", name, qty: 1, unit: "cup", role: null, mark: null });
+    const week = weekFoods({ parts: [part("Water"), part("Carrots")], avoid: [], pantry: [], listed: [], people: 1, metric: false,
+      liked: ["Tap water", "Sparkling water", "Bottled water"].map((name) => ({ name, why: "often" as const, role: null, mark: null })) });
+    expect([week.foods.map((f) => f.name), week.more.map((f) => f.name)]).toEqual([["Carrots"], ["Sparkling water", "Bottled water"]]);
     expect(buildCandidates({
       sources: [{ name: "Water", source: "eaten" }, { name: "Tap water", source: "recipe" },
         { name: "Sparkling water", source: "favored" }],
@@ -113,15 +108,8 @@ describe("JD-012: cooked conversion & honest labels", () => {
         recipeRevisionId: "r1-v1", ingredientSeq: 1, batchId: "b1", requiredGrams: null }],
     });
     expect(rowMeta(cookedRice)).toContain("Raw weight unknown");
-    const r1 = render(<ul><ShoppingRow line={cookedRice} checked={false} onToggle={vi.fn()} /></ul>);
-    expect([screen.getByText("Rice"), screen.getByText(/Raw weight unknown/)]).toBeTruthy();
-    r1.unmount();
-    const r2 = render(<ShoppingLineCard line={cookedRice} />);
-    expect(screen.getByText(/Listed from a cooked recipe amount; raw purchase weight is not converted/)).toBeTruthy();
-    r2.unmount();
-    render(<ShoppingPreview current={[]} onAccepted={vi.fn()} onCancel={vi.fn()}
-      preview={{ period: period(), lines: [cookedRice], issues: [], unmetPins: [], accept: vi.fn(async () => {}) }} />);
-    expect(screen.getByText(/raw weight unknown \(cooked in recipe\)/)).toBeTruthy();
+    render(<ul><ShoppingRow line={cookedRice} checked={false} onToggle={vi.fn()} /></ul>);
+    expect(screen.getByRole("checkbox", { name: "Rice, to buy" }).textContent).toBe("RiceRaw weight unknown · for 1 meal");
 
     const name = purchaseLineName({ name: "cooked broccoli", state: "cooked" });
     expect([name, shoppingRuleMark({ name, identity: idOf("ref-broccoli") }, avoidRuleCtx(["broccoli"]))?.verdict])

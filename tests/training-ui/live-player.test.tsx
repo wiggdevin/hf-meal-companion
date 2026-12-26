@@ -10,13 +10,16 @@ import { readActiveProgram } from "@/lib/training/active-program";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
 import { keepIntervalState, type IntervalTimerState } from "@/lib/training/device-prefs";
-import { PROGRAM_LIBRARY } from "@/lib/training/program-library";
+import { buildProgramFromTemplate } from "@/lib/training/program-builder";
+import { PROGRAM_LIBRARY, type ProgramTemplateId } from "@/lib/training/program-library";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
+import { todayIso } from "@/lib/settings/date";
 
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const btn = (name: string | RegExp) => screen.getByRole("button", { name });
 const tap = (name: string | RegExp) => fireEvent.click(btn(name));
 const bind = () => bindAccount(USER_A);
+const sheetOf = (id: ProgramTemplateId) => ({ template: PROGRAM_LIBRARY.find((t) => t.id === id)!, start: buildProgramFromTemplate(id, { today: todayIso() }) });
 
 function mockRoutines(mode: "ok" | "fail" | "hold" = "ok") {
   let release: (() => void) | null = null;
@@ -121,22 +124,22 @@ describe("the button to start, right after a program is added on a Wednesday", (
   beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2027-03-10T18:00:00.000Z")); mockRoutines(); });
   afterEach(() => { vi.useRealTimers(); });
   const start = vi.fn(); beforeEach(() => { start.mockReset(); });
-  const add = async (id: string) => {
-    render(<ProgramSheet h={bind()} template={PROGRAM_LIBRARY.find((t) => t.id === id)!} onClose={() => undefined} onStartDay={start} />);
+  const add = async (id: ProgramTemplateId) => {
+    render(<ProgramSheet h={bind()} {...sheetOf(id)} onClose={() => undefined} onStartDay={start} />);
     tap("Start this program"); await screen.findByText(/✓ Weekly program/);
   };
-  it("starts the day the program holds today, not its first one", async () => {
+  it("starts with its first workout, today when that is a training day", async () => {
     await add("strength-foundation"); expect(screen.getByText(/today's session is ready on Train/)).toBeTruthy();
-    tap("Start Full Body B"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body B" });
+    tap("Start Full Body A"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body A" });
   });
   it("offers no start on a day without a session, and says which one is first and when", async () => {
     await add("hypertrophy-split"); expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
-    expect(screen.getByText("Added to your week. Routines are saved to your account. Upper B is first, tomorrow.")).toBeTruthy();
+    expect(screen.getByText("Added to your week. Routines are saved to your account. Upper A is first, tomorrow.")).toBeTruthy();
   });
   it("the builder starts the same day", async () => {
     render(<ProgramBuilder variant="sheet" h={bind()} onClose={() => undefined} onStartDay={start} />);
     for (const name of ["Continue", "Continue", "Review plan", "Add to my week"]) tap(name);
-    await screen.findByText(/✓ Weekly program/); tap("Start Full Body B"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body B" });
+    await screen.findByText(/✓ Weekly program/); tap("Start Full Body A"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body A" });
   });
 });
 
@@ -163,13 +166,13 @@ describe("ProgramSheet states", () => {
   ] as [string, "ok" | "fail" | "hold", (h: ReturnType<typeof bind>, release: () => void) => Promise<void>][])(
     "renders %s state", async (_, mode, check) => {
       const { release } = mockRoutines(mode); const h = bind();
-      render(<ProgramSheet h={h} template={PROGRAM_LIBRARY[0]} onClose={() => undefined} />);
+      render(<ProgramSheet h={h} {...sheetOf("strength-foundation")} onClose={() => undefined} />);
       await check(h, release);
     });
 });
 
 it("a program keeps the training days that were picked when the equipment is changed after them", async () => {
-  mockRoutines(); const h = bind(); render(<ProgramSheet h={h} template={PROGRAM_LIBRARY[0]} onClose={() => undefined} />);
+  mockRoutines(); const h = bind(); render(<ProgramSheet h={h} {...sheetOf("strength-foundation")} onClose={() => undefined} />);
   const days = () => within(screen.getByRole("group", { name: "Training days in the week" })).getAllByRole("button", { pressed: true }).map((b) => b.textContent);
   tap("Mon scheduled"); tap("Wed scheduled"); const picked = days(); expect(picked).toHaveLength(3); expect(screen.queryByRole("button", { name: "Mon scheduled" })).toBeNull();
   tap("Bodyweight"); expect(days()).toEqual(picked);
@@ -178,14 +181,14 @@ it("a program keeps the training days that were picked when the equipment is cha
 
 describe("ProgramBuilder 3-step survey and review-before-write", () => {
   it("claims no training history where it does not know it, as in Coach", () => {
-    const { rerender } = render(<ProgramBuilder variant="inline" h={bind()} />); expect(screen.queryByText(/^Using:/)).toBeNull();
+    const { rerender } = render(<ProgramBuilder variant="page" h={bind()} />); expect(screen.queryByText(/^Using:/)).toBeNull();
     for (const name of ["Continue", "Continue", "Review plan"]) tap(name);
     expect([screen.queryByText(/No sessions logged/), screen.queryByRole("list", { name: "What Dash read" })]).toEqual([null, null]);
-    rerender(<ProgramBuilder key="train" variant="inline" h={bind()} sessionsLast28Days={0} />); expect(screen.getByText("Using: No sessions logged in the last 4 weeks")).toBeTruthy();
+    rerender(<ProgramBuilder key="train" variant="page" h={bind()} sessionsLast28Days={0} />); expect(screen.getByText("Using: No sessions logged in the last 4 weeks")).toBeTruthy();
   });
   it("writes nothing until Add to my week, then commits and supports Undo change", async () => {
     const h = bind(); const { saved } = mockRoutines();
-    render(<ProgramBuilder variant="inline" h={h} sessionsLast28Days={3} />);
+    render(<ProgramBuilder variant="page" h={h} sessionsLast28Days={3} />);
     expect(screen.getByText("What are you into?")).toBeTruthy();
     expect(screen.getByText(/Using: 3 sessions in the last 4 weeks/)).toBeTruthy();
     tap(/Get stronger/); tap("Continue"); expect(screen.getByText("Where are you at?")).toBeTruthy();
@@ -199,7 +202,7 @@ describe("ProgramBuilder 3-step survey and review-before-write", () => {
     expect(readActiveProgram(h)).toBeNull();
   });
   it("keeps the days moved in the review when the answers are adjusted", () => {
-    render(<ProgramBuilder variant="inline" h={bind()} />);
+    render(<ProgramBuilder variant="page" h={bind()} />);
     const days = () => within(screen.getByRole("group", { name: "Move training days" })).getAllByRole("button", { pressed: true }).map((b) => b.getAttribute("aria-label"));
     for (const name of ["Continue", "Continue", "Review plan"]) tap(name);
     const usual = days(); tap(/^Wed/); const moved = days(); expect(moved).not.toEqual(usual);

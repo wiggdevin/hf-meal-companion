@@ -1,4 +1,4 @@
-/* JADOS joined-up day: the Your day card on Train and the moment a session ends. */
+/* JADOS joined-up day: the moment a session ends. */
 .day-card {
   display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 28px; color: #f4f4f6;
   --color-charcoal: #f4f4f6; --color-graphite: rgb(255 255 255 / 0.86); --color-muted: rgb(255 255 255 / 0.78); --color-hairline: rgb(255 255 255 / 0.14);
@@ -6,19 +6,6 @@
 .day-card :focus-visible { outline: 2px solid var(--dash-hot); outline-offset: 2px }
 .day-card .btn-secondary { color: #fff; background: rgb(255 255 255 / 0.14); border: 1px solid rgb(255 255 255 / 0.28) }
 .day-card .text-alert { color: #ffb4a3 }
-.day-words {
-  font: 700 23px/1.2 var(--dash-text, var(--font-text-face, sans-serif)); letter-spacing: -0.03em; color: #fff; text-wrap: balance; overflow-wrap: anywhere }
-.day-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none }
-.day-part {
-  display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-top: 10px; border-top: 3px solid rgb(255 255 255 / 0.44);
-  font-size: 13px; line-height: 1.3; color: rgb(255 255 255 / 0.78); overflow-wrap: break-word }
-.day-part[data-state="next"] { border-color: var(--dash-hot) }
-.day-part[data-state="done"] { border-color: #fff }
-.day-part strong { font-size: 15px; font-weight: 700; line-height: 1.2; color: #fff }
-.day-swap .btn { white-space: normal; text-align: center }
-.day-note { font-size: 14px; line-height: 1.45; color: rgb(255 255 255 / 0.86) }
-.day-swap { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid rgb(255 255 255 / 0.14); font-size: 14px; line-height: 1.45 }
-
 .finish-title { font: 700 32px/1.05 var(--dash-text, var(--font-text-face, sans-serif)); letter-spacing: -0.045em; color: #fff; text-wrap: balance; overflow-wrap: anywhere }
 .finish-figures { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 0; padding: 0; list-style: none }
 .finish-figures > li { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: rgb(255 255 255 / 0.78) }
@@ -28,7 +15,8 @@
 .finish-best { display: flex; flex: none; max-width: 60%; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; color: rgb(255 255 255 / 0.78); text-align: right }
 .finish-best strong { font-size: 15px; color: #fff; font-variant-numeric: tabular-nums }
 .finish-best [data-up] { color: #ff9a82; font-weight: 600 }
-@media (max-width: 359px) { .day-strip { gap: 8px } .day-part strong { font-size: 14px } .finish-title { font-size: 27px } }
+@media (max-width: 359px) { .finish-title { font-size: 27px } }
+.day-note { font-size: 14px; line-height: 1.45; color: rgb(255 255 255 / 0.86) }
 @media (prefers-reduced-motion: no-preference) {
   .finish-card > * { animation: finish-in var(--dur-spring-smooth) var(--ease-spring-smooth) backwards }
   .finish-card > :nth-child(2) { animation-delay: 60ms } .finish-card > :nth-child(3) { animation-delay: 120ms }

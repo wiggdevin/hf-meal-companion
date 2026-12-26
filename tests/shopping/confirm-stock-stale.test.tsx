@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** "Confirm stock" on a list item saves against the pantry amount on the screen, never over one that another device saved since. */
+/** The confirmed amount on a list item saves against the pantry amount on the screen, never over one that another device saved since. */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ShoppingRoot from "@/components/ShoppingRoot";
@@ -8,7 +8,6 @@ import { localToday } from "@/lib/shopping/labels";
 import type { PantryItem } from "@/lib/shopping/types";
 import { bindReady, btn, clickBtn, fBtn, fill, jsonRes, lbl, mkPantry, mkPeriod, mkPlanLine, tap, USER } from "./_s3_ui";
 
-vi.mock("@/components/shopping/BuildListSlot", () => ({ default: () => null }));
 const today = localToday(), PERIOD = mkPeriod("22222222-2222-4222-8222-222222222222", today, today);
 const LINE = mkPlanLine({ id: "l-rice", periodId: PERIOD.id, name: "Rice" });
 const rice = (over: Partial<PantryItem> = {}) => mkPantry({ id: "i-rice", userId: USER, name: "Rice", confirmedGrams: 1000, ...over });
@@ -40,9 +39,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); unbindAccount(); });
 
 it("saves the amount when nothing changed since, and again after that", async () => {
   stock = [rice()]; await openItem(); expect(field()).toBe("1000");
-  fill("Have already (grams)", "600"); clickBtn("Confirm stock"); await waitFor(() => expect(stock[0]).toMatchObject({ confirmedGrams: 600, revision: 2 }));
-  await waitFor(() => expect([field(), btn("Confirm stock").disabled]).toEqual(["600", false]));
-  fill("Have already (grams)", "500"); clickBtn("Confirm stock"); await waitFor(() => expect(stock[0]).toMatchObject({ confirmedGrams: 500, revision: 3 }));
+  fill("Have already (grams)", "600"); clickBtn("Confirm"); await waitFor(() => expect(stock[0]).toMatchObject({ confirmedGrams: 600, revision: 2 }));
+  await waitFor(() => expect([field(), btn("Confirm").disabled]).toEqual(["600", false]));
+  fill("Have already (grams)", "500"); clickBtn("Confirm"); await waitFor(() => expect(stock[0]).toMatchObject({ confirmedGrams: 500, revision: 3 }));
 });
 it.each([
   ["changed the amount", [rice()], [rice({ confirmedGrams: 200, revision: 2 })], "200"],
@@ -50,8 +49,8 @@ it.each([
   ["removed the food", [rice()], [], ""],
 ])("keeps the newer pantry when another device %s, and shows it", async (_what, before, after, shown) => {
   stock = before; await openItem(); fill("Have already (grams)", "900");
-  stock = after; clickBtn("Confirm stock");
+  stock = after; clickBtn("Confirm");
   await waitFor(() => expect(send.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1)); expect(stock).toEqual(after);
   expect(await screen.findByText("The pantry amount changed elsewhere. Check it and try again.")).toBeTruthy(); expect(field()).toBe(shown);
-  fill("Have already (grams)", "150"); clickBtn("Confirm stock"); await waitFor(() => expect(stock[0]?.confirmedGrams).toBe(150));
+  fill("Have already (grams)", "150"); clickBtn("Confirm"); await waitFor(() => expect(stock[0]?.confirmedGrams).toBe(150));
 });

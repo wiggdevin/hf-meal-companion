@@ -26,6 +26,8 @@ export type StageDeps = {
 };
 export type Turn = {
   client: SupabaseClient; admin: SupabaseClient; userId: string; req: CoachTurnRequest;
+  /** What the person wrote: `req.text` without the recipe or post that went with it. Read this for what they want or said. */
+  question: string;
   deps: StageDeps; now: () => number; newId: () => string; clock: ReturnType<typeof accountClock>; today: string;
   realStartedAt: number; replyDeadlineAt: number; saveDeadlineAt: number; save: (...args: SaveArgs) => Promise<MessageRow[]>;
 };

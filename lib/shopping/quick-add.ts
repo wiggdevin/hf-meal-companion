@@ -1,11 +1,11 @@
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
-import { NO_STORE_LABEL } from "@/lib/shopping/by-store";
 import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import { netGrams, packBreakdown } from "@/lib/shopping/shared";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 export const MAX_QUICK_ITEMS = 20;
+const NO_STORE_LABEL = "No store";
 const RAW_WEIGHT_UNKNOWN = " — raw weight unknown";
 const ITEM_LINE = /^([☐☑])\s+(.+)$/;
 const RULE_MARK_PREFIX = /^\((?:Off your rules|Check):/;

@@ -1,6 +1,7 @@
 /** User-scoped MCP coach tools (read constraints/messages, CAS-update constraints). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { sourceIn, wordsOf } from "@/lib/coach/source";
 import { constraintsPutSchema } from "@/lib/coach/types";
 import { HttpError } from "@/lib/server/auth";
 import { getProfile, putProfile } from "@/lib/server/constraints";
@@ -39,7 +40,8 @@ export function registerCoachTools(server: McpServerLike, ctx: { userId: string;
     });
   server.registerTool("list_coach_messages", {
     title: "Read coach turns",
-    description: "Latest coach messages (default 50), newest last; optional threadId or sinceIso window.",
+    description: "Latest coach messages (default 50), newest last; optional threadId or sinceIso window. "
+      + "`askedAbout` is the recipe or post that a question was about; the user did not write it.",
     inputSchema: z.object({
       threadId: z.uuid().optional(), sinceIso: z.iso.datetime({ offset: true }).optional(),
       limit: z.number().int().min(1).max(100).optional(),
@@ -56,7 +58,10 @@ export function registerCoachTools(server: McpServerLike, ctx: { userId: string;
       .order("seq", { ascending: fromSince })
       .limit(a.limit ?? 50);
     if (error) return json({ error: "could not read coach messages" });
-    const rows = data ?? [];
+    const rows = (data ?? []).map((row) => {
+      const askedAbout = row.role === "user" ? sourceIn(row.content) : null;
+      return askedAbout ? { ...row, content: wordsOf(row), askedAbout } : row;
+    });
     return json(fromSince ? rows : [...rows].reverse());
   });
 }

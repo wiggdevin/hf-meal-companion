@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { asksWhatWasSaid, historyAnswer, historyExcerpt, historySearchTerms, type HistorySource } from "@/lib/coach/history-recall";
+import { wordsOf } from "@/lib/coach/source";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 
@@ -38,6 +39,19 @@ export function citedHistoryAnswer(candidate: unknown, sources: readonly History
   return `From the saved excerpts: ${parsed.data.answer.trim()}`;
 }
 
+type SourceRow = { id: string; thread_id: string; seq: number; role: "user" | "assistant"; content: string; created_at: string };
+/** "allergies" finds "allergy", and "running" finds "run". */
+const stem = (term: string) => {
+  const cut = term.replace(/(?:ies|ing|ed|es|s|y)$/, "");
+  return cut.length < 3 ? term : cut.length > 3 ? cut.replace(/([^aeiouls])\1$/, "$1") : cut;
+};
+/** The search also reads the post or recipe a question came with. That text is not quoted, and a question that only it matched is left out while there are others. */
+function ownWords(found: readonly SourceRow[], terms: readonly string[]): SourceRow[] {
+  const rows = found.map((r) => ({ ...r, content: wordsOf(r) })), said = rows.filter((r, i) => r.content === found[i].content
+    || !terms.length || terms.some((t) => r.content.toLocaleLowerCase("en-US").includes(stem(t))));
+  return said.length ? said : rows;
+}
+
 export async function recallSavedMessages(
   client: SupabaseClient, userId: string, sourceThreadId: string, question: string,
   { includeNeighbors = false, requestZone = null }: { includeNeighbors?: boolean; requestZone?: string | null } = {},
@@ -49,14 +63,14 @@ export async function recallSavedMessages(
   let rows = client.from("coach_messages").select("id, thread_id, seq, role, content, created_at")
     .eq("user_id", userId).eq("thread_id", sourceThreadId).in("role", ["user", "assistant"]);
   if (terms) rows = rows.textSearch("content", terms, { config: "english", type: "websearch" });
-  const result = await rows.order("seq", { ascending: false }).limit(includeNeighbors ? 64 : 4);
+  const result = await rows.order("seq", { ascending: false }).limit(includeNeighbors ? 64 : terms ? 16 : 4);
   if (result.error) throw new HttpError(503, "history_unavailable", "Could not search saved messages. Try again.");
-  type SourceRow = { id: string; thread_id: string; seq: number; role: "user" | "assistant"; content: string; created_at: string };
-  let matches = (result.data ?? []) as SourceRow[];
+  let matches = ownWords((result.data ?? []) as SourceRow[], terms?.split(" OR ") ?? []);
   if (includeNeighbors) {
     const statements = matches.filter((r) => !asksWhatWasSaid(r.content));
-    matches = (statements.length ? statements : matches).slice(0, 4);
+    if (statements.length) matches = statements;
   }
+  matches = matches.slice(0, 4);
   if (includeNeighbors && matches.length && terms) {
     const newest = matches[0].seq;
     const nearby = await client.from("coach_messages").select("id, thread_id, seq, role, content, created_at")
@@ -64,7 +78,7 @@ export async function recallSavedMessages(
       .gte("seq", Math.max(1, newest - 2)).lte("seq", newest + 1).order("seq", { ascending: false }).limit(4);
     if (!nearby.error) {
       const byId = new Map(matches.map((r) => [r.id, r]));
-      for (const r of (nearby.data ?? []) as SourceRow[]) byId.set(r.id, r);
+      for (const r of ownWords((nearby.data ?? []) as SourceRow[], [])) byId.set(r.id, r);
       matches = [...byId.values()].sort((a, b) => b.seq - a.seq).slice(0, 4);
     }
   }

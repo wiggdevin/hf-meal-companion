@@ -6,12 +6,15 @@ import { FAST_PATH_CONFIDENCE_SUGGEST } from "@/lib/coach/intent";
 import { isGenericRefusal, isPlannerAsk, REFUSAL_CORRECTION } from "@/lib/coach/refusal-guard";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { buildProfileInstance } from "@/lib/policy/profiles/loader";
+import { CARD_LOOKUPS } from "@/lib/server/reply-check";
 import { profileDefinition } from "@/lib/policy/profiles/catalog";
 import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 import {
   basePorts, emptyPorts, finalStep, makeDb, modelSteps, noClassify, noVerify, promptOf, replyOf,
   RICE_REF, toolStep, uid, stubCoachEnv, type Row,
 } from "./_w4c3_turn_harness";
+import { hitNamesPhrase, lexiconSpans } from "@/lib/coach/reply-mentions";
+import { allowedHit, foodHit } from "./_w4c3_reply_harness";
 
 const MSG_20 = uid("20"), SOURCE = uid("2"), SOURCE_MSG = uid("3"), MSG_4 = uid("4");
 const NEW_THREAD = uid("5"), REPLY = uid("6"), EMPTY = emptyPorts();
@@ -321,5 +324,258 @@ describe("a generative card inside a coach turn", () => {
     expect((await cardTurn("Lunch is the next step.")).blocks).toEqual([expect.objectContaining({ kind: "ui" })]);
     const bad = await cardTurn("I logged your lunch for you.");
     expect([bad.blocks, bad.res.actions]).toEqual([[], []]);
+  });
+
+  /** The kinds of block that an account with one allergy sees. The catalog has the common foods and these: true for one with the allergen. */
+  const shownAfter = (...before: ReturnType<typeof toolStep>[]) => async (allergen: string, catalog: Record<string, boolean>, ...parts: unknown[]) => {
+    resetRateLimits();
+    const common = (q: string) => lexiconSpans(q.split(" ")).some(({ from, through }) => through - from === q.split(" ").length);
+    const searchFoods = vi.fn(async (_user: string, q: string) => !(q in catalog) && !common(q) ? []
+      : [catalog[q] ? foodHit({ name: q, foodRefId: uid("61"), allergenTags: [allergen], checkedAllergens: [allergen] }) : allowedHit(q, { checkedAllergens: [allergen] })]);
+    const res = await runEmpty({ messageId: uid("503"), text: "help me choose a lunch" },
+      modelSteps(...before, toolStep("show_card", { parts }), finalStep("Here you go.")),
+      { tables: { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: [allergen], avoid_food_ref_ids: [],
+        banned_categories: [], custom_rules: [] }] },
+      deps: { classifyIntent: noClassify(), verifyReply: noVerify(), newId: () => uid("504"),
+        ports: emptyPorts({ searchFoods, getConstraints: async () => ({ avoid_allergens: [allergen] }) }) } });
+    return { kinds: (res.messages.at(-1)?.blocks ?? []).map((b) => b.kind), looked: searchFoods.mock.calls.map(([, q]) => q) };
+  };
+  const shownTo = shownAfter();
+  const question = (...options: string[]) => ({ part: "question", ask: "Which of these sounds right?", options });
+  const note = (text: string) => ({ part: "note", text });
+  const DISHES = ["Tempeh stir fry", "Hummus plate", "Edamame cup", "Lentils and carrots", "Couscous mix", "Falafel bowl", "Quinoa with spinach"];
+
+  it("checks every choice of a question on its own, the last one as well as the first", async () => {
+    const known = (...more: [string, boolean][]) => Object.fromEntries([...DISHES.map((dish) => [dish.toLowerCase(), false] as const), ...more]), ask = question(...DISHES, "Halloumi stack");
+    const fine = await shownTo("dairy", known(["halloumi stack", false]), ask);
+    expect([fine.kinds, fine.looked.length <= CARD_LOOKUPS]).toEqual([["ui"], true]);
+    expect((await shownTo("dairy", known(["halloumi stack", true]), ask)).kinds).toEqual([]);
+    // A dish that nobody knows is held back, also when a word of it is a food.
+    expect((await shownTo("dairy", known(["halloumi", false]), ask)).kinds).toEqual([]);
+  });
+
+  it("reads a long note to its last word", async () => {
+    const long = (end: string) => note("Your afternoon session burned through most of your glycogen, so choose something substantial tonight, perhaps "
+      + `roasted carrots alongside quinoa with a squeeze of lemon and a handful of spinach on the side, and finish strong with ${end}.`);
+    expect((await shownTo("dairy", {}, long("grilled tempeh"))).kinds).toEqual(["ui"]);
+    for (const end of ["grilled halloumi", "rice krispies", "a laughing cow wedge"]) expect([end, (await shownTo("dairy", {}, long(end))).kinds]).toEqual([end, []]);
+  });
+
+  it("does not show a food that is against the rules by its name, and looks nothing up for it", async () => {
+    for (const [allergen, choice] of [["dairy", "Cheese-stuffed peppers"], ["egg", "Egg‑white wrap"], ["fish", "Tuna-avocado roll"], ["peanut", "PB & J"],
+      ["dairy", "Mac-and-cheese"], ["soy", "Soy-ginger bowl"], ["shellfish", "Crawfish boil"], ["tree-nut", "Marzipan slice"], ["dairy", "Toast with almond, butter"]]) {
+      const { kinds, looked } = await shownTo(allergen, {}, question("Quinoa", choice));
+      expect([choice, kinds, looked]).toEqual([choice, [], []]);
+    }
+  });
+
+  it("does not show a word that it cannot place or read", async () => {
+    for (const choice of ["Snickers", "Reese's", "Mayo dip", "Ramen", "M&Ms", "Lunch 🥜", "Flat white", "Orange", "花生酱面"]) {
+      expect([choice, (await shownTo("sesame", {}, question("Quinoa", choice))).kinds]).toEqual([choice, []]);
+    }
+    // A word can be a part of a longer name: "krispies" alone is nothing, "rice krispies" is a food.
+    expect((await shownTo("sesame", { "rice krispies": false }, question("Quinoa", "Rice krispies"))).kinds).toEqual(["ui"]);
+  });
+
+  it("looks up the dish that is made from a food it has already checked", async () => {
+    const shown = shownAfter(toolStep("search_foods", { query: "chicken breast" }));
+    expect((await shown("gluten", {}, question("Quinoa", "Chicken breast"))).kinds).toEqual(["ui"]);
+    const dish = await shown("gluten", { "fried chicken breast": true }, question("Quinoa", "Fried chicken breast"));
+    expect([dish.kinds, dish.looked.includes("fried chicken breast")]).toEqual([[], true]);
+  });
+
+  /** What an account sees for one question, with these foods in the catalog and one search before the card. */
+  const answered = async (opts: { foods: ReturnType<typeof foodHit>[]; choice: string; parts?: unknown[]; allergens?: string[]; tables?: Record<string, Row[]>; text?: string; search?: string; onFrom?: (table: string) => void }) => {
+    resetRateLimits();
+    const searchFoods = async (_user: string, q: string) => opts.foods.filter((food) => hitNamesPhrase(food.name, q));
+    const res = await runEmpty({ messageId: uid("505"), text: "help me choose a breakfast" },
+      modelSteps(...(opts.search ? [toolStep("search_foods", { query: opts.search })] : []),
+        toolStep("show_card", { parts: opts.parts ?? [question("Quinoa", opts.choice)] }), finalStep(opts.text ?? "Tap the ones that look good.")),
+      { tables: { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: opts.allergens ?? [], avoid_food_ref_ids: [],
+        banned_categories: [], custom_rules: [] }], ...opts.tables }, onFrom: opts.onFrom,
+      deps: { classifyIntent: noClassify(), verifyReply: noVerify(), newId: () => uid("506"), replyCheck: { hasAvoidFoods: async () => true },
+        ports: emptyPorts({ searchFoods, getConstraints: async () => ({ avoid_allergens: opts.allergens ?? [] }) }) } });
+    return { kinds: (res.messages.at(-1)?.blocks ?? []).map((b) => b.kind), text: replyOf(res) };
+  };
+  const QUINOA = allowedHit("Quinoa", { foodRefId: uid("70") });
+
+  const dairy = (name: string, n: string, tags = ["dairy"]) => foodHit({ name, foodRefId: uid(n), allergenTags: tags, checkedAllergens: ["dairy"] });
+  /** An account with these names on its Avoid list. */
+  const avoids = (...names: (string | null)[]) => ({ user_food_prefs: names.map((_, i) => ({ user_id: "u1", food_ref_id: uid(`8${i}`), status: "avoid" })),
+    food_refs: names.map((name, i) => ({ id: uid(`8${i}`), catalog_food_id: null, user_food_id: uid(`9${i}`), user_foods: name && { name } })) });
+
+  it("does not take a name for checked when a search found two foods with it", async () => {
+    // One name is a whole food, one is made of everyday words, and one is a food with an everyday word.
+    for (const [name, whole] of [["Oats", "Oats"], ["Morning Glory", "Morning Glory"], ["Protein Oats", "Oats"], ["Morning Glory, baked", "Morning Glory, baked"]]) {
+      const ask = { choice: name.split(",")[0], allergens: ["dairy"], search: name.split(",")[0].toLowerCase() };
+      const foods = [QUINOA, allowedHit(whole, { foodRefId: uid("70") }), allowedHit(name, { foodRefId: uid("71") })];
+      expect([name, (await answered({ ...ask, foods: foods.slice(whole === name ? 2 : 0).concat(QUINOA) })).kinds]).toEqual([name, ["ui"]]);
+      expect([name, (await answered({ ...ask, foods: [...foods, dairy(name, "72")] })).kinds]).toEqual([name, []]);
+    }
+  });
+
+  it("shows a name that a search found for several foods when each of them is fine", async () => {
+    const rice = ["Rice", "Rice, white", "Rice, brown"].map((name, i) => allowedHit(name, { foodRefId: uid(`6${i}`) })), ask = { choice: "Rice", allergens: ["dairy"], search: "rice" };
+    expect((await answered({ ...ask, foods: [QUINOA, ...rice] })).kinds).toEqual(["ui"]);
+    expect((await answered({ ...ask, foods: [QUINOA, ...rice.slice(0, 2), dairy("Rice, creamy", "63")] })).kinds).toEqual([]);
+    // The card can spell the name in another way than the food that was found.
+    for (const [name, choice] of [["Grab & Go Mix", "Grab and go mix"], ["Mom’s Mix", "Mom's mix"], ["5-Hour Energy", "5 hour energy"]]) {
+      const found = (food: ReturnType<typeof foodHit>) => answered({ foods: [QUINOA, food], choice, allergens: ["dairy"], search: name });
+      expect([name, (await found(dairy(name, "64", []))).kinds, (await found(dairy(name, "64"))).kinds]).toEqual([name, ["ui"], []]);
+    }
+  });
+
+  it("has enough lookups for a question with eight dishes", async () => {
+    const dishes = ["Grilled chicken caesar wrap", "Turkey avocado club sandwich", "Teriyaki salmon poke bowl", "Veggie burrito bowl",
+      "Greek chicken gyro plate", "Shrimp pad thai with lime", "Beef tacos and black beans", "Lentil coconut curry"];
+    const catalog = Object.fromEntries([...dishes, "Shrimp pad thai", "Black beans"].map((name) => [name.toLowerCase(), false]));
+    const shown = await shownTo("dairy", catalog, question(...dishes));
+    expect([shown.kinds, shown.looked.length <= CARD_LOOKUPS]).toEqual([["ui"], true]);
+    // Three foods on each, with a word around them.
+    const plates = ["salmon rice broccoli", "chicken pasta spinach", "tofu noodles carrots", "beef potato kale", "turkey quinoa celery", "tuna bread cucumber", "pork beans cabbage", "shrimp couscous zucchini"].map((foods) => foods.split(" "));
+    const full = await shownTo("dairy", Object.fromEntries(plates.flat().map((food) => [food, false])), note("Your dinner can be bigger tonight."), question(...plates.map(([a, b, c]) => `Baked ${a} with ${b} and ${c} tonight`)));
+    expect([full.kinds, full.looked.length <= CARD_LOOKUPS]).toEqual([["ui"], true]);
+  });
+
+  it("shows a dish only when the dish itself is found, not when its words are", async () => {
+    for (const [short, long] of [["Salad", "Garden salad"], ["Cake", "Birthday cake"], ["Smoothie", "Power smoothie"], ["Salad", "Caesar salad"], ["Shake", "Chocolate shake"],
+      ["Parfait", "Granola fruit parfait"], ["Melt", "Tuna melt"], ["Latte", "Oat latte"]]) for (const around of ["*", "Your usual * tonight", "Some * with soup"]) {
+      const ask = { choice: around.replace("*", long), allergens: ["dairy"] }, base = [QUINOA, ...[short, "Caesar", "Chocolate", "Granola", "Fruit", "Tuna", "Oat", "Soup"].map((name, i) => dairy(name, `7${i}`, []))];
+      const shown = async (...more: ReturnType<typeof foodHit>[]) => (await answered({ ...ask, foods: [...base, ...more] })).kinds;
+      expect([ask.choice, await shown(), await shown(dairy(long, "79", [])), await shown(dairy(long, "79"))]).toEqual([ask.choice, [], ["ui"], []]);
+    }
+    // Two foods beside each other can be one dish.
+    const chips = [QUINOA, dairy("Fish", "71", []), dairy("Chips", "72", [])], ask = { choice: "Fish and chips", allergens: ["dairy"] };
+    expect([(await answered({ ...ask, foods: chips })).kinds, (await answered({ ...ask, foods: [...chips, dairy("Fish and chips", "73")] })).kinds]).toEqual([["ui"], []]);
+  });
+
+  it("reads a question together with each choice, and a choice without its punctuation", async () => {
+    const found = Object.fromEntries("flat white soft serve protein isolate good culture spring mix".split(" ").map((word) => [word, false]));
+    const asks = (ask: string, ...options: string[]) => shownTo("dairy", found, { part: "question", ask, options });
+    for (const [ask, choice] of [["Want a flat", "White"], ["Want some soft", "Serve"], ["Prefer protein", "Isolate"], ["Which one?", "Flat, white"], ["Which one?", "Soft / serve"]]) {
+      expect([ask, choice, (await asks(ask, "Quinoa", choice)).kinds]).toEqual([ask, choice, []]);
+    }
+    expect((await asks("Which one?", "Quinoa", "White")).kinds).toEqual(["ui"]);
+    // A heading is no part of the sentence below it.
+    expect((await shownTo("dairy", {}, { part: "note", eyebrow: "Recovery", text: "Drink water and sleep early tonight." })).kinds).toEqual(["ui"]);
+    // A food that only the two together name is looked up.
+    const half = { part: "question", ask: "Half", options: ["And half", "All of it"] };
+    expect([(await shownTo("sesame", { "half and half": true }, half)).kinds, (await shownTo("sesame", { "half and half": false }, half)).kinds]).toEqual([[], ["ui"]]);
+    // The same for a note with replies below it, and for a title above a question.
+    const replies = { part: "replies", options: ["White"] };
+    expect([(await shownTo("dairy", found, note("Have it flat"), replies)).kinds, (await shownTo("dairy", found, note("Have it plain"), replies)).kinds]).toEqual([[], ["ui"]]);
+  });
+
+  it("shows a choice only when it is a food that is found and fine, or a listed answer", async () => {
+    for (const choice of ["Smart Food", "Good Culture", "Frozen dessert", "Vegetable spread", "Protein blend", "Pain", "Pan", "Up & Go"]) {
+      const name = choice.toLowerCase().replace("&", "and"), shown = async (catalog: Record<string, boolean>) => (await shownTo("dairy", catalog, question("Quinoa", choice))).kinds;
+      expect([choice, await shown({}), await shown({ [name]: true }), await shown({ [name]: false })]).toEqual([choice, [], [], ["ui"]]);
+    }
+    // In a sentence the capitals say that it is a product.
+    expect((await shownTo("dairy", {}, note("Try a Good Culture cup tonight."))).kinds).toEqual([]);
+    expect((await shownTo("dairy", {}, note("A good culture of rest helps your next session."))).kinds).toEqual(["ui"]);
+    // A food that is free is not free of something.
+    expect([(await shownTo("peanut", {}, note("Get peanut free today"))).kinds, (await shownTo("peanut", {}, question("Peanut-free snacks", "Yes"))).kinds]).toEqual([[], ["ui"]]);
+  });
+
+  it("shows an answer of a few words, or a longer name, only when no food that is against the rules goes by it", async () => {
+    const kinds = async (choice: string, parts: unknown[], name: string, ...more: ReturnType<typeof foodHit>[]) => Promise.all([[], ["dairy"]].map(async (tags) =>
+      (await answered({ foods: [QUINOA, ...more, ...["Rice", "Bangers", "Mash", "Chicken"].map((each, i) => dairy(each, `6${i}`, [])), dairy(name, "74", tags)], choice, parts, allergens: ["dairy"], search: "salad" })).kinds));
+    for (const [name, choice] of [["Boost Protein", "Boost protein"], ["Some So Good", "Some so good snacks"], ["Bangers and mash", "Rice with bangers and mash"], ["Rest Day", "Rest day"]]) {
+      expect([choice, await kinds(choice, [question("Quinoa", choice)], name)]).toEqual([choice, [["ui"], []].map((shown) => choice.startsWith("Some") ? ["ui"] : shown)]);
+    }
+    expect(await kinds("", [{ part: "note", eyebrow: "Try Good Culture Tonight", text: "It helps with your protein." }], "Good Culture")).toEqual([["ui"], []]);
+    // A search has found the caesar salad, and the one with chicken is another dish.
+    expect(await kinds("", [note("A chicken caesar salad fits your dinner.")], "Chicken caesar salad", dairy("Salad, Caesar", "73", []))).toEqual([["ui"], []]);
+  });
+
+  it("does not take a food for checked because the one without gluten is, and reads a food free answer as one", async () => {
+    const foods = [QUINOA, dairy("Gluten-Free Bread", "71", []), dairy("Bread", "72")], ask = (choice: string) => answered({ foods, choice, allergens: ["dairy"], search: "gluten-free bread", parts: [question("Gluten-free bread", choice)] });
+    expect([(await ask("Quinoa")).kinds, (await ask("Bread")).kinds, (await ask("Dairy free")).kinds, (await ask("Dairy")).kinds]).toEqual([["ui"], [], ["ui"], []]);
+  });
+
+  it("reads two texts together for an allergy that only the two of them name", async () => {
+    const shown = async (...parts: unknown[]) => (await shownTo("spring mix", { mix: false }, ...parts)).kinds;
+    expect([await shown({ part: "question", ask: "Want a spring", options: ["Mix", "Quinoa"] }), await shown({ part: "note", eyebrow: "This spring", text: "Mix it up a little." }), await shown(question("Mix", "Quinoa"))]).toEqual([[], [], ["ui"]]);
+  });
+
+  it("does not show a food on the Avoid list, also when its name is an everyday word", async () => {
+    const coffee = allowedHit("Coffee", { foodRefId: uid("75") });
+    for (const [name, choice] of [["Sugars, granulated", "Coffee with sugar"], ["Salt, table", "Coffee and salt"], ["Alcohol", "Coffee, no alcohol"]]) {
+      const food = (prefStatus: "avoid" | "eats") => ({ foods: [QUINOA, coffee, allowedHit(name, { foodRefId: uid("76"), prefStatus })], choice });
+      expect([choice, (await answered(food("eats"))).kinds, (await answered(food("avoid"))).kinds]).toEqual([choice, ["ui"], []]);
+    }
+  });
+
+  it("compares the card with the names on the Avoid list, which no lookup would find", async () => {
+    const foods = ["Oats", "Milk", "Salad", "Bacon sandwich", "Granola", "Chicken breast"].map((name, i) => allowedHit(name, { foodRefId: uid(`6${i}`) })).concat(QUINOA);
+    for (const [name, choice] of [["Spring Mix", "A big spring mix"], ["Protein Oats", "Protein oats"], ["Muscle Milk", "Muscle milk"], ["Garden Salad", "Garden salad"], ["BLT", "A BLT"], ["Granola, low fat", "Low-fat granola"],
+      ["Mom’s Mix", "Mom's mix"], ["Grab & Go Mix", "A grab and go mix"], ["Big Easy Morning Mix Plus", "Big easy morning mix plus"],
+      ["Alcohol", "An alcoholic drink"], ["Sugars, granulated", "Something sugary"], ["Salt, table", "A salty snack"]]) {
+      const said = { foods, choice, parts: [note(choice)] };
+      expect([choice, (await answered(said)).kinds, (await answered({ ...said, tables: avoids(name) })).kinds]).toEqual([choice, ["ui"], []]);
+    }
+    // A mark on one food does not take ordinary words, or another food, away.
+    const tables = avoids("7 Up", "Take 5", "100 Grand", "Water, tonic", "Salt, table", "Fat, beef tallow", "Chicken breast, deli", "Candies, hard", "Apricots, dried", "花生");
+    for (const choice of ["Warm up first", "Take a walk", "A grand plan", "Drink more water", "A low-salt lunch", "Less fat", "Healthy fats", "Chicken tonight", "A hard run", "Something grilled"]) {
+      expect([choice, (await answered({ foods: [...foods, allowedHit("Chicken", { foodRefId: uid("59") })], choice, parts: [note(choice)], tables })).kinds]).toEqual([choice, ["ui"]]);
+    }
+    // The search shows three foods at most, so an avoided one can be the fourth: every word and every short form is compared with the list.
+    for (const [name, choice] of [["Halloumi", "Halloumi"], ["Cheese, cheddar", "Cheddar cheese"], ["Cheese, cheddar, sharp", "Cheddar cheese"], ["Cheese, cheddar, sharp", "Cheddar"], ["Cheese, cheddar, sharp", "Some sharp cheddar cheese"],
+      ["Nuts, almonds", "Almonds"], ["Fish, salmon, Atlantic", "Salmon with rice"], ["Chicken breast, deli", "Chicken breast"], ["Rice, wild", "Rice"], ["Rice", "Rice cakes"], ["Rice", "Rice cakes and rice"], ["Squash, zucchini", "Zucchini"]]) {
+      const three = [1, 2, 3].flatMap((n) => [choice, "Salmon", "Rice", "Rice cakes", "Cheddar cheese", "Sharp cheddar cheese"].map((each, i) => allowedHit(each, { foodRefId: uid(`5${n}${i}`) }))), ask = { foods: [QUINOA, ...three], choice };
+      expect([choice, (await answered(ask)).kinds, (await answered({ ...ask, tables: avoids(name) })).kinds]).toEqual([choice, ["ui"], []]);
+    }
+    expect((await answered({ foods: [QUINOA, allowedHit("Rice cakes", { foodRefId: uid("58") })], choice: "Rice cakes", tables: avoids("Rice, wild") })).kinds).toEqual(["ui"]);
+    // However it is cooked, and in any order of its words.
+    for (const [name, choice] of [["Shrimp, cooked", "Grilled shrimp"], ["Salmon, Atlantic farmed, cooked", "Baked salmon"], ["Nuts, almonds", "Roasted almonds"], ["Egg, whole, large", "Fried eggs"], ["Candies, chocolate, dark", "Dark chocolate"],
+      ["Alcoholic beverage, wine, red", "Red wine"], ["Cheddar cheese", "Cheddar"], ["Nuts, cashew nuts", "Cashews"], ["Cereals ready-to-eat, KELLOGG'S RICE KRISPIES", "Rice Krispies"], ["2% milk", "Milk 2%"],
+      ["Bacon, cooked", "Crispy bacon"], ["Fish, cod, Atlantic", "Breaded cod"], ["Mushrooms, raw", "Stuffed mushrooms"], ["Salad dressing, ranch", "Ranch dressing"], ["Whiskey, bourbon", "Whiskeys"], ["Mung beans (moong dal), cooked", "Mung beans"], ["Chapati (roti)", "Roti"], ["Fried rice", "Fried rice"]]) {
+      const ask = { foods: [QUINOA, allowedHit(choice, { foodRefId: uid("56") }), allowedHit("Milk", { foodRefId: uid("55") }), allowedHit("Rice", { foodRefId: uid("54") }), allowedHit("Beans", { foodRefId: uid("53") })], choice };
+      expect([choice, (await answered(ask)).kinds, (await answered({ ...ask, tables: avoids(name) })).kinds]).toEqual([choice, ["ui"], []]);
+    }
+    for (const [name, choice] of [["Banana bread", "Banana"], ["Potatoes, baked", "Sweet potato"], ["Milk, chocolate", "Oat milk"], ["Fried rice", "Rice"], ["Smoked salmon", "Salmon"], ["Cream cheese", "Cream"]]) {
+      expect([choice, (await answered({ foods: [QUINOA, allowedHit(choice, { foodRefId: uid("56") })], choice, tables: avoids(name) })).kinds]).toEqual([choice, ["ui"]]);
+    }
+    // A search of this turn has found this very one, and it is not the one from the deli.
+    expect((await answered({ foods, choice: "Chicken breast", search: "chicken breast", tables: avoids("Chicken breast, deli") })).kinds).toEqual(["ui"]);
+    const seen = async (choice: string, name: string) => (await answered({ foods: [QUINOA, allowedHit(choice, { foodRefId: uid("53") })], choice, search: choice, tables: avoids(name) })).kinds;
+    expect([await seen("Rice krispies", "Rice, wild"), await seen("Grilled shrimp", "Shrimp, cooked")]).toEqual([["ui"], []]);
+    // It has to be that very name: roasted almonds that are fine say nothing about the almonds.
+    for (const [name, found, choice] of [["Nuts, almonds", "Roasted almonds", "Almonds"], ["Chocolate milk, low fat", "Milk chocolate", "Chocolate milk"]]) {
+      const both = [found, choice].map((each, i) => allowedHit(each, { foodRefId: uid(`5${i + 1}`) })), ask = { foods: [...both, QUINOA], choice, search: found, parts: [question(found, choice)] };
+      expect([choice, (await answered(ask)).kinds, (await answered({ ...ask, tables: avoids(name) })).kinds]).toEqual([choice, ["ui"], []]);
+    }
+    // Everyday words that only look like the food.
+    for (const [name, text] of [["Wine", "That is a win for today."], ["Cod", "Your code is ready."], ["Bass, striped", "Build a solid base this month."], ["Dried fruit", "Drink some water with fruit."], ["Raw vegetables", "Fill half your plate with vegetables."]]) {
+      expect([text, (await answered({ foods: [QUINOA, allowedHit("Fruit", { foodRefId: uid("52") })], choice: "", parts: [note(text)], tables: avoids(name) })).kinds]).toEqual([text, ["ui"]]);
+    }
+    // The list is compared with a question and its choices together.
+    const split = { foods: [QUINOA, allowedHit("Mix", { foodRefId: uid("57") })], choice: "Mix", parts: [{ part: "question", ask: "Want a spring", options: ["Quinoa", "Mix"] }] };
+    expect([(await answered(split)).kinds, (await answered({ ...split, tables: avoids("Spring Mix") })).kinds]).toEqual([["ui"], []]);
+    // The list cannot be read, or one name on it cannot. A card without words of its own needs no list.
+    const spring = { foods, choice: "A big spring mix", parts: [note("A big spring mix")] };
+    expect((await answered(spring)).kinds).toEqual(["ui"]);
+    expect((await answered({ ...spring, tables: avoids("Butter", null) })).kinds).toEqual([]);
+    expect((await answered({ ...spring, parts: [{ part: "link", page: "train" }], tables: avoids(null) })).kinds).toEqual(["ui"]);
+    expect((await answered({ ...spring, onFrom: (table) => { if (table === "user_food_prefs") throw new Error("no answer"); } })).kinds).toEqual([]);
+  });
+
+  it("does not ask to tap a card that is left out", async () => {
+    const foods = [QUINOA, dairy("Halloumi", "79")], text = "Your morning looks good. Tap the ones that look good.";
+    expect((await answered({ foods: [QUINOA], choice: "More protein", allergens: ["dairy"], text })).text).toBe(text);
+    const without = await answered({ foods, choice: "Halloumi", allergens: ["dairy"], text });
+    expect(without).toEqual({ kinds: [], text: "I left out the card that I made for this, because I could not check every food on it against your food rules. "
+      + "Can you tell me in your own words what you need?" });
+  });
+
+  it("looks nothing up for a card about the day, and does not show one with more foods than it can check in time", async () => {
+    const plain = await shownTo("peanut", {}, note("Your new squat PB is a big step. Boost your energy with a snack before the next session, and sleep early."),
+      question("More protein", "2 fat-free snacks", "Something Italian", "Move lunch to 1:30 pm"));
+    // Only an answer of a few words is looked up, because it can be the name of a product.
+    expect([plain.kinds, plain.looked]).toEqual([["ui"], ["move lunch"]]);
+    const wordy = (from: number) => note(Array.from({ length: 34 }, (_, i) =>
+      `w${String.fromCharCode(97 + ((i + from) % 26))}${String.fromCharCode(97 + Math.floor((i + from) / 26))}x`).join(" "));
+    expect(await shownTo("dairy", {}, wordy(0), wordy(34))).toEqual({ kinds: [], looked: [] });
   });
 });

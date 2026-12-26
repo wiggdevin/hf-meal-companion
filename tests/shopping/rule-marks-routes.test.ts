@@ -43,7 +43,13 @@ import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { MAX_RECORDS, refreshFoodRecalls, reportDate, toRow, windowStart } from "@/lib/server/food-recalls";
 import { readRecallAlerts } from "@/lib/server/recall-alerts";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
+import { groupAlerts } from "@/lib/shopping/recall-client";
 import { withShoppingRuleMarks } from "@/lib/shopping/rule-marks";
+import type { ShoppingLine } from "@/lib/shopping/types";
+import { weekFoods } from "@/lib/shopping/week/foods";
+import { newSaveJob, saveWeek, type SavePorts } from "@/lib/shopping/week/save";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { defaultShoppingDraft } from "@/lib/shopping/contracts";
 
 type Marked = { name: string; ruleMark: unknown };
 const pParams = { params: Promise.resolve({ id: PERIOD_ID }) };
@@ -335,6 +341,22 @@ describe("food-recalls cron, refreshFoodRecalls, GET /api/shopping/recalls, and 
     await expect(refreshFoodRecalls(mocks.admin as never, { now: NOW, fetchImpl: vi.fn().mockResolvedValue(pg([rc(1)])) }))
       .rejects.toThrow(/written/);
   });
+  it("shows a recall report on a food that the guided sheet saved, and on none that has no record", async () => {
+    const liked = [["Yogurt", REF], ["Kefir", null]].map(([name, foodRefId]) => ({ name: name!, why: "starred" as const, role: null, mark: null,
+      identity: foodRefId ? { foodRefId, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased" as const, variantKey: "as_purchased" } : null }));
+    const { foods } = weekFoods({ parts: [], liked, avoid: [], pantry: [], listed: [], people: 1, metric: false }), lines: ShoppingLine[] = [];
+    const add: SavePorts["add"] = async (periodId, name, id, _account, extra) => {
+      const line = { id, periodId, name, origin: "manual", identity: extra?.identity ?? null } as ShoppingLine; lines.unshift(line); return line;
+    };
+    try {
+      await saveWeek({ account: bindAccount("u1"), job: newSaveJob(PERIOD), draft: defaultShoppingDraft("2026-10-10", "UTC"), storePlaceId: null, ports: { create: vi.fn(), add },
+        picks: foods.map((f) => ({ name: f.name, note: null, suggested: f.ticked, identity: f.identity })) });
+    } finally { unbindAccount(); }
+    mocks.getPeriod.mockResolvedValueOnce({ period: { id: PERIOD }, lines, purchaseWindows: [], readComplete: true });
+    const { alerts } = await (await callApi()).json(), shown = groupAlerts(alerts, "line", lines);
+    expect(lines.map((l) => [l.name, l.identity?.catalogFoodRevisionId, shown.get(l.id)?.map((a) => a.recallNumber)]).sort())
+      .toEqual([["Kefir", null, undefined], ["Yogurt", null, ["F-0002-2026"]]]);
+  });
   it("handles GET /api/shopping/recalls errors, scoping, paging, pantry-only, window, GTIN, and ref guards", async () => {
     for (const t of ["food_refs", "catalog_barcodes", "food_recalls"]) {
       tables = { ...happy(), [t]: { rows: [], error: { code: "57014" } } };
@@ -360,9 +382,11 @@ describe("food-recalls cron, refreshFoodRecalls, GET /api/shopping/recalls, and 
     expect([calls.find((c) => c.method === "gte")!.args[0], calls.find((c) => c.method === "lte")!.args[0]])
       .toEqual(["report_date", "report_date"]);
     mocks.getPeriod.mockResolvedValueOnce({
-      period: { id: PERIOD }, lines: [{ id: "l1", origin: "manual", identity: idObj }], purchaseWindows: [], readComplete: true,
+      period: { id: PERIOD }, purchaseWindows: [], readComplete: true,
+      lines: [{ id: "typed", origin: "manual", identity: null }, { id: "named", origin: "manual", identity: { ...idObj, foodRefId: null } },
+        { id: "bundled", origin: "manual", identity: { ...idObj, foodRefId: null, foodDbId: "yogurt" } }, { id: "l2", origin: "manual", identity: idObj }],
     });
-    expect((await (await callApi()).json()).alerts.map((a: { kind: string }) => a.kind)).toEqual(["pantry"]);
+    expect((await (await callApi()).json()).alerts.map((a: { kind: string; id: string }) => `${a.kind}:${a.id}`)).toEqual(["line:l2", "pantry:p1"]);
     mocks.getPeriod.mockClear(); const po = await (await callApi("")).json();
     expect([po.periodId, po.alerts.map((a: { kind: string }) => a.kind), mocks.getPeriod.mock.calls.length]).toEqual([null, ["pantry"], 0]);
     const many = Array.from({ length: 1100 }, (_, i) => ({ id: `p${i}`, identity: idObj }));

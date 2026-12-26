@@ -21,14 +21,6 @@ export const listName = (p: Pick<ShoppingPeriod, "title" | "startDate" | "endDat
   p.title?.trim() || `List for ${compactRange(p.startDate, p.endDate)}`;
 export const cycleOrder = <T extends Pick<ShoppingPeriod, "startDate" | "endDate" | "updatedAt">>(periods: readonly T[]): T[] =>
   [...periods].sort(compareLists);
-export function stepList<T extends Pick<ShoppingPeriod, "id" | "startDate" | "endDate" | "updatedAt">>(
-  periods: readonly T[], currentId: string | null, step: 1 | -1,
-): T | null {
-  const order = cycleOrder(periods);
-  if (!order.length) return null;
-  const at = order.findIndex((r) => r.id === currentId);
-  return at < 0 ? order[0] : order[at + step] ?? null;
-}
 export const newListDates = (span: NewListSpan, today: string, custom?: { startDate: string; endDate: string }) =>
   span === "next_week" ? { startDate: addDays(today, 7), endDate: addDays(today, 13) }
     : span === "custom" && custom ? custom : { startDate: today, endDate: addDays(today, 6) };
@@ -40,5 +32,3 @@ export function newListProblem(dates: { startDate: string; endDate: string }): s
   if (span < 0) return "Through must be on or after From.";
   return span > MAX_LIST_SPAN_DAYS ? "A list can cover a year at most." : null;
 }
-export const progressLine = (itemCount: number, checkedCount: number) =>
-  itemCount === 0 ? "No items yet" : `${itemCount} ${itemCount === 1 ? "item" : "items"} · ${checkedCount} in cart`;
