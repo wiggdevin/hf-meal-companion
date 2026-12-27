@@ -41,6 +41,11 @@ describe("a food that is named after a dairy food and has none", () => {
       expect([text, (await check(text, foods)).held]).toEqual([text, [[food, "avoid_list"]]]);
   });
 
+  it("does not read two lines of a list as one name", async () => {
+    for (const [text, food] of [["Have:\nOat\nMilk", "milk"], ["Have:\nPeanut\nButter", "butter"]] as const)
+      expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
+  });
+
   it("does not take another food for it when the name goes on", async () => {
     for (const [text, food] of [["Have peanut butter fudge.", "butter"], ["Have a peanut butter cup.", "butter"], ["Have oat milk kefir.", "milk"]] as const)
       expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
