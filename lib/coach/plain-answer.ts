@@ -2,14 +2,14 @@
 // logged, and that a photo helps. A sentence has to have one of the forms below from its first word to its last. So no wording can call the food
 // fine, say what is not in it, or tell them to eat it: such a sentence has no form here, and is left out.
 import { foodNameKey } from "@/lib/coach/food-names";
-import { type LogAction, saysClaim } from "@/lib/coach/own-food";
+import { type LogAction, saysClaim, statedIn } from "@/lib/coach/own-food";
 import { lexiconSpans } from "@/lib/coach/reply-mentions";
 
 /** What stands in for an answer that had nothing plain to say. */
 export const RECORD_READY = "Your food record is ready.", ASK_SIZE = "Tell me the size or the grams, and I\u2019ll log it.";
 
-// `f` stands for a food. An amount never starts with 0: "0 g milk" says what is not in it.
-const N = "[1-9]\\d*(?:[.,:]\\d+)*", ABOUT = "(?:(?:about|around|roughly|approximately|near|close to) )?";
+// `f` stands for a food. An amount never starts with 0: "0 g milk" says what is not in it. "12:30" is a time, and no amount.
+const N = "[1-9]\\d*(?:[.,]\\d+)*", ABOUT = "(?:(?:about|around|roughly|approximately|near|close to) )?";
 const AMOUNT = `${ABOUT}${N} ?(?:kcal|calories|g|grams?|ml|oz)(?: (?:of )?(?:protein|carbs|fat))?`, AMOUNTS = `${AMOUNT}(?:,? (?:and |or )?${AMOUNT})*`;
 const THING = `f|a|an|the|your|my|this|that|of|with|and|plus|or|usual|typical|normal|regular|medium|big|small|large|half|quarter|whole|full|few|couple|one|two|three|four|five|six|about|around|roughly|bowls?|cups?|plates?|glass|glasses|mug|jar|pot|slices?|pieces?|servings?|portions?|grams?|g|ml|oz|${N}(?:g|ml|oz)?`;
 // No word stands twice in a list, and one comma at most between two: so a sentence can be read in one way only, and quickly.
@@ -46,12 +46,22 @@ const LONGEST = 260;
 const fits = (part: string, asks: boolean) => SAYS.test(part) || (asks && ASKS.test(part));
 const everyPart = (text: string, between: RegExp, asks: boolean) => text.split(between).every((part) => fits(part.replace(/^(?:and|so|but) /, ""), asks));
 
+/** Each amount of a sentence is that of the food that it stands before, or that of the whole log. */
+function rightAmounts(sentence: string, { title, items }: LogAction): boolean {
+  const wordsOf = (text: string) => foodNameKey(text).split(" "), parts = items.map((item) => ({ ...item, words: wordsOf(item.name) })), all = items.reduce((sum, item) => sum + item.grams, 0);
+  return [...sentence.matchAll(/(\d[\d.,]*) ?(g|grams?|ml|oz)\b(?! (?:of )?(?:protein|carbs|fat)\b)([^\d,:;]*)/g)].every(([, amount, unit, after]) => {
+    const said = Number(amount.replace(/,(?=\d{3}\b)/g, "").replace(",", ".")) * (unit === "oz" ? 28.35 : 1), next = wordsOf(after);
+    const dish = next.some((word) => wordsOf(title ?? "").includes(word) && !parts.some((part) => part.words.includes(word))), these = dish ? [] : parts.filter((part) => next.some((word) => part.words.includes(word)));
+    return (these.length ? these.map((part) => part.grams) : [all]).some((grams) => Math.abs(grams - said) <= (unit.startsWith("g") ? 0 : grams / 10));
+  });
+}
+
 /**
  * The sentences of `reply` that have such a form. `names` are the unchecked foods; without them, only the foods in `logs` can be named, because
  * another food of the reply was held back. `confirmed` holds the sentences that match the log word by word, amounts too.
  */
 export function plainAnswer(reply: string, asked: readonly string[], names: readonly string[], logs: readonly LogAction[], confirmed: readonly string[]): string {
-  const wordsOf = (texts: readonly string[]) => texts.flatMap((text) => foodNameKey(text.replace(/\u2019/g, "'")).split(" ")), theirs = new Set(wordsOf(asked));
+  const wordsOf = (texts: readonly string[]) => texts.flatMap((text) => foodNameKey(text.replace(/\u2019/g, "'")).split(" ")), theirs = new Set(wordsOf(statedIn(asked)));
   const held = wordsOf([...names, ...(names.length ? asked : []).flatMap((text) => lexiconSpans(wordsOf([text])).map((span) => span.name)), ...logs.flatMap((log) => log.items.map((item) => item.name))]);
   const known = new RegExp(`^(?:${THING}|in|on|for|to)$`), foods = new Set([...held, ...wordsOf(logs.flatMap((log) => log.title ?? [])).filter((word) => theirs.has(word) || held.includes(word))].filter((word) => !known.test(word) && !saysClaim(word)));
   return reply.split(/(?<=[.!?])\s+/).filter((sentence) => {
@@ -60,7 +70,7 @@ export function plainAnswer(reply: string, asked: readonly string[], names: read
     if (rest.length > LONGEST || (rest !== said && !ABOUT_LOG.test(rest))) return false;
     const form = rest.replace(/[\p{L}%'-]+/gu, (word) => foods.has(word) ? "f" : word === "f" ? "?" : word).replace(/\bf(?: f)+\b/g, "f");
     if (!fits(form, asks) && !everyPart(form, /\s*[:;]\s+/, asks) && !everyPart(form, /\s*[,:;]\s+|\s+(?=(?:and|but|so) (?:i|tell|how|what|tap|send|use)\b)/, asks)) return false;
-    const grams = /\blog(?:ged)?\b/.test(form) && logs.length ? [...form.matchAll(/(\d+(?:\.\d+)?) ?(?:g|grams?)\b(?! (?:of )?(?:protein|carbs|fat)\b)/g)].map(([, amount]) => Number(amount)) : [];
-    return !grams.length || confirmed.includes(sentence) || (grams.length === 1 && logs.some((log) => log.items.reduce((sum, item) => sum + item.grams, 0) === grams[0]));
+    if (!logs.length) return !/^i(?:'ve| have)? (?:put|added)\b/.test(form);
+    return asks || confirmed.includes(sentence) || /\bif\b|^(?:a|an|one) /.test(form) || logs.some((log) => rightAmounts(rest, log));
   }).join(" ");
 }
