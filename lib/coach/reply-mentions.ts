@@ -3,6 +3,7 @@ import raw from "@/lib/food-db.json";
 import { catalogNameMatches } from "@/lib/coach/food-names";
 import { PREP_WORDS } from "@/lib/search/query";
 import { DISH_MARKERS } from "@/lib/search/rerank";
+import { namedAllergenHints } from "@/lib/policy/allergens";
 
 export const MAX_SWEEP_CANDIDATES = 6;
 const MIN_WORD_LENGTH = 3;
@@ -74,8 +75,21 @@ export const lexiconMentions = (text: string): string[] => [...new Set(lexiconSp
 export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
   spellings(phrase).some((form) => names.has(form));
 
+/**
+ * "Oat milk" is no milk, and "peanut butter" is no butter. Such a name is looked up as itself, so where it stands its last word is no food of
+ * its own. "Goat milk" stays milk, and so does the milk in "oats, milk".
+ */
+function withoutOtherKinds(text: string, names: ReadonlySet<string>): string {
+  let rest = text;
+  for (const name of names) {
+    const alone = name.includes(" ") ? namedAllergenHints(name.split(" ").at(-1)) : [], hints = alone.length ? namedAllergenHints(name) : [];
+    if (alone.length && !alone.some((key) => hints.includes(key))) rest = rest.replace(new RegExp(`(^|[^a-z'-])${name}(?![a-z'-])`, "gi"), "$1 x ");
+  }
+  return rest;
+}
+
 export function candidatePhrases(text: string, exclude: ReadonlySet<string>): string[] {
-  const tokens = words(text);
+  const tokens = words(withoutOtherKinds(text, exclude));
   const seen = new Set<string>();
   const out: string[] = [];
   for (let n = 1; n <= 3 && out.length < MAX_SWEEP_CANDIDATES; n++) {

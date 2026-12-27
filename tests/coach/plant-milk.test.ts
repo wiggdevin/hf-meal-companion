@@ -1,0 +1,42 @@
+import { describe, expect, it, vi } from "vitest";
+import { candidatePhrases } from "@/lib/coach/reply-mentions";
+import { EMPTY_PROFILE } from "@/lib/policy/constraints";
+import type { FoodHit } from "@/lib/coach/executors";
+import { allowedHit, foodHit, liveCheck, noAvoid, noRules, refId } from "./_w4c3_reply_harness";
+
+const DAIRY = { ...EMPTY_PROFILE, avoid_allergens: ["dairy"] };
+const dairy = (name: string, id: number) => foodHit({ name, foodRefId: refId(id), allergenTags: ["dairy"], checkedAllergens: ["dairy"] });
+const FOODS: [RegExp, FoodHit][] = [
+  [/^oat milk/, allowedHit("Oat milk", { foodRefId: refId(1) })], [/peanut butter/, allowedHit("Peanut butter", { foodRefId: refId(2) })], [/oats/, allowedHit("Oats", { foodRefId: refId(3) })],
+  [/goat milk/, dairy("Goat milk", 4)], [/milk/, dairy("Milk, whole", 5)], [/butter/, dairy("Butter", 6)],
+];
+/** The whole answer check, for an account whose rules leave dairy out. */
+async function check(text: string, foods = FOODS) {
+  const searchFoods = vi.fn(async (_user: string, query: string) => foods.filter(([words]) => words.test(query)).slice(0, 1).map(([, hit]) => hit));
+  const got = await liveCheck({ userId: "u1", text, named: [], draft: null, actions: [], evidence: {}, profile: DAIRY }, { searchFoods, hasAvoidFoods: noAvoid, profileRules: noRules });
+  return { content: got.content, held: got.replaced?.held?.map((h) => [h.name, h.reason]) };
+}
+
+describe("a food that is named after a dairy food and has none", () => {
+  it("is not taken for milk or butter", async () => {
+    for (const text of ["Oat milk is a good swap.", "Use oat milk in it.", "Peanut butter goes well with it.", "Swap it for oat milk and peanut butter."])
+      expect(await check(text)).toEqual({ content: text, held: undefined });
+  });
+
+  it("still has to pass by itself", async () => {
+    const got = await check("Use oat milk in it.", FOODS.slice(1));
+    expect(got.held?.map(([name]) => name)).toEqual(["oat milk"]);
+    expect(got.content).not.toContain("Milk has dairy");
+  });
+
+  it("does not hide the milk or butter that stands next to it", async () => {
+    for (const [text, food] of [["Use milk in it.", "milk"], ["Use oat milk, or milk.", "milk"], ["Have oats, milk and berries.", "milk"], ["Have goat milk.", "goat milk"], ["Peanut butter, then butter.", "butter"]] as const)
+      expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
+  });
+
+  it("leaves the words around it to be looked up", () => {
+    const names = new Set(["oat milk", "goat milk"]);
+    expect(candidatePhrases("Stir oat milk into skyr", names)).toEqual(["stir", "skyr", "into skyr"]);
+    expect(candidatePhrases("Stir goat milk into skyr", names)).toContain("milk");
+  });
+});
