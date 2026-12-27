@@ -125,10 +125,12 @@ describe("GET|POST /api/jobs/billing-events", () => {
     for (const [k, v] of [["MEMBERSHIP_ENABLED", "1"], ["VERCEL_ENV", "production"], ["CRON_SECRET", "cron-secret"]]) vi.stubEnv(k, v);
   });
 
-  it("answers 404 with membership off or in a preview, before any query", async () => {
+  it("with membership off or in a preview tells the schedule so and everybody else 404, before any query", async () => {
     for (const [k, v] of [["MEMBERSHIP_ENABLED", ""], ["VERCEL_ENV", "preview"]]) {
       vi.stubEnv("MEMBERSHIP_ENABLED", "1"); vi.stubEnv("VERCEL_ENV", "production"); vi.stubEnv(k, v);
-      expect([(await GET(cronReq(url, "GET", "cron-secret"))).status, (await POST(cronReq(url, "POST", "cron-secret"))).status]).toEqual([404, 404]);
+      const scheduled = [await GET(cronReq(url, "GET", "cron-secret")), await POST(cronReq(url, "POST", "cron-secret"))];
+      expect([scheduled.map((r) => r.status), await scheduled[0].json()]).toEqual([[200, 200], { on: false }]);
+      expect([(await GET(cronReq(url, "GET"))).status, (await POST(cronReq(url, "POST", "wrong"))).status]).toEqual([404, 404]);
     }
     expect([hit.mock.calls, adminCalls.mock.calls]).toEqual([[], []]);
   });

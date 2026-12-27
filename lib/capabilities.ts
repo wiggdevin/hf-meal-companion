@@ -1,10 +1,14 @@
 import "server-only";
+import { householdEnabled, membershipEnabled } from "@/lib/billing/config";
 import { enabledMethods, type CaptureMethod } from "@/lib/capture/flags";
 export type AppCapabilities = {
   coach: boolean;
   scan: boolean;
   captureMethods: CaptureMethod[];
   device?: { enabled: boolean; ouraConfigured: boolean };
+  /** Only there while switched on: without them Settings asks the server nothing about membership. */
+  membership?: true;
+  household?: true;
 };
 type CapabilityEnv = Record<string, string | undefined>;
 function enabled(value: string | undefined): boolean {
@@ -21,5 +25,7 @@ export function readAppCapabilities(env: CapabilityEnv): AppCapabilities {
     captureMethods: enabledMethods(env.CAPTURE_METHODS ?? ""),
     device: { enabled: healthEnabled, ouraConfigured: healthEnabled &&
       Boolean(env.OURA_CLIENT_ID && env.OURA_CLIENT_SECRET && env.OURA_REDIRECT_URI) },
+    ...(membershipEnabled(env) && { membership: true as const }),
+    ...(householdEnabled(env) && { household: true as const }),
   };
 }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Household from "@/components/billing/Household";
+import { useCapabilities } from "@/components/CapabilitiesProvider";
 import HealthSourcesSheet from "@/components/HealthSources";
 import ExportCard from "@/components/ExportCard";
 import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
@@ -45,7 +46,7 @@ const ROWS = ["goals", "schedule", "food", "coach-memory", "health", "account"] 
 
 export default function SettingsPage() {
   const state = useSettingsController(), row = useOpenRows(state !== null, ROWS), sync = useSyncStatus(), reminders = useHasMealReminders();
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false), { membership, household } = useCapabilities();
   if (!state) return null;
 
   const { store, settings, daily, targetsStatus, trainingResolved: training, restResolved: rest, saveError, targetSheetOpen, targetInitial, floors } = state;
@@ -98,7 +99,7 @@ export default function SettingsPage() {
       </SettingsRow>
       <RemindersRow />
     </div></CardFrame>
-    <MembershipCard /><Household />
+    {membership && <MembershipCard />}{household && <Household />}
     <NoticeTurn message={saveError}><ActionFeedbackToast notice={saveError ? { tone: "error", message: saveError } : null} onDismiss={state.clearSaveError} /></NoticeTurn>
     {state.bodySheetOpen && daily?.response && <HealthSourcesSheet sources={daily.response.sources}
       onClose={() => state.setBodySheetOpen(false)} onChanged={state.loadSources} />}

@@ -533,7 +533,7 @@ describe("with membership off", () => {
       "email_deliveries", "membership_claim_notice", "support_cases", "support_receive", "campaign_visits"]));
   });
 
-  it.each(OFF)("every route answers 404 and asks nothing: %s", async (_name, settings) => {
+  it.each(OFF)("every route answers 404, only the schedule hears that it is off, and none asks anything: %s", async (_name, settings) => {
     set(settings);
     for (const file of ROUTES) {
       const route = await load(file);
@@ -544,7 +544,10 @@ describe("with membership off", () => {
           const req = new Request(`https://app.test/${file}`, { method, ...(method === "GET" ? {} : { body: "{}" }),
             headers: { authorization: `Bearer ${key}`, "stripe-signature": "t=1,v1=x", "content-type": "application/json", ...FROM } });
           const res = await (route[method] as (r: Request, c: object) => Promise<Response>)(req, { params: Promise.resolve({}) });
-          expect(res.status, `${method} ${file}`).toBe(404);
+          // The schedule runs also with the switch off, and that is no failed run.
+          const scheduled = file.startsWith("app/api/jobs/") && key === READY.CRON_SECRET;
+          expect(res.status, `${method} ${file}`).toBe(scheduled ? 200 : 404);
+          if (scheduled) expect(await res.json(), file).toEqual({ on: false });
         }
       }
     }

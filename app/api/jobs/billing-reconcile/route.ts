@@ -18,7 +18,11 @@ const BUDGET_MS = 200_000;
 async function run(req: Request): Promise<Response> {
   const startedAt = Date.now();
   return runNoStore(async () => {
-    if (!membershipEnabled()) throw new HttpError(404, "not_found", "No such route.");
+    if (!membershipEnabled()) {
+      // The schedule runs also with the switch off: that is no failed run. Everybody else learns nothing.
+      if (cronSecretOk(req)) return noStoreJson({ on: false });
+      throw new HttpError(404, "not_found", "No such route.");
+    }
     assertCronSecret(cronSecretOk(req));
     await enforceRateLimit("jobs:billing-reconcile", 12, 3600);
     const deps = { provider: stripeProvider(), admin: adminClient() };

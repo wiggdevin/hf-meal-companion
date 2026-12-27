@@ -39,15 +39,16 @@ describe("periods", () => {
 
 describe("GET|POST /api/jobs/billing-reconcile", () => {
   const url = "https://app.test/api/jobs/billing-reconcile";
-  it("answers 404 when switched off or in a preview, and 401 without the job secret, before any query", async () => {
+  it("switched off or in a preview tells the schedule so and everybody else 404, and answers 401 without the job secret, before any query", async () => {
     const { GET, POST } = await import("@/app/api/jobs/billing-reconcile/route");
     vi.stubEnv("CRON_SECRET", "cron-secret");
     const both = async (secret?: string) => [(await GET(cronReq(url, "GET", secret))).status, (await POST(cronReq(url, "POST", secret))).status];
     expect([await both(), await both("wrong")]).toEqual([[401, 401], [401, 401]]);
     vi.stubEnv("VERCEL_ENV", "preview");
-    expect(await both("cron-secret")).toEqual([404, 404]);
+    expect([await both("cron-secret"), await both(), await both("wrong")]).toEqual([[200, 200], [404, 404], [404, 404]]);
     vi.stubEnv("VERCEL_ENV", "production"); vi.stubEnv("MEMBERSHIP_ENABLED", "");
-    expect(await both("cron-secret")).toEqual([404, 404]);
+    expect([await both("cron-secret"), await both(), await both("wrong")]).toEqual([[200, 200], [404, 404], [404, 404]]);
+    expect(await (await GET(cronReq(url, "GET", "cron-secret"))).json()).toEqual({ on: false });
     expect(routeCalls.admin).not.toHaveBeenCalled();
   });
 });
