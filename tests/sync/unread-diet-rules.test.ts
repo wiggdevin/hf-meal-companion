@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountHandle } from "@/lib/device/account";
 import { saveBodyProfile } from "@/lib/body-profile-client";
 import { pullChanges, pushOutbox } from "@/lib/sync/client";
-import { allOps, getRow, setCursor } from "@/lib/sync/idb";
+import { allOps, getMeta, getRow, putMeta, putOp, putRow, setCursor } from "@/lib/sync/idb";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
+import { BASELINE_KEY, payloadOf, settingsMirror, type SettingsBaseline, type SettingsIntent, type SettingsOp } from "@/lib/sync/settings-intents";
 import { setGoal } from "@/lib/water-client";
 import { dietPrefsWithWater, type WaterPrefs } from "@/lib/water-prefs";
 import { casServer, enqueueLegacy, FRESH_SETTINGS, gatedServerFetch, serverFetch, type CasServer } from "@/tests/body/cas-server-fixture";
@@ -109,6 +110,15 @@ describe("a settings change made before the saved settings were read", () => {
     h = await resetTestAccount(USER_A);
     await sync(a);
     expect(diet(a)).toEqual({ ...SAVED, water: { goal: "manual" } });
+  });
+
+  it("reads two changes in a row that waited without it as two edits", async () => {
+    const server = casServer(withDiet({ flags: ["no_peanuts"] }, 5));
+    await setCursor(h, 1);
+    await enqueueLegacy(h, withDiet({ flags: ["no_beef", "halal"] }), { base_rev: 4 });
+    await enqueueLegacy(h, withDiet({ flags: ["no_beef"] }), { base_rev: 4 });
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: ["no_peanuts", "no_beef"] });
   });
 });
 
@@ -215,5 +225,119 @@ describe("settings saved by another phone in the meantime", () => {
     await pullChanges(h, 0, { fetchFn: serverFetch(server) });
     await later(() => sync(server));
     expect(diet(server)).toEqual({ flags: [] });
+  });
+});
+
+describe("a change that the app version before left unsent", () => {
+  type Stored = { intents?: SettingsIntent[] };
+  /** As that version stored it: the whole rule list, without which rules were added and taken off. The oldest one kept only the values. */
+  const inOldForm = async (oldest = false) => {
+    const bare = <T extends Stored>(x: T): T => ({ ...x, intents: x.intents?.map((i) => (oldest ? { key: i.key, value: i.value } : { ...i, flags: undefined })) });
+    const base = bare((await getMeta<SettingsBaseline>(h, BASELINE_KEY))!), ops = (await allOps(h)).map((op) => bare(op as SettingsOp));
+    const sent = ops.find((op) => op.op_id === base.sent) ?? null;
+    await putMeta(h, BASELINE_KEY, base);
+    for (const op of ops) await putOp(h, op === sent ? op : { ...op, payload: payloadOf(base.row, sent?.intents ?? [], base.intents) });
+    await putRow(h, "user_settings", USER_SETTINGS_KEY, settingsMirror(base, sent));
+  };
+  const read = async (flags: string[]) => { const server = casServer(withDiet({ flags })); await sync(server, 1); return server; };
+
+  it.each([["is sent first", false], ["reads the saved settings first", true]])(
+    "adds and takes off only its own rules when the phone %s", async (_name, pullFirst) => {
+      const server = await read(["no_beef", "halal"]);
+      await setFlags(["no_beef", "no_eggs"]);
+      await inOldForm();
+      server.moveTo(withDiet({ flags: ["no_beef", "halal", "no_peanuts"] }, 5));
+      if (pullFirst) await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+      await sync(server);
+      expect(diet(server)).toEqual({ flags: ["no_beef", "no_peanuts", "no_eggs"] });
+    });
+
+  it("takes a rule off again that is in the change still on its way", async () => {
+    const server = await read(["no_beef"]);
+    await setFlags(["no_beef", "no_eggs"]);
+    await pushOutbox(h, { fetchFn: offline });
+    await setFlags(["no_beef"]);
+    await inOldForm();
+    server.moveTo(withDiet({ flags: ["no_beef", "no_peanuts"] }, 5));
+    await later(() => sync(server));
+    expect(diet(server)).toEqual({ flags: ["no_beef", "no_peanuts"] });
+  });
+
+  it("takes off no rule when the settings it was made on are gone", async () => {
+    const server = await read(["no_beef"]);
+    await setFlags(["no_beef", "no_eggs"]);
+    await pushOutbox(h, { fetchFn: offline });
+    server.moveTo(withDiet({ flags: ["no_beef", "no_peanuts"] }, 5));
+    await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+    await inOldForm();
+    await later(() => sync(server));
+    expect(diet(server)).toEqual({ flags: ["no_beef", "no_peanuts", "no_eggs"] });
+  });
+
+  it("takes off no rule for a change that waits behind one still on its way", async () => {
+    const server = await read(["no_beef"]);
+    await setFlags(["no_beef", "no_eggs"]);
+    await pushOutbox(h, { fetchFn: offline });
+    await setFlags(["no_beef", "no_eggs", "halal"]);
+    server.moveTo(withDiet({ flags: ["no_beef", "no_peanuts"] }, 5));
+    await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+    await inOldForm();
+    await later(() => sync(server));
+    expect(diet(server)).toEqual({ flags: ["no_beef", "no_peanuts", "no_eggs", "halal"] });
+  });
+
+  it.each([["rules", { diet_prefs: { flags: ["no_beef", "no_eggs", "halal"] } }, ["no_beef", "no_peanuts", "no_eggs", "halal"]], ["the weight unit", { weight_unit: "kg" }, ["no_beef", "no_peanuts", "no_eggs"]]])(
+    "takes off no rule when they change something else before it is sent again, with %s waiting", async (_name, waits, flags) => {
+      const server = await read(["no_beef"]);
+      await setFlags(["no_beef", "no_eggs"]);
+      await pushOutbox(h, { fetchFn: offline });
+      await editSettings(h, () => waits);
+      server.moveTo(withDiet({ flags: ["no_beef", "no_peanuts"] }, 5));
+      await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+      await inOldForm();
+      await editSettings(h, () => ({ height_cm: 165 }));
+      await later(() => sync(server));
+      expect(diet(server)).toEqual({ flags });
+    });
+
+  it("takes off a cuisine that they took off behind a change of the oldest form", async () => {
+    const saved = { ...withDiet({ flags: ["no_beef"] }), cuisines: ["italian", "korean"] }, server = casServer(saved);
+    await sync(server, 1);
+    await editSettings(h, () => ({ cuisines: ["italian", "korean", "thai"], diet_prefs: { flags: ["no_beef", "no_eggs"] } }));
+    await pushOutbox(h, { fetchFn: offline });
+    await editSettings(h, () => ({ cuisines: ["italian"] }));
+    server.moveTo({ ...saved, rev: 5, height_cm: 170 });
+    await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+    await inOldForm(true);
+    await later(() => sync(server));
+    expect(server.row()).toMatchObject({ cuisines: ["italian"], diet_prefs: { flags: ["no_beef", "no_eggs"] } });
+  });
+
+  it("takes a rule off that was read while another change was on its way", async () => {
+    const server = await read(["no_beef"]);
+    await setWater({ goal: "manual" } as WaterPrefs);
+    await pushOutbox(h, { fetchFn: offline });
+    server.moveTo(withDiet({ flags: ["no_beef", "no_peanuts"] }, 5));
+    await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+    await setFlags(["no_beef"]);
+    await inOldForm();
+    await later(() => sync(server));
+    expect(server.row()?.diet_prefs).toMatchObject({ flags: ["no_beef"] });
+  });
+});
+
+describe("two names of one rule", () => {
+  it.each([
+    ["taken off here and saved again under the new name there", ["no_nuts", "halal"], ["halal"], ["no_peanuts", "halal"], ["halal"]],
+    ["added here under the new name and there under the old one", ["halal"], ["halal", "no_peanuts"], ["halal", "no_nuts"], ["halal", "no_peanuts"]],
+    ["stored twice", ["no_nuts", "no_peanuts", "halal", "halal"], ["no_nuts", "no_peanuts", "halal", "halal", "no_eggs"],
+      ["no_nuts", "no_peanuts", "halal", "halal"], ["no_peanuts", "halal", "no_eggs"]],
+  ])("are one rule: %s", async (_name, before, mine, theirs, after) => {
+    const server = casServer(withDiet({ flags: before }));
+    await sync(server, 1);
+    await setFlags(mine);
+    server.moveTo(withDiet({ flags: theirs }, 5));
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: after });
   });
 });

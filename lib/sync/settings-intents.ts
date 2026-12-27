@@ -26,6 +26,8 @@ const SERVER_OWNED = new Set(["user_id", "rev", "seq", "created_at", "updated_at
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const strings = (v: unknown): string[] => (isStrArr(v) ? v : []);
+/** Each diet rule once, under the name it has today. */
+const rules = (v: unknown): string[] => [...new Set(strings(v).map((f) => (f === "no_nuts" ? "no_peanuts" : f)))];
 const isDelta = (d: unknown) => d === undefined || (isObj(d) && isStrArr(d.add) && isStrArr(d.remove));
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isServerWritable = (k: string) => k === "cuisines" || SUBKEYED.has(k);
@@ -34,7 +36,8 @@ const sameValue = (a: unknown, b: unknown) => Object.is(a, b) || (typeof a === "
 const unmetIntents = (row: SettingsRow, intents: readonly SettingsIntent[]) => intents.filter((i) => !i.fill || !isFilled(row[i.key]));
 const isIntent = (v: unknown): v is SettingsIntent => typeof v === "object" && v !== null && typeof (v as SettingsIntent).key === "string";
 const storedIntent = (i: SettingsIntent): SettingsIntent =>
-  (i.sub === undefined || isStrArr(i.sub)) && isDelta(i.delta) && isDelta(i.flags) ? i : { key: i.key, value: i.value };
+  !((i.sub === undefined || isStrArr(i.sub)) && isDelta(i.delta) && isDelta(i.flags)) ? { key: i.key, value: i.value }
+    : i.flags ? { ...i, flags: { add: rules(i.flags.add), remove: rules(i.flags.remove) } } : i;
 
 export const isFilled = (v: unknown): boolean => (typeof v === "string" ? v.trim() !== "" : v !== null && v !== undefined);
 export const pendingSettingsOps = (ops: readonly OutboxOp[]): SettingsOp[] =>
@@ -61,7 +64,7 @@ function editIntent(key: string, before: unknown, after: unknown): SettingsInten
     const old = isObj(before) ? before : {};
     // Diet rules are saved as the rules added and removed here, so a rule this phone never showed cannot be cleared by it.
     const sub = [...new Set([...Object.keys(old), ...Object.keys(after)])].filter((k) => !sameValue(old[k], after[k]));
-    const flags = sub.includes("flags") ? { flags: deltaOf(strings(old.flags), strings(after.flags)) } : {};
+    const flags = sub.includes("flags") ? { flags: deltaOf(rules(old.flags), rules(after.flags)) } : {};
     if (key === "diet_prefs" && sub.includes("taste") && has(after, "taste")) {
       const [was, now] = [tasteList(old.taste), tasteList(after.taste)];
       if (was !== null && now !== null) return { key, value: after, sub, delta: deltaOf(was, now), ...flags };
@@ -78,7 +81,7 @@ function applyIntent(current: unknown, intent: SettingsIntent): unknown {
   if (!intent.sub || !isObj(intent.value)) return intent.value;
   const next: Record<string, unknown> = isObj(current) ? { ...current } : {};
   for (const k of intent.sub) {
-    if (k === "flags" && intent.flags) next.flags = applyDelta(next.flags, intent.flags, Infinity);
+    if (k === "flags" && intent.flags) next.flags = applyDelta(rules(next.flags), intent.flags, Infinity);
     else if (!has(intent.value, k)) delete next[k];
     else if (k === "taste" && intent.delta) next.taste = { dislikes: applyDelta(isObj(next.taste) ? next.taste.dislikes : undefined, intent.delta, SET_CAPS.tasteDislikes) };
     else next[k] = intent.value[k];
@@ -97,8 +100,15 @@ function composeIntents(a: SettingsIntent, b: SettingsIntent): SettingsIntent {
   return { key, value, sub: [...new Set([...early, ...late])], ...(delta ? { delta } : {}), ...(flags ? { flags } : {}) };
 }
 
+/** An older version stored the whole rule list. It is compared with the stored row; without one it only adds rules. When that version
+ *  had read newer settings already, the row is newer than the change, and a rule that they brought can still read as taken off. */
+function withRuleDelta(i: SettingsIntent, before?: SettingsRow): SettingsIntent {
+  if (i.key !== "diet_prefs" || i.flags || !i.sub?.includes("flags") || !isObj(i.value)) return i;
+  const old = before && isObj(before.diet_prefs) ? before.diet_prefs.flags : undefined;
+  return { ...i, flags: deltaOf(rules(old), rules(i.value.flags)) };
+}
 export const upgradeIntents = (row: SettingsRow, intents: readonly SettingsIntent[]) =>
-  intents.map((i) => (i.sub || i.delta || !isServerWritable(i.key) ? i : editIntent(i.key, row[i.key], i.value)));
+  intents.map((i) => (i.sub || i.delta || !isServerWritable(i.key) ? withRuleDelta(i, row) : editIntent(i.key, row[i.key], i.value)));
 
 export const stripServerOwned = (row: SettingsRow): SettingsRow =>
   Object.fromEntries(Object.entries(row).filter(([k]) => !SERVER_OWNED.has(k)));
@@ -135,10 +145,10 @@ export function frozenIntents(stored: SettingsBaseline | null, op: SettingsOp): 
   if (stored !== null && stored.rev !== null && op.base_rev === stored.rev) return { intents: upgradeIntents(stored.row, checked), held: [] };
   const [intents, held]: [SettingsIntent[], SettingsIntent[]] = [[], []];
   for (const i of checked) {
-    if (i.sub !== undefined || i.delta !== undefined || !isServerWritable(i.key)) intents.push(i);
+    if (i.sub !== undefined || i.delta !== undefined || !isServerWritable(i.key)) intents.push(withRuleDelta(i));
     else if (i.key === "diet_prefs" && isObj(i.value)) {
       if (has(i.value, "taste")) held.push({ key: "diet_prefs.taste", value: i.value.taste });
-      intents.push({ key: i.key, value: i.value, sub: Object.keys(i.value).filter((k) => k !== "taste") });
+      intents.push(withRuleDelta({ key: i.key, value: i.value, sub: Object.keys(i.value).filter((k) => k !== "taste") }));
     } else held.push(i);
   }
   return { intents, held };
@@ -175,15 +185,18 @@ export function foldEdit(current: SettingsRow, intents: readonly SettingsIntent[
   return [...byKey.values()];
 }
 
-export function normalizeBaseline(value: unknown): SettingsBaseline | null {
+export function normalizeBaseline(value: unknown, queued: readonly SettingsOp[] = []): SettingsBaseline | null {
   if (typeof value !== "object" || value === null) return null;
   const s = value as Partial<SettingsBaseline>;
   const row = (typeof s.row === "object" && s.row !== null ? s.row : {}) as SettingsRow;
-  return {
+  const state: SettingsBaseline = {
     row, rev: typeof s.rev === "number" ? s.rev : null, generation: typeof s.generation === "number" ? s.generation : 0,
-    intents: upgradeIntents(row, Array.isArray(s.intents) ? s.intents.filter(isIntent).map(storedIntent) : []),
-    sent: typeof s.sent === "string" ? s.sent : null,
+    intents: [], sent: typeof s.sent === "string" ? s.sent : null,
   };
+  // The waiting changes were made on top of the one already sent. When the row moved since, the sent rules are what the phone showed then.
+  const sent = inFlight(state, queued), changesRules = sent?.intents?.some((i) => isIntent(i) && i.key === "diet_prefs" && (!i.sub || i.sub.includes("flags")));
+  const before = sent && sent.base_rev !== state.rev && changesRules ? sent.payload : payloadOf(row, (sent && frozenIntents(state, sent)?.intents) ?? []);
+  return { ...state, intents: upgradeIntents(before, Array.isArray(s.intents) ? s.intents.filter(isIntent).map(storedIntent) : []) };
 }
 
 export const pendingRev = (state: SettingsBaseline, sent: SettingsOp | null) =>
@@ -236,7 +249,8 @@ export function confirmedWrite<T>(
   };
   const known = payloadOf(state.row, frozen);
   let intents = state.intents;
-  if (stored !== null) for (const op of queued) if (op !== sent) intents = foldQueued(known, intents, op.payload);
+  // An op with changes of its own has them in the baseline already. Its payload can still be the whole rule list of an older version.
+  if (stored !== null) for (const op of queued) if (op !== sent && !op.intents) intents = foldQueued(known, intents, op.payload);
   intents = foldEdit(mirror, intents, writer.payload, fill);
   const baseRev = pendingRev(state, sent);
   const next: SettingsBaseline = { ...state, generation: state.generation + 1, intents, sent: sent?.op_id ?? null };
