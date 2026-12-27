@@ -355,7 +355,7 @@ async function scan(input: ReplyScanInput, ports: ReplyCheckPorts, deadlineAt: n
   legacyActive ||= hasAvoid();
   if (!legacyActive && !rules) return { hardRulesActive: false, complete: true, failing: [] };
   const adviceText = withoutLogConfirmations(withoutListMarkConfirmations(withoutPlannedMealTitles(
-    withoutPlanReports(input.text, input.planReads ?? []), logged.mealTitles ?? []),
+    withoutPlanReports(logged.amounts?.(input.text) ?? input.text, input.planReads ?? []), logged.mealTitles ?? []),
     logged.listMarks ?? []), logged.items ?? [], input.evidence, logged.notices ?? input.logNotices);
   if (!searching || adviceText !== input.text) { input = { ...input, text: adviceText }; searching = startCatalogSearch(input, ports, deadlineAt, cache); }
   const prose = normalizeFoodText(input.text);

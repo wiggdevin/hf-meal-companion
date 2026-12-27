@@ -27,6 +27,7 @@ import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import { asksTime, claimsFree, doubtsFree, LOOK_FIRST, READ_FIRST, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
+import { withLoggedAmounts } from "@/lib/server/coach-turn/logged-amounts";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import { besideReminders } from "@/lib/server/coach-turn/reminder-beside";
@@ -164,6 +165,7 @@ export async function settleFinalStep(
   const series = markSeries(skips.actions, kit.blocks.today, context?.day.date === kit.blocks.today ? context.day.slots.flatMap((s) => (s.state === "eaten" ? [s.slot] : [])) : []);
   state.actions = series.actions;
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,
+    amounts: (text) => withLoggedAmounts(text, pendingActions, policy.actions),
     items: logItemsOf(policy.actions, context), mealTitles: plannedMealTitles(policy.actions),
     listMarks: policy.actions.flatMap((a) => "name" in a && isListMark(a.kind) ? [{ kind: a.kind, name: a.name }] : []) });
   state.logPolicyNotices = policy.logNotices;

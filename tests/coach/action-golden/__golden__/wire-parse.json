@@ -46,7 +46,18 @@
     }
   },
   {
-    "ok": false
+    "ok": true,
+    "data": {
+      "kind": "log_meal",
+      "date": "2026-09-18",
+      "slot": "meal-1",
+      "title": "Egg",
+      "items": [
+        {
+          "name": "eggs"
+        }
+      ]
+    }
   },
   {
     "ok": false

@@ -18,7 +18,8 @@ export function catalogFoodNames(name: string): string[] {
 export const foodNameKey = (name: string) => name.normalize("NFKD").replace(/[̀-ͯ]/g, "")
   .toLowerCase().replace(/[^\p{L}\p{N}%' -]/gu, " ").replace(/\s+/g, " ").trim();
 
-const spellings = (name: string) => [
+/** A name in the singular and in the plural. */
+export const spellings = (name: string) => [
   name, `${name}s`, `${name}es`,
   ...(name.endsWith("ies") ? [`${name.slice(0, -3)}y`] : []),
   ...(name.endsWith("es") ? [name.slice(0, -2)] : []),

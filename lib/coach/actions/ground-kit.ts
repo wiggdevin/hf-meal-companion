@@ -7,6 +7,7 @@ import type { GroundedActionItem, GroundedNamedFood } from "@/lib/coach/actions/
 import type { GroundActionPorts, GroundKit, GroundOutcome } from "@/lib/coach/actions/spec";
 import { portionBand, sidePartOf } from "@/lib/coach/portion-bands";
 import { catalogNutritionGaps } from "@/lib/plan/catalog-component";
+import { macroKcal } from "@/lib/scaling";
 
 export const clarify = <A>(...text: string[]): GroundOutcome<A> => ({ clarifications: text });
 export const act = <A>(build: (actionId: string) => A): GroundOutcome<A> => ({ clarifications: [], action: build });
@@ -16,6 +17,8 @@ export const passThrough = <I extends object>(input: I) => act((actionId) => ({ 
 
 const NOT_FOUND = { notFound: true } as const;
 const USUAL_SERVING_MAX_KCAL = 400;
+const DISH_MAX_KCAL = 600;
+const DISH_MAX_KCAL_PER_100G = 500;
 const CONCENTRATE = /\b(powder|mix|dried|dry|concentrate|instant)\b/i;
 const CONCENTRATE_PORTIONS = 5;
 
@@ -38,13 +41,20 @@ export async function groundNamedFood(
   };
 }
 
-export function usualServing(hit: Pick<FoodHit, "name" | "kcalPer100g">): number {
+type Energy = Pick<FoodHit, "kcalPer100g" | "proteinPer100g" | "carbsPer100g" | "fatPer100g">;
+/** A label can name the macros without the energy. */
+const kcalPer100g = (hit: Energy) => hit.kcalPer100g ?? macroKcal({ protein: hit.proteinPer100g ?? 0, carbs: hit.carbsPer100g ?? 0, fat: hit.fatPer100g ?? 0 });
+export function usualServing(hit: Pick<FoodHit, "name"> & Energy): number {
   const band = portionBand(hit.name, sidePartOf(hit.name) ?? "anchor");
-  const kcal = hit.kcalPer100g ?? 0;
+  const kcal = kcalPer100g(hit);
   const cap = kcal > 0 ? (USUAL_SERVING_MAX_KCAL * 100) / kcal : Infinity;
   const rounded = cap < band.typical ? Math.floor(cap / band.step) * band.step : Math.round(band.typical / band.step) * band.step;
   return Math.max(band.step, rounded);
 }
+
+/** A cup is a household portion of butter and of almonds too, but nobody eats one. A slice of pecan pie is no handful of pecans. */
+const fitsServing = (hit: FoodHit, grams: number) => grams > 0 && (grams <= portionBand(hit.name, sidePartOf(hit.name) ?? "anchor").max
+  || (kcalPer100g(hit) <= DISH_MAX_KCAL_PER_100G && kcalPer100g(hit) * grams <= DISH_MAX_KCAL * 100));
 
 function concentrateQuestion(hit: FoodHit, grams: number): string | null {
   const portion = hit.portionGrams ?? 0;
@@ -57,18 +67,19 @@ function concentrateQuestion(hit: FoodHit, grams: number): string | null {
 async function groundItem(
   userId: string, item: { name: string; grams?: number }, profile: ConstraintProfile, ports: GroundActionPorts,
 ): Promise<GroundedActionItem | { question: string } | typeof NOT_FOUND> {
-  // Without grams, scan top 3 hits so a row with a household portion wins over one without. The person's own food comes first
-  // (no catalog revision) and always stays, because its allergens count. It has no portion, so it takes the one found here.
+  // The best hit is the food, with its own allergens and marks. Without grams it takes its household portion, or else the one of
+  // another of the top 3 hits.
   const usable = (await ports.searchFoods(userId, item.name, item.grams === undefined ? 3 : 1)).filter((r) => r.foodRefId !== null);
-  const sized = item.grams === undefined ? usable.find((r) => (r.portionGrams ?? 0) > 0) : undefined, own = usable[0]?.catalogFoodRevisionId === null;
-  const hit = own ? { ...usable[0], portionGrams: sized?.portionGrams ?? null, portionLabel: sized?.portionLabel ?? null } : sized ?? usable[0];
+  const first = usable[0], own = first?.catalogFoodRevisionId === null;
+  const sized = item.grams === undefined && first ? usable.find((r) => fitsServing(first, r.portionGrams ?? 0)) : first;
+  const hit = first && { ...first, portionGrams: sized?.portionGrams ?? null, portionLabel: sized?.portionLabel ?? null };
   if (!hit || hit.foodRefId === null) return NOT_FOUND;
   if (item.grams === undefined && own && catalogNutritionGaps({
     energy_kcal: hit.kcalPer100g, protein: hit.proteinPer100g, carbohydrate: hit.carbsPer100g, fat_total: hit.fatPer100g }).length > 0) {
     return { question: `Your saved "${sanitizeText(item.name)}" is missing some nutrition facts — what should I log it as?` };
   }
   const hasPortion = (hit.portionGrams ?? 0) > 0;
-  if (item.grams === undefined && !hasPortion && CONCENTRATE.test(hit.name)) {
+  if (item.grams === undefined && usable.every((r) => !r.portionGrams) && CONCENTRATE.test(hit.name)) {
     return { question: `How much ${sanitizeText(hit.name)}?` };
   }
   const itemGrams = item.grams ?? (hasPortion ? hit.portionGrams! : usualServing(hit));

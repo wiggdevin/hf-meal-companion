@@ -14,6 +14,7 @@ import { ACTION_PROMPTS } from "@/lib/coach/actions/prompts";
 import type { FoodHit } from "@/lib/coach/executors";
 import { actionLine } from "@/lib/coach/history";
 import { buildSystemPrompt, SHOPPING_LOOKUP_PROMPT } from "@/lib/coach/prompt";
+import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 
 const AID = "3f1b1a2c-0000-4000-8000-0000000000a1";
@@ -65,7 +66,7 @@ describe("claimsAction, kinds, schemas & wire", () => {
 
   it("enforces gram, slot, uuid, weekday, title, legacy replay, wire, and profile bounds", () => {
     for (const bad of [
-      lm("meal-1", [{ name: "steak" }]), lm("meal-1", [{ name: "steak", grams: 0 }]),
+      lm("meal-1", [{ name: "steak", grams: 0 }]),
       { kind: "add_slot_item", date: D, slot: "meal-2", item: { name: "rice", grams: 0 } },
       { kind: "set_slot_item", date: D, slot: "meal-2", name: "rice", grams: 0 },
       lm("meal-1", [{ name: "eggs", grams: 150 }], { at: "9am" }), sm("snack", [{ name: "eggs", grams: 150 }], {}, D),
@@ -80,7 +81,7 @@ describe("claimsAction, kinds, schemas & wire", () => {
         .toBe(false);
     }
     expect(coachActionWireSchema.safeParse(lm("meal-1", [{ name: "steak", grams: 170 }])).success).toBe(true);
-    expect(coachActionWireSchema.safeParse(lm("meal-1", [{ name: "steak", grams: 0 }])).success).toBe(false);
+    expect(coachActionWireSchema.safeParse(lm("meal-1", [{ name: "steak", grams: 0 }])).data).toMatchObject({ kind: "log_meal", items: [{ name: "steak" }] });
     expect(coachActionSchema.safeParse(lm("snack", [{ name: "eggs", grams: 150 }], { at: "09:00" })).success).toBe(true);
 
     const range = sm("meal-1", [{ name: "oatmeal", grams: 234 }], { from: "2026-09-20", through: "2026-10-03",
@@ -208,6 +209,38 @@ describe("groundActions, act-not-ask & shopping", () => {
       .toEqual({ actions: [], clarifications: ['Your saved "soup" is missing some nutrition facts — what should I log it as?'] });
   });
 
+  it("takes no portion that is far too much of the food, also not its own", async () => {
+    const own = hit("0a", "Butter", 717, 1, 0, 81, { catalogFoodRevisionId: null }), label = { ...own, kcalPer100g: null };
+    const portion = (name: string, kcal: number, portionGrams: number | null) => hit("0b", name, kcal, 1, 0, kcal / 9, { portionGrams });
+    for (const [hits, grams] of [
+      [[own, portion("Butter, salted", 717, 227)], 10], [[own, portion("Butter, salted", 717, 227), portion("Butter, salted", 717, 14)], 14],
+      [[label, portion("Butter, salted", 717, 227)], 10], [[label, portion("Butter, salted", 717, 14)], 14],
+      [[portion("Nuts, almonds", 579, 143)], 25], [[portion("Nuts, almonds", 579, 28)], 28],
+      [[{ ...own, name: "Cheeseburger", kcalPer100g: 295 }, portion("Cheeseburger", 295, 199)], 199], [[portion("Lasagna", 135, 300)], 300],
+      [[portion("Pie, pecan, commercially prepared", 407, 113)], 113], [[portion("Nuts, mixed nuts, dry roasted", 594, 137)], 25],
+    ] as const) for (const input of [lm("meal-1", [{ name: "food" }]), sm("meal-1", [{ name: "food" }], {}, D)]) {
+      const [action] = (await g(input as CoachActionInput, () => [...hits])).actions;
+      expect("items" in action && action.items[0], hits.map((h) => `${h.name} ${h.portionGrams}`).join()).toMatchObject({ grams });
+    }
+  });
+
+  it("keeps the best match with its own marks when another food has the portion", async () => {
+    const pesto = hit("0a", "Pesto, commercial", 400, 5, 6, 40, { prefStatus: null, allergenTags: ["tree_nut"] }), other = hit("0b", "Pesto, home style", 420, 5, 6, 42, { prefStatus: null, allergenTags: [], portionGrams: 60 });
+    const salmon = hit("0a", "Salmon", 200, 20, 0, 13, { prefStatus: null }), smoked = hit("0b", "Salmon, smoked", 117, 18, 0, 4, { prefStatus: "avoid", portionGrams: 85 });
+    const nuts = { ...TEST_PROFILE, avoid_allergens: ["tree_nut"] };
+    const cases: [FoodHit[], ConstraintProfile, object][] = [
+      [[pesto, other], nuts, { grams: 60, verdict: "blocked" }],
+      [[{ ...salmon, prefStatus: "avoid" }, { ...smoked, prefStatus: null }], TEST_PROFILE, { grams: 85, verdict: "blocked" }],
+      [[salmon, smoked], { ...TEST_PROFILE, avoid_food_ref_ids: [salmon.foodRefId!] }, { grams: 85, verdict: "blocked" }],
+      [[salmon, smoked], TEST_PROFILE, { grams: 85, verdict: "unverified" }],
+      [[{ ...salmon, prefStatus: "avoid", portionGrams: 300 }, smoked], TEST_PROFILE, { grams: 300, verdict: "blocked" }],
+    ];
+    for (const [hits, profile, item] of cases) for (const input of [lm("meal-1", [{ name: "food" }]), sm("meal-1", [{ name: "food" }], {}, D)]) {
+      const [action] = (await g(input as CoachActionInput, () => hits, profile)).actions;
+      expect("items" in action && action.items[0]).toMatchObject({ foodRefId: hits[0].foodRefId, ...item });
+    }
+  });
+
   it("fills missing portions from household or usual servings, except misses and dry mixes", async () => {
     const p1 = await g(sm("meal-2", [{ name: "beef jerky" }], {}, D) as CoachActionInput, () => [jerky]);
     expect(p1.actions[0].kind === "set_slot_meal" && p1.actions[0].items[0].grams).toBe(28);
@@ -233,6 +266,7 @@ describe("groundActions, act-not-ask & shopping", () => {
       ["Chicken breast, roasted", 165, 150], ["Greek yogurt, plain", 97, 200], ["Eggs, cooked", 155, 100],
       ["Candy, gummy", 350, 110], ["Olive oil", 884, 10], ["Mystery", null, 150], ["Lard", 100_000, 5],
     ] as const) expect(usualServing({ name, kcalPer100g })).toBe(want);
+    expect(usualServing({ name: "casserole", kcalPer100g: null, proteinPer100g: 10, carbsPer100g: 30, fatPer100g: 40 })).toBe(usualServing({ name: "casserole", kcalPer100g: 520 }));
   });
 
   it("handles shopping validation/wire/history and gates prompt blocks by shoppingEnabled", async () => {

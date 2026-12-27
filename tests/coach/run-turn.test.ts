@@ -258,10 +258,28 @@ describe("runTurn", () => {
     expect((lastCoachRow(writes).tool_calls as { calls: { result?: unknown }[] }).calls[0]?.result)
       .toMatchObject({ ideas: [], refusals: ["Skipped cheese: not verified as human food."] });
   });
-  it("returns 503 on log_meal without grams, clears actions on policy abort, and defaults omitted date", async () => {
+  it("logs a usual serving when the model could not judge the amount", async () => {
+    const { res } = await run("I ate rice", modelSteps(finalStep("I logged 100 g rice for breakfast. Tell me if it was more.",
+      { actions: [{ kind: "log_meal", slot: "meal-1", title: "Rice", items: [{ name: "rice", grams: 0 }] }] })),
+    { deps: { ...noCheck, ports: basePorts({ searchFoods: async () => [riceHit()] }) } });
+    expect(res.actions[0]).toMatchObject({ kind: "log_meal", items: [{ name: "rice", grams: 150 }] });
+    expect(replyOf(res)).toMatch(/^Logged 150 g rice\. Tell me if it was more\./);
+  });
+  it("keeps the log of a food on Avoid when the reply names no grams", async () => {
+    const searched: string[] = [];
+    const { res } = await run("I had rice for lunch with my sister", modelSteps(finalStep("Logged one serving of rice. Your sister had a nice walk today.",
+      { actions: [{ kind: "log_meal", slot: "meal-1", title: "Rice", items: [{ name: "rice", grams: 0 }] }] })),
+    { deps: { ...noCheck, ports: basePorts({ searchFoods: async (_u: string, name: string) => { searched.push(name); return name === "rice" ? [{ ...riceHit(), prefStatus: "avoid" }] : []; } }) } });
+    expect(res.actions[0]).toMatchObject({ kind: "log_meal", items: [{ name: "rice", grams: 150, verdict: "blocked" }] });
+    expect(replyOf(res)).toMatch(/^Logged 150 g rice\. Your sister had a nice walk today\. Off-plan: rice\./);
+    // The reply is checked once, not again for the new sentence.
+    expect(searched).toContain("sister");
+    expect(searched.filter((name, i) => name !== "rice" && searched.indexOf(name) < i)).toEqual([]);
+  });
+  it("returns 503 on a log_meal it cannot read, clears actions on policy abort, and defaults omitted date", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(run("I ate rice", modelSteps(finalStep("Logged breakfast.",
-      { actions: [{ kind: "log_meal", slot: "meal-1", items: [{ name: "rice" }] }] }))))
+      { actions: [{ kind: "log_meal", slot: "meal-1", at: "9am", items: [{ name: "rice", grams: 150 }] }] }))))
       .rejects.toMatchObject({ status: 503, code: "coach_unavailable" });
     expect(logged).toHaveBeenCalled();
     const moved = await run("move dinner", modelSteps(finalStep("Moved dinner.",
