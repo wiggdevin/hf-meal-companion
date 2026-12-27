@@ -47,11 +47,15 @@ const fits = (part: string, asks: boolean) => SAYS.test(part) || (asks && ASKS.t
 const everyPart = (text: string, between: RegExp, asks: boolean) => text.split(between).every((part) => fits(part.replace(/^(?:and|so|but) /, ""), asks));
 
 const wordsOf = (texts: readonly string[]) => texts.flatMap((text) => foodNameKey(text.replace(/\u2019/g, "'")).split(" ")), KNOWN = new RegExp(`^(?:${THING}|in|on|for|to|)$`);
-/** Each amount of a sentence is that of the food that it stands before, or that of a whole log. */
+/** Each amount of a sentence is that of the food that it stands before, else of the one that it stands behind, else that of a whole log. */
 function rightAmounts(sentence: string, logs: readonly LogAction[]): boolean {
   const total = (log: LogAction) => log.items.reduce((sum, item) => sum + item.grams, 0);
-  return [...sentence.matchAll(/(\d[\d.,]*) ?(g|grams?|ml|oz)\b(?! (?:of )?(?:protein|carbs|fat)\b)([^\d,:;]*)/g)].every(([, amount, unit, after]) => {
-    const said = Number(amount.replace(/,(?=\d{3}\b)/g, "").replace(",", ".")) * (unit === "oz" ? 28.35 : 1), next = wordsOf([after.replace(/ (?:with|and|plus)\b.*$/, "")]).filter((word) => !KNOWN.test(word));
+  const bare = (text: string) => wordsOf([text.replace(/ (?:with|and|plus)\b.*$/, "")]).filter((word) => !KNOWN.test(word) && word !== "logged");
+  let from = 0;
+  return [...sentence.matchAll(/(\d[\d.,]*) ?(g|grams?|ml|oz)\b(?! (?:of )?(?:protein|carbs|fat)\b)([^\d,:;]*)/g)].every((match) => {
+    const [whole, amount, unit, after] = match, before = sentence.slice(from, match.index).replace(/^[ ,]*(?:and|plus|with) /, "");
+    from = match.index + whole.length;
+    const said = Number(amount.replace(/,(?=\d{3}\b)/g, "").replace(",", ".")) * (unit === "oz" ? 28.35 : 1), behind = bare(after), next = behind.length ? behind : bare(before);
     const about = logs.flatMap((log) => {
       const parts = log.items.map((item) => ({ grams: item.grams, words: wordsOf([item.name]) })), titled = wordsOf([log.title ?? ""]);
       if (next.some((word) => titled.includes(word) && !parts.some((part) => part.words.includes(word)))) return [total(log)];
@@ -76,8 +80,8 @@ export function plainAnswer(reply: string, asked: readonly string[], names: read
     const form = rest.replace(/[\p{L}%'-]+/gu, (word) => foods.has(word) ? "f" : word === "f" ? "?" : word).replace(/\bf(?: f)+\b/g, "f");
     if (!fits(form, asks) && !everyPart(form, /\s*[:;]\s+/, asks) && !everyPart(form, /\s*[,:;]\s+|\s+(?=(?:and|but|so) (?:i|tell|how|what|tap|send|use)\b)/, asks)) return false;
     if (!logs.length) return !/^i(?:'ve| have)? (?:put|added)\b/.test(form);
-    // "Logged 200 g, tell me if it was more than 300 g" says one amount, and asks about the other.
-    const told = rest.replace(/\bif\b.*$/, ""), acts = /\b(?:logged|put|added|used|assumed|took|counted|estimated|in (?:the|your) log)\b/.test(told);
-    return confirmed.includes(sentence) || (!acts && (asks || /^(?:a|an|one) /.test(told))) || rightAmounts(told, logs);
+    // "Logged 200 g, tell me if it was more than 300 g" says one amount, and asks about the other. So does "It was 200 g, was it more?"
+    const stated = rest.replace(/\bif\b(?:[^,:;]|,(?=\d))*/g, ""), acts = /\b(?:logged|put|added|used|assumed|took|counted|estimated|in (?:the|your) log)\b/.test(stated), told = asks && !acts ? stated.slice(0, Math.max(0, stated.search(/[,:;][^,:;]*$/))) : stated;
+    return confirmed.includes(sentence) || (!acts && /^(?:a|an|one) /.test(told)) || rightAmounts(told, logs);
   }).join(" ");
 }
