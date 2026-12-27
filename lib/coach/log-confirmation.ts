@@ -29,13 +29,13 @@ function confirmation(sentence: string, items: readonly LoggedConfirmationItem[]
   return ok ? [...used] : [];
 }
 const PLAIN = new Set(("a an and of the some your usual typical regular small medium large big one half bowl cup glass plate mug jar serving portion with plus made from "
-  + "including about around roughly approximately for as at it that in to eaten kcal calories g gram grams homemade").split(" "));
+  + "including about around roughly approximately for as at it that in to eaten kcal calories g gram grams homemade so assuming using").split(" "));
 /**
  * "Logged overnight oats with 50 g oats and 150 g milk at 09:00": a dish by its title, or an amount in words. Each other word, amount, time and
  * meal has to be that of the log. `title` is there when the title says more than the foods in the log: that is still to be checked.
  */
 function dishConfirmation(sentence: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName): { log: number[]; title?: string } {
-  const said = /^\s*(?:i(?:['’]ve| have)?\s+)?logged\s+(.+?)[.!]?\s*$/i.exec(sentence)?.[1], wordsOf = (names: string[]) => new Set(names.flatMap((name) => foodNameKey(name).split(" ")));
+  const said = /^\s*(?:(?:great|okay|ok|sure|done|got it|yes)[,.!:]*\s+)?(?:i(?:['’]ve| have)?\s+)?logged\s+(.+?)[.!]?\s*$/i.exec(sentence)?.[1], wordsOf = (names: string[]) => new Set(names.flatMap((name) => foodNameKey(name).split(" ")));
   for (const { title, slot, at } of said ? items : []) {
     const log = items.flatMap((item, i) => item.title === title && item.slot === slot && item.at === at ? [i] : []), foods = log.map((i) => items[i]);
     const all = foods.reduce((sum, food) => sum + food.grams, 0), called = wordsOf([title ?? ""]);
@@ -64,13 +64,14 @@ function warning(sentence: string, item: LoggedConfirmationItem, evidence: Evide
   return tokens.length > 0 && tokens.every((t) => allowed.has(t));
 }
 export function projectLogText(text: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName, notices: readonly string[] = []) {
-  const display: string[] = [], advice: string[] = [], confirmed: LoggedConfirmationItem[] = [];
+  const display: string[] = [], advice: string[] = [], sure: string[] = [], confirmed: LoggedConfirmationItem[] = [];
   let previous: number[] = [];
   for (const sentence of text.split(/(?<=[.!?])\s+/)) {
     if (previous.length === 1 && warning(sentence, items[previous[0]], evidence, notices)) { previous = []; continue; }
     previous = confirmation(sentence, items, evidence); display.push(sentence);
     const dish = previous.length ? null : dishConfirmation(sentence, items, evidence);
+    if (previous.length || dish?.log.length) sure.push(sentence);
     if (previous.length) confirmed.push(...previous.map((i) => items[i])); else if (!dish?.log.length) advice.push(sentence); else if (dish.title) advice.push(`${dish.title}.`);
   }
-  return { display: display.join(" "), advice: advice.join(" "), confirmed };
+  return { display: display.join(" "), advice: advice.join(" "), confirmed, /** The sentences that match the log. */ sure };
 }

@@ -8,7 +8,7 @@ import { waitingText } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
-import { mayName, uncheckedNote } from "@/lib/coach/own-food";
+import { ASK_SIZE, claimsInTitle, type LogAction, ownFood, plainAnswer, RECORD_READY, uncheckedNote, wantsLog } from "@/lib/coach/own-food";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { catalogReviewIntent } from "@/lib/coach/catalog-review";
 import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report";
@@ -143,21 +143,25 @@ export async function modelReply(
   const planReads = state.planReads.length ? planReadsForRequest(state.planReads, turn.question, turn.clock.date) : [];
   let planExempt = false;
   const adviceText = withoutPlanReports(projected.advice, planReads, () => { planExempt = true; });
-  // What they ate or asked to log is no advice, so it is named and marked, not left out.
-  const asked = retainRequestedLogs(turn.question, state.actions, logItems, evidence, env.earlier), own = mayName(adviceText, turn.question, env.earlier, asked);
-  const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile, own }, scan);
+  // What they ate or asked to log is no advice: when nothing is known against it, the answer about its size and its log stays, and says that it was not checked.
+  const asked = retainRequestedLogs(turn.question, state.actions, logItems, evidence, env.earlier);
+  const toCheck = { text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile };
+  const theirs = [turn.question, ...(env.earlier ?? []).slice(-3)], logs = actions.filter((a): a is LogAction => a.kind === "log_meal");
+  const plainly = (names: readonly string[], of: readonly LogAction[]) => plainAnswer(projected.display, theirs, names, of, projected.sure);
+  let checked = await checkReplyLive({ ...toCheck, own: claimsInTitle(logs, theirs) ? undefined : ownFood(turn.question, env.earlier, asked, logs) }, scan);
+  const plain = checked.unverified ? plainly(checked.unverified, logs) || (logs.length ? RECORD_READY : wantsLog(turn.question) ? ASK_SIZE : "") : "";
+  if (checked.unverified && !plain) checked = await checkReplyLive(toCheck, scan);
   const { draftChecks, textChecks } = checked;
   let { suggestions, content } = checked;
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.actions;
-  const note = checked.unverified ? uncheckedNote(checked.unverified, adviceText, asked, logPolicyNotices) : null;
-  if (note) content = text = `${text} ${note}`;
+  if (checked.unverified) content = text = [plain, text.slice(projected.display.length).trim(), uncheckedNote(checked.unverified, adviceText, logs, logPolicyNotices)].filter(Boolean).join(" ");
   if (checked.replaced && !groundingLate) {
     if (asked.length) {
       actions = asked; suggestions = [];
       const names = asked.flatMap((a) => a.items.map((i) => i.name));
       const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
-      content = ["Your food record is ready. I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
+      content = [plainly([], asked) || RECORD_READY, "I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
     }
   }
   const retainedRecord = checked.replaced !== undefined && actions.some((a) => a.kind === "log_meal");

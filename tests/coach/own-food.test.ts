@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isReask } from "@/lib/coach/reask";
-import { asksToLog, mayName, namesFood } from "@/lib/coach/own-food";
+import { asksToLog, claimsInTitle, namesFood, ownFood, plainAnswer } from "@/lib/coach/own-food";
 import { projectLogText } from "@/lib/coach/log-confirmation";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import type { FoodHit } from "@/lib/coach/executors";
@@ -50,23 +50,42 @@ describe("a food that they ask the coach to log", () => {
   it("stays logged when other advice in the answer does not pass, however they asked", async () => {
     for (const ask of [ASK, "Add overnight oats to breakfast", "Log overnight oats, 200 g"]) {
       const got = await answer("Logged overnight oats. Add almond butter for more protein.", { actions: [DISH], suggestions: PARTS }, ask);
-      expect([ask, got.logged, got.content.includes("almond"), got.content.startsWith("Your food record is ready.")]).toEqual([ask, ["log_meal"], false, true]);
+      expect([ask, got.logged, got.content.includes("almond"), got.content.startsWith("Logged overnight oats. I left the additional advice out")]).toEqual([ask, ["log_meal"], false, true]);
     }
     const other = await answer("Logged overnight oats. Add almond butter for more protein.", { actions: [DISH], suggestions: PARTS }, "I had to skip the overnight oats");
     expect(other.logged).toEqual([]);
   });
 
-  it("says once that a food was not checked", async () => {
-    const said = "I couldn\u2019t check the overnight oats against your food rules. How big was the bowl?";
-    expect((await answer(said)).content).toBe(said);
+  it("is never called fine, and never left without a way to log it", async () => {
+    const note = "I couldn\u2019t check overnight oats against your food rules.";
+    for (const claim of ["Overnight oats are gluten free, so how big was the bowl?", "You can absolutely have the overnight oats, 200 g.", "I can't confirm the brand and overnight oats never have wheat in them.", "Enjoy your overnight oats!", "Overnight oats are safe for you.", "Overnight oats fit your food rules."]) {
+      const got = await answer(claim, {}, ASK, "gluten");
+      expect([claim, got.content]).toEqual([claim, `Tell me the size or the grams, and I\u2019ll log it. ${note}`]);
+    }
+    const mixed = await answer("I couldn't check the overnight oats against your food rules. How big was the bowl?");
+    expect(mixed.content).toBe(`How big was the bowl? ${note}`);
+    for (const praise of ["You're good to go.", "Totally fine.", "It's 300 kcal and perfectly fine.", "They are gluten free."]) {
+      const got = await answer(`Logged a usual bowl of overnight oats. ${praise}`, { actions: [DISH], suggestions: PARTS }, ASK, "gluten");
+      expect([praise, got.logged, got.content.startsWith("Logged a usual bowl of overnight oats. Not verified"), got.content.includes(praise)]).toEqual([praise, ["log_meal"], true, false]);
+    }
+  });
+
+  it("does not come back as the next meal", async () => {
+    for (const [ask, text] of [["I had overnight oats. Dinner?", "Dinner: 300 g overnight oats."], ["I had overnight oats. I'm still hungry", "Two more bowls of overnight oats."], ["I had overnight oats. Can you plan dinner?", "Have overnight oats, 300 g."]] as const)
+      expect([ask, isReask((await answer(text, {}, ask)).content)]).toEqual([ask, true]);
+  });
+
+  it("keeps no log that the model calls gluten-free by itself", async () => {
+    const got = await answer("Logged gluten-free overnight oats.", { actions: [{ ...DISH, title: "Gluten-free overnight oats" }], suggestions: PARTS }, ASK, "gluten");
+    expect([got.logged, isReask(got.content)]).toEqual([[], true]);
   });
 
   it("can be named in an answer that logs nothing, which says that it was not checked", async () => {
     expect(await answer(PHOTO)).toEqual({ content: `${PHOTO} I couldn’t check overnight oats against your food rules.`, logged: [], options: [] });
   });
 
-  it("is still held back when the answer calls it safe, when they ask leave, and when only the coach names it", async () => {
-    for (const [text, ask] of [["Overnight oats are safe for you.", ASK], ["Overnight oats fit your food rules.", ASK], [PHOTO, "Can I have overnight oats?"], ["Try overnight oats.", "dinner?"],
+  it("is still held back when they ask leave, and when only the coach names it", async () => {
+    for (const [text, ask] of [[PHOTO, "Can I have overnight oats?"], ["Try overnight oats.", "dinner?"],
       ["Logged it. Try almond butter with it.", ASK]] as const) {
       const got = await answer(text, {}, ask);
       expect([text, isReask(got.content), got.content.includes(text)]).toEqual([text, true, false]);
@@ -78,7 +97,7 @@ describe("a food that they ask the coach to log", () => {
 });
 
 describe("whose food it is", () => {
-  const own = (question: string, name: string = OATS, earlier: string[] = [], reply = `How big was the ${name}?`) => mayName(reply, question, earlier)(name);
+  const own = (question: string, name: string = OATS, earlier: string[] = []) => ownFood(question, earlier)(name);
   const rows = (texts: readonly string[], heard: (text: string) => boolean) => texts.map((text) => [text, heard(text)]);
   const all = (texts: readonly string[], value: boolean) => texts.map((text) => [text, value]);
 
@@ -114,19 +133,29 @@ describe("whose food it is", () => {
 });
 
 describe("what an answer can say about their own unchecked food", () => {
-  const says = (reply: string, question = ASK) => mayName(reply, question)(OATS);
+  const says = (reply: string, question = ASK) => plainAnswer(reply, [question], [OATS], [], []);
 
-  it("cannot call it fine, say what is in it, or tell them to eat it", () => {
-    for (const text of ["It fits your rules.", "It's safe.", "Overnight oats are fine for you.", "Overnight oats are perfectly fine.", "Has no dairy.", "They are gluten-free.", "They are gluten free.", "They don't contain gluten.",
-      "Overnight oats are vegan.", "Overnight oats are halal.", "They are within your restrictions.", "Overnight oats don't have any dairy.", "I could not check it, but it is safe.", "Yes, you can have it.", "Overnight oats are a good choice.",
-      "Have overnight oats for dinner.", "Have it again tomorrow.", "Logged 200 g, and overnight oats are gluten free."]) expect([text, says(text)]).toEqual([text, false]);
+  it("is not that it is fine, what is in it, or to eat it", () => {
+    for (const text of ["It fits your rules.", "It's safe.", "Overnight oats are fine for you, 200 g.", "Has no dairy.", "They are gluten free, 200 g.", "They don't contain gluten.", "Overnight oats, 200 g, are approved for you.",
+      "Your overnight oats are halal, how many bowls?", "Is it halal? Yes.", "I could not check it, but it is safe.", "Yes, you can have it.", "Yes, 200 g is fine.", "Yes, you can.", "Sure.", "A 200 g bowl of overnight oats is an excellent choice.", "Overnight oats have only vegetables, 200 g.",
+      "Have 200 g of overnight oats.", "You can have 200 g.", "And then have a bowl, 200 g.", "Dinner: 300 g overnight oats.", "Dinner is overnight oats, 300 g.", "Two more bowls of overnight oats.", "Two more bowls.", "How about 300 g of it?", "Logged 200 g, and you can have it now.", "Add 50 g of overnight oats.", "You need 300 g of overnight oats.", "Have it again tomorrow."])
+      expect([text, says(text)]).toEqual([text, ""]);
   });
 
-  it("can ask about it, size it, log it, and say that it was not checked", () => {
-    for (const text of ["I could not check overnight oats against your food rules.", "I can't tell if the overnight oats fit your food rules. How big was the bowl?", "The overnight oats are not checked against your food rules yet.",
-      "Your overnight oats have 350 kcal. It fits your calories.", "Go ahead and send a photo.", "Logged a usual bowl of overnight oats, about 350 kcal.", "How big were the overnight oats? Does 300 g work for you?", "Is 300 g okay with you?",
-      "As a rule of thumb, a bowl of overnight oats is 300 g.", "Enjoy your overnight oats!"]) expect([text, says(text)]).toEqual([text, true]);
-    expect(mayName("Logged 50 g of your gluten-free bread.", "log my gluten-free bread")("bread")).toBe(true);
+  it("is how big it was, how many calories it has, that it is logged, and that a photo helps", () => {
+    for (const text of ["How big was the bowl?", "How much of the overnight oats did you have tonight?", "A usual bowl of overnight oats has about 350 kcal.", "Overnight oats come to about 350 kcal.", "You have 1,400 kcal left today.", "Was it a whole bowl or a few slices?",
+      "Great, logged your overnight oats, about 350 kcal.", "I put your overnight oats in Meal 1.", "I have logged your overnight oats.", "That is about 350 kcal.", "About 350 kcal.", "Tell me if you had more.", "Yes, a photo of the bowl helps.", "Have you got a photo of the overnight oats?",
+      "Yes, send a photo if yours looks different: tap the plus button next to the text box.", "If you log the photo, tell me and I take this one off."]) expect([text, says(text)]).toEqual([text, text]);
+  });
+
+  it("leaves out the sentence that says more, and keeps the ones beside it", () => {
+    expect(says("Logged your overnight oats. They are perfectly fine. Yes, send a photo.")).toBe("Logged your overnight oats. Yes, send a photo.");
+  });
+
+  it("calls a food gluten-free only when they did", () => {
+    const log = { kind: "log_meal", date: "2026-09-11", slot: "meal-1", title: "Gluten-free bread", items: [{ name: "gluten-free bread", grams: 50 }] } as unknown as Parameters<typeof claimsInTitle>[0][number];
+    const said = (question: string) => [plainAnswer("Logged your gluten-free bread.", [question], ["bread"], [log], []) !== "", claimsInTitle([log], [question])];
+    expect([said("log my gluten-free bread"), said("log my bread")]).toEqual([[true, false], [false, true]]);
   });
 });
 
