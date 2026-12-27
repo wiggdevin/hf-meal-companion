@@ -6,7 +6,7 @@ const { runTurn } = await import("@/tests/coach/fixtures/run-turn");
 beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", ""); });
 afterEach(() => vi.unstubAllEnvs());
 
-const PHOTOS = "They can send you a photo of the food";
+const PHOTOS = "They can send you a photo of the food", NO_PHOTOS = "You cannot take a photo here";
 async function told(over: { surface?: "recipes"; connected?: boolean } = {}) {
   resetRateLimits();
   const writes: Writes = { rows: [] }, generate = vi.fn().mockResolvedValue({ kind: "final", text: "Hello." }), { connected, ...req } = over;
@@ -16,21 +16,24 @@ async function told(over: { surface?: "recipes"; connected?: boolean } = {}) {
 }
 
 describe("what the coach knows about photos", () => {
+  const knows = async (over?: Parameters<typeof told>[0]) => { const prompt = await told(over); return [prompt.includes(PHOTOS), prompt.includes(NO_PHOTOS)]; };
+
   it("is that they can send one here, where the chat takes photos", async () => {
     vi.stubEnv("CAPTURE_METHODS", "text,photo");
-    expect(await told()).toContain(PHOTOS);
+    expect(await knows()).toEqual([true, false]);
   });
 
-  it("is nothing where they cannot send one", async () => {
+  it("is that they cannot, everywhere else", async () => {
     vi.stubEnv("CAPTURE_METHODS", "text");
-    expect(await told()).not.toContain(PHOTOS);
+    expect(await knows()).toEqual([false, true]);
     vi.stubEnv("CAPTURE_METHODS", "text,photo");
-    expect([(await told({ surface: "recipes" })).includes(PHOTOS), (await told({ connected: true })).includes(PHOTOS)]).toEqual([false, false]);
+    expect([await knows({ surface: "recipes" }), await knows({ connected: true })]).toEqual([[false, true], [false, true]]);
   });
 
   it("logs a meal that they are about to eat, by parts that their food rules allow", async () => {
     const prompt = await told();
     expect(prompt).toContain("they asked for the log");
     expect(prompt).toContain("have to guess is one that YOUR CONSTRAINTS allow");
+    expect(prompt).toContain("the dish is always made with");
   });
 });
