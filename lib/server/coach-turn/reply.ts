@@ -8,7 +8,7 @@ import { waitingText } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
-import { ownFood, saysItFits, uncheckedNote } from "@/lib/coach/own-food";
+import { mayName, uncheckedNote } from "@/lib/coach/own-food";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { catalogReviewIntent } from "@/lib/coach/catalog-review";
 import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report";
@@ -144,13 +144,13 @@ export async function modelReply(
   let planExempt = false;
   const adviceText = withoutPlanReports(projected.advice, planReads, () => { planExempt = true; });
   // What they ate or asked to log is no advice, so it is named and marked, not left out.
-  const asked = retainRequestedLogs(turn.question, state.actions, logItems, evidence), own = saysItFits(adviceText, turn.question) ? undefined : ownFood(turn.question, env.earlier, asked);
+  const asked = retainRequestedLogs(turn.question, state.actions, logItems, evidence, env.earlier), own = mayName(adviceText, turn.question, env.earlier, asked);
   const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile, own }, scan);
   const { draftChecks, textChecks } = checked;
   let { suggestions, content } = checked;
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.actions;
-  const note = checked.unverified ? uncheckedNote(checked.unverified, asked, logPolicyNotices) : null;
+  const note = checked.unverified ? uncheckedNote(checked.unverified, adviceText, asked, logPolicyNotices) : null;
   if (note) content = text = `${text} ${note}`;
   if (checked.replaced && !groundingLate) {
     if (asked.length) {

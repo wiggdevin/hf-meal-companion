@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isReask } from "@/lib/coach/reask";
-import { asksToLog, namesFood, ownFood, saysItFits } from "@/lib/coach/own-food";
+import { asksToLog, mayName, namesFood } from "@/lib/coach/own-food";
 import { projectLogText } from "@/lib/coach/log-confirmation";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import type { FoodHit } from "@/lib/coach/executors";
@@ -47,9 +47,18 @@ describe("a food that they ask the coach to log", () => {
     expect([got.logged, got.content.includes("Off-plan: milk."), got.content.includes("A photo sizes it better.")]).toEqual([["log_meal"], true, true]);
   });
 
-  it("stays logged when other advice in the answer does not pass", async () => {
-    const got = await answer("Logged overnight oats. Add almond butter for more protein.", { actions: [DISH], suggestions: PARTS });
-    expect([got.logged, got.content.includes("almond"), got.content.startsWith("Your food record is ready.")]).toEqual([["log_meal"], false, true]);
+  it("stays logged when other advice in the answer does not pass, however they asked", async () => {
+    for (const ask of [ASK, "Add overnight oats to breakfast", "Log overnight oats, 200 g"]) {
+      const got = await answer("Logged overnight oats. Add almond butter for more protein.", { actions: [DISH], suggestions: PARTS }, ask);
+      expect([ask, got.logged, got.content.includes("almond"), got.content.startsWith("Your food record is ready.")]).toEqual([ask, ["log_meal"], false, true]);
+    }
+    const other = await answer("Logged overnight oats. Add almond butter for more protein.", { actions: [DISH], suggestions: PARTS }, "I had to skip the overnight oats");
+    expect(other.logged).toEqual([]);
+  });
+
+  it("says once that a food was not checked", async () => {
+    const said = "I couldn\u2019t check the overnight oats against your food rules. How big was the bowl?";
+    expect((await answer(said)).content).toBe(said);
   });
 
   it("can be named in an answer that logs nothing, which says that it was not checked", async () => {
@@ -69,16 +78,20 @@ describe("a food that they ask the coach to log", () => {
 });
 
 describe("whose food it is", () => {
-  const own = (text: string, name: string = OATS, earlier: string[] = []) => ownFood(text, earlier)(name);
+  const own = (question: string, name: string = OATS, earlier: string[] = [], reply = `How big was the ${name}?`) => mayName(reply, question, earlier)(name);
+  const rows = (texts: readonly string[], heard: (text: string) => boolean) => texts.map((text) => [text, heard(text)]);
+  const all = (texts: readonly string[], value: boolean) => texts.map((text) => [text, value]);
 
   it("is theirs when they eat it, log it or count it", () => {
-    for (const text of [ASK, "log my overnight oats", "I just had overnight oats", "Had overnight oats for breakfast", "I’m eating overnight oats", "overnight oats, can you log it?",
-      "how many calories in overnight oats?", "add overnight oats to my log", "I forgot to log my overnight oats"]) expect([text, own(text)]).toEqual([text, true]);
+    const texts = [ASK, "log my overnight oats", "I just had overnight oats", "Had overnight oats for breakfast", "I’m eating overnight oats", "overnight oats, can you log it?",
+      "how many calories in overnight oats?", "add overnight oats to my log", "I forgot to log my overnight oats", "Breakfast was overnight oats"];
+    expect(rows(texts, (text) => own(text))).toEqual(all(texts, true));
   });
 
   it("is not when they ask for advice, or did not have it", () => {
-    for (const text of ["Can I have overnight oats?", "should I eat overnight oats", "Are overnight oats ok for me? log it", "what about overnight oats?", "suggest something like overnight oats",
-      "don't log the overnight oats", "I didn't have overnight oats", "I wish I had overnight oats", "if I had overnight oats", "dinner?"]) expect([text, own(text)]).toEqual([text, false]);
+    const texts = ["Can I have overnight oats?", "should I eat overnight oats", "Are overnight oats ok for me? log it", "what about overnight oats?", "suggest something like overnight oats",
+      "don't log the overnight oats", "I didn't have overnight oats", "I had no overnight oats", "I wish I had overnight oats", "if I had overnight oats", "dinner?"];
+    expect(rows(texts, (text) => own(text))).toEqual(all(texts, false));
     expect([own("I had overnight oats", "oats"), own("I had rice milk", "rice"), own("I had a gluten-free pizza", "pizza")]).toEqual([false, false, true]);
   });
 
@@ -86,17 +99,34 @@ describe("whose food it is", () => {
     expect([own("make it a bigger bowl", OATS, [ASK]), own("yes", OATS, [ASK]), own("dinner?", OATS, [ASK]), own("can I have it again?", OATS, [ASK])]).toEqual([true, true, false, false]);
   });
 
-  it("asks for the log in more than one way, and never by asking whether to", () => {
-    expect(["Could you log that for me?", "please track it", "I ate eggs", "could I log it?", "never log it", "I will eat eggs"].map(asksToLog)).toEqual([true, true, true, false, false, false]);
-    expect([namesFood("log two eggs", "eggs"), namesFood("log chicken wrap", "wrap")]).toEqual([true, false]);
+  it("asks for the log in more than one way", () => {
+    const texts = ["Could you log that for me?", "please track it", "I ate eggs", "Add overnight oats to breakfast", "Breakfast was overnight oats", "Please save overnight oats as my breakfast", "put down overnight oats",
+      "I did not log my breakfast yet. I had overnight oats", "Log overnight oats, and tell me if I should add more protein", "I'm having overnight oats, please note it", "Register my overnight oats", "log it, I don't know the calories"];
+    expect(rows(texts, asksToLog)).toEqual(all(texts, true));
   });
 
-  it("hears an answer that calls a food fine", () => {
-    for (const text of ["It fits your rules.", "It's safe.", "Overnight oats are fine for you.", "Has no dairy.", "They are gluten-free.", "I could not check it, but it is safe.", "Yes, you can have it.", "Good choice."])
-      expect([text, saysItFits(text, ASK)]).toEqual([text, true]);
-    for (const text of ["I could not check overnight oats against your food rules.", "It fits your calories.", "Go ahead and send a photo.", "Logged a usual bowl, about 350 kcal."])
-      expect([text, saysItFits(text, ASK)]).toEqual([text, false]);
-    expect(saysItFits("Logged your gluten-free bread.", "log my gluten-free bread")).toBe(false);
+  it("asks for no log when they did not eat it, only suppose it, or ask whether to", () => {
+    const texts = ["could I log it?", "never log it", "I will eat eggs", "I had no pizza today", "I had to skip the pizza", "I ate nothing, not even pizza", "I finished work, pizza tonight!", "I ate everything except the pizza",
+      "I nearly ate pizza", "I would have had pizza", "If I had pizza, tell me"];
+    expect(rows(texts, asksToLog)).toEqual(all(texts, false));
+    expect([namesFood("log two eggs", "eggs"), namesFood("log chicken wrap", "wrap"), namesFood("log grilled chicken salad", "chicken salad")]).toEqual([true, false, true]);
+  });
+});
+
+describe("what an answer can say about their own unchecked food", () => {
+  const says = (reply: string, question = ASK) => mayName(reply, question)(OATS);
+
+  it("cannot call it fine, say what is in it, or tell them to eat it", () => {
+    for (const text of ["It fits your rules.", "It's safe.", "Overnight oats are fine for you.", "Overnight oats are perfectly fine.", "Has no dairy.", "They are gluten-free.", "They are gluten free.", "They don't contain gluten.",
+      "Overnight oats are vegan.", "Overnight oats are halal.", "They are within your restrictions.", "Overnight oats don't have any dairy.", "I could not check it, but it is safe.", "Yes, you can have it.", "Overnight oats are a good choice.",
+      "Have overnight oats for dinner.", "Have it again tomorrow.", "Logged 200 g, and overnight oats are gluten free."]) expect([text, says(text)]).toEqual([text, false]);
+  });
+
+  it("can ask about it, size it, log it, and say that it was not checked", () => {
+    for (const text of ["I could not check overnight oats against your food rules.", "I can't tell if the overnight oats fit your food rules. How big was the bowl?", "The overnight oats are not checked against your food rules yet.",
+      "Your overnight oats have 350 kcal. It fits your calories.", "Go ahead and send a photo.", "Logged a usual bowl of overnight oats, about 350 kcal.", "How big were the overnight oats? Does 300 g work for you?", "Is 300 g okay with you?",
+      "As a rule of thumb, a bowl of overnight oats is 300 g.", "Enjoy your overnight oats!"]) expect([text, says(text)]).toEqual([text, true]);
+    expect(mayName("Logged 50 g of your gluten-free bread.", "log my gluten-free bread")("bread")).toBe(true);
   });
 });
 
@@ -112,7 +142,7 @@ describe("a sentence that confirms the log of a dish", () => {
   });
 
   it("is checked in full when one word, amount, time or meal is not that of the log", () => {
-    for (const text of ["Logged overnight oats with honey.", "Logged overnight oats with 60 g oats.", "Logged overnight oats at 10:00.", "Logged overnight oats for lunch.", "Logged overnight oats, try almond butter next time."])
+    for (const text of ["Logged overnight oats with honey.", "Logged overnight oats with 60 g oats.", "Logged overnight oats with 150 g oats and 50 g milk.", "Logged overnight oats at 10:00.", "Logged overnight oats for lunch.", "Logged overnight oats, try almond butter next time."])
       expect(advice(text)).toBe(text);
   });
 });

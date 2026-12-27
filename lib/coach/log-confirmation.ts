@@ -38,13 +38,18 @@ function dishConfirmation(sentence: string, items: readonly LoggedConfirmationIt
   const said = /^\s*(?:i(?:['’]ve| have)?\s+)?logged\s+(.+?)[.!]?\s*$/i.exec(sentence)?.[1], wordsOf = (names: string[]) => new Set(names.flatMap((name) => foodNameKey(name).split(" ")));
   for (const { title, slot, at } of said ? items : []) {
     const log = items.flatMap((item, i) => item.title === title && item.slot === slot && item.at === at ? [i] : []), foods = log.map((i) => items[i]);
-    const amounts = [...foods.map((food) => food.grams), foods.reduce((sum, food) => sum + food.grams, 0)];
+    const all = foods.reduce((sum, food) => sum + food.grams, 0), called = wordsOf([title ?? ""]);
+    const wordsIn = (food: LoggedConfirmationItem) => wordsOf([food.name, ...Object.keys(evidence).filter((name) => isFoodOfEntry(evidence[name], food.foodRefId))]), held = new Set(foods.flatMap((food) => [...wordsIn(food)]));
+    // The amount is that of the food that it stands before, or that of the whole dish.
+    const amountOf = (grams: number, after: string) => {
+      const next = foodNameKey(after).split(" ").filter((word) => word && !PLAIN.has(word)), whole = next.some((word) => called.has(word) && !held.has(word)), these = whole ? [] : foods.filter((food) => next.some((word) => wordsIn(food).has(word)));
+      return these.length ? these.some((food) => food.grams === grams) : grams === all;
+    };
     let same = title !== undefined && foods.every((food) => food.foodRefId);
     const rest = said!.replace(/\b(?:breakfast|lunch|dinner|a snack|snack|meal[-\s]*[1-6]|[0-2]\d:[0-5]\d)\b/gi, (when) => { same &&= sameDestination(when, foods[0]); return " "; })
       .replace(/\b\d+(?:[.,]\d+)?\s*(?:kcal|calories)\b/gi, " ")
-      .replace(/\b(\d+(?:\.\d+)?)\s*(?:g|grams?)\b/gi, (_, grams) => { same &&= amounts.includes(Number(grams)); return " "; });
-    const held = wordsOf(foods.flatMap((food) => [food.name, ...Object.keys(evidence).filter((name) => isFoodOfEntry(evidence[name], food.foodRefId))]));
-    const left = foodNameKey(rest).split(" ").filter((word) => word && !PLAIN.has(word)), more = left.filter((word) => !held.has(word)), called = wordsOf([title ?? ""]);
+      .replace(/\b(\d+(?:\.\d+)?)\s*(?:g|grams?)\b(?=((?:\s+[a-z'-]+){0,4}))/gi, (_, grams, after) => { same &&= amountOf(Number(grams), after); return " "; });
+    const left = foodNameKey(rest).split(" ").filter((word) => word && !PLAIN.has(word)), more = left.filter((word) => !held.has(word));
     if (same && left.length > 0 && more.every((word) => called.has(word))) return { log, ...(more.length ? { title } : {}) };
   }
   return { log: [] };
