@@ -26,6 +26,7 @@ import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints
 import type { StoredProfile } from "@/lib/server/constraints";
 import { defaultPorts, searchExactUserFoods } from "@/lib/server/coach-ports";
 import { recordFoodHits } from "@/lib/server/coach-turn/food-evidence";
+import { screenMenu, type MenuSearch } from "@/lib/server/plan-menu";
 import { startReplyScan } from "@/lib/server/reply-check";
 import { makeRule, TEST_AS_OF } from "@/tests/policy/profiles/_helpers";
 import { makeFakeSupabase, matchFilter, type DbRow } from "@/tests/server/_helpers";
@@ -34,7 +35,7 @@ const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222", C = "33333333-3333-4333-8333-333333333333";
 const NO_RULES: ConstraintProfile = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [] };
 const NUT_FREE: ConstraintProfile = { ...NO_RULES, avoid_allergens: ["tree_nut"] };
-type Account = { profile?: ConstraintProfile; checked?: string[]; avoid?: string[]; flags?: string[]; failing?: string };
+type Account = { profile?: ConstraintProfile; checked?: string[]; avoid?: string[]; flags?: string[]; failing?: string; unlisted?: string };
 
 /** `day` sets the age of the food. Each food's ref has the food's own id. */
 const food = (id: string, day: number, over: DbRow = {}): DbRow => ({ id, user_id: USER, name: "Granola", brand: null, kind: "custom",
@@ -43,9 +44,9 @@ const nutty = (id: string, day: number) => food(id, day, { kind: "label_scan", i
 const eggy = (id: string, day: number) => food(id, day, { kind: "label_scan", ingredients_text: "Oats, egg whites, honey." });
 const plainLabel = (id: string, day: number) => food(id, day, { kind: "label_scan", ingredients_text: "Oats, honey, salt." });
 
-function database(foods: DbRow[], { checked = [], avoid = [], flags = [], failing }: Account) {
+function database(foods: DbRow[], { checked = [], avoid = [], flags = [], failing, unlisted }: Account) {
   return makeFakeSupabase({
-    food_refs: foods.map((f) => ({ id: f.id, kind: "user", user_food_id: f.id, catalog_food_id: null, user_foods: f })),
+    food_refs: foods.filter((f) => f.id !== unlisted).map((f) => ({ id: f.id, kind: "user", user_food_id: f.id, catalog_food_id: null, user_foods: f })),
     user_food_prefs: avoid.map((id) => ({ user_id: USER, food_ref_id: id, status: "avoid", role: null, no_cook: null })),
     user_settings: [{ user_id: USER, diet_prefs: { flags } }],
     user_allergen_checks: checked.map((id) => ({ user_id: USER, food_key: `user_food:${id}:1`, allergen: "tree_nut" })),
@@ -120,6 +121,20 @@ describe("a food name that several of the person's own foods share", () => {
 
   it.each([["older", 1, 2], ["newer", 2, 1]])("keeps an Avoid mark on the %s one", async (_label, avoidDay, otherDay) => {
     expect(await ask([food(A, otherDay), food(B, avoidDay)], { avoid: [B] })).toEqual({ picked: B, log: "blocked", plan: "blocked" });
+  });
+
+  it.each([["older", 1, 2], ["newer", 2, 1]])("keeps a dish off a menu when the %s one is on Avoid and the allergy blocks the other", async (_label, avoidDay, nuttyDay) => {
+    const dish = (name: string, ingredients: string[]) => ({ name, ingredients, kcal: 500, protein: 20, carbs: 60, fat: 20, tip: null, check: null });
+    const menu = async (account: Account) => {
+      const { ports, profile } = turnOf([food(A, avoidDay), nutty(B, nuttyDay)], { profile: NUT_FREE, ...account });
+      // One search at a time: vitest gives only the first of several imports at once the mocked catalog.
+      let last: Promise<unknown> = Promise.resolve();
+      const search: MenuSearch = (...query) => { const found = last.then(() => ports.searchFoods(...query)); last = found; return found; };
+      return (await screenMenu(USER, [dish("Morning bowl", ["granola", "berries"]), dish("Fruit plate", ["berries"])], 500, profile, search)).map((d) => d.name);
+    };
+    expect(await menu({})).toEqual(["Morning bowl", "Fruit plate"]);
+    expect(await menu({ avoid: [A] })).toEqual(["Fruit plate"]);
+    expect(await menu({ profile: { ...NUT_FREE, avoid_food_ref_ids: [A] } })).toEqual(["Fruit plate"]);
   });
 
   it("reads the diet of the account too", async () => {
@@ -223,7 +238,11 @@ describe("a food name that several of the person's own foods share", () => {
     await expect(ask([food(A, 1), nutty(B, 2)], { profile: NUT_FREE, checked: [A], failing })).rejects.toMatchObject({ code: "search_failed" });
   });
 
-  it.each([["the foods", "user_foods"], ["the mark", "user_food_prefs"], ["the food", A]])("fails the search for a single food too when %s cannot be read", async (_label, failing) => {
+  it("fails the search when the read leaves out one of the foods", async () => {
+    await expect(ask([food(A, 1), nutty(B, 2)], { profile: NUT_FREE, unlisted: B })).rejects.toMatchObject({ code: "search_failed" });
+  });
+
+  it.each([["the foods", "user_foods"], ["the mark", "user_food_prefs"], ["the label checks", "user_allergen_checks"], ["the food", A]])("fails the search for a single food too when %s cannot be read", async (_label, failing) => {
     await expect(ask([nutty(A, 1)], { profile: NUT_FREE, failing })).rejects.toMatchObject({ code: "search_failed" });
   });
 
