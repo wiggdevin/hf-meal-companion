@@ -6,7 +6,7 @@ const { runTurn } = await import("@/tests/coach/fixtures/run-turn");
 beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", ""); });
 afterEach(() => vi.unstubAllEnvs());
 
-const PHOTOS = "They can send you a photo of the food", NO_PHOTOS = "You cannot take a photo here";
+const PHOTOS = "They can send you a photo of the food", NO_PHOTOS = "This chat takes no photos";
 async function told(over: { surface?: "recipes"; connected?: boolean } = {}) {
   resetRateLimits();
   const writes: Writes = { rows: [] }, generate = vi.fn().mockResolvedValue({ kind: "final", text: "Hello." }), { connected, ...req } = over;
