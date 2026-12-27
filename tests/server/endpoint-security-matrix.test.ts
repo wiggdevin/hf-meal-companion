@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
 const ROOT = process.cwd();
-const IDENTITY = /\b(requireUser|requireRecipeUser|withTokenUser|resolveSourceByToken|cronSecretOk|bearerOk)\s*\(/;
+const IDENTITY = /\b(requireUser|requireRecipeUser|withTokenUser|resolveSourceByToken|cronSecretOk|bearerOk|requireOpsKey)\s*\(/;
 const BODY_LIMIT = /\b(readJson|readCappedText|readCappedBody|rejectDeclaredOversize|readLimited)\s*\(|content-length|byteLength/i;
 const RATE_LIMIT = /\benforceRateLimit\s*\(/;
 const READS_BODY = /\b(req|request)\.(json|text|formData|arrayBuffer|blob)\s*\(|\b(req|request)\.body\b|\breadJson\s*\(|readCapped/;
@@ -29,6 +29,12 @@ const EXEMPT: Record<string, Partial<Record<Property, string>>> = {
     identity: "Google redirects here, without our account header: the signed-in session must match the account of the single-use oauth_states row; limited per IP." },
   "app/api/client-errors/route.ts": {
     identity: "Crash reports from a signed-out page too; allowlisted fields only, 4 KB cap, 30 per minute per IP." },
+  "app/api/billing/webhook/route.ts": {
+    identity: "Payment provider callback: the signature over the raw body is the credential; 404 while membership is off.",
+    rateLimit: "One signature check on a capped body before any database call; a limit would drop genuine payment events." },
+  "app/api/ops/v1/events/delivery/route.ts": {
+    identity: "Email provider callback: the signature over the raw body is the credential; 404 while membership is off.",
+    rateLimit: "One signature check on a capped body before any database call; a limit would drop genuine bounces and complaints." },
   "app/api/health/oura/callback/route.ts": {
     identity: "Oura redirects here, without our account header: the signed-in session must match the account of the single-use oauth_states row; limited per IP." },
   "app/api/shopping/kroger/callback/route.ts": {

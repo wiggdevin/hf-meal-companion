@@ -29,7 +29,7 @@ type WebStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type SessionLike = { user?: { id?: unknown } | null } | null | undefined;
 
 export const DISPOSITION_CACHE_PREFIX = "meal-companion:onboarding-disposition:";
-const AUTH_EXEMPT_PATHS = ["/sign-in", "/auth/", "/privacy"];
+const AUTH_EXEMPT_PATHS = ["/sign-in", "/auth/", "/privacy", "/pricing", "/refunds"];
 const DISPOSITIONS: readonly OnboardingDisposition[] = ["force", "invite", "none"];
 const storageOr = (s?: WebStorage | null): WebStorage | null => s !== undefined ? s : typeof localStorage === "undefined" ? null : localStorage;
 const strOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);

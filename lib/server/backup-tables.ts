@@ -50,6 +50,16 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("training_import_link_requests", "user_id", "request_id"),
   table("dynamic_nutrition_preferences", "user_id"),
   table("social_accounts", "user_id"), table("social_metric_consents", "user_id", "metric"),
+  table("billing_customers"), table("billing_subscriptions"),
+  table("billing_transactions", "provider", "transaction_ref"),
+  table("billing_events", "provider", "event_ref"),
+  table("billing_entitlements", "user_id", "feature", "source_ref"),
+  table("support_cases"), table("support_replies"),
+  table("campaign_visits", "week_start", "campaign_ref"), table("campaign_signups", "user_id"),
+  table("billing_reconciliation", "provider", "mode", "period_start", "period_end", "currency"),
+  table("email_deliveries"), table("email_suppressions", "address_hash"),
+  table("partner_referrals"),
+  table("households"), table("household_members", "household_id", "user_id"), table("household_grant_log"),
 ];
 
 export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
@@ -87,5 +97,8 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   calendar_connections: "tokens of another service, sealed: the person connects again",
   notification_devices: "where to send to a phone: the person turns it on there again",
   capture_attempts: "short-lived capture repeat guard: the next capture prunes rows over ten minutes old",
+  billing_checkouts: "short-lived checkout attempts: the provider holds the result",
+  household_grants: "on purpose: a restore must not bring back access that somebody took back",
+  household_invitations: "short-lived invitations: they run out within seven days",
   legacy_backfill_rows: "one-time legacy import ledger",
 };

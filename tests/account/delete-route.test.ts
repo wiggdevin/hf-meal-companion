@@ -1,6 +1,7 @@
 // Self-serve account deletion route tests (`POST /api/account/delete`, `GET /api/account/delete/enabled`).
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import { resetRateLimits, setRateLimitStore } from "@/lib/server/ratelimit";
+import { makeQueryBuilder } from "../server/_helpers";
 
 const mocked = vi.hoisted(() => ({ requireUser: vi.fn(), admin: null as unknown }));
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: mocked.requireUser }));
@@ -12,6 +13,8 @@ const [USER, nowS] = ["11111111-1111-4111-8111-111111111111", () => Math.floor(D
 function fakeAdmin(o: { objects?: string[]; listError?: unknown; rpc?: { data: unknown; error: unknown }; authError?: unknown } = {}) {
   const calls: string[] = []; let objects = [...(o.objects ?? [])];
   mocked.admin = {
+    // A database without the social and billing tables.
+    from: (table: string) => makeQueryBuilder(() => ({ data: null, error: { code: "PGRST205", message: "no such table" } }), table),
     storage: { from: (bucket: string) => ({
       list: async (p: string) => (calls.push(`list:${bucket}/${p}`),
         o.listError ? { data: null, error: o.listError } : { data: objects.map((name) => ({ name, id: `id-${name}` })), error: null }),
@@ -41,6 +44,9 @@ it("dark flag returns 404 before auth/db and probe reflects the switch uncached 
   expect([off.status, await off.json(), off.headers.get("Cache-Control")]).toEqual([200, { enabled: false }, "private, no-store"]);
   vi.stubEnv("ACCOUNT_DELETION_ENABLED", "1"); const on = await probe();
   expect([on.status, await on.json()]).toEqual([200, { enabled: true }]);
+  vi.stubEnv("MEMBERSHIP_ENABLED", "1"); vi.stubEnv("VERCEL_ENV", "production");
+  expect(await (await probe()).json()).toEqual({ enabled: true, membership: true });
+  vi.stubEnv("ACCOUNT_DELETION_ENABLED", ""); expect(await (await probe()).json()).toEqual({ enabled: false });
   mocked.requireUser.mockRejectedValue(new HttpError(401, "unauthorized", "Sign in."));
   expect((await probe()).status).toBe(401);
 });
@@ -84,6 +90,15 @@ it.each([["42883", "function public.delete_account(uuid) does not exist", 503, "
   if (errCode) await expectErr(res, status, errCode); else expect(res.status).toBe(status);
   expect(calls.some((c) => c.startsWith("auth:"))).toBe(false);
 });
-it("an Auth admin failure other than 'not found' is 502 (safe to retry)", async () => {
-  fakeAdmin({ authError: { status: 500, message: "boom" } }); expect((await post()).status).toBe(502);
+it.each(["deleted", "already_gone"])("an Auth admin failure after the removal answered '%s' is logged, not reported as a failed deletion", async (status) => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const rpc = { data: { status }, error: null };
+  fakeAdmin({ rpc, authError: { status: 500, code: "unexpected_failure", message: `boom ${USER}` } });
+  let res = await post(); expect([res.status, await res.json()]).toEqual([200, { status }]);
+  fakeAdmin({ rpc });
+  (mocked.admin as { auth: { admin: { deleteUser: Mock } } }).auth.admin.deleteUser.mockRejectedValue(new Error(`offline ${USER}`));
+  res = await post(); expect([res.status, await res.json()]).toEqual([200, { status }]);
+  expect(logged).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(logged.mock.calls)).toContain("unexpected_failure");
+  expect(JSON.stringify(logged.mock.calls)).not.toContain(USER);
 });

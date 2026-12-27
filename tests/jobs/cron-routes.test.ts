@@ -6,7 +6,7 @@ import type { AppRouteHandlers } from "next/dist/server/route-modules/app-route/
 import { DEFAULT_TZ } from "@/lib/health/contract";
 import { asyncGen, cronReq, expectJson, listingChain, noopJobCursors } from "../server/_helpers";
 const mocked = vi.hoisted(() => ({
-  expiredCounts: 0, noExpired: false, spendSweeps: 0, signalPurges: 0, onboardingEventsPurges: 0, retentionPurges: 0,
+  expiredCounts: 0, noExpired: false, spendSweeps: 0, signalPurges: 0, onboardingEventsPurges: 0, retentionPurges: 0, billingClaims: 0,
   deleteMedia: vi.fn(async () => undefined), pullTwoDays: vi.fn(async () => ({ inserted: 1, updated: 0, skipped: 0 })),
   runEstimate: vi.fn(async () => ({ status: "estimating", tdeeKcal: 2200 })),
   writeWeeklyReview: vi.fn(async (_a: unknown, _u: string, _w: string) =>
@@ -16,12 +16,14 @@ const mocked = vi.hoisted(() => ({
     if (b instanceof ReadableStream) await new Response(b).arrayBuffer(); return { error: null };
   }),
   refreshFoodRecalls: vi.fn(async () => ({ since: "2026-01-01", fetched: 0, written: 0, skipped: 0 })),
+  reconcileBilling: vi.fn(async () => ({ periods: [], failed: 0 })),
   sendDueReminders: vi.fn(async () => ({ sent: 0, no_phone: 0, failed: 0, missed: 0 })),
   warmEatsFacets: vi.fn(async () => ({ foods: 0, warmed: 0, skipped: 0, errors: 0, stoppedEarly: false })),
 }));
 const emptyChain = { order: () => emptyChain, range: async () => ({ data: [], error: null }),
   limit: async () => ({ data: [], error: null }) };
-const rpcCount: Record<string, () => number> = {
+const rpcCount: Record<string, () => number | []> = {
+  billing_claim_events: () => (mocked.billingClaims += 1, []),
   ai_spend_expired_count: () => (mocked.noExpired ? 0 : mocked.expiredCounts++ % 2 === 0 ? 1 : 0),
   ai_spend_sweep: () => (mocked.spendSweeps += 1, 1), food_signal_events_purge: () => (mocked.signalPurges += 1, 3),
   onboarding_events_purge: () => (mocked.onboardingEventsPurges += 1, 3),
@@ -59,6 +61,7 @@ vi.mock("@/lib/server/expenditure", () => ({ runEstimate: mocked.runEstimate,
 vi.mock("@/lib/server/health-daily", () => ({ weighInsKg: vi.fn(async () => []), mergedDays: vi.fn(async () => []) }));
 vi.mock("@/lib/server/coach", () => ({ writeWeeklyReview: mocked.writeWeeklyReview }));
 vi.mock("@/lib/server/food-recalls", () => ({ refreshFoodRecalls: mocked.refreshFoodRecalls }));
+vi.mock("@/lib/server/billing/reconcile", () => ({ reconcileBilling: mocked.reconcileBilling }));
 vi.mock("@/lib/server/reminder-sender", () => ({ sendDueReminders: mocked.sendDueReminders }));
 vi.mock("@/lib/server/eats-facet-warm", () => ({ warmEatsFacets: mocked.warmEatsFacets }));
 vi.mock("@/lib/server/targets", () => ({ activeProfile: vi.fn(async () => ({ kcal_train: 2200, kcal_rest: 2000 })) }));
@@ -73,6 +76,10 @@ type CronRoute = Omit<AppRouteHandlers, "GET" | "POST"> & { GET?: (r: Request) =
 const ROUTES: Record<string, [() => Promise<CronRoute>, () => number]> = {
   "/api/jobs/backup": [() => import("@/app/api/jobs/backup/route"),
     () => mocked.upload.mock.calls.filter(([p]) => !p.includes("/part-")).length],
+  "/api/jobs/billing-events": [() => import("@/app/api/jobs/billing-events/route"),
+    () => mocked.billingClaims],
+  "/api/jobs/billing-reconcile": [() => import("@/app/api/jobs/billing-reconcile/route"),
+    () => mocked.reconcileBilling.mock.calls.length],
   "/api/jobs/estimate": [() => import("@/app/api/jobs/estimate/route"), () => mocked.runEstimate.mock.calls.length],
   "/api/cron/food-recalls": [() => import("@/app/api/cron/food-recalls/route"), () => mocked.refreshFoodRecalls.mock.calls.length],
   "/api/jobs/facet-warm": [() => import("@/app/api/jobs/facet-warm/route"), () => mocked.warmEatsFacets.mock.calls.length],
@@ -92,9 +99,11 @@ const OWNERS = new Set(["/api/jobs/estimate", "/api/jobs/facet-warm", "/api/jobs
 beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(mocked, { expiredCounts: 0, noExpired: false, spendSweeps: 0, signalPurges: 0,
-    onboardingEventsPurges: 0, retentionPurges: 0 });
+    onboardingEventsPurges: 0, retentionPurges: 0, billingClaims: 0 });
   for (const [k, v] of [["CRON_SECRET", "cron-secret"], ["ESTIMATOR_ENABLED", "1"],
-    ["HEALTH_INGEST_ENABLED", "1"], ["COACH_ENABLED", "1"], ["VAPID_PRIVATE_KEY", Buffer.alloc(32, 7).toString("base64")]]) vi.stubEnv(k, v);
+    ["HEALTH_INGEST_ENABLED", "1"], ["COACH_ENABLED", "1"], ["VAPID_PRIVATE_KEY", Buffer.alloc(32, 7).toString("base64")],
+    ["MEMBERSHIP_ENABLED", "1"], ["VERCEL_ENV", ""],
+    ["STRIPE_SECRET_KEY", "sk_test_cron1"], ["STRIPE_WEBHOOK_SECRET", "whsec_cron1"]]) vi.stubEnv(k, v);
   mocked.accountIds.mockImplementation(() => asyncGen(["user-1", "user-2"]));
   mocked.accountZones.mockImplementation(() => asyncGen([{ userId: "user-1", timeZone: "UTC" }, { userId: "user-2", timeZone: "UTC" }]));
   mocked.timeZoneFor.mockImplementation(async () => DEFAULT_TZ);

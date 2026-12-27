@@ -3,6 +3,9 @@ import { HttpError } from "@/lib/server/auth";
 import { disconnectCalendar } from "@/lib/server/google-calendar";
 import { MEDIA_BUCKET } from "@/lib/server/media";
 import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
+import { membershipEnabled } from "@/lib/billing/config";
+import { hasBillingTables, withBillingClosed } from "@/lib/server/billing/closure";
+import { stripeProvider } from "@/lib/server/billing/stripe";
 
 export const RECENT_SIGN_IN_SECONDS = 10 * 60;
 const SOCIAL_MEDIA_BUCKET = "social-media";
@@ -79,7 +82,7 @@ export async function removeAccountMedia(admin: SupabaseClient, userId: string):
   for (const profileId of await readAccountSocialProfileIds(admin, userId)) removed += await removeBucketPrefix(admin, SOCIAL_MEDIA_BUCKET, profileId);
   return removed;
 }
-export async function deleteAccount(admin: SupabaseClient, userId: string): Promise<AccountDeleteResult> {
+async function removeAccount(admin: SupabaseClient, userId: string): Promise<AccountDeleteResult> {
   await removeAccountMedia(admin, userId);
   // The row goes with the account in any case; this also takes back the permission at Google.
   await disconnectCalendar(admin, userId).catch(() => undefined);
@@ -88,10 +91,17 @@ export async function deleteAccount(admin: SupabaseClient, userId: string): Prom
   if (error) throw new HttpError(502, "account_delete_failed", "Could not delete your account. Try again.", { cause: error });
   const status = (data as { status?: unknown } | null)?.status;
   if (status !== "deleted" && status !== "already_gone") throw new HttpError(502, "account_delete_failed", "Could not delete your account. Try again.");
-  const auth = await admin.auth.admin.deleteUser(userId);
+  // `delete_account` has removed the sign-in with everything else. This call only makes sure of it, so its failure must
+  // not tell somebody whose account is gone that it is still there. Only codes are logged: a message can hold the id.
+  const auth = await admin.auth.admin.deleteUser(userId).catch((error: unknown) => ({ error }));
   const authErr = auth.error as { status?: number; code?: string } | null;
   if (authErr && authErr.status !== 404 && authErr.code !== "user_not_found") {
-    throw new HttpError(502, "account_delete_failed", "Could not finish deleting your account. Try again.", { cause: authErr });
+    console.error("account delete: the sign-in could not be checked after the removal", { status: authErr.status, code: authErr.code });
   }
   return { status };
+}
+/** Nothing is removed until billing has ended, also with membership off: an account can have bought before that. */
+export async function deleteAccount(admin: SupabaseClient, userId: string): Promise<AccountDeleteResult> {
+  if (!membershipEnabled() && !await hasBillingTables(admin)) return removeAccount(admin, userId);
+  return withBillingClosed({ admin, provider: stripeProvider }, userId, () => removeAccount(admin, userId));
 }
