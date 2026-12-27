@@ -34,9 +34,22 @@ describe("a food that is named after a dairy food and has none", () => {
       expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
   });
 
+  it("does not hide a food on the Avoid list that is the first part of the name", async () => {
+    const avoided = (name: string, id: number) => foodHit({ name, foodRefId: refId(id), prefStatus: "avoid" });
+    const foods: typeof FOODS = [FOODS[0], FOODS[1], [/^peanuts?$/, avoided("Peanuts", 7)], [/^oats?$/, avoided("Oats", 8)], ...FOODS.slice(3)];
+    for (const [text, food] of [["Have peanut butter on it.", "peanut"], ["Have oat milk in it.", "oat"]] as const)
+      expect([text, (await check(text, foods)).held]).toEqual([text, [[food, "avoid_list"]]]);
+  });
+
+  it("does not take another food for it when the name goes on", async () => {
+    for (const [text, food] of [["Have peanut butter fudge.", "butter"], ["Have a peanut butter cup.", "butter"], ["Have oat milk kefir.", "milk"]] as const)
+      expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
+  });
+
   it("leaves the words around it to be looked up", () => {
     const names = new Set(["oat milk", "goat milk"]);
-    expect(candidatePhrases("Stir oat milk into skyr", names)).toEqual(["stir", "skyr", "into skyr"]);
+    expect(candidatePhrases("Stir oat milk into skyr", names)).not.toContain("milk");
+    expect(candidatePhrases("Stir oat milk into skyr", names)).toEqual(expect.arrayContaining(["oat", "skyr"]));
     expect(candidatePhrases("Stir goat milk into skyr", names)).toContain("milk");
   });
 });

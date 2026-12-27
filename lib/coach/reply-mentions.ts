@@ -75,15 +75,17 @@ export const lexiconMentions = (text: string): string[] => [...new Set(lexiconSp
 export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
   spellings(phrase).some((form) => names.has(form));
 
+/** What can stand behind the name of a food. In "peanut butter fudge" the name goes on, and it is another food. */
+const NAME_ENDS = "(?! (?!(?:a|an|the|and|or|but|is|are|was|has|have|with|in|into|on|onto|for|from|to|as|at|it|if|so|too|then|than|instead|goes|works|fits|by|you|your|now|also|well|here|there|gives|adds|makes|would|can|will|that)\\b)[a-z])";
 /**
- * "Oat milk" is no milk, and "peanut butter" is no butter. Such a name is looked up as itself, so where it stands its last word is no food of
- * its own. "Goat milk" stays milk, and so does the milk in "oats, milk".
+ * "Oat milk" is no milk, and "peanut butter" is no butter. Such a name is looked up as itself, so there its last word is no food of its own.
+ * The first word still is, for a person who avoids oats or peanuts. "Goat milk" stays milk, and so does the milk in "oats, milk".
  */
 function withoutOtherKinds(text: string, names: ReadonlySet<string>): string {
-  let rest = text;
+  let rest = text.replace(/\s+/g, " ");
   for (const name of names) {
-    const alone = name.includes(" ") ? namedAllergenHints(name.split(" ").at(-1)) : [], hints = alone.length ? namedAllergenHints(name) : [];
-    if (alone.length && !alone.some((key) => hints.includes(key))) rest = rest.replace(new RegExp(`(^|[^a-z'-])${name}(?![a-z'-])`, "gi"), "$1 x ");
+    const at = name.lastIndexOf(" "), alone = at > 0 ? namedAllergenHints(name.slice(at + 1)) : [], hints = alone.length ? namedAllergenHints(name) : [];
+    if (alone.length && !alone.some((key) => hints.includes(key))) rest = rest.replace(new RegExp(`(^|[^a-z'-])(${name.slice(0, at)}) ${name.slice(at + 1)}(?![a-z'-])${NAME_ENDS}`, "gi"), "$1$2 x ");
   }
   return rest;
 }
