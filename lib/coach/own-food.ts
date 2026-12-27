@@ -3,6 +3,7 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import { catalogNameMatches, foodNamed, foodNameKey } from "@/lib/coach/food-names";
 import { lexiconSpans } from "@/lib/coach/reply-mentions";
+import { DISH_MARKERS } from "@/lib/search/rerank";
 
 export type LogAction = Extract<CoachAction, { kind: "log_meal" }>;
 const any = (parts: readonly string[]) => new RegExp(parts.join("|"), "i");
@@ -71,26 +72,27 @@ export function ownFood(question: string, earlier: readonly string[] = [], asked
 }
 
 /** What only the food rules can say of a food. */
-const CLAIM = /^(?:free|\w+free|gluten|dairy|lactose|c(?:o)?eliacs?|safe|safely|healthy|vegan|vegetarian|halal|kosher|allergy|allergen|friendly|approved|allowed|suitable|compliant|clean|ok|okay|fine|no|non|zero|without)$/;
+const CLAIM = /^(?:free|\w+free|gf|df|gluten|dairy|lactose|c(?:o)?eliacs?|safe|safely|healthy|vegan|vegetarian|halal|kosher|allergy|allergen|friendly|approved|allowed|suitable|compliant|clean|ok|okay|fine|no|non|zero|without)$/;
 export const saysClaim = (word: string): boolean => word.split("-").some((part) => CLAIM.test(part));
-/** "Good for celiacs", and the "nut" of "nut free" and "no nuts". A "Good Culture yogurt" is only a name. */
-const PRAISE = /^(?:good|great|best|better|right|perfect|fits?|suits?)$/, WHOM = /^(?:for|in|with|your|you|my|the)$/, SMALL = /^(?:a|an|the|and|or|of|for|in|with|on|to|you|your|my|me|)$/;
+const DENIES = /^(?:no|non|not|never|zero|without|minus)$/, PRAISE = /^(?:good|great|best|better|right|perfect|fits?|suits?)$/, JOINS = /^(?:and|with|on|in|of)$/;
+/** What a title can say beside its foods. */
+const NEUTRAL = /^(?:bowls?|cups?|plates?|glass|jar|mug|slices?|homemade|leftovers?|usual|big|small|medium|large|half|double|breakfast|brunch|lunch|dinner|supper|snacks?|toast)$/;
 /** The sentences in which they say what they ate or what to log. "Are overnight oats good for celiacs?" says nothing of the kind. */
 export const statedIn = (asked: readonly string[]): string[] => asked.flatMap(saidOf).filter((s) => !ASKS_ADVICE.test(s) && (ASKS_LOG.test(s) || ATE.test(s) || EATING.test(s)));
 /**
- * The same logs, where a title makes no claim of its own: "Gluten-free overnight oats" and "Overnight oats good for celiacs" are "overnight oats".
- * A person who writes "log my gluten-free bread" calls it so, and that title stays.
+ * The same logs, with only the foods in a title: "GF overnight oats" and "Overnight oats within your rules" are "overnight oats". No list of claims
+ * is ever complete, so a word stays only when it names a food or an amount. "Log my gluten-free bread" calls it so itself, and that title stays.
  */
 export function withPlainTitles<T extends CoachAction>(actions: readonly T[], asked: readonly string[]): T[] {
-  const key = (text: string) => ` ${foodNameKey(text).replace(/-/g, " ")} `, stated = statedIn(asked).map(key);
+  const stated = statedIn(asked).map((text) => ` ${foodNameKey(text).replace(/-/g, " ")} `);
   return actions.map((action) => {
-    if (action.kind !== "log_meal" || action.title === undefined || stated.some((text) => text.includes(key(action.title!)))) return action;
-    const words = action.title.split(/\s+/), plain = words.map((word) => foodNameKey(word)), claims = plain.map((word, i) => saysClaim(word) || (PRAISE.test(word) && WHOM.test(plain[i + 1] ?? "")) || /^(?:free|friendly|safe)$/.test(plain[i + 1] ?? "") || /^(?:no|non|zero|without)$/.test(plain[i - 1] ?? ""));
-    if (!claims.includes(true)) return action;
-    const from = plain.findIndex((word, i) => !claims[i] && !SMALL.test(word)), next = from < 0 ? -1 : claims.indexOf(true, from);
-    let to = next < 0 ? words.length : next;
-    while (from >= 0 && SMALL.test(plain[to - 1])) to -= 1;
-    return { ...action, title: from < 0 ? undefined : words.slice(from, to).join(" ").replace(/[^\p{L}\p{N}%)]+$/u, "") };
+    if (action.kind !== "log_meal" || action.title === undefined || stated.some((text) => text.includes(` ${foodNameKey(action.title!).replace(/-/g, " ")} `))) return action;
+    const words = action.title.split(/\s+/), plain = words.map(foodNameKey), foods = new Set([...lexiconSpans(plain).flatMap((span) => plain.slice(span.from, span.through)), ...action.items.flatMap((item) => foodNameKey(item.name).split(" "))]);
+    const names = plain.map((word, i) => word !== "" && (foods.has(word) || NEUTRAL.test(word) || DISH_MARKERS.has(word.replace(/s$/, ""))) && !JOINS.test(word) && !saysClaim(word) && !PRAISE.test(word) && !/^(?:free|friendly|safe)$/.test(plain[i + 1] ?? "") && !DENIES.test(plain[i - 1] ?? ""));
+    // "Overnight oats with no nuts and milk" ends before the "no".
+    const denied = plain.findIndex((word, i) => DENIES.test(word) && names.slice(0, i).includes(true)), end = denied < 0 ? words.length : denied;
+    const title = words.filter((_, i) => i < end && (names[i] || (JOINS.test(plain[i]) && names[i + 1] && names.slice(0, i).includes(true)))).join(" ").replace(/[^\p{L}\p{N}%)]+$/u, "");
+    return { ...action, title: title ? title[0].toUpperCase() + title.slice(1) : undefined };
   });
 }
 

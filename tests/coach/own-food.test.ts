@@ -86,11 +86,11 @@ describe("a food that they ask the coach to log", () => {
   });
 
   it("is said to be logged with the amounts of the log only", async () => {
-    for (const wrong of ["Logged 1,200 g of overnight oats.", "Logged overnight oats with 200 g milk.", "I've added 500 g of overnight oats to breakfast.", "Logged 20 oz of overnight oats."]) {
+    for (const wrong of ["Logged 1,200 g of overnight oats.", "Logged overnight oats with 200 g milk.", "I've added 500 g of overnight oats to breakfast.", "Logged 20 oz of overnight oats.", "Logged 1,200 g of overnight oats, tell me if it was more.", "Logged 500 g of overnight oats, how big was the bowl?", "A 1,200 g bowl of overnight oats is logged."]) {
       const got = await answer(wrong, { actions: [DISH], suggestions: PARTS });
       expect([wrong, got.logged, got.content.startsWith("Your food record is ready.")]).toEqual([wrong, ["log_meal"], true]);
     }
-    for (const right of ["Logged 200 g of overnight oats.", "I used 50 g oats and 150 g milk.", "Logged overnight oats with 150 ml milk.", "It was 200 g.", "Logged 7 oz of overnight oats."]) {
+    for (const right of ["Logged 200 g of overnight oats.", "I used 50 g oats and 150 g milk.", "Logged overnight oats with 150 ml milk.", "It was 200 g.", "Logged 200 g of overnight oats, tell me if it was more than 300 g.", "Logged 7 oz of overnight oats."]) {
       const got = await answer(`${right} Send a photo.`, { actions: [DISH], suggestions: PARTS });
       expect([right, got.logged, got.content.startsWith(`${right} Send a photo.`)]).toEqual([right, ["log_meal"], true]);
     }
@@ -181,10 +181,10 @@ describe("what an answer can say about their own unchecked food", () => {
   it("never calls a food gluten-free, and lets a log be called so when they did", () => {
     const log = (title: string) => ({ kind: "log_meal", date: "2026-09-11", slot: "meal-1", title, items: [{ name: "gluten-free bread", grams: 50 }] }) as unknown as LogAction;
     const titled = (title: string, question: string) => withPlainTitles([log(title)], [question])[0].title;
-    for (const [question, title] of [["log my gluten-free bread", "Gluten-free bread"], ["log my bread", "bread"], ["Is the gluten-free bread okay? Log it", "bread"]] as const)
+    for (const [question, title] of [["log my gluten-free bread", "Gluten-free bread"], ["log my bread", "Bread"], ["Is the gluten-free bread okay? Log it", "Bread"]] as const)
       expect([question, titled("Gluten-free bread", question), plainAnswer("Logged your bread. It is gluten-free, 50 g.", [question], ["bread"], [log(title)], [])]).toEqual([question, title, "Logged your bread."]);
-    const titles = ["Dairy-free vegetable lasagna", "Eggs (dairy-free) and toast", "Chicken salad, no dairy", "Bread for celiacs", "Best for you bread", "Good Culture yogurt", "Oats and milk", "Gluten-free", "Wheat free oats", "No nuts granola"];
-    expect(titles.map((title) => titled(title, "log it"))).toEqual(["vegetable lasagna", "Eggs", "Chicken salad", "Bread", "bread", "Good Culture yogurt", "Oats and milk", undefined, "oats", "granola"]);
+    const titles = ["Dairy-free vegetable lasagna", "Eggs (dairy-free) and toast", "Chicken salad, no dairy", "Bread for celiacs", "Best for you bread", "Good Culture yogurt", "Oats and milk", "Gluten-free", "Wheat free oats", "No nuts granola", "GF overnight oats", "Overnight oats within your rules", "Certified gluten-free pizza", "Overnight oats with no nuts and milk", "Big breakfast", "Vegan burger"];
+    expect(titles.map((title) => titled(title, "log it"))).toEqual(["Lasagna", "Eggs and toast", "Chicken salad", "Bread", "Bread", "Yogurt", "Oats and milk", undefined, "Oats", "Granola", "Overnight oats", "Overnight oats", "Pizza", "Overnight oats", "Big breakfast", "Burger"]);
   });
 });
 
