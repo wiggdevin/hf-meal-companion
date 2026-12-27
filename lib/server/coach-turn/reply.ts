@@ -8,6 +8,7 @@ import { waitingText } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
+import { ownFood, saysItFits, uncheckedNote } from "@/lib/coach/own-food";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { catalogReviewIntent } from "@/lib/coach/catalog-review";
 import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report";
@@ -142,16 +143,19 @@ export async function modelReply(
   const planReads = state.planReads.length ? planReadsForRequest(state.planReads, turn.question, turn.clock.date) : [];
   let planExempt = false;
   const adviceText = withoutPlanReports(projected.advice, planReads, () => { planExempt = true; });
-  const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile }, scan);
+  // What they ate or asked to log is no advice, so it is named and marked, not left out.
+  const asked = retainRequestedLogs(turn.question, state.actions, logItems, evidence), own = saysItFits(adviceText, turn.question) ? undefined : ownFood(turn.question, env.earlier, asked);
+  const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile, own }, scan);
   const { draftChecks, textChecks } = checked;
   let { suggestions, content } = checked;
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.actions;
+  const note = checked.unverified ? uncheckedNote(checked.unverified, asked, logPolicyNotices) : null;
+  if (note) content = text = `${text} ${note}`;
   if (checked.replaced && !groundingLate) {
-    const retained = retainRequestedLogs(turn.question, state.actions, logItems, evidence);
-    if (retained.length) {
-      actions = retained; suggestions = [];
-      const names = retained.flatMap((a) => a.kind === "log_meal" ? a.items.map((i) => i.name) : []);
+    if (asked.length) {
+      actions = asked; suggestions = [];
+      const names = asked.flatMap((a) => a.items.map((i) => i.name));
       const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
       content = ["Your food record is ready. I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
     }
@@ -254,9 +258,9 @@ export async function modelReply(
   const tasteCard = tasteChips !== null || blocks.some((b) => b.kind === "dietary_profile_proposal");
   const learned = tasteCard || actions.some((a) => (LIST_MARK_KINDS as readonly string[]).includes(a.kind)) ? withoutTastes(state.learned) : state.learned;
   const was = learned.ops.flatMap((o) => learned.was[o.id] ? [[o.id, learned.was[o.id]] as const] : []);
-  const byWords = foodRulesTold(turn.question), told = [...byWords, ...learned.rules.filter((one) => !byWords.includes(one))], asked = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
-    profiles: [...profileInstances.map((i) => i.profileId), ...asked.profiles],
-    foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
+  const byWords = foodRulesTold(turn.question), told = [...byWords, ...learned.rules.filter((one) => !byWords.includes(one))], onCards = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
+    profiles: [...profileInstances.map((i) => i.profileId), ...onCards.profiles],
+    foods: [...profile?.avoid_allergens ?? [], ...onCards.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
   });
   content = waitingText(honest(content, learned, { message: turn.question, acted: actions.length > 0, card: tasteCard, ruled }), actions);
   const rules = state.rules !== undefined || !composed.length ? state.rules

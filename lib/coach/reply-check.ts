@@ -19,11 +19,15 @@ export type ReplyCheckInput = {
   logNotices?: readonly string[]; planReads?: readonly PlanRead[];
   named: RawSuggestion[]; draft: CoachDraft | null; actions: CoachAction[];
   evidence: EvidenceByName; profile: ConstraintProfile;
+  /** Whether they named this food as their own (`own-food.ts`): the answer can name it without a proven verdict. */
+  own?: (name: string) => boolean;
 };
 export type ReplyCheckResult = {
   content: string; suggestions: CoachSuggestion[]; draft: CoachDraft | null; actions: CoachAction[];
   draftChecks: CoachSuggestion[]; textChecks: CoachSuggestion[];
   replaced?: { by: "text_check" | "reply_scan"; reasons: string[]; incomplete: boolean; held?: ReaskFailure[] };
+  /** Their own foods in the answer that the food rules do not know enough about. The answer has to say so. */
+  unverified?: string[];
 };
 export type LoggedIdentities = {
   names: Set<string>; refs: Set<string>; items?: LoggedConfirmationItem[];

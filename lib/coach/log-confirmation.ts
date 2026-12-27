@@ -2,7 +2,7 @@ import type { EvidenceByName } from "@/lib/coach/policy";
 import { isFoodOfEntry } from "@/lib/coach/food-evidence";
 import { catalogFoodNames, foodNameKey } from "@/lib/coach/food-names";
 
-export type LoggedConfirmationItem = { name: string; grams: number; foodRefId: string; slot?: string; at?: string; occasion?: string; verdict?: string };
+export type LoggedConfirmationItem = { name: string; grams: number; foodRefId: string; slot?: string; at?: string; occasion?: string; verdict?: string; title?: string };
 const CLAUSE_WORD = /\b(?:then|try|have|eat|should|could|would|because|but|also|next|later)\b/i;
 const aliases = (name: string) => (name.trim() && !/[!?;:]/.test(name) && !CLAUSE_WORD.test(name) ? catalogFoodNames(name).map(foodNameKey) : []);
 function sameDestination(named: string | undefined, item: LoggedConfirmationItem): boolean {
@@ -28,6 +28,27 @@ function confirmation(sentence: string, items: readonly LoggedConfirmationItem[]
   });
   return ok ? [...used] : [];
 }
+const PLAIN = new Set(("a an and of the some your usual typical regular small medium large big one half bowl cup glass plate mug jar serving portion with plus made from "
+  + "including about around roughly approximately for as at it that in to eaten kcal calories g gram grams homemade").split(" "));
+/**
+ * "Logged overnight oats with 50 g oats and 150 g milk at 09:00": a dish by its title, or an amount in words. Each other word, amount, time and
+ * meal has to be that of the log. `title` is there when the title says more than the foods in the log: that is still to be checked.
+ */
+function dishConfirmation(sentence: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName): { log: number[]; title?: string } {
+  const said = /^\s*(?:i(?:['’]ve| have)?\s+)?logged\s+(.+?)[.!]?\s*$/i.exec(sentence)?.[1], wordsOf = (names: string[]) => new Set(names.flatMap((name) => foodNameKey(name).split(" ")));
+  for (const { title, slot, at } of said ? items : []) {
+    const log = items.flatMap((item, i) => item.title === title && item.slot === slot && item.at === at ? [i] : []), foods = log.map((i) => items[i]);
+    const amounts = [...foods.map((food) => food.grams), foods.reduce((sum, food) => sum + food.grams, 0)];
+    let same = title !== undefined && foods.every((food) => food.foodRefId);
+    const rest = said!.replace(/\b(?:breakfast|lunch|dinner|a snack|snack|meal[-\s]*[1-6]|[0-2]\d:[0-5]\d)\b/gi, (when) => { same &&= sameDestination(when, foods[0]); return " "; })
+      .replace(/\b\d+(?:[.,]\d+)?\s*(?:kcal|calories)\b/gi, " ")
+      .replace(/\b(\d+(?:\.\d+)?)\s*(?:g|grams?)\b/gi, (_, grams) => { same &&= amounts.includes(Number(grams)); return " "; });
+    const held = wordsOf(foods.flatMap((food) => [food.name, ...Object.keys(evidence).filter((name) => isFoodOfEntry(evidence[name], food.foodRefId))]));
+    const left = foodNameKey(rest).split(" ").filter((word) => word && !PLAIN.has(word)), more = left.filter((word) => !held.has(word)), called = wordsOf([title ?? ""]);
+    if (same && left.length > 0 && more.every((word) => called.has(word))) return { log, ...(more.length ? { title } : {}) };
+  }
+  return { log: [] };
+}
 function warning(sentence: string, item: LoggedConfirmationItem, evidence: EvidenceByName, notices: readonly string[]): boolean {
   if (item.verdict !== "blocked" || !notices.includes(`Off-plan: ${item.name}.`)) return false;
   const match = /^This (?:food )?is off-plan (?:as|because) it contains (.+?)[.!]?$/i.exec(sentence);
@@ -43,7 +64,8 @@ export function projectLogText(text: string, items: readonly LoggedConfirmationI
   for (const sentence of text.split(/(?<=[.!?])\s+/)) {
     if (previous.length === 1 && warning(sentence, items[previous[0]], evidence, notices)) { previous = []; continue; }
     previous = confirmation(sentence, items, evidence); display.push(sentence);
-    if (previous.length) confirmed.push(...previous.map((i) => items[i])); else advice.push(sentence);
+    const dish = previous.length ? null : dishConfirmation(sentence, items, evidence);
+    if (previous.length) confirmed.push(...previous.map((i) => items[i])); else if (!dish?.log.length) advice.push(sentence); else if (dish.title) advice.push(`${dish.title}.`);
   }
   return { display: display.join(" "), advice: advice.join(" "), confirmed };
 }
