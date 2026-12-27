@@ -63,9 +63,14 @@ export async function recallSavedMessages(
   let rows = client.from("coach_messages").select("id, thread_id, seq, role, content, created_at")
     .eq("user_id", userId).eq("thread_id", sourceThreadId).in("role", ["user", "assistant"]);
   if (terms) rows = rows.textSearch("content", terms, { config: "english", type: "websearch" });
-  const result = await rows.order("seq", { ascending: false }).limit(includeNeighbors ? 64 : terms ? 16 : 4);
-  if (result.error) throw new HttpError(503, "history_unavailable", "Could not search saved messages. Try again.");
-  let matches = ownWords((result.data ?? []) as SourceRow[], terms?.split(" OR ") ?? []);
+  // A refused medical question and its fixed reply stay out, as in `threadHistory`: no later model may answer it.
+  const [result, marks] = await Promise.all([rows.order("seq", { ascending: false }).limit(64),
+    client.from("coach_messages").select("seq").eq("user_id", userId).eq("thread_id", sourceThreadId).eq("deflected", true)
+      .order("seq", { ascending: false }).limit(1000)]);
+  if (result.error || marks.error) throw new HttpError(503, "history_unavailable", "Could not search saved messages. Try again.");
+  const refused = new Set(((marks.data ?? []) as { seq: number }[]).flatMap((r) => [r.seq - 1, r.seq]));
+  const allowed = (found: unknown) => ((found ?? []) as SourceRow[]).filter((r) => !refused.has(r.seq));
+  let matches = ownWords(allowed(result.data), terms?.split(" OR ") ?? []);
   if (includeNeighbors) {
     const statements = matches.filter((r) => !asksWhatWasSaid(r.content));
     if (statements.length) matches = statements;
@@ -78,7 +83,7 @@ export async function recallSavedMessages(
       .gte("seq", Math.max(1, newest - 2)).lte("seq", newest + 1).order("seq", { ascending: false }).limit(4);
     if (!nearby.error) {
       const byId = new Map(matches.map((r) => [r.id, r]));
-      for (const r of ownWords((nearby.data ?? []) as SourceRow[], [])) byId.set(r.id, r);
+      for (const r of ownWords(allowed(nearby.data), [])) byId.set(r.id, r);
       matches = [...byId.values()].sort((a, b) => b.seq - a.seq).slice(0, 4);
     }
   }
