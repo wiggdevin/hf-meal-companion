@@ -3,18 +3,23 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MembershipCard from "@/components/settings/MembershipCard";
-import type { Membership } from "@/lib/billing/contracts";
+import type { Membership, RefundOffer } from "@/lib/billing/contracts";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
 
 const FREE: Membership = { tier: "free", status: "free", effectiveUntil: null, cancelAtPeriodEnd: false, features: [], revision: 0 };
 const PAID: Membership = { tier: "individual", status: "active", effectiveUntil: "2040-03-15T12:00:00.000Z", cancelAtPeriodEnd: false,
   features: ["advanced_reports"], revision: 3 };
+const REFUND = "/api/billing/refund", CANCELLED: Membership = { ...PAID, cancelAtPeriodEnd: true };
 const fetchMock = vi.fn<typeof fetch>();
 const assign = vi.fn();
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const serve = (membership: () => Response | Promise<Response>, portal: () => Response = () => json({ url: "https://pay.test/page" })) =>
   fetchMock.mockImplementation(async (input) => (String(input) === "/api/billing/portal" ? portal() : membership()));
+const offer = (state: RefundOffer["state"]): RefundOffer => ({ state, amountMinor: state === "available" ? 1250 : null, currency: state === "available" ? "USD" : null });
+/** The membership and the two answers about the first payment. */
+const serveRefund = (membership: Membership, read: () => Response, ask: () => Response | Promise<Response> = () => json(offer("asked"))) =>
+  fetchMock.mockImplementation(async (input, init) => (String(input) !== REFUND ? json(membership) : init?.method === "POST" ? ask() : read()));
 const calls = (path: string) => fetchMock.mock.calls.filter(([input]) => String(input) === path);
 const manage = () => screen.findByRole("button", { name: "Manage billing" }) as Promise<HTMLButtonElement>;
 
@@ -124,5 +129,55 @@ describe("the membership card", () => {
     await manage();
     act(() => { unbindAccount(); });
     expect(container.innerHTML).toBe("");
+  });
+
+  it("does not ask about a refund while the membership goes on", async () => {
+    serveRefund(PAID, () => json(offer("available")));
+    render(<MembershipCard />);
+    await manage();
+    expect(calls(REFUND)).toHaveLength(0);
+  });
+
+  it("offers the first payment back after a cancellation, says what it means, and asks once", async () => {
+    serveRefund(CANCELLED, () => json(offer("available")));
+    const { container } = render(<MembershipCard />);
+    const button = await screen.findByRole("button", { name: "Ask for your money back" });
+    expect(container.textContent).toContain("your first payment of $12.50 back. You can ask once, and you cannot take it back.");
+    fireEvent.click(button);
+    await screen.findByText("We have your refund request.");
+    expect(screen.queryByRole("button", { name: "Ask for your money back" })).toBeNull();
+    expect(calls(REFUND).map(([, init]) => [init?.method ?? "GET", init?.body])).toEqual([["GET", undefined], ["POST", undefined]]);
+  });
+
+  it.each<[string, RefundOffer["state"], string | null]>([
+    ["asked before", "asked", "We have your refund request."], ["refunded", "refunded", "Your first payment was refunded."], ["nothing to refund", "none", null],
+  ])("%s: no button", async (_, state, text) => {
+    serveRefund({ ...PAID, status: "expired" }, () => json(offer(state)));
+    const { container } = render(<MembershipCard />);
+    await waitFor(() => expect(calls(REFUND)).toHaveLength(1));
+    if (text) await screen.findByText(text);
+    else expect(container.textContent).not.toMatch(/refund|money/i);
+    expect(screen.queryByRole("button", { name: "Ask for your money back" })).toBeNull();
+  });
+
+  it.each<[string, () => Response]>([["switched off", () => json({ error: "not_available" }, 404)], ["no answer", () => json({ error: "internal" }, 500)]])(
+    "says nothing about refunds when they are %s", async (_, read) => {
+      serveRefund(CANCELLED, read);
+      const { container } = render(<MembershipCard />);
+      await waitFor(() => expect(calls(REFUND)).toHaveLength(1));
+      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      expect(container.textContent).not.toMatch(/refund|money/i);
+    });
+
+  it("lets somebody try again after a failure, and sends them to support after a refusal", async () => {
+    serveRefund(CANCELLED, () => json(offer("available")), () => Promise.reject(new TypeError("offline")));
+    render(<MembershipCard />);
+    const button = await screen.findByRole("button", { name: "Ask for your money back" });
+    fireEvent.click(button);
+    await screen.findByText("Could not send your request. Try again.");
+    serveRefund(CANCELLED, () => json(offer("available")), () => json({ error: "not_refundable" }, 409));
+    fireEvent.click(button);
+    await screen.findByText("This payment cannot be refunded here.");
+    expect(screen.queryByText("Could not send your request. Try again.")).toBeNull();
   });
 });

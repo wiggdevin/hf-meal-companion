@@ -14,6 +14,15 @@ export type Membership = {
   revision: number;
 };
 
+/** Whether an account can ask for its first payment back. The amount is there only while it can. */
+export type RefundOffer = {
+  state: "none" | "available" | "asked" | "refunded";
+  /** Integer minor units. */
+  amountMinor: number | null;
+  /** Three capital letters. */
+  currency: string | null;
+};
+
 /** Totals for one period, in integer minor units. Never per account. */
 export type CommerceSummaryV1 = {
   version: 1;

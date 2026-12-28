@@ -17,7 +17,7 @@ const SERVER_ONLY_TABLES = [
   ["billing_reconciliation", "currency"], ["support_cases", "category"], ["campaign_visits", "campaign_ref"],
   ["campaign_signups", "campaign_ref"], ["email_deliveries", "template"], ["email_suppressions", "reason"],
   ["support_replies", "template"],
-  ["partner_referrals", "partner_ref"],
+  ["partner_referrals", "partner_ref"], ["billing_refund_requests", "charge_ref"],
   ["households", "id"], ["household_members", "user_id"], ["household_invitations", "secret_hash"],
   ["household_grants", "resource"], ["household_grant_log", "event"],
 ] as const;
@@ -92,6 +92,9 @@ describe.skipIf(!HAS_BRANCH)("cross-user denial", () => {
     for (const client of [bClient, anonClient()]) {
       for (const r of [
         await client.rpc("billing_claim_events", { p_limit: 1, p_lease_seconds: 60 }),
+        await client.rpc("billing_ask_refund", { p_user: b, p_provider: "stripe", p_mode: "test", p_since: now }),
+        await client.rpc("billing_first_payment", { p_user: b, p_provider: "stripe", p_mode: "test" }),
+        await client.rpc("billing_open_refunds", { p_provider: "stripe", p_mode: "test" }),
         await client.rpc("membership_claim_notice", { p_mode: "test", p_lease_seconds: 60 }),
         await client.rpc("billing_apply_subscription", { p_expected_revision: 0, p_provider: "x", p_mode: "live", p_customer_ref: "x",
           p_subscription_ref: "x", p_price_ref: "x", p_tier: "individual", p_state: "active", p_paid_through: now,
