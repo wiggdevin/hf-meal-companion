@@ -5,13 +5,21 @@ export const POLICY_CATEGORY_KEYS = [
 export type PolicyCategoryKey = (typeof POLICY_CATEGORY_KEYS)[number];
 export type CategorizableRevision = { category: string | null; description: string };
 
-type Rule = { key: PolicyCategoryKey; description: RegExp; descriptionNot?: RegExp; unprepared?: boolean; categoryNot?: RegExp; headOnly?: boolean };
+type Rule = { key: PolicyCategoryKey; reword?: (text: string) => string; description: RegExp; descriptionNot?: RegExp; unprepared?: boolean; categoryNot?: RegExp; headOnly?: boolean };
 
 const CONTAINER_HEAD = /^(syrups?|sugars?|sweeteners?|jams?|jell(y|ies)|preserves?|marmalades?)$/;
 const COMPOSED_PICKLE = /\bpickles\b|\bchowchow\b|\brelish\b/;
 const PREPARED = /\b(cooked|boiled|steamed|roasted|baked|braised|saut[eé]ed|fried|grilled|blanched|pickled?|fermented|salted|brine[ds]?|cured|canned|frozen|dried|dehydrated|creamed|unprepared|prepared|souffl[eé]|quiche|casserole|lasagna|soup|stew|dip|pizza|omelet(te)?|chips?|crisps?|snacks?|juice|powder|sauce)\b/;
 const DISH = /\b(beef|chicken|pork|turkey|lamb|shrimp|steak|bacon|sausage|ham|noodles?|pasta|spaghetti|macaroni|ravioli|dumplings?|couscous|rice|stir[\s-]?fry|gratin|curry|risotto|burrito|taco|quesadilla|wrap|sandwich|bowl|subs?|burgers?|breads?|kimchi|sauerkraut|dressings?|seaweed|kelp|nori|wakame|laver)\b|\bwith\s+lettuce\b/;
 const FLAVOUR = /flavou?r/;
+/** Dried peas are a pulse, named first or last: "Peas, green, split", "Dried green peas". Fresh peas are a vegetable,
+ * and freeze-dried and dry-roasted ones keep the answer they had. */
+const PEA_KIND = "green|yellow|white|blue|red|black|brown|whole|marrowfat|english|sweet|small|large|organic";
+const PEAS_THEN_DRY = new RegExp(`(?:\\bgreen\\s+)?(?<!\\b(?:butterfly|sugar|sugarsnap|mange\\s?tout)\\s+)\\bpeas?[\\s,(–-]+`
+  + `(?:(?:${PEA_KIND}|mature(?:\\s+seeds?)?|cooked|from|dr(?:ied|y))[\\s,(–-]+)*`
+  + "(?:split\\b|dr(?:ied|y)\\b(?!-\\p{L}|[\\s,(–-]*(?:roasted|freeze))(?=\\s*(?:[^\\s\\p{L}]|$|whole\\b)))", "gu");
+const DRY_THEN_PEAS = new RegExp(`\\b(?:split|(?<!freeze[\\s–-])dr(?:ied|y))\\s+(?:(?:${PEA_KIND})\\s+)*(peas?)\\b(?!\\s+(?:shoot|sprout|tendril|flower|pod)s?\\b)(?:\\s*[,(]\\s*(?:green|yellow)\\b)?`, "g");
+const dryPeas = (text: string) => text.replace(PEAS_THEN_DRY, "peas, split").replace(DRY_THEN_PEAS, "split $1");
 
 function headOf(text: string): string {
   const parts = text.split(",").map((part) => part.trim());
@@ -34,7 +42,7 @@ const RULES: readonly Rule[] = [
     descriptionNot: /flavou?r|\b(powder|powdered|granulated|granules)\b|\b(onion|garlic|shallot|leek|scallion|chive)s?\s*[,-]?\s*salt\b/,
   },
   {
-    key: "beans",
+    key: "beans", reword: dryPeas,
     description: /\b(beans?|lentils?|chickpeas?|garbanzos?|pulses?|edamame|soybeans?|cowpeas?|favas?|limas?|split\s+peas?|peas?,\s*split|black[\s-]?eyed\s+peas?|pigeon\s+peas?|field\s+peas?|crowder\s+peas?|dried\s+peas?)\b/,
     descriptionNot: /\b(tofu|tempeh|hummus|houmous|refried|bean\s+sprouts?|sprouted|vanilla|coffee|cocoa|cacao|jelly|jellybeans?|pea\s+protein|immature|edible-podded|snap|snow\s+peas?|green\s+beans?|beans?,\s*green|string\s+beans?|wax\s+beans?|haricots?\s+verts?|green\s+peas?|peas?,\s*green)\b|\b(soy)?beans?\s+(oil|lecithin)\b/,
   },
@@ -46,7 +54,8 @@ const RULES: readonly Rule[] = [
   },
 ];
 
-function matches(rule: Rule, text: string, category: string): boolean {
+function matches(rule: Rule, said: string, category: string): boolean {
+  const text = rule.reword?.(said) ?? said;
   if (!rule.description.test(rule.headOnly ? headOf(text) : text) || COMPOSED_PICKLE.test(text)) return false;
   if (rule.unprepared) {
     const plain = text.replace(/\bno\s+\w+/g, " ");

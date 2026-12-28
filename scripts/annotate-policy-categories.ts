@@ -1,4 +1,5 @@
 // Populate catalog_food_revisions.policy_categories and run offline facet warm (dry-run by default).
+// --categories-only leaves out the facet warm, which asks a paid model about every food without stored answers.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { policyCategoriesFor, POLICY_CATEGORY_KEYS, type PolicyCategoryKey } from "@/lib/catalog/category-map";
@@ -17,10 +18,11 @@ const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2).filter((a) => a !== CHILD);
   const [commit, outDir, limitRaw] = [argv.includes("--commit"), flagValue(argv, "--out"), flagValue(argv, "--limit")];
+  const categoriesOnly = argv.includes("--categories-only");
   const limit = limitRaw !== undefined ? Number(limitRaw) : null;
   if (limit !== null && !Number.isFinite(limit)) throw new Error("--limit needs a number");
   const userId = process.env.FACET_WARM_USER_ID ?? process.env.SUPABASE_TEST_USER_ID;
-  if (commit && !userId) throw new Error("--commit requires FACET_WARM_USER_ID or SUPABASE_TEST_USER_ID for facet accounting");
+  if (commit && !categoriesOnly && !userId) throw new Error("--commit requires FACET_WARM_USER_ID or SUPABASE_TEST_USER_ID for facet accounting");
   const admin = adminClientForCli({ production: argv.includes("--production") });
   const rows = await readAllPages<RevisionRow>(1000, (f, t) => admin.from("catalog_food_revisions")
     .select("id,catalog_food_id,description,brand,category,prep_state,policy_categories,"
@@ -32,6 +34,9 @@ async function main(): Promise<void> {
   const changed = annotated.filter((a) => !sameKeys(a.row.policy_categories, a.keys));
   console.log(`  (rows with at least one key: ${annotated.filter((a) => a.keys.length).length})\n`
     + `${changed.length} revision(s) differ from what is stored`);
+  for (const { row, keys } of changed.slice(0, 50)) {
+    console.log(`  ${row.id} "${row.description}": [${row.policy_categories?.join(", ") ?? "not set"}] → [${keys.join(", ")}]`);
+  }
   if (outDir) {
     mkdirSync(outDir, { recursive: true });
     for (const key of POLICY_CATEGORY_KEYS) {
@@ -52,6 +57,7 @@ async function main(): Promise<void> {
     }
     console.log(`annotated ${changed.length} revision(s)`);
   }
+  if (categoriesOnly) return console.log("facet pass: left out (--categories-only)");
   const { ensureFacets } = await import("@/lib/foods/facet-warm");
   const res = await ensureFacets(rows.map(catalogWarmFood), { admin, dryRun: !commit, userId });
   res.batches.forEach((b, i) => console.log(`  facet batch ${i + 1}: ${b.foods} food(s), ${b.questions} question(s), `
