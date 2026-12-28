@@ -7,10 +7,11 @@ const routeAdmin = vi.hoisted(() => ({ client: null as SupabaseClient | null }))
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => routeAdmin.client }));
 vi.mock("@/lib/server/billing/stripe", async (orig) => ({
   ...(await orig<typeof import("@/lib/server/billing/stripe")>()),
-  stripeProvider: () => ({ retrieve: async () => ({ endedAt: null, cancelAtPeriodEnd: true }) }),
+  stripeProvider: () => ({ refundable: async (customer: string) => ({ chargeRef: customer.replace("cus_", "ch_"), amountMinor: 1250, currency: "USD" }) }),
 }));
 import { GET as OWN, POST as ASK } from "@/app/api/billing/refund/route";
 import { GET as LIST } from "@/app/api/ops/v1/refunds/route";
+import { GET as ONE } from "@/app/api/ops/v1/refunds/[ref]/route";
 
 const KEY = "r".repeat(48);
 describe.skipIf(!LOCAL_READY || !HAS_DB)("refund requests (canary)", () => {
@@ -44,6 +45,10 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("refund requests (canary)", () => {
     expect(await theirs.json()).toEqual({ state: "available", amountMinor: 1250, currency: "USD" });
     const text = await (await LIST(new Request("https://app.test/api/ops/v1/refunds", { headers: { authorization: `Bearer ${KEY}` } }))).text();
     expect([text.includes(`ch_${ref.a}`), text.includes(`ch_${ref.b}`)]).toEqual([true, false]);
-    for (const secret of [c.a.id, c.b.id, `cus_${ref.a}`, `sub_${ref.a}`]) expect(text).not.toContain(secret);
+    const listed = (JSON.parse(text) as { requests: { ref: string; chargeRef: string }[] }).requests.find((r) => r.chargeRef === `ch_${ref.a}`)!;
+    const one = await (await ONE(new Request(`https://app.test/api/ops/v1/refunds/${listed.ref}`, { headers: { authorization: `Bearer ${KEY}` } }),
+      { params: Promise.resolve({ ref: listed.ref }) })).text();
+    expect(JSON.parse(one)).toMatchObject({ request: listed });
+    for (const secret of [c.a.id, c.b.id, `cus_${ref.a}`, `sub_${ref.a}`]) expect(text + one).not.toContain(secret);
   });
 });

@@ -7,7 +7,10 @@ import { accountFetch, accountHandle, accountJson } from "@/lib/device/account";
 import { CAPTION } from "./settings-styles";
 
 const PATH = "/api/billing/refund";
-const money = (minor: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(minor / 100);
+function money(minor: number, currency: string): string {
+  const format = new Intl.NumberFormat("en-US", { style: "currency", currency });
+  return format.format(minor / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
+}
 
 /** Null: refund requests are switched off, or there is no answer. Then support is the way, as before. */
 async function readOffer(): Promise<RefundOffer | null> {

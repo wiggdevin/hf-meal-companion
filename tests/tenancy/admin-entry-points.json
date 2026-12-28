@@ -714,6 +714,10 @@
     "test": "tests/tenancy/admin-refund-requests.test.ts",
     "via": "@/app/api/ops/v1/refunds/route"
   },
+  "app/api/ops/v1/refunds/[ref]/route.ts": {
+    "test": "tests/tenancy/admin-refund-requests.test.ts",
+    "via": "@/app/api/ops/v1/refunds/[ref]/route"
+  },
   "app/api/billing/portal/route.ts": {
     "test": "tests/tenancy/admin-billing-portal.test.ts",
     "via": "@/app/api/billing/portal/route"

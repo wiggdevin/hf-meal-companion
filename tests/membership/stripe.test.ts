@@ -304,3 +304,54 @@ describe("the provider from the server settings", () => {
     expect(() => stripeProvider({ ...live, VERCEL_PROJECT_PRODUCTION_URL: undefined })).toThrow("origin_missing");
   });
 });
+
+describe("the only payment that can go back", () => {
+  const charge = { id: "ch_1", object: "charge", status: "succeeded", livemode: false, paid: true, captured: true, amount: 999, amount_captured: 999,
+    amount_refunded: 0, refunded: false, disputed: false, currency: "usd", customer: "cus_1", payment_intent: "pi_1" };
+  const sub = { id: "sub_1", object: "subscription", status: "active", livemode: false, ended_at: null, cancel_at: null as number | null, cancel_at_period_end: true,
+    items: { data: [{ current_period_end: T }] } };
+  const paidFor = (subscription: string | null) => listOf([{ id: "inpay_1", invoice: { id: "in_1", object: "invoice", total: 999, parent: { subscription_details: { subscription } } } }]);
+  const ask = (charges: object[] = [charge], subs: object[] = [sub], payments: object = paidFor("sub_1")) => setup({
+    "GET charges": listOf(charges), "GET subscriptions": listOf(subs), "GET invoice_payments": payments });
+
+  it("is named with its own amount, after a look at every subscription", async () => {
+    const { provider, calls } = ask([charge, { ...charge, id: "ch_0", status: "failed", paid: false }]);
+    expect(await provider.refundable("cus_1")).toEqual({ chargeRef: "ch_1", amountMinor: 999, currency: "USD" });
+    expect(calls.map((c) => [c.path, c.query.get("customer"), c.query.get("status")])).toEqual([
+      ["subscriptions", "cus_1", "all"], ["charges", "cus_1", null], ["invoice_payments", null, null]]);
+  });
+
+  it.each<[string, object]>([["has ended", { cancel_at_period_end: false, ended_at: T }], ["was never paid", { cancel_at_period_end: false, status: "incomplete_expired" }],
+    ["ends on a day in this period", { cancel_at_period_end: false, cancel_at: T }]])("counts a subscription that %s", async (_, change) => {
+    expect(await ask([charge], [{ ...sub, ...change }]).provider.refundable("cus_1")).not.toBeNull();
+  });
+
+  it.each<[string, object[], object[], object?]>([
+    ["there is no payment", [], [sub]],
+    ["there are two", [charge, { ...charge, id: "ch_2" }], [sub]],
+    ["a second one is on its way", [charge, { ...charge, id: "ch_2", status: "pending" }], [sub]],
+    ["it is on its way", [{ ...charge, status: "pending" }], [sub]],
+    ["a part of it was collected", [{ ...charge, amount_captured: 500 }], [sub]],
+    ["it is only reserved", [{ ...charge, captured: false }], [sub]],
+    ["a part of it went back", [{ ...charge, amount_refunded: 1 }], [sub]],
+    ["it is disputed", [{ ...charge, disputed: true }], [sub]],
+    ["it is of the other mode", [{ ...charge, livemode: true }], [sub]],
+    ["the subscription goes on", [charge], [{ ...sub, cancel_at_period_end: false }]],
+    ["a second subscription goes on", [charge], [sub, { ...sub, id: "sub_2", cancel_at_period_end: false }]],
+    ["the subscription ends after another renewal", [charge], [{ ...sub, cancel_at_period_end: false, cancel_at: T + 1 }]],
+    ["the subscription is of the other mode", [charge], [{ ...sub, livemode: true }]],
+    ["there is no subscription", [charge], []],
+    ["it paid for something else", [charge], [sub], paidFor(null)],
+    ["it paid for the subscription of another customer", [charge], [sub], paidFor("sub_9")],
+    ["it has no invoice", [charge], [sub], listOf([])],
+    ["it has no payment intent", [{ ...charge, payment_intent: null }], [sub]],
+  ])("is null when %s", async (_, charges, subs, payments) => {
+    expect(await ask(charges, subs, payments).provider.refundable("cus_1")).toBeNull();
+  });
+
+  it("reads past the first page and reports a failure as one", async () => {
+    const pages = setup({ "GET charges": (call) => call.query.get("starting_after") ? listOf([{ ...charge, id: "ch_2" }]) : listOf([charge], true), "GET subscriptions": listOf([sub]) });
+    expect(await pages.provider.refundable("cus_1")).toBeNull();
+    expect(await codeOf(setup({ "GET charges": refusal(500, "api_error"), "GET subscriptions": listOf([sub]) }).provider.refundable("cus_1"))).toMatch(/^stripe_500/);
+  });
+});

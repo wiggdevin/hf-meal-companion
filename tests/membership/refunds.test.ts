@@ -1,4 +1,4 @@
-/** Asking for the first payment back: the customer's own route and the list for the operations API. The rule itself is SQL (refund-requests-db). */
+/** Asking for the first payment back: the customer's own route and the reads for the operations API. The rule itself is SQL (refund-requests-db). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { refundRequestDays } from "@/lib/billing/config";
@@ -7,15 +7,16 @@ import { BillingProviderError } from "@/lib/server/billing/stripe";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { makeFakeSupabase, type DbResult, type DbRow } from "../server/_helpers";
 
-const ctx = vi.hoisted(() => ({ admin: null as unknown, retrieve: null as unknown, touched: [] as string[] }));
+const ctx = vi.hoisted(() => ({ admin: null as unknown, refundable: null as unknown, touched: [] as string[] }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => { ctx.touched.push("admin"); return ctx.admin; } }));
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
 vi.mock("@/lib/server/billing/stripe", async (orig) => ({
   ...(await orig<typeof import("@/lib/server/billing/stripe")>()),
-  stripeProvider: () => { ctx.touched.push("provider"); if (!ctx.retrieve) throw new BillingProviderError("key_missing"); return { retrieve: ctx.retrieve }; },
+  stripeProvider: () => { ctx.touched.push("provider"); if (!ctx.refundable) throw new BillingProviderError("key_missing"); return { refundable: ctx.refundable }; },
 }));
-const [{ requireUser }, { GET, POST }, { GET: LIST }] = await Promise.all([
-  import("@/lib/server/auth"), import("@/app/api/billing/refund/route"), import("@/app/api/ops/v1/refunds/route")]);
+const [{ requireUser }, { GET, POST }, { GET: LIST }, { GET: ONE }] = await Promise.all([
+  import("@/lib/server/auth"), import("@/app/api/billing/refund/route"), import("@/app/api/ops/v1/refunds/route"),
+  import("@/app/api/ops/v1/refunds/[ref]/route")]);
 
 const [USER, OTHER] = ["6f1d0c1e-4a52-4c39-9a8e-3b2c1d0e9f11", "7f1d0c1e-4a52-4c39-9a8e-3b2c1d0e9f22"];
 const DAY = 24 * 60 * 60_000, KEY = "r".repeat(48);
@@ -23,24 +24,28 @@ const ID = "11111111-2222-4333-8444-555555555555";
 let tables: Record<string, DbRow[]>;
 let rpc: ReturnType<typeof vi.fn<(fn: string, args: DbRow) => DbResult>>;
 let paidAt: string, held: boolean, open: DbRow[];
-const retrieve = vi.fn<(ref: string) => Promise<{ endedAt: string | null; cancelAtPeriodEnd: boolean }>>();
+const PAYMENT = { chargeRef: "ch_one", amountMinor: 1250, currency: "USD" };
+const refundable = vi.fn<(customerRef: string) => Promise<typeof PAYMENT | null>>();
 
 beforeEach(() => {
   resetRateLimits();
   for (const [k, v] of Object.entries({ MEMBERSHIP_ENABLED: "1", VERCEL_ENV: "", REFUND_REQUEST_DAYS: "10", OPS_KEY_CASES: KEY })) vi.stubEnv(k, v);
   tables = { billing_refund_requests: [], billing_transactions: [] };
   [paidAt, held] = [new Date(Date.now() - 9 * DAY).toISOString(), true];
-  open = [{ id: ID, charge_ref: "ch_one", amount_minor: 1250, currency: "USD", requested_at: "2027-03-01T10:00:00.123456+00:00", running: ["sub_one"] }];
+  open = [{ id: ID, charge_ref: "ch_one", amount_minor: 1250, currency: "USD", requested_at: "2027-03-01T10:00:00.123456+00:00", customer_ref: "cus_one" }];
   rpc = vi.fn((fn, args) => {
-    if (fn === "billing_open_refunds") return { data: open, error: null, count: open.length };
-    const rows = held ? [{ charge_ref: "ch_one", amount_minor: 1250, currency: "USD", paid_at: paidAt, running: ["sub_one"] }] : [];
+    if (fn === "billing_open_refunds") {
+      const data = open.filter((r) => args.p_id === null || r.id === args.p_id);
+      return { data, error: null, count: data.length };
+    }
+    const rows = held ? [{ charge_ref: "ch_one", amount_minor: 1250, currency: "USD", paid_at: paidAt, customer_ref: "cus_one" }] : [];
     if (fn === "billing_first_payment") return { data: rows, error: null, count: rows.length };
     const asks = rows.length > 0 && paidAt >= String(args.p_since);
     if (asks) tables.billing_refund_requests!.push({ user_id: args.p_user, provider: args.p_provider, charge_ref: "ch_one" });
     return { data: asks, error: null };
   });
-  retrieve.mockReset().mockResolvedValue({ endedAt: null, cancelAtPeriodEnd: true });
-  Object.assign(ctx, { admin: makeFakeSupabase(tables, { rpc: (fn, args) => rpc(fn, args) }), retrieve, touched: [] });
+  refundable.mockReset().mockResolvedValue(PAYMENT);
+  Object.assign(ctx, { admin: makeFakeSupabase(tables, { rpc: (fn, args) => rpc(fn, args) }), refundable, touched: [] });
   vi.mocked(requireUser).mockReset().mockResolvedValue({ userId: USER, client: {} as SupabaseClient });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
@@ -83,11 +88,41 @@ describe("the customer's own route", () => {
     expect(await own("POST")).toEqual([200, { ...NONE, state: "asked" }]);
     expect(await own()).toEqual([200, { ...NONE, state: "asked" }]);
     expect(rpc.mock.calls.map(([fn, args]) => [fn, args.p_user, args.p_provider, args.p_mode])).toEqual([
-      ["billing_first_payment", USER, "stripe", "test"], ["billing_ask_refund", USER, "stripe", "test"]]);
-    const since = Date.now() - Date.parse(String(rpc.mock.calls[1]![1].p_since));
+      ["billing_first_payment", USER, "stripe", "test"], ["billing_first_payment", USER, "stripe", "test"], ["billing_ask_refund", USER, "stripe", "test"]]);
+    expect(refundable.mock.calls).toEqual([["cus_one"], ["cus_one"]]);
+    const since = Date.now() - Date.parse(String(rpc.mock.calls[2]![1].p_since));
     expect(Math.abs(since - 10 * DAY)).toBeLessThan(60_000);
-    tables.billing_transactions!.push({ provider: "stripe", charge_ref: "ch_one", kind: "refund", transaction_ref: "txn_r" });
-    expect(await own()).toEqual([200, { ...NONE, state: "refunded" }]);
+  });
+
+  it.each<[string, DbRow[], string]>([
+    ["all of it", [{ gross_minor: -1250 }], "refunded"],
+    ["a part of it", [{ gross_minor: -100 }], "asked"],
+    ["all of it, and the bank sent it back", [{ gross_minor: -1250 }, { gross_minor: 1250 }], "asked"],
+    ["nothing, because the refund failed", [{ gross_minor: -1250, status: "failed" }], "asked"],
+    ["something of the other mode", [{ gross_minor: -1250, mode: "live" }], "asked"],
+  ])("says that it was refunded only when the money went back: %s", async (_, rows, state) => {
+    tables.billing_refund_requests!.push({ user_id: USER, provider: "stripe", charge_ref: "ch_one" });
+    const row = { provider: "stripe", mode: "test", charge_ref: "ch_one", status: "available" };
+    tables.billing_transactions!.push({ ...row, kind: "charge", gross_minor: 1250 }, ...rows.map((r) => ({ ...row, kind: "refund", ...r })));
+    expect(await own()).toEqual([200, { ...NONE, state }]);
+    expect(ctx.touched).not.toContain("provider");
+  });
+
+  it.each([["nothing", null], ["another payment", { ...PAYMENT, chargeRef: "ch_two" }], ["another amount", { ...PAYMENT, amountMinor: 1249 }],
+    ["another currency", { ...PAYMENT, currency: "CAD" }]])("offers and stores nothing when the provider names %s", async (_, found) => {
+    refundable.mockResolvedValue(found);
+    expect(await own()).toEqual([200, NONE]);
+    expect(await own("POST")).toEqual([409, expect.objectContaining({ error: "not_refundable" })]);
+    expect([tables.billing_refund_requests, rpc.mock.calls.filter(([fn]) => fn === "billing_ask_refund")]).toEqual([[], []]);
+  });
+
+  it("offers and stores nothing without the provider's answer", async () => {
+    quiet();
+    refundable.mockRejectedValue(new BillingProviderError("stripe_timeout"));
+    for (const method of ["GET", "POST"] as const) expect(await own(method)).toEqual([502, expect.objectContaining({ error: "provider_unavailable" })]);
+    ctx.refundable = null;
+    expect((await own("POST"))[0]).toBe(502);
+    expect(tables.billing_refund_requests).toEqual([]);
   });
 
   it("offers nothing after the days, and refuses to store a request", async () => {
@@ -127,28 +162,9 @@ describe("GET /api/ops/v1/refunds", () => {
     expect(ctx.touched).toEqual([]);
   });
 
-  it("leaves out a membership that the provider says goes on", async () => {
-    const more = (n: number) => ({ ...open[0]!, id: ID.replace(/^1{8}/, String(n).padStart(8, "0")), charge_ref: `ch_${n}`, running: [`sub_${n}`] });
-    open = [...Array.from({ length: 23 }, (_, n) => more(n)), { ...more(90), running: [] }, { ...more(91), running: ["sub_1", "sub_2", "sub_ended"] }];
-    retrieve.mockImplementation(async (ref) => ref === "sub_ended" ? { endedAt: "2027-03-01T00:00:00.000Z", cancelAtPeriodEnd: false }
-      : { endedAt: null, cancelAtPeriodEnd: ref !== "sub_0" && ref !== "sub_12" });
-    const [, body] = await list();
-    const refs = (body as { requests: { chargeRef: string }[] }).requests.map((r) => r.chargeRef);
-    expect(refs).toEqual(open.map((r) => r.charge_ref).filter((ref) => ref !== "ch_0" && ref !== "ch_12"));
-    expect(retrieve).toHaveBeenCalledTimes(26);
-  });
-
-  it("gives no list at all when the provider does not answer for one of them", async () => {
-    quiet();
-    open = [open[0]!, { ...open[0]!, id: ID.replace("1", "2"), charge_ref: "ch_two", running: ["sub_two"] }];
-    retrieve.mockImplementation(async (ref) => { if (ref === "sub_two") throw new BillingProviderError("stripe_timeout"); return { endedAt: null, cancelAtPeriodEnd: true }; });
-    expect(await list()).toEqual([502, expect.objectContaining({ error: "provider_unavailable" })]);
-    ctx.retrieve = null;
-    expect((await list())[0]).toBe(502);
-  });
-
-  it("needs no provider when there is nothing to ask it about", async () => {
-    ctx.retrieve = null;
+  it("asks the provider nothing", async () => {
+    ctx.refundable = null;
+    expect((await list())[0]).toBe(200);
     open = [];
     expect(await list()).toEqual([200, expect.objectContaining({ requests: [] })]);
     expect(ctx.touched).not.toContain("provider");
@@ -158,5 +174,48 @@ describe("GET /api/ops/v1/refunds", () => {
     quiet();
     rpc.mockReturnValue({ data: null, error: { code: "57014" } });
     expect((await list())[0]).toBe(500);
+  });
+});
+
+describe("GET /api/ops/v1/refunds/:ref", () => {
+  const REF = `refund_${ID.replaceAll("-", "")}`;
+  const read = async (ref = REF, key = KEY) => {
+    const res = await ONE(new Request(`https://app.test/api/ops/v1/refunds/${ref}`, { headers: { authorization: `Bearer ${key}` } }), { params: Promise.resolve({ ref }) });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    return [res.status, await res.json()] as const;
+  };
+  const answer = (request: unknown) => [200, { version: 1, observedAt: expect.stringMatching(/^\d{4}-.*Z$/), request }];
+
+  it("confirms the request with the provider and says nothing about the person", async () => {
+    open = [{ ...open[0]!, id: ID.replace("1", "2"), charge_ref: "ch_two", customer_ref: "cus_two" }, open[0]!];
+    expect(await read()).toEqual(answer({ ref: REF, reason: "first_payment", chargeRef: "ch_one", amountMinor: 1250, currency: "USD", requestedAt: "2027-03-01T10:00:00.123Z" }));
+    expect(refundable.mock.calls).toEqual([["cus_one"]]);
+  });
+
+  it("answers null when it does not hold, by the rows or by the provider", async () => {
+    refundable.mockResolvedValue(null);
+    expect(await read()).toEqual(answer(null));
+    refundable.mockResolvedValue({ ...PAYMENT, amountMinor: 1 });
+    expect(await read()).toEqual(answer(null));
+    refundable.mockClear();
+    open = [];
+    expect(await read()).toEqual(answer(null));
+    expect(refundable).not.toHaveBeenCalled();
+  });
+
+  it("answers 502 without the provider and 500 without the rows, never null", async () => {
+    quiet();
+    refundable.mockRejectedValue(new BillingProviderError("stripe_timeout"));
+    expect(await read()).toEqual([502, expect.objectContaining({ error: "provider_unavailable" })]);
+    rpc.mockReturnValue({ data: null, error: { code: "57014" } });
+    expect((await read())[0]).toBe(500);
+  });
+
+  it("needs its key, a number of days and a real reference", async () => {
+    expect((await read(REF, "x".repeat(48)))[0]).toBe(401);
+    for (const bad of ["refund_1", ID, `${REF}0`, REF.toUpperCase()]) expect((await read(bad))[0]).toBe(400);
+    vi.stubEnv("REFUND_REQUEST_DAYS", "");
+    expect(await read()).toEqual([404, expect.objectContaining({ error: "not_available" })]);
+    expect(ctx.touched).toEqual([]);
   });
 });

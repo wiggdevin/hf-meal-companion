@@ -144,6 +144,11 @@ export interface BillingProvider {
    * invoice has no successful payment: not paid yet, failed, or nothing to pay.
    */
   currentPayment(subscriptionRef: string): Promise<string | null>;
+  /**
+   * The customer's only payment, when all of it can go back now: collected in full for a subscription, nothing given
+   * back or disputed, and every subscription ended or set to end with the paid period. Null when any of that is not so.
+   */
+  refundable(customerRef: string): Promise<{ chargeRef: string; amountMinor: number; currency: string } | null>;
   /** One page of movements. Pass `nextCursor` back with the same query until it is null. */
   movements(query: MovementQuery, cursor?: string): Promise<{
     movements: readonly ProviderMovement[];

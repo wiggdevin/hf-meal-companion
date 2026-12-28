@@ -76,7 +76,8 @@ const DEFS: Record<string, Def> = {
   // `expired`: an account may hold one open checkout, and the matrix seeds several rows.
   billing_checkouts: id(() => ({ tier: "individual", price_ref: "price_tenancy", request_key: uid(), state: "expired",
     expires_at: TS }), { price_ref: "touched" }),
-  billing_refund_requests: own({ provider: "stripe", charge_ref: `ch_${uid().replaceAll("-", "")}` }, { requested_at: TS }),
+  // A payment belongs to one account, so every row needs its own.
+  billing_refund_requests: key(() => ({}), () => ({ provider: "stripe", charge_ref: `ch_${uid().replaceAll("-", "")}` }), { requested_at: TS }),
   billing_entitlements: key(() => ({ feature: "advanced_reports", source_ref: uid() }),
     { mode: "test", source_kind: "grant", valid_from: TS }, { valid_until: TS41 }),
   campaign_signups: key(() => ({}), { campaign_ref: `campaign_${"a".repeat(32)}` }, { campaign_ref: `campaign_${"b".repeat(32)}` }),
