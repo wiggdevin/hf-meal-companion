@@ -1,4 +1,5 @@
 /** Pure `user_settings` intent/baseline algebra: one unsent op, frozen generation on send, never promote legacy ops. */
+import { normalizePreferenceFlags } from "../profile/onboarding-state";
 import type { OutboxOp } from "./idb";
 import type { SyncOp } from "./types";
 
@@ -25,7 +26,7 @@ const SERVER_OWNED = new Set(["user_id", "rev", "seq", "created_at", "updated_at
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
-const strings = (v: unknown): string[] => (isStrArr(v) ? v : []);
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const isDelta = (d: unknown) => d === undefined || (isObj(d) && isStrArr(d.add) && isStrArr(d.remove));
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isServerWritable = (k: string) => k === "cuisines" || SUBKEYED.has(k);
@@ -57,6 +58,8 @@ const tasteList = (taste: unknown): string[] | null =>
 
 function editIntent(key: string, before: unknown, after: unknown): SettingsIntent {
   if (SET_COLUMNS.has(key) && (before === undefined || isStrArr(before)) && isStrArr(after)) return { key, value: after, delta: deltaOf(before ?? [], after) };
+  // Clearing the whole diet is saved as emptying it here, so it takes off only the rules and foods to skip that this phone showed.
+  if (key === "diet_prefs" && isObj(before) && !after) after = before.taste === undefined ? {} : { taste: { dislikes: [] } };
   if (SUBKEYED.has(key) && (isObj(before) || !before) && isObj(after)) {
     const old = isObj(before) ? before : {};
     // Diet rules are saved as the rules added and removed here, so a rule this phone never showed cannot be cleared by it.
@@ -73,13 +76,19 @@ function editIntent(key: string, before: unknown, after: unknown): SettingsInten
 
 function applyIntent(current: unknown, intent: SettingsIntent): unknown {
   if (intent.fill && isFilled(current)) return current;
+  // A clear made before any settings were shown takes nothing off a diet that was saved elsewhere.
+  if (intent.key === "diet_prefs" && !intent.value && isObj(current)) return current;
   const cap = SET_COLUMNS.get(intent.key);
   if (cap !== undefined && intent.delta) return applyDelta(current, intent.delta, cap);
   if (!intent.sub || !isObj(intent.value)) return intent.value;
   const next: Record<string, unknown> = isObj(current) ? { ...current } : {};
   for (const k of intent.sub) {
-    if (k === "flags" && intent.flags) next.flags = applyDelta(next.flags, intent.flags, Infinity);
-    else if (!has(intent.value, k)) delete next[k];
+    if (k === "flags" && intent.flags) {
+      // A stored list that cannot be read holds foods back. Only an edit that adds a rule replaces it.
+      // A name that this app does not know also holds foods back, and is never taken off.
+      const remove = intent.flags.remove.filter((f) => normalizePreferenceFlags([f]).length === 1);
+      if (next.flags === undefined || isStrArr(next.flags) || intent.flags.add.length > 0) next.flags = applyDelta(next.flags, { add: intent.flags.add, remove }, Infinity);
+    } else if (!has(intent.value, k)) delete next[k];
     else if (k === "taste" && intent.delta) next.taste = { dislikes: applyDelta(isObj(next.taste) ? next.taste.dislikes : undefined, intent.delta, SET_CAPS.tasteDislikes) };
     else next[k] = intent.value[k];
   }
@@ -207,15 +216,19 @@ export const settingsMirror = (state: SettingsBaseline | null, sent: SettingsOp 
 
 export function looseRecovery(row: SettingsRow, queued: readonly SettingsOp[]): SettingsIntent[] {
   let intents: SettingsIntent[] = [];
-  // Without a baseline a queued diet is compared with the write before it. Only a write on this very row can be compared with the row.
-  let [diet, shown] = [row.diet_prefs, queued[0]?.base_rev === row.rev ? row.diet_prefs : null];
+  // Without a baseline a queued diet or list is compared with the write before it. Only a write on this very row can be compared
+  // with the row; else the newest list adds to the saved one, and an empty list changes nothing.
+  const onRow = queued[0]?.base_rev === row.rev, now: SettingsRow = { ...row };
+  const shown: SettingsRow = onRow ? { ...row } : {};
   for (const op of queued) {
-    let payload = op.payload;
-    if (isObj(diet) && has(payload, "diet_prefs")) {
-      const sent = payload.diet_prefs ?? {};
-      diet = applyIntent(diet, editIntent("diet_prefs", shown, sent));
-      shown = sent;
-      payload = { ...payload, diet_prefs: diet };
+    const payload = { ...op.payload };
+    for (const key of ["diet_prefs", ...SET_COLUMNS.keys()]) {
+      const diet = key === "diet_prefs";
+      if (!has(payload, key) || (diet && !isObj(row.diet_prefs))) continue;
+      const sent = payload[key] ?? (diet ? {} : []);
+      const onlyAdds = !diet && !onRow;
+      payload[key] = applyIntent(onlyAdds ? row[key] : now[key], editIntent(key, shown[key], sent));
+      if (!onlyAdds) [now[key], shown[key]] = [payload[key], sent];
     }
     intents = foldQueued(row, intents, payload, (op.intents ?? []).filter((i) => isIntent(i) && i.fill));
   }
