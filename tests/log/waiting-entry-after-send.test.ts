@@ -73,3 +73,17 @@ it("queues a note and time changed after a send whose answer was lost (LOG-W1)",
   expect((await allOps(h)).map((op) => [op.entity_id, op.kind, op.base_rev, op.payload.note, op.payload.eaten_at]))
     .toEqual([[id, "update", 1, "felt fine", at]]);
 });
+
+const answer = (status: number) => (async (_url: unknown, init?: RequestInit) => {
+  const req = JSON.parse(String(init?.body)) as LogCommitRequest;
+  return Response.json(status === 200 ? { status: "ok", entry_id: req.entry_id, rev: 1, items: req.items.map((i) => ({ ...i, snapshot: {} })), totals: {} } : { status: "invalid" }, { status });
+}) as unknown as typeof fetch;
+
+it("takes \"Not saved\" off the card when a later send succeeds (LOG-W2)", async () => {
+  const full = storage((value) => (value as { refused?: unknown } | null)?.refused !== undefined);
+  await drainDeferredPicks(h, { mint, fetchImpl: answer(422) });
+  expect(extras()[0].notSaved).toContain("Not saved");
+  full.mockRestore();
+  await drainDeferredPicks(h, { mint, fetchImpl: answer(200) });
+  expect([extras().map((e) => [e.id, e.notSaved, e.localOnly]), await readAllDeferred(h)]).toEqual([[[id, undefined, undefined]], []]);
+});

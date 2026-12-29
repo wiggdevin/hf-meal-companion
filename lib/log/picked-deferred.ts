@@ -109,6 +109,8 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
     }
     if (result.status === "ok" && result.replayed) await queueEdits(h, record.entryId, edits, prepared.req);
     try { await deleteMeta(h, keyFor(record.entryId)); } catch (e) { rethrowAccountChanged(e); }
+    // A refusal that could not be saved leaves its words on the card, and the card merge keeps them.
+    assertCurrent(h); updateExtra(record.localDate, record.entryId, { notSaved: undefined, localOnly: undefined });
     report.committed.push({ entryId: record.entryId, result });
   });
 }
