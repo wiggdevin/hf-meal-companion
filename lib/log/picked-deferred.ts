@@ -18,7 +18,7 @@ export { deferredEntryIds, forgetDeferred, readAllDeferred, readDeferred, refuse
 export const [DEFERRED_FREE_ATTEMPTS, DEFERRED_BACKOFF_MS, DEFERRED_MAX_GAP_MS] = [5, 60_000, 6 * 60 * 60_000] as const;
 
 export type Deferred = { status: "deferred"; date: string; entry: LoggedFood };
-export type DrainOptions = { mint?: RefMinter; catalogRef?: CatalogRefResolver; fetchImpl?: typeof fetch; now?: number };
+export type DrainOptions = { mint?: RefMinter; catalogRef?: CatalogRefResolver; fetchImpl?: typeof fetch; now?: number; all?: boolean };
 export type DrainReport = { committed: { entryId: string; result: CommitResult }[]; refused: { entryId: string; result: CommitResult; reason: string }[]; waiting: string[] };
 export type RetryResult = { status: "waiting"; repinned: boolean } | { status: "gone" | "offline"; reason: string } | { status: "none" };
 
@@ -75,7 +75,7 @@ export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = 
   const report: DrainReport = { committed: [], refused: [], waiting: [] };
   for (const record of await readAllDeferred(h)) {
     if (record.refused) continue;
-    if (record.nextAttemptAt > now) { report.waiting.push(record.entryId); continue; }
+    if (!opts.all && record.nextAttemptAt > now) { report.waiting.push(record.entryId); continue; }
     // An entry another tab holds waits for the next pass; the ones after it still go.
     try { await drainOne(h, record, now, opts, report); }
     catch (e) { rethrowAccountChanged(e); report.waiting.push(record.entryId); }
