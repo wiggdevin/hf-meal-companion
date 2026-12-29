@@ -8,7 +8,7 @@ import { avoidFamilies, universeVerdict } from "@/lib/foods/world/admission";
 import { tasteProfile, TASTE_VERSION, TASTE_WINDOW_DAYS, type TasteProvenance } from "@/lib/meals/taste";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
 import { HttpError } from "@/lib/server/auth";
-import { readAvoidList, type AvoidList } from "@/lib/server/avoid-list";
+import { readAvoidList, readAvoidMarks, type AvoidList } from "@/lib/server/avoid-list";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
 import { readMixedDishInputs } from "@/lib/server/mixed-dish-inputs";
 import { readPolicyProfile, type PolicyProfile } from "@/lib/server/policy-profile";
@@ -22,10 +22,15 @@ export type TastePorts = {
   avoid: (client: SupabaseClient, userId: string) => Promise<AvoidList>;
   evidence: SuggestionEvidencePort; mixedDishInputs: MixedDishInputs;
 };
+/** The Avoid list with its name-only marks, so a food avoided by name counts for nothing. */
+async function readAvoid(client: SupabaseClient, userId: string): Promise<AvoidList> {
+  const [list, marks] = await Promise.all([readAvoidList(client, userId), readAvoidMarks(client, userId)]);
+  return { refIds: list.refIds, names: [...list.names, ...marks] };
+}
 export const DEFAULT_TASTE_PORTS: TastePorts = {
   reviewRequired: async (client, userId) => (await getRuleReviewStatus(client, userId)).required,
   policy: (client, userId, asOf) => readPolicyProfile(client, userId, asOf),
-  avoid: readAvoidList, evidence: loadSuggestionEvidence, mixedDishInputs: readMixedDishInputs,
+  avoid: readAvoid, evidence: loadSuggestionEvidence, mixedDishInputs: readMixedDishInputs,
 };
 export type AdmittedHistory = { items: HistoryItem[]; choices: HistoryChoice[]; admitted: Set<string>; rulesRevision: number };
 export type TasteJudge = {
