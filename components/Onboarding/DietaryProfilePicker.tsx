@@ -144,7 +144,7 @@ export function DietaryProfilePickerView({
   customRules = [], onAddCustomRule, catalogReady = true, rowError = null, catalogError = false, onRetryCatalog, saved = null,
 }: {
   catalog: readonly ProfileSummary[]; instances: readonly ProfileInstance[]; legacyProfileIds?: readonly string[];
-  query: string; busyId: string | null; onQueryChange: (query: string) => void;
+  query: string; busyId: string | readonly string[] | null; onQueryChange: (query: string) => void;
   onConfirm: OnConfirm; onRemove: (profileId: string) => void; customRules?: readonly CustomRule[];
   onAddCustomRule?: (rule: NewCustomRule) => Promise<boolean>; catalogReady?: boolean;
   rowError?: { profileId: string; message: string } | null; catalogError?: boolean; onRetryCatalog?: () => void;
@@ -167,7 +167,7 @@ export function DietaryProfilePickerView({
     <p role="status" className="sr-only">{saved}</p>
     {results.length > 0 && <div className="flex flex-col gap-2">
       {results.map((p) => <ProfileRow key={p.id} profile={p} instance={byId.get(p.id)}
-        legacy={legacyProfileIds.includes(p.id)} busy={busyId === p.id}
+        legacy={legacyProfileIds.includes(p.id)} busy={[busyId].flat().includes(p.id)}
         error={rowError?.profileId === p.id ? rowError.message : null} onConfirm={onConfirm} onRemove={onRemove} />)}
     </div>}
     {onAddCustomRule && <CustomRuleComposer suggestion={query}
@@ -181,12 +181,12 @@ export default function DietaryProfilePicker({ onRulesChanged, onWriteState }: {
   const [handle, setHandle] = useState<AccountHandle | null>(() => currentAccountOrNull());
   const [catalog, setCatalog] = useState<readonly ProfileSummary[]>([]); const [instances, setInstances] = useState<readonly ProfileInstance[]>([]);
   const [legacyProfileIds, setLegacyProfileIds] = useState<readonly string[]>([]); const [query, setQuery] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null); const [customRules, setCustomRules] = useState<readonly CustomRule[]>([]);
+  const [busyIds, setBusyIds] = useState<readonly string[]>([]); const [customRules, setCustomRules] = useState<readonly CustomRule[]>([]);
   const [catalogReady, setCatalogReady] = useState(false); const [catalogError, setCatalogError] = useState(false);
   const [catalogAttempt, setCatalogAttempt] = useState(0); const [rowError, setRowError] = useState<{ profileId: string; message: string } | null>(null);
   const [saved, setSaved] = useState<string | null>(null); const [customPending, setCustomPending] = useState(false); const [customError, setCustomError] = useState<string | null>(null);
   const failure = rowError?.message ?? customError; const lastFailure = useRef<string | null>(null); const writeStateRef = useRef(onWriteState);
-  useEffect(() => { onWriteState?.({ pending: busyId !== null || customPending, error: failure }); }, [onWriteState, busyId, customPending, failure]);
+  useEffect(() => { onWriteState?.({ pending: busyIds.length > 0 || customPending, error: failure }); }, [onWriteState, busyIds, customPending, failure]);
   useEffect(() => { lastFailure.current = failure; writeStateRef.current = onWriteState; });
   useEffect(() => () => writeStateRef.current?.({ pending: false, error: lastFailure.current }), []);
   useEffect(() => onAccountReady((h) => setHandle(h)), []);
@@ -221,13 +221,13 @@ export default function DietaryProfilePicker({ onRulesChanged, onWriteState }: {
   }
   async function runRowAction(profileId: string, errorMessage: string, fn: (h: AccountHandle) => Promise<string>) {
     if (handle === null) return;
-    setBusyId(profileId); setRowError(null); setSaved(null);
+    setBusyIds((cur) => [...cur, profileId]); setRowError(null); setSaved(null);
     const label = catalog.find((p) => p.id === profileId)?.label ?? "Profile";
-    try { setSaved(`${label}: ${await fn(handle)}.`); onRulesChanged?.(); } catch { setRowError({ profileId, message: errorMessage }); } finally { setBusyId(null); }
+    try { setSaved(`${label}: ${await fn(handle)}.`); onRulesChanged?.(); } catch { setRowError({ profileId, message: errorMessage }); } finally { setBusyIds((cur) => cur.filter((id) => id !== profileId)); }
   }
   if (handle === null) return null;
   return <DietaryProfilePickerView catalog={catalog} instances={instances} legacyProfileIds={legacyProfileIds} query={query}
-    customRules={customRules} catalogReady={catalogReady} rowError={rowError} catalogError={catalogError} busyId={busyId} saved={saved}
+    customRules={customRules} catalogReady={catalogReady} rowError={rowError} catalogError={catalogError} busyId={busyIds} saved={saved}
     onRetryCatalog={() => { setCatalogError(false); setCatalogAttempt((n) => n + 1); }}
     onAddCustomRule={handleAddCustomRule} onQueryChange={setQuery}
     onConfirm={(id, c, o) => {

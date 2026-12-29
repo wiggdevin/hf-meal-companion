@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Phase 13 slice 4 DietaryProfilePickerView + UI audit 2026-10-18 §10 (errors, lanes, reward card, draft clamp).
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DietaryProfilePicker, { DietaryProfilePickerView } from "@/components/Onboarding/DietaryProfilePicker";
 import { laneCount, pickLane } from "@/components/Onboarding/FallingFoodPile";
@@ -187,6 +187,26 @@ describe("DietaryProfilePicker after a save", () => {
     api.remove.mockRejectedValueOnce(new Error("offline")); clickBtn("Remove");
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Couldn’t remove this rule"));
     expect(status.textContent).toBe("");
+  });
+});
+
+describe("two rules saving at once", () => {
+  it("keeps each row, and the whole picker, pending until its own save is done", async () => {
+    await resetTestAccount();
+    api.fetch.mockResolvedValue({ catalog: CATALOG, instances: [], legacyProfileIds: [] });
+    api.load.mockResolvedValue({ profile: { custom_rules: [] }, rev: 1 });
+    const done: Record<string, () => void> = {};
+    api.confirm.mockImplementation((_h: unknown, id: string) => new Promise((r) => { done[id] = () => r(inst(id)); }));
+    const writes = vi.fn();
+    render(<DietaryProfilePicker onWriteState={writes} />);
+    fireEvent.change(screen.getByLabelText("Search dietary profiles"), { target: { value: "an" } });
+    const [vegan, pescatarian] = await screen.findAllByRole("button", { name: "Add to my profile" }) as HTMLButtonElement[];
+    fireEvent.click(vegan); fireEvent.click(pescatarian);
+    expect([vegan.disabled, pescatarian.disabled]).toEqual([true, true]);
+    await act(async () => done.vegan());
+    expect([pescatarian.disabled, writes.mock.lastCall?.[0].pending]).toEqual([true, true]);
+    await act(async () => done.pescatarian());
+    expect(writes.mock.lastCall?.[0].pending).toBe(false);
   });
 });
 
