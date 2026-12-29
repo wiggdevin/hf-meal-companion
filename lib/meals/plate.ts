@@ -32,7 +32,7 @@ type PartPools = ReadonlyMap<Part, PartPool>;
 
 export const OPEN_ANCHOR_LIMIT = 24;
 export const SMALL_SNACK_KCAL = 350;
-const FIT_FIRST = 10; // Exceeds max plate score (~e^0.8) so fitting plates always outrank misses in open mode.
+export const FIT_FIRST = 10; // Exceeds max plate score (~e^0.8) so fitting plates always outrank misses in open mode.
 const SIDES_PER_PART: Record<Part, number> = { anchor: 1, starch: 2, fruit: 2, veg: 1, fat: 1, protein: 1 };
 const SIDE_PARTS: readonly Part[] = ["starch", "fruit", "veg", "fat", "protein"];
 const LEAD_WITH_FRUIT = new Set(["greek yogurt", "cottage cheese", "protein shake"]);
