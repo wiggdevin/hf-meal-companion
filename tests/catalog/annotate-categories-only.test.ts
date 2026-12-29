@@ -3,9 +3,10 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
-const row = (id: number, description: string, stored: string[]) => ({ id, catalog_food_id: id, description, brand: null, category: null,
+const row = (id: number, description: string, stored: string[] | null) => ({ id, catalog_food_id: id, description, brand: null, category: null,
   prep_state: null, policy_categories: stored, catalog_foods: { source: "fdc_sr" }, catalog_ingredients: [], catalog_portions: [] });
-const ROWS = [row(1, "Peas, dried", []), row(2, "Green peas, raw", []), row(3, "Lentils, raw", ["beans"])];
+const ROWS = [row(1, "Peas, dried", []), row(2, "Green peas, raw", []), row(3, "Lentils, raw", ["beans"]),
+  row(4, "Pasta salad with dried peas", null), row(5, "Green peas, raw", ["onion_garlic"])];
 const seen: string[] = [];
 const server = createServer((req, res) => {
   let body = "";
@@ -29,10 +30,12 @@ const run = (...flags: string[]) => new Promise<{ code: number | null; out: stri
   child.on("close", (code) => done({ code, out }));
 });
 
-it("--categories-only writes the changed food groups and never starts the paid facet pass", async () => {
+it("--categories-only only adds food groups to foods sorted before, and never starts the paid facet pass", async () => {
   const dry = await run("--categories-only");
   expect(dry.code, dry.out).toBe(0);
   expect(dry.out).toContain('1 "Peas, dried": [] → [beans]');
+  expect(dry.out).not.toContain("Pasta salad");
+  expect(dry.out).toContain("2 revision(s) left as they are");
   expect(seen).toEqual(["GET /rest/v1/catalog_food_revisions"]);
   seen.length = 0;
   const written = await run("--commit", "--categories-only");

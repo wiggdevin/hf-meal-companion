@@ -1,5 +1,6 @@
 // Populate catalog_food_revisions.policy_categories and run offline facet warm (dry-run by default).
-// --categories-only leaves out the facet warm, which asks a paid model about every food without stored answers.
+// --categories-only leaves out the facet warm, which asks a paid model about every food without stored answers. It only
+// adds groups to rows sorted before: sorting a row, or taking a group off, would clear it for other bans.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { policyCategoriesFor, POLICY_CATEGORY_KEYS, type PolicyCategoryKey } from "@/lib/catalog/category-map";
@@ -31,9 +32,12 @@ async function main(): Promise<void> {
   const annotated = rows.map((row) => ({ row, keys: policyCategoriesFor({ description: row.description, category: row.category }) }));
   console.log(`${rows.length} active revision(s) read`);
   for (const key of POLICY_CATEGORY_KEYS) console.log(`  ${key}: ${annotated.filter((a) => a.keys.includes(key)).length}`);
-  const changed = annotated.filter((a) => !sameKeys(a.row.policy_categories, a.keys));
+  const differing = annotated.filter((a) => !sameKeys(a.row.policy_categories, a.keys));
+  const changed = categoriesOnly
+    ? differing.filter((a) => a.row.policy_categories?.every((k) => (a.keys as string[]).includes(k))) : differing;
   console.log(`  (rows with at least one key: ${annotated.filter((a) => a.keys.length).length})\n`
     + `${changed.length} revision(s) differ from what is stored`);
+  if (categoriesOnly) console.log(`${differing.length - changed.length} revision(s) left as they are (never sorted, or would lose a group)`);
   for (const { row, keys } of changed.slice(0, 50)) {
     console.log(`  ${row.id} "${row.description}": [${row.policy_categories?.join(", ") ?? "not set"}] → [${keys.join(", ")}]`);
   }
