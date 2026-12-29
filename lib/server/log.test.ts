@@ -114,4 +114,21 @@ describe("applyLogEntry — a rescanned label of an own food", () => {
     expect(other.out).toMatchObject({ status: "ok" });
     expect(JSON.stringify(flg(other.out) ?? [])).not.toContain("avoid_list");
   });
+
+  it("marks a newly saved food whose name the account avoids, and adds no other mark", async () => {
+    const first = async (userId: string) => {
+      const seeded = { ...tables(userId), food_refs: [{ id: "new-ref", kind: "user", user_food_id: "user_foods-new" }], user_foods: [] };
+      const db = fakeClient({ tables: seeded, rpc: { apply_sync_op: { status: "applied", rev: 1 },
+        // The database backfills a family-wide Avoid mark onto the ref it creates.
+        get_or_create_food_ref: () => {
+          if (userId === "u1") (seeded as Record<string, Row[]>).user_food_prefs = [{ food_ref_id: "new-ref", status: "avoid" }];
+          return "new-ref";
+        } } });
+      return applyLogEntry(db.client, userId, body, { labelFood: label });
+    };
+    const mine = await first("u1");
+    expect(mine).toMatchObject({ status: "ok", user_food_id: expect.any(String) });
+    expect(flg(mine)).toContainEqual({ path: "items.0", message: blk("avoid_list") });
+    expect(JSON.stringify(flg(await first("u2")) ?? [])).not.toContain("avoid_list");
+  });
 });
