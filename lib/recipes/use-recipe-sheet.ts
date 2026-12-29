@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { currentAccountOrNull } from "@/lib/device/account";
-import { catalogSearchEnabled, type CatalogRow } from "@/lib/catalog-client";
+import { catalogSearchEnabled, getFoodDetail, type CatalogRow } from "@/lib/catalog-client";
 import { getRevision } from "@/lib/db/catalog-cache";
 import { dbFood } from "@/lib/food-db";
 import { adoptedSnapshot, adoptBundledFood, type AdoptedSnapshot } from "@/lib/foods/adopt-client";
@@ -49,10 +49,26 @@ export async function readAdoptedBundledFood(foodRefId: string): Promise<Adopted
   } catch { return undefined; }
 }
 
+/** For an ingredient this phone never cached. Calories are used only from the revision the recipe saved. */
+async function seededFromCatalog(draft: RecipeDraft): Promise<RecipeDraft> {
+  const h = currentAccountOrNull();
+  if (h === null) return draft;
+  try {
+    const ref = await withAccount(h, () => browserClient().from("food_refs").select("catalog_food_id").eq("id", draft.foodRefId).single());
+    const catalogFoodId = (ref.data as { catalog_food_id?: unknown } | null)?.catalog_food_id;
+    if (ref.error || typeof catalogFoodId !== "number") return draft;
+    const found = await getFoodDetail(catalogFoodId, { account: h });
+    if (found.kind !== "ok") return draft;
+    const { description, revisionId, per100g } = found.detail;
+    return { ...draft, name: description, per100g: revisionId !== draft.foodRevisionId ? null
+      : Object.fromEntries(Object.entries(per100g).map(([k, v]) => [k, v.amount])) };
+  } catch { return draft; }
+}
+
 export async function seededDraft(draft: RecipeDraft, readAdopted: ReadAdopted = readAdoptedBundledFood): Promise<RecipeDraft> {
   if (draft.foodRevisionId != null) {
     const cached = await getRevision(draft.foodRevisionId);
-    return cached ? { ...draft, name: cached.description } : draft;
+    return cached ? { ...draft, name: cached.description } : seededFromCatalog(draft);
   }
   const found = (await adoptedSnapshot(draft.foodRefId)) ?? (await readAdopted(draft.foodRefId));
   return found ? { ...draft, name: found.name, per100g: found.per100g } : draft;
