@@ -26,10 +26,9 @@ const currentNext = () => { const next = param("next"); return safePath(next && 
 
 export default function SignInPage() {
   const [email, setEmail] = useState("");
-  const [callbackError] = useState(() => callbackErrorText(param("error")));
-  const [deleted] = useState(() => param("deleted") === "1");
-  const [stage, setStage] = useState<Stage>(callbackError ? "error" : "idle");
-  const [message, setMessage] = useState(callbackError);
+  const [deleted, setDeleted] = useState(false);
+  const [stage, setStage] = useState<Stage>("idle");
+  const [message, setMessage] = useState("");
   const [mode, setMode] = useState<Mode>("link");
   const sendId = useRef(0);
   const creating = mode === "create";
@@ -38,6 +37,14 @@ export default function SignInPage() {
   /** Where the sign-in goes on to, while the address no longer says it. */
   const onward = useRef<string | null>(null);
   const goesTo = () => onward.current ?? currentNext();
+  // The server draws this page without its address, so what the address says is added once the page is up.
+  useEffect(() => {
+    const failed = callbackErrorText(param("error"));
+    /* eslint-disable react-hooks/set-state-in-effect -- reading it during the first render does not match the server's page */
+    if (param("deleted") === "1") setDeleted(true);
+    if (failed) { setStage("error"); setMessage(failed); }
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
   const view = stage === "sent" ? "sent" : mode;
   const shownView = useRef(view);
   useEffect(() => {
@@ -51,9 +58,9 @@ export default function SignInPage() {
     const address = email.trim();
     if (!address) return;
     setStage("sending");
-    const id = ++sendId.current;
+    const id = ++sendId.current, from = window.location.href;
     const { error } = await signInAuth().signInWithOtp({ email: address, create: creating, next: goesTo() });
-    if (!error) tidyAddress();
+    if (!error && window.location.href === from) tidyAddress(); // A slow answer leaves a later page alone.
     if (id !== sendId.current) return;
     const failure = sendErrorMessage(error);
     setStage(failure ? "error" : "sent");

@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { resetAttemptLimits } from "@/app/sign-in/attempt-limit";
 import { verifyOtpCode, type OtpAuth } from "@/app/sign-in/otp";
 import { signInWithPassword, type PasswordAuth } from "@/app/sign-in/password";
-import { CALLBACK_ERRORS } from "@/app/auth/callback/errors";
 import { signInAuth } from "@/lib/sign-in-client";
 import SignInPage from "@/app/sign-in/page";
 import { PasswordSignInForm } from "@/components/PasswordSignInForm";
@@ -23,11 +22,6 @@ const pwAuth = (code: string | null): PasswordAuth & { calls: unknown[] } => {
 };
 const fetchAns = (status: number, body: unknown) =>
   vi.fn(async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status })) as unknown as typeof fetch;
-const renderSearch = (search: string) => {
-  const prev = (globalThis as { window?: unknown }).window;
-  (globalThis as { window?: unknown }).window = { location: { search } };
-  try { return renderToStaticMarkup(<SignInPage />); } finally { (globalThis as { window?: unknown }).window = prev; }
-};
 const OFFLINE = "Could not reach the sign-in service. Check your connection and try again.";
 const WAIT = "Too many tries. Wait a few minutes, then try again.";
 
@@ -81,7 +75,7 @@ describe("attempt floor and signInWithPassword (W052)", () => {
 describe("SSR forms, ?error= param, signInAuth, and signOutNotice", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("renders autocomplete tokens, mode toggles, and every callback error line", () => {
+  it("renders autocomplete tokens and mode toggles (callback error lines: hydration.test.tsx)", () => {
     const form = renderToStaticMarkup(
       <PasswordSignInForm email="devs@example.com" setEmail={() => {}} onSignedIn={() => {}} onUseLink={() => {}} />,
     );
@@ -95,12 +89,6 @@ describe("SSR forms, ?error= param, signInAuth, and signOutNotice", () => {
     const page = renderToStaticMarkup(<SignInPage />);
     expect([form.includes('role="alert"'), page.includes("Send me a sign-in link"),
       page.includes("Use a password instead"), page.includes('type="password"')]).toEqual([false, true, true, false]);
-    for (const code of Object.keys(CALLBACK_ERRORS)) expect(renderSearch(`?error=${code}`)).toContain('role="alert"');
-    const failed = renderSearch("?error=exchange_failed");
-    expect([failed.includes("That link didn&#x27;t work"), failed.includes("use the code from the email"),
-      renderSearch("?error=rate_limited").includes("Wait a minute"),
-      renderSearch("?error=toString").includes('role="alert"'),
-      renderSearch("").includes("That link didn&#x27;t work")]).toEqual([true, true, true, false, false]);
   });
 
   it("posts JSON in signInAuth, maps error/non-JSON/offline, and pluralizes signOutNotice", async () => {
