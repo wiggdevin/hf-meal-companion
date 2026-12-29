@@ -45,4 +45,25 @@ describe("A clubs list with more than one page", () => {
     expect(screen.queryByRole("heading", { name: "Lift Crew" })).toBeNull();
     expect(screen.getByRole("button", { name: "Show more clubs" })).toBeTruthy();
   });
+
+  it.each([["lands", 200], ["fails", 503]])(
+    "drops an older next page that arrives while the list is being loaded again, which then %s", async (_how, status) => {
+      let answer: (r: Response) => void = () => {};
+      let reload: (r: Response) => void = () => {};
+      let replacing = false;
+      mockSocialFetch({ clubsGet: (url) => {
+        if (url.includes("after=x")) return new Promise<Response>((resolve) => { answer = resolve; });
+        if (replacing) return new Promise<Response>((resolve) => { reload = resolve; });
+        return Response.json({ clubs: [club("Tempo Crew")], next: "x" });
+      } });
+      render(<ClubsPanel viewerHandle="me" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Show more clubs" }));
+      replacing = true;
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Running" })); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "All" })); });
+      await act(async () => answer(Response.json({ clubs: [club("Lift Crew")], next: null })));
+      expect(screen.queryByRole("heading", { name: "Lift Crew" })).toBeNull();
+      await act(async () => reload(Response.json({ clubs: [club("Swim Crew")], next: null }, { status })));
+      expect(screen.queryByRole("heading", { name: "Lift Crew" })).toBeNull();
+    });
 });

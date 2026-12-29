@@ -35,7 +35,7 @@ export default function ClubsPanel({
   const [made, setMade] = useState<string | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
-  // Counts the first pages that have landed. A next page asked for before the latest one is dropped.
+  // Moves when a first page is asked for and when it lands. A next page asked for before either is dropped.
   const loads = useRef(0);
 
   const search = query.trim();
@@ -48,6 +48,7 @@ export default function ClubsPanel({
 
   useEffect(() => {
     let live = true;
+    loads.current += 1;
     void getClubs({ q: search || undefined, focus: focus === "all" ? undefined : focus })
       .then((res) => {
         if (!live) return;

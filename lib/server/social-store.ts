@@ -678,7 +678,7 @@ export async function listFeedPosts(
     const own = q.select("post_id,created_at").eq("viewer_profile_id", viewerId).in("kind", kinds);
     return (until ? own.lte("created_at", until) : own).order("post_id").order("kind");
   }, msg);
-  const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow, newBlockRows, blockerRows] = await Promise.all([
+  const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow] = await Promise.all([
     getMutualBlockedIds(admin, viewerId), getViewerFollowedIds(admin, viewerId),
     socAll<{ circle_id: string }>(admin, "circle_members", (q) =>
       q.select("circle_id").eq("public_profile_id", viewerId).order("circle_id"), "Could not load circle memberships."),
@@ -686,16 +686,9 @@ export async function listFeedPosts(
     // Likes raise posts with the same tags, so every page counts the same ones: those given before the first page.
     reactionIds(["like", "save_recipe"], "Could not load viewer reactions.", asOfIso ?? new Date(snapshotNowMs).toISOString()),
     socAll<CircleRow>(admin, "circles", (q) => q.select(CIRCLE_COLS).order("id"), "Could not load circles."),
-    fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),
-    asOfIso === null ? [] : socAll<{ blocked_profile_id: string }>(admin, "blocks", (q) => q.select("blocked_profile_id")
-      .eq("blocker_profile_id", viewerId).gt("created_at", asOfIso).order("blocked_profile_id"), "Could not load blocks."),
-    asOfIso === null ? [] : socAll<{ blocker_profile_id: string }>(admin, "blocks", (q) => q.select("blocker_profile_id")
-      .eq("blocked_profile_id", viewerId).order("blocker_profile_id"), "Could not load blocks."),]);
-  // What the viewer blocked, reported or hid since the first page stays in the ranking, so the cursor's offset still
-  // counts the same posts. It is left out of the page below. Someone who has blocked the viewer is never ranked.
-  const blockerIds = new Set(blockerRows.map((r) => r.blocker_profile_id));
-  const newBlockIds = new Set(newBlockRows.map((r) => r.blocked_profile_id).filter((id) => !blockerIds.has(id)));
-  const rankBlockedIds = new Set([...blockedIds].filter((id) => !newBlockIds.has(id)));
+    fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),]);
+  // What the viewer reported or hid since the first page stays in the ranking, so the cursor's offset still counts the
+  // same posts. It is left out of the page below.
   const hiddenIds = new Set(hiddenRows.map((r) => r.post_id));
   const rankHiddenIds = new Set(hiddenRows.filter((r) => asOfMs === null || !(Date.parse(r.created_at ?? "") > asOfMs))
     .map((r) => r.post_id));
@@ -706,7 +699,7 @@ export async function listFeedPosts(
   let effectiveCityFilter = query.city;
   let inCityCircle = (_row: SocialPostDbRow, _authorCity: string | null): boolean => true;
   let candidateRows = rawWindow.filter((row) => {
-    if (rankBlockedIds.has(row.author_profile_id)) return false;
+    if (blockedIds.has(row.author_profile_id)) return false;
     if (query.maxCostCents !== undefined && (row.meal_cost_cents ?? Infinity) > query.maxCostCents) return false;
     if (asOfMs !== null && Number.isFinite(asOfMs)) {
       const createdMs = Date.parse(row.created_at);
@@ -774,12 +767,12 @@ export async function listFeedPosts(
       authorQualityPrior: clamp(score / 100, 0, 1), coEngagementScore: 0,};
   });
   const ranked = rankSocialFeed({viewer: {publicProfileId: viewerId, tribe: ctx.profile.tribe, city: ctx.profile.city, joinedCircleCities,
-      followedIds, blockedIds: rankBlockedIds, hiddenPostIds: rankHiddenIds,
+      followedIds, blockedIds, hiddenPostIds: rankHiddenIds,
       seenPostIds: new Set(), preferredTags,},
     candidates, nowMs: snapshotNowMs, tribeFilter: query.filter, cityFilter: effectiveCityFilter,
     tagFilter: query.tag, cursor: query.cursor, limit,});
   let items: SocialPostView[] = [];
-  const shown = ranked.items.filter((p) => !blockedIds.has(p.author.publicProfileId) && !hiddenIds.has(p.id));
+  const shown = ranked.items.filter((p) => !hiddenIds.has(p.id));
   if (shown.length) {
     const retAuthors = uniq(shown.map((p) => p.author.publicProfileId));
     const { profiles: authors, counts } = await resolveAuthorsAndEngagement(admin, shown.map((p) => p.id), retAuthors, viewerId, {

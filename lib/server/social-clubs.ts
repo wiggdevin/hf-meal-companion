@@ -193,9 +193,11 @@ export async function createClub(admin: SupabaseClient, ctx: AdultSocialContext 
     "club_id,profile_id", "Could not register club owner.");
   // A repeated request can find a club that people have joined since.
   if (repeated) {
-    const [found] = await hydrateClubViews(admin, [club], ctx.publicProfileId, await getMutualBlockedIds(admin, ctx.publicProfileId),
-      createOptInCache([ctx.userId]));
-    if (found) return found;
+    try {
+      const [found] = await hydrateClubViews(admin, [club], ctx.publicProfileId, await getMutualBlockedIds(admin, ctx.publicProfileId),
+        createOptInCache([ctx.userId]));
+      if (found) return found;
+    } catch { /* The club is saved, so a failed count must not fail the create. */ }
   }
   return clubView(club, { handle: ctx.profile?.handle ?? "", displayName: ctx.profile?.displayName ?? "" }, 1, true, "owner", []);
 }

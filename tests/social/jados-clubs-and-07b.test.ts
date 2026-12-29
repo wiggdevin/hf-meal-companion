@@ -263,6 +263,15 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
       expect(clubs).toMatchObject([{ name: "Tempo Crew", memberCount: 1, viewerRole: "owner" }]);
     });
 
+    it.each(["admin:select:social.challenges", "admin:select:social.club_members", "admin:select:social.blocks"])(
+      "still answers a repeated create when %s fails", async (read) => {
+        const first = (await (await createClub()).json()).club;
+        state.db!.failOps.add(read);
+        const again = await createClub();
+        expect(again.status).toBe(201);
+        expect((await again.json()).club).toEqual(first);
+      });
+
     it("makes one club and one challenge when the second request comes during the safety check of the first", async () => {
       const twice = async (send: () => Promise<Response>) => {
         let finishCheck = () => {};
