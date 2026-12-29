@@ -35,7 +35,7 @@ const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222", C = "33333333-3333-4333-8333-333333333333";
 const NO_RULES: ConstraintProfile = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [] };
 const NUT_FREE: ConstraintProfile = { ...NO_RULES, avoid_allergens: ["tree_nut"] };
-type Account = { profile?: ConstraintProfile; checked?: string[]; avoid?: string[]; flags?: string[]; failing?: string; unlisted?: string };
+type Account = { profile?: ConstraintProfile; checked?: string[]; avoid?: string[]; flags?: string[]; failing?: string; unlisted?: string; edited?: DbRow };
 
 /** `day` sets the age of the food. Each food's ref has the food's own id. */
 const food = (id: string, day: number, over: DbRow = {}): DbRow => ({ id, user_id: USER, name: "Granola", brand: null, kind: "custom",
@@ -44,9 +44,10 @@ const nutty = (id: string, day: number) => food(id, day, { kind: "label_scan", i
 const eggy = (id: string, day: number) => food(id, day, { kind: "label_scan", ingredients_text: "Oats, egg whites, honey." });
 const plainLabel = (id: string, day: number) => food(id, day, { kind: "label_scan", ingredients_text: "Oats, honey, salt." });
 
-function database(foods: DbRow[], { checked = [], avoid = [], flags = [], failing, unlisted }: Account) {
+/** `edited` is a change saved after the name search: only the later read of the facts sees it. */
+function database(foods: DbRow[], { checked = [], avoid = [], flags = [], failing, unlisted, edited }: Account) {
   return makeFakeSupabase({
-    food_refs: foods.filter((f) => f.id !== unlisted).map((f) => ({ id: f.id, kind: "user", user_food_id: f.id, catalog_food_id: null, user_foods: f })),
+    food_refs: foods.filter((f) => f.id !== unlisted).map((f) => ({ id: f.id, kind: "user", user_food_id: f.id, catalog_food_id: null, user_foods: f.id === edited?.id ? edited : f })),
     user_food_prefs: avoid.map((id) => ({ user_id: USER, food_ref_id: id, status: "avoid", role: null, no_cook: null })),
     user_settings: [{ user_id: USER, diet_prefs: { flags } }],
     user_allergen_checks: checked.map((id) => ({ user_id: USER, food_key: `user_food:${id}:1`, allergen: "tree_nut" })),
@@ -135,6 +136,25 @@ describe("a food name that several of the person's own foods share", () => {
     expect(await menu({})).toEqual(["Morning bowl", "Fruit plate"]);
     expect(await menu({ avoid: [A] })).toEqual(["Fruit plate"]);
     expect(await menu({ profile: { ...NUT_FREE, avoid_food_ref_ids: [A] } })).toEqual(["Fruit plate"]);
+  });
+
+  it.each<[string, DbRow, DbRow]>([
+    ["is renamed and loses its text", { kind: "label_scan", ingredients_text: "Oats, salt." }, { name: "Almonds", ingredients_text: null }],
+    ["becomes a label scan with a shorter text", { ingredients_text: "Brown rice, mystery seasoning" }, { kind: "label_scan", ingredients_text: "Brown rice" }],
+    ["loses its ingredient text", { ingredients_text: "Rice, almonds." }, { ingredients_text: null }],
+    ["stops being a label scan", { kind: "label_scan" }, { kind: "custom" }],
+    ["gets a brand", {}, { brand: "Synthetic" }],
+  ])("ends the search when a food %s during it", async (_label, listed, later) => {
+    const rows = [food(A, 1), food(B, 2, listed)], edited = { ...rows[1], ...later, rev: 2 };
+    await expect(searchExactUserFoods(database(rows, { edited }), USER, "granola", async () => NUT_FREE))
+      .rejects.toMatchObject({ code: "search_failed" });
+  });
+
+  it("keeps the tags of both reads when only the tags change during the search", async () => {
+    const listed = { ...plainLabel(B, 2), allergen_tags: ["soy"] };
+    const edited = { ...listed, rev: 2, allergen_tags: ["peanut"] };
+    const [hit] = await searchExactUserFoods(database([plainLabel(A, 1), listed], { edited }), USER, "granola", async () => ({ ...NO_RULES, avoid_allergens: ["peanut"] }));
+    expect(hit).toMatchObject({ foodRefId: B, allergenTags: ["soy", "peanut"] });
   });
 
   it("reads the diet of the account too", async () => {

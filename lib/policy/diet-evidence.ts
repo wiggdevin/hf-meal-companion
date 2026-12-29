@@ -1,6 +1,7 @@
 /** Deterministic evidence for diet, religious, and profile hard-rule facets (no Jev input). */
 import type { Facet } from "@/lib/foods/facet-vocabulary";
 import { allergenFinding, allergenKey, looksLikeCompleteList, textNames, type StoredAllergenEvidence } from "@/lib/policy/allergens";
+import { listedForLowFodmap } from "@/lib/policy/category-marks";
 import { dietLabelClearanceEnabled, dietLabelRulesOut } from "@/lib/policy/diet-label";
 import type { FacetOutcome } from "@/lib/policy/facet-rules";
 import { absentAnimalFacets, classifyWholeFood, clearanceNameOf } from "@/lib/policy/whole-foods";
@@ -123,7 +124,7 @@ function textFacetOutcome(facet: TextFacet, e: DietEvidence): FacetOutcome {
 
 function categoryFacetOutcome(facet: "onion_garlic" | "beans", e: DietEvidence): FacetOutcome {
   const stored = e.category?.map((k) => k.toLowerCase().trim()) ?? null;
-  if (stored?.includes(facet)) return "present";
+  if (stored?.includes(facet) || listedForLowFodmap(facet, e)) return "present";
   return stored === null ? "unknown" : "absent";
 }
 

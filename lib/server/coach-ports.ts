@@ -65,7 +65,14 @@ async function strictestFoods(
     if (!facts) throw unread();
     const withoutDiet = suggestionPolicyEvidence(food.foodRefId, facts, [], profile);
     const rank = (rules: ConstraintProfile, about: typeof withoutDiet) => STRICTEST_FIRST.indexOf(evaluatePolicy(rules, about).verdict);
-    return { food: { row: rows[i], foodRefId: food.foodRefId, prefStatus: facts.onAvoidList ? "avoid" as const : facts.onEatsList ? "eats" as const : null,
+    // The facts are a later read than the name search. A food whose judged words changed in between is not one food, so the
+    // search ends. The tags keep both reads, and a food that either read found without tags stays unchecked.
+    const listed = rows[i];
+    if (facts.foodName !== listed.name || (facts.foodBrand ?? null) !== listed.brand
+      || (facts.ingredientsText ?? null) !== (listed.ingredients_text ?? null)
+      || facts.ingredientsTextIsLabel !== (listed.kind === "label_scan")) throw unread();
+    const row = { ...listed, allergen_tags: listed.allergen_tags && facts.allergenTags ? [...new Set([...listed.allergen_tags, ...facts.allergenTags])] : null };
+    return { food: { row, foodRefId: food.foodRefId, prefStatus: facts.onAvoidList ? "avoid" as const : facts.onEatsList ? "eats" as const : null,
       allergenEvidence: facts.allergenEvidence, checkedAllergens: facts.checkedAllergens },
       avoided: facts.onAvoidList || profile.avoid_food_ref_ids.includes(food.foodRefId), all: rank(profile, { ...withoutDiet, preferenceFlags: evidence.preferenceFlags }), reply: rank(profile, withoutDiet),
       hard: rank({ ...profile, avoid_food_ref_ids: [] }, { ...withoutDiet, onAvoidList: false }) };
