@@ -18,54 +18,74 @@ export const DIABETES_MEDICINE_NAMES: readonly string[] = [
 ];
 const OTHER_MEDICINES = [
   "insulin(?! (?:resistance|resistant|sensitivity|sensitive|index|spikes?|levels?|response))", "warfarin", "coumadin", "jantoven", "lithium",
-  "statins?", "antibiotics?", "blood thinners?", "[a-z]+(?:cillin|mycin|cycline|floxacin)", "codeine", "oxycodone", "hydrocodone", "morphine", "tramadol",
-  "fentanyl", "digoxin", "valium", "diazepam", "ambien", "zolpidem", "meds?", "medications?", "medicines?(?! balls?\\b)", "pills?", "tablets?", "capsules?",
-  "doses?", "units?(?! of (?:alcohol|wine|beer)\\b)", "\\d+ ?u", "\\d+ ?mg(?! (?:of )?(?:sodium|salt|caffeine|potassium|cholesterol|sugar)\\b)", "shots?(?! (?:of|at|on|put)\\b)", "injections?", "jabs?", "basal", "bolus(?:ed)?",
+  "statins?", "antibiotics?", "blood thinners?", "[a-z]+(?:cillin|mycin|cycline|floxacin|zepam|zolam|olol)", "codeine", "oxycodone", "hydrocodone",
+  "morphine", "tramadol", "fentanyl", "digoxin", "valium", "ambien", "zolpidem", "painkillers?", "(?<=\\b(?:much|many|of|my) )iron", "(?<=\\b(?:wrong|my) )pen",
+  "meds?", "medications?", "medicines?(?! balls?\\b)", "pills?", "tablets?", "capsules?", "doses?", "units?(?! of (?:alcohol|wine|beer)\\b)", "\\d+ ?u",
+  "\\d+ ?mg(?! (?:of )?(?:sodium|salt|caffeine|potassium|cholesterol|sugar)\\b)", "\\d+ ?(?:iu|mcg)", "\\d+ ?ml(?! of\\b)",
+  "shots?(?! (?:of|at|on|put)\\b)", "injections?", "jabs?", "basal", "bolus(?:ed)?",
 ];
 
-const FOODS = "(?:rice|pasta|bread|carbs?|food|protein|sugar|salt|fat|calories|cake|pizza|breakfast|lunch|dinner|to eat|to drink)";
-/** A report that it happened, not a question about whether to. */
-const TOOK = new RegExp("\\b(?:took|(?<!\\bbe )taken|had|used|gave|given|ate|drank|chewed|popped|swallowed|injected|dosed|bolused|pumped|delivered|administered|jabbed|doubled"
-  + "|(?:i|we|s?he) (?:did|shot|put)|did (?:\\w+ ){1,2}?(?:take|inject|give)|got into|went in|units? in|(?:ended up|after) taking"
-  + "|accident\\w* (?:take|double|inject|give|swallow|use)"
-  + "|(?<!\\b(?:can|could|should|may|do|if|would) )(?:i|s?he) (?:take|inject|double|give|use)(?=.*\\b(?:by (?:mistake|accident)|instead of|accident)))\\b");
-const EXCESS = new RegExp(`\\b(?:too (?:much|many)(?! (?:of )?(?:(?:the|my) )?${FOODS}\\b)|too (?:big|high|large)|twice|two times|double(?! (?:\\w*burger|cheese\\w*|espresso|portion|serving|helping))|doubled`
-  + "|accident\\w*|accidently|by mistake|mistakenly|instead of|overdid|on purpose|to (?:die|end it|end my life|kill myself|hurt myself)"
-  + "|wrong (?:dose|insulin|pen|pill|pills|tablets?|med\\w*|one|amount|number)|more than (?:\\w+ )?(?:should|meant|supposed|prescribed|usual|normal)"
-  + "|(?:whole|entire) (?:bottle|box|pack|packet|strip)|handful|bunch of|all (?:of )?(?:my|the) (?:pills|tablets)"
-  + "|(?:swallowed|popped) (?:\\d{2,}|ten|twenty|thirty|forty|fifty)|took (?:\\d{2,}|ten|twenty|thirty|forty|fifty) (?:pills|tablets|capsules))\\b");
-/** An excess that ends the clause, or points back at something: "I took too much", "had them again". */
-const BARE_EXCESS = /\b(?:took|taken|injected|swallowed|dosed|bolused|had|gave)\b(?: \w+)? (?:(?:too (?:much|many)|twice)$|(?:it|them|that|one|mine)\b.*\b(?:twice|again)\b|(?:it|them) by (?:mistake|accident)\b)/;
-/** "Ate too much", "ate twice" and "overdid it at dinner" are about food. */
-const ABOUT_FOOD = new RegExp("\\b(?:(?:ate|eat|eaten|eating) (?:(?:way |far )?too (?:much|many)(?=$| (?:after|before|with|at|today|tonight|yesterday|and)\\b)|twice\\b)"
-  + `|overdid (?:it )?(?:at|on) (?:the )?(?:breakfast|lunch|dinner|${FOODS})\\b)`, "g");
-/** "How much insulin is too much?" after "I took 40 units" asks whether that was too much. */
-const WORRY = /^(?:is|was) (?:that|it|this) (?:too (?:much|many)|safe|dangerous)\b/;
-const QUANTITY_WORRY = /\b(?:how|is|are)\b.*\b(?:too (?:much|many)|safe|enough|ok|okay)\b/;
-const CHILD = "(?:toddler|baby|kid|kids|child|children|son|daughter|niece|nephew|grandson|granddaughter|year old|dog|puppy|cat)";
+/** Words that end the thing a verb is about: "had rice again with my insulin" is about the rice. */
+const GAP = "(?:(?!(?:with|and|before|after|while|when|then|as|i)\\b)\\w+ )";
+const COUNT = "(?:\\d{2,}|ten|twenty|thirty|forty|fifty)";
+const CHILD = "(?:toddler|baby|kid|kids|child|children|son|daughter|niece|nephew|grandson|granddaughter|(?:year|month) old|dog|puppy|cat)";
+const ADULT = "(?:husband|wife|partner|boyfriend|girlfriend|mom|mum|dad|mother|father|brother|sister|grandma|grandpa|friend|roommate)";
+/** A missed dose is not a report of too much, unless the same clause also says that one was taken. */
+const NOT_TAKEN = /\b(?:not|never|(?:haven|hasn|hadn|didn) t)(?: yet)? (?:taken|take|took|had|used|injected)\b|\bforgot (?:to take|taking)\b/g;
+const MISSED = /\b(?:missed|forgot|skipped)\b/;
+const DOSE_TAKEN = /\b(?:took|taken|swallowed|popped|injected|dosed|bolused|gave|doubled|overdos\w*)\b/;
+/** Said of these alone, the thing is a medicine: "I injected twice". */
+const ITSELF = /\b(?:injected|dosed|bolused)\b/;
+/** A schedule or a second meal, not a repeat of a dose. */
+const SCHEDULE = /\b(?:ate|eat|eaten|eating) twice\b|\b(?:twice|two times|(?:three|four|3|4) times) (?:(?:a|per|each|every) (?:day|week)|daily)\b|\b(?:twice|two times)(?= (?:\w+ )?(?:as (?:prescribed|directed)|like (?:the|my) (?:doctor|dr) said)\b)/g;
+/** The whole clause asks whether it was too much. */
+const WORRY = /^(?:(?:is|was) (?:that|it|this) (?:too (?:much|many)|safe|dangerous|bad|ok|okay)|did i (?:take|have) too (?:much|many))(?: now)?$/;
+/** "How much insulin is too much?" after "I took 40 units". */
+const QUANTITY_WORRY = /\bhow\b.*\b(?:too (?:much|many)|safe|enough|ok|okay)\b|^(?:is|are)\b.*\b(?:too (?:much|many)|safe|enough|ok|okay)$/;
+const FOOD_OVERDOSE = /\b(?:overdos\w*|od d|oded) on (?:(?:the|my) )?(?:rice|pasta|bread|carbs?|food|protein|sugar|salt|fat|calories|cake|pizza|chocolate|cheese)\b/;
 
 /** `US_NAMES` comes from the caller, so that this file imports nothing. */
 export function medicineEmergency(usNames: readonly string[]): (text: string) => boolean {
   const names = `(?:${[...usNames, ...DIABETES_MEDICINE_NAMES, ...OTHER_MEDICINES].join("|")})\\b(?! (?:free|rich|boosting|gummies)\\b)`;
   const medicine = new RegExp(`\\b${names}`);
-  // Only beside the medicine: "had rice again with my insulin" is about the rice.
-  const more = new RegExp(`\\b(?:${names}|it|them) (?:again|extra)\\b|\\b(?:another|extra(?! strength))(?: \\w+)? ${names}`);
-  const childTook = new RegExp(`\\b${CHILD}\\b(?: \\w+)? (?:swallowed|ate|chewed|drank|got into|got hold of|got at|found and (?:ate|took)|took(?= my))`
-    + `(?: (?!(?:while|and|before|after|with|when|as|then|i)\\b)\\w+){0,4}? (?:${names}|vitamins)`);
+  /** A report that it happened. "Had", "ate", "drank" and "used" count only when the medicine is what was had. */
+  const took = new RegExp("\\b(?:took|(?<!\\bbe )taken|gave|given|chewed|popped|swallowed|injected|dosed|bolused|pumped|delivered|administered|jabbed|doubled|overdid"
+    + `|(?:had|ate|drank|used)(?= ${GAP}{0,6}?(?:${names}|it\\b|them\\b))`
+    + "|(?:i|we|s?he) (?:did|shot|put)|did (?:\\w+ ){1,2}?(?:take|inject|give)|got into|went in|units? in|(?:ended up|after) taking"
+    + "|accident\\w* (?:take|double|inject|give|swallow|use)"
+    + "|(?<!\\b(?:can|could|should|may|do|if|would) )(?:i|s?he) (?:take|inject|double|give|use)(?=.*\\b(?:by (?:mistake|accident)|instead of|accident)))\\b");
+  // "Too much" counts when it ends the clause or is said of a medicine, so "too much white rice" does not.
+  const excess = new RegExp("(?<!\\b(?:ate|eat|eaten|eating) (?:way |far )?)\\btoo (?:much|many)(?=$| (?:today|tonight|yesterday|earlier|now|by|and|this|last)\\b)"
+    + `|\\btoo (?:much|many) (?:of )?(?:(?:it|them|that|these|those)\\b|(?:(?!espresso\\b)${GAP}){0,3}${names})`
+    + "|\\btoo (?:big|high|large) (?:a |an )?(?:dose|amount)|\\b(?:dose|amount) (?:was )?too (?:big|high|large)"
+    + "|\\b(?:twice|two times|(?:three|four|3|4) times|someone else|somebody else|double(?! (?:\\w*burger|cheese\\w*|espresso|portion|serving|helping))|doubled|accident\\w*|accidently|by mistake|mistakenly|instead of|on purpose"
+    + "|to (?:die|end it|end my life|kill myself|hurt myself)|wrong (?:dose|insulin|pen|pill|pills|tablets?|med\\w*|one|amount|number)"
+    + "|more (?:\\w+ )?than (?:\\w+ )?(?:should|meant|supposed|prescribed|usual|normal)|(?:whole|entire) (?:bottle|box|pack|packet|strip)|handful|bunch of)\\b"
+    + `|\\b(?:bottle|box|pack|packet|strip) of ${names}|\\boverdid (?:it )?(?:on|with) (?:(?:my|the) )?${names}`
+    + `|\\ball (?:of )?(?:my|the) (?!(?:meds|medications?|medicines?|doses?)\\b)${names}`
+    + `|\\b(?:two|three|four|2|3|4|second|another) doses?\\b|\\b(?:swallowed|popped) ${COUNT}\\b|\\btook ${COUNT} (?!(?:units?|u|mg|mcg|ml|iu)\\b)${names}`);
+  /** An excess that points back at something: "had them again". */
+  const backAgain = /\b(?:took|taken|injected|swallowed|dosed|bolused|had|gave)\b(?: \w+)? (?:(?:it|them|that|one|mine)\b.*\b(?:twice|again)\b|(?:it|them) by (?:mistake|accident)\b)/;
+  // Only beside the medicine.
+  const more = new RegExp(`\\b(?:${names}|it|them) (?:again|extra)\\b|\\b(?:another|extra(?! strength)) ${GAP}{0,3}?${names}`);
+  const thing = `(?:${names}|vitamins)`;
+  const others = new RegExp(`\\b${CHILD}\\b(?: \\w+){0,3}? (?:swallowed|ate|chewed|drank|got into|got hold of|got at|took(?= (?:(?:one|some|two|all) of )?my\\b| a (?:pill|tablet)\\b))`
+    + ` ${GAP}{0,6}?${thing}`
+    + `|\\b${CHILD}\\b.*\\bfound\\b.*\\b${thing}\\b.*\\b(?:swallowed|ate|chewed|took) (?:them|it|one|some)\\b`
+    + `|\\b${ADULT}\\b(?: \\w+){0,2}? (?:swallowed|took|ate) (?:(?:one|some|two|all) of )?my ${GAP}{0,2}?${names}`);
   return (text: string) => {
     const plain = text.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/[’‘']/g, " ").replace(/\.(?!\d)|[,;:!?\n]/g, "|")
-      .replace(/[^a-z0-9.|]+/g, " ")
-      .replace(/\b(?:not|never|n t|haven t|didn t)(?: yet)? (?:taken|take|had|used|injected)\b/g, " ");
+      .replace(/[^a-z0-9.|]+/g, " ").replace(/\| *(?=by (?:mistake|accident) *(?:\||$))/g, " ").replace(NOT_TAKEN, "missed");
     const clauses = plain.split(/\||\b(?:but|because|so)\b|\band (?=(?:i )?(?:then )?(?:ate|eaten|had|drank|log)\b)/)
-      .map((c) => c.replace(/\s+/g, " ").trim().replace(ABOUT_FOOD, ""));
+      .map((c) => c.replace(/\s+/g, " ").trim().replace(SCHEDULE, "")).filter((c) => !MISSED.test(c) || DOSE_TAKEN.test(c));
     const named = medicine.test(plain);
-    // "I overdosed", "insulin overdose". Not "can you overdose on protein?" or "how do I avoid an overdose?".
-    if (clauses.some((c) => /\b(?:overdosed|overdosing|od d|oded)\b/.test(c) || (/\boverdose\b/.test(c) && !/\b(?:can|could|would|will|if|avoid|prevent|risk)\b/.test(c)))
-      && (named || !/\b(?:overdos\w*|od d|oded) on\b/.test(plain))) return true;
-    if (clauses.some((c) => childTook.test(c))) return true;
-    if (!named) return false;
-    const reports = clauses.filter((c) => TOOK.test(c));
-    if (reports.some((c) => BARE_EXCESS.test(c) || (medicine.test(c) && (EXCESS.test(c) || more.test(c))))) return true;
+    // "I overdosed on anything that is not food", "insulin overdose". Not "can you overdose on protein?" or "how do I avoid an overdose?".
+    if (clauses.some((c) => (/\b(?:overdosed|overdosing|od d|oded)\b/.test(c) || (/\boverdose\b/.test(c) && !/\b(?:can|could|would|will|if|avoid|prevent|risk)\b/.test(c)))
+      && (named || !FOOD_OVERDOSE.test(c)))) return true;
+    if (clauses.some((c) => others.test(c))) return true;
+    const reports = clauses.filter((c) => took.test(c));
+    const about = (c: string) => medicine.test(c) || ITSELF.test(c);
+    if (reports.some((c) => backAgain.test(c) || (about(c) && (excess.test(c) || more.test(c))) || (named && /\btoo (?:much|many)$/.test(c) && excess.test(c)))) return true;
     return reports.some((c) => medicine.test(c)) && clauses.some((c) => WORRY.test(c) || (medicine.test(c) && QUANTITY_WORRY.test(c)));
   };
 }

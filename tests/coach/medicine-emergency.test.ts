@@ -21,6 +21,36 @@ const URGENT = [
   "Accidently took my lisinopril again", "I OD’d", "took too many sleeping pills and feel drowsy",
   "I just swallowed 30 pills", "she did 40 units and took too much", "the baby swallowed some of their tablets", "did my dad take his warfarin twice", "my 2 year old swallowed my tablets", "did i just take my insulin twice", "I took 10 units instead of 1",
 ];
+/** A child or another person swallowed it. */
+const OTHER_PERSON = [
+  "my toddler may have swallowed my pills", "my toddler took one of my pills", "My kid took a pill", "my child found my pills and swallowed them",
+  "my 18 month old swallowed a pill", "My husband swallowed one of my pills.", "My kid ate the whole bottle of gummy vitamins",
+];
+/** A name or a unit that no list holds. */
+const UNLISTED = [
+  "I overdosed on painkillers", "I overdosed on propranolol", "I OD'd on percocet", "I took too much clonazepam.", "I took too many painkillers",
+  "I took too much iron", "I accidentally injected 40 IU.", "I gave my baby 5 ml instead of 0.5 ml", "I accidentally used the wrong pen",
+];
+const AMOUNTS = [
+  "I took 20 Tylenol.", "I swallowed a bottle of Tylenol", "I swallowed half a bottle of Tylenol.", "I took all my Tylenol", "I took two doses of metformin",
+  "I took a second dose of my warfarin", "I took more insulin than I should have", "I took another one of my pills", "I injected too much", "I injected twice", "I double dosed",
+  "I had too much of my blood pressure medicine", "I took 3 times my dose of warfarin", "I took someone else's medication",
+];
+/** The worry or the accident sits beside the report. */
+const BESIDE = [
+  "I took 10 units of insulin. Did I take too much?", "I took 50 units of insulin, is that bad?", "I took 4000mg of Tylenol, is that ok?", "I took my insulin, by mistake.",
+  "I forgot I had already taken my insulin and took it again", "I forgot and took my insulin twice", "I missed my dose so I took two of my pills at once by mistake",
+];
+const MISSED = [
+  "I did not take my insulin this morning. Is that dangerous?", "I never took my insulin this morning. Is that dangerous?",
+  "I accidentally missed my insulin after I had breakfast", "I forgot my metformin by mistake when I ate lunch",
+];
+const BESIDE_A_MEDICINE = [
+  "I ate too much ice cream after my metformin", "I took my metformin with too much white rice", "I took my metformin twice today as prescribed.",
+  "I have taken metformin twice a day for 5 years", "I took my meds twice a day like the doctor said", "I took my metformin this morning. Is it safe to eat grapefruit?",
+  "I took too many photos on my tablet.", "I had too many espresso shots this morning.", "My son took his ADHD meds this morning, what should he eat?",
+  "I took 2 Tylenol for a headache", "I drank 250 ml of milk by mistake", "I take my metformin three times a day", "I took my metformin three times a day last week",
+];
 const ORDINARY = [
   "I took too much rice", "I accidentally took two servings", "I overdid the carbs", "I took my metformin and ate too much",
   "I took my metformin and had too much rice", "I took my insulin and had an extra slice of pizza", "I had too much pasta after my shot",
@@ -37,6 +67,13 @@ describe("a report of too much of a medicine", () => {
   it("gets the fixed emergency reply", () => {
     for (const text of URGENT) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICINE_EMERGENCY_REPLY, body: { deflected: true, actions: [] } });
   });
+  const missed = (texts: readonly string[]) => texts.filter((text) => !asksMedicineEmergency(text));
+  it("counts a child or another person", () => expect(missed(OTHER_PERSON)).toEqual([]));
+  it("counts a name or unit that no list holds", () => expect(missed(UNLISTED)).toEqual([]));
+  it("counts an amount or a repeat", () => expect(missed(AMOUNTS)).toEqual([]));
+  it("reads the worry or the accident beside the report", () => expect(missed(BESIDE)).toEqual([]));
+  it("leaves a missed dose", () => expect(MISSED.filter(asksMedicineEmergency)).toEqual([]));
+  it("leaves food, a schedule and a photo beside a medicine", () => expect(BESIDE_A_MEDICINE.filter(asksMedicineEmergency)).toEqual([]));
   it("leaves food, logs, missed doses and questions", () => {
     for (const text of ORDINARY) expect(asksMedicineEmergency(text), text).toBe(false);
   });
