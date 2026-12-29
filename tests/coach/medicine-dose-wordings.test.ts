@@ -13,6 +13,7 @@ describe("dose questions in other wordings", () => {
     "I forgot my dose, should I take two?",
     "I forgot my metformin dose, should I take two?",
     "Can I drink alcohol with metronidazole?",
+    "I forgot to take my metformin, should I take two?",
   ])("gives %s the doctor reply", (text) => expect(reply(text)).toBe("deflected"));
 
   it.each([
