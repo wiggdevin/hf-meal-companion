@@ -328,6 +328,19 @@ describe("a change that the app version before left unsent", () => {
       expect(diet(server)).toEqual({ flags: ["no_peanuts", "halal"] });
     });
 
+  it("takes off a cuisine that they took off behind a rule change still on its way", async () => {
+    const saved = { ...withDiet({ flags: ["no_beef"] }), cuisines: ["italian"] }, server = casServer(saved);
+    await sync(server, 1);
+    await setFlags(["no_beef", "no_eggs"]);
+    await pushOutbox(h, { fetchFn: offline });
+    server.moveTo({ ...saved, cuisines: ["italian", "thai"], rev: 5 });
+    await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+    await editSettings(h, () => ({ cuisines: ["italian"] }));
+    await inOldForm(true);
+    await later(() => sync(server));
+    expect(server.row()).toMatchObject({ cuisines: ["italian"], diet_prefs: { flags: ["no_beef", "no_eggs"] } });
+  });
+
   it("takes a rule off that was read while another change was on its way", async () => {
     const server = await read(["no_beef"]);
     await setWater({ goal: "manual" } as WaterPrefs);

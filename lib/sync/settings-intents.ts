@@ -194,9 +194,10 @@ export function normalizeBaseline(value: unknown, queued: readonly SettingsOp[] 
     row, rev: typeof s.rev === "number" ? s.rev : null, generation: typeof s.generation === "number" ? s.generation : 0,
     intents: [], sent: typeof s.sent === "string" ? s.sent : null,
   };
-  // The waiting changes were made on top of the one already sent. When the row moved since, the sent rules are what the phone showed then.
+  // The waiting changes were made on top of the one already sent. When the row moved since, the sent diet rules are what the phone showed then.
   const sent = inFlight(state, queued), changesRules = sent?.intents?.some((i) => isIntent(i) && i.key === "diet_prefs" && (!i.sub || i.sub.includes("flags")));
-  const before = sent && sent.base_rev !== state.rev && changesRules ? sent.payload : payloadOf(row, (sent && frozenIntents(state, sent)?.intents) ?? []);
+  const known = payloadOf(row, (sent && frozenIntents(state, sent)?.intents) ?? []);
+  const before = sent && sent.base_rev !== state.rev && changesRules ? { ...known, diet_prefs: sent.payload.diet_prefs } : known;
   return { ...state, intents: upgradeIntents(before, Array.isArray(s.intents) ? s.intents.filter(isIntent).map(storedIntent) : []) };
 }
 
