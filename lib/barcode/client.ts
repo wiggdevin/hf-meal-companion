@@ -1,5 +1,4 @@
 /** Browser barcode API client and shared wire types. */
-import { normalizeGtin } from "@/lib/barcode/gtin";
 import type { CachedRevision } from "@/lib/db/catalog-cache";
 import { isDeadline } from "@/lib/fetch-with-deadline";
 import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
@@ -40,22 +39,22 @@ export class BarcodeRejected extends Error {
 export const scanRulesStamp = (): ScanRulesStamp => ({ rulesEpoch: foodRulesEpoch(), membershipEpoch: foodMembershipEpoch(), verdictEpoch: recipeVerdictEpoch() });
 
 export async function scanGtin(req: BarcodeRequest, opts: { fetchImpl?: typeof fetch; run?: TimingRun; account?: AccountHandle } = {}): Promise<BarcodeResponse> {
-  const h = opts.account ?? accountHandle(), code = normalizeGtin(req.gtin) ?? req.gtin;
+  const h = opts.account ?? accountHandle();
   mark("barcode", "lookup", opts.run);
   let res: Response;
   try {
     res = await accountFetch(h, "/api/foods/barcode", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(req) }, { budget: "barcode", fetchImpl: opts.fetchImpl });
-  } catch (e) { rethrowAccountChanged(e); throw new ScanUnavailable(code); }
+  } catch (e) { rethrowAccountChanged(e); throw new ScanUnavailable(req.gtin); }
   if (res.ok) {
-    try { return await accountJson<BarcodeResponse>(h, res); } catch (e) { rethrowAccountChanged(e); throw new ScanUnavailable(code); }
+    try { return await accountJson<BarcodeResponse>(h, res); } catch (e) { rethrowAccountChanged(e); throw new ScanUnavailable(req.gtin); }
   }
   if (res.status === 400) {
     let body: Partial<BarcodeError> = {};
-    try { body = await accountJson<Partial<BarcodeError>>(h, res); } catch (e) { rethrowAccountChanged(e); if (isDeadline(e)) throw new ScanUnavailable(code); }
+    try { body = await accountJson<Partial<BarcodeError>>(h, res); } catch (e) { rethrowAccountChanged(e); if (isDeadline(e)) throw new ScanUnavailable(req.gtin); }
     throw new BarcodeRejected(body.error ?? "invalid_gtin");
   }
   const retryAfter = Number(res.headers.get("retry-after"));
-  throw new ScanUnavailable(code, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
+  throw new ScanUnavailable(req.gtin, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
 }
 
 export const toCachedRevision = (m: BarcodeMatch, gtin14: string, now: number = Date.now(), stamp: ScanRulesStamp = scanRulesStamp()): CachedRevision => ({
