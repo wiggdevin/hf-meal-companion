@@ -77,6 +77,7 @@ async function fromElsewhere(h: AccountHandle, { lb, fetchImpl }: WeightToken, i
   const server = await fetchTargetState(fetchImpl, h).catch((e) => { rethrowAccountChanged(e); return null; });
   if (!server) return true; // Not read, so it may hold one.
   const held = server.status === "ready" ? server.target.revision : undefined;
+  if (server.status === "ready" && !held) return server.target.id !== id; // It holds one that this app cannot read.
   if (!held || held.id === id || lb === undefined || loadStore().settings.targetHistory?.some((r) => r.id === held.id)) return false;
   return !(Math.abs((held.inputs?.weightKg ?? 0) - lbToKg(lb)) < 0.001);
 }
