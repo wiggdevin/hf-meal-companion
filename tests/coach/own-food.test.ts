@@ -24,6 +24,8 @@ const searchFoods = async (_user: string, query: string) => FOODS.filter(([words
 const rule = (allergen: string) => [{ avoid_allergens: [allergen], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] }];
 const DISH = { kind: "log_meal", date: "2026-09-11", slot: "meal-1", title: "Overnight oats", stringArgs: ["09:00"], items: [{ name: "rolled oats", grams: 50 }, { name: "milk", grams: 150 }] };
 const PARTS = [{ name: "rolled oats", grams: 50 }, { name: "milk", grams: 150 }];
+const LEFT_OUT = "I left the additional advice out because I could not verify it against your food rules.";
+const LOGGED = [{ kind: "log_meal", date: "2026-09-11", slot: "meal-1", items: [{ name: "overnight oats", grams: 200 }] }] as unknown as LogAction[];
 
 async function answer(text: string, body: Record<string, unknown> = {}, ask = ASK, allergen = "fish") {
   resetRateLimits();
@@ -161,7 +163,7 @@ describe("what an answer can say about their own unchecked food", () => {
   it("is how big it was, how many calories it has, that it is logged, and that a photo helps", () => {
     for (const text of ["How big was the bowl?", "How much of the overnight oats did you have tonight?", "A usual bowl of overnight oats has about 350 kcal.", "Overnight oats come to about 350 kcal.", "You have 1,400 kcal left today.", "Was it a whole bowl or a few slices?",
       "Great, logged your overnight oats, about 350 kcal.", "I have logged your overnight oats.", "That is about 350 kcal.", "About 350 kcal.", "Tell me if you had more.", "Yes, a photo of the bowl helps.", "Have you got a photo of the overnight oats?",
-      "Yes, send a photo if yours looks different: tap the plus button next to the text box.", "If you log the photo, tell me and I take this one off."]) expect([text, says(text)]).toEqual([text, text]);
+      "Yes, send a photo if yours looks different: tap the plus button next to the text box.", "If you log the photo, tell me and I take this one off."]) expect([text, says(text, LOGGED)]).toEqual([text, text]);
   });
 
   it("is read at once, however long the sentence", () => {
@@ -171,11 +173,11 @@ describe("what an answer can say about their own unchecked food", () => {
   });
 
   it("names no food of theirs that the check has just held back", () => {
-    expect(plainAnswer("Logged. Your salmon is 200 g, about 300 kcal.", ["Can I have salmon?", "log my pizza"], [], [], [])).toBe("Logged.");
+    expect(plainAnswer("Logged. Your salmon is 200 g, about 300 kcal.", ["Can I have salmon?", "log my pizza"], [], LOGGED, [])).toBe("Logged.");
   });
 
   it("leaves out the sentence that says more, and keeps the ones beside it", () => {
-    expect(says("Logged your overnight oats. They are perfectly fine. Yes, send a photo.")).toBe("Logged your overnight oats. Yes, send a photo.");
+    expect(says("Logged your overnight oats. They are perfectly fine. Yes, send a photo.", LOGGED)).toBe("Logged your overnight oats. Yes, send a photo.");
   });
 
   it("never calls a food gluten-free, and lets a log be called so when they did", () => {

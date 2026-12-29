@@ -31,6 +31,7 @@ const SAYS = forms([
   // A photo
   `(?:you can |please )*(?:send|take|snap|add|share|upload)(?: me)? ${PHOTO}${OF}(?: (?:${IF}|too))?`, `${PHOTO}${OF} (?:helps?|works?|would help)(?: too| better| best| more)?`, `${PHOTO}${OF} (?:sizes|shows) (?:it|the (?:size|amount)|${THINGS})(?: better)?`, `if you (?:have|send|take|log) ${PHOTO}`, `send it(?: here)?`,
   "(?:tap|use|press) the plus button(?: next to the text box)?(?: (?:to|and) (?:send|add|take|share) (?:it|one|a photo))?", `(?:from (?:it|that) )?i(?:'ll| can| will)? (?:size|read|estimate|${CHANGE}) (?:it|the (?:size|amount|bowl|portion|foods|entry)|${THINGS})(?: better| from it| from that)?(?: ${IF})?`,
+  "this chat takes no photos",
   // Corrections
   `(?:tell me|let me know)(?: ${IF}| the (?:size|amount|grams)| how (?:much|big|many)(?: (?:it|they|that) (?:was|is|were))?)?`, IF, `(?:tell me and |and )?i(?:'ll| can| will)? take ${OFF}`, `you can ${CHANGE} (?:it|the amount)(?: (?:any ?time|later|in the log))?`, `tap it to ${CHANGE} (?:it|the (?:size|amount))`,
 ]);
@@ -79,7 +80,8 @@ export function plainAnswer(reply: string, asked: readonly string[], names: read
     if (rest.length > LONGEST || (rest !== said && !ABOUT_LOG.test(rest))) return false;
     const form = rest.replace(/[\p{L}%'-]+/gu, (word) => foods.has(word) ? "f" : word === "f" ? "?" : word).replace(/\bf(?: f)+\b/g, "f");
     if (!fits(form, asks) && !everyPart(form, /\s*[:;]\s+/, asks) && !everyPart(form, /\s*[,:;]\s+|\s+(?=(?:and|but|so) (?:i|tell|how|what|tap|send|use)\b)/, asks)) return false;
-    if (!logs.length) return !/^i(?:'ve| have)? (?:put|added)\b/.test(form);
+    // With no log, nothing is said to be logged.
+    if (!logs.length) return !/^i(?:'ve| have)? (?:put|added|counted)\b|\blogged\b|\bin (?:the|your) log\b/.test(form);
     // "Logged 200 g, tell me if it was more than 300 g" says one amount, and asks about the other. So does "It was 200 g, was it more?"
     const stated = rest.replace(/\bif\b(?:[^,:;]|,(?=\d))*/g, ""), acts = /\b(?:logged|put|added|used|assumed|took|counted|estimated|in (?:the|your) log)\b/.test(stated), told = asks && !acts ? stated.slice(0, Math.max(0, stated.search(/[,:;][^,:;]*$/))) : stated;
     return confirmed.includes(sentence) || (!acts && /^(?:a|an|one) /.test(told)) || rightAmounts(told, logs);

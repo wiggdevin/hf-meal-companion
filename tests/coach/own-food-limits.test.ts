@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isReask } from "@/lib/coach/reask";
 import { projectLogText } from "@/lib/coach/log-confirmation";
+import { plainAnswer } from "@/lib/coach/plain-answer";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import type { FoodHit } from "@/lib/coach/executors";
@@ -94,5 +95,21 @@ describe("a claim after the confirmation of a log", () => {
       const got = await answer(`Logged 250 g milk. ${said}`, "Log milk, 250 g", "dairy", milk);
       expect([got.content.includes(said), got.content.includes("Off-plan: milk.")]).toEqual([true, true]);
     }
+  });
+});
+
+describe("an answer with no log", () => {
+  it("never says that the food is logged", async () => {
+    for (const text of ["Overnight oats are logged.", "I've logged your overnight oats.", "Your overnight oats are in the log.", "Great, logged your overnight oats, about 350 kcal."]) {
+      const got = await answer(text, ASK, "fish");
+      expect([text, got.content, got.actions]).toEqual([text, `Tell me the size or the grams, and I’ll log it. ${LEFT_OUT} I couldn’t check overnight oats against your food rules.`, []]);
+    }
+  });
+});
+
+describe("a chat that takes no photos", () => {
+  it("can say so", () => {
+    for (const text of ["This chat takes no photos.", "This chat takes no photos, tell me the size."])
+      expect(plainAnswer(text, [ASK], ["overnight oats"], [], [])).toBe(text);
   });
 });
