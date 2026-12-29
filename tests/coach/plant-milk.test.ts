@@ -41,6 +41,11 @@ describe("a food that is named after a dairy food and has none", () => {
       expect([text, (await check(text, foods)).held]).toEqual([text, [[food, "avoid_list"]]]);
   });
 
+  it("does not hide a food on the Avoid list whose name ends in such a name", async () => {
+    const foods: typeof FOODS = [[/^chocolate oat milk/, foodHit({ name: "Chocolate oat milk", foodRefId: refId(9), prefStatus: "avoid" })], ...FOODS];
+    expect((await check("Chocolate oat milk.", foods)).held).toEqual([["chocolate oat milk", "avoid_list"]]);
+  });
+
   it("does not read two lines of a list as one name", async () => {
     for (const [text, food] of [["Have:\nOat\nMilk", "milk"], ["Have:\nPeanut\nButter", "butter"]] as const)
       expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);

@@ -92,10 +92,12 @@ function withoutOtherKinds(text: string, names: ReadonlySet<string>): string {
 }
 
 export function candidatePhrases(text: string, exclude: ReadonlySet<string>): string[] {
-  const tokens = words(withoutOtherKinds(text, exclude));
+  // The rewrite is for single words only: a longer phrase can be a saved food, as in "chocolate oat milk".
+  const single = words(withoutOtherKinds(text, exclude)), whole = words(text);
   const seen = new Set<string>();
   const out: string[] = [];
   for (let n = 1; n <= 3 && out.length < MAX_SWEEP_CANDIDATES; n++) {
+    const tokens = n === 1 ? single : whole;
     for (let i = 0; i + n <= tokens.length && out.length < MAX_SWEEP_CANDIDATES; i++) {
       const gram = tokens.slice(i, i + n);
       if (gram.some((w) => w.length < MIN_WORD_LENGTH) || gram.every((w) => STOPWORDS.has(w))) continue;
