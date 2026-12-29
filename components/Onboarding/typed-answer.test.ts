@@ -60,6 +60,12 @@ describe("a decimal comma in a height or weight", () => {
     }
   });
 
+  it.each([["30,70 kg", 1996, 70], ["25,80 kg", 2001, 80], ["34,65kg", 1992, 65], ["30,70 kg, 175 cm", 1996, 70]])(
+    "keeps an age and a weight typed without a space: %s", async (text, birthYear, weightKg) => {
+      const read = await readTypedAnswer(text, null, { now: NOW, extract: offline });
+      expect(read.status === "ok" ? read.facts : null).toMatchObject({ birthYear, weightKg });
+    });
+
   it("keeps real lists as lists", async () => {
     const extract = (async () => ({ status: "ok", facts: { confidence: {} }, callsUsed: 0 })) as never;
     const read = async (text: string) => { const r = await readTypedAnswer(text, null, { now: NOW, extract }); return r.status === "ok" ? r.facts : null; };
