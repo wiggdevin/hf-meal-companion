@@ -326,7 +326,7 @@ async function judgeAll(
   return { hardRulesActive: true, complete, failing };
 }
 
-async function scan(input: ReplyScanInput, ports: ReplyCheckPorts, deadlineAt: number): Promise<ReplyScan> {
+async function scan(input: ReplyScanInput, said: string, ports: ReplyCheckPorts, deadlineAt: number): Promise<ReplyScan> {
   let legacyActive = hasActiveHardRules(input.profile);
   const rulesRead = ports.profileRules ? await settleBy(ports.profileRules(input.userId), deadlineAt) : { ok: true as const, value: null };
   const incomplete: ReplyScan = { hardRulesActive: true, complete: false, failing: [] };
@@ -354,8 +354,10 @@ async function scan(input: ReplyScanInput, ports: ReplyCheckPorts, deadlineAt: n
   const logged = await resolveLoggedIdentities(input, deadlineAt);
   legacyActive ||= hasAvoid();
   if (!legacyActive && !rules) return { hardRulesActive: false, complete: true, failing: [] };
+  // The amounts go into the whole reply, as for the person; only then may a shopping confirmation leave it.
+  const shown = logged.amounts ? unshopped(logged.amounts(said), input) : input.text;
   const adviceText = withoutLogConfirmations(withoutListMarkConfirmations(withoutPlannedMealTitles(
-    withoutPlanReports(logged.amounts?.(input.text) ?? input.text, input.planReads ?? []), logged.mealTitles ?? []),
+    withoutPlanReports(shown, input.planReads ?? []), logged.mealTitles ?? []),
     logged.listMarks ?? []), logged.items ?? [], input.evidence, logged.notices ?? input.logNotices);
   if (!searching || adviceText !== input.text) { input = { ...input, text: adviceText }; searching = startCatalogSearch(input, ports, deadlineAt, cache); }
   const prose = normalizeFoodText(input.text);
@@ -377,14 +379,18 @@ function markOfferable(failing: ReplyFailure[], mentions: readonly Mention[], pr
   }
 }
 
+const unshopped = (text: string, input: ReplyScanInput) =>
+  withoutShoppingConfirmations(text, [...(input.actions ?? []), ...(input.pendingActions ?? [])]);
+
 export function startReplyScan(input: ReplyScanInput, ports: ReplyCheckPorts, deadlineAt: number): Promise<ReplyScan> {
-  input = { ...input, text: withoutShoppingConfirmations(input.text, [...(input.actions ?? []), ...(input.pendingActions ?? [])]) };
+  const said = input.text;
+  input = { ...input, text: unshopped(said, input) };
   const fallback: ReplyScan = {
     hardRulesActive: hasActiveHardRules(input.profile) || ports.profileRules !== undefined
       || ports.hasAvoidFoods !== undefined || Object.values(input.evidence).some((e) => e.onAvoidList),
     complete: false, failing: [],
   };
-  return settleBy(scan(input, ports, deadlineAt), deadlineAt).then((s) => s.ok ? s.value : fallback);
+  return settleBy(scan(input, said, ports, deadlineAt), deadlineAt).then((s) => s.ok ? s.value : fallback);
 }
 
 export async function checkReplyLive(input: ReplyCheckInput, scanned: Promise<ReplyScan> | null): Promise<ReplyCheckResult> {

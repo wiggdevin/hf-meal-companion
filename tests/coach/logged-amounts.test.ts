@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CoachAction, CoachActionInput } from "@/lib/coach/actions";
 import { withLoggedAmounts } from "@/lib/server/coach-turn/logged-amounts";
+import { startReplyScan } from "@/lib/server/reply-check";
+import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 
 type Item = { name: string; grams?: number };
 const log = (...items: Item[]) => ({ kind: "log_meal", date: "2026-09-16", slot: "meal-1", items });
@@ -52,6 +54,19 @@ describe("what a reply says about a log that came without amounts", () => {
     const sent = [log({ name: "rice", grams: 200 })] as CoachActionInput[], text = "Logged 200 g rice.";
     expect(withLoggedAmounts(text, sent, [log({ name: "rice", grams: 200 })] as unknown as CoachAction[])).toBe(text);
     expect(withLoggedAmounts("Logged rice.", [log({ name: "rice" })] as CoachActionInput[], [])).toBe("Logged rice.");
-    for (const kept of ["Enjoy your rice!", "Have you logged rice today?", "Logged 500 ml water.", "This rice has added iron.", "You could try 200 g rice tomorrow.", "I added 30 g protein to the target.", "I saved that.", "Added it to your plan."]) expect(reply(kept, RICE)).toBe(kept);
+    for (const kept of ["Enjoy your rice!", "Have you logged rice today?", "Logged 500 ml water.", "This rice has added iron.", "You could try 200 g rice tomorrow.", "I added 30 g protein to the target.", "I added 200 g rice to your plan for tomorrow.", "Your log now shows 450 g rice for today.", "I saved that.", "Added it to your plan."]) expect(reply(kept, RICE)).toBe(kept);
+  });
+
+  it("reads the food rules on the text that the person sees, also beside a shopping confirmation", async () => {
+    const text = "Logged rice and milk. Added apples to your shopping list. - 200 g rice milk.";
+    const items = [{ name: "rice", grams: 150 }, { name: "milk", grams: 240 }];
+    const amounts = (said: string) => reply(said, ...items);
+    expect(amounts(text)).toContain("rice milk");
+    const scan = await startReplyScan({ userId: "u", text, named: [], profile: { ...EMPTY_PROFILE, banned_categories: ["shellfish"] },
+      evidence: { "rice milk": { foodRefId: "3f1b1a2c-0000-4000-8000-000000000001", allergenTags: [], category: [], onEatsList: false, onAvoidList: true } },
+      actions: [{ kind: "add_to_shopping_list", names: ["apples"] }] as unknown as CoachAction[],
+      groundedLogged: Promise.resolve({ names: new Set(["rice", "milk"]), refs: new Set<string>(), amounts }),
+    }, { searchFoods: async () => [] }, Date.now() + 1000);
+    expect(scan.failing.map((f) => f.name)).toContain("rice milk");
   });
 });
