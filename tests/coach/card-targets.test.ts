@@ -161,6 +161,14 @@ describe("Undo puts back only the target that its card replaced", () => {
     expect([lbOf(), revisions.length]).toEqual([undefined, written]);
   });
 
+  it("does not restore past a newer target that already had this weight", async () => {
+    const newer = elsewhere({ inputs: { ...latest().inputs!, activity: "active", weightKg: 60 } });
+    const weighed = await weigh(60), written = revisions.length;
+    expect(written).toBeGreaterThan(newer.revision);
+    await undoLogWeight(weighed, ctx);
+    expect([lbOf(), revisions.length]).toEqual([undefined, written]);
+  });
+
   it("restores nothing when the waiting targets are sent during the Undo, and says so", async () => {
     vi.stubGlobal("fetch", offline);
     const weighed = await weigh(60);
@@ -173,14 +181,6 @@ describe("Undo puts back only the target that its card replaced", () => {
     await expect(undoLogWeight(weighed, ctx)).rejects.toThrow("Your weight was taken back.");
     expect([lbOf(), latest().inputs!.weightKg]).not.toEqual([undefined, 58]);
     expect(latest().revision).toBe(3);
-  });
-
-  it("does not restore past a newer target that already had this weight", async () => {
-    const newer = elsewhere({ inputs: { ...latest().inputs!, activity: "active", weightKg: 60 } });
-    const weighed = await weigh(60), written = revisions.length;
-    expect(written).toBeGreaterThan(newer.revision);
-    await undoLogWeight(weighed, ctx);
-    expect([lbOf(), revisions.length]).toEqual([undefined, written]);
   });
 
   it("keeps a macro split set by hand after a card saved before it kept what it wrote", async () => {
@@ -303,11 +303,14 @@ describe("a coach profile card", () => {
 
   it("asks for the same revision on Try again", async () => {
     const run = () => applyUpdateProfile({ actionId: "card-7", flagged: [], kind: "update_profile", activityLevel: "active" }, ctx);
-    const put = localStorage.setItem.bind(localStorage);
     const written = revisions.length;
-    const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
-    await run().catch(() => {});
-    full.mockImplementation(put);
+    let lost = false;
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await strict(input, init);
+      if (!lost && init?.body && String(input).startsWith("/api/targets")) { lost = true; throw new TypeError("fetch failed"); }
+      return res;
+    }) as typeof fetch);
+    await expect(run()).rejects.toThrow();
     await run();
     expect([posts.length, posts[1].requestId, revisions.length]).toEqual([2, posts[0].requestId, written + 1]);
   });
