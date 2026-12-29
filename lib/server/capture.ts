@@ -26,6 +26,7 @@ import { allergenRule, deriveEvidence, labelEvidence, labelFindings, mergeStored
 import type { ConstraintProfile, PolicyVerdict } from "@/lib/policy/constraints";
 import { facetRulesFor } from "@/lib/policy/facet-rules";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
+import { normalizeFoodName } from "@/lib/policy/profiles/food-preference-rule";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
@@ -131,19 +132,26 @@ const banned = (categories: readonly string[], p: VerdictProfile) => {
 const hasFoodRule = (p: ConstraintProfile): boolean => [p.avoid_allergens, p.banned_categories, p.avoid_food_ref_ids,
   p.conditions, p.custom_rules, p.profileIds, profileFacets(p)].some((rules) => (rules?.length ?? 0) > 0);
 
+/** With the Avoid list not read in full, nothing says the food is off it. */
+const heldForAvoid = (verdict: PolicyVerdict, avoidUnread: boolean): PolicyVerdict =>
+  avoidUnread && verdict.verdict === "allowed" ? { ...verdict, verdict: "unverified" } : verdict;
+
+/** What `named` calls present joins the findings; its word that something is absent does not. */
+function withNamed(verdict: PolicyVerdict, named: PolicyVerdict | undefined, rest: PolicyVerdict = verdict): PolicyVerdict {
+  const present = (named?.allergens ?? []).filter((f) => f.outcome === "present");
+  const allergens = [...present, ...(rest.allergens ?? []).filter((f) => !present.some((p) => p.allergen === f.allergen))];
+  return { ...verdict, allergens: allergens.length > 0 ? allergens : undefined };
+}
+
 /** A certain match is the food that search judged, so a block stays, also when no reference could be made for it. A label may
  *  answer what search left open, but not whether the food is on Avoid. */
 function asStrictAsSearch(judged: PolicyVerdict, searched: PolicyVerdict | undefined, fromLabel: boolean, avoidUnread: boolean): PolicyVerdict {
-  if (judged.verdict === "blocked") return judged;
-  if (searched?.verdict === "blocked") {
-    // The block of search and what it found, but never its word that something is absent: the label may not say so.
-    const named = (searched.allergens ?? []).filter((f) => f.outcome === "present");
-    const allergens = [...named, ...(judged.allergens ?? []).filter((f) => !named.some((n) => n.allergen === f.allergen))];
-    return { ...searched, allergens: allergens.length > 0 ? allergens : undefined };
-  }
+  if (judged.verdict === "blocked") return withNamed(judged, searched);
+  // The block of search and what it found, but never its word that something is absent: the label may not say so.
+  if (searched?.verdict === "blocked") return withNamed(searched, searched, judged);
   if (judged.verdict === "unverified") return judged;
   if (searched?.verdict === "unverified" && !fromLabel) return searched;
-  return avoidUnread ? { ...judged, verdict: "unverified" } : judged;
+  return heldForAvoid(judged, avoidUnread);
 }
 
 export async function groundItem(
@@ -187,7 +195,8 @@ export async function groundItem(
     altHits.forEach((h, i) => {
       if (altRefs[i]) alternatives.push({
         foodRefId: altRefs[i]!, catalogFoodRevisionId: h.revisionId, label: h.description,
-        score: h.score, grams: sized(altPortions[i]), ...(h.policy && !label ? { policy: h.policy } : {}),
+        score: h.score, grams: sized(altPortions[i]), // A label clears nothing about another food, but a block on it stays with the pick.
+        ...(h.policy && (!label || h.policy.verdict === "blocked") ? { policy: h.policy } : {}),
       });
     });
   }
@@ -202,16 +211,30 @@ export async function groundItem(
         ingredientsText: label.ingredientsText ?? null, checkedAllergens: checked }
       : { allergenEvidence: stored, checkedAllergens: checked, ingredientsText: catalogIngredientsText, ingredientsTextIsLabel: catalogIngredientsVerbatim && !other }),
     category: other ? (risky.length > 0 ? risky : null) : topCategories, ...(topCategories ? { rowRead: true as const } : {}),
-    onEatsList: !(other && ruled) && top?.prefStatus === "eats", onAvoidList: top?.prefStatus === "avoid",
+    onEatsList: !(other && ruled) && top?.prefStatus === "eats", // A lower hit of the same name is the same food to the person, so its Avoid mark counts too.
+    onAvoidList: found.hits.some((h) => h.prefStatus === "avoid" && top !== undefined
+      && normalizeFoodName(h.description) === normalizeFoodName(top.description)),
     foodBrand: label?.brand ?? item.brand ?? top?.brand ?? null,
     packaged: label !== null || other || isPackagedCatalogSource(top?.source),
   });
-  const judged = other ? own : asStrictAsSearch(own, top?.policy, label !== null, found.avoidUnread === true);
+  const avoidUnread = found.avoidUnread === true;
+  // The top hit's name can hide what the person's own words say, so those are read alone too. Only a block is taken.
+  const words = other && !label && own.verdict !== "blocked" ? judgeFood(profile, {
+    foodRefId: null, foodName: [item.brand, item.label].filter(Boolean).join(" "), allergenTags: null, allergenEvidence: {},
+    checkedAllergens: [], ingredientsText: null, category: null, ...(topCategories ? { rowRead: true as const } : {}),
+    onEatsList: false, onAvoidList: false, foodBrand: item.brand ?? null, packaged: true,
+  }) : null;
+  const judged = words?.verdict === "blocked" ? withNamed(words, words, own) : other ? heldForAvoid(own, avoidUnread) : asStrictAsSearch(own, top?.policy, label !== null, avoidUnread);
+  // The label card reads these tags. What only the verdict found is added while a save has room: it takes 30.
+  const listed = labelFoodOf(label, profile, stored, checked, mergedAllergenTags)?.allergenTags ?? [];
+  const present = label ? (judged.allergens ?? []).filter((f) => f.outcome === "present" && !listed.includes(f.allergen))
+    .map((f) => f.allergen).slice(0, Math.max(0, 30 - listed.length)) : [];
   return {
     grounded: { foodRefId, catalogFoodRevisionId: foodRefId && picked ? picked.hit.revisionId : null,
       grams, portionId, alternatives, autoResolved: picked?.autoResolved ?? false },
     verdict: ingredientsUnread || (other && ruled && !label && judged.verdict === "allowed") ? withUnreadIngredients(judged, checked) : judged,
-    storedEvidence: stored, checkedAllergens: checked, allergenTags: mergedAllergenTags,
+    storedEvidence: stored, checkedAllergens: checked,
+    allergenTags: present.length > 0 ? combineAllergenTags(mergedAllergenTags, present) : mergedAllergenTags,
     ...(ingredientsUnread ? { ingredientsUnread: true } : {}),
   };
 }
@@ -258,6 +281,13 @@ export function labelFoodOf(
   };
 }
 
+/** The food rules could not be shown to be the ones these foods were judged under: nothing is cleared. */
+const unproven = (r: GroundResult): GroundResult => {
+  const held = (verdict: PolicyVerdict) => withUnreadIngredients(verdict, r.checkedAllergens);
+  return { ...r, verdict: held(r.verdict), ingredientsUnread: true,
+    grounded: { ...r.grounded, alternatives: r.grounded.alternatives.map((a) => (a.policy ? { ...a, policy: held(a.policy) } : a)) } };
+};
+
 const rulesVersionOf = (client: SupabaseClient, userId: string): Promise<number | null> =>
   readRulesToken(client, userId).then((token) => token.rulesVersion, () => null);
 
@@ -281,8 +311,9 @@ export async function proposeDraft(
   if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
   const claimId = claim.kind === "claimed" ? claim.claimId : null;
   try {
-    const response = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead, rules });
-    if (claimId) await storeDraft(admin, key, claimId, response, await rules);
+    const { response, rulesVersion } = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead, rules });
+    // A draft that never settled says not verified. It keeps the first version read, so a repeat cannot open a second one.
+    if (claimId) await storeDraft(admin, key, claimId, response, rulesVersion);
     return response;
   } catch (error) { if (claimId) await releaseClaim(admin, key, claimId); throw error; }
 }
@@ -291,7 +322,7 @@ async function proposeClaimed(
   client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps,
   c: { purpose: CapturePurpose; media: Media | null; text: string | undefined;
     payload: ReturnType<typeof capturePayload>; inputHash: string; capsRead: Promise<CapRead>; rules: Promise<number | null> },
-): Promise<ProposeResponse> {
+): Promise<{ response: ProposeResponse; rulesVersion: number | null }> {
   const { purpose, media, text, payload, inputHash } = c;
   const caps = await c.capsRead;
   if (caps.state === "blocked") {
@@ -323,14 +354,15 @@ async function proposeClaimed(
     return { profile, results: await Promise.all(parsed.items.map((item) =>
       groundItem(client, userId, item, label, profile, searchFoods).catch((e: unknown) => ungroundable(item, e)))) };
   };
-  let judged = await judge(), rulesVersion = await c.rules;
+  let judged = await judge(), rulesVersion = await c.rules, settled = false;
   // A rule saved while the foods were judged: judge them again under it. The number of turns is only a stop.
-  for (let turn = 0; turn < 3; turn += 1) {
+  for (let turn = 0; ; turn += 1) {
     const now = await rulesVersionOf(client, userId);
-    if (now === rulesVersion) break;
+    if (now === rulesVersion) { settled = now !== null; break; }
+    if (turn === 3) break;
     rulesVersion = now; judged = await judge();
   }
-  const { profile, results } = judged;
+  const { profile } = judged, results = settled ? judged.results : judged.results.map(unproven);
   const groundMs = Date.now() - groundStarted;
   const path = mediaPathOf(req);
   const labelFood = labelFoodOf(label, profile, results[0]?.storedEvidence,
@@ -348,5 +380,5 @@ async function proposeClaimed(
     const roleAdvice = item.foodRefId ? advice.get(item.foodRefId) : undefined;
     return roleAdvice ? { ...item, roleAdvice } : item;
   });
-  return { ...draft, items, provenance: byModel(purpose) };
+  return { response: { ...draft, items, provenance: byModel(purpose) }, rulesVersion: settled ? rulesVersion : await c.rules };
 }
