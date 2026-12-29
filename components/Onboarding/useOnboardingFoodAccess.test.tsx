@@ -277,10 +277,24 @@ describe("useStarterStep", () => {
     const { result } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4)));
     const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
     await loaded();
-    act(() => result.current.mark("tofu-firm", "eats"));
-    reads.constraints.mockResolvedValue({ profile: { ...EMPTY_RULES, avoid_allergens: ["soy"] }, rev: 1 });
+    act(() => { result.current.mark("tofu-firm", "eats"); result.current.mark("peanut-butter", "eats"); });
+    act(() => result.current.mark("peanut-butter", "neutral"));
+    reads.constraints.mockResolvedValue({ profile: { ...EMPTY_RULES, avoid_allergens: ["soy", "peanut"] }, rev: 1 });
     act(() => result.current.retry()); await loaded();
     expect([result.current.marks["tofu-firm"] ?? "neutral", result.current.listed]).toEqual(["neutral", []]);
+  });
+
+  it("still clears a saved food that was unticked before the text changed", async () => {
+    const own = [starterFood("egg-whole-large", "eats")];
+    saveStore({ ...loadStore(), foods: Object.fromEntries(own.map((f) => [f.id, f])) }, { silent: true });
+    const { result, rerender } = renderHook(({ prefsText }) =>
+      useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }, true, { savedText: "" }), { initialProps: { prefsText: "" } });
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark("egg-whole-large", "neutral"));
+    rerender({ prefsText: "quick dinners" }); await loaded();
+    await act(async () => result.current.saveUnticked());
+    expect(Object.values(loadStore().foods).map((f) => f.status)).toEqual(["neutral"]);
   });
 
   it("does not carry the taps of one account to another", async () => {

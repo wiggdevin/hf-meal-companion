@@ -73,11 +73,11 @@ export function useStarterStep(
         ? Object.fromEntries(Object.entries(selection(text)).filter(([id, m]) => mine[id] === m || before[id] !== m))
         : selection(text, preselectDefaults);
       // Taps outlast a reload. A kept Avoid always stands. A kept Eat or neutral is forgotten when the saved mark has
-      // changed since the tap or the text now says Avoid, and a kept Eat also when a rule now takes the food out.
+      // changed since the tap, the text now says Avoid, or a rule now takes the food out.
       // A forgotten neutral cannot make saveUnticked delete a newer mark.
       const allowed = new Set(res.choices.map((i) => i.id)); const kept = { ...(tappedBy === h.userId ? tapped : {}) };
       for (const [id, m] of Object.entries(kept)) {
-        if (m === "avoid" || (mine[id] === own[id] && next[id] !== "avoid" && (m === "neutral" || allowed.has(id)))) next[id] = m;
+        if (m === "avoid" || (allowed.has(id) && mine[id] === own[id] && next[id] !== "avoid")) next[id] = m;
         else delete kept[id];
       }
       setOwn(mine); setSettled(hasOwn); setTapped(kept); setTappedBy(h.userId); setMarks(next);
