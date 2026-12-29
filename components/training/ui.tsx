@@ -17,6 +17,7 @@ import { WEEKDAY_LABELS, WEEKDAY_SHORT, type ProgramDoc } from "@/lib/training/p
 import { commitProgram, undoProgramCommit, type ProgramUndoReceipt } from "@/lib/training/program-client";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import type { Equipment } from "@/lib/training/strength-program";
+import { focusAfter } from "./place";
 
 export const H3_CLS = "m-0 text-body font-semibold text-charcoal outline-none";
 export const LIST_CLS = "m-0 flex list-none flex-col divide-y divide-hairline p-0";
@@ -157,13 +158,21 @@ export function useProgramCommit(handleProp?: AccountHandle | null) {
 }
 export function useFocusSwap(
   active: boolean, enterRef: RefObject<HTMLElement | null>, returnTarget?: RefObject<HTMLElement | null> | (() => HTMLElement | null),
+  /** The view changes when an answer comes in, so someone who has moved on meanwhile is left where they are. */
+  late = false,
 ) {
   const was = useRef(false);
   useEffect(() => {
-    if (active) enterRef.current?.focus();
-    else if (was.current) (typeof returnTarget === "function" ? returnTarget() : returnTarget?.current)?.focus();
+    const go = (to: HTMLElement | null | undefined) => { if (late) focusAfter(document.body, to); else to?.focus(); };
+    if (active) go(enterRef.current);
+    else if (was.current) go(typeof returnTarget === "function" ? returnTarget() : returnTarget?.current);
     was.current = active;
-  }, [active, enterRef, returnTarget]);
+  }, [active, enterRef, returnTarget, late]);
+}
+/** The button that led to another step went with it: the keyboard goes on to `to`, unless the person has moved on. */
+export function useFocusOnStep(step: unknown, to: () => HTMLElement | null) {
+  const shown = useRef(step);
+  useEffect(() => { if (shown.current !== step) { shown.current = step; focusAfter(document.body, to()); } });
 }
 export function useStepFocus(step: string) {
   const heading = useRef<HTMLHeadingElement>(null);
