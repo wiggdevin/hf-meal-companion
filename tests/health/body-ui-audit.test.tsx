@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import { safeReturnTo } from "@/lib/health/oura-return";
 import { oauthReturnTo } from "@/lib/server/oura-return";
 import { TEST_USER } from "@/tests/helpers/account";
@@ -19,10 +20,14 @@ const { HealthRequestError } = await import("@/lib/health-client");
 
 const SHORTCUT = { id: "s1", kind: "apple_health_shortcut", device_label: "Apple Health Shortcut", last_received_at: null, revoked: false };
 const OURA = { id: "o1", kind: "oura", device_label: null, last_received_at: null, revoked: false };
+// The sheet offers Connect Oura only when the server says it has an Oura client.
+const WITH_OURA = { coach: false, scan: false, captureMethods: [], device: { enabled: true, ouraConfigured: true } };
 const sheet = (sources: unknown[] = [], appleOnly = false) => render(
-  <MotionConfig reducedMotion="always">
-    <HealthSourcesSheet appleOnly={appleOnly} onClose={() => {}} onChanged={() => {}} sources={sources as never} />
-  </MotionConfig>,
+  <CapabilitiesProvider value={WITH_OURA}>
+    <MotionConfig reducedMotion="always">
+      <HealthSourcesSheet appleOnly={appleOnly} onClose={() => {}} onChanged={() => {}} sources={sources as never} />
+    </MotionConfig>
+  </CapabilitiesProvider>,
 );
 const connectAt = async (address?: string) => {
   if (address) window.history.replaceState(null, "", address);
