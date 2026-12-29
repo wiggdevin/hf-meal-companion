@@ -3,7 +3,6 @@ import raw from "@/lib/food-db.json";
 import { catalogNameMatches } from "@/lib/coach/food-names";
 import { PREP_WORDS } from "@/lib/search/query";
 import { DISH_MARKERS } from "@/lib/search/rerank";
-import { namedAllergenHints } from "@/lib/policy/allergens";
 
 export const MAX_SWEEP_CANDIDATES = 6;
 const MIN_WORD_LENGTH = 3;
@@ -75,43 +74,23 @@ export const lexiconMentions = (text: string): string[] => [...new Set(lexiconSp
 export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
   spellings(phrase).some((form) => names.has(form));
 
-/** What can stand behind the name of a food. In "peanut butter fudge" the name goes on, and it is another food. */
-const NAME_ENDS = "(?![^\\S\\n]+(?!(?:a|an|the|and|or|but|is|are|was|has|have|with|in|into|on|onto|for|from|to|as|at|it|if|so|too|then|than|instead|goes|works|fits|by|you|your|now|also|well|here|there|gives|adds|makes|would|can|will|that)\\b)[a-z])";
-/** "Cow or oat milk" offers cow milk: there the last word belongs to what stands before "or" too. */
-const JOINED = /(?:(?:\bor\b|&|(?<!\d)\/)\s*(?:[\w%'-]+\s+){0,2}|\band\s+)$/i;
-const PLANT = /\b(?:almond|cashew|coconut|hemp|oat|peanut|rice|soy|sunflower)\s*$/i;
-/** The other way round, "oat milk or regular" leaves the last word out behind "or". */
-const SAID_AFTER = "(?!\\s*(?:or|and/or|/)\\s*(?:regular|dairy|cow'?s?|goat'?s?|whole|skim|real|normal|salted|unsalted)(?![a-z'-]))";
-/** Unless what stands there is a whole milk or butter, or one plant that is not the end of a longer list. Anything else is looked up. */
-function sharesLastWord(before: string): boolean {
-  const joined = JOINED.exec(before);
-  if (!joined) return false;
-  const head = before.slice(0, joined.index), rest = head.replace(PLANT, "");
-  return !/\b(?:milk|butter)s?\s*,?\s*$/i.test(head) && (rest === head || /(?:[,&/]|\b(?:or|and))\s*$/i.test(rest));
-}
-/**
- * "Oat milk" is no milk, and "peanut butter" is no butter. Such a name is looked up as itself, so there its last word is no food of its own.
- * The first word still is, for a person who avoids oats or peanuts. "Goat milk" stays milk, and so does the milk
- * in "oats, milk" and on the next line of a list.
+/*
+ * "Oat milk" is no milk and "peanut butter" is no butter, but a reply can offer both kinds in too many ways to list.
+ * So the last word is left out only when the whole reply is made of these sentences. Any other word in it
+ * ("or", "regular", "instead", "whole is fine") gets the full lookup.
  */
-function withoutOtherKinds(text: string, names: ReadonlySet<string>): string {
-  let rest = text;
-  for (const tail of new Set([...names].map((name) => name.slice(name.lastIndexOf(" ") + 1)))) {
-    let next = rest;
-    for (const name of names) {
-      const at = name.lastIndexOf(" "), alone = at > 0 && name.slice(at + 1) === tail ? namedAllergenHints(tail) : [], hints = alone.length ? namedAllergenHints(name) : [];
-      if (alone.length && !alone.some((key) => hints.includes(key))) next = next.replace(new RegExp(`(^|[^a-z'-])(${name.slice(0, at)}) ${tail}(?![a-z'-])${SAID_AFTER}${NAME_ENDS}`, "gi"),
-        (found: string, lead: string, first: string, offset: number, all: string) => sharesLastWord(all.slice(0, offset) + lead) ? found : `${lead}${first} x `);
-    }
-    // Where the word also stands by itself it is looked up anyway, and in its first place: a later place can be past the limit.
-    if (!words(next).some((word) => namesAny(word, new Set([tail])))) rest = next;
-  }
-  return rest;
+const NAMES = "(?:oat milk|peanut butter)", SAID = `${NAMES}(?: and ${NAMES})?`;
+const SENTENCE = `(?:(?:use|try|add|have) ${SAID}(?: (?:in|on) it)?|swap it for ${SAID}|${SAID} (?:is a good swap|goes well with it))`;
+const PLAIN_REPLY = new RegExp(`^\\s*(?:${SENTENCE}(?:[.!]\\s+|[.!]?\\s*$))+$`, "i");
+/** The reply's single words. The first word of such a name stays, for a person who avoids oats or peanuts. */
+function singleWords(text: string, names: ReadonlySet<string>): string[] {
+  if (!PLAIN_REPLY.test(text)) return words(text);
+  return words(text.replace(new RegExp(NAMES, "gi"), (name) => (names.has(name.toLowerCase()) ? name.split(" ")[0] : name)));
 }
 
 export function candidatePhrases(text: string, exclude: ReadonlySet<string>): string[] {
-  // The rewrite is for single words only: a longer phrase can be a saved food, as in "chocolate oat milk".
-  const single = words(withoutOtherKinds(text, exclude)), whole = words(text);
+  // Longer phrases come from the reply as written: one can be a saved food.
+  const single = singleWords(text, exclude), whole = words(text);
   const seen = new Set<string>();
   const out: string[] = [];
   for (let n = 1; n <= 3 && out.length < MAX_SWEEP_CANDIDATES; n++) {

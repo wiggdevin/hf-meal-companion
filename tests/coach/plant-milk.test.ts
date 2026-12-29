@@ -43,7 +43,7 @@ describe("a food that is named after a dairy food and has none", () => {
 
   it("does not hide a food on the Avoid list whose name ends in such a name", async () => {
     const foods: typeof FOODS = [[/^chocolate oat milk/, foodHit({ name: "Chocolate oat milk", foodRefId: refId(9), prefStatus: "avoid" })], ...FOODS];
-    expect((await check("Chocolate oat milk.", foods)).held).toEqual([["chocolate oat milk", "avoid_list"]]);
+    expect((await check("Chocolate oat milk.", foods)).held).toContainEqual(["chocolate oat milk", "avoid_list"]);
   });
 
   it("does not read two lines of a list as one name", async () => {
@@ -66,9 +66,36 @@ describe("a food that is named after a dairy food and has none", () => {
       expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
   });
 
-  it("still passes two such names, or two plants that share the word", async () => {
-    for (const text of ["Swap it for oat milk and peanut butter.", "Add 1/2 cup oat milk.", "Have berries, oat milk and peanut butter.", "Use almond or oat milk."])
-      expect(await check(text, [[/^almonds?$/, allowedHit("Almonds", { foodRefId: refId(11) })], ...FOODS])).toEqual({ content: text, held: undefined });
+  it("passes the whole sentences it knows, alone or one after the other", async () => {
+    for (const text of ["Oat milk is a good swap.", "Try oat milk", "Have peanut butter on it!", "Add oat milk and peanut butter.", "Swap it for oat milk.\nPeanut butter goes well with it."])
+      expect(await check(text)).toEqual({ content: text, held: undefined });
+  });
+
+  it("looks up milk and butter in any other wording, as before", () => {
+    const names = new Set(["oat milk", "peanut butter"]);
+    const known = [
+      ["milk", "Use oat milk in it"], ["milk", "Oat milk is a good swap"], ["milk", "Swap it for oat milk"], ["milk", "Try oat milk"],
+      ["butter", "Peanut butter goes well with it"], ["butter", "Have peanut butter on it"],
+    ];
+    const after = [
+      " or the regular kind.", ", or regular.", " (or dairy).", " or 2%.", " or chocolate.", " or grass-fed.", " instead of the usual.", " and the normal one too.",
+      ". Or the regular kind.", ". The regular kind works too.", ". Whole is fine.", ". Dairy works as well.", ". Your usual is fine.", ", whichever you like.", "? Either is fine.", ". Same with cow's.",
+    ];
+    const before = ["Cow and ", "Dairy, or ", "Regular or ", "Whole is fine. ", "Use 2% or "];
+    const table = known.flatMap(([word, text]) => [
+      ...after.map((tail) => [word, `${text}${tail}`]),
+      ...before.map((head) => [word, `${head}${text[0].toLowerCase()}${text.slice(1)}.`]),
+    ]);
+    expect(table.length).toBeGreaterThanOrEqual(60);
+    for (const [word, text] of table) expect([text, candidatePhrases(text, names).includes(word)]).toEqual([text, true]);
+  });
+
+  it("holds an offer of the dairy kind", async () => {
+    for (const [text, food] of [
+      ["Try oat milk or the regular kind.", "milk"], ["Use oat milk, or regular.", "milk"], ["Use oat milk (or dairy).", "milk"], ["Use oat milk or 2%.", "milk"],
+      ["Use peanut butter or grass-fed.", "butter"], ["Use cow and unsweetened oat milk.", "milk"], ["Use oat milk. The regular kind works too.", "milk"], ["Use oat milk. Whole is fine.", "milk"],
+    ] as const)
+      expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
   });
 
   it("does not push a later milk past the number of words it looks up", async () => {
@@ -76,10 +103,10 @@ describe("a food that is named after a dairy food and has none", () => {
     expect(got.held?.map(([name]) => name)).toContain("milk");
   });
 
-  it("leaves the words around it to be looked up", () => {
+  it("leaves the first word to be looked up", () => {
     const names = new Set(["oat milk", "goat milk"]);
-    expect(candidatePhrases("Stir oat milk into skyr", names)).not.toContain("milk");
-    expect(candidatePhrases("Stir oat milk into skyr", names)).toEqual(expect.arrayContaining(["oat", "skyr"]));
-    expect(candidatePhrases("Stir goat milk into skyr", names)).toContain("milk");
+    expect(candidatePhrases("Use oat milk in it.", names)).not.toContain("milk");
+    expect(candidatePhrases("Use oat milk in it.", names)).toContain("oat");
+    expect(candidatePhrases("Use goat milk in it.", names)).toContain("milk");
   });
 });
