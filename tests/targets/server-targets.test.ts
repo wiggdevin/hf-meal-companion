@@ -210,6 +210,15 @@ describe("a weigh-in writes over the target it was made on", () => {
       expect(fake.writes).toEqual([]);
     }
   });
+  it("writes nothing over an own target that cannot be read and was saved during the weigh-in", async () => {
+    const fake = fakeClient(null, [baseProfile({ id: "t1", rev: 1 })]);
+    fake.beforeWrite = () => {
+      if (fake.targets.length === 1) fake.targets.push(baseProfile({ id: "t2", rev: 2, target_source: "manual", formula_name: "manual-macro-v1", input_weight_kg: null, input_weight_source: null }));
+    };
+    await expect(writeOver(fake.client, UID_A, { operation: "derive", input: DERIVE, requestId: "r1" }, "t1"))
+      .rejects.toMatchObject({ status: 409, code: "own_target" });
+    expect(fake.writes).toEqual([]);
+  });
   it("still writes its own day when only a later day has another target", async () => {
     const later = await over([baseProfile({ id: "t1", rev: 1 }), baseProfile({ id: "t2", rev: 2, effective_from: "2026-09-20" })], "t1");
     expect([later.answer.newer, later.writes]).toEqual([undefined, [expect.objectContaining({ request_id: "r1" })]]);

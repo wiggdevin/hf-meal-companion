@@ -215,6 +215,22 @@ describe("Undo puts back only the target that its card replaced", () => {
     expect([lbOf(), revisions.length]).toEqual([undefined, written]);
   });
 
+  it("restores nothing over an own target that the app cannot read", async () => {
+    vi.stubGlobal("fetch", offline);
+    const weighed = await weigh(60), written = revisions.length;
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (!String(input).startsWith("/api/targets") || body.operation === "restore") return strict(input, init);
+      return init?.body ? Response.json({ error: "own_target", message: "Your own target was kept." }, { status: 409 })
+        : Response.json({ status: "ready", target: { id: "t2", revision: null } });
+    }) as typeof fetch);
+    await online();
+    // The next pull clears a target that this phone cannot read.
+    saveStore({ ...loadStore(), settings: { ...loadStore().settings, activeTargetProfile: null } });
+    await undoLogWeight(weighed, ctx);
+    expect([lbOf(), revisions.length]).toEqual([undefined, written]);
+  });
+
   it("does not restore past a newer target that already had this weight", async () => {
     const newer = elsewhere({ inputs: { ...latest().inputs!, activity: "active", weightKg: 60 } });
     const weighed = await weigh(60), written = revisions.length;

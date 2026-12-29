@@ -99,6 +99,12 @@ export async function writeDerivedTargetsIfActive(
   return (data as { conflict?: unknown } | null)?.conflict === true ? null : requireRevision(data as TargetProfile);
 }
 
+/** A row of the person's own that cannot be read cannot be sent back, so the write over it is refused. */
+function refuseUnreadableOwn(row: TargetProfile | null, read: TargetRevision | null): void {
+  if (read || (row?.target_source !== "manual" && row?.target_source !== "proposal")) return;
+  throw new HttpError(409, "own_target", "Your own target was kept. You can change it in Settings, under Body & targets.");
+}
+
 /**
  * Writes over `expectedId` only. With another target in force on that day, or the person's own (`isOwnTarget`), it writes
  * nothing and returns that one as `newer`.
@@ -108,14 +114,15 @@ export async function writeTargetRevisionOver(
 ): Promise<{ revision: TargetRevision; predecessor?: TargetRevision; newer?: undefined } | { revision?: undefined; newer: TargetRevision }> {
   const before = await activeProfile(client, userId, write.input.today), held = before && targetRevisionFromProfile(before);
   if (held && isOwnTarget(held)) return { newer: held };
-  // A row of the person's own that cannot be read cannot be sent back, so the write is refused.
-  if (!held && (before?.target_source === "manual" || before?.target_source === "proposal")) throw new HttpError(409, "own_target", "Your own target was kept. You can change it in Settings, under Body & targets.");
+  refuseUnreadableOwn(before, held);
   // The database has no conditional write for a pair, so a pair is only checked just before it is written.
   const revision = predecessor ? null
     : await writeDerivedTargetsIfActive(client, userId, { ...write.input, source: undefined }, expectedId, null, write.requestId);
   if (revision) return { revision };
   const active = await activeProfile(client, userId, write.input.today);
   const newer = active && active.id !== expectedId ? targetRevisionFromProfile(active) : null;
+  // It can have been saved since the first read.
+  if (active && active.id !== expectedId) refuseUnreadableOwn(active, newer);
   // A target dated later, or one that cannot be read, does not hold this write back.
   return newer ? { newer } : writeTargetRevisionSet(client, userId, write, predecessor);
 }
