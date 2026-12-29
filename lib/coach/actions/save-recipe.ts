@@ -5,7 +5,7 @@ import { itemLine } from "@/lib/coach/actions/copy";
 import { act, clarify, flagged, groundItems } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 
-const input = z.object({ kind: z.literal("save_recipe"), name: z.string().min(1).max(80), items: z.array(actionItem).min(1).max(12) });
+const input = z.object({ kind: z.literal("save_recipe"), name: z.string().min(1).max(80), items: z.array(actionItem.partial({ grams: true })).min(1).max(12) });
 export const saveRecipe: ActionSpec<{
   kind: "save_recipe"; input: z.infer<typeof input>;
   action: GroundedBase & { kind: "save_recipe"; name: string; items: GroundedActionItem[]; refusals?: string[] };

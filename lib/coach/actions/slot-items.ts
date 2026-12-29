@@ -18,7 +18,7 @@ export type SlotItemEdit =
   | { op: "set"; index: number; before: FoodComponent; after: FoodComponent };
 type SlotItemToken = { kind: "add_slot_item" | "remove_slot_item" | "set_slot_item"; edit?: SlotItemEdit } & SlotUndoState;
 
-const addInput = z.object({ kind: z.literal("add_slot_item"), date: localDate(), slot: z.enum(SLOT_IDS), item: actionItem });
+const addInput = z.object({ kind: z.literal("add_slot_item"), date: localDate(), slot: z.enum(SLOT_IDS), item: actionItem.partial({ grams: true }) });
 const removeInput = z.object({ kind: z.literal("remove_slot_item"), date: localDate(), slot: z.enum(SLOT_IDS), name: foodName });
 const setInput = z.object({ kind: z.literal("set_slot_item"), date: localDate(), slot: z.enum(SLOT_IDS), name: foodName, grams });
 

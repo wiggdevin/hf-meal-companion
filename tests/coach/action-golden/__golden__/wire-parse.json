@@ -92,7 +92,15 @@
     }
   },
   {
-    "ok": false
+    "ok": true,
+    "data": {
+      "kind": "add_slot_item",
+      "date": "2026-09-18",
+      "slot": "meal-2",
+      "item": {
+        "name": "rice"
+      }
+    }
   },
   {
     "ok": true,

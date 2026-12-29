@@ -12,6 +12,7 @@ import { ACTION_KINDS, claimsAction, coachActionSchema, coachActionWireSchema, c
 import { usualServing } from "@/lib/coach/actions/ground-kit";
 import { ACTION_PROMPTS } from "@/lib/coach/actions/prompts";
 import type { FoodHit } from "@/lib/coach/executors";
+import { turnStepWireSchema } from "@/lib/coach/wire";
 import { actionLine } from "@/lib/coach/history";
 import { buildSystemPrompt, SHOPPING_LOOKUP_PROMPT } from "@/lib/coach/prompt";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
@@ -67,7 +68,6 @@ describe("claimsAction, kinds, schemas & wire", () => {
   it("enforces gram, slot, uuid, weekday, title, legacy replay, wire, and profile bounds", () => {
     for (const bad of [
       lm("meal-1", [{ name: "steak", grams: 0 }]),
-      { kind: "add_slot_item", date: D, slot: "meal-2", item: { name: "rice", grams: 0 } },
       { kind: "set_slot_item", date: D, slot: "meal-2", name: "rice", grams: 0 },
       lm("meal-1", [{ name: "eggs", grams: 150 }], { at: "9am" }), sm("snack", [{ name: "eggs", grams: 150 }], {}, D),
       { kind: "delete_entry", entryId: "the eggs one" },
@@ -196,6 +196,27 @@ describe("groundActions, act-not-ask & shopping", () => {
       const [action] = (await g(lm("meal-1", [{ name: "granola", ...given }]) as CoachActionInput, () => [own, catalog], profile)).actions;
       expect(action.kind === "log_meal" && action.items[0]).toMatchObject({ foodRefId: own.foodRefId, kcalPer100g: 480, verdict: "blocked", grams });
     }
+  });
+
+  it("adds one food to a slot and saves a recipe without an amount, by the rules of a meal without grams", async () => {
+    const jerkyRow = hit("11", "beef jerky", 410, 33, 30, 16, { prefStatus: null, portionGrams: 28, allergenTags: [] });
+    const add = (name: string) => ({ kind: "add_slot_item", date: D, slot: "meal-2", item: { name, grams: 0 } });
+    const save = (name: string) => ({ kind: "save_recipe", name: "Snack", items: [{ name, grams: 0 }] });
+    for (const input of [add("jerky"), save("jerky")]) expect(coachActionWireSchema.safeParse(input).success).toBe(true);
+    const ground = async (input: object, hits: FoodHit[], profile = TEST_PROFILE) =>
+      g(coachActionWireSchema.parse(input) as CoachActionInput, () => hits, profile);
+    expect((await ground(add("jerky"), [jerkyRow])).actions).toMatchObject([{ item: { grams: 28 } }]);
+    expect((await ground(save("jerky"), [jerkyRow])).actions).toMatchObject([{ items: [{ grams: 28 }] }]);
+    const honey = hit("12", "Honey", 304, 0, 82, 0, { prefStatus: null, portionGrams: 339 });
+    for (const input of [add("honey"), save("honey")]) expect(await ground(input, [honey])).toEqual({ actions: [], clarifications: ["How much Honey?"] });
+    // A catalog portion that is far too much of the person's own food, or of another preparation, is not taken.
+    const butter = hit("13", "Butter", 717, 1, 0, 81, { catalogFoodRevisionId: null });
+    const cup = hit("14", "Butter, salted", 717, 1, 0, 81, { portionGrams: 227 }), spread = hit("15", "Butter, light", 350, 1, 0, 39, { portionGrams: 14 });
+    expect((await ground(add("butter"), [butter, cup, spread])).actions).toMatchObject([{ item: { foodRefId: butter.foodRefId, grams: 10 } }]);
+    expect((await ground(add("jerky"), [{ ...jerkyRow, allergenTags: ["dairy"] }], { ...TEST_PROFILE, avoid_allergens: ["dairy"] })).actions)
+      .toMatchObject([{ flagged: ["jerky"], item: { verdict: "blocked" } }]);
+    const step = turnStepWireSchema.parse({ kind: "final", text: "Added.", actions: [add("jerky")], suggestions: [{ name: "jerky", grams: 0 }] });
+    expect(step).not.toHaveProperty("suggestions");
   });
 
   it("gives the person's own food the portion of the catalog food, a usual serving without one, and asks when it has no nutrition", async () => {
