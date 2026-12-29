@@ -12,7 +12,7 @@ import { starterReadiness } from "@/lib/foods/starter-availability";
 import { defaultStarterWriter, persistStarterSelection, STARTER_RULE_CHANGED_ERROR, starterMarksStand,
   STARTER_RULES_UNAVAILABLE_ERROR, type StarterWriter } from "@/lib/foods/starter-client";
 import { CONSTRAINT_SAVE_WARNING, mirroredOnboardedAt, ONBOARDING_SYNC_WARNING, persistCompletedOnboarding,
-  retryOnboardingConstraints } from "@/lib/profile/onboarding-client";
+  retryOnboardingConstraints, starterRules } from "@/lib/profile/onboarding-client";
 import { projectedConstraintProfile, type OnboardingState } from "@/lib/profile/onboarding-state";
 import { AdultOnlyError, safetyConditionEntries, type SafetyAnswers, type TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { TargetSaveRefusedError } from "@/lib/targets/client";
@@ -85,28 +85,35 @@ export async function saveOnboardingPlan(
   try {
     const safety = input.safety ?? {};
     const flags = input.onboardingState.flags;
+    const before = starterRules(input.onboardingState);
     let freshChoices: readonly Starter[] = [];
     let scopedMarks: Record<string, StarterMark> = {};
     let fresh: FreshStarterRules | null = null;
     let profile: Profile | null = null;
     const asOf = new Date();
-    if (input.starter) {
-      const { status, marks, plannedCount } = input.starter;
-      fresh = await d.readRules(h).catch(() => null);
-      if (!fresh) return { ok: false, error: STARTER_RULES_UNAVAILABLE_ERROR };
-      assertCurrent(h);
-      profile = projectedConstraintProfile(flags, fresh.profile, safetyConditionEntries(safety));
-      freshChoices = starterChoices(flags, profile, fresh.instances, asOf);
+    /** Null when the picked foods can be written under these rules. */
+    const chooseFoods = (rules: typeof flags, base: Profile): SaveOnboardingPlanResult | null => {
+      const { status, marks, plannedCount } = input.starter!;
+      const { instances } = fresh!;
+      profile = projectedConstraintProfile(rules, base, safetyConditionEntries(safety));
+      freshChoices = starterChoices(rules, profile, instances, asOf);
       const eligible = new Set(freshChoices.map((i) => i.id));
       const picked = Object.entries(marks).filter(([, m]) => m === "eats").map(([id]) => id);
       const withheld = picked.filter((id) => !eligible.has(id));
-      if (withheld.length > 0) return starterFail(withheldPickProblem(withheld, flags, profile, fresh.instances, asOf));
+      if (withheld.length > 0) return starterFail(withheldPickProblem(withheld, rules, profile, instances, asOf));
       const known = new Set(STARTERS.map((i) => i.id));
       scopedMarks = Object.fromEntries(Object.entries(marks).filter(([id, m]) =>
         (m === "eats" && eligible.has(id)) || (m === "avoid" && known.has(id))));
-      if (!starterReadiness(scopedMarks, freshChoices, status === "legacy" ? plannedCount : 0).ready) {
-        return starterFail(starterSelectionProblem(picked, flags, profile, fresh.instances, asOf));
-      }
+      return starterReadiness(scopedMarks, freshChoices, status === "legacy" ? plannedCount : 0).ready
+        ? null : starterFail(starterSelectionProblem(picked, rules, profile, instances, asOf));
+    };
+    if (input.starter) {
+      fresh = await d.readRules(h).catch(() => null);
+      if (!fresh) return { ok: false, error: STARTER_RULES_UNAVAILABLE_ERROR };
+      assertCurrent(h);
+      // A rule that reached this phone during setup counts for the foods too, before anything is written.
+      const refused = chooseFoods(before, fresh.profile);
+      if (refused) return refused;
     }
     const completed = await d.persistPlan(input.settings, input.onboardingState, undefined, undefined, safety,
       input.targetRequestId, input.storedEligibility ?? null, { deferStamp: true });
@@ -116,11 +123,17 @@ export async function saveOnboardingPlan(
     if (!completed.constraintsSaved && !(await d.retryConstraints(flags))) {
       return { ok: false, error: CONSTRAINT_SAVE_WARNING };
     }
+    // Checked again for a rule that arrived while the plan was saving.
+    const rules = starterRules(input.onboardingState);
+    if (fresh && rules.length > before.length) {
+      const refused = chooseFoods(rules, fresh.profile);
+      if (refused) return refused;
+    }
     if (fresh && profile && Object.keys(scopedMarks).length > 0) {
-      const projected = profile;
+      const projected: Profile = profile;
       const instances = fresh.instances;
       await d.writeStarter(scopedMarks, freshChoices,
-        { ...defaultStarterWriter, freshRules: async () => ({ profile: projected, instances }) }, "reviewed", flags);
+        { ...defaultStarterWriter, freshRules: async () => ({ profile: projected, instances }) }, "reviewed", rules);
       writtenMarks = scopedMarks;
       writtenChoices = freshChoices;
     }

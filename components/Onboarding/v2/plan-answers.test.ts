@@ -92,6 +92,9 @@ describe("onboarding v2 pure logic & stored holds", () => {
     const [first, retry] = [s, { ...s, dietPrefs: { flags: ["halal"] } }].map((from) =>
       onboardingTargetRequestKey(buildOnboardingStateFromFacts(from, halal), none));
     expect(retry).toBe(first);
+    // Nor may saved diet text: a request keyed before the field existed must keep its key.
+    expect(onboardingTargetRequestKey(buildOnboardingStateFromFacts({ ...s, dietPrefs: { flags: [], text: "no olives" } }, halal), none))
+      .not.toContain("savedText");
   });
 
   describe("stored pace holds", () => {

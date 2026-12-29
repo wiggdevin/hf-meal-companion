@@ -9,6 +9,7 @@ import { dietAsEdited, loadOnboardingSettings, persistCompletedOnboarding, persi
 import { createOnboardingState, onboardingReducer, type OnboardingAction, type OnboardingState } from "@/lib/profile/onboarding-state";
 import { defaultStore, loadStore, saveStore, setOnSave } from "@/lib/store";
 import { pullChanges, pushOutbox } from "@/lib/sync/client";
+import { captureTimeZone } from "@/lib/sync/settings";
 import { casServer, FRESH_SETTINGS, serverFetch } from "@/tests/body/cas-server-fixture";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { USER_A, USER_B } from "@/tests/sync/_fixtures";
@@ -23,6 +24,12 @@ vi.mock("@/lib/constraints-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/constraints-client")>()),
   loadConstraints: async () => ({ profile: EMPTY_PROFILE, rev: 0 }), saveConstraints: async () => ({ status: "ok", profile: EMPTY_PROFILE, rev: 1 }),
 }));
+const mirror = vi.hoisted(() => ({ broken: false }));
+vi.mock("@/lib/sync/idb", async (orig) => {
+  const real = await orig<typeof import("@/lib/sync/idb")>();
+  return { ...real, getRow: ((...args) => mirror.broken && args[1] === "user_settings"
+    ? Promise.reject(new Error("mirror unreadable")) : real.getRow(...args)) as typeof real.getRow };
+});
 vi.mock("@/lib/foods/world-open-client", () => ({ openFoodWorldAtOnboarding: async () => {} }));
 vi.mock("@/lib/sync/food-refs", () => ({ loadAccountFoodSnapshot: async () => ({ foods: [], prefs: [], refs: [] }) }));
 
@@ -43,7 +50,7 @@ const sync = async (server: Server) => { for (let i = 0; i < 2; i += 1) { await 
 const edit = (state: OnboardingState, ...actions: OnboardingAction[]) => [...PROFILE, ...actions].reduce(onboardingReducer, state);
 const open = async () => { const base = await loadOnboardingSettings(); return { base, state: createOnboardingState(base) }; };
 
-beforeEach(async () => { h = await freshSync(); saveStore(defaultStore()); targets.write.mockClear(); });
+beforeEach(async () => { mirror.broken = false; h = await freshSync(); saveStore(defaultStore()); targets.write.mockClear(); });
 
 describe("rules that arrive while the profile editor is open", () => {
   it("stay, with every other diet preference, when only the profile is filled in", async () => {
@@ -151,6 +158,19 @@ describe("rules that arrive while the profile editor is open", () => {
     expect(server.row()?.diet_prefs).toEqual({ ...SAVED, flags: ["vegan", "no_pork"] });
   });
 
+  it.each(["setup", "skip"])("stay on the phone when the account row cannot be read at %s", async (path) => {
+    const server = account(SAVED), { base, state } = await open();
+    await pull(server);
+    mirror.broken = true;
+    if (path === "skip") await persistSkippedOnboarding(base);
+    else {
+      const { stamp } = await persistCompletedOnboarding(base, edit(state, { type: "toggle_flag", flag: "no_eggs" }),
+        undefined, undefined, {}, undefined, null, { deferStamp: true });
+      await stamp!();
+    }
+    expect(loadStore().settings.dietPrefs?.flags).toEqual(path === "skip" ? SAVED.flags : [...SAVED.flags, "no_eggs"]);
+  });
+
   it("belong to one account only", async () => {
     const [a, b] = [account(SAVED), account({ flags: ["no_shellfish"] })];
     h = await resetTestAccount(USER_A);
@@ -165,6 +185,81 @@ describe("rules that arrive while the profile editor is open", () => {
     h = await resetTestAccount(USER_A);
     await sync(a);
     expect([a.row()?.diet_prefs, b.row()?.diet_prefs]).toEqual([SAVED, { flags: ["no_shellfish", "vegan"] }]);
+  });
+
+  it("of one account do not join another account's save when its row cannot be read", async () => {
+    const a = account(SAVED);
+    h = await resetTestAccount(USER_A);
+    await pull(a);
+    h = await resetTestAccount(USER_B);
+    const two = await open();
+    mirror.broken = true;
+    await persistCompletedOnboarding(two.base, edit(two.state, { type: "toggle_flag", flag: "no_eggs" }));
+    const flags = loadStore().settings.dietPrefs?.flags;
+    expect(flags).toContain("no_eggs");
+    for (const rule of SAVED.flags) expect(flags).not.toContain(rule);
+  });
+});
+
+describe("a profile changed on another phone while the editor is open", () => {
+  const MINE = { height_cm: 165, sex: "female", birth_year: 1996, weight_kg: 60, weight_unit: "kg",
+    activity_level: "moderate", goal: "maintain", goal_rate_bp_week: 0, cuisines: ["italian"] };
+  const THEIRS = { height_cm: 170, activity_level: "active", goal: "lose_fat", goal_rate_bp_week: -50, cuisines: ["japanese"] };
+  const finished = (extra: object) => {
+    const server = account(SAVED);
+    server.moveTo({ ...server.row()!, ...extra });
+    return server;
+  };
+  const openSynced = async (server: Server) => { await pull(server); return open(); };
+  const save = (base: Awaited<ReturnType<typeof open>>["base"], state: OnboardingState, planned = base) =>
+    persistCompletedOnboarding(planned, state, undefined, undefined, {}, undefined, null, { opened: base });
+
+  it("keeps what was not changed here, and works out the target from it", async () => {
+    const server = finished(MINE), { base, state } = await openSynced(server);
+    server.moveTo({ ...server.row()!, ...THEIRS, rev: 5 });
+    await pull(server);
+    await save(base, onboardingReducer(state, { type: "edit_body", key: "birthYear", value: "1990" }));
+    expect(targets.write.mock.lastCall).toEqual([expect.objectContaining({
+      settings: expect.objectContaining({ heightCm: 170, activityLevel: "active", goal: "lose_fat", birthYear: 1990 }) })]);
+    await sync(server);
+    expect(server.row()).toMatchObject({ ...THEIRS, birth_year: 1990, weight_kg: 60 });
+  });
+
+  it("still saves what was changed here", async () => {
+    const server = finished(MINE), { base, state } = await openSynced(server);
+    server.moveTo({ ...server.row()!, ...THEIRS, rev: 5 });
+    await pull(server);
+    await save(base, onboardingReducer(state, { type: "edit_body", key: "heightCm", value: "160" }),
+      { ...base, cuisines: ["korean"] });
+    await sync(server);
+    expect(server.row()).toMatchObject({ ...THEIRS, height_cm: 160, cuisines: ["korean"] });
+  });
+
+  it("keeps a change that this phone has not seen yet when the save is sent later", async () => {
+    const server = finished(MINE), { base, state } = await openSynced(server);
+    server.moveTo({ ...server.row()!, ...THEIRS, rev: 5 });
+    await save(base, onboardingReducer(state, { type: "edit_body", key: "heightCm", value: "160" }));
+    await sync(server);
+    expect(server.row()).toMatchObject({ ...THEIRS, height_cm: 160 });
+  });
+
+  it("takes nothing from a row that only a partial writer filled since the editor opened", async () => {
+    saveStore({ ...defaultStore(), settings: { ...defaultStore().settings, heightCm: 165, sex: "female", birthYear: 1996,
+      weightKg: 60, activityLevel: "moderate", goal: "maintain", goalRateBpWeek: 0, onboardedAt: "2026-09-01T08:00:00.000Z" } });
+    const { base, state } = await open();
+    await captureTimeZone(h, "America/New_York");
+    await save(base, onboardingReducer(state, { type: "edit_body", key: "heightCm", value: "160" }));
+    expect(loadStore().settings).toMatchObject({ heightCm: 160, birthYear: 1996, activityLevel: "moderate", goal: "maintain" });
+  });
+
+  it("takes nothing from another account", async () => {
+    h = await resetTestAccount(USER_A);
+    await pull(finished(THEIRS));
+    h = await resetTestAccount(USER_B);
+    const server = finished(MINE), { base, state } = await openSynced(server);
+    await save(base, state);
+    await sync(server);
+    expect(server.row()).toMatchObject(MINE);
   });
 });
 

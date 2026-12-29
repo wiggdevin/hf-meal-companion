@@ -6,7 +6,7 @@ import { noteFoodRulesChanged, noteRulesSignature } from "@/lib/foods/rules-epoc
 import { formatUserError } from "@/lib/errors/user-message";
 
 const ROUTE = "/api/profile/instances";
-export type FacetConfirmation = { facet: string; confirmed: boolean };
+export type FacetConfirmation = { facet: string; confirmed: boolean; expiresAt?: string };
 
 async function readOk<T>(h: AccountHandle, res: Response): Promise<T> {
   if (res.status === 409) noteFoodRulesChanged(undefined, h.userId);

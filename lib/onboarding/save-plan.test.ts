@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { defaultStore, saveStore } from "@/lib/store";
 import { PROFILE_REQUIRED_ERROR, saveOnboardingPlan } from "./save-plan";
 import { CONSTRAINT_SAVE_WARNING } from "@/lib/profile/onboarding-client";
 import { STARTER_RULE_CHANGED_ERROR } from "@/lib/foods/starter-client";
@@ -13,8 +14,28 @@ const halal = () => legacyInstanceFromCatalog("halal", "2026-09-01")!;
 const rulesDeps = (over: Record<string, unknown>, instances: unknown[] = []) =>
   makeDeps({ readRules: vi.fn(async () => ({ profile: { ...RULES, ...over }, instances: instances as never[] })) });
 beforeEach(() => bindAccount(USER_ID));
-afterEach(() => unbindAccount());
+afterEach(() => { saveStore(defaultStore()); unbindAccount(); });
 describe("saveOnboardingPlan", () => {
+  it("writes no food that a rule from another phone takes out, at the first save or the next", async () => {
+    const d = makeDeps({ persistPlan: vi.fn(async () => {
+      const store = defaultStore();
+      saveStore({ ...store, settings: { ...store.settings, dietPrefs: { text: "", flags: ["no_peanuts"] } } });
+      return { settings: store.settings, constraintsSaved: true, stamp: vi.fn() };
+    }) });
+    for (let i = 0; i < 2; i += 1) {
+      expect(await saveOnboardingPlan(pilot(PEANUT_ONLY), d)).toMatchObject({ ok: false, code: "starter_rules" });
+      saveStore(defaultStore());
+    }
+    expect(d.writeStarter).not.toHaveBeenCalled();
+    expect(d.deliverWrites).not.toHaveBeenCalled();
+  });
+  it("saves no plan when a rule from another phone is already here and takes a picked food out", async () => {
+    const store = defaultStore();
+    saveStore({ ...store, settings: { ...store.settings, dietPrefs: { text: "", flags: ["no_peanuts"] } } });
+    const d = makeDeps();
+    expect(await saveOnboardingPlan(pilot(PEANUT_ONLY), d)).toMatchObject({ ok: false, code: "starter_rules" });
+    expect(d.persistPlan).not.toHaveBeenCalled();
+  });
   it.each([
     ["reads rules once and reuses read", async () => {
       const d = makeDeps(); expect(await saveOnboardingPlan(makeInput(), d)).toEqual({ ok: true });
