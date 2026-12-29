@@ -192,7 +192,12 @@ it("keeps a portion size notice that is still true after an edit or a swap", () 
     return (applyEdits([item], { 1: patch })[0] as unknown as { sanity: { warnings: unknown[] } }).sanity.warnings.length;
   };
   expect(kept(500, kcal, { grams: 490 })).toBe(1);
-  expect(kept(500, kcal, { swap: true })).toBe(0);
+  // Another food of the same mass may hold as many calories, and the draft screen cannot tell.
+  expect(kept(500, kcal, { swap: true })).toBe(1);
+  expect(kept(600, kcal, { swap: true }, 600)).toBe(1);
+  const large = [{ kind: "portion", level: "far_too_large", itemId: "1", message: "m" }];
+  expect(kept(600, large, { swap: true }, 600)).toBe(1);
+  expect(kept(600, large, { swap: true }, 100)).toBe(0);
   expect(kept(2500, heavy, { swap: true }, 2500)).toBe(1);
   expect(kept(2500, heavy, { swap: true }, 100)).toBe(0);
   expect(kept(2500, heavy, { grams: 150 })).toBe(0);
