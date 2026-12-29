@@ -100,18 +100,23 @@ async function hydrateClubViews(admin: SupabaseClient, clubs: readonly ClubRow[]
     return [clubView(club, creator, members.length, viewerRow !== null, viewerRow?.role ?? null, challengesByClub.get(club.id) ?? [])];
   });
 }
+/** Newest first, then by id. */
+const byNewest = (a: Pick<ClubRow, "created_at" | "id">, b: Pick<ClubRow, "created_at" | "id">) =>
+  b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
+/** `next` names the last club of this page, so a club that leaves the list does not shift the next page. It is taken
+ *  before clubs of hidden creators are left out, so a short page is not always the last. */
 export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfileId: string,
-  options: { q?: string; focus?: ClubFocus; joinedOnly?: boolean; limit?: number; offset?: number } = {}, seedUserId?: string,
-): Promise<SocialClubView[]> {
+  options: { q?: string; focus?: ClubFocus; joinedOnly?: boolean; limit?: number; after?: string } = {}, seedUserId?: string,
+): Promise<{ clubs: SocialClubView[]; next: string | null }> {
   const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
   const limit = Math.max(1, Math.min(DEFAULT_CLUB_LIMIT, Math.floor(options.limit ?? DEFAULT_CLUB_LIMIT)));
-  const offset = Math.max(0, Math.floor(options.offset ?? 0));
+  const [afterAt, afterId] = options.after?.split("|") ?? [];
   let joinedIds: string[] | null = null;
   if (options.joinedOnly) {
     const rows = await socAll<{ club_id: string }>(admin, "club_members",
       (q) => q.select("club_id").eq("profile_id", viewerProfileId).order("club_id"), "Could not load club memberships.");
     joinedIds = rows.map((m) => m.club_id);
-    if (!joinedIds.length) return [];
+    if (!joinedIds.length) return { clubs: [], next: null };
   }
   const q = options.q?.trim().toLowerCase() ?? "";
   const pushQ = q.length > 0 && !/[(),*"]/.test(q);
@@ -126,13 +131,16 @@ export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfil
     return joinedIds ? fetchByKeyChunks<string, ClubRow>(joinedIds, (batch) => base().in("id", batch))
       : fetchAllRows<ClubRow>((from, to) => base().range(from, to));
   }, "Could not load community clubs.");
-  const filtered = clubs.filter((club) => !blockedIds.has(club.creator_profile_id))
+  const matching = clubs.filter((club) => !blockedIds.has(club.creator_profile_id))
     .filter((c) => !q || pushQ || c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q)
       || c.slug.toLowerCase().includes(q))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)).slice(offset, offset + limit);
-  if (!filtered.length) return [];
-  return hydrateClubViews(admin, filtered, viewerProfileId, blockedIds,
-    createOptInCache(seedUserId ? [seedUserId] : undefined), { joinedOnly: options.joinedOnly });
+    .filter((c) => !afterId || byNewest(c, { created_at: afterAt, id: afterId }) > 0)
+    .sort(byNewest);
+  const page = matching.slice(0, limit), last = page.at(-1);
+  const next = last && matching.length > limit ? `${last.created_at}|${last.id}` : null;
+  if (!page.length) return { clubs: [], next };
+  return { next, clubs: await hydrateClubViews(admin, page, viewerProfileId, blockedIds,
+    createOptInCache(seedUserId ? [seedUserId] : undefined), { joinedOnly: options.joinedOnly }) };
 }
 async function readVisibleClubOrThrow(admin: SupabaseClient, viewerProfileId: string, clubId: string,
   seedUserId?: string, existingBlocked?: Set<string>, existingCache?: OptInLookupCache,
@@ -158,6 +166,7 @@ export async function createClub(admin: SupabaseClient, ctx: AdultSocialContext 
   const clubId = await createId("club", ctx.publicProfileId, input.requestId);
   const readSaved = () => readCreated<ClubRow>(admin, "clubs", CLUB_COLS, clubId, input.requestId);
   let club = await readSaved();
+  let repeated = club !== null;
   if (!club) {
     await moderatePair(admin, clubId, cleanName, cleanDesc, ctx.userId);
     const explicitSlug = input.slug?.trim().toLowerCase();
@@ -175,13 +184,21 @@ export async function createClub(admin: SupabaseClient, ctx: AdultSocialContext 
       }).select(CLUB_COLS).single();
       if (!error && data) club = data as ClubRow;
       else if (errCodeOf(error) !== "23505") throw fail503("Could not create club.");
-      else { club = await readSaved(); candidateSlug = randomSlug(baseSlug); }
+      else { club = await readSaved(); repeated = club !== null; candidateSlug = randomSlug(baseSlug); }
     }
     if (!club) throw taken();
   }
   // Also for a repeated request: the first one may have saved the club and then failed here.
   await upsertMem(admin, "club_members", { club_id: clubId, profile_id: ctx.publicProfileId, role: "owner", joined_at: club.created_at },
     "club_id,profile_id", "Could not register club owner.");
+  // A repeated request can find a club that people have joined since.
+  if (repeated) {
+    try {
+      const [found] = await hydrateClubViews(admin, [club], ctx.publicProfileId, await getMutualBlockedIds(admin, ctx.publicProfileId),
+        createOptInCache([ctx.userId]));
+      if (found) return found;
+    } catch { /* The club is saved, so a failed count must not fail the create. */ }
+  }
   return clubView(club, { handle: ctx.profile?.handle ?? "", displayName: ctx.profile?.displayName ?? "" }, 1, true, "owner", []);
 }
 export async function joinClub(admin: SupabaseClient, viewerProfileId: string, clubId: string, seedUserId?: string,

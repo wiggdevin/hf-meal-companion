@@ -69,6 +69,7 @@ const routeCalls: [boolean, () => Promise<Response>, boolean?][] = [
   [true, () => feedRoute.GET(req("/feed"))],
   [true, () => postsRoute.GET(req("/posts"))],
   [true, () => postsRoute.POST(req("/posts", "POST", { kind: "tip", caption: "hi", tribe: "sweet" }))],
+  [true, () => postRoute.GET(req(`/posts/${POST_B}`), postCtx), true],
   [false, () => postRoute.DELETE(req(`/posts/${POST_B}`, "DELETE"), postCtx)],
   [true, () => uploadRoute.POST(req("/media/upload-url", "POST", { mimeType: "image/jpeg", byteLength: 1000 }))],
   [true, () => interactRoute.POST(req(`/posts/${POST_B}/interact`, "POST", { action: "like" }), postCtx), true],
