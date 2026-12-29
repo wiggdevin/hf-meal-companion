@@ -146,3 +146,11 @@ describe("quick-add, list text, preservation, current period, contracts, and foc
     expect(focusRankingOn(state, "2026-10-08", now, "UTC")?.id).not.toBe(focusRankingOn(state, "2026-10-09", now, "UTC")?.id);
   });
 });
+
+describe("a number with a thousands comma", () => {
+  it("stays one item, while commas between items still split", () => {
+    expect([parseQuickAdd("1,000 g rice"), parseQuickAdd("eggs,100 g ham, 2,500 g flour; milk"), parseQuickAdd("milk 1,000,000,2,3")])
+      .toEqual([["1,000 g rice"], ["eggs", "100 g ham", "2,500 g flour", "milk"], ["milk 1,000,000", "2", "3"]]);
+    expect([boughtName("Flour, 1,000 g bag"), boughtName("Yogurt, 1,000 g, large")]).toEqual(["Flour, 1,000 g bag", "Yogurt, 1,000 g"]);
+  });
+});
