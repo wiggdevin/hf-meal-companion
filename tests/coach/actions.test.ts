@@ -253,6 +253,15 @@ describe("groundActions, act-not-ask & shopping", () => {
     expect(pie.kind === "log_meal" && pie.items[0].grams).toBe(113);
   });
 
+  it("asks when the portion of the food is more than one item can hold, or does not fit a concentrate", async () => {
+    for (const [name, kcal, portionGrams] of [["Soup, broth", 10, 2400], ["Water, bottled", 0, 3785], ["Garlic powder", 331, 312], ["Coffee, instant, powder", 241, 300]] as const) {
+      const hits = () => [hit("0a", name, kcal, 1, 1, 0, { prefStatus: null, portionGrams })];
+      for (const input of [lm("meal-1", [{ name: "food" }]), sm("meal-1", [{ name: "food" }], {}, D)]) {
+        expect(await g(input as CoachActionInput, hits)).toEqual({ actions: [], clarifications: [`How much ${name}?`] });
+      }
+    }
+  });
+
   it("asks how much sugar, honey or syrup it was", async () => {
     for (const [name, kcal, portionGrams] of [["Sugars, granulated", 387, 200], ["Honey", 304, 339], ["Brown sugar", 380, null], ["Syrups, maple", 260, 315]] as const) {
       const hits = () => [hit("0a", name, kcal, 0, 100, 0, { prefStatus: null, portionGrams })];

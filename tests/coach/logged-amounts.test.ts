@@ -31,6 +31,22 @@ describe("what a reply says about a log that came without amounts", () => {
     ["Logged 500 ml water. Logged one serving of Rice for lunch.", RICE, "Logged 500 ml water. Logged 150 g rice."],
   ])("comes from the log: %s", (text, item, want) => { expect(reply(text, item)).toBe(want); });
 
+  it("drops the energy that the model gave for an amount it did not know", () => {
+    const OATS = { name: "oats", grams: 50 };
+    for (const [text, want] of [
+      ["Logged oats. That was 600 kcal.", "Logged 50 g oats."],
+      ["Logged oats. Nice choice. The oats are about 600 calories.", "Logged 50 g oats. Nice choice."],
+      ["Logged oats. About 600 kcal. You have 900 kcal left today.", "Logged 50 g oats. You have 900 kcal left today."],
+      ["Logged oats, that was 600 kcal.", "Logged 50 g oats."],
+    ]) expect(reply(text, OATS)).toBe(want);
+  });
+
+  it("knows a dish by the title of its log", () => {
+    const items = [{ name: "bread", grams: 70 }, { name: "bacon", grams: 40 }], action = { ...log(...items), title: "BLT" };
+    expect(withLoggedAmounts("Logged a 300 g BLT for lunch.", [log({ name: "bread" }, { name: "bacon" })] as CoachActionInput[], [action] as unknown as CoachAction[]))
+      .toBe("Logged 70 g bread and 40 g bacon.");
+  });
+
   it("names every food once", () => {
     for (const text of ["Logged some rice. Logged two eggs.", "Logged rice for lunch. I also logged two eggs.", "Logged for lunch:\n- 200 g rice\n- 2 eggs", "Logged your lunch:\n1. Rice, 200 g\n2. **Eggs**: 100 g"]) expect(reply(text, RICE, EGGS)).toBe("Logged 150 g rice and 100 g eggs.");
   });

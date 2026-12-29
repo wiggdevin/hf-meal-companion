@@ -16,6 +16,8 @@ const LOG_WORDS = new Set(`a an the my your some another one two three four five
   g gram grams oz ounce ounces ml cup cups tbsp tablespoon tablespoons tsp teaspoon teaspoons slice slices piece pieces bowl plate glass can handful
   serving servings portion portions usual typical standard normal regular cooked small medium large meal breakfast lunch dinner snack today tonight morning am pm
   kcal calories protein carbs fat i ve have it is that just now got done ok okay sure logged added recorded entered tracked saved noted log diary`.split(/\s+/));
+/** A figure for the energy of what was eaten rests on the amount that the model did not know. What is left of the day is another matter. */
+const ENERGY = /\d[\d.,]*[\s-]*(?:kcal|calories?)\b/i, ABOUT_IT = /^(?:(?:so|and)\s+)?(?:that|it|this|about|around|roughly|\d)/i, BUDGET = /\b(?:left|remaining|today|totals?|target)\b/i;
 const wordsOf = (text: string) => foodNameKey(text).split(/[ '-]+/).filter(Boolean);
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -27,7 +29,9 @@ export function withLoggedAmounts(text: string, sent: readonly CoachActionInput[
   const asked = sent.flatMap((a) => (a.kind === "log_meal" ? a.items : [])), logged = actions.flatMap((a) => (a.kind === "log_meal" ? a.items : []));
   if (logged.length === 0 || asked.every((item) => item.grams !== undefined)) return text;
   const log = `Logged ${logged.map((item) => `${item.grams} g ${item.name}`).join(" and ")}.`;
-  const names = logged.flatMap((item) => catalogFoodNames(item.name));
+  // A dish goes by its title too: "BLT".
+  const titles = actions.flatMap((a) => (a.kind === "log_meal" && a.title ? [a.title] : []));
+  const names = [...logged.map((item) => item.name), ...titles].flatMap(catalogFoodNames);
   /** "Greek yogurt" is also "yogurt". */
   const short = names.flatMap((name) => wordsOf(name.split(",")[0]).slice(-1));
   const known = new Set(names.flatMap(wordsOf).flatMap(spellings)), heads = new Set(short.flatMap(spellings));
@@ -55,7 +59,10 @@ export function withLoggedAmounts(text: string, sent: readonly CoachActionInput[
       parts[i] = said ? "" : log;
     } else if (named && claims) {
       const kept = withoutGrams(part);
-      parts[i] = said ? kept : `${kept.replace(/[\s:,;]+$/, "").replace(/(?<![.!])$/, ".")} ${log}`;
+      if (ENERGY.test(kept)) parts[i] = said ? "" : log;
+      else parts[i] = said ? kept : `${kept.replace(/[\s:,;]+$/, "").replace(/(?<![.!])$/, ".")} ${log}`;
+    } else if (said && ENERGY.test(part) && (named || ABOUT_IT.test(part)) && !BUDGET.test(part)) {
+      parts[i - 1] = parts[i] = "";
     } else {
       if (next && SAYS_ASSUMED.test(part)) parts[i] = withoutGuess(part);
       continue;

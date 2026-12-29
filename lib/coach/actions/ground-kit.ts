@@ -3,7 +3,7 @@ import type { FoodHit } from "@/lib/coach/executors";
 import { sanitizeText } from "@/lib/coach/envelope";
 import { checkItemWithMarks, allergenFacts } from "@/lib/coach/policy";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
-import type { GroundedActionItem, GroundedNamedFood } from "@/lib/coach/actions/fields";
+import { MAX_ITEM_GRAMS, type GroundedActionItem, type GroundedNamedFood } from "@/lib/coach/actions/fields";
 import type { GroundActionPorts, GroundKit, GroundOutcome } from "@/lib/coach/actions/spec";
 import { headOf, portionBand, sidePartOf } from "@/lib/coach/portion-bands";
 import { catalogNutritionGaps } from "@/lib/plan/catalog-component";
@@ -59,7 +59,7 @@ export function usualServing(hit: Pick<FoodHit, "name"> & Energy): number {
  * pecans: only a food that is no side, such as a dish, may pass its usual range. */
 const fitsServing = (hit: FoodHit, grams: number) => {
   const side = sidePartOf(hit.name);
-  return grams > 0 && (grams <= portionBand(hit.name, side ?? "anchor").max
+  return grams > 0 && grams <= MAX_ITEM_GRAMS && (grams <= portionBand(hit.name, side ?? "anchor").max
     || (side === null && kcalPer100g(hit) <= DISH_MAX_KCAL_PER_100G && kcalPer100g(hit) * grams <= DISH_MAX_KCAL * 100));
 };
 
@@ -92,7 +92,9 @@ async function groundItem(
   const hasPortion = (hit.portionGrams ?? 0) > 0;
   // A raw food beside a portioned row of another preparation: a usual serving of the raw one could be twice what was eaten.
   const whichWasWeighed = !sized && RAW.test(hit.name) && usable.some((r) => (r.portionGrams ?? 0) > 0 && !samePreparation(first, r));
-  if (item.grams === undefined && (whichWasWeighed || SWEETENER.test(headOf(hit.name.toLowerCase())) || (!first.portionGrams && CONCENTRATE.test(hit.name)))) {
+  // "Dry roasted" nuts are no concentrate.
+  const noServing = !hasPortion && (CONCENTRATE.test(hit.name.replace(/\bdry[- ]roasted\b/i, "")) || (first.portionGrams ?? 0) > MAX_ITEM_GRAMS);
+  if (item.grams === undefined && (whichWasWeighed || SWEETENER.test(headOf(hit.name.toLowerCase())) || noServing)) {
     return { question: `How much ${sanitizeText(hit.name)}?` };
   }
   const itemGrams = item.grams ?? (hasPortion ? hit.portionGrams! : usualServing(hit));
