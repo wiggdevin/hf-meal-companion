@@ -39,3 +39,11 @@ it("an uncertain label match says not verified when the Avoid list was not read"
   expect((await ground(NONE, [TOP, NEXT])).verdict.verdict).toBe("allowed");
   expect((await ground(NONE, [TOP, NEXT], LABEL, ITEM, { avoidUnread: true })).verdict.verdict).toBe("unverified");
 });
+
+it("a lower hit with the top hit's name that is on Avoid blocks the food", async () => {
+  const same = { ...NEXT, description: "rice  Crackers", prefStatus: "avoid" } as ScoredHit;
+  for (const label of [LABEL, null]) {
+    expect((await ground(NONE, [TOP, same], label)).verdict).toMatchObject({ verdict: "blocked", reason: "avoid_list" });
+  }
+  expect((await ground(NONE, [TOP, { ...NEXT, prefStatus: "avoid" } as ScoredHit])).verdict.verdict).toBe("allowed");
+});

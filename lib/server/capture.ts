@@ -26,6 +26,7 @@ import { allergenRule, deriveEvidence, labelEvidence, labelFindings, mergeStored
 import type { ConstraintProfile, PolicyVerdict } from "@/lib/policy/constraints";
 import { facetRulesFor } from "@/lib/policy/facet-rules";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
+import { normalizeFoodName } from "@/lib/policy/profiles/food-preference-rule";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
@@ -206,7 +207,9 @@ export async function groundItem(
         ingredientsText: label.ingredientsText ?? null, checkedAllergens: checked }
       : { allergenEvidence: stored, checkedAllergens: checked, ingredientsText: catalogIngredientsText, ingredientsTextIsLabel: catalogIngredientsVerbatim && !other }),
     category: other ? (risky.length > 0 ? risky : null) : topCategories, ...(topCategories ? { rowRead: true as const } : {}),
-    onEatsList: !(other && ruled) && top?.prefStatus === "eats", onAvoidList: top?.prefStatus === "avoid",
+    onEatsList: !(other && ruled) && top?.prefStatus === "eats", // A lower hit of the same name is the same food to the person, so its Avoid mark counts too.
+    onAvoidList: found.hits.some((h) => h.prefStatus === "avoid" && top !== undefined
+      && normalizeFoodName(h.description) === normalizeFoodName(top.description)),
     foodBrand: label?.brand ?? item.brand ?? top?.brand ?? null,
     packaged: label !== null || other || isPackagedCatalogSource(top?.source),
   });
