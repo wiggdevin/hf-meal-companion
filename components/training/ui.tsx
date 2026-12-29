@@ -139,6 +139,7 @@ export function useProgramCommit(handleProp?: AccountHandle | null) {
   const [undoSaved, setUndoSaved] = useState<ProgramUndo | null>(null);
   const [undoNotice, setUndoNotice] = useState<string | null>(null);
   const [halfway, setHalfway] = useState<ProgramUndo | null>(null); // What a save that stopped halfway can take back.
+  const [takingBack, setTakingBack] = useState(false); // Adding meanwhile would be reverted by it.
   const commit = async (doc: ProgramDoc, onCommitted?: (saved: ProgramDoc, undoSaved: ProgramUndo) => void) => {
     const owner = handleProp ?? currentAccountOrNull();
     if (!owner) { setError("Sign in to add a program to your week."); return false; }
@@ -156,10 +157,11 @@ export function useProgramCommit(handleProp?: AccountHandle | null) {
     const { undid, message } = await undoSaved(); setUndoNotice(message);
     if (undid !== "none") { setUndoSaved(null); onUndone(); }
   };
-  const takeBack = halfway && !committing ? { label: "Undo", onClick: () => { void halfway().then(({ undid, message }) => {
+  const busy = committing || takingBack;
+  const takeBack = halfway && !busy ? { label: "Undo", onClick: () => { setTakingBack(true); void halfway().then(({ undid, message }) => {
     setUndoNotice(message); if (undid !== "none") { setHalfway(null); setError(null); }
-  }); } } : undefined;
-  return { committing, error, undoNotice, takeBack, commit, undo };
+  }).finally(() => setTakingBack(false)); } } : undefined;
+  return { committing, busy, error, undoNotice, takeBack, commit, undo };
 }
 export function useFocusSwap(
   active: boolean, enterRef: RefObject<HTMLElement | null>, returnTarget?: RefObject<HTMLElement | null> | (() => HTMLElement | null),

@@ -20,7 +20,7 @@ export default function ProgramSheet({ h, template, start, onClose, onCommitted,
   const [equipment, setEquipment] = useState<Equipment>(start.equipment);
   const [doc, setDoc] = useState<ProgramDoc>(start);
   const [phase, setPhase] = useState<"overview" | "partial" | "committed">("overview");
-  const { committing, error, undoNotice, takeBack, commit, undo } = useProgramCommit(h);
+  const { busy, error, undoNotice, takeBack, commit, undo } = useProgramCommit(h);
   useFocusOnStep(phase === "committed", () => document.getElementById(titleId));
   const changeEquipment = (next: Equipment) => {
     setEquipment(next);
@@ -51,7 +51,7 @@ export default function ProgramSheet({ h, template, start, onClose, onCommitted,
       <Aside>Program guide figures are starting ranges only — never locked targets.</Aside>
       {phase === "partial" && error && <Notice tone="error" title={error} action={takeBack}>
         Retrying reuses the same routine IDs so nothing duplicates.</Notice>}
-      <Button variant="primary" size="lg" block status={committing ? "pending" : "idle"}
+      <Button variant="primary" size="lg" block status={busy ? "pending" : "idle"}
         onClick={() => { void (async () => setPhase(await commit(doc, onCommitted) ? "committed" : "partial"))(); }}>
         {phase === "partial" ? "Retry adding program" : "Start this program"}</Button>
     </> : <ProgramResult doc={doc}
