@@ -27,7 +27,15 @@ async function hydrate(search: string) {
 
 describe("the sign-in page with a message in its address", () => {
   it.each(Object.keys(CALLBACK_ERRORS))("shows the line for %s, and matches what the server drew", async (code) => {
-    expect((await hydrate(`?error=${code}`)).alert).toBe(callbackErrorText(code));
+    const { alert } = await hydrate(`?error=${code}`);
+    expect(alert).not.toBeNull();
+    expect(alert).toBe(callbackErrorText(code));
+  });
+  it("words a dead link and a rate limit in plain language", async () => {
+    const dead = (await hydrate("?error=exchange_failed")).alert;
+    expect(dead).toContain("That link didn't work");
+    expect(dead).toContain("use the code from the email");
+    expect((await hydrate("?error=rate_limited")).alert).toContain("Wait a minute");
   });
   it("says that the account was deleted, and matches what the server drew", async () => {
     expect((await hydrate("?deleted=1")).status).toContain("Your account and its data were deleted");
