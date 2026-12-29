@@ -14,7 +14,7 @@ export type VerifiedEligibleSet = ReadonlySet<string> & {
   readonly marks: ReadonlyMap<string, RuleMark>; readonly rulesKey: string; readonly epoch: number;
   readonly revoked: boolean; readonly meals?: MealEvidence | null; readonly open?: OpenWorldInputs;
 };
-export type EligibleView = { ids: ReadonlySet<string>; marks: ReadonlyMap<string, RuleMark>; epoch?: number; rulesKey?: string };
+export type EligibleView = { ids: ReadonlySet<string>; marks: ReadonlyMap<string, RuleMark>; epoch?: number; rulesKey?: string; blocksOnly?: true };
 export const UNJUDGED_DIET_FLAGS = "unjudged-diet-flags";
 export const RECIPE_RECHECK = "Checking against your updated food rules.";
 export const RECIPE_UNCHECKED = "This recipe has not been checked against your current food rules.";
@@ -43,6 +43,11 @@ export function currentEligibleView(foods: Record<string, Food>, settings: Pick<
   const ids = new Set([...set].filter((id) => foods[id]?.status === "eats"));
   return isVerifiedEligibleSet(set) ? { ids, marks: set.marks, epoch: set.epoch, rulesKey: set.rulesKey } : { ids, marks: new Map() };
 }
+/** The blocks of a set that was judged without the diet choices, for showing only: it clears no food, and nothing is planned from it. */
+export function knownBlocks(set: ReadonlySet<string> | undefined): EligibleView | undefined {
+  if (!set || !isVerifiedEligibleSet(set) || set.revoked || set.rulesKey !== UNJUDGED_DIET_FLAGS) return undefined;
+  return { blocksOnly: true, ids: new Set(), marks: new Map([...set.marks].filter(([, m]) => m.verdict === "blocked")) };
+}
 export const avoidMark = (name: string): RuleMark => ({ verdict: "blocked", reason: `${name} is on your Avoid list.` });
 export const worstRuleMark = (marks: readonly (RuleMark | null)[]) => marks.find((m) => m?.verdict === "blocked") ?? marks.find((m) => m?.verdict === "unknown") ?? null;
 
@@ -56,7 +61,7 @@ export function componentRuleMark(component: Pick<FoodComponent, "name">, foods:
   const name = component.name.trim() || "This food";
   const { matches, mark } = resolveFoodMatches(name, component.name, foods, view);
   if (mark) return mark;
-  if (!view) return { verdict: "unknown", reason: `${name} has not been checked against your current food rules.` };
+  if (!view || view.blocksOnly) return { verdict: "unknown", reason: `${name} has not been checked against your current food rules.` };
   const eats = matches.filter((f) => f.status === "eats");
   if (eats.length && eats.every((f) => view.ids.has(f.id))) return null;
   if (!matches.length && admitted?.some((f) => exactName(f.name) === exactName(component.name))) return null;
@@ -69,7 +74,7 @@ export function recipeRuleMark(
   const ingredients = Array.isArray(override.ruleIngredients) && override.ruleIngredients.length ? override.ruleIngredients : null;
   const live = (ingredients ?? []).map((n) => {
     const label = n.trim() || "An ingredient", { matches, mark } = resolveFoodMatches(label, n, foods, view);
-    return mark ?? (view && matches.some((f) => f.status === "eats" && !view.ids.has(f.id)) ? { verdict: "unknown" as const, reason: `${label} has not been verified against your current food rules.` } : null);
+    return mark ?? (view && !view.blocksOnly && matches.some((f) => f.status === "eats" && !view.ids.has(f.id)) ? { verdict: "unknown" as const, reason: `${label} has not been verified against your current food rules.` } : null);
   });
   const blocked = live.find((m) => m?.verdict === "blocked");
   if (blocked) return blocked;

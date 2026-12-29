@@ -50,6 +50,8 @@ type Judged = { ruleMark?: RuleMark | null; ruleMarkRulesKey?: string; ingredien
 export function shownRecipeRuleMark(recipe: Judged, stale: boolean, phoneKey: string): RuleMark | null | undefined {
   const held = localAvoidMark(recipe.ingredients);
   if (held) return held;
+  // A block stands although the diet choices could not be judged. A later rules change still re-checks it.
+  if (!stale && recipe.ruleMarkRulesKey === UNJUDGED_RECIPE_RULES && recipe.ruleMark?.verdict === "blocked") return recipe.ruleMark;
   return recipe.ruleMarkRulesKey === undefined ? recipe.ruleMark : stale || recipe.ruleMarkRulesKey !== phoneKey ? RECIPE_RECHECK_MARK : recipe.ruleMark;
 }
 export const recipesJudgedNow = (recipes: readonly Judged[]) => {
