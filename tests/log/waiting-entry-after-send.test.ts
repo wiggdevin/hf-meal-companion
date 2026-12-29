@@ -13,6 +13,7 @@ import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
 import { resetFoodRefCache } from "@/lib/log-client";
 import { getDay, loadStore, saveStore } from "@/lib/store";
 import { allOps, getRow, putRow } from "@/lib/sync/idb";
+import { movedFields } from "@/lib/sync/log-entry-ops";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { makeFood } from "@/tests/today/_fixtures";
 
@@ -177,4 +178,44 @@ it("drops a meal the server says was removed, and does not put its card back (LO
   const removed = (async () => Response.json({ status: "deleted", deleted_at: "2026-11-02T21:00:00.000Z" }, { status: 410 })) as unknown as typeof fetch;
   const report = await drainDeferredPicks(h, { mint, fetchImpl: removed });
   expect([report.refused, extras(), await readAllDeferred(h)]).toEqual([[], [], []]);
+});
+
+const tapped = (hour: number) => vi.setSystemTime(Date.UTC(2026, 10, 2, hour, 0));
+/** A send whose answer was lost, edits tapped after it, and the replayed answer hours later. */
+const editedThenReplayed = async (edit: () => Promise<unknown>) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const full = storage(() => true);
+  await drainDeferredPicks(h, { mint, fetchImpl: offline });
+  full.mockRestore();
+  await edit();
+  tapped(20);
+  await drainDeferredPicks(h, { mint, fetchImpl: replay });
+  vi.useRealTimers();
+  return (await allOps(h))[0];
+};
+
+it("stamps a queued edit with the tap, so a later time from another phone stands", async () => {
+  const mine = new Date(2026, 10, 2, 13, 0).toISOString(), theirs = new Date(2026, 10, 2, 14, 0).toISOString();
+  const op = await editedThenReplayed(async () => {
+    tapped(12); await editDeferred(h, id, { at: mine });
+    tapped(18); await editDeferred(h, id, { note: "felt fine" });
+  });
+  expect([op.client_ts, op.field_stamps?.eaten_at]).toEqual([new Date(Date.UTC(2026, 10, 2, 18)).toISOString(), new Date(Date.UTC(2026, 10, 2, 12)).toISOString()]);
+  const server = { eaten_at: theirs, local_date: DATE, tz: op.payload.tz };
+  expect(movedFields([op], server, new Date(Date.UTC(2026, 10, 2, 15)).toISOString())).toEqual({ fields: {} });
+});
+
+it("does not queue a changed note as a move", async () => {
+  const op = await editedThenReplayed(() => editDeferred(h, id, { note: "felt fine" }));
+  expect([op.payload.note, op.base_fields]).toEqual(["felt fine", undefined]);
+});
+
+it("leaves the record of a saved meal alone when it is edited", async () => {
+  const stuck = recordStays();
+  await drainDeferredPicks(h, { mint, fetchImpl: answer(200) });
+  expect(await editDeferred(h, id, { note: "felt fine" })).toBe(false);
+  expect((await readAllDeferred(h)).map((r) => [r.done, r.edits])).toEqual([[true, undefined]]);
+  stuck.mockRestore();
+  await drainDeferredPicks(h, { mint, fetchImpl: answer(200) });
+  expect([await readAllDeferred(h), await allOps(h)]).toEqual([[], []]);
 });

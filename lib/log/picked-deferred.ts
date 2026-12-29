@@ -66,10 +66,11 @@ async function queueEdits(h: AccountHandle, entryId: string, edits: DeferredEdit
   const row = await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined;
   if (!row || !isCompleteEntryRow(row)) throw new Error("The entry is not ready for editing.");
   const payload = { ...serverFields(row), id: entryId, ...(edits.note === undefined ? {} : { note: edits.note || null }), ...(edits.at ? { eaten_at: edits.at, tz: edits.tz ?? sent.tz } : {}) };
-  // Based on the entry as it was first stored, so a change made elsewhere since is merged and not replaced.
+  // Based on the entry as it was first stored and stamped with the tap, so a later change made elsewhere stands.
   await enqueueWithRow(h, { ...payload, rev: 2 }, {
-    op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entryId, kind: "update", base_rev: 1, payload, client_ts: new Date().toISOString(),
-    note_base: sent.note?.trim() || null, base_fields: { eaten_at: sent.eaten_at, local_date: sent.local_date, tz: sent.tz },
+    op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entryId, kind: "update", base_rev: 1, payload, client_ts: edits.ts ?? new Date().toISOString(),
+    note_base: sent.note?.trim() || null,
+    ...(edits.at ? { base_fields: { eaten_at: sent.eaten_at, local_date: sent.local_date, tz: sent.tz }, ...(edits.atTs ? { field_stamps: { eaten_at: edits.atTs } } : {}) } : {}),
   });
   // They are in the outbox now. A record that outlives this pass must not put them over a later change.
   await patchDeferred(h, entryId, (r) => ({ ...r, edits: undefined })).catch(rethrowAccountChanged);

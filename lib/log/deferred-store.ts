@@ -6,8 +6,8 @@ import type { LoggedFood, SlotId } from "@/lib/types";
 
 export const DEFERRED_KEY_PREFIX = "deferred_pick:";
 
-/** Note ("" clears it) and time changed on the card while the entry still waits. */
-export type DeferredEdits = { note?: string; at?: string; tz?: string };
+/** Note ("" clears it) and time changed on the card while the entry still waits. `ts` and `atTs` say when they were tapped. */
+export type DeferredEdits = { note?: string; at?: string; tz?: string; ts?: string; atTs?: string };
 export type DeferredPickedCommit = {
   entryId: string; userId: string; picks: LogPick[]; slot: SlotId;
   meal?: { name: string; note: string }; at: string; tz: string; localDate: string;
@@ -44,11 +44,17 @@ export async function takeDeferred(h: AccountHandle, entryId: string): Promise<D
 }
 
 /** The drain rebuilds a waiting entry from its record, so an edit must reach the record, not only the card. */
-export const editDeferred = (h: AccountHandle, entryId: string, edits: DeferredEdits): Promise<boolean> =>
-  // A time put back without its zone belongs to the zone the entry was logged in.
-  patchDeferred(h, entryId, (r) => ({ ...r, edits: { ...r.edits, ...(edits.at ? { tz: undefined } : {}), ...edits } }))
+export async function editDeferred(h: AccountHandle, entryId: string, edits: DeferredEdits): Promise<boolean> {
+  const ts = new Date().toISOString();
+  let saved = false;
+  const found = await patchDeferred(h, entryId, (r) => {
     // A saved entry is edited through its row, not through what is left of its record.
-    .then(async (found) => found && !(await readDeferred(h, entryId))?.done);
+    if (r.done) { saved = true; return r; }
+    // A time put back without its zone belongs to the zone the entry was logged in.
+    return { ...r, edits: { ...r.edits, ...(edits.at ? { tz: undefined, atTs: ts } : {}), ...edits, ts } };
+  });
+  return found && !saved;
+}
 
 export async function readAllDeferred(h: AccountHandle): Promise<DeferredPickedCommit[]> {
   try {
