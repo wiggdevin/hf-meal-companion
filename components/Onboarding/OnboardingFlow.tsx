@@ -268,7 +268,7 @@ export default function OnboardingFlow({
       const access = await foodAccess.revalidate();
       if (access === "review" || access === "unavailable" || access === "checking") throw new Blocked("Couldn’t verify your food rules. Go back to Foods and retry.");
       if (access === "legacy" && !starterSelectionReady) throw new Blocked("Go back to Foods and choose foods for your plan.");
-      const rules = starterRules(currentState).length;
+      const rules = starterRules(currentState);
       const foods = access === "legacy" && !foodsSatisfied ? await preflightFoods() : null;
       let result: Awaited<ReturnType<typeof persistence.persistCompleted>>;
       try {
@@ -284,7 +284,7 @@ export default function OnboardingFlow({
       if (access === "pilot") { foodsSatisfied = true; persistence.markFoodsSaved(); }
       if (!result.constraintsSaved) throw new Blocked(LEGACY_CONSTRAINT_WARNING);
       // A rule that arrived while the plan was saving: the foods are checked against it before they are written.
-      if (foods) { await writeFoods(starterRules(currentState).length > rules ? await preflightFoods() : foods); foodsSatisfied = true; }
+      if (foods) { await writeFoods(starterRules(currentState).some((r) => !rules.includes(r)) ? await preflightFoods() : foods); foodsSatisfied = true; }
     } else if (!persistence.constraintsSaved && !await persistence.retryConstraints(currentState.flags)) {
       throw new Blocked(LEGACY_CONSTRAINT_WARNING);
     }

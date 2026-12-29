@@ -125,7 +125,7 @@ export async function saveOnboardingPlan(
     }
     // Checked again for a rule that arrived while the plan was saving.
     const rules = starterRules(input.onboardingState);
-    if (fresh && rules.length > before.length) {
+    if (fresh && rules.some((r) => !before.includes(r))) {
       const refused = chooseFoods(rules, fresh.profile);
       if (refused) return refused;
     }

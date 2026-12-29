@@ -52,14 +52,15 @@ export function useStarterStep(
   const [tapped, setTapped] = useState<Record<string, StarterMark>>({}); const [tappedBy, setTappedBy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null); const [revision, setRevision] = useState(0);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
-  const step = state?.step; const flags = state ? starterRules(state).join("|") : ""; const text = state?.prefsText ?? "";
+  const step = state?.step; const flags = state?.flags.join("|") ?? ""; const text = state?.prefsText ?? "";
   const makeKey = (userId: string, rev: number, pKey = pendingKey) => `${userId}\0${flags}\0${text}\0${pKey}\0${rev}`;
 
   useEffect(() => {
     if (!enabled || (step !== 4 && step !== 5)) return;
     let live = true; const h = currentAccountOrNull(); if (!h) return;
     const key = makeKey(h.userId, revision); if (loadedFor === key) return;
-    const activeFlags = flags ? flags.split("|") : []; const pending = pendingKey ? pendingKey.split("\u0001") : [];
+    // A rule from another phone counts at each load, but does not start one: a reload drops taps.
+    const activeFlags = state ? starterRules(state) : []; const pending = pendingKey ? pendingKey.split("\u0001") : [];
     void fetchStarterData(h, activeFlags, pending).then((res) => {
       if (!live) return;
       if (!res.ok) { setError(res.error); setChoices(null); return; }
@@ -69,18 +70,11 @@ export function useStarterStep(
         activeFlags, res.profile, said, res.instances, foods, { preselectDefaults: defaults });
       const mine = selection(""); const hasOwn = savedText !== undefined && foods.some((f) => f.status === "eats");
       const before = hasOwn ? selection(savedText) : {};
-      const next: Record<string, StarterMark> = hasOwn
-        ? Object.fromEntries(Object.entries(selection(text)).filter(([id, m]) => mine[id] === m || before[id] !== m))
-        : selection(text, preselectDefaults);
-      // Taps outlast a reload. A kept Avoid always stands. A kept Eat or neutral is forgotten when the saved mark has
-      // changed since the tap, the text now says Avoid, or a rule now takes the food out.
-      // A forgotten neutral cannot make saveUnticked delete a newer mark.
-      const allowed = new Set(res.choices.map((i) => i.id)); const kept = { ...(tappedBy === h.userId ? tapped : {}) };
-      for (const [id, m] of Object.entries(kept)) {
-        if (m === "avoid" || (allowed.has(id) && mine[id] === own[id] && next[id] !== "avoid")) next[id] = m;
-        else delete kept[id];
-      }
-      setOwn(mine); setSettled(hasOwn); setTapped(kept); setTappedBy(h.userId); setMarks(next);
+      // Only a tapped Avoid outlasts a reload, because it can only block more. A dropped tap writes and removes nothing.
+      const kept = Object.fromEntries(Object.entries(tappedBy === h.userId ? tapped : {}).filter(([, m]) => m === "avoid"));
+      setOwn(mine); setSettled(hasOwn); setTapped(kept); setTappedBy(h.userId);
+      setMarks({ ...(hasOwn ? Object.fromEntries(Object.entries(selection(text)).filter(([id, m]) => mine[id] === m || before[id] !== m))
+        : selection(text, preselectDefaults)), ...kept });
     }).catch(() => { if (live) { setChoices(null); setError(RULES_ERROR); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

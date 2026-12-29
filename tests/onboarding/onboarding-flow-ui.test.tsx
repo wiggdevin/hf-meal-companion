@@ -248,8 +248,9 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     if (mode !== "rules") expect(h.sync.flushOutboxNow).toHaveBeenCalledTimes(2);
   });
 
-  it("chooses the foods again when a rule reaches the phone while the plan is saving", async () => {
+  it.each([["a new rule", []], ["one rule in place of another", ["no_pork"]]])("chooses the foods again when %s reaches the phone while the plan is saving", async (_name, early) => {
     const before = loadStore();
+    saveStore({ ...before, settings: { ...before.settings, dietPrefs: { text: "", flags: early } } });
     h.starter.marks = Object.fromEntries(h.starter.choices.map((c) => [c.id, "eats"]));
     h.starter.reread.mockImplementation(async () =>
       h.starter.choices.filter((c) => c.id !== "p1" || !loadStore().settings.dietPrefs?.flags.includes("no_eggs")));

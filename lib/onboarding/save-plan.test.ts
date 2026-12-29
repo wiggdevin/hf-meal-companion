@@ -29,6 +29,20 @@ describe("saveOnboardingPlan", () => {
     expect(d.writeStarter).not.toHaveBeenCalled();
     expect(d.deliverWrites).not.toHaveBeenCalled();
   });
+  it("chooses again when another phone swaps one rule for another while the plan is saving", async () => {
+    const rule = (flag: string) => {
+      const store = defaultStore();
+      saveStore({ ...store, settings: { ...store.settings, dietPrefs: { text: "", flags: [flag] } } });
+    };
+    rule("no_peanuts");
+    const d = makeDeps({ persistPlan: vi.fn(async () => {
+      rule("vegan");
+      return { settings: defaultStore().settings, constraintsSaved: true, stamp: vi.fn() };
+    }) });
+    expect(await saveOnboardingPlan(pilot(SIX), d)).toMatchObject({ ok: false, code: "starter_rules" });
+    expect(d.persistPlan).toHaveBeenCalledOnce();
+    expect(d.writeStarter).not.toHaveBeenCalled();
+  });
   it("saves no plan when a rule from another phone is already here and takes a picked food out", async () => {
     const store = defaultStore();
     saveStore({ ...store, settings: { ...store.settings, dietPrefs: { text: "", flags: ["no_peanuts"] } } });

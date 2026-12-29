@@ -252,6 +252,22 @@ describe("a profile changed on another phone while the editor is open", () => {
     expect(loadStore().settings).toMatchObject({ heightCm: 160, birthYear: 1996, activityLevel: "moderate", goal: "maintain" });
   });
 
+  it.each([
+    ["a skip on another phone only stamped it", { onboarded_at: "2026-09-02T08:00:00.000Z" }],
+    ["another phone's row has no body fat or meal count", { ...MINE, ...THEIRS, body_fat_pct: null, meals_per_day: null,
+      onboarded_at: "2026-09-02T08:00:00.000Z" }],
+  ])("saves what the editor shows when %s", async (_name, row) => {
+    saveStore({ ...defaultStore(), settings: { ...defaultStore().settings, heightCm: 165, heightUnit: "cm", sex: "female",
+      birthYear: 1996, weightKg: 60, weightUnit: "kg", bodyFatPct: 22, mealsPerDay: 4, activityLevel: "moderate",
+      goal: "maintain", goalRateBpWeek: 0, onboardedAt: "2026-09-01T08:00:00.000Z" } });
+    const { base, state } = await open();
+    const server = casServer({ ...FRESH_SETTINGS, rev: 5, ...row });
+    await pull(server);
+    await save(base, onboardingReducer(state, { type: "edit_body", key: "heightCm", value: "160" }));
+    expect(loadStore().settings).toMatchObject({ heightCm: 160, heightUnit: "cm", weightUnit: "kg", birthYear: 1996,
+      bodyFatPct: 22, mealsPerDay: 4, activityLevel: "moderate", goal: "maintain" });
+  });
+
   it("takes nothing from another account", async () => {
     h = await resetTestAccount(USER_A);
     await pull(finished(THEIRS));
