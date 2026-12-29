@@ -19,6 +19,12 @@ it.each([
   "Pineapple, freeze-dried", "Strawberries, freeze-dried", "Currants, zante, dried", "Persimmons, japanese, dried", "Litchis, dried",
   "Apricots, sulfured, dried", "Fruit, mixed, dried", "Apricots (dried)", "Dried tropical fruit", "Dried and sweetened cranberries",
   "Dried tangerine segments", "Freeze-dried dragon fruit", "Dried Turkish apricots", "Dates on the vine",
+  "Dried jackfruit", "Dried grapefruit", "Freeze-dried dragonfruit", "Dried blackcurrants", "Dried elderberries", "Dried pomegranate",
+  "Dried clementines", "Dried & sweetened cranberries", "Dried-apricots", "Freeze-dried 100% strawberries", "Dried glac\u00e9 apricots",
+  "Desiccated pineapple", "Strawberries, air-dried", "Strawberries, sliced, freeze-dried", "Apricots, unsulphured, dried",
+  "Apricots, dried unsulfured", "Tangerine segments, dried", "Strawberry slices (freeze-dried)", "Strawberries freeze-dried",
+  "Strawberries, freeze\u2011dried", "Water\u2011melon juice", "Dried prickly pear", "Dried custard apple", "Pine-apple, dried",
+  "Dried oranges peeled and sliced", "Zante currants", "Snacks, fruit leather, rolls", "Mixed dry fruits", "Plum pepper sauce",
 ])("blocks the food named: %s", (name) => {
   expect(judge(name)).toMatchObject({ verdict: "blocked", reason: "facet:high_fodmap_fruit" });
   expect(judge(name, null, null).verdict).toBe("blocked");
@@ -28,6 +34,8 @@ it.each([
   "Water, apple juice concentrate, salt.", "Oats, raisins, salt.", "Oats, date, salt.", "Water, date syrup.", "Fruit (peach, pear).",
   "Sugar, dried tart cherries.", "Water, mango\npuree.", "Brown sugar apple filling.", "Vinegar, apple juice.", "Tomato, plum, salt.",
   "Oats, strawberries (freeze-dried), salt.", "Dates: 60%, almonds: 40%.",
+  "Date: 60%, almonds: 40%.", "Oats, vacuum packed dates, salt.", "Ingredients: tomatoes, cherry pur\u00e9e.",
+  "Oats, strawberries [freeze-dried].", "Oats, apricots, dried: 12%, almonds.",
 ])("blocks the list: %s", (list) => {
   expect(judge("Synthetic mix", list)).toMatchObject({ verdict: "blocked", reason: "facet:high_fodmap_fruit" });
 });
@@ -43,6 +51,9 @@ it.each([
   expect(judge(name).verdict).toBe("allowed");
   expect(judge(name, null, null).verdict).toBe("unverified");
 });
+
+it.each(["Ingredients: water, tomato, plum, salt.", "Ingredients: tomatoes, cherry pur\u00e9e."])(
+  "blocks a shop's list that arrives as a name: %s", (name) => { expect(judge(name).verdict).toBe("blocked"); });
 
 it("asks nothing of a person who does not eat low FODMAP", () => {
   expect(judge("Apple", null, [], []).verdict).toBe("allowed");

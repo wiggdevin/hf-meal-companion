@@ -23,7 +23,8 @@ export const listedInCategory = (key: Listed, ingredientsText: string | null | u
 /** A ban on onion and garlic, and low FODMAP, hold the powder, granule, salt and flavour forms too, which the category
  *  leaves out. A food's name counts when it names one. */
 const POWDER_WORDS = /\b(?:powder(?:s|ed)?|granulated|granules|salt)\b/g;
-const ALLIUM_FORMS = /\b(?:powder(?:s|ed)?|granulated|granules?|salt|(?:un)?flavou?r\w*)\b/g;
+// No word boundary in front: "GarlicPowder" and "nonflavored" name the form too.
+const ALLIUM_FORMS = /(?:powder(?:s|ed)?|granulated|granulates?|granules?|salts?|flavou?r\w*)\b/g;
 const NAMES_POWDER = /\b(?:onion|garlic|shallot|leek|scallion|chive)s?[\s-]*(?:powders?|granules|salt)\b|\b(?:powdered|granulated)\s+(?:onion|garlic)/i;
 export function listedForLowFodmap(key: Listed, e: { foodName?: string | null; ingredientsText?: string | null }): boolean {
   const [words, named] = key === "onion_garlic"

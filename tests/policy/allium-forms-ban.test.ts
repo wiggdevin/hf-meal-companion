@@ -12,6 +12,7 @@ it.each([
   "Garlic powder", "Onion powder", "Garlic salt", "Spices, garlic powder", "Garlic, granulated", "Onion granules",
   "Onion flavoured crisps", "Snacks, corn-based, extruded, onion-flavor", "Crackers with garlic flavouring", "Sea salt and chive crackers",
   "Unflavored garlic powder", "Unflavoured onion powder", "Garlic Granule Seasoning", "Onion granule blend",
+  "GarlicPowder (dried garlic)", "Organic OnionPowder", "Nonflavored garlic powder", "Garlic granulate", "Garlic salts",
 ])("blocks the food named: %s", (name) => {
   expect(verdict(name)).toBe("blocked");
   expect(verdict(name, null, null)).toBe("blocked");
@@ -27,6 +28,14 @@ it.each([
 
 it.each(["Water, salt, natural flavors.", "Chili powder, salt."])("keeps the verdict for the list: %s", (list) => {
   expect(verdict("Synthetic blend", list)).toBe("allowed");
+});
+
+it("still holds a joined powder spelling under low FODMAP", () => {
+  expect(evaluatePolicy(
+    { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [] },
+    { foodRefId: "f", foodName: "GarlicPowder (dried garlic)", allergenTags: [], category: [], onEatsList: false, onAvoidList: false,
+      preferenceFlags: ["low_fodmap"] } as PolicyEvidence,
+  ).verdict).toBe("blocked");
 });
 
 it("leaves a ban on beans as it was", () => {
