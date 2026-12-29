@@ -233,3 +233,18 @@ describe("resolveBarcode under a rule change", () => {
     expect(res.match.policy).toMatchObject({ verdict: "blocked", reason: "allergen:apple" });
   });
 });
+
+describe("resolveBarcode with only a custom ingredient rule", () => {
+  const list = "Rice flour, sunflower oil, sugar, salt.";
+  const judged = async (extra: Record<string, unknown[]> = {}) => (await ok(cached({
+    description: "Snack bar", brand: "Acme", catalog_ingredients: [ing(1, "Rice flour", [], list)],
+  }, [], [{ user_id: "user-a", avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [],
+    custom_rules: [{ id: "11111111-1111-4111-8111-111111111111", kind: "ingredient", text: "sesame" }] }], extra).client)).match.policy.verdict;
+
+  it("holds a product whose stored evidence lists the ingredient that its label does not", async () => {
+    expect(await judged()).toBe("allowed");
+    expect(await judged({
+      food_allergen_evidence: [{ food_key: "catalog_revision:34", allergen: "sesame", level: "listed", label_complete: true }],
+    })).toBe("unverified");
+  });
+});

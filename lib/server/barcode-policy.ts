@@ -30,8 +30,11 @@ export function mergeScannedAllergenFacts(
 ) {
   const key = `catalog_revision:${revisionId}`;
   const live = labelEvidence(withCrustaceanAllowance(profile.avoid_allergens), ingredientsText, tags, { verbatim });
+  const stored = sources.stored.get(key) ?? {};
+  // A custom rule is no allergy, so `live` holds none of its keys: keep what is stored for it to read.
+  const allergenEvidence = { ...(profile.custom_rules?.length ? stored : {}), ...mergeStoredEvidence(live, stored) };
   return {
-    allergenEvidence: mergeStoredEvidence(live, sources.stored.get(key) ?? {}),
+    allergenEvidence,
     checkedAllergens: sources.checks.get(key) ?? [], ingredientsText, ingredientsTextIsLabel: verbatim,
   };
 }
