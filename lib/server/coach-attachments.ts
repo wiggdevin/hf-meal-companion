@@ -19,7 +19,7 @@ import { stampCapture } from "@/lib/capture/draft-eaten-at";
 import { HttpError } from "@/lib/server/auth";
 import { mergeScannedAllergenFacts, policyEvidence, readScannedAllergenSources, scannedAllergenTags }
   from "@/lib/server/barcode-policy";
-import { attributionFor, policyCategoriesOf, type CatalogSource } from "@/lib/server/catalog";
+import { attributionFor, otherAvoidMarks, policyCategoriesOf, type CatalogSource } from "@/lib/server/catalog";
 import { judgeFood, readVerdictProfile } from "@/lib/server/policy-profile";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { BY_APP, byModel, parseProvenance } from "@/lib/provenance";
@@ -65,13 +65,14 @@ export async function barcodeDraft(
   const ingredientsText = ingredients.find((i) => i.seq === 1)?.raw_text ?? null;
   const list = completenessText(ingredients.filter((i) => i.seq >= 1));
   // Keep profile and allergen source reads in the same wave so hot-path p95 stays two DB rounds.
-  const [barcodeRead, refRead, prefRead, profile, sources] = await Promise.all([
+  const [barcodeRead, refRead, prefRead, profile, sources, marks] = await Promise.all([
     client.from("catalog_barcodes").select("catalog_food_id, source")
       .eq("gtin14", attachment.gtin14).eq("catalog_food_id", revision.catalog_food_id).limit(1).maybeSingle(),
     client.from("food_refs").select("id, catalog_food_id").eq("id", attachment.foodRefId).maybeSingle(),
     client.from("user_food_prefs").select("status").eq("user_id", userId).eq("food_ref_id", attachment.foodRefId).maybeSingle(),
     readVerdictProfile(client, userId),
     readScannedAllergenSources(client, userId, revision.id),
+    otherAvoidMarks(client, userId, revision.catalog_food_id, revision.description),
   ]);
   const allergenTags = scannedAllergenTags(ingredients, profile.avoid_allergens);
   const facts = mergeScannedAllergenFacts(profile, revision.id, list.text, allergenTags, sources, list.verbatim);
@@ -83,14 +84,15 @@ export async function barcodeDraft(
   const status = (prefRead.data as { status?: string } | null)?.status;
   const evidence = {
     ...policyEvidence({
-      foodRefId: attachment.foodRefId, prefStatus: status === "eats" || status === "avoid" ? status : null,
+      foodRefId: attachment.foodRefId, prefStatus: marks.avoid || marks.refIds.some((id) => profile.avoid_food_ref_ids.includes(id)) ? "avoid" : status === "eats" || status === "avoid" ? status : null,
       description: revision.description, category: revision.category,
       policyCategories: policyCategoriesOf(revision.policy_categories, revision),
       qualityFlags: revision.quality_flags ?? [], ingredientCount: ingredients.length, allergenTags,
     }),
     ...facts, foodName: revision.description, foodBrand: revision.brand, packaged: true,
   };
-  const policy = judgeFood(profile, evidence);
+  const judged = judgeFood(profile, evidence);
+  const policy = marks.unread && judged.verdict === "allowed" ? { ...judged, verdict: "unverified" as const } : judged;
   // Only a diet choice from the setup blocks it: the card warns and still offers "Log it", as the scanner does.
   const rule = judgeFood({ ...profile, preferenceFlags: [] }, evidence);
   const per100g: Record<string, number | null> = {};

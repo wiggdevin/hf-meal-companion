@@ -118,7 +118,7 @@ async function loadCallerPreferenceFlags(client: SupabaseClient): Promise<readon
 }
 async function policyIssues(client: SupabaseClient, userId: string, req: LogCommitRequest, label: LabelFoodInput | null) {
   const { profile, profileRulesReadable } = await loadCallerProfile(client, userId);
-  const evidence = await evidenceForItems(client, req.items, label);
+  const evidence = await evidenceForItems(client, req.items, label, profile.avoid_food_ref_ids);
   const facetEvidence = await loadSuggestionEvidence(userId, req.items.map((item) => ({
     name: "", foodRefId: item.food_ref_id, catalogFoodRevisionId: item.food_revision_id ?? null, grams: item.grams,
     kcalPer100g: null, proteinPer100g: null, carbsPer100g: null, fatPer100g: null,
@@ -126,9 +126,13 @@ async function policyIssues(client: SupabaseClient, userId: string, req: LogComm
   })), { needsNoCook: false, facets: profileRuleFacets(profile.profileRules) });
   const ready = facetEvidence.status === "ready";
   const fallbackFlags = ready ? [] : await loadCallerPreferenceFlags(client);
-  const issues = logCommitPolicyIssues(profile, req.items,
+  // The facet facts carry no Avoid marks of their own, so the ones found here go on the avoid list they cannot override.
+  const marked = evidence.flatMap((item) => item.onAvoidList && item.foodRefId ? [item.foodRefId] : []);
+  const issues = logCommitPolicyIssues({ ...profile, avoid_food_ref_ids: [...profile.avoid_food_ref_ids, ...marked] }, req.items,
     ready ? evidence : evidence.map((item) => ({ ...item, preferenceFlags: fallbackFlags ?? [] })), facetEvidence);
   return [...issues,
+    ...evidence.flatMap((item, index) => item.avoidUnread ? [{ path: `items.${index}`, message: RULES_UNREADABLE_MESSAGE }] : [])
+      .filter((m) => !issues.some((i) => i.path === m.path && i.message === m.message)),
     ...(!ready && fallbackFlags === null ? req.items.map((_, index) => ({ path: `items.${index}`, message: RULES_UNREADABLE_MESSAGE }))
       .filter((m) => !issues.some((i) => i.path === m.path && i.message === m.message)) : []),
     ...(profileRulesReadable ? [] : req.items.map((_, index) => ({ path: `items.${index}`, message: PROFILE_RULES_UNREADABLE })))];

@@ -144,7 +144,7 @@ async function portionsAndNutrientsByRevision(client: SupabaseClient, revisionId
   return out;
 }
 
-async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds: number[]): Promise<{ byFood: Map<number, string[]>; failed: boolean }> {
+export async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds: number[]): Promise<{ byFood: Map<number, string[]>; failed: boolean }> {
   const byFood = new Map<number, string[]>();
   if (catalogFoodIds.length === 0) return { byFood, failed: false };
   const add = (id: number, refId: string) => byFood.set(id, [...(byFood.get(id) ?? []), refId]);
@@ -159,6 +159,38 @@ async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds: numbe
     for (const refId of refsOfEmbed(r.food_refs)) add(r.catalog_food_id, refId);
   }
   return { byFood, failed: Boolean(catalog.error || mine.error) };
+}
+
+/**
+ * Avoid marks that reach a catalog food other than through its own ref: a mapped own food, or a family-wide mark by name.
+ * The caller holds `refIds` against the profile's avoid list, so these reads need not wait for the profile.
+ */
+export async function otherAvoidMarks(
+  client: SupabaseClient, userId: string, catalogFoodId: number, description: string,
+): Promise<{ refIds: string[]; avoid: boolean; unread: boolean }> {
+  try {
+    const [mapped, family] = await Promise.all([
+      (async () => {
+        const refs = await refIdsByCatalogFood(client, [catalogFoodId]);
+        const ids = refs.byFood.get(catalogFoodId) ?? [];
+        const prefs = ids.length ? await client.from("user_food_prefs").select("food_ref_id")
+          .eq("user_id", userId).eq("status", "avoid").in("food_ref_id", ids) : null;
+        return { ids, avoid: Boolean(prefs?.data?.length),
+          unread: refs.failed || Boolean(prefs?.error) };
+      })(),
+      (async () => {
+        const norm = await client.rpc("food_name_norm", { p_name: description });
+        if (norm.error || typeof norm.data !== "string" || !norm.data) return { avoid: false, unread: Boolean(norm.error) };
+        const mark = await client.from("food_membership_revisions").select("status")
+          .eq("user_id", userId).eq("name_norm", norm.data).maybeSingle();
+        return { avoid: (mark.data as { status?: string } | null)?.status === "avoid", unread: Boolean(mark.error) };
+      })(),
+    ]);
+    return { refIds: mapped.ids, avoid: mapped.avoid || family.avoid, unread: mapped.unread || family.unread };
+  } catch (error) {
+    console.error("avoid mark lookup failed", { error });
+    return { refIds: [], avoid: false, unread: true };
+  }
 }
 
 const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));

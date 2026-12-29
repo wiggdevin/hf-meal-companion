@@ -8,7 +8,7 @@ import { fetchOffProduct, isProviderFailure } from "@/lib/catalog/off";
 import { offToRevision, type RevisionDraft } from "@/lib/catalog/off-map";
 import { completenessText } from "@/lib/foods/catalog-ingredients";
 import { HttpError } from "@/lib/server/auth";
-import { attributionFor, type CatalogSource } from "@/lib/server/catalog";
+import { attributionFor, otherAvoidMarks, type CatalogSource } from "@/lib/server/catalog";
 import { policyEvidence, scannedAllergenFacts, scannedAllergenTags } from "@/lib/server/barcode-policy";
 import { writeProviderRevision } from "@/lib/server/catalog-writer";
 import { judgeFood, readVerdictProfile, type VerdictProfile } from "@/lib/server/policy-profile";
@@ -50,9 +50,12 @@ async function assembleMatch(
   ]);
   if (refRes.error || !refRes.data) throw new HttpError(500, "food_ref_failed", "That product could not be prepared for logging.");
   const foodRefId = refRes.data;
-  const pref = await client.from("user_food_prefs").select("status").eq("user_id", userId).eq("food_ref_id", foodRefId).maybeSingle();
+  const [pref, marks] = await Promise.all([
+    client.from("user_food_prefs").select("status").eq("user_id", userId).eq("food_ref_id", foodRefId).maybeSingle(),
+    otherAvoidMarks(client, userId, input.catalogFoodId, input.description),
+  ]);
   const s = (pref.data as { status?: string } | null)?.status;
-  const prefStatus = s === "eats" || s === "avoid" ? s : null;
+  const prefStatus = marks.avoid || marks.refIds.some((id) => profile.avoid_food_ref_ids.includes(id)) ? "avoid" : s === "eats" || s === "avoid" ? s : null;
   const evidence = policyEvidence({ foodRefId, prefStatus, description: input.description, category: input.category,
     policyCategories: input.policyCategories, qualityFlags: input.qualityFlags, ingredientCount: input.ingredientCount, allergenTags: input.allergenTags });
   const policy = judgeFood(profile, { ...evidence, ...facts, foodName: input.description, foodBrand: input.brand, packaged: true });
@@ -62,7 +65,7 @@ async function assembleMatch(
     per100g: input.per100g, portions: input.portions, ingredientsText: input.ingredientsText, allergenTags: input.allergenTags,
     attribution: attributionFor(input.source, input.versionLabel),
     // The food may be on Avoid when that list cannot be read.
-    policy: pref.error && policy.verdict === "allowed" ? { ...policy, verdict: "unverified" } : policy,
+    policy: (pref.error || marks.unread) && policy.verdict === "allowed" ? { ...policy, verdict: "unverified" } : policy,
   };
 }
 
