@@ -26,7 +26,7 @@ built at run time or passed to a helper as a string.
 | `FEATURE_SCAN` | `1` or `true`. When unset, the server reads `NEXT_PUBLIC_FEATURE_SCAN` in its place. The home screen's scan button reads only that one | Not recorded |
 | `GEMINI_BILLING_ATTESTED` | exactly `1`, with `HEALTH_CONTEXT_PROVIDER`: health content may be sent to the model | Not recorded |
 | `HEALTH_CONTEXT_PROVIDER` | exactly `gemini`, with `GEMINI_BILLING_ATTESTED` | Not recorded |
-| `HEALTH_INGEST_ENABLED` | the health routes and Oura job: any non-empty value. The app's device setup: `1` or `true` | Unset, 2026-09-19 |
+| `HEALTH_INGEST_ENABLED` | the health routes, Oura job and Connect Oura button: any non-empty value (ingest also reads `0` and `false` as off). Onboarding's device step: `1` or `true` | Unset, 2026-09-19 |
 | `HOUSEHOLD_PLAN_ENABLED` | exactly `1`, with membership on | Not recorded |
 | `JADOS_LIVE_MENU_FEED_ENABLED` | exactly `1` | Not recorded |
 | `JADOS_SOCIAL_FREE_TEXT` | exactly `on` | Not recorded |
