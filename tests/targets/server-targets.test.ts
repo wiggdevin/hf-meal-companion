@@ -192,6 +192,33 @@ describe("a weigh-in writes over the target it was made on", () => {
     expect((await over([baseProfile({ id: "t2" })], null)).answer.newer).toMatchObject({ id: "t2" });
     expect((await over([], null)).writes).toHaveLength(1);
   });
+  it.each([
+    ["an approved target", { target_source: "proposal" as const, formula_name: "adaptive-tdee-v1" }],
+    ["a training-day calorie pin", { target_source: "manual" as const, pin_training_kcal: 2300 }],
+    ["own grams", { target_source: "manual" as const, formula_name: "manual-macro-v1" }],
+    ["a formula that is not the app's", { formula_name: "adaptive-tdee-v1" }],
+  ])("writes nothing over %s, also when the weigh-in was made on it", async (_name, own) => {
+    const kept = await over([baseProfile({ id: "t1", rev: 1, ...own })], "t1");
+    expect([kept.answer.newer?.id, kept.writes]).toEqual(["t1", []]);
+  });
+  it.each(["manual", "proposal"] as const)("writes nothing over a %s row that cannot be read", async (source) => {
+    const row = baseProfile({ id: "t1", rev: 1, target_source: source, formula_name: "manual-macro-v1", input_weight_kg: null, input_weight_source: null });
+    for (const expected of ["t1", null]) {
+      const fake = fakeClient(null, [row]);
+      await expect(writeOver(fake.client, UID_A, { operation: "derive", input: DERIVE, requestId: "r1" }, expected))
+        .rejects.toMatchObject({ status: 409, code: "own_target" });
+      expect(fake.writes).toEqual([]);
+    }
+  });
+  it("writes nothing over an own target that cannot be read and was saved during the weigh-in", async () => {
+    const fake = fakeClient(null, [baseProfile({ id: "t1", rev: 1 })]);
+    fake.beforeWrite = () => {
+      if (fake.targets.length === 1) fake.targets.push(baseProfile({ id: "t2", rev: 2, target_source: "manual", formula_name: "manual-macro-v1", input_weight_kg: null, input_weight_source: null }));
+    };
+    await expect(writeOver(fake.client, UID_A, { operation: "derive", input: DERIVE, requestId: "r1" }, "t1"))
+      .rejects.toMatchObject({ status: 409, code: "own_target" });
+    expect(fake.writes).toEqual([]);
+  });
   it("still writes its own day when only a later day has another target", async () => {
     const later = await over([baseProfile({ id: "t1", rev: 1 }), baseProfile({ id: "t2", rev: 2, effective_from: "2026-09-20" })], "t1");
     expect([later.answer.newer, later.writes]).toEqual([undefined, [expect.objectContaining({ request_id: "r1" })]]);
