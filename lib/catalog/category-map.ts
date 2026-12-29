@@ -55,8 +55,7 @@ const RULES: readonly Rule[] = [
   },
 ];
 
-function matches(rule: Rule, said: string, category: string, reworded: boolean): boolean {
-  const text = (reworded && rule.reword?.(said)) || said;
+function matches(rule: Rule, text: string, category: string): boolean {
   if (!rule.description.test(rule.headOnly ? headOf(text) : text) || COMPOSED_PICKLE.test(text)) return false;
   if (rule.unprepared) {
     const plain = text.replace(/\bno\s+\w+/g, " ");
@@ -72,5 +71,7 @@ export const isPackagedCatalogSource = (source: string | null | undefined): bool
 export function policyCategoriesFor(revision: CategorizableRevision, reworded = true): PolicyCategoryKey[] {
   const text = revision.description.toLowerCase();
   const category = (revision.category ?? "").trim().toLowerCase();
-  return RULES.filter((rule) => matches(rule, text, category, reworded)).map((rule) => rule.key);
+  // As written or reworded: the pea wording only adds, it never takes a match away.
+  return RULES.filter((rule) => matches(rule, text, category)
+    || (reworded && rule.reword !== undefined && matches(rule, rule.reword(text), category))).map((rule) => rule.key);
 }

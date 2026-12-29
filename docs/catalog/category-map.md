@@ -173,7 +173,7 @@ allowed — that is the spec's rule, not the panel's, and it costs recall only.
 Matches bean, lentil, chickpea, garbanzo, pulse, edamame, soybean, cowpea, fava, lima, and the
 named pulse peas: split, black-eyed, pigeon, field, crowder, dried. Split and dried peas count with
 the pea named first or last ("Peas, green, split", "Dried green peas"); dried snow or snap peas do not, and "split"
-before another food ("green peas, split cherry tomatoes") is not the pea's. A never-sorted row that only this pea
+before another food ("green peas, split cherry tomatoes") is not the pea's. A rule matches the name as written or reworded, so the pea wording only adds. A never-sorted row that only this pea
 wording knows is read as unsorted: a ban on beans blocks it by name and the other bans stay "not verified". **Bare `pea` is deliberately
 absent.** All four of round 1's false positives were green peas ("Green peas, raw", "Green peas,
 cooked, from restaurant", …), and every pulse pea names itself, so dropping the bare noun removes
