@@ -47,7 +47,7 @@ export const logMeal: ActionSpec<{
   ground: async ({ instead, ...rawInput }, kit) => {
     const title = rawInput.title ?? deriveMealTitle(rawInput.items);
     if (!title) return clarify("What should I call that meal?");
-    const grounded = await groundItems(kit, rawInput.items);
+    const grounded = await groundItems(kit, rawInput.items, true);
     return "missing" in grounded ? clarify(...grounded.missing)
       : act((actionId) => ({ ...rawInput, title, ...(instead && isPlanSlot(rawInput.slot) ? { instead: true as const } : {}), actionId, flagged: flagged(grounded.items), items: grounded.items }));
   },

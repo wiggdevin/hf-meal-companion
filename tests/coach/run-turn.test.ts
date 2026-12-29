@@ -267,7 +267,7 @@ describe("runTurn", () => {
   });
   it("keeps the log of a food on Avoid when the reply names no grams", async () => {
     const searched: string[] = [];
-    const { res } = await run("I had rice for lunch with my sister", modelSteps(finalStep("Logged one serving of rice. Your sister had a nice walk today.",
+    const { res } = await run("I had rice for lunch with my sister", modelSteps(finalStep("Logged 100 g rice. Your sister had a nice walk today.",
       { actions: [{ kind: "log_meal", slot: "meal-1", title: "Rice", items: [{ name: "rice", grams: 0 }] }] })),
     { deps: { ...noCheck, ports: basePorts({ searchFoods: async (_u: string, name: string) => { searched.push(name); return name === "rice" ? [{ ...riceHit(), prefStatus: "avoid" }] : []; } }) } });
     expect(res.actions[0]).toMatchObject({ kind: "log_meal", items: [{ name: "rice", grams: 150, verdict: "blocked" }] });

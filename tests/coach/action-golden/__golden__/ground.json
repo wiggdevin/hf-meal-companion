@@ -333,7 +333,7 @@
           "items": [
             {
               "name": "yogurt",
-              "foodRefId": "3f1b1a2c-0000-4000-8000-000000000012",
+              "foodRefId": "3f1b1a2c-0000-4000-8000-000000000013",
               "catalogFoodRevisionId": 77,
               "kcalPer100g": 165,
               "proteinPer100g": 31,
@@ -1186,7 +1186,7 @@
         "items": [
           {
             "name": "yogurt",
-            "foodRefId": "3f1b1a2c-0000-4000-8000-000000000012",
+            "foodRefId": "3f1b1a2c-0000-4000-8000-000000000013",
             "catalogFoodRevisionId": 77,
             "kcalPer100g": 165,
             "proteinPer100g": 31,

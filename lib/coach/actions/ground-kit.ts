@@ -24,6 +24,8 @@ const CONCENTRATE_PORTIONS = 5;
 /** A cup of these is no usual serving, and neither is any other amount: only the person knows. */
 const SWEETENER = /\b(?:sugars?|honey|syrups?)$/;
 const RAW = /\b(?:raw|uncooked)\b/i;
+/** "Dry roasted" nuts are no concentrate. */
+const concentrated = (name: string) => CONCENTRATE.test(name.replace(/\bdry[- ]roasted\b/i, ""));
 
 export async function groundNamedFood(
   userId: string, name: string, itemGrams: number | null, profile: ConstraintProfile,
@@ -75,15 +77,16 @@ function concentrateQuestion(hit: FoodHit, grams: number): string | null {
 }
 
 async function groundItem(
-  userId: string, item: { name: string; grams?: number }, profile: ConstraintProfile, ports: GroundActionPorts,
+  userId: string, item: { name: string; grams?: number }, profile: ConstraintProfile, ports: GroundActionPorts, logged: boolean,
 ): Promise<GroundedActionItem | { question: string } | typeof NOT_FOUND> {
-  // The best hit is the food, with its own allergens and marks. Without grams it takes its household portion, or else the one of
-  // another of the top 3 hits with the same preparation. A concentrate borrows none.
+  // A plan takes a match of the top 3 that has a household portion, and records and checks that one. For a meal log and for the
+  // person's own food, the best hit is the food, with its own allergens and marks. Without grams it takes its household portion, or else
+  // the one of another hit with the same preparation. A concentrate borrows none.
   const usable = (await ports.searchFoods(userId, item.name, item.grams === undefined ? 3 : 1)).filter((r) => r.foodRefId !== null);
-  const first = usable[0], own = first?.catalogFoodRevisionId === null;
-  const sized = item.grams === undefined && first ? usable.find((r) => fitsServing(first, r.portionGrams ?? 0)
-    && (r === first || (!CONCENTRATE.test(first.name) && samePreparation(first, r)))) : first;
-  const hit = first && { ...first, portionGrams: sized?.portionGrams ?? null, portionLabel: sized?.portionLabel ?? null };
+  const first = usable[0], own = first?.catalogFoodRevisionId === null, keepsFirst = logged || own;
+  const sized = item.grams === undefined && first ? usable.find((r) => !keepsFirst ? (r.portionGrams ?? 0) > 0
+    : fitsServing(first, r.portionGrams ?? 0) && (r === first || (!concentrated(first.name) && samePreparation(first, r)))) : first;
+  const hit = keepsFirst ? first && { ...first, portionGrams: sized?.portionGrams ?? null, portionLabel: sized?.portionLabel ?? null } : sized ?? first;
   if (!hit || hit.foodRefId === null) return NOT_FOUND;
   if (item.grams === undefined && own && catalogNutritionGaps({
     energy_kcal: hit.kcalPer100g, protein: hit.proteinPer100g, carbohydrate: hit.carbsPer100g, fat_total: hit.fatPer100g }).length > 0) {
@@ -92,8 +95,7 @@ async function groundItem(
   const hasPortion = (hit.portionGrams ?? 0) > 0;
   // A raw food beside a portioned row of another preparation: a usual serving of the raw one could be twice what was eaten.
   const whichWasWeighed = !sized && RAW.test(hit.name) && usable.some((r) => (r.portionGrams ?? 0) > 0 && !samePreparation(first, r));
-  // "Dry roasted" nuts are no concentrate.
-  const noServing = !hasPortion && (CONCENTRATE.test(hit.name.replace(/\bdry[- ]roasted\b/i, "")) || (first.portionGrams ?? 0) > MAX_ITEM_GRAMS);
+  const noServing = !hasPortion && (concentrated(hit.name) || usable.some((r) => (r.portionGrams ?? 0) > MAX_ITEM_GRAMS));
   if (item.grams === undefined && (whichWasWeighed || SWEETENER.test(headOf(hit.name.toLowerCase())) || noServing)) {
     return { question: `How much ${sanitizeText(hit.name)}?` };
   }
@@ -105,9 +107,9 @@ async function groundItem(
 }
 
 export async function groundItems(
-  kit: GroundKit, sourceItems: { name: string; grams?: number }[],
+  kit: GroundKit, sourceItems: { name: string; grams?: number }[], logged = false,
 ): Promise<{ items: GroundedActionItem[] } | { missing: string[] }> {
-  const grounded = (await Promise.allSettled(sourceItems.map((item) => groundItem(kit.userId, item, kit.profile, kit.ports))))
+  const grounded = (await Promise.allSettled(sourceItems.map((item) => groundItem(kit.userId, item, kit.profile, kit.ports, logged))))
     .map((r) => { if (r.status === "rejected") throw r.reason; return r.value; });
   const missing = grounded.flatMap((item, i) =>
     "notFound" in item ? [clarification(sourceItems[i].name)] : "question" in item ? [item.question] : []);
