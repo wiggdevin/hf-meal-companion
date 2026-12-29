@@ -221,4 +221,27 @@ describe("useStarterStep", () => {
     expect(membership.mock.calls.map((call) => (call[2] as { account?: { userId: string } }).account?.userId)).toEqual([ACCOUNT_A]);
     expect(loadStore().foods).toEqual(foods);
   });
+
+  it("keeps the taps when the text changes, but not an Eat that the new text rules out", async () => {
+    const { result, rerender } = renderHook(({ prefsText }) =>
+      useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }), { initialProps: { prefsText: "" } });
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    const [off, eats] = Object.keys(result.current.marks).filter((id) => result.current.marks[id] === "eats" && id !== TUNA);
+    act(() => { result.current.mark(off, "neutral"); result.current.mark(eats, "avoid"); result.current.mark(TUNA, "eats"); });
+    rerender({ prefsText: "quick dinners" }); await loaded();
+    expect([result.current.marks[off], result.current.marks[eats], result.current.marks[TUNA]]).toEqual(["neutral", "avoid", "eats"]);
+    rerender({ prefsText: "I hate tuna" }); await loaded();
+    expect([result.current.marks[off], result.current.marks[TUNA]]).toEqual(["neutral", "avoid"]);
+  });
+
+  it("does not carry the taps of one account to another", async () => {
+    const { result, rerender } = renderHook(({ prefsText }) =>
+      useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }), { initialProps: { prefsText: "" } });
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark(TUNA, "avoid"));
+    bindAccount(ACCOUNT_B); rerender({ prefsText: "quick dinners" }); await loaded();
+    expect([result.current.marks[TUNA] === "avoid", result.current.listed]).toEqual([false, []]);
+  });
 });
