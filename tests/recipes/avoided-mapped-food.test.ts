@@ -4,6 +4,7 @@ import { loadProfile } from "@/lib/policy/constraints";
 import { fakeDb } from "@/tests/helpers/occasion-fake-db";
 import { stubClient } from "./_support";
 import { ingredient, recipe } from "./fixture";
+import { makeQueryBuilder } from "@/tests/server/_helpers";
 
 const [A, B] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
 const state = vi.hoisted(() => ({ rules: {} as Record<string, string[]>, line: "ref-catalog" }));
@@ -16,7 +17,7 @@ vi.mock("@/lib/server/policy-profile", () => ({ readPolicyProfile: vi.fn(async (
   ({ profile: loadProfile({ avoid_food_ref_ids: state.rules[userId] }), rev: 1, instances: [] })) }));
 vi.mock("@/lib/server/recipe-pilot-identity", () => ({ resolvePilotCatalogRevisions: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => stubClient() }));
-const { loadRecipeDetail } = await import("@/lib/server/recipe-candidates");
+const { loadRecipeDetail, loadMarkedRecipeDetail } = await import("@/lib/server/recipe-candidates");
 
 const own = { id: "own-a", user_id: A, name: "My breakfast crunch", catalog_food_id: 5 };
 const db = (marked: boolean) => fakeDb({
@@ -38,4 +39,25 @@ it.each<[string, boolean, string[]]>([
   Object.assign(state, { rules: { [A]: rules, [B]: [] } });
   expect([await status(A, marked), await status(B, marked), await status(A, marked)])
     .toEqual(["blocked", "eligible", "blocked"]);
+});
+
+it("keeps the block, and clears nothing, when the mapped products cannot be looked up", async () => {
+  Object.assign(state, { rules: { [A]: [] } });
+  const broken = () => {
+    const { client } = db(true);
+    const from = client.from.bind(client);
+    (client as unknown as { from: unknown }).from = (table: string) => {
+      const builder = from(table);
+      if (table !== "food_refs") return builder;
+      const select = builder.select.bind(builder);
+      builder.select = ((columns: string) => columns === "id"
+        ? makeQueryBuilder(() => ({ data: null, error: { message: "down", code: "XX000" } }), table)
+        : select(columns)) as typeof builder.select;
+      return builder;
+    };
+    return client;
+  };
+  const marked = await loadMarkedRecipeDetail(broken(), A, "stew");
+  expect([marked?.recipe.ruleMark?.verdict, marked?.rulesFingerprint]).toEqual(["blocked", null]);
+  await expect(loadRecipeDetail(broken(), A, "stew")).rejects.toMatchObject({ code: "recipe_policy_unavailable" });
 });

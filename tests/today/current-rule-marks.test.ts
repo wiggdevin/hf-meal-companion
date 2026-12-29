@@ -191,6 +191,16 @@ describe("current rule marks (F1-F3 & review rounds 3-5)", () => {
     expect(slot(picked, unjudged)?.ruleMark?.verdict).toBe("blocked");
   });
 
+  it("shows a server block on an accepted recipe that came with no rules key and no food record", () => {
+    const unjudged = new StampedEligibleSet([], new Map(), UNJUDGED_DIET_FLAGS, foodRulesEpoch());
+    const picked = (ruleMark: RuleMark | null) => withAcceptedRecipeSelections(storeWith({}, []),
+      [sel({ ingredientSnapshot: [snapLine("Mystery bar")], ruleMark, ruleMarkRulesKey: undefined })]);
+    for (const set of [unjudged, undefined]) {
+      expect(slot(picked(allergy), set)?.ruleMark).toEqual(allergy);
+      expect(slot(picked(null), set)?.ruleMark?.verdict).toBe("unknown");
+    }
+  });
+
   it("checks diet flag drift, unjudged snapshots, followPlan recipes, and unflagged eligible answers", async () => {
     vi.stubGlobal("dispatchEvent", vi.fn());
     expect(slot(storeWith(savedSlot([line("Peanut butter")]), [pb], VEGAN), stamped(["pb"]))?.ruleMark?.verdict).toBe("unknown");

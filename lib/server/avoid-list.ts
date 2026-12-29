@@ -42,6 +42,9 @@ export async function readAvoidList(client: SupabaseClient, userId: string): Pro
   const { names, catalogRefIds } = await avoidRefMatches(client, userId, marked);
   return { refIds: [...new Set([...marked, ...catalogRefIds])], names };
 }
+/** For callers that match by name only: the product refs are not asked of them. */
+export const readAvoidListNames = async (client: SupabaseClient, userId: string): Promise<string[]> =>
+  avoidRefNames(client, userId, await readPrefRefIds(client, userId, "avoid"));
 export async function readAvoidMarks(client: SupabaseClient, userId: string): Promise<string[]> {
   const marks = await fetchUpTo<{ name_norm: string }>(Infinity, (after, size) => {
     const q = client.from("food_membership_revisions").select("name_norm").eq("user_id", userId).eq("status", "avoid");
@@ -50,8 +53,8 @@ export async function readAvoidMarks(client: SupabaseClient, userId: string): Pr
   return marks.map((r) => r.name_norm);
 }
 export const readAvoidNames = async (client: SupabaseClient, userId: string): Promise<string[]> => {
-  const [list, marks] = await Promise.all([readAvoidList(client, userId), readAvoidMarks(client, userId)]);
-  return [...list.names, ...marks];
+  const [names, marks] = await Promise.all([readAvoidListNames(client, userId), readAvoidMarks(client, userId)]);
+  return [...names, ...marks];
 };
 let recipeNames: Map<string, Set<string>> | undefined;
 export function avoidedFoodDbIds(names: readonly string[]): string[] {

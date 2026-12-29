@@ -98,7 +98,7 @@ it("shows a block the server gave although it could not judge the diet choices",
   const blocked = { verdict: "blocked" as const, reason: "has dairy, which your rules exclude." };
   const recipe = { ruleMark: blocked, ruleMarkRulesKey: UNJUDGED_RECIPE_RULES };
   expect(shownRecipeRuleMark(recipe, false, "phone-key")).toEqual(blocked);
-  expect(shownRecipeRuleMark(recipe, true, "phone-key")).toBe(RECIPE_RECHECK_MARK);
+  expect(shownRecipeRuleMark(recipe, true, "phone-key")).toEqual(blocked);
   for (const ruleMark of [null, { verdict: "unknown" as const, reason: "x" }]) {
     expect(shownRecipeRuleMark({ ...recipe, ruleMark }, false, "phone-key")).toBe(RECIPE_RECHECK_MARK);
   }

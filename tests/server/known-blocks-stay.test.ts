@@ -25,6 +25,8 @@ const { markLoggedActions } = await import("@/lib/coach/log-policy");
 const { suggestionItemsVerdict } = await import("@/lib/coach/suggest-verdict");
 const { withShoppingRuleMarks } = await import("@/lib/shopping/rule-marks");
 const { candidateFoods } = await import("@/lib/server/candidate-foods");
+const { readAvoidNames } = await import("@/lib/server/avoid-list");
+const { judgePlanFood } = await import("@/lib/coach/plan-item-policy");
 
 const down = () => ({ data: null, error: { message: "down", code: "XX000" } });
 type Client = ReturnType<typeof fakeDb>["client"];
@@ -72,12 +74,17 @@ it("keeps the allergy block while the Avoid names cannot all be read, and clears
 });
 
 describe("when only the lookup of mapped products fails", () => {
-  it("still blocks the family of the names already read", async () => {
+  it("changes nothing for eligible foods, which read names only", async () => {
     state.dairy = false;
+    const whole = await eligibleFoods(fakeDb(tables(true, true)).client, A);
     const found = await eligibleFoods(failing(fakeDb(tables(true, true)).client, "mapped"), A);
-    expect([found.eligibleRefIds, found.preferenceFlags]).toEqual([[], undefined]);
+    expect(found).toEqual(whole);
+    expect(found.preferenceFlags).toBeDefined();
     expect(byRef(found.excluded)["ref-chicken"]).toEqual(["blocked", "is on your Avoid list."]);
-    expect(byRef(found.excluded)["ref-bread"]).toEqual(["unknown", EVIDENCE_UNAVAILABLE]);
+  });
+  it("still gives the Avoid names to callers that read names only", async () => {
+    await expect(readAvoidNames(failing(fakeDb(tables(true, true)).client, "mapped"), A))
+      .resolves.toContain("Chicken breast, raw");
   });
   it("leaves the shopping list its whole Avoid list, which reads names only", async () => {
     const context = await loadShoppingRuleContext(failing(fakeDb(tables(true, true)).client, "mapped"), A, []);
@@ -104,6 +111,12 @@ describe("under a damaged diet list", () => {
     const verdict = suggestionItemsVerdict([{ foodRefId: "ref-bread", catalogFoodRevisionId: null, verdict: "allowed" }],
       unjudged(), profile, false);
     expect(verdict).toEqual({ outcome: "unverified", reason: expect.stringMatching(/dairy/i) });
+  });
+
+  it("keeps the allergen marks on a planned food", () => {
+    const judged = judgePlanFood({ name: "Bread", foodRefId: "ref-bread", catalogFoodRevisionId: null, verdict: "allowed", marks: [] },
+      unjudged(), profile);
+    expect(judged).toEqual({ verdict: "unverified", marks: expect.arrayContaining([expect.objectContaining({ facet: "dairy" })]) });
   });
 
   it("keeps the allergen marks and the label notice on a logged food", async () => {

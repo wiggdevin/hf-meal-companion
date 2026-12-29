@@ -80,8 +80,10 @@ export function recipeRuleMark(
   if (blocked) return blocked;
   if (override.ruleAvoided !== undefined) return avoidMark(override.ruleAvoided);
   if (override.ruleMark === undefined || ingredients === null) return { verdict: "unknown", reason: RECIPE_UNCHECKED };
+  // A block the server sent always shows. Only a clear answer needs a current epoch and rules key.
+  if (override.ruleMark?.verdict === "blocked") return override.ruleMark;
   if (!view || view.epoch === undefined || override.ruleMarkEpoch !== view.epoch || override.ruleMarkVerdictEpoch !== recipeVerdictEpoch() || view.rulesKey === undefined || override.ruleMarkRulesKey !== view.rulesKey) {
     return { verdict: "unknown", reason: RECIPE_RECHECK };
   }
-  return override.ruleMark?.verdict === "blocked" ? override.ruleMark : live.find((m) => m !== null) ?? override.ruleMark;
+  return live.find((m) => m !== null) ?? override.ruleMark;
 }

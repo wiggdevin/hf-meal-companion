@@ -4,7 +4,7 @@ import { avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
 import { namedRuleMark } from "@/lib/foods/rule-reason";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
 import { HttpError } from "@/lib/server/auth";
-import { avoidRefNames, knownNamesOf, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
+import { avoidRefNames, readAvoidListNames, readAvoidMarks } from "@/lib/server/avoid-list";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { fetchByKeyChunks } from "@/lib/server/paged-read";
@@ -53,12 +53,12 @@ export async function eligibleFoods(client: SupabaseClient, userId: string): Pro
     needsNoCook: false, facets: profileRuleFacets(policy.profile.profileRules),
   });
   const avoidReads = await Promise.allSettled([
-    readAvoidList(client, userId).then((list) => list.names), readAvoidMarks(client, userId),
+    readAvoidListNames(client, userId), readAvoidMarks(client, userId),
     avoidRefNames(client, userId, policy.profile.avoid_food_ref_ids),
   ]);
   // A part that cannot be read admits nothing, and hides no block that could be read.
   const avoidWhole = avoidReads.every((read) => read.status === "fulfilled");
-  const families = avoidFamilies(avoidReads.flatMap((read) => (read.status === "fulfilled" ? read.value : knownNamesOf(read.reason))));
+  const families = avoidFamilies(avoidReads.flatMap((read) => (read.status === "fulfilled" ? read.value : [])));
   const judged = candidates.map((c) => {
     const rules = suggestionItemsVerdict([c.item], evidence, policy.profile, false);
     const verdict = rules.outcome === "blocked" ? rules
