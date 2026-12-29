@@ -170,3 +170,11 @@ it("a label card lists what search's block found", async () => {
     expect(card?.allergenWarnings).toContainEqual({ allergen: "egg", outcome: "present", text: "Contains egg" });
   }
 });
+
+it("a doubtful match cannot hide a banned group in the person's own words", async () => {
+  const profile = { ...NONE, banned_categories: ["beans"] };
+  const hummus = [{ ...TOP, description: "Hummus, commercial", policyCategories: [] } as ScoredHit];
+  const say = async (label: string) => (await ground(profile, hummus, null, { ...ITEM, label })).verdict;
+  expect(await say("Black beans")).toMatchObject({ verdict: "blocked", reason: "category:beans" });
+  expect((await say("Hummus")).verdict).toBe("unverified");
+});

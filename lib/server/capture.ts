@@ -218,7 +218,13 @@ export async function groundItem(
     packaged: label !== null || other || isPackagedCatalogSource(top?.source),
   });
   const avoidUnread = found.avoidUnread === true;
-  const judged = other ? heldForAvoid(own, avoidUnread) : asStrictAsSearch(own, top?.policy, label !== null, avoidUnread);
+  // The top hit's name can hide what the person's own words say, so those are read alone too. Only a block is taken.
+  const words = other && !label && own.verdict !== "blocked" ? judgeFood(profile, {
+    foodRefId: null, foodName: [item.brand, item.label].filter(Boolean).join(" "), allergenTags: null, allergenEvidence: {},
+    checkedAllergens: [], ingredientsText: null, category: null, ...(topCategories ? { rowRead: true as const } : {}),
+    onEatsList: false, onAvoidList: false, foodBrand: item.brand ?? null, packaged: true,
+  }) : null;
+  const judged = words?.verdict === "blocked" ? withNamed(words, words, own) : other ? heldForAvoid(own, avoidUnread) : asStrictAsSearch(own, top?.policy, label !== null, avoidUnread);
   // The label card reads these tags, so it lists what the verdict found.
   const present = label ? (judged.allergens ?? []).filter((f) => f.outcome === "present").map((f) => f.allergen) : [];
   return {
