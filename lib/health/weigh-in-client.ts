@@ -110,6 +110,10 @@ export async function saveWeighIn(localDate: string, lb: number, opts: WeighInOp
   return null;
 }
 
+/** Takes a waiting weight out of the queue again. */
+export const dropWeighIn = (h: AccountHandle, localDate: string, lb: number) =>
+  updatePending(h, (list) => list.filter((e) => !(e.userId === h.userId && e.request.localDate === localDate && e.request.lb === lb)));
+
 const inFlight = new Map<string, Promise<DrainResult>>();
 export function __resetWeighInDrain(): void { inFlight.clear(); pendingLock = Promise.resolve(); }
 export function resetWeighInDrains(): void { inFlight.clear(); }

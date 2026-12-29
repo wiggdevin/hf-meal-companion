@@ -121,7 +121,7 @@ export async function screenMenu(userId: string, candidates: readonly MenuCandid
     if (known) return known;
     if (seen.size >= MAX_MENU_LOOKUPS) return null;
     const look = searchFoods(userId, term, 1).then(([hit]) => Boolean(hit && hit.foodRefId !== null
-      && (hit.prefStatus === "avoid" || profile.avoid_food_ref_ids.includes(hit.foodRefId))));
+      && (hit.prefStatus === "avoid" || hit.nameAvoided || profile.avoid_food_ref_ids.includes(hit.foodRefId))));
     seen.set(key, look);
     return look;
   };

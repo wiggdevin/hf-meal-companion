@@ -27,6 +27,10 @@ it.each([
   ["dairy", "Sugar, cocoa processed with alkali, coconut milk, salt.", OPEN],
   ["gluten", "Gluten-free oats, honey.", OPEN],
   ["gluten", "Non-GMO, gluten free oats, honey.", OPEN],
+  ["gluten", "Rice, salt. Unsuitable for vegans, suitable for gluten-free diets.", OPEN],
+  ["gluten", "Rice, salt. Unsuitable for nut allergy sufferers, gluten free.", OPEN],
+  ["gluten", "Rice, salt. Unsuitable for vegans but suitable for gluten-free diets.", OPEN],
+  ["gluten", "Rice, salt. Unsuitable for children under 3 years\nGluten free", OPEN],
 ])("%s in %s is not named", async (allergen, text, expected) => {
   expect(await read(allergen, text)).toEqual(expected);
 });
@@ -57,6 +61,7 @@ it.each([
   "Gluten-free oats, barley malt.", "Water, vital gluten free-range eggs, salt.", "Water, vital gluten free range eggs, salt.", "Water, vital gluten freeze-dried egg, salt.",
   "Oats, honey. This product is not gluten free.", "Oats, honey. Not gluten-free.", "Oats, honey. May not be gluten free.", "Oats, honey. This isn't gluten free.",
   "Oats, honey. Cannot be called gluten free.", "Oats, honey. Non gluten free.", "Oats, honey. Never gluten-free.", "Oats, honey. NOT GLUTEN FREE.",
+  "Oats, honey. Unsuitable for gluten-free diets.", "Oats, honey. Unsuitable for people on a gluten-free or wheat-free diet.", "Oats, honey. UNSUITABLE FOR A GLUTEN FREE DIET.",
 ])("gluten in %s is named", async (text) => {
   expect(await read("gluten", text)).toEqual([...BLOCKED, ["gluten"]]);
 });

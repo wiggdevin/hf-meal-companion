@@ -167,7 +167,7 @@ describe("a coach turn with a draft sink", () => {
 
 describe("selected same-account conversation recall", () => {
   const row = (id: string, role: string, content: string, seq: number, at = "2026-09-25T14:00:00Z"): Row =>
-    ({ id, thread_id: SOURCE, user_id: "u1", role, content, seq, created_at: at, tool_calls: [] });
+    ({ id, thread_id: SOURCE, user_id: "u1", role, content, seq, created_at: at, tool_calls: [], deflected: false });
   const histDb = (messages?: Row[]) => makeDb({
     coach_threads: [{ id: SOURCE, user_id: "u1", title: "Food ideas", kind: "chat", deleted_at: null }],
     coach_messages: messages ?? [row(SOURCE_MSG, "user", "I enjoy tofu for breakfast.", 1)],
