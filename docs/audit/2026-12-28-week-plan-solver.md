@@ -15,46 +15,49 @@ All three options were scored by one function (`weekCost` in `lib/meals/week-sea
 4. **Foods at home** that no meal uses.
 5. **Plate score** lost against the best plate of each slot, in thousandths.
 
-The plates offered score at least 0.5 of the slot's best main, and 0.8 of the best plate with the same main.
-Without the second floor the shopping goal drops the vegetable: 76 of 336 main meals kept one, against 336 with it.
+The plates offered score at least 0.5 of the slot's best main, and 0.8 of the best plate with the same main. Plates that
+fit and plates that miss are judged apart, so a miss is never measured against a plate that fits.
+Without the second floor the shopping goal drops the vegetable: 76 of the 336 main meals measured kept one, against 336 with it.
 
 ## Result
 36 made-up weeks: 12 rule cohorts, 3 pool sizes (a short list, a longer list, the open world), 3 to 6 meals,
 1,600 to 2,900 kcal, half with food at home; 1,134 meals. Then 36 more with other pairings (`--turn 1`), as a check on
-weeks the search was not tuned on. CP-SAT is 9.15.6755 with a fixed seed, 5 seconds and 4 workers. Sums over each set:
+weeks the search was not tuned on. CP-SAT is 9.15.6755 with a fixed seed, 5 seconds and 4 workers. Sums over each set. The TypeScript and
+`planDay` columns are of the current code. CP-SAT was measured once, before fits and misses were judged apart; TypeScript
+then had 1,097 fits and 571 and 586 repeats, the same as CP-SAT. The change gives fewer repeats for a few more misses:
 
 | | seven `planDay` | TypeScript | CP-SAT |
 |---|---|---|---|
-| **First set:** fitting plates | 1,083 | 1,097 | 1,097 |
-| repeats | 1,229 | 571 | 571 |
-| different foods to buy | 512 | 335 | 338 |
-| shopping goal | 580 | 338 | 341 |
-| foods at home not used | 13 | 5 | 4 |
-| score lost per meal | 0.107 | 0.157 | 0.152 |
-| time, median / worst | 32 / 140 ms | 115 / 624 ms | 330 / 5,200 ms |
-| **Second set:** fitting plates | 1,068 | 1,097 | 1,097 |
-| repeats | 1,153 | 586 | 586 |
-| different foods to buy | 550 | 335 | 340 |
-| shopping goal | 595 | 341 | 346 |
+| **First set:** fitting plates | 1,083 | 1,089 | 1,097 |
+| repeats | 1,229 | 550 | 571 |
+| different foods to buy | 512 | 338 | 338 |
+| shopping goal | 580 | 342 | 341 |
+| foods at home not used | 14 | 5 | 4 |
+| score lost per meal | 0.107 | 0.162 | 0.152 |
+| time, median / worst | 16 / 91 ms | 75 / 352 ms | 330 / 5,200 ms |
+| **Second set:** fitting plates | 1,068 | 1,093 | 1,097 |
+| repeats | 1,153 | 571 | 586 |
+| different foods to buy | 550 | 339 | 340 |
+| shopping goal | 595 | 345 | 346 |
 | foods at home not used | 12 | 1 | 1 |
-| score lost per meal | 0.101 | 0.156 | 0.149 |
-| time, median / worst | 32 / 156 ms | 102 / 628 ms | 260 / 5,050 ms |
+| score lost per meal | 0.101 | 0.158 | 0.149 |
+| time, median / worst | 18 / 99 ms | 65 / 367 ms | 260 / 5,050 ms |
 
 The times of the two searches come on top of ranking the plates, which is most of the `planDay` time. The CP-SAT time
 leaves out the start of Python and any network call.
 
 - TypeScript is better than seven day plans in all 72 weeks.
-- Against CP-SAT the median gap is 0 %; the worst is 6.9 % in the first set and 0.1 % in the second. The strict reading,
+- On the same options as CP-SAT (the earlier code) the median gap is 0 %; the worst is 6.9 % in the first set and 0.1 % in the second. The strict reading,
   the gap in the first goal where the two differ, is at worst 8.3 % (13 shopping points against 12).
 - CP-SAT proved its week the best one in 28 and 27 of 36. In the others TypeScript often found a shorter list.
 
 ## What it costs
-- The plates hold fewer foods: 2.6 on average against 3.2 over 24 weeks of 4 meals. The vegetable stays on every main meal.
+- The plates hold fewer foods: 2.6 on average against 3.2 over 24 weeks of 4 meals. The vegetable stays on every main meal of those weeks.
 - With a short list repeats remain: 5 or 6 meals a day from a few mains cannot stay under 3 uses each.
 - Halal and kosher are not in the benchmark: they need certified foods, and the made-up pools have none.
 
 Run it again with `pnpm exec tsx scripts/bench/plan-week.ts [--turn 1] [--problems <file>]`; the file holds the weeks as numbers
-for another solver.
+for another solver. The CP-SAT script is not in the repo, so this command alone gives the first two columns only.
 
 ## Next slice
 The coach's `plan_meals` already previews many dates behind one Confirm and one Undo. "Plan my week" can fill it from

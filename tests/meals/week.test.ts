@@ -61,6 +61,27 @@ describe("planWeek", () => {
     expect(planWeek({ ...input, maxPerMain: 1 }).cost.repeats).toBeGreaterThan(0);
   });
 
+  it("offers each main food's best plate that fits and best near miss, when it is close to the best of that kind", () => {
+    let checked = 0;
+    for (const input of [closed("vegan", 3), closed("vegan", 5), closed("open-control", 5)]) {
+      const { problem, plates } = weekProblem(input);
+      const ranked = input.days.flatMap((d) => rankDay(d.date, d.slots, input.foods, undefined, input.evidence)).filter((r) => r.plates.length);
+      plates.forEach((own, i) => {
+        if (own[problem.meals[i].start].fits) return;
+        for (const fits of [true, false]) {
+          const kind = ranked[i].plates.filter((p) => p.fits === fits), best = Math.max(...kind.map((p) => p.score));
+          for (const key of new Set(kind.map((p) => p.anchorKey))) {
+            const top = kind.filter((p) => p.anchorKey === key).reduce((a, p) => (p.score > a.score ? p : a));
+            if (top.score < best * 0.5) continue;
+            expect(own).toContainEqual(top);
+            checked += 1;
+          }
+        }
+      });
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
   it("gives the same week for the same input, whatever the order of the foods", () => {
     const input = closed("open-control", 4), foods = input.foods as readonly (typeof PANTRY)[number][];
     const plan = planWeek(input);

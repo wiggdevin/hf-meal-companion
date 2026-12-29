@@ -37,12 +37,15 @@ const dayNumber = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) /
 function optionsFor(ranked: readonly Plate[], usual: Plate, open: boolean): { plate: Plate; score: number }[] {
   const scored = ranked.map((plate) => ({ plate, score: plate.score - (open && plate.fits ? FIT_FIRST : 0) }))
     .filter(({ plate }) => plate.fits || !usual.fits);
-  const best = Math.max(...scored.map((s) => s.score));
-  const ofMain = new Map<string | null, number>();
-  for (const { plate, score } of scored) ofMain.set(plate.anchorKey, Math.max(score, ofMain.get(plate.anchorKey) ?? 0));
+  const ofMain = new Map<string, number>(), best = new Map<boolean, number>();
+  const mainOf = ({ fits, anchorKey }: Plate) => JSON.stringify([fits, anchorKey]);
+  for (const { plate, score } of scored) {
+    ofMain.set(mainOf(plate), Math.max(score, ofMain.get(mainOf(plate)) ?? 0));
+    best.set(plate.fits, Math.max(score, best.get(plate.fits) ?? 0));
+  }
   return scored.filter(({ plate, score }) => {
-    const main = ofMain.get(plate.anchorKey)!;
-    return plate === usual || (main >= best * MAIN_FLOOR && score >= main * SIDE_FLOOR);
+    const main = ofMain.get(mainOf(plate))!;
+    return plate === usual || (main >= best.get(plate.fits)! * MAIN_FLOOR && score >= main * SIDE_FLOOR);
   });
 }
 
@@ -94,7 +97,7 @@ export function weekProblem(input: Omit<WeekPlanInput, "evidence"> & { evidence?
     days.push({ date, ranked, at });
     before = here; beforeDay = today;
   }
-  const problem: WeekProblem = { meals, apart, mains: mains.ids.size, maxPerMain: input.maxPerMain ?? MAX_PER_MAIN, fresh, atHome };
+  const problem: WeekProblem = { meals, apart, mains: mains.ids.size, maxPerMain: Math.max(1, Math.floor(input.maxPerMain ?? MAX_PER_MAIN)), fresh, atHome };
   return { problem, plates, days };
 }
 

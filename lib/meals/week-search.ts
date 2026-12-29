@@ -29,7 +29,7 @@ const LOOSE: WeekWeights = { repeats: 5, misses: 3, shopping: 1, unusedAtHome: 0
 const NEAR_EXACT: WeekWeights = { repeats: 12, misses: 6, shopping: 1, unusedAtHome: 0.3, loss: 0.001 };
 /** What a food costs beside its price in the goals, shared by its uses: meals move to foods that others use, until one is not needed. */
 const PULL = 2;
-const HOT = 1.5, COLD = 0.08, STEPS = 30_000, RUNS = 12, SEED = 20_261_228;
+const HOT = 1.5, COLD = 0.08, STEPS = 30_000, RUNS = 12, ROUNDS = 100, SEED = 20_261_228;
 
 /** Foods at home that some plate of the week could use. */
 const usableAtHome = ({ meals, atHome }: WeekProblem) =>
@@ -37,7 +37,7 @@ const usableAtHome = ({ meals, atHome }: WeekProblem) =>
 
 /** One point of a goal weighs more than everything the goals after it can add up to in this week. */
 export function weekWeights({ meals, fresh, atHome }: WeekProblem): WeekWeights {
-  const most = meals.reduce((sum, m) => sum + Math.max(0, ...m.options.map((o) => o.loss)), 0);
+  const most = meals.reduce((sum, m) => sum + m.options.reduce((top, o) => Math.max(top, o.loss), 0), 0);
   const unusedAtHome = most + 1;
   const shopping = unusedAtHome * (atHome.filter(Boolean).length + 1);
   const misses = shopping * (fresh.length + fresh.filter(Boolean).length + 1);
@@ -118,7 +118,7 @@ export function searchWeek(problem: WeekProblem): number[] {
     put(i, best);
     return best !== before;
   };
-  const settle = () => { while (open.map((i) => improve(i)).some(Boolean)); };
+  const settle = () => { for (let round = 0; round < ROUNDS && open.map((i) => improve(i)).some(Boolean); round += 1); };
   const total = () => weekTotal(weekCost(problem, picks), exact);
   const back = (to: readonly number[]) => { for (const i of open) if (picks[i] !== to[i]) { take(i); put(i, to[i]); } };
   /** Tries the week without each of its foods: no single swap saves a food that two meals use. */
