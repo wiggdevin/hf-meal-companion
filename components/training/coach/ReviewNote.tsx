@@ -6,7 +6,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
 import { chapters, clockText, type CoachFeed } from "@/lib/training/coach-notes";
 import { sendNote } from "@/lib/training/coach-notes-client";
-import { forWhom, type CoachRoom, type Take } from "@/lib/training/coach-room";
+import { forWhom, titleSent, type CoachRoom, type Take } from "@/lib/training/coach-room";
 import NoteFor from "./NoteFor";
 import { AlertLine, Stack, useAbortSlot, useFocusSwap } from "../ui";
 
@@ -36,7 +36,7 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
   const submit = async () => {
     if (busy || !clip) return; const job = begin(); room.edit({ state: "sending", problem: null }); player.current?.pause();
     try {
-      const got = await sendNote(h, { id: take.id, linkId: take.linkId, day: todayIso(), title: take.title.trim() || "Today's session",
+      const got = await sendNote(h, { id: take.id, linkId: take.linkId, day: todayIso(), title: titleSent(take),
         words: take.words.trim() || null, items: take.items.map((i) => ({ ...i, cue: i.cue?.trim() || null })) }, clip, job.signal);
       // The list may have told already, and another recording may be under way by now.
       if (room.snapshot().take?.id === take.id) room.edit(got.ok ? { state: "sent" } : { state: undefined, problem: got.message,

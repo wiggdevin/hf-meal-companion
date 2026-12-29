@@ -123,6 +123,9 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       onPress: () => { if (slot) void startDay(slot.day, activeProgram!.equipment, slot.date); else if (kind === "run") log("run", day.title); else void start(kind, day.title); } };
   };
   const running = isRunning(calendar), week = hasWeek(calendar);
+  const held = useRef<Element | null>(null); // The last thing here that had the keyboard.
+  // A closed sheet, or a week that is finished, can take that away: the keyboard then goes to the page's next button.
+  useEffect(() => { if (!sheet && !builderOpen && held.current?.isConnected === false) focusAfter(document.body, main.current ?? pickHeading.current); }, [running, sheet, builderOpen]);
   const coach = <CoachCorner h={h} store={store} tz={tz} />;
   const food = <YourDay h={h} view={view} c={calendar} />;
   const problem = (inMore: boolean) => startRefusal?.inMore === inMore && startRefusal.why ? <AlertLine text={startRefusal.why.message} /> : null;
@@ -136,7 +139,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     Training sessions are kept there first, so none can be started until it works. Private browsing can cause this.</Notice>;
   if (!view.sessions) return null;
   return (
-    <section aria-label="Training sessions" className="flex flex-col gap-4">
+    <section aria-label="Training sessions" className="flex flex-col gap-4" onFocus={(e) => { held.current = e.target; }}>
       <SessionMessages store={store} sessions={sessions} unreadable={view.unreadable} shownId={shown?.session.id ?? null} />
       {refusal && <Notice tone="error" title={refusal} onDismiss={() => setRefusal(null)} />}
       {view.ended.length > 0 && <div ref={ended} tabIndex={-1} className="flex flex-col gap-4 outline-none">{view.ended.map((id) => (

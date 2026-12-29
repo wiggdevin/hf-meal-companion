@@ -89,7 +89,7 @@ function TracksPanel({ h }: { h: AccountHandle }) {
   const saveBtn = useRef<HTMLButtonElement>(null);
   // While the list is read again there is no import button to go back to.
   const back = useCallback(() => chooseFileBtn.current ?? place.current, []);
-  useFocusSwap(candidate !== null, previewH, back);
+  useFocusSwap(candidate !== null, previewH, back, true);
   useEffect(() => { // A browser takes the keyboard off a button that waits disabled.
     const save = saveBtn.current; if (!saving || !save) return;
     return () => { if (save.isConnected) focusAfter(save, save); };

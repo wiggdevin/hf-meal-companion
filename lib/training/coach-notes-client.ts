@@ -21,6 +21,7 @@ const WORDS: Record<string, string> = {
   bad_day: "The date on this phone looks wrong. Check it, then send again.",
   not_uploaded: "The recording did not arrive. Send it again.",
   note_conflict: "This note could not be sent. Record it again.",
+  already_sent: "An earlier version of this note was already sent. Record it again to send the change.",
   too_large: "That recording is too long. Record a shorter one.",
   unsupported_media: "That recording can't be played on a phone. Record it again.",
   not_found: "That voice note is no longer there.",

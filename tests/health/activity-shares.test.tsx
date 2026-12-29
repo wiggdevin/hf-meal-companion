@@ -85,6 +85,20 @@ const openPreview = async (label?: string) => {
 beforeEach(() => { h = setupDomTest(ACCOUNT_A); cards = []; stub.reset(); stub.install(); });
 afterEach(teardownDomTest);
 
+describe("the keyboard when an answer comes in", () => {
+  it("stays where someone who has moved on put it", async () => {
+    render(<button type="button">Elsewhere</button>);
+    await opened();
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    const release = holdSettled(stub, (c) => c.body !== null, { eager: true });
+    changeLabel("Share with one handle", "@bob_viewer");
+    fireEvent.click(screen.getByRole("combobox", { name: "Activity" }));
+    fireEvent.click(screen.getByRole("option", { name: "Run, 5 km" }));
+    clickBtn("Preview card"); elsewhere.focus(); await release();
+    await screen.findByRole("region", { name: "Share preview" }); expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
 describe("shares-client", () => {
   const draft: ShareDraft = { kind: "lift", id: ID_A, viewer: "bob_viewer" };
   it("validates handles, rejects malformed/mismatched answers, and sends nothing offline", async () => {
