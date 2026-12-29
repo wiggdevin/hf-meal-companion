@@ -5,6 +5,7 @@ import RecipeResultCard, { type RecipeActions } from "@/components/RecipeResultC
 import type { Placement } from "@/components/recipes-hub/PutInMeal";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import Notice from "@/components/ui/Notice";
+import HalalKosherNote from "@/components/HalalKosherNote";
 
 export default function RecipeResults({
   recipes, status = "ready", error, onRetry, actions, favoriteIds = [], persistenceKey, limitations = [], placement, nested,
@@ -31,6 +32,7 @@ export default function RecipeResults({
   if (!recipes.length) return <div className="flex flex-col items-start gap-2">
     <Notice tone="neutral" title="No complete recipe matched this request and your current rules." action={onRetry ? { label: "Try again", onClick: onRetry } : undefined} />
     {limitations.length > 0 && <ul className="m-0 list-disc pl-5">{limitations.map((r, i) => <li key={i}>{r}</li>)}</ul>}
+    <HalalKosherNote />
   </div>;
   return <div className="flex flex-col gap-3" aria-label="Recipe results">
     {recipes.map((r) => <RecipeResultCard key={r.revisionId} recipe={r} expanded={expandedIds.includes(r.revisionId)}

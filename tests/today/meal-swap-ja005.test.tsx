@@ -28,6 +28,7 @@ vi.mock("@/lib/recipe-plan-client", async (o) => ({
   previewRecipePlan: mocked.previewRecipePlan, acceptRecipePlan: mocked.acceptRecipePlan,
 }));
 
+import { defaultSettings, loadStore, saveStore } from "@/lib/store";
 import MealSwapSheet from "@/components/MealSwapSheet";
 
 const target = { kcal: 560, protein: 38, carbs: 58, fat: 18 };
@@ -90,7 +91,7 @@ beforeEach(async () => {
     recipeName: BEANS.name, servingFraction: 1.08, ingredientSnapshot: [], nutritionSnapshot: {}, ruleMark: null,
   });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe("JA-005: MealSwapSheet admitted meal and recipe alternatives", () => {
   it("swaps eligible catalog recipes via recipe plan path and hides current meal", async () => {
@@ -140,6 +141,14 @@ describe("JA-005: MealSwapSheet admitted meal and recipe alternatives", () => {
     const onSelect = vi.fn().mockResolvedValue(undefined);
     mount({ slot: { ...meal3, eaten: true }, onSelect }); await ftxt(/already marked eaten/i);
     expect(qbtn(/Black bean/)).toBeNull(); expect(mocked.previewRecipePlan).not.toHaveBeenCalled(); expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("says why a halal or kosher person may have nothing to swap in", async () => {
+    saveStore({ ...loadStore(), settings: { ...defaultSettings(), dietPrefs: { flags: ["halal"] } } });
+    mocked.recipeAccess.enabled = false; mount();
+    await ftxt(/haven’t added any foods/i);
+    expect(screen.getByText(/can’t confirm halal or kosher/)).toBeTruthy();
+    localStorage.clear();
   });
 
   it("fails closed on read failures/stale marks, honors local Avoid, reports refused swaps, and flags estimates", async () => {

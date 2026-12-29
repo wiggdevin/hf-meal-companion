@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pill } from "@/components/Sheet";
 import Button from "@/components/ui/Button";
+import HalalKosherNote, { holdingProfileIds } from "@/components/HalalKosherNote";
 import Notice from "@/components/ui/Notice";
 import { loadConstraints, saveConstraints } from "@/lib/constraints-client";
 import type { CustomRule } from "@/lib/policy/custom-rules";
@@ -162,6 +163,7 @@ export function DietaryProfilePickerView({
       <input id="dietary-profile-search" value={query} onChange={(e) => onQueryChange(e.target.value)}
         placeholder="e.g. halal, peanut allergy, Crohn's" className="well min-h-11 px-3 py-2 outline-none text-body" />
     </label>
+    <HalalKosherNote flags={holdingProfileIds(instances, legacyProfileIds)} ask={false} />
     {catalogError && <Notice tone="error" title="Couldn’t load the dietary profiles."
       action={onRetryCatalog ? { label: "Try again", onClick: onRetryCatalog } : undefined}>Check your connection and try again.</Notice>}
     <p role="status" className="sr-only">{saved}</p>
