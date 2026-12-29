@@ -7,7 +7,8 @@ import { applyMoveEntry, undoMoveEntry } from "@/lib/coach/apply-entries";
 import type { AccountHandle } from "@/lib/device/account";
 import { saveExtraTime } from "@/lib/log-time-client";
 import { getDay, loadStore, saveStore, updateExtra, upsertExtra } from "@/lib/store";
-import { allOps, putRow } from "@/lib/sync/idb";
+import { allOps, deleteOp, getRow, putRow } from "@/lib/sync/idb";
+import { movedFields, rebaseLogNote } from "@/lib/sync/log-entry-ops";
 import { resetTestAccount } from "@/tests/helpers/account";
 
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => { throw new Error("offline"); } }));
@@ -48,4 +49,53 @@ it("still undoes a move from before the receipt kept the new time", async () => 
   const { movedTo: _, ...old } = await move();
   await undoMoveEntry(old);
   expect(at()).toBe(NOON);
+});
+it("leaves a later time that sync brought to the phone's row but not yet to the card (LOG-17)", async () => {
+  const token = await move();
+  for (const op of await allOps(h)) await deleteOp(h, op.op_id);
+  await putRow(h, "log_entries", ID, { ...(await getRow(h, "log_entries", ID) as object), eaten_at: `${DATE}T18:00:00+00:00`, rev: 3 });
+  await expect(undoMoveEntry(token)).rejects.toThrow("another time since");
+  expect(await allOps(h)).toEqual([]);
+});
+it("keeps the time another phone set when the queued undo conflicts with it (LOG-17)", async () => {
+  const token = await move();
+  for (const op of await allOps(h)) await deleteOp(h, op.op_id);
+  await undoMoveEntry(token);
+  const [op] = await allOps(h);
+  const current = { ...(await getRow(h, "log_entries", ID) as object), eaten_at: `${DATE}T18:00:00.000Z`, rev: 3 };
+  // Their write reached the server before this Undo was tapped, but this phone had not read it.
+  await rebaseLogNote(h, op, { op_id: op.op_id, status: "conflict", current, current_rev: 3, at: `${DATE}T00:00:00.000Z` } as never);
+  expect(await sent()).toEqual([`${DATE}T18:00:00.000Z`]);
+});
+it("still sends a move the person made before the coach's move and its undo (LOG-17)", () => {
+  const at = (time: string) => `${DATE}T${time}:00.000Z`;
+  const step = (from: string, to: string, tap: string, undo?: true) => ({ payload: { eaten_at: at(to) }, base_fields: { eaten_at: at(from) }, client_ts: at(tap), ...(undo ? { undo } : {}) });
+  const ops = [step("12:00", "13:00", "20:00"), step("13:00", "14:00", "20:01"), step("14:00", "13:00", "20:02", true)];
+  expect(movedFields(ops, { eaten_at: at("18:00") }, at("19:00")).fields).toEqual({ eaten_at: at("13:00") });
+});
+it("does not treat a move made after a queued undo as an undo when the pair conflicts twice", async () => {
+  const token = await move();
+  for (const op of await allOps(h)) await deleteOp(h, op.op_id);
+  await undoMoveEntry(token);
+  await saveExtraTime(DATE, ID, "16:15");
+  const mine = at();
+  const conflict = async (rev: number, hour: number) => {
+    const row = { ...(await getRow(h, "log_entries", ID) as object), eaten_at: `${DATE}T${hour}:00:00+00:00`, rev };
+    const [op] = await allOps(h);
+    await rebaseLogNote(h, op, { op_id: op.op_id, status: "conflict", entity: "log_entries", current: row, current_rev: rev, at: "2020-01-01T00:00:00.000Z" });
+  };
+  await conflict(3, 18); await conflict(4, 19);
+  expect(await sent()).toEqual([mine]);
+});
+it("keeps the person's move through two conflicts when a coach move and its undo are folded onto it", async () => {
+  await saveExtraTime(DATE, ID, "16:15");
+  const mine = at();
+  await undoMoveEntry(await move());
+  const conflict = async (rev: number, hour: number) => {
+    const row = { ...(await getRow(h, "log_entries", ID) as object), eaten_at: `${DATE}T${hour}:00:00+00:00`, rev };
+    const [op] = await allOps(h);
+    await rebaseLogNote(h, op, { op_id: op.op_id, status: "conflict", entity: "log_entries", current: row, current_rev: rev, at: "2020-01-01T00:00:00.000Z" });
+  };
+  await conflict(3, 18); await conflict(4, 19);
+  expect(await sent()).toEqual([mine]);
 });
