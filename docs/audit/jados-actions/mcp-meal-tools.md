@@ -4,7 +4,7 @@
 
 **Scope rule.** A token holder agreed to the words Settings showed
 (`components/settings/AiConnectorsSection.tsx`, `scopeNames`). `read` says "Read meals, targets, health
-data and coach chats". `log:write` says "Set water totals". `constraints:write` says "Change food and
+data and coach chats". `log:write` says "Set water totals. Ask the coach (also needs read)". `constraints:write` says "Change food and
 health rules". `foods:write` is reserved. So no published scope covers marking a meal eaten, changing
 meals per day or changing a slot. Putting those under `log:write` would give every existing water token
 the right to change meals, which nobody agreed to.
