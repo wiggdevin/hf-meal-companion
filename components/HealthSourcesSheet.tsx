@@ -14,6 +14,7 @@ import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import { lastSeen } from "@/lib/health/last-seen";
 import { useOnline } from "@/lib/use-online";
 import { formatUserError } from "@/lib/errors/user-message";
+import { useCapabilities } from "@/components/CapabilitiesProvider";
 
 type CopyStatus = "idle" | "copied" | "error";
 type AppleSourceKind = "apple_health_shortcut" | "health_auto_export";
@@ -184,6 +185,7 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const online = useOnline();
+  const ouraReady = useCapabilities().device?.ouraConfigured;
   const oura = sources.find((s) => s.kind === "oura" && !s.revoked);
   const shortcutUrl = process.env.NEXT_PUBLIC_APPLE_HEALTH_SHORTCUT_URL?.trim() || null;
   const running = useRef(false);
@@ -198,7 +200,7 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
 
   return (
     <Sheet title={appleOnly ? "Apple Health setup" : "Health connections"} onClose={onClose}
-      subtitle={appleOnly ? "Send Apple Health data from your iPhone." : "Connect Apple Health or Oura."}>
+      subtitle={appleOnly ? "Send Apple Health data from your iPhone." : ouraReady || oura ? "Connect Apple Health or Oura." : "Connect Apple Health."}>
       <div className="flex flex-col gap-4">
         {!online && <Notice tone="attention" title="These need a connection." />}
         <NativeAppleHealthCard onSynced={onChanged} />
@@ -226,7 +228,7 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
         {!appleOnly && (oura ? (
           <ConfirmButton label="Disconnect Oura" confirmLabel="Tap again to disconnect" className="self-start"
             disabled={busy || !online} onConfirm={() => void run(() => disconnectOura())} />
-        ) : (
+        ) : ouraReady && (
           <Button disabled={busy || !online} status={busy ? "pending" : "idle"}
             onClick={() => void run(() => connectOura(accountHandle(), { returnTo: ouraReturnTo() }), false)}>Connect Oura</Button>
         ))}
