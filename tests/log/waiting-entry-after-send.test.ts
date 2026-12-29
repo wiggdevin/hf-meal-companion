@@ -28,16 +28,6 @@ const REF = "33333333-3333-4333-8333-333333333333", DATE = "2026-11-02";
 const OATS = makeFood("own-oats", "carb", { protein: 0.7, carbs: 3.4, fat: 0.4 }, { name: "Zed oats", updatedAt: "2026-11-01T00:00:00.000Z" });
 const mint = async () => REF;
 const offline = (async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
-const server = (status = 200, during = async () => {}) => {
-  const sent: LogCommitRequest[] = [];
-  const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
-    const req = JSON.parse(String(init?.body)) as LogCommitRequest;
-    sent[sent.length] = req; await during();
-    const body = status === 200 ? { status: "ok", entry_id: req.entry_id, rev: 1, items: req.items.map((i) => ({ ...i, snapshot: {} })), totals: {} } : { status: "invalid" };
-    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  }) as unknown as typeof fetch;
-  return { sent, fetchImpl };
-};
 const extras = () => getDay(DATE)?.extras ?? [];
 /** Every write that `full` matches fails, as it does on a phone without free space. */
 const storage = (full: (value: unknown, key: unknown) => boolean) => {

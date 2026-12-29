@@ -12,7 +12,7 @@ import { resetTestAccount } from "@/tests/helpers/account";
 import { makeFood } from "@/tests/today/_fixtures";
 
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => { throw new Error("offline"); } }));
-const REF = "33333333-3333-4333-8333-333333333333", DATE = "2026-11-02";
+const DATE = "2026-11-02";
 const OATS = makeFood("own-oats", "carb", { protein: 0.7, carbs: 3.4, fat: 0.4 }, { name: "Zed oats", updatedAt: "2026-11-01T00:00:00.000Z" });
 const offline = (async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
 const extras = () => getDay(DATE)?.extras ?? [];

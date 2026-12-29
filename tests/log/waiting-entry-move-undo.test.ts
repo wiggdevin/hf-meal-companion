@@ -7,10 +7,9 @@ import { logLabelFood } from "@/components/LogFoodSheet.picks";
 import { applyMoveEntry, undoMoveEntry } from "@/lib/coach/apply-entries";
 import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
-import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
+import { drainDeferredPicks } from "@/lib/log/picked-deferred";
 import { resetFoodRefCache } from "@/lib/log-client";
 import { getDay, loadStore, saveStore } from "@/lib/store";
-import { allOps } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { makeFood } from "@/tests/today/_fixtures";
 
