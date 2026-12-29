@@ -218,6 +218,16 @@ describe("the adults-only refusal", () => {
   });
 });
 
+describe("a refused save from Settings", () => {
+  it("leaves the earlier waiting weigh-in in the queue", async () => {
+    vi.stubGlobal("fetch", offline);
+    await weigh(60);
+    vi.stubGlobal("fetch", (async () => Response.json({ error: "adult_only", message: "Targets are for adults." }, { status: 422 })) as typeof fetch);
+    await expect(kcal(2300)).rejects.toThrow("Targets are for adults.");
+    expect(await readPendingTargetRevisions(accountHandle())).toHaveLength(1);
+  });
+});
+
 describe("a coach profile card", () => {
   it("leaves a pace chosen while it was being saved", async () => {
     saveStore({ ...loadStore(), settings: { ...loadStore().settings, goal: "lose_fat", goalRateBpWeek: -50 } });
