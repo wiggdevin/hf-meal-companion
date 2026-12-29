@@ -22,6 +22,10 @@ describe("what a reply says about a log that came without amounts", () => {
     ["Logged one serving of rice for lunch. I assumed 200 g, so tell me if it was more.", RICE, "Logged 150 g rice. I assumed a usual serving, so tell me if it was more."],
     ["Logged rice. I estimated 200 g of rice.", RICE, "Logged 150 g rice. I estimated a usual serving of rice."],
     ["Logged it.", RICE, "Logged 150 g rice."],
+    ["I added 200 g rice to your log.", RICE, "Logged 150 g rice."],
+    ["I’ve recorded 200 g of rice for lunch.", RICE, "Logged 150 g rice."],
+    ["I added 200 g.", RICE, "Logged 150 g rice."],
+    ["200 g rice is in your log.", RICE, "Logged 150 g rice."],
     ["Logged 500 ml water. Logged one serving of Rice for lunch.", RICE, "Logged 500 ml water. Logged 150 g rice."],
   ])("comes from the log: %s", (text, item, want) => { expect(reply(text, item)).toBe(want); });
 
@@ -41,12 +45,13 @@ describe("what a reply says about a log that came without amounts", () => {
     ["Logged 120 g crème brûlée and moved dinner to 19:30.", { name: "crème brûlée", grams: 100 }, "Logged crème brûlée and moved dinner to 19:30. Logged 100 g crème brûlée."],
     ["Skipped Meal 5 and logged one yogurt, 170 g.", { name: "Greek yogurt", grams: 200 }, "Skipped Meal 5 and logged one yogurt. Logged 200 g Greek yogurt."],
     ["Logged 250 ml water and your tea.", { name: "tea", grams: 240 }, "Logged 250 ml water and your tea. Logged 240 g tea."],
+    ["I added 200 g rice and moved dinner to 19:30.", RICE, "I added rice and moved dinner to 19:30. Logged 150 g rice."],
   ])("keeps what else it says: %s", (text, item, want) => { expect(reply(text, item)).toBe(want); });
 
   it("stays as it is when the model gave the amounts, when nothing was logged, and when it does not speak of the log", () => {
     const sent = [log({ name: "rice", grams: 200 })] as CoachActionInput[], text = "Logged 200 g rice.";
     expect(withLoggedAmounts(text, sent, [log({ name: "rice", grams: 200 })] as unknown as CoachAction[])).toBe(text);
     expect(withLoggedAmounts("Logged rice.", [log({ name: "rice" })] as CoachActionInput[], [])).toBe("Logged rice.");
-    for (const kept of ["Enjoy your rice!", "Have you logged rice today?", "Logged 500 ml water."]) expect(reply(kept, RICE)).toBe(kept);
+    for (const kept of ["Enjoy your rice!", "Have you logged rice today?", "Logged 500 ml water.", "This rice has added iron.", "You could try 200 g rice tomorrow.", "I added 30 g protein to the target.", "I saved that.", "Added it to your plan."]) expect(reply(kept, RICE)).toBe(kept);
   });
 });

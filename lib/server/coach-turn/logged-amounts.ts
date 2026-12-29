@@ -3,13 +3,15 @@ import { catalogFoodNames, foodNameKey, spellings } from "@/lib/coach/food-names
 
 const SAYS_LOGGED = /\blogged\b/i, BULLET = /^(?:[-*•]|\d{1,2}[.)])\s/, SAYS_ASSUMED = /\b(?:assum\w*|estimat\w*|guess\w*|counted|took|used|went with)\b/i;
 const GRAMS = String.raw`(?:(?:about|around|roughly|approximately|approx\.?)\s+|~\s*)?\d+(?:[.,]\d+)?\s*(?:g|grams?)\b(?!\s+(?:of\s+)?(?:protein|carb|fat|fib|sugar|salt))`;
+/** Other words for the log. They count only in a sentence that says nothing else, or that states grams. */
+const SAYS_KEPT = /\b(?:added|recorded|entered|tracked|saved|noted)\b|\b(?:your|the|today['’]s) (?:food )?(?:log|diary)\b/i, STATES_GRAMS = new RegExp(GRAMS, "i");
 /** Between sentences and between lines, but not after "approx." or the number of a list. */
 const GAPS = /((?<=[.!?])(?<!\b(?:dr|mr|mrs|st|mt|approx|oz)\.|(?:^|\n)\s*\d{1,2}\.)\s+|\s*\n\s*)/i;
 /** Words that say nothing but the log itself, beside the names of its foods. Energy and macros belong to an amount that the model did not know. */
 const LOG_WORDS = new Set(`a an the my your some another one two three four five six half of about around roughly approximately approx for as at to in with and plus also then
   g gram grams oz ounce ounces ml cup cups tbsp tablespoon tablespoons tsp teaspoon teaspoons slice slices piece pieces bowl plate glass can handful
   serving servings portion portions usual typical standard normal regular cooked small medium large meal breakfast lunch dinner snack today tonight morning am pm
-  kcal calories protein carbs fat i ve have it that just now got done ok okay sure logged`.split(/\s+/));
+  kcal calories protein carbs fat i ve have it is that just now got done ok okay sure logged added recorded entered tracked saved noted log diary`.split(/\s+/));
 const wordsOf = (text: string) => foodNameKey(text).split(/[ '-]+/).filter(Boolean);
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -38,10 +40,11 @@ export function withLoggedAmounts(text: string, sent: readonly CoachActionInput[
     const part = parts[i], words = wordsOf(part), named = words.some((word) => heads.has(word)), next = last === i - 2 && said;
     const plain = words.every((word) => /^\d+(?:g|ml|oz)?$/.test(word) || LOG_WORDS.has(word) || known.has(word));
     if (part.endsWith("?")) continue;
-    if (plain && (SAYS_LOGGED.test(part) ? named || !/\d/.test(part) : next && named && BULLET.test(part))) {
+    const stated = STATES_GRAMS.test(part), claims = SAYS_LOGGED.test(part) || (SAYS_KEPT.test(part) && (plain || stated));
+    if (plain && (claims ? named || stated || (SAYS_LOGGED.test(part) && !/\d/.test(part)) : next && named && BULLET.test(part))) {
       if (said && i > 0) parts[i - 1] = "";
       parts[i] = said ? "" : log;
-    } else if (named && SAYS_LOGGED.test(part)) {
+    } else if (named && claims) {
       const kept = withoutGrams(part);
       parts[i] = said ? kept : `${kept.replace(/[\s:,;]+$/, "").replace(/(?<![.!])$/, ".")} ${log}`;
     } else {
