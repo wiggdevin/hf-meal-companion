@@ -170,17 +170,29 @@ export async function retime(h: AccountHandle, entryId: string, date: string, at
   const iso = eatenAt.toISOString();
   await queueMove(h, entryId, date, { eaten_at: iso, local_date: date, tz }, iso);
 }
+/** The zone the entry is in now: of its waiting record, its queued write or its row, in that order. */
+async function zoneOf(h: AccountHandle, entryId: string): Promise<string | undefined> {
+  try {
+    const held = await readDeferred(h, entryId);
+    if (held) return held.edits?.tz ?? held.tz;
+    const tz = latestQueued(await allOps(h), "log_entries", entryId)?.payload.tz
+      ?? (await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined)?.tz;
+    return typeof tz === "string" ? tz : undefined;
+  } catch (e) { rethrowAccountChanged(e); return undefined; }
+}
 export async function applyMoveEntry(action: Extract<CoachAction, { kind: "move_entry" }>, ctx: ApplyContext): Promise<ApplyResult> {
   const h = ctx.account ?? accountHandle(), found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
+  const previousTz = await zoneOf(h, action.entryId);
   await retime(h, action.entryId, found.date, action.at, ctx.tz);
   return { status: "applied", token: { kind: "move_entry", date: found.date, entryId: action.entryId, previousAt: found.entry.at,
-    movedTo: entryHere(found.date, action.entryId).at } };
+    movedTo: entryHere(found.date, action.entryId).at, ...(previousTz ? { previousTz } : {}) } };
 }
 export async function undoMoveEntry(token: Extract<UndoToken, { kind: "move_entry" }>): Promise<void> {
   // An older receipt does not say which time the coach set.
   if (token.movedTo && Date.parse(entryHere(token.date, token.entryId).at) !== Date.parse(token.movedTo)) {
     throw new Error(MOVED_SINCE);
   }
-  await queueMove(accountHandle(), token.entryId, token.date, { eaten_at: token.previousAt }, new Date(token.previousAt).toISOString(), { from: token.movedTo });
+  const zone = token.previousTz ? { tz: token.previousTz, local_date: token.date } : {};
+  await queueMove(accountHandle(), token.entryId, token.date, { eaten_at: token.previousAt, ...zone }, new Date(token.previousAt).toISOString(), { from: token.movedTo });
 }
