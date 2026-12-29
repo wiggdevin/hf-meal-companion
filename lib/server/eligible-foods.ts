@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadSuggestionEvidence, suggestionItemsVerdict } from "@/lib/coach/suggest-policy";
+import { avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
 import { namedRuleMark } from "@/lib/foods/rule-reason";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
 import { HttpError } from "@/lib/server/auth";
+import { avoidRefNames, readAvoidNames } from "@/lib/server/avoid-list";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { fetchByKeyChunks } from "@/lib/server/paged-read";
@@ -50,11 +52,17 @@ export async function eligibleFoods(client: SupabaseClient, userId: string): Pro
   const evidence = await loadSuggestionEvidence(userId, candidates.map(({ item }) => item), {
     needsNoCook: false, facets: profileRuleFacets(policy.profile.profileRules),
   });
-  if (evidence.status !== "ready") {
+  const avoidNames = await Promise.all([
+    readAvoidNames(client, userId), avoidRefNames(client, userId, policy.profile.avoid_food_ref_ids),
+  ]).catch(() => null);
+  if (evidence.status !== "ready" || !avoidNames) {
     return { eligibleRefIds: [], eligibleFoodIds: [], eligibleCatalogFoodIds: [], rulesRevision, excluded: unchecked(refIds, EVIDENCE_UNAVAILABLE) };
   }
+  const families = avoidFamilies(avoidNames.flat());
   const judged = candidates.map((c) => {
-    const verdict = suggestionItemsVerdict([c.item], evidence, policy.profile, false);
+    const verdict = inAvoidFamily([names.get(c.ref.id)], families)
+      ? { outcome: "blocked" as const, reason: "is on your Avoid list." }
+      : suggestionItemsVerdict([c.item], evidence, policy.profile, false);
     return { ...c, verdict, ok: verdict.outcome === "allowed" && evidence.byIdentity[`ref:${c.item.foodRefId}`]?.onEatsList === true };
   });
   const allowed = judged.filter(({ ok }) => ok);
