@@ -29,8 +29,7 @@ const CORE_CODES = new Set(["energy_kcal", "protein", "carbohydrate", "fat_total
 export const labelKey = (text: string | null | undefined): string =>
   (text ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const closeEnough = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.5, 0.02 * Math.max(Math.abs(a), Math.abs(b)));
-/** Match repeat scans only when identity, ingredients, core presence, numbers, and allergen tags agree.
- * A tag the commit reads from the ingredient text is no difference: the row saved before that word was read is the same food. */
+/** Match repeat scans only when identity, ingredients, core presence, numbers, and allergen tags agree. */
 export function sameLabelFood(label: LabelFoodInput, allergenTags: string[], row: StoredLabelFood): boolean {
   const ingredients = labelKey(label.ingredientsText);
   // Without a list the recipe can differ under one brand and name, and a check of one would count for the other.
@@ -45,8 +44,7 @@ export function sameLabelFood(label: LabelFoodInput, allergenTags: string[], row
     else if (aSet !== bSet && CORE_CODES.has(code)) return false;
   }
   const held = new Set(row.allergen_tags ?? []);
-  const fromText = new Set(textTags(label.ingredientsText));
-  return allergenTags.every((tag) => held.has(tag) || fromText.has(tag));
+  return allergenTags.every((tag) => held.has(tag));
 }
 async function repeatLabelFood(client: SupabaseClient, userId: string, label: LabelFoodInput, allergenTags: string[]) {
   try {

@@ -7,12 +7,28 @@ import { nullPer100g } from "@/tests/capture/_helpers";
 
 const per100g = nullPer100g({ energy_kcal: 320, protein: 20 }) as LabelFoodInput["per100g"];
 
-it.each([
-  "Rice flour, halloumi, salt.", "Rice flour, provolone, salt.", "Water, sugar, salt. Contains soy milk egg.",
-])("the row saved before %j was read for dairy still matches", (ingredientsText) => {
-  const label = { name: "Synthetic bake", per100g, ingredientsText, allergenTags: ["dairy"] };
-  const row = { id: "uf-1", name: label.name, brand: null, per_100g: per100g, ingredients_text: ingredientsText, allergen_tags: [] };
-  expect(sameLabelFood(label, labelPolicyEvidence(label).allergenTags, row)).toBe(true);
+const scan = (ingredientsText: string, stored: string[], oldText = ingredientsText) => {
+  const label = { name: "Synthetic bake", per100g, ingredientsText, allergenTags: [] };
+  const row = { id: "uf-1", name: label.name, brand: null, per_100g: per100g, ingredients_text: oldText, allergen_tags: stored };
+  const read = labelPolicyEvidence(label).allergenTags;
+  return { read, same: sameLabelFood(label, read, row) };
+};
+// The last two are the same text once normalized: the corrected scan reads a word the saved row was not tagged for.
+const newlyRead: [string, string, string?][] = [
+  ["Rice flour, halloumi, salt.", "dairy"], ["Rice flour, provolone, salt.", "dairy"],
+  ["Water, sugar, salt. Contains soy milk egg.", "dairy"],
+  ["Water, sugar, fish.", "fish", "Water, sugar, \ufb01sh."],
+  ["Water, sugar, milk.", "dairy", "Water, sugar, \uff4d\uff49\uff4c\uff4b."],
+];
+
+it.each(newlyRead)("a rescan of %j that adds %s to the stored tags makes another food", (text, tag, oldText) => {
+  const { read, same } = scan(text, [], oldText);
+  expect(read).toContain(tag);
+  expect(same).toBe(false);
+});
+
+it.each(newlyRead)("a rescan of %j keeps the saved food when %s and the rest are stored", (text, _tag, oldText) => {
+  expect(scan(text, scan(text, []).read, oldText).same).toBe(true);
 });
 
 it.each([
