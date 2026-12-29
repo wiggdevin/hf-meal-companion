@@ -12,6 +12,7 @@ import type { Macros, SlotId } from "@/lib/types";
 export type DaySlot = { id: SlotId; target: Macros; clock?: string | null; occasion?: Occasion };
 export type DayPlan = { plates: { slot: SlotId; plate: Plate }[]; shortages: { slot: SlotId; shortage: Shortage }[]; misses: { slot: SlotId; reason: string }[] };
 export type QuickRanking = { maxMinutes: number; minutesOf: (foods: readonly Food[]) => number };
+export type RankedSlot = { slot: DaySlot; plates: Plate[]; shortage: Shortage | null };
 type Choice = Map<string, Plate>;
 type PlateValue = (plate: Plate, repeat: boolean) => number;
 
@@ -28,6 +29,8 @@ function quickFit(quick: QuickRanking): (plate: Plate) => boolean {
 const inClockOrder = (slots: readonly DaySlot[]) =>
   slots.some((s) => clockMinutes(s.clock) === null) ? [...slots]
     : slots.map((slot, index) => ({ slot, index })).sort((a, b) => (clockMinutes(a.slot.clock) ?? 0) - (clockMinutes(b.slot.clock) ?? 0) || a.index - b.index).map((r) => r.slot);
+
+const plannable = (slots: readonly DaySlot[]) => inClockOrder(slots).filter((s) => s.target.kcal > 0 && s.target.protein > 0);
 
 function search(choices: Choice[], value: PlateValue, empty: number): (string | null)[] {
   const options = choices.map((c) => [...c.keys()].sort());
@@ -114,32 +117,47 @@ function quickDay(usual: readonly (Plate | null)[], rankings: readonly { plates:
   return choices.map((c, i) => (keys[i] === null ? usual[i] : c.get(keys[i]!)!));
 }
 
+/** The day's slots in clock order with every plate each one may have. `planDay` and the week planner share it. */
+export function rankDay(
+  date: string, slots: readonly DaySlot[], foods: readonly Food[] | Readonly<Record<string, Food>>,
+  overrides?: OccasionOverrides, evidence?: MealEvidence, taste?: TasteValues,
+  open?: OpenRanking, focus?: FocusRanking, cuisine?: CuisineRanking,
+): RankedSlot[] {
+  const pool = generationPool(foods);
+  return plannable(slots).map((slot) => {
+    const occasion = slot.occasion ?? occasionAt(slot.clock, { slot: slot.id, overrides });
+    return { slot, ...rankPlates({
+      date, slot: slot.id, occasion, untimed: isUntimed(occasion, slot.clock), target: slot.target, foods: pool,
+      ...(evidence ? { evidence } : {}), ...(hasTasteValues(taste) ? { taste } : {}),
+      ...(open ? { open, foodWorld: "open" as const } : {}), ...(focus ? { focus } : {}), ...(cuisine ? { cuisine } : {}),
+    }) };
+  });
+}
+
 export function planDay(
   date: string, slots: readonly DaySlot[], foods: readonly Food[] | Readonly<Record<string, Food>>,
   overrides?: OccasionOverrides, evidence?: MealEvidence | null, taste?: TasteValues,
   open?: OpenRanking, focus?: FocusRanking, cuisine?: CuisineRanking, quick?: QuickRanking,
 ): DayPlan {
-  const ordered = inClockOrder(slots).filter((s) => s.target.kcal > 0 && s.target.protein > 0);
-  if (!ordered.length) return { plates: [], shortages: [], misses: [] };
-  if (evidence === null) return { plates: [], misses: [], shortages: ordered.map((s) => ({ slot: s.id, shortage: { missing: [], reason: SUGGESTIONS_NEED_CONNECTION } })) };
-  const pool = generationPool(foods);
-  const rankings = ordered.map((slot) => {
-    const occasion = slot.occasion ?? occasionAt(slot.clock, { slot: slot.id, overrides });
-    return rankPlates({
-      date, slot: slot.id, occasion, untimed: isUntimed(occasion, slot.clock), target: slot.target, foods: pool,
-      ...(evidence ? { evidence } : {}), ...(hasTasteValues(taste) ? { taste } : {}),
-      ...(open ? { open, foodWorld: "open" as const } : {}), ...(focus ? { focus } : {}), ...(cuisine ? { cuisine } : {}),
-    });
-  });
+  if (evidence === null) return { plates: [], misses: [], shortages: plannable(slots).map((s) => ({ slot: s.id, shortage: { missing: [], reason: SUGGESTIONS_NEED_CONNECTION } })) };
+  const rankings = rankDay(date, slots, foods, overrides, evidence, taste, open, focus, cuisine);
+  return layDay(rankings, pickDay(rankings, focus, quick));
+}
+
+/** One plate for each ranked slot, or null where no plate exists. */
+export function pickDay(rankings: readonly RankedSlot[], focus?: FocusRanking, quick?: QuickRanking): (Plate | null)[] {
   const choices: Choice[] = rankings.map((r) => new Map(bestPerAnchor(r.plates).filter((p) => p.anchorKey !== null).map((p) => [p.anchorKey!, p])));
   const value = focus ? focusValue : scoreValue;
   const order = focus ? byFocus : byScore;
   const keys = solve(choices, value);
   const picked = choices.map((c, i) => (keys[i] !== null ? c.get(keys[i]!)! : [...c.values()].sort(order)[0] ?? rankings[i].plates.find((p) => p.anchorKey === null) ?? null));
-  const final = quick ? quickDay(picked, rankings, quickFit(quick), value) : picked;
+  return quick ? quickDay(picked, rankings, quickFit(quick), value) : picked;
+}
+
+export function layDay(rankings: readonly RankedSlot[], plates: readonly (Plate | null)[]): DayPlan {
   const plan: DayPlan = { plates: [], shortages: [], misses: [] };
-  ordered.forEach((slot, i) => {
-    const plate = final[i];
+  rankings.forEach(({ slot }, i) => {
+    const plate = plates[i];
     if (!plate) { plan.shortages.push({ slot: slot.id, shortage: rankings[i].shortage ?? { missing: ["anchor"], reason: "No plate fits this meal inside usual portions" } }); return; }
     plan.plates.push({ slot: slot.id, plate });
     if (!plate.fits) plan.misses.push({ slot: slot.id, reason: plate.macros.protein < slot.target.protein * 0.9 ? "These foods can’t reach this meal’s protein in usual portions" : "These foods can’t match this meal’s calories in usual portions" });
