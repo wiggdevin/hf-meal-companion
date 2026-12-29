@@ -281,7 +281,8 @@ pnpm exec tsx scripts/annotate-policy-categories.ts --commit --categories-only  
 ```
 
 `--categories-only` leaves a row as it is when it was never sorted or would lose a key, since either write clears it
-for bans. Without `--categories-only`, `--commit` writes every difference and also starts the facet pass, which asks a paid model about every food without stored
+for bans. Each write applies only if the row's name, category and keys are still the ones read; the others are
+counted as skipped, so run it again. Without `--categories-only`, `--commit` writes every difference and also starts the facet pass, which asks a paid model about every food without stored
 answers (about 41M tokens in the dry run of 2026-10-17).
 
 The script is idempotent: it computes the keys for every active revision, reports the count per key

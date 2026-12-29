@@ -15,6 +15,7 @@ type RevisionRow = { id: number; catalog_food_id: number; description: string; b
   catalog_portions: { seq: number; description: string | null; is_default: boolean }[] };
 const sameKeys = (a: string[] | null, b: string[]) =>
   a !== null && a.length === b.length && [...a].sort().every((v, i) => v === [...b].sort()[i]);
+const textArray = (values: string[]) => `{${values.map((v) => JSON.stringify(v)).join(",")}}`;
 const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 async function main(): Promise<void> {
   const argv = process.argv.slice(2).filter((a) => a !== CHILD);
@@ -55,11 +56,19 @@ async function main(): Promise<void> {
   }
   if (!commit) console.log("dry run: nothing written (pass --commit to write)");
   else {
+    let written = 0;
     for (const { row, keys } of changed) {
-      const { error } = await admin.from("catalog_food_revisions").update({ policy_categories: keys }).eq("id", row.id);
+      // Only where the row still holds what the keys were worked out from: a provider refresh can rewrite a revision.
+      let update = admin.from("catalog_food_revisions").update({ policy_categories: keys })
+        .eq("id", row.id).eq("description", row.description);
+      update = row.category === null ? update.is("category", null) : update.eq("category", row.category);
+      update = row.policy_categories === null ? update.is("policy_categories", null)
+        : update.eq("policy_categories", textArray(row.policy_categories) as never);
+      const { data, error } = await update.select("id");
       if (error) throw new Error(`update failed for revision ${row.id}: ${error.message}`);
+      written += data.length;
     }
-    console.log(`annotated ${changed.length} revision(s)`);
+    console.log(`annotated ${written} revision(s), skipped ${changed.length - written} changed since they were read`);
   }
   if (categoriesOnly) return console.log("facet pass: left out (--categories-only)");
   const { ensureFacets } = await import("@/lib/foods/facet-warm");
