@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { currentAccountOrNull } from "@/lib/device/account";
-import { catalogSearchEnabled, type CatalogRow } from "@/lib/catalog-client";
+import { catalogSearchEnabled, getFoodDetail, type CatalogRow } from "@/lib/catalog-client";
 import { getRevision } from "@/lib/db/catalog-cache";
 import { dbFood } from "@/lib/food-db";
 import { adoptedSnapshot, adoptBundledFood, type AdoptedSnapshot } from "@/lib/foods/adopt-client";
@@ -49,10 +49,25 @@ export async function readAdoptedBundledFood(foodRefId: string): Promise<Adopted
   } catch { return undefined; }
 }
 
+/** For an ingredient this phone never cached. Only the revision the recipe saved names it or gives it calories. */
+async function seededFromCatalog(draft: RecipeDraft): Promise<RecipeDraft> {
+  const h = currentAccountOrNull();
+  if (h === null) return draft;
+  try {
+    const ref = await withAccount(h, () => browserClient().from("food_refs").select("catalog_food_id").eq("id", draft.foodRefId).single());
+    const catalogFoodId = (ref.data as { catalog_food_id?: unknown } | null)?.catalog_food_id;
+    if (ref.error || typeof catalogFoodId !== "number") return draft;
+    const found = await getFoodDetail(catalogFoodId, { account: h });
+    if (found.kind !== "ok" || found.detail.revisionId !== draft.foodRevisionId) return draft;
+    const { description, per100g } = found.detail;
+    return { ...draft, name: description, per100g: Object.fromEntries(Object.entries(per100g).map(([k, v]) => [k, v.amount])) };
+  } catch { return draft; }
+}
+
 export async function seededDraft(draft: RecipeDraft, readAdopted: ReadAdopted = readAdoptedBundledFood): Promise<RecipeDraft> {
   if (draft.foodRevisionId != null) {
     const cached = await getRevision(draft.foodRevisionId);
-    return cached ? { ...draft, name: cached.description } : draft;
+    return cached ? { ...draft, name: cached.description } : seededFromCatalog(draft);
   }
   const found = (await adoptedSnapshot(draft.foodRefId)) ?? (await readAdopted(draft.foodRefId));
   return found ? { ...draft, name: found.name, per100g: found.per100g } : draft;
@@ -92,13 +107,12 @@ export function useRecipeSheet({ recipe, onSaved }: { recipe?: RecipeRow; onSave
     const seed = (recipe?.items ?? []).map(draftFromWire);
     if (!seed.length) return;
     let live = true;
-    void Promise.all(seed.map((d) => seededDraft(d))).then((named) => {
+    // Each line is filled as its own food is read, and only from the revision that line saved.
+    for (const d of seed) void seededDraft(d).then((s) => {
       if (!live) return;
-      const byRef = new Map(named.map((d) => [d.foodRefId, d]));
-      setSheet((prev) => ({ ...prev, items: prev.items.map((item) => {
-        const s = byRef.get(item.foodRefId);
-        return !s || item.name !== PLACEHOLDER_NAME ? item : { ...item, name: s.name, per100g: s.per100g ?? item.per100g };
-      }) }));
+      setSheet((prev) => ({ ...prev, items: prev.items.map((item) =>
+        item.name !== PLACEHOLDER_NAME || item.foodRefId !== s.foodRefId || item.foodRevisionId !== s.foodRevisionId
+          ? item : { ...item, name: s.name, per100g: s.per100g ?? item.per100g }) }));
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

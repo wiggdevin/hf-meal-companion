@@ -34,3 +34,8 @@ export function reasonLabel(reason: string | null | undefined, fallback = "Off y
   const facet = facetKey(code);
   return facet !== null ? FACET_LABEL[facet] ?? fallback : fallback;
 }
+
+const FLAG_WORDS: Record<string, string> = { avoid_list: "your Avoid list", fish_seafood: "fish or seafood", animal_product: "animal products" };
+/** Words for stored off-plan flags, which carry no `allergen:` or `rule:` prefix. */
+export const flagWords = (flags: readonly string[]): string =>
+  [...new Set(flags.map((flag) => { const key = flag.replace(/^contains_/, ""); return FLAG_WORDS[key] ?? words(key); }))].join(", ");

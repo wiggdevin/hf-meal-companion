@@ -11,7 +11,11 @@ export type CachedRevision = {
   per100g?: { kcal: number | null; protein: number | null; carbs: number | null; fat: number | null } | null;
   servingPortions?: Portion[]; defaultPortion?: Portion | null;
   gtin14?: string; food_ref_id?: string; allergen_tags?: string[]; policy?: PolicyVerdict;
+  /** Absent on rows saved before it was kept; null when the product has no list. */
+  ingredients_text?: string | null;
   rules_epoch?: number; membership_epoch?: number; verdict_epoch?: number; cached_at: string;
+  /** When the scan was answered, once later details have moved `cached_at` on. */
+  scanned_at?: string;
 };
 export async function getRevision(id: number, h: AccountHandle = accountHandle()): Promise<CachedRevision | undefined> {
   const row = (await (await openAccountDb(h)).get(CATALOG_STORE, id)) as CachedRevision | undefined;
@@ -29,6 +33,16 @@ export async function putRevision(row: CachedRevision, h: AccountHandle = accoun
   const db = await openAccountDb(h);
   assertCurrent(h);
   await db.put(CATALOG_STORE, row);
+}
+/** Read and write in one transaction, so a scan saved in between is not written over. */
+export async function updateRevision(id: number, next: (old?: CachedRevision) => CachedRevision, h: AccountHandle = accountHandle()): Promise<CachedRevision> {
+  const db = await openAccountDb(h);
+  assertCurrent(h);
+  const tx = db.transaction(CATALOG_STORE, "readwrite");
+  const row = next((await tx.store.get(id)) as CachedRevision | undefined);
+  await tx.store.put(row);
+  await tx.done;
+  return row;
 }
 /** Evict only barcode-cached rows (`gtin14 !== undefined`), keeping search-detail rows intact. */
 export async function evictOlderThan(days: number, now: number = Date.now(), h: AccountHandle = accountHandle()): Promise<number> {
