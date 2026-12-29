@@ -81,11 +81,14 @@ function concentrateQuestion(hit: FoodHit, grams: number): string | null {
 async function groundItem(
   userId: string, item: { name: string; grams?: number }, profile: ConstraintProfile, ports: GroundActionPorts, logged: boolean,
 ): Promise<GroundedActionItem | { question: string } | typeof NOT_FOUND> {
-  // A meal of a plan takes a match of the top 3 that has a household portion, and records and checks that one. For a meal log, for one
-  // food added to a slot, for a recipe (`logged`) and for the person's own food, the best hit is the food, with its own allergens and marks. Without grams it takes its household portion, or else
+  // A meal of a plan takes a match of the top 3 that has a household portion, and records and checks that one. The best hit is the
+  // food, with its own allergens and marks, for a meal log, one food added to a slot or a recipe (`logged`), for the person's own
+  // food, and when it is blocked: a blocked food is never swapped for another. Without grams it takes its household portion, or else
   // the one of another hit with the same preparation. A concentrate borrows none.
   const usable = (await ports.searchFoods(userId, item.name, item.grams === undefined ? 3 : 1)).filter((r) => r.foodRefId !== null);
-  const first = usable[0], own = first?.catalogFoodRevisionId === null, keepsFirst = logged || own;
+  const first = usable[0], own = first?.catalogFoodRevisionId === null;
+  const blocked = first && (await groundNamedFood(userId, item.name, null, profile, ports, first))?.verdict === "blocked";
+  const keepsFirst = logged || own || blocked;
   const sized = item.grams === undefined && first ? usable.find((r) => !keepsFirst ? (r.portionGrams ?? 0) > 0
     : fitsServing(first, r.portionGrams ?? 0) && (r === first || (!concentrated(first.name) && samePreparation(first, r)))) : first;
   const hit = keepsFirst ? first && { ...first, portionGrams: sized?.portionGrams ?? null, portionLabel: sized?.portionLabel ?? null } : sized ?? first;

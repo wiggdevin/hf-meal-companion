@@ -37,3 +37,21 @@ describe("one food added without an amount", () => {
     }
   });
 });
+
+const setMeal = { kind: "set_slot_meal", from: "2027-01-05", through: "2027-01-05", slot: "meal-1", items: [{ name: "jerky" }] };
+const planMeals = { kind: "plan_meals", meals: [{ date: "2027-01-05", slot: "meal-1", title: "Jerky", items: [{ name: "jerky" }] }] };
+
+describe("a meal planned without an amount", () => {
+  it("never replaces a best match that is blocked or on Avoid", async () => {
+    const plain = row(1, "Beef jerky", 410), avoided = { ...TEST_PROFILE, avoid_food_ref_ids: [plain.foodRefId!] };
+    const dairy = { ...TEST_PROFILE, avoid_allergens: ["dairy"] };
+    const cases: [FoodHit, typeof TEST_PROFILE][] = [[blockedBeef, TEST_PROFILE], [plain, avoided], [{ ...plain, allergenTags: ["dairy"] }, dairy]];
+    for (const [first, profile] of cases) {
+      for (const input of [setMeal, planMeals]) {
+        const actions = await ground(input, [first, turkey], profile);
+        expect(actions, input.kind).toMatchObject([{ flagged: ["jerky"] }]);
+        expect(refusePlanBlocked(actions).actions, input.kind).toEqual([]);
+      }
+    }
+  });
+});
