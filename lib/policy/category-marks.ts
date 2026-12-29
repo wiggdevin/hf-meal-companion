@@ -20,12 +20,17 @@ const thingIn = (key: Listed, things: readonly string[]) =>
 /** The two categories that an ingredient list shows. It can only add one, never clear it. */
 export const listedInCategory = (key: Listed, ingredientsText: string | null | undefined): boolean =>
   thingIn(key, listedThings(ingredientsText));
-/** Low FODMAP holds the powder, granule and salt forms too, which the category leaves out. A food's name counts when it names one. */
+/** A ban on onion and garlic, and low FODMAP, hold the powder, granule, salt and flavour forms too, which the category
+ *  leaves out. A food's name counts when it names one. */
 const POWDER_WORDS = /\b(?:powder(?:s|ed)?|granulated|granules|salt)\b/g;
+// No word boundary in front: "GarlicPowder" and "nonflavored" name the form too.
+const ALLIUM_FORMS = /(?:powder(?:s|ed)?|granulated|granulates?|granules?|salts?|flavou?r\w*)\b/g;
 const NAMES_POWDER = /\b(?:onion|garlic|shallot|leek|scallion|chive)s?[\s-]*(?:powders?|granules|salt)\b|\b(?:powdered|granulated)\s+(?:onion|garlic)/i;
 export function listedForLowFodmap(key: Listed, e: { foodName?: string | null; ingredientsText?: string | null }): boolean {
-  const name = e.foodName && NAMES_POWDER.test(e.foodName) ? e.foodName : null;
-  return [e.ingredientsText, name].some((text) => thingIn(key, listedThings(text).map((thing) => thing.replace(POWDER_WORDS, " "))));
+  const [words, named] = key === "onion_garlic"
+    ? [ALLIUM_FORMS, new RegExp(ALLIUM_FORMS.source, "i")] : [POWDER_WORDS, NAMES_POWDER];
+  const name = e.foodName && named.test(e.foodName) ? e.foodName : null;
+  return [e.ingredientsText, name].some((text) => thingIn(key, listedThings(text).map((thing) => thing.replace(words, " "))));
 }
 export function categoryMarks(
   bannedCategories: readonly string[], e: PolicyEvidence,
@@ -38,7 +43,8 @@ export function categoryMarks(
   const known: ReadonlySet<string> = new Set(POLICY_CATEGORY_KEYS);
   const found = new Set(present.map((m) => normalize(m.facet)));
   for (const key of ["onion_garlic", "beans"] as const) {
-    if (!configured.has(key) || found.has(key) || !listedInCategory(key, e.ingredientsText)) continue;
+    if (!configured.has(key) || found.has(key)) continue;
+    if (!listedInCategory(key, e.ingredientsText) && !(key === "onion_garlic" && listedForLowFodmap(key, e))) continue;
     present.push({ facet: key, source: "category", outcome: "present" });
     found.add(key);
   }

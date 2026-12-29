@@ -2,6 +2,7 @@
 import { listedForLowFodmap } from "@/lib/policy/category-marks";
 import { dietFacetOutcome, facetHeld, type DietEvidence } from "@/lib/policy/diet-evidence";
 import { FACET_RULES, type FacetOutcome, type PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
+import { namesHighFodmapFruit } from "@/lib/policy/fodmap-fruit";
 
 export type PreferenceMark = { facet: string; source: "ingredient" | "category"; outcome: FacetOutcome };
 const normalize = (v: string) => v.toLowerCase().trim();
@@ -14,6 +15,8 @@ export function preferenceMarks(
   const marks: PreferenceMark[] = [];
   for (const flag of flags) {
     const isVerified = verified.has(flag);
+    // A fruit can only hold: no stored category or other evidence clears it.
+    if (flag === "low_fodmap" && namesHighFodmapFruit(e)) marks.push({ facet: "high_fodmap_fruit", source: "ingredient", outcome: "present" });
     for (const rule of FACET_RULES[flag]) {
       const certified = isVerified && rule.requiresVerification === true && !facetHeld(rule.facet, e);
       const det = rule.deterministic;

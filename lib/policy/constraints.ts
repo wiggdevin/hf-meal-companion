@@ -168,7 +168,7 @@ function policyMarks(
 
 const riskier = (a: StoredAllergenEvidence, b: StoredAllergenEvidence): StoredAllergenEvidence =>
   a.level === "listed" || b.level === "listed" ? mergeEvidence(a, b)! : a.level === "no_evidence" ? a : b;
-const NON_ALLERGEN_DIET_FACETS = new Set(["meat", "pork", "beef", "fish_seafood", "animal_product", "alcohol"]);
+const NON_ALLERGEN_DIET_FACETS = new Set(["meat", "pork", "beef", "fish_seafood", "animal_product", "alcohol", "high_fodmap_fruit"]);
 function reasonFor(mark: PolicyMark): string {
   if (mark.source === "profile") return `rule:${mark.facet}`;
   if (mark.source === "avoid") return "avoid_list";
