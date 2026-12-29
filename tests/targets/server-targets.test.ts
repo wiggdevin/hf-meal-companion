@@ -273,6 +273,18 @@ describe("a weigh-in writes over the target it was made on", () => {
         .resolves.toMatchObject({ predecessor: { id: "tp" }, revision: { source: "derived" } });
       expect(fake.writes).toHaveLength(1);
     });
+    it("keeps a target approved before rows carried a source", async () => {
+      const legacy = { ...unreadable, target_source: null, authored_by: "engine_proposal" as const };
+      const fake = fakeClient(null, [legacy]);
+      await expect(writeOver(fake.client, UID_A, first, "t1", before)).rejects.toMatchObject({ status: 409, code: "own_target" });
+      expect(fake.writes).toEqual([]);
+    });
+    it("matches the expected id whatever its letter case, as the database does", async () => {
+      const fake = fakeClient(null, [baseProfile({ id: "3f1b1a2c-0000-4000-8000-0000000000a1", rev: 1 })]);
+      await expect(writeOver(fake.client, UID_A, first, "3F1B1A2C-0000-4000-8000-0000000000A1"))
+        .resolves.toMatchObject({ revision: { source: "derived" } });
+      expect(fake.writes).toHaveLength(1);
+    });
     it("gives up with a retryable answer when the target never stops changing", async () => {
       const fake = fakeClient(null, []);
       fake.beforeWrite = (n) => { fake.targets.push({ ...unreadable, id: `u${n}`, rev: 10 + n }); };

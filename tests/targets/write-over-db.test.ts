@@ -38,6 +38,10 @@ describe(`${MIGRATION} (static)`, () => {
     expect(up).toContain("set local lock_timeout = '3s';");
     expectRevoked(up, [SIG]);
     expect(up.match(/create or replace function/g)).toHaveLength(1);
+    // Settings lock, then target lock: the other order could deadlock with the checked writer.
+    expect(up.match(/pg_advisory_xact_lock\(hashtextextended\([^,]*, 0\)\)/g)).toEqual([
+      "pg_advisory_xact_lock(hashtextextended(p_user_id::text || ':user_settings:settings', 0))",
+      "pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0))"]);
     expect(up).not.toMatch(/drop |alter |grant [^;]*\bto\b[^;]*\b(authenticated|anon|public)\b/i);
     expect(down).toBe(`set local lock_timeout = '3s'; drop function if exists public.${SIG}; `);
   });
@@ -88,12 +92,16 @@ run("write_target_revision_over_checked", () => {
     expect((await over(row, null)).data).toEqual({ conflict: true, active_id: id });
     expect((await over(row, id)).data).toMatchObject({ id });
     expect(await rows()).toHaveLength(1);
+    // Two revisions on one day: the later one is in force.
+    const next = ((await over(dbRow({ request_id: uuid() }), id)).data as { id: string }).id;
+    expect((await over(dbRow({ request_id: uuid() }), id)).data).toEqual({ conflict: true, active_id: next });
   });
   it("writes a pair together, and nothing over another target", async () => {
     const pred = () => dbRow({ request_id: uuid(), effective_from: "2026-09-30" });
     const out = await over(dbRow({ request_id: uuid() }), null, pred());
     expect(out.error).toBeNull();
-    const { revision } = out.data as { predecessor: { id: string }; revision: { id: string } };
+    const { predecessor, revision } = out.data as { predecessor: { id: string }; revision: { id: string } };
+    expect([predecessor.id, revision.id]).toEqual((await rows()).map((r) => (r as unknown as { id: string }).id));
     expect((await rows()).map((r) => r.effective_from)).toEqual(["2026-09-30", "2026-10-03"]);
     for (const expected of [null, uuid()]) {
       expect((await over(dbRow({ request_id: uuid() }), expected, pred())).data).toEqual({ conflict: true, active_id: revision.id });
@@ -114,6 +122,12 @@ run("write_target_revision_over_checked", () => {
       expect((await over(dbRow(), id)).data).toEqual({ conflict: true, active_id: id });
       expect(await rows()).toHaveLength(1);
     }
+  });
+  it.skipIf(!HAS_DB)("never writes over a target approved before rows carried a source", async () => {
+    const id = await first();
+    runSql(`update target_profiles set authored_by = 'engine_proposal', target_source = null where id = '${id}';`);
+    expect((await over(dbRow(), id)).data).toEqual({ conflict: true, active_id: id });
+    expect(await rows()).toHaveLength(1);
   });
   it("is not held back by a later-dated target", async () => {
     const later = await first({ effective_from: "2026-10-10" });
@@ -147,6 +161,18 @@ run("write_target_revision_over_checked", () => {
       expect(out.data).toEqual({ conflict: true, active_id: held.answer.revision?.id ?? held.answer.id });
       expect(await rows()).toHaveLength(pred ? 2 : 1);
     });
+  // write_target_revision takes the target lock only, so this holds the wrapper to taking it before it reads.
+  it.skipIf(!HAS_DB)("waits for a writer that holds only the target lock, then refuses", async () => {
+    const held = await holdOpen(`write_target_revision('${userId}', '${JSON.stringify(dbRow({ request_id: uuid() }))}'::jsonb)`);
+    let settled = false;
+    const second = over(dbRow({ request_id: uuid() }), null).then((out) => { settled = true; return out; });
+    try {
+      for (let poll = 0; poll < 100 && !settled && lockWaiters() === 0; poll += 1) await sleep(50);
+      expect([lockWaiters(), settled]).toEqual([1, false]);
+    } finally { await held.commit(); }
+    expect((await second).data).toEqual({ conflict: true, active_id: held.answer.id });
+    expect(await rows()).toHaveLength(1);
+  });
   it("leaves the older phone's writers working", async () => {
     const id = await first();
     const pair = await admin.rpc("write_target_revision_checked", { p_user_id: userId, p_row: dbRow(), p_predecessor: dbRow() });

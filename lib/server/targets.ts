@@ -109,12 +109,15 @@ type WrittenSet = { revision: TargetRevision; predecessor?: TargetRevision };
 export async function writeTargetRevisionOver(
   client: SupabaseClient, userId: string, write: TargetRevisionWrite, expectedId: string | null, predecessor?: TargetRevisionWrite,
 ): Promise<(WrittenSet & { newer?: undefined }) | { revision?: undefined; newer: TargetRevision }> {
+  // The database compares ids without regard to letter case.
+  const expected = expectedId?.toLowerCase() ?? null;
   // Again only when another write landed between the read and the write.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const active = await activeProfile(client, userId, write.input.today), held = active && targetRevisionFromProfile(active);
-    if (held && (active.id !== expectedId || isOwnTarget(held))) return { newer: held };
+    if (held && (active.id !== expected || isOwnTarget(held))) return { newer: held };
     // A row of the person's own that cannot be read cannot be sent back, so the write is refused.
-    if (!held && (active?.target_source === "manual" || active?.target_source === "proposal")) throw new HttpError(409, "own_target", "Your own target was kept. You can change it in Settings, under Body & targets.");
+    // `authored_by` marks an approval from before rows carried `target_source`.
+    if (!held && (active?.target_source === "manual" || active?.target_source === "proposal" || active?.authored_by === "engine_proposal")) throw new HttpError(409, "own_target", "Your own target was kept. You can change it in Settings, under Body & targets.");
     const written = await writeTargetRevisionSet(client, userId, write, predecessor, { id: active?.id ?? null });
     if (written) return written;
   }

@@ -10,7 +10,8 @@
 -- p_row's effective date and writes through write_target_revision_checked, with every check that
 -- function makes, only when
 --   - that revision's id is p_expected_id (null = none is in force on that date yet), and
---   - it is not the person's own by target_source (manual, or an approved proposal).
+--   - it is not the person's own: target_source manual or proposal, or authored_by engine_proposal
+--     (an approval from before rows carried target_source).
 -- Otherwise it writes nothing and returns {"conflict": true, "active_id": ...}. A later-dated
 -- revision is not a conflict: the app writes its own day under one.
 -- The app also holds a revision made by another formula (lib/profile/derive.ts isOwnTarget). It
@@ -35,15 +36,17 @@ as $$
 declare
   v_active uuid;
   v_source text;
+  v_author text;
 begin
   perform _sync_assert_caller(p_user_id);
   perform pg_advisory_xact_lock(hashtextextended(p_user_id::text || ':user_settings:settings', 0));
   perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
-  select id, target_source into v_active, v_source from target_profiles
+  select id, target_source, authored_by into v_active, v_source, v_author from target_profiles
     where user_id = p_user_id and effective_from <= (p_row->>'effective_from')::date
     order by effective_from desc, rev desc
     limit 1;
-  if v_active is distinct from p_expected_id or coalesce(v_source in ('manual', 'proposal'), false) then
+  if v_active is distinct from p_expected_id or coalesce(v_source in ('manual', 'proposal'), false)
+     or v_author is not distinct from 'engine_proposal' then
     return jsonb_build_object('conflict', true, 'active_id', v_active);
   end if;
   return write_target_revision_checked(p_user_id, p_row, p_predecessor);

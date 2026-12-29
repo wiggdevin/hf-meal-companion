@@ -121,7 +121,7 @@ export function fakeClient(
       return { data: { conflict: true, active_id: active?.id ?? null }, error: null };
     }
     if (over && ((active?.id ?? null) !== args.p_expected_id
-      || active?.target_source === "manual" || active?.target_source === "proposal")) {
+      || active?.target_source === "manual" || active?.target_source === "proposal" || active?.authored_by === "engine_proposal")) {
       fake.conflicts += 1;
       return { data: { conflict: true, active_id: active?.id ?? null }, error: null };
     }
