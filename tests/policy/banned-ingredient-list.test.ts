@@ -14,6 +14,7 @@ it.each([
   ["beans", "Water, black beans in vegetable oil (soybean), salt."],
   ["beans", "Chili (water, vanilla, pinto beans)."],
   ["beans", "Water, black beans in soybean oil."],
+  ["beans", "Water, yellow split\npeas, salt."],
   ["beans", "Water, pinto beans with green beans, salt."],
   ["onion_garlic", "Water, garlic, salt."],
   ["onion_garlic", "Seasoning (garlic, salt)."],
