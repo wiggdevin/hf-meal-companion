@@ -154,3 +154,11 @@ describe("a number with a thousands comma", () => {
     expect([boughtName("Flour, 1,000 g bag"), boughtName("Yogurt, 1,000 g, large")]).toEqual(["Flour, 1,000 g bag", "Yogurt, 1,000 g"]);
   });
 });
+
+describe("a focus started after the open list's last day", () => {
+  it("lasts until the end of today where the person is, not until a time already gone", () => {
+    const now = new Date("2026-12-28T02:00:00.000Z"); // The 28th, 11:00 in Tokyo.
+    expect(defaultFocusEnd(now, "2026-12-27", "Asia/Tokyo")).toBe("2026-12-28T14:59:59.999Z");
+    expect(defaultFocusEnd(now, "2026-12-27", "America/Los_Angeles")).toBe("2026-12-28T07:59:59.999Z");
+  });
+});
