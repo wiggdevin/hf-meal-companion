@@ -346,12 +346,12 @@ describe("a generative card inside a coach turn", () => {
   const DISHES = ["Tempeh stir fry", "Hummus plate", "Edamame cup", "Lentils and carrots", "Couscous mix", "Falafel bowl", "Quinoa with spinach"];
 
   it("checks every choice of a question on its own, the last one as well as the first", async () => {
-    const known = (...more: [string, boolean][]) => Object.fromEntries([...DISHES.map((dish) => [dish.toLowerCase(), false] as const), ...more]), ask = question(...DISHES, "Halloumi stack");
-    const fine = await shownTo("dairy", known(["halloumi stack", false]), ask);
+    const known = (...more: [string, boolean][]) => Object.fromEntries([...DISHES.map((dish) => [dish.toLowerCase(), false] as const), ...more]), ask = question(...DISHES, "Jackfruit stack");
+    const fine = await shownTo("dairy", known(["jackfruit stack", false]), ask);
     expect([fine.kinds, fine.looked.length <= CARD_LOOKUPS]).toEqual([["ui"], true]);
-    expect((await shownTo("dairy", known(["halloumi stack", true]), ask)).kinds).toEqual([]);
+    expect((await shownTo("dairy", known(["jackfruit stack", true]), ask)).kinds).toEqual([]);
     // A dish that nobody knows is held back, also when a word of it is a food.
-    expect((await shownTo("dairy", known(["halloumi", false]), ask)).kinds).toEqual([]);
+    expect((await shownTo("dairy", known(["jackfruit", false]), ask)).kinds).toEqual([]);
   });
 
   it("reads a long note to its last word", async () => {

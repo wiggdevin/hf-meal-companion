@@ -12,7 +12,7 @@ const list = (s: string) => s.split("|");
 export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
   dairy: {
     label: "dairy", major: true, facets: ["contains_dairy"],
-    keywords: list("dairy|milk|milks|cheese|cheeses|butter|buttermilk|cream|whey|casein|caseinate|caseinates|butterfat|yogurt|yoghurt|lactose|ghee|kefir|curd|curds|lactalbumin|lactoglobulin|paneer|ricotta|mozzarella|parmesan|cheddar|milkfat|feta|burrata|brie|gouda|mascarpone"),
+    keywords: list("dairy|milk|milks|cheese|cheeses|butter|buttermilk|cream|whey|casein|caseinate|caseinates|butterfat|yogurt|yoghurt|lactose|ghee|kefir|curd|curds|lactalbumin|lactoglobulin|paneer|ricotta|mozzarella|parmesan|cheddar|milkfat|feta|burrata|brie|gouda|mascarpone|provolone|camembert|gruyere|gruyère|emmental|pecorino|gorgonzola|asiago|havarti|manchego|muenster|halloumi"),
     exclusions: list("cocoa butter|cacao butter|shea butter|peanut butter|nut butter|almond butter|cashew butter|seed butter|sesame butter|apple butter|cream of tartar|coconut milk|coconut cream|almond milk|oat milk|soy milk|soya milk|rice milk|cashew milk|milk thistle|butternut|cream of wheat|cream of rice"),
   },
   egg: { label: "egg", major: true, facets: ["contains_egg"], keywords: list("egg|eggs|albumen|albumin|ovalbumin|lysozyme|mayonnaise|meringue|yolk|yolks") },
@@ -25,7 +25,7 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
   },
   fish: {
     label: "fish", major: true, facets: ["fish_seafood"],
-    keywords: list("fish|anchovy|anchovies|salmon|tuna|cod|haddock|pollock|tilapia|sardine|sardines|mackerel|trout|halibut|bass|herring|catfish|swordfish|snapper|flounder|sole|worcestershire"),
+    keywords: list("fish|anchovy|anchovies|salmon|tuna|cod|haddock|pollock|tilapia|sardine|sardines|mackerel|trout|halibut|bass|herring|catfish|swordfish|snapper|flounder|sole|hake|monkfish|pollack|mahi|worcestershire"),
   },
   sesame: { label: "sesame", major: true, facets: ["contains_sesame"], keywords: list("sesame|tahini|tahina|benne|gingelly") },
   wheat: { label: "wheat", major: true, facets: [], keywords: list("wheat|spelt|semolina|durum|farina|farro|couscous|seitan|bulgur|kamut|einkorn|emmer|triticale|wholewheat|breadcrumb|breadcrumbs") },
@@ -66,6 +66,7 @@ function nameForms(key: string): string[] {
   if (key.endsWith("ies")) forms.add(`${key.slice(0, -3)}y`);
   if (/(?:ses|xes|zes|ches|shes|oes)$/.test(key)) forms.add(key.slice(0, -2));
   if (key.endsWith("s") && !key.endsWith("ss")) forms.add(key.slice(0, -1));
+  if (/^lupine?s?$/.test(key)) return ["lupin", "lupins", "lupine", "lupines"];
   return [...forms];
 }
 
