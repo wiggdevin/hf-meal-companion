@@ -7,9 +7,10 @@ const normalize = (v: string) => v.toLowerCase().trim();
 /** The oils that a list names behind "oil" are not the bean: "vegetable oil (soybean, canola)", "soybean and/or canola oil". */
 const OIL_OF = "soya?(?:\\s?bean)?|canola|corn|cottonseed|sunflower|safflower|rapeseed|palm";
 const OIL_SOURCES = new RegExp(`\\boils?\\s*[([](?:\\s|,|/|and\\b|or\\b|${OIL_OF})+[)\\]]|\\bsoya?\\s?bean\\s+(?=(?:and/or|and|or)\\s+(?:${OIL_OF})\\s+oils?\\b)`, "g");
-/** Each thing of a list is judged on its own, so that a word beside it cannot hide it: "soybean oil, black beans". */
+/** Each thing of a list is judged on its own, also apart from what it is in or with: "black beans in soybean oil".
+ *  A word that the category leaves out still hides the thing that it describes: "refried beans", "garlic pickles". */
 const listedThings = (text: string | null | undefined): string[] =>
-  (text ?? "").toLowerCase().replace(OIL_SOURCES, " ").split(/[,;:.()[\]\n/&]|\band\b|\bor\b/);
+  (text ?? "").toLowerCase().replace(OIL_SOURCES, " ").split(/[,;:.()[\]\n/&]|\b(?:and|or|in|with)\b/);
 type Listed = "onion_garlic" | "beans";
 const thingIn = (key: Listed, things: readonly string[]) =>
   things.some((thing) => policyCategoriesFor({ description: thing, category: null }).includes(key));
