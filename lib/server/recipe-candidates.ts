@@ -138,7 +138,6 @@ async function accountContext(client: SupabaseClient, userId: string, recipes: r
   const avoid = { refIds: [...new Set([...marked.refIds, ...ruled.catalogRefIds])], names: [...new Set([...marked.names, ...ruled.names])] };
   const foodDbIds = avoidedFoodDbIds(avoid.names);
   const diet = readDietFlags(settings.data?.diet_prefs);
-  if (!diet.readable) throw policyUnavailable(new Error("diet choices unreadable"));
   const flags = recipeFlagsFrom(settings.data?.diet_prefs);
   const forRecipe = (recipe: CatalogRecipe): RecipeEligibilityInput => ({
     profile: policy.profile, explicitAvoidFoodRefIds: avoid.refIds, explicitAvoidNames: avoid.names,
@@ -167,11 +166,17 @@ async function accountContext(client: SupabaseClient, userId: string, recipes: r
     }),
   });
   return {
-    forRecipe, rulesFingerprint, withCatalogNames, preferenceFlags: [...flags] as string[],
+    forRecipe, rulesFingerprint, withCatalogNames, preferenceFlags: [...flags] as string[], unread: !diet.readable,
     favoriteRecipeIds: (stars.data ?? []).map((row) => row.recipe_id),
     favoriteFoodRefIds: (foodStars.data ?? []).map((row) => row.food_ref_id),
   };
 }
+/** Under a damaged list of diet choices a recipe keeps its blocks and is never cleared. */
+const held = <R extends RecipeCandidate>(recipe: R): R => ({ ...recipe, eligibility: {
+  status: recipe.eligibility.status === "eligible" ? "unknown" : recipe.eligibility.status,
+  reasons: [...recipe.eligibility.reasons, { code: "rules_unavailable", message: UNCHECKED }],
+} });
+const unreadDiet = () => policyUnavailable(new Error("diet choices unreadable"));
 function boundedTaste(readTaste?: TasteRead): Promise<RecipeTaste | undefined> {
   if (!readTaste) return Promise.resolve(undefined);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -199,6 +204,7 @@ export async function loadRecipeCandidates(
 ): Promise<AccountRecipeCandidates> {
   const recipes = await searchCatalog(client, search);
   const [account, taste] = await Promise.all([accountContext(client, userId, recipes, asOf), boundedTaste(readTaste)]);
+  if (account.unread) throw unreadDiet();
   const found = rankFound(recipes, search, account, taste);
   return {
     candidates: found.candidates.map(account.withCatalogNames), noResultReasons: found.noResultReasons,
@@ -217,6 +223,8 @@ export async function loadMarkedRecipeCandidates(
       noResultReasons: [mark.reason, ...found.noResultReasons], exactMatch: found.exactMatch, rulesFingerprint: null };
   }
   const found = rankFound(recipes, search, account, await tasteRead);
+  if (account.unread) return { candidates: found.candidates.map((r) => withRuleMark(held(account.withCatalogNames(r)))),
+    noResultReasons: [UNCHECKED, ...found.noResultReasons], exactMatch: found.exactMatch, rulesFingerprint: null };
   return { candidates: found.candidates.map((r) => withRuleMark(account.withCatalogNames(r))),
     noResultReasons: found.noResultReasons, exactMatch: found.exactMatch,
     rulesFingerprint: account.rulesFingerprint, preferenceFlags: account.preferenceFlags };
@@ -227,6 +235,10 @@ async function loadDetail(client: SupabaseClient, userId: string, id: string, as
   try {
     const account = await accountContext(client, userId, [recipe], asOf);
     const eligible = account.withCatalogNames(withRecipeEligibility(recipe, account.forRecipe(recipe)));
+    if (account.unread) {
+      if (!marked) throw unreadDiet();
+      return { recipe: withRuleMark(held(eligible)), rulesFingerprint: null };
+    }
     return { recipe: marked ? withRuleMark(eligible) : eligible, rulesFingerprint: account.rulesFingerprint, preferenceFlags: account.preferenceFlags };
   } catch (error) {
     if (!marked) throw error;
@@ -289,7 +301,7 @@ export async function acceptedSelectionRuleMarks(
     for (const s of selections) marks.set(s.id, { verdict: "unknown", reason });
     return marks;
   }
-  marks.preferenceFlags = [...account.preferenceFlags];
+  if (!account.unread) marks.preferenceFlags = [...account.preferenceFlags];
   const byRevision = new Map(recipes.map((r) => [r.revisionId, r]));
   for (const selection of selections) {
     // Fail closed: unknown until eligibility and substituted-line checks both succeed.
@@ -297,7 +309,8 @@ export async function acceptedSelectionRuleMarks(
     const recipe = byRevision.get(selection.recipeRevisionId);
     if (!recipe) continue;
     try {
-      const verdict = ruleMarkFromEligibility(recipeEligibility(recipe, account.forRecipe(recipe)));
+      const judged = withRecipeEligibility(recipe, account.forRecipe(recipe));
+      const verdict = ruleMarkFromEligibility((account.unread ? held(judged) : judged).eligibility);
       if (verdict !== null) { marks.set(selection.id, verdict); continue; }
       marks.set(selection.id, hasUnjudgedLine(recipe, selection.ingredientSnapshot) ? { verdict: "unknown", reason: SUBSTITUTED } : null);
     } catch { /* Keep unknown mark. */ }
