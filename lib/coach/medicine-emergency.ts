@@ -39,7 +39,7 @@ const DOSE_TAKEN = /\b(?:took|taken|swallowed|popped|injected|dosed|bolused|pump
 /** "Took a walk" takes nothing. */
 const ACTIVITY = /\btook (?:a|an|my) (?:(?:long|short|quick|hot|cold) )?(?:walk|nap|shower|bath|break)\b/g;
 /** "The dose his doctor prescribed", with nothing after it. */
-const AS_PRESCRIBED = /\btook (?:the|his|her|their) (?:\w+ )?dose (?:that )?(?:his|her|their|the) (?:doctor|dr|pediatrician) prescribed$/;
+const AS_PRESCRIBED = /\btook (?:the|their|h\w+) (?:\w+ )?dose (?:that )?(?:the|their|h\w+) (?:doctor|dr|pediatrician) prescribed$/;
 /** Said of these alone, the thing is a medicine: "I injected twice". */
 const ITSELF = /\b(?:injected|dosed|bolused)\b/;
 /** A schedule or a second meal, not a repeat of a dose. */
