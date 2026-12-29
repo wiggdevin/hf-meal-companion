@@ -5,6 +5,7 @@ import { sameRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
 import { deriveItem, type UniverseItem } from "@/lib/foods/universe/derive";
 import { UNIVERSE } from "@/lib/foods/universe/manifest";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
+import { readDietFlags } from "@/lib/profile/stored-diet-flags";
 import { HttpError } from "@/lib/server/auth";
 import { avoidRefNames, readAvoidNames } from "@/lib/server/avoid-list";
 import { EVIDENCE_UNAVAILABLE, eligibleFoods, type EligibleFoods } from "@/lib/server/eligible-foods";
@@ -64,9 +65,10 @@ export async function candidateFoods(client: SupabaseClient, userId: string, dep
     readPolicyProfile(client, userId, deps.now?.() ?? new Date()),
     readAvoidNames(client, userId),
   ]).catch(unavailable);
-  const rawFlags = settingsRow?.diet_prefs?.flags;
+  const diet = readDietFlags(settingsRow?.diet_prefs);
+  if (!diet.readable) unavailable(new Error("diet choices unreadable"));
   const world = effectiveFoodWorld(settingsRow?.food_world, userId) as FoodWorld;
-  const flags = normalizePreferenceFlags(Array.isArray(rawFlags) ? rawFlags.filter((f): f is string => typeof f === "string") : []);
+  const flags = diet.flags;
   if (eligible.preferenceFlags === undefined || eligible.excluded.some((r) => r.reason === EVIDENCE_UNAVAILABLE)) {
     unavailable(new Error("eats evidence unavailable"));
   }

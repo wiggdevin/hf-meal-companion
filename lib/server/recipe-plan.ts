@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { z } from "zod";
+import { readDietFlags } from "@/lib/profile/stored-diet-flags";
 import { activeProfile } from "@/lib/server/targets";
 import { accountDay } from "@/lib/server/account-day";
 import { adminClient } from "@/lib/server/admin";
@@ -119,18 +120,18 @@ async function proofExpiry(client: SupabaseClient, userId: string): Promise<stri
   }
   return new Date(end).toISOString();
 }
-async function unsupportedPolicyForAccept(client: SupabaseClient, userId: string): Promise<string | null> {
+export async function unsupportedPolicyForAccept(client: SupabaseClient, userId: string): Promise<string | null> {
   const [rules, settings, profiles] = await Promise.all([
     must(client.from("constraint_profiles").select("avoid_allergens,banned_categories,conditions").eq("user_id", userId).maybeSingle()),
     must(client.from("user_settings").select("diet_prefs").eq("user_id", userId).maybeSingle()),
     must(client.from("user_dietary_profiles").select("rules").eq("user_id", userId)),]);
   const hasConstraint = [rules?.avoid_allergens, rules?.banned_categories, rules?.conditions].some((v) => Array.isArray(v) && v.length > 0);
-  const flags = (settings?.diet_prefs as { flags?: unknown } | null)?.flags;
+  const diet = readDietFlags(settings?.diet_prefs);
   const hasHard = (profiles ?? []).some((p) => (Array.isArray(p.rules) ? p.rules : []).some((raw) => {
     const r = raw as { strength?: string; confirmation?: string; hardBasis?: string | null };
     return r.strength === "never" && r.confirmation === "confirmed" && Boolean(r.hardBasis);
   }));
-  return hasConstraint || (Array.isArray(flags) && flags.length > 0) || hasHard
+  return hasConstraint || !diet.readable || diet.flags.length > 0 || hasHard
     ? "This account's food rules need revision-specific evidence before a recipe can be saved." : null;
 }
 const previewRuleRead = async <T>(read: () => Promise<T>): Promise<T> => {

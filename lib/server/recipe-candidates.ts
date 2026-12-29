@@ -10,6 +10,7 @@ import type { RecipeTaste } from "@/lib/recipes/taste-join";
 import { recipeEligibility, withRecipeEligibility, type RecipeEligibilityInput } from "@/lib/recipes/eligibility";
 import type { RuleMark } from "@/lib/types";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
+import { readDietFlags } from "@/lib/profile/stored-diet-flags";
 import { HttpError } from "@/lib/server/auth";
 import { policyCategoriesOf } from "@/lib/server/catalog";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
@@ -136,6 +137,8 @@ async function accountContext(client: SupabaseClient, userId: string, recipes: r
   const ruled = await avoidRefMatches(client, userId, policy.profile.avoid_food_ref_ids).catch((cause) => { throw policyUnavailable(cause); });
   const avoid = { refIds: [...new Set([...marked.refIds, ...ruled.catalogRefIds])], names: [...new Set([...marked.names, ...ruled.names])] };
   const foodDbIds = avoidedFoodDbIds(avoid.names);
+  const diet = readDietFlags(settings.data?.diet_prefs);
+  if (!diet.readable) throw policyUnavailable(new Error("diet choices unreadable"));
   const flags = recipeFlagsFrom(settings.data?.diet_prefs);
   const forRecipe = (recipe: CatalogRecipe): RecipeEligibilityInput => ({
     profile: policy.profile, explicitAvoidFoodRefIds: avoid.refIds, explicitAvoidNames: avoid.names,

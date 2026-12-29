@@ -16,7 +16,7 @@ import { RANKING_VERSION } from "@/lib/meals/snapshot";
 import { SNAPSHOT_V3, SNAPSHOT_V3_MAX_BYTES, snapshotV3Size, type MealSnapshotV3, type PlateRuleKey } from "@/lib/meals/snapshot-v3";
 import { tasteProfile, type TasteResult } from "@/lib/meals/taste";
 import { cuisinesFrom } from "@/lib/profile/cuisines";
-import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
+import { readDietFlags } from "@/lib/profile/stored-diet-flags";
 import { tasteFrom, type TasteDislike } from "@/lib/profile/taste";
 import type { RecipeTaste } from "@/lib/recipes/taste-join";
 import { HttpError } from "@/lib/server/auth";
@@ -73,11 +73,12 @@ const scoresOf = (occasion: Record<string, { score: number; source: string }>, s
 async function readOpenSettings(client: SupabaseClient, userId: string) {
   const row = (await queryData<SettingsRow | null>(client.from("user_settings")
     .select("cuisines,country_code,sex,birth_year,diet_prefs,shopping_focus_until").eq("user_id", userId).maybeSingle())) ?? {};
-  const flags = row.diet_prefs?.flags;
+  const diet = readDietFlags(row.diet_prefs);
+  if (!diet.readable) throw new Error("diet choices unreadable");
   return { cuisines: cuisinesFrom(row.cuisines), countryCode: str(row.country_code),
     sex: (row.sex === "female" || row.sex === "male" ? row.sex : null) as "female" | "male" | null,
     birthYear: typeof row.birth_year === "number" && Number.isInteger(row.birth_year) ? row.birth_year : null,
-    flags: normalizePreferenceFlags(Array.isArray(flags) ? flags.filter((f): f is string => typeof f === "string") : []),
+    flags: diet.flags,
     dislikes: (tasteFrom(row.diet_prefs?.taste)?.dislikes ?? []) as TasteDislike[], focusUntil: str(row.shopping_focus_until) };
 }
 async function openWorldInputs(client: SupabaseClient, userId: string, now: Date, deps: MealSnapshotV3Deps) {
