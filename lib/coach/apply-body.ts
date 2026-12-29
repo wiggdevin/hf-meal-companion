@@ -75,7 +75,8 @@ async function cardWrite(h: AccountHandle, { previousTargetRevisionId = null, ta
 /** Without a record of the card's write, the server may hold a target from elsewhere that this phone never had. */
 async function fromElsewhere(h: AccountHandle, { lb, fetchImpl }: WeightToken, id: string): Promise<boolean> {
   const server = await fetchTargetState(fetchImpl, h).catch((e) => { rethrowAccountChanged(e); return null; });
-  const held = server?.status === "ready" ? server.target.revision : undefined;
+  if (!server) return true; // Not read, so it may hold one.
+  const held = server.status === "ready" ? server.target.revision : undefined;
   if (!held || held.id === id || lb === undefined || loadStore().settings.targetHistory?.some((r) => r.id === held.id)) return false;
   return !(Math.abs((held.inputs?.weightKg ?? 0) - lbToKg(lb)) < 0.001);
 }

@@ -146,6 +146,18 @@ describe("Undo puts back only the target that its card replaced", () => {
     expect([lbOf(), revisions.length]).toEqual([undefined, written]);
   });
 
+  it("leaves an unseen target alone when the read fails, also after the phone pulled a newer one", async () => {
+    vi.stubGlobal("fetch", offline);
+    const weighed = await weigh(60);
+    pull(elsewhere({ source: "derived" }));
+    active();
+    const written = revisions.length;
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith("/api/targets") && !init?.body ? Response.json({}, { status: 429 }) : strict(input, init)) as typeof fetch);
+    await undoLogWeight(weighed, ctx);
+    expect([lbOf(), revisions.length]).toEqual([undefined, written]);
+  });
+
   it("leaves the newer target alone when the waiting weigh-in was refused for good", async () => {
     vi.stubGlobal("fetch", offline);
     const weighed = await weigh(60);
@@ -179,8 +191,9 @@ describe("Undo puts back only the target that its card replaced", () => {
       return strict(input, init);
     }) as typeof fetch);
     await expect(undoLogWeight(weighed, ctx)).rejects.toThrow("Your weight was taken back.");
-    expect([lbOf(), latest().inputs!.weightKg]).not.toEqual([undefined, 58]);
-    expect(latest().revision).toBe(3);
+    expect([lbOf(), latest().revision]).toEqual([undefined, 3]);
+    await undoLogWeight(weighed, ctx);
+    expect(latest().inputs!.weightKg).toBe(65);
   });
 
   it("keeps a macro split set by hand after a card saved before it kept what it wrote", async () => {
