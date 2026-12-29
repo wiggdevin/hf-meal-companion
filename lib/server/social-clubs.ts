@@ -158,6 +158,7 @@ export async function createClub(admin: SupabaseClient, ctx: AdultSocialContext 
   const clubId = await createId("club", ctx.publicProfileId, input.requestId);
   const readSaved = () => readCreated<ClubRow>(admin, "clubs", CLUB_COLS, clubId, input.requestId);
   let club = await readSaved();
+  let repeated = club !== null;
   if (!club) {
     await moderatePair(admin, clubId, cleanName, cleanDesc, ctx.userId);
     const explicitSlug = input.slug?.trim().toLowerCase();
@@ -175,13 +176,19 @@ export async function createClub(admin: SupabaseClient, ctx: AdultSocialContext 
       }).select(CLUB_COLS).single();
       if (!error && data) club = data as ClubRow;
       else if (errCodeOf(error) !== "23505") throw fail503("Could not create club.");
-      else { club = await readSaved(); candidateSlug = randomSlug(baseSlug); }
+      else { club = await readSaved(); repeated = club !== null; candidateSlug = randomSlug(baseSlug); }
     }
     if (!club) throw taken();
   }
   // Also for a repeated request: the first one may have saved the club and then failed here.
   await upsertMem(admin, "club_members", { club_id: clubId, profile_id: ctx.publicProfileId, role: "owner", joined_at: club.created_at },
     "club_id,profile_id", "Could not register club owner.");
+  // A repeated request can find a club that people have joined since.
+  if (repeated) {
+    const [found] = await hydrateClubViews(admin, [club], ctx.publicProfileId, await getMutualBlockedIds(admin, ctx.publicProfileId),
+      createOptInCache([ctx.userId]));
+    if (found) return found;
+  }
   return clubView(club, { handle: ctx.profile?.handle ?? "", displayName: ctx.profile?.displayName ?? "" }, 1, true, "owner", []);
 }
 export async function joinClub(admin: SupabaseClient, viewerProfileId: string, clubId: string, seedUserId?: string,

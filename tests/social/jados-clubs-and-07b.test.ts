@@ -509,4 +509,20 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
     expect(autoRace.status).toBe(201);
     expect((await autoRace.json()).club.slug).toMatch(/^race-auto-club-[a-f0-9]{6}$/);
   });
+
+  it("answers a repeated Create with the club as it is now, not as it was at the start", async () => {
+    const create = () => clubsRoute.POST(req(CLUBS_URL, "POST",
+      { action: "create_club", name: "Tempo Crew", focus: "running", requestId: "77000000-0000-4000-8000-000000000707" }));
+    const post = (body: unknown) => clubsRoute.POST(req(CLUBS_URL, "POST", body));
+    const { club } = await (await create()).json();
+    expect(club.memberCount).toBe(1);
+    state.activeUser = USER_B;
+    expect((await post({ action: "join_club", clubId: club.id })).status).toBe(200);
+    state.activeUser = USER_A;
+    expect((await post({ action: "create_challenge", clubId: club.id, title: "Ten runs", metricKind: "sessions",
+      startsOn: "2026-12-12", endsOn: "2026-12-26" })).status).toBe(201);
+    const again = (await (await create()).json()).club;
+    expect(again).toMatchObject({ id: club.id, memberCount: 2, viewerRole: "owner", joined: true });
+    expect(again.challenges.map((c: { title: string }) => c.title)).toEqual(["Ten runs"]);
+  });
 });
