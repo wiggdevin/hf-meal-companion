@@ -201,8 +201,10 @@ describe("groundActions, act-not-ask & shopping", () => {
   it("gives the person's own food the portion of the catalog food, a usual serving without one, and asks when it has no nutrition", async () => {
     const log = (name: string, hits: FoodHit[]) => g(lm("meal-1", [{ name }]) as CoachActionInput, () => hits);
     const mango = hit("0a", "Dried mango", 320, 2, 78, 1, { catalogFoodRevisionId: null }), soup = { ...mango, name: "Soup", kcalPer100g: 50 };
-    const [dried] = (await log("dried mango", [mango, hit("0b", "Mango, dried", 319, 2, 79, 1, { portionGrams: 40 })])).actions;
-    expect(dried.kind === "log_meal" && dried.items[0]).toMatchObject({ foodRefId: mango.foodRefId, grams: 40 });
+    expect(await log("dried mango", [mango, hit("0b", "Mango, dried", 319, 2, 79, 1, { portionGrams: 40 })])).toEqual({ actions: [], clarifications: ["How much Dried mango?"] });
+    const jam = { ...mango, name: "Mango chutney", kcalPer100g: 200 };
+    const [spoon] = (await log("chutney", [jam, hit("0b", "Chutney, mango", 210, 1, 50, 0, { portionGrams: 40 })])).actions;
+    expect(spoon.kind === "log_meal" && spoon.items[0]).toMatchObject({ foodRefId: jam.foodRefId, grams: 40 });
     const [bowl] = (await log("soup", [soup])).actions;
     expect(bowl.kind === "log_meal" && bowl.items[0].grams).toBe(usualServing(soup));
     expect(await log("soup", [{ ...soup, kcalPer100g: null, proteinPer100g: null }, hit("0b", "Soup, canned", 40, 2, 6, 1, { portionGrams: 245 })]))
@@ -224,15 +226,29 @@ describe("groundActions, act-not-ask & shopping", () => {
     }
   });
 
+  it("borrows a portion only from the same preparation, and never for a concentrate", async () => {
+    const row = (ref: string, name: string, kcal: number, portionGrams: number | null = null) => hit(ref, name, kcal, 1, 1, 1, { prefStatus: null, portionGrams });
+    const log = async (hits: FoodHit[]) => g(lm("meal-1", [{ name: "food" }]) as CoachActionInput, () => hits);
+    const rice = row("0a", "Rice, white, raw", 360);
+    const [raw] = (await log([rice, row("0b", "Rice, white, cooked", 130, 158)])).actions;
+    expect(raw.kind === "log_meal" && raw.items[0]).toMatchObject({ foodRefId: rice.foodRefId, grams: usualServing(rice) });
+    for (const [first, other] of [
+      [row("0a", "Coffee, instant, powder", 241), row("0b", "Coffee, brewed", 1, 237)],
+      [row("0a", "Cocoa mix, powder", 398), row("0b", "Cocoa, prepared with water", 55, 206)],
+      [row("0a", "Pasta, dry, enriched", 371), row("0b", "Pasta, cooked", 158, 140)],
+      [row("0a", "Milk, dry, nonfat", 362), row("0b", "Milk powder", 360, 120)],
+    ]) expect(await log([first, other])).toEqual({ actions: [], clarifications: [`How much ${first.name}?`] });
+  });
+
   it("keeps the best match with its own marks when another food has the portion", async () => {
     const pesto = hit("0a", "Pesto, commercial", 400, 5, 6, 40, { prefStatus: null, allergenTags: ["tree_nut"] }), other = hit("0b", "Pesto, home style", 420, 5, 6, 42, { prefStatus: null, allergenTags: [], portionGrams: 60 });
     const salmon = hit("0a", "Salmon", 200, 20, 0, 13, { prefStatus: null }), smoked = hit("0b", "Salmon, smoked", 117, 18, 0, 4, { prefStatus: "avoid", portionGrams: 85 });
     const nuts = { ...TEST_PROFILE, avoid_allergens: ["tree_nut"] };
     const cases: [FoodHit[], ConstraintProfile, object][] = [
       [[pesto, other], nuts, { grams: 60, verdict: "blocked" }],
-      [[{ ...salmon, prefStatus: "avoid" }, { ...smoked, prefStatus: null }], TEST_PROFILE, { grams: 85, verdict: "blocked" }],
-      [[salmon, smoked], { ...TEST_PROFILE, avoid_food_ref_ids: [salmon.foodRefId!] }, { grams: 85, verdict: "blocked" }],
-      [[salmon, smoked], TEST_PROFILE, { grams: 85, verdict: "unverified" }],
+      [[{ ...salmon, prefStatus: "avoid" }, { ...smoked, prefStatus: null }], TEST_PROFILE, { grams: usualServing(salmon), verdict: "blocked" }],
+      [[salmon, smoked], { ...TEST_PROFILE, avoid_food_ref_ids: [salmon.foodRefId!] }, { grams: usualServing(salmon), verdict: "blocked" }],
+      [[salmon, smoked], TEST_PROFILE, { grams: usualServing(salmon), verdict: "unverified" }],
       [[{ ...salmon, prefStatus: "avoid", portionGrams: 300 }, smoked], TEST_PROFILE, { grams: 300, verdict: "blocked" }],
     ];
     for (const [hits, profile, item] of cases) for (const input of [lm("meal-1", [{ name: "food" }]), sm("meal-1", [{ name: "food" }], {}, D)]) {

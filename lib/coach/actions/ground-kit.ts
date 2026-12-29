@@ -56,6 +56,9 @@ export function usualServing(hit: Pick<FoodHit, "name"> & Energy): number {
 const fitsServing = (hit: FoodHit, grams: number) => grams > 0 && (grams <= portionBand(hit.name, sidePartOf(hit.name) ?? "anchor").max
   || (kcalPer100g(hit) <= DISH_MAX_KCAL_PER_100G && kcalPer100g(hit) * grams <= DISH_MAX_KCAL * 100));
 
+/** Raw and cooked, or powder and drink, differ in energy. A portion of one is no portion of the other. */
+const samePreparation = (hit: FoodHit, other: FoodHit) => Math.abs(kcalPer100g(hit) - kcalPer100g(other)) <= kcalPer100g(hit) * 0.2;
+
 function concentrateQuestion(hit: FoodHit, grams: number): string | null {
   const portion = hit.portionGrams ?? 0;
   if (portion <= 0 || !CONCENTRATE.test(hit.name) || grams <= portion * CONCENTRATE_PORTIONS) return null;
@@ -68,10 +71,11 @@ async function groundItem(
   userId: string, item: { name: string; grams?: number }, profile: ConstraintProfile, ports: GroundActionPorts,
 ): Promise<GroundedActionItem | { question: string } | typeof NOT_FOUND> {
   // The best hit is the food, with its own allergens and marks. Without grams it takes its household portion, or else the one of
-  // another of the top 3 hits.
+  // another of the top 3 hits with the same preparation. A concentrate borrows none.
   const usable = (await ports.searchFoods(userId, item.name, item.grams === undefined ? 3 : 1)).filter((r) => r.foodRefId !== null);
   const first = usable[0], own = first?.catalogFoodRevisionId === null;
-  const sized = item.grams === undefined && first ? usable.find((r) => fitsServing(first, r.portionGrams ?? 0)) : first;
+  const sized = item.grams === undefined && first ? usable.find((r) => fitsServing(first, r.portionGrams ?? 0)
+    && (r === first || (!CONCENTRATE.test(first.name) && samePreparation(first, r)))) : first;
   const hit = first && { ...first, portionGrams: sized?.portionGrams ?? null, portionLabel: sized?.portionLabel ?? null };
   if (!hit || hit.foodRefId === null) return NOT_FOUND;
   if (item.grams === undefined && own && catalogNutritionGaps({
@@ -79,7 +83,7 @@ async function groundItem(
     return { question: `Your saved "${sanitizeText(item.name)}" is missing some nutrition facts — what should I log it as?` };
   }
   const hasPortion = (hit.portionGrams ?? 0) > 0;
-  if (item.grams === undefined && usable.every((r) => !r.portionGrams) && CONCENTRATE.test(hit.name)) {
+  if (item.grams === undefined && !first.portionGrams && CONCENTRATE.test(hit.name)) {
     return { question: `How much ${sanitizeText(hit.name)}?` };
   }
   const itemGrams = item.grams ?? (hasPortion ? hit.portionGrams! : usualServing(hit));
