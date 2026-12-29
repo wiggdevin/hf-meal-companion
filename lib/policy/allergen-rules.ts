@@ -9,6 +9,8 @@ export type AllergenRule = {
   exclusions?: readonly string[];
 };
 const list = (s: string) => s.split("|");
+/** Names added after food names were first read. A reader that drops evidence because the name explains it leaves these out. */
+export const LATER_WORDS = /\b(?:provolone|camembert|gruyere|gruyère|emmental|pecorino|gorgonzola|asiago|havarti|manchego|muenster|halloumi|hake|monkfish|pollack|mahi|lupine?s?)\b/gi;
 export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
   dairy: {
     label: "dairy", major: true, facets: ["contains_dairy"],

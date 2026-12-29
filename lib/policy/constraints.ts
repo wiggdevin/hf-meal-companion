@@ -6,7 +6,7 @@ import { allergenFinding, allergenKey, leavesWheatOpen, looksLikeCompleteList, m
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { scanAllergens, splitIngredients } from "@/lib/catalog/off-map";
 import { isDeterministicListed } from "@/lib/policy/allergen-holds";
-import { isBuiltInAllergen } from "@/lib/policy/allergen-rules";
+import { isBuiltInAllergen, LATER_WORDS } from "@/lib/policy/allergen-rules";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
 import { coveredNames, withFirstNames } from "@/lib/policy/rule-names";
 import type { FacetOutcome, FacetPolicyAction, PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
@@ -56,7 +56,7 @@ function declaredElsewhere(e: PolicyEvidence): string[] {
   const text = (e.ingredientsText ?? "").replace(STATEMENT, " "), read = new Set(splitIngredients(text).flatMap(scanAllergens));
   const unexplained = (key: string) => key !== "" && !read.has(key) && !textNames(key, text);
   const tags = (e.allergenTags ?? []).map((tag) => allergenKey(tag.trim().replace(/^(?:en:)?(?:sulphur-dioxide-and-)?/i, "")));
-  const stored = Object.entries(e.allergenEvidence ?? {}).filter(([key, found]) => isDeterministicListed(found) && !textNames(key, e.foodName));
+  const stored = Object.entries(e.allergenEvidence ?? {}).filter(([key, found]) => isDeterministicListed(found) && !textNames(key, e.foodName?.replace(LATER_WORDS, " ")));
   return [...new Set([...tags, ...stored.map(([key]) => allergenKey(key))])].filter(unexplained);
 }
 /** Oats carry a gluten tag of their own, so beside oats that tag speaks for gluten and not for wheat, barley or rye. */

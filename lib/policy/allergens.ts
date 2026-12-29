@@ -25,11 +25,11 @@ export function textNames(name: string, text: string | null | undefined): boolea
 export const namedAllergenHints = (text: string | null | undefined, extraKeys: readonly string[] = []): string[] =>
   [...new Set([...EVIDENCE_KEYS, ...extraKeys.map(allergenKey)])].filter((k) => textNames(k, text));
 const CRUSTACEAN_CLASS_TAGS = new Set(["crustacean", "crustaceans", "shellfish"]);
-/** A tag may name the group or one food in it, "en:cheddar". "soy-milk" stays a plant milk, and "egg-free" names what is absent. */
+/** A tag may name the group or one food in it, "en:cheddar", as a whole name: "oyster-mushrooms" and "dairy-free" name neither. */
 const tagCovers = (tag: string, key: string): boolean => {
-  const bare = tag.toLowerCase().trim().replace(/^[a-z]{2}:/, "");
-  return allergenKey(bare) === key || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(bare))
-    || (!bare.endsWith("free") && textNames(key, bare.replace(/[-_]/g, " ")));
+  const bare = tag.toLowerCase().trim().replace(/^[a-z]{2}:/, ""), words = bare.replace(/[-_]/g, " ");
+  return allergenKey(tag) === key || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(bare))
+    || [bare, words].some((name) => allergenKey(name) === key || allergenRule(key).keywords.includes(name));
 };
 const OTHER_GRAIN = "(?:barley|rye|oats?|malt)", NOT_JOINED = "(?!(?:and|or|with)\\b)", DENIED = "(?:(?!contain|with\\b|may\\b|but\\b)[a-z, ])";
 /** Gluten that a label says is absent, or ties to a grain other than wheat: "no gluten", "corn gluten", "rye flour (gluten)", "gluten (oats, barley)". */
@@ -138,8 +138,9 @@ const STATEMENT = /\bcontains?\b(?:\([^()]*\)|\[[^[\]]*\]|[^.()[\]])*/gi;
 const PLAIN_MILK = /(?<!\bcontains?\s?)(?<=[a-z]\s?)[([]\s?[a-z]+ milk\s?[)\],]|\bcoconut milk powder\b|\bmilk\b(?!\s?[([](?!\s?(?:may )?contains?\b))/gi;
 const readsMilk = (label: string) => textNames("dairy", label.replace(STATEMENT, (said) =>
   said.replace(PLAIN_MILK, (name) => /^milk$/i.test(name) ? `, ${name}` : name)));
-/** A bracket that qualifies ("skim", "almonds (ground)") rather than lists a plant milk's ingredients, which include water. */
-const QUALIFIER = / ?[([](?![^()[\]]*\b(?:water|contains?)\b)[^()[\]]*[)\]]/gi;
+/** A bracket that qualifies ("soy (lecithin)", "almonds (ground)") rather than lists a plant milk's ingredients, which include
+ * water. Behind "milk" it lists them, "oat milk (oats)", unless it only names a dairy kind, "soy milk (skim)". */
+const QUALIFIER = / ?(?!(?<=\bmilk\s?)[([](?!(?:skim|skimmed|whole|cow's|goat's)[)\]]))[([](?![^()[\]]*\b(?:water|contains?)\b)[^()[\]]*[)\]]/gi;
 /** The label without what hides a word: line breaks, double spaces, footnote digits and qualifiers, innermost first. */
 function plainer(label: string): string {
   let text = label.replace(/\s+/g, " ").replace(/(?<=[a-z])\d+\b/gi, ""), before = "";

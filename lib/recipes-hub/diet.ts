@@ -1,5 +1,6 @@
 import type { RecipeCandidate, RecipeIngredient } from "@/lib/recipe-catalog/types";
 import { dbFood } from "@/lib/food-db";
+import { LATER_WORDS } from "@/lib/policy/allergen-rules";
 import { textNames } from "@/lib/policy/allergens";
 import { absentAnimalFacets, classifyWholeFood } from "@/lib/policy/whole-foods";
 
@@ -34,12 +35,10 @@ function allergenFact(recipe: Pick<RecipeCandidate, "ingredients">, key: string)
   return evidence.length && evidence.every((v) => v === "absent") ? "free" : null;
 }
 
-const LATER_CHEESES = /\b(?:provolone|camembert|gruyere|gruyère|emmental|pecorino|gorgonzola|asiago|havarti|manchego|muenster|halloumi)\b/g;
-
 function nameRefutes(name: string, claim: DietClaim): boolean {
   const lower = name.toLowerCase();
   // A cheese added to the allergen words later must not turn "goat" from meat into milk.
-  const milk = textNames("dairy", lower.replace(LATER_CHEESES, " "));
+  const milk = textNames("dairy", lower.replace(LATER_WORDS, " "));
   const flesh = MEAT_WORDS.test(milk ? lower.replace(/\bgoat(?:'s)?\b/g, " ") : lower);
   if (flesh || textNames("fish", lower) || textNames("shellfish", lower)) return true;
   return claim === "vegan" && (textNames("dairy", lower) || textNames("egg", lower) || VEGAN_WORDS.test(lower));

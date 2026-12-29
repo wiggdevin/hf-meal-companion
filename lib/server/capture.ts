@@ -233,6 +233,13 @@ function ungroundable(item: CaptureItem, error: unknown): GroundResult {
     verdict: { verdict: "unverified" }, storedEvidence: {}, checkedAllergens: [], allergenTags: null };
 }
 
+/** A commit takes 30 tags and reads the text again, so only tags it will find there may be left out. */
+function withinCommitLimit(tags: string[], text: string | null | undefined): string[] {
+  const again = new Set([...namedAllergenHints(text, ["apple"]), ...statedTags({ text: text ?? null, verbatim: true })]);
+  let over = tags.length - 30;
+  return tags.filter((tag) => !(over > 0 && again.has(tag) && over--));
+}
+
 export function labelFoodOf(
   label: LabelNutrients | null, profile: ConstraintProfile,
   revisionEvidence?: Readonly<Record<string, StoredAllergenEvidence>>,
@@ -253,7 +260,7 @@ export function labelFoodOf(
   return {
     name: label.name, ...(label.brand ? { brand: label.brand } : {}), per100g: label.per100g,
     ...(label.ingredientsText ? { ingredientsText: label.ingredientsText } : {}),
-    allergenTags: combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), present) ?? [],
+    allergenTags: withinCommitLimit(combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), present) ?? [], label.ingredientsText),
     ...(allWarnings.length > 0 ? { allergenWarnings: allWarnings } : {}),
   };
 }

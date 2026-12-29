@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { per100gSchema } from "@/lib/ai/schemas";
 import { LABEL_FOOD_PLACEHOLDER_REF } from "@/lib/capture/label-food";
-import { namedAllergenHints } from "@/lib/policy/allergens";
+import { namedAllergenHints, textNames } from "@/lib/policy/allergens";
 import { labelFoodIdFor } from "@/lib/log/op-id";
 import type { LogCommitFailure, LogCommitRequest } from "@/lib/log/contract";
 import { errName, queryData } from "@/lib/server/log-shared";
@@ -27,7 +27,8 @@ const CORE_CODES = new Set(["energy_kcal", "protein", "carbohydrate", "fat_total
 export const labelKey = (text: string | null | undefined): string =>
   (text ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const closeEnough = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.5, 0.02 * Math.max(Math.abs(a), Math.abs(b)));
-/** Match repeat scans only when identity, ingredients, core presence, numbers, and allergen tags agree. */
+/** Match repeat scans only when identity, ingredients, core presence, numbers, and allergen tags agree.
+ * A tag the ingredient text itself gives is no difference: the row saved before that word was read is the same food. */
 export function sameLabelFood(label: LabelFoodInput, allergenTags: string[], row: StoredLabelFood): boolean {
   const ingredients = labelKey(label.ingredientsText);
   // Without a list the recipe can differ under one brand and name, and a check of one would count for the other.
@@ -42,7 +43,8 @@ export function sameLabelFood(label: LabelFoodInput, allergenTags: string[], row
     else if (aSet !== bSet && CORE_CODES.has(code)) return false;
   }
   const held = new Set(row.allergen_tags ?? []);
-  return allergenTags.every((tag) => held.has(tag));
+  const stated = statedTags({ text: label.ingredientsText ?? null, verbatim: true });
+  return allergenTags.every((tag) => held.has(tag) || textNames(tag, ingredients) || stated.includes(tag));
 }
 async function repeatLabelFood(client: SupabaseClient, userId: string, label: LabelFoodInput, allergenTags: string[]) {
   try {
