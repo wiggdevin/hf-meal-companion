@@ -85,6 +85,17 @@ afterEach(teardownDomTest);
 /** A browser takes the focus off a button once it is disabled. jsdom leaves it there, and ignores blur() on it. */
 const dropFocus = () => { const gone = document.body.appendChild(document.createElement("button")); act(() => { gone.focus(); gone.remove(); }); };
 
+describe("the keyboard when an answer comes in", () => {
+  it("stays where someone who has moved on put it during a save", async () => {
+    render(<button type="button">Elsewhere</button>);
+    await openTracks(); await uploadPreview(makeRideTrack());
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    const release = holdSettled(stub, (c) => c.method === "POST", { eager: true });
+    clickBtn("Save"); elsewhere.focus(); await release();
+    await screen.findByText("Ride route saved."); expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
 describe("RouteTrace", () => {
   it("draws one fitted SVG path per segment with no cross-pause lines, no tiles, and no raw coords", () => {
     const { container } = render(<RouteTrace segments={makeRideTrack().segments} />);

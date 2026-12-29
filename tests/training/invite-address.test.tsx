@@ -143,6 +143,10 @@ describe("the sign-in page", () => {
     openFor(INVITE); await email(false); expect(address()).toBe(signIn(INVITE)); await press("Use a password instead"); await act(async () => { sent(); }); expect(address()).toBe(signIn("/train"));
     type("Password", "synthetic"); await submit("Password"); expect(go.replace.mock.calls).toEqual([[INVITE]]);
   });
+  it("leaves a page that was opened before the email answer came as it is", async () => {
+    let sent = () => {}; auth.otp.mockReturnValueOnce(new Promise((done) => { sent = () => done({ error: null }); }));
+    openFor(INVITE); await email(false); at(`${INVITE}&day=3`); await act(async () => { sent(); }); expect(address()).toBe(`${INVITE}&day=3`);
+  });
   it("keeps it while no email was sent", async () => {
     auth.otp.mockResolvedValueOnce({ error: { code: "send_failed" } }); openFor(INVITE); await email(false); expect(address()).toBe(signIn(INVITE));
   });

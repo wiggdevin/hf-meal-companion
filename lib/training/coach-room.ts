@@ -169,9 +169,13 @@ export function createCoachRoom(h: AccountHandle) {
     show: (sheet: RoomSheet | null) => { set({ sheet }); if (sheet?.kind === "record" && view.take?.clip) void refresh(true); },
   };
 }
-/** The server took this very recording, or lists it: it was sent, also when the answer that said so was lost. */
+/** The name a recording is sent under. */
+export const titleSent = (take: Pick<Take, "title">): string => take.title.trim() || "Today's session";
+/** The server took this very recording, or lists it for the same listener with the name and words it has now: it was sent, also when
+ *  the answer that said so was lost. */
 export const arrived = ({ take, feed }: Pick<RoomView, "take" | "feed">): boolean =>
-  take?.clip != null && (take.state === "sent" || feed?.notes.some((n) => n.mine && n.id === take.id) === true);
+  take?.clip != null && (take.state === "sent" || feed?.notes.some((n) => n.mine && n.id === take.id
+    && n.linkId === take.linkId && n.title === titleSent(take) && (n.words ?? "") === take.words.trim()) === true);
 /** Who a recording is for, in words, or null once that person no longer gets notes. "Everyone" stays everyone, also with one person
  *  left: anyone who joins before it is sent hears it too. */
 export const forWhom = (take: Pick<Take, "linkId">, people: CoachFeed["clients"]): string | null =>
