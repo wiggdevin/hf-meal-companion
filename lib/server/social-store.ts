@@ -678,7 +678,7 @@ export async function listFeedPosts(
     const own = q.select("post_id,created_at").eq("viewer_profile_id", viewerId).in("kind", kinds);
     return (until ? own.lte("created_at", until) : own).order("post_id").order("kind");
   }, msg);
-  const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow, newBlockRows] = await Promise.all([
+  const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow, newBlockRows, blockerRows] = await Promise.all([
     getMutualBlockedIds(admin, viewerId), getViewerFollowedIds(admin, viewerId),
     socAll<{ circle_id: string }>(admin, "circle_members", (q) =>
       q.select("circle_id").eq("public_profile_id", viewerId).order("circle_id"), "Could not load circle memberships."),
@@ -688,10 +688,13 @@ export async function listFeedPosts(
     socAll<CircleRow>(admin, "circles", (q) => q.select(CIRCLE_COLS).order("id"), "Could not load circles."),
     fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),
     asOfIso === null ? [] : socAll<{ blocked_profile_id: string }>(admin, "blocks", (q) => q.select("blocked_profile_id")
-      .eq("blocker_profile_id", viewerId).gt("created_at", asOfIso).order("blocked_profile_id"), "Could not load blocks."),]);
+      .eq("blocker_profile_id", viewerId).gt("created_at", asOfIso).order("blocked_profile_id"), "Could not load blocks."),
+    asOfIso === null ? [] : socAll<{ blocker_profile_id: string }>(admin, "blocks", (q) => q.select("blocker_profile_id")
+      .eq("blocked_profile_id", viewerId).order("blocker_profile_id"), "Could not load blocks."),]);
   // What the viewer blocked, reported or hid since the first page stays in the ranking, so the cursor's offset still
-  // counts the same posts. It is left out of the page below.
-  const newBlockIds = new Set(newBlockRows.map((r) => r.blocked_profile_id));
+  // counts the same posts. It is left out of the page below. Someone who has blocked the viewer is never ranked.
+  const blockerIds = new Set(blockerRows.map((r) => r.blocker_profile_id));
+  const newBlockIds = new Set(newBlockRows.map((r) => r.blocked_profile_id).filter((id) => !blockerIds.has(id)));
   const rankBlockedIds = new Set([...blockedIds].filter((id) => !newBlockIds.has(id)));
   const hiddenIds = new Set(hiddenRows.map((r) => r.post_id));
   const rankHiddenIds = new Set(hiddenRows.filter((r) => asOfMs === null || !(Date.parse(r.created_at ?? "") > asOfMs))
@@ -771,8 +774,7 @@ export async function listFeedPosts(
       authorQualityPrior: clamp(score / 100, 0, 1), coEngagementScore: 0,};
   });
   const ranked = rankSocialFeed({viewer: {publicProfileId: viewerId, tribe: ctx.profile.tribe, city: ctx.profile.city, joinedCircleCities,
-      // A block also ends the follow, and the Following feed must keep that author's place in the ranking.
-      followedIds: new Set([...followedIds, ...newBlockIds]), blockedIds: rankBlockedIds, hiddenPostIds: rankHiddenIds,
+      followedIds, blockedIds: rankBlockedIds, hiddenPostIds: rankHiddenIds,
       seenPostIds: new Set(), preferredTags,},
     candidates, nowMs: snapshotNowMs, tribeFilter: query.filter, cityFilter: effectiveCityFilter,
     tagFilter: query.tag, cursor: query.cursor, limit,});
