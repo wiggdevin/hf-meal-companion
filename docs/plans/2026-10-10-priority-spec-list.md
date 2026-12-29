@@ -1846,6 +1846,8 @@ P2 / owner / S / owner-only
 
 ### W115 Meal Cards v4 redesign passes 2-4, critiques, Sol review and wiring
 P2 / ui-today / L / not owner-only
+- Superseded: the owner parked this redesign on 2026-10-17, and its branch is on the list to be replaced by a tag
+  (`docs/audit/2026-10-17-stale-branches.md`). Do not start it from this entry.
 - Goal: Finish the v4 meal card on `feat/cards-redesign-v4` and merge it.
 - Done when:
   - 375x812 screenshots exist for every card state.
