@@ -18,11 +18,11 @@ import type { IngredientIdentity, ShoppingLine } from "./types";
 
 /** `said` holds the avoided foods' whole names: "Nuts, almonds", where `names` holds only "nuts". */
 export type ShoppingAvoid = { refIds: ReadonlySet<string>; names: ReadonlySet<string>; foodDbIds: ReadonlySet<string>; said?: readonly string[] };
-export type ShoppingEvidence = { status: "unavailable" } | { status: "ready"; preferenceFlags: readonly PolicyPreferenceFlag[]; facts: ReadonlyMap<string, SuggestionFoodEvidence> };
-/** `avoid` is null when a part of the Avoid list could not be read; `knownAvoid` then holds the parts that were. */
 type ReadEvidence = { status: "ready"; preferenceFlags: readonly PolicyPreferenceFlag[]; facts: ReadonlyMap<string, SuggestionFoodEvidence> };
 /** `known` is there when only the list of diet choices is damaged: what it still blocks stays blocked. */
-export type ShoppingRuleContext = { profile: ConstraintProfile | null; avoid: ShoppingAvoid | null; evidence: ShoppingEvidence };
+export type ShoppingEvidence = { status: "unavailable"; known?: ReadEvidence } | ReadEvidence;
+/** `avoid` is null when a part of the Avoid list could not be read; `knownAvoid` then holds the parts that were. */
+export type ShoppingRuleContext = { profile: ConstraintProfile | null; avoid: ShoppingAvoid | null; knownAvoid?: ShoppingAvoid; evidence: ShoppingEvidence };
 export const UNAVAILABLE_CONTEXT: ShoppingRuleContext = { profile: null, avoid: null, evidence: { status: "unavailable" } };
 export type MarkableSource = { ingredientName?: string | null; [key: string]: unknown };
 export type MarkableItem = { name: string; identity: IngredientIdentity | null; sources?: readonly MarkableSource[] | null }
