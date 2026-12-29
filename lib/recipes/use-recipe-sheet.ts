@@ -49,7 +49,7 @@ export async function readAdoptedBundledFood(foodRefId: string): Promise<Adopted
   } catch { return undefined; }
 }
 
-/** For an ingredient this phone never cached. Calories are used only from the revision the recipe saved. */
+/** For an ingredient this phone never cached. Only the revision the recipe saved names it or gives it calories. */
 async function seededFromCatalog(draft: RecipeDraft): Promise<RecipeDraft> {
   const h = currentAccountOrNull();
   if (h === null) return draft;
@@ -58,10 +58,9 @@ async function seededFromCatalog(draft: RecipeDraft): Promise<RecipeDraft> {
     const catalogFoodId = (ref.data as { catalog_food_id?: unknown } | null)?.catalog_food_id;
     if (ref.error || typeof catalogFoodId !== "number") return draft;
     const found = await getFoodDetail(catalogFoodId, { account: h });
-    if (found.kind !== "ok") return draft;
-    const { description, revisionId, per100g } = found.detail;
-    return { ...draft, name: description, per100g: revisionId !== draft.foodRevisionId ? null
-      : Object.fromEntries(Object.entries(per100g).map(([k, v]) => [k, v.amount])) };
+    if (found.kind !== "ok" || found.detail.revisionId !== draft.foodRevisionId) return draft;
+    const { description, per100g } = found.detail;
+    return { ...draft, name: description, per100g: Object.fromEntries(Object.entries(per100g).map(([k, v]) => [k, v.amount])) };
   } catch { return draft; }
 }
 

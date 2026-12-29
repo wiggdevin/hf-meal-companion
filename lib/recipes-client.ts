@@ -20,11 +20,13 @@ export async function provisionalNutrients(
   items: RecipeItemInput[], servings: number, yieldGrams?: number | null, h: AccountHandle = accountHandle(),
 ): Promise<RecipeNutrition> {
   const per100g: Per100gByRef = {};
-  for (const item of items) {
+  // Keyed by line: two lines of one food can hold different revisions.
+  const lines = items.map((item, i) => ({ ...item, foodRefId: String(i) }));
+  for (const [i, item] of items.entries()) {
     const cached = item.foodRevisionId == null ? undefined : await getRevision(item.foodRevisionId, h);
-    per100g[item.foodRefId] = (item.per100g ?? cached?.per_100g ?? {}) as Record<NutrientCode, number | null>;
+    per100g[i] = (item.per100g ?? cached?.per_100g ?? {}) as Record<NutrientCode, number | null>;
   }
-  return computeRecipeNutrients(items, per100g, servings, yieldGrams ?? undefined);
+  return computeRecipeNutrients(lines, per100g, servings, yieldGrams ?? undefined);
 }
 export function recipeServingNutrition(row: Pick<RecipeRow, "nutrients_per_serving">):
   { kcal: number | null; coverage: number; nutritionComplete: boolean } {
