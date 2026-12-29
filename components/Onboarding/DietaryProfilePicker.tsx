@@ -165,6 +165,8 @@ export function DietaryProfilePickerView({
     {catalogError && <Notice tone="error" title="Couldn’t load the dietary profiles."
       action={onRetryCatalog ? { label: "Try again", onClick: onRetryCatalog } : undefined}>Check your connection and try again.</Notice>}
     <p role="status" className="sr-only">{saved}</p>
+    <p aria-live="polite" className="sr-only">{catalogReady && query.trim().length >= MIN_QUERY
+      ? `${results.length || "No"} result${results.length === 1 ? "" : "s"}` : ""}</p>
     {results.length > 0 && <div className="flex flex-col gap-2">
       {results.map((p) => <ProfileRow key={p.id} profile={p} instance={byId.get(p.id)}
         legacy={legacyProfileIds.includes(p.id)} busy={[busyId].flat().includes(p.id)}

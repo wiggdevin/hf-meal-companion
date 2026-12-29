@@ -118,6 +118,19 @@ describe("DietaryProfilePickerView", () => {
   });
 });
 
+describe("the number of search results", () => {
+  it("is read out from a region that stays on the page", () => {
+    const at = (query: string, catalogReady = true) => <DietaryProfilePickerView catalog={CATALOG} instances={[]} query={query}
+      catalogReady={catalogReady} busyId={null} onQueryChange={() => {}} onConfirm={() => {}} onRemove={() => {}} />;
+    const { rerender, container } = render(at(""));
+    const region = container.querySelector("[aria-live=polite]:not([role])")!;
+    const said = (query: string, ready?: boolean) => { rerender(at(query, ready)); return region.textContent; };
+    expect([said(""), said("vegan"), said("an"), said("zzz"), said("z"), said("vegan", false)])
+      .toEqual(["", "1 result", "2 results", "No results", "", ""]);
+    expect(region.isConnected).toBe(true);
+  });
+});
+
 describe("a rule that needs an end date", () => {
   const catalog: ProfileSummary[] = [{ id: "disulfiram", label: "Disulfiram", category: "medication_interaction",
     synonyms: ["disulfiram"], do: [], dont: [], hardBasis: "user_confirmed_safety", requiresUserConfirmation: true, options: [],
