@@ -18,4 +18,7 @@ describe("posting a note that is there already", () => {
   it.each([{ words: "Go heavy." }, { words: null }, { title: "Arms today" }, { linkId: null }])("refuses a changed one (%j)", async (change) => {
     await expect(postNote(admin({}), COACH, { ...draft, ...change })).rejects.toMatchObject({ status: 409, code: "already_sent" });
   });
+  it("tells another coach who sends that id nothing about its words", async () => {
+    await expect(postNote(admin({}), LINK, { ...draft, words: "Go heavy." })).rejects.toMatchObject({ status: 409, code: "note_conflict" });
+  });
 });
