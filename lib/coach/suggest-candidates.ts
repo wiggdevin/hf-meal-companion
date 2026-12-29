@@ -1,5 +1,6 @@
 import { COMPLEMENT_TRIES, fillsRole, NOTHING_LEFT, snackTarget, sum, type ComposedMeal } from "@/lib/coach/compose";
 import { composeTemplateMeal } from "@/lib/coach/compose-template";
+import { hitVerdict } from "@/lib/coach/compose-item";
 import { familyKey, pairingFamily } from "@/lib/coach/meal-pairings";
 import { isUntimed, mealTypeAt, resolveMealClock } from "@/lib/coach/meal-type";
 import { sidePartOf } from "@/lib/coach/portion-bands";
@@ -152,8 +153,5 @@ const admitted = (actual: MealMacros, target: MealMacros) =>
 
 function verdictOf(hit: FoodHit, ports: SuggestPorts): "allowed" | "blocked" | "unverified" | null {
   if (hit.prefStatus !== "eats" || (roleOf(hit) !== "protein" && !(pairingFamily(hit.name) !== null && macroSources(hit).has("protein")))) return null;
-  return checkItem({
-    foodRefId: hit.foodRefId, name: hit.name, grams: null, allergenTags: hit.allergenTags ?? null,
-    ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead, onEatsList: true, onAvoidList: false,
-  }, ports.profile).verdict;
+  return hitVerdict(hit, ports.profile, null);
 }

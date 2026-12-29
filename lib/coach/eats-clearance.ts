@@ -59,6 +59,6 @@ export async function withFavorClearance(
   return hits.map((hit, i) => {
     if (!hit.foodRefId || judged.unchecked.has(String(i))) return hit;
     const v = verdicts.get(String(i));
-    return { ...hit, favor: v === undefined ? "refused" : v === "blocked" ? "avoid" : v };
+    return { ...hit, favor: v === undefined ? "refused" : v === "blocked" ? "avoid" : hit.unverified ? "unverified" : v };
   });
 }
