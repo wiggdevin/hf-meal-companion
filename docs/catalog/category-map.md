@@ -172,7 +172,9 @@ allowed — that is the spec's rule, not the panel's, and it costs recall only.
 
 Matches bean, lentil, chickpea, garbanzo, pulse, edamame, soybean, cowpea, fava, lima, and the
 named pulse peas: split, black-eyed, pigeon, field, crowder, dried. Split and dried peas count with
-the pea named first or last ("Peas, green, split", "Dried green peas"); dried snow or snap peas do not. **Bare `pea` is deliberately
+the pea named first or last ("Peas, green, split", "Dried green peas"); dried snow or snap peas do not, and "split"
+before another food ("green peas, split cherry tomatoes") is not the pea's. A never-sorted row that only this pea
+wording knows is read as unsorted: a ban on beans blocks it by name and the other bans stay "not verified". **Bare `pea` is deliberately
 absent.** All four of round 1's false positives were green peas ("Green peas, raw", "Green peas,
 cooked, from restaurant", …), and every pulse pea names itself, so dropping the bare noun removes
 the whole class.
@@ -275,15 +277,16 @@ Every rule change goes back through the panel's labelled sample. Re-run
 
 ```
 pnpm exec tsx scripts/annotate-policy-categories.ts --out <dir>          # dry run, counts + samples
-pnpm exec tsx scripts/annotate-policy-categories.ts --commit --categories-only   # write the keys, nothing else
+pnpm exec tsx scripts/annotate-policy-categories.ts --commit --categories-only   # only add keys to sorted rows
 ```
 
-Without `--categories-only`, `--commit` also starts the facet pass, which asks a paid model about every food without stored
+`--categories-only` leaves a row as it is when it was never sorted or would lose a key, since either write clears it
+for bans. Without `--categories-only`, `--commit` writes every difference and also starts the facet pass, which asks a paid model about every food without stored
 answers (about 41M tokens in the dry run of 2026-10-17).
 
 The script is idempotent: it computes the keys for every active revision, reports the count per key
 and the number of rows that differ from what is stored, lists the first 50 of them, and writes only the
-rows that changed. The
+rows that changed (under `--categories-only`, only the rows above). The
 `--out` samples are taken in revision-id order, so two runs over the same catalog produce the same
 30 rows per key and a rule change reads as a diff.
 
