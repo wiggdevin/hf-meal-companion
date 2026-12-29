@@ -5,6 +5,10 @@ const SAYS_LOGGED = /\blogged\b/i, BULLET = /^(?:[-*•]|\d{1,2}[.)])\s/, SAYS_A
 const GRAMS = String.raw`(?:(?:about|around|roughly|approximately|approx\.?)\s+|~\s*)?\d+(?:[.,]\d+)?\s*(?:g|grams?)\b(?!\s+(?:of\s+)?(?:protein|carb|fat|fib|sugar|salt))`;
 /** Other words for the log. They count only in a sentence that says nothing else, or that states grams. */
 const SAYS_KEPT = /\b(?:added|recorded|entered|tracked|saved|noted)\b|\b(?:your|the|today['’]s) (?:food )?(?:log|diary)\b/i, STATES_GRAMS = new RegExp(GRAMS, "i");
+/** With those words, a sentence about a plan, a list or a total is not about this log. */
+const ELSEWHERE = /\b(?:plan|list|tomorrow|totals?|shows?|so far)\b/i;
+/** In brackets after a food, these say the amount that the model did not know. Anything else in them stays. */
+const AMOUNT_NOTE = new RegExp(String.raw`^\s*(?:${GRAMS}(?:\s+(?:cooked|raw|dry))?|(?:about\s+)?\d+\s*(?:kcal|calories))\s*$`, "i");
 /** Between sentences and between lines, but not after "approx." or the number of a list. */
 const GAPS = /((?<=[.!?])(?<!\b(?:dr|mr|mrs|st|mt|approx|oz)\.|(?:^|\n)\s*\d{1,2}\.)\s+|\s*\n\s*)/i;
 /** Words that say nothing but the log itself, beside the names of its foods. Energy and macros belong to an amount that the model did not know. */
@@ -31,8 +35,13 @@ export function withLoggedAmounts(text: string, sent: readonly CoachActionInput[
     .sort((a, b) => b.length - a.length).map(escaped).join("|");
   const withoutGrams = (part: string) => part
     .replace(new RegExp(String.raw`${GRAMS}\s+(?:of\s+)?(?=(?:(?!and\b|with\b|plus\b)[\p{L}-]+\s+){0,3}(?:${anyName})(?!\p{L}))`, "giu"), "")
-    .replace(new RegExp(String.raw`(?<=(?<!\p{L})(?:${anyName}))(?:\s*\(${GRAMS}[^()]*\)|,\s*${GRAMS}(?=\s*(?:[,.;:!]|$|(?:and|for|at|to)\b)))`, "giu"), "");
-  const withoutGuess = (part: string) => part.replace(new RegExp(String.raw`(?:\ban?\s+)?${GRAMS}(?:\s+(?:serving|portion)\b)?(\s+(?:of\s+)?(?=(?:${anyName})(?!\p{L})))?`, "giu"),
+    .replace(new RegExp(String.raw`(?<=(?<!\p{L})(?:${anyName}))\s*\(([^()]*)\)`, "giu"), (all, inside: string) => {
+      if (!STATES_GRAMS.test(inside)) return all;
+      const kept = inside.split(/;|,(?!\d)/).filter((note) => !AMOUNT_NOTE.test(note)).join(",").trim();
+      return kept ? ` (${kept})` : "";
+    })
+    .replace(new RegExp(String.raw`(?<=(?<!\p{L})(?:${anyName})),\s*${GRAMS}(?=\s*(?:[,.;:!]|$|(?:and|for|at|to)\b))`, "giu"), "");
+  const withoutGuess = (part: string) => part.replace(new RegExp(String.raw`(?:\ban?\s+)?${GRAMS}(?:\s+(?:serving|portion)\b)?(?:(\s+(?:of\s+)?(?=(?:${anyName})(?!\p{L})))|(?=\s*(?:[,.;:!?)—–]|$|(?:of\s+(?:it|that)|for|in|as|since|because|so|and|but|if|(?:cooked|raw)(?=\s*(?:[,.;:!?]|$)))\b)))`, "giu"),
     (_all, food?: string) => (food ? "a usual serving of " : "a usual serving"));
   const parts = text.split(GAPS); // The odd ones are the gaps.
   let said = false, last = -2;
@@ -40,7 +49,7 @@ export function withLoggedAmounts(text: string, sent: readonly CoachActionInput[
     const part = parts[i], words = wordsOf(part), named = words.some((word) => heads.has(word)), next = last === i - 2 && said;
     const plain = words.every((word) => /^\d+(?:g|ml|oz)?$/.test(word) || LOG_WORDS.has(word) || known.has(word));
     if (part.endsWith("?")) continue;
-    const stated = STATES_GRAMS.test(part), claims = SAYS_LOGGED.test(part) || (SAYS_KEPT.test(part) && (plain || stated));
+    const stated = STATES_GRAMS.test(part), claims = SAYS_LOGGED.test(part) || (SAYS_KEPT.test(part) && (plain || (stated && !ELSEWHERE.test(part))));
     if (plain && (claims ? named || stated || (SAYS_LOGGED.test(part) && !/\d/.test(part)) : next && named && BULLET.test(part))) {
       if (said && i > 0) parts[i - 1] = "";
       parts[i] = said ? "" : log;

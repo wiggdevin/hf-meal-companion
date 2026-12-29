@@ -48,6 +48,13 @@ describe("what a reply says about a log that came without amounts", () => {
     ["Skipped Meal 5 and logged one yogurt, 170 g.", { name: "Greek yogurt", grams: 200 }, "Skipped Meal 5 and logged one yogurt. Logged 200 g Greek yogurt."],
     ["Logged 250 ml water and your tea.", { name: "tea", grams: 240 }, "Logged 250 ml water and your tea. Logged 240 g tea."],
     ["I added 200 g rice and moved dinner to 19:30.", RICE, "I added rice and moved dinner to 19:30. Logged 150 g rice."],
+    ["Logged rice. I used 250 g tomatoes in the sauce.", RICE, "Logged 150 g rice. I used 250 g tomatoes in the sauce."],
+    ["Logged rice. I used 250 g of tomatoes.", RICE, "Logged 150 g rice. I used 250 g of tomatoes."],
+    ["Logged 200 g rice (200 g, contains peanuts) and moved dinner.", RICE, "Logged rice (contains peanuts) and moved dinner. Logged 150 g rice."],
+    ["Logged rice (200 g, about 260 kcal) and moved dinner.", RICE, "Logged rice and moved dinner. Logged 150 g rice."],
+    ["Logged rice. I assumed 200 g of it.", RICE, "Logged 150 g rice. I assumed a usual serving of it."],
+    ["Logged rice. I assumed 200 g cooked.", RICE, "Logged 150 g rice. I assumed a usual serving cooked."],
+    ["Logged rice (200,5 g) and moved dinner.", RICE, "Logged rice and moved dinner. Logged 150 g rice."],
   ])("keeps what else it says: %s", (text, item, want) => { expect(reply(text, item)).toBe(want); });
 
   it("stays as it is when the model gave the amounts, when nothing was logged, and when it does not speak of the log", () => {
