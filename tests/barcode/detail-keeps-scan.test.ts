@@ -74,6 +74,20 @@ describe("reading details over a saved scan", () => {
     expect(await offline()).toBeNull();
   });
 
+  it("gives a later scan of a rolled-back revision over an older one whose details were read", async () => {
+    await putRevision(toCachedRevision(BASE_MATCH, GTIN, Date.now() - 60_000));
+    await open({ verdict: "allowed" });
+    await putRevision(toCachedRevision({ ...BASE_MATCH, revisionId: 33 }, GTIN));
+    expect((await resolveOffline(GTIN))?.revision_id).toBe(33);
+  });
+
+  it("never clears out details that were read, however long ago", async () => {
+    await putRevision(toCachedRevision(BASE_MATCH, GTIN, Date.now() - 31 * 86_400_000));
+    await cacheDetail(detail() as unknown as FoodDetail, Date.now() - 31 * 86_400_000);
+    await rememberScan("00000000000017", toCachedRevision({ ...BASE_MATCH, revisionId: 99 }, "00000000000017"));
+    expect(await getRevision(34)).toBeDefined();
+  });
+
   it("keeps one account's scan out of the other account after a switch", async () => {
     await scan();
     unbindAccount(); bindAccount(B);

@@ -27,6 +27,8 @@ export async function getByGtin(gtin14: string, h: AccountHandle = accountHandle
   const rows = (await (await openAccountDb(h)).getAll(CATALOG_STORE)) as CachedRevision[];
   assertCurrent(h);
   return rows.filter((r) => r.gtin14 === gtin14)
+    // Details read over a scan keep its code only while no other scan of it is later.
+    .filter((r, _, all) => !r.scanned_at || all.every((o) => (o.scanned_at ?? o.cached_at) <= r.scanned_at!))
     .reduce<CachedRevision | undefined>((best, r) => (!best || r.revision_id > best.revision_id ? r : best), undefined);
 }
 export async function putRevision(row: CachedRevision, h: AccountHandle = accountHandle()): Promise<void> {
@@ -53,7 +55,7 @@ export async function evictOlderThan(days: number, now: number = Date.now(), h: 
   assertCurrent(h);
   let removed = 0;
   for (const row of rows) {
-    if (row.gtin14 !== undefined && Date.parse(row.cached_at) < cutoff) {
+    if (row.gtin14 !== undefined && row.scanned_at === undefined && Date.parse(row.cached_at) < cutoff) {
       await tx.store.delete(row.revision_id);
       removed += 1;
     }
