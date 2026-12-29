@@ -75,15 +75,25 @@ function generationInputs(
     .filter(([, food]) => food.role !== "protein" || !fixedProteins.has(food.name.toLowerCase()))) as Record<string, Food>;
   return { generated, eligibleFoods, undescribedEaten, view, open };
 }
-function planForDay(
+/** What the day planner is asked for one day: the open meals with their targets, and everything it ranks by. */
+function askForDay(
   store: Store, date: string, dayType: DayType, targets: Macros | null,
   layoutIds: SlotId[], layoutTimes: Map<SlotId, string>, eligibleFoodIds?: ReadonlySet<string>,
 ) {
   const pool = generationInputs(store, date, dayType, targets, layoutIds, eligibleFoodIds);
-  const slots = pool.generated.map((slot) => ({ ...slot, clock: layoutTimes.get(slot.id) ?? null }));
-  const plan = planMealsForDay(date, slots, pool.eligibleFoods, undefined, mealEvidenceOf(eligibleFoodIds),
-    pool.open, focusOf(eligibleFoodIds, date), store.settings.cuisines, store.days[date]?.floorDay === true);
-  return { ...pool, plan, required: slots.length };
+  return { ...pool, slots: pool.generated.map((slot) => ({ ...slot, clock: layoutTimes.get(slot.id) ?? null })),
+    evidence: mealEvidenceOf(eligibleFoodIds), focus: focusOf(eligibleFoodIds, date), cuisines: store.settings.cuisines,
+    quick: store.days[date]?.floorDay === true };
+}
+function planForDay(...input: Parameters<typeof askForDay>) {
+  const ask = askForDay(...input);
+  const plan = planMealsForDay(input[1], ask.slots, ask.eligibleFoods, undefined, ask.evidence, ask.open, ask.focus, ask.cuisines, ask.quick);
+  return { ...ask, plan, required: ask.slots.length };
+}
+/** The same question that `resolveDay` puts to the day planner, for a planner that looks at more than one day. */
+export function dayPlanAsk(store: Store, date: string, eligibleFoodIds?: ReadonlySet<string>) {
+  const { dayType, targets } = ratiosFor(store, date), layoutIds = plannedSlotIds(store, date, dayType);
+  return askForDay(store, date, dayType, targets, layoutIds, timesForLayout(layoutIds, store, date, dayType), eligibleFoodIds);
 }
 function generatedPlan(store: Store, date: string, eligibleFoodIds?: ReadonlySet<string>) {
   if (!eligibleFoodIds || store.settings.ruleReviewReady !== true) return null;

@@ -2,11 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import Sheet from "@/components/Sheet";
+import PlanWeek from "@/components/shopping/flow/PlanWeek";
 import StepFoods from "@/components/shopping/flow/StepFoods";
 import StepReady from "@/components/shopping/flow/StepReady";
 import StepStore from "@/components/shopping/flow/StepStore";
 import { useAverageCost } from "@/components/shopping/flow/useAverageCost";
 import { useKrogerCart, type CartPort } from "@/components/shopping/flow/useKrogerCart";
+import { usePlanWeek } from "@/components/shopping/flow/usePlanWeek";
 import { useStoreSearch } from "@/components/shopping/flow/useStoreSearch";
 import { errMsg } from "@/components/shopping/shared";
 import Button from "@/components/ui/Button";
@@ -25,6 +27,8 @@ import { onFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { removeStore, saveStore, StoreRequestFailed } from "@/lib/shopping/stores-client";
 import { weekFoods, weekNote, type PlannedPart, type WeekFood } from "@/lib/shopping/week/foods";
 import { readWeek, WEEK_DAYS_MAX, type WeekKnown } from "@/lib/shopping/week/load";
+import { PLAN_DAYS_MAX } from "@/lib/shopping/week/plan";
+import type { PlanPorts } from "@/lib/shopping/week/save-plan";
 import type { PlacesPort } from "@/lib/shopping/week/places";
 import { stillToBuy } from "@/lib/shopping/week/rows";
 import { newSaveJob, saveWeek, trackSave, type SaveJob, type SavePorts, type WeekPick } from "@/lib/shopping/week/save";
@@ -51,7 +55,7 @@ export type WeekFlowProps = {
   onClose: () => void;
   /** True when this app is connected to Kroger. */
   kroger?: boolean;
-  read?: typeof readWeek; places?: PlacesPort; ports?: SavePorts; cartPort?: CartPort; average?: typeof readAverage;
+  read?: typeof readWeek; places?: PlacesPort; ports?: SavePorts; cartPort?: CartPort; average?: typeof readAverage; planPorts?: PlanPorts;
 };
 /** One press of "Make my list". A second try sends exactly this again, so no food is saved twice or in two shapes. */
 type Attempt = { rows: WeekPick[]; at: PlaceStore | null; draft: ShoppingDraft };
@@ -71,7 +75,7 @@ type Chosen = { id: string; name: string; lat: number | null; lon: number | null
 
 /** One sheet for the whole shop. Its steps take each other's place: nothing ever opens on top of it. */
 export default function WeekFlow({ account, country, today, start, periodId, draft, lines, store, stores, overrides,
-  later = NONE, loaded = true, onStoreForLines, onRecheck, onSaved, onClose, kroger = false, read = readWeek, places, ports, cartPort, average }: WeekFlowProps) {
+  later = NONE, loaded = true, onStoreForLines, onRecheck, onSaved, onClose, kroger = false, read = readWeek, places, ports, cartPort, average, planPorts }: WeekFlowProps) {
   const reduce = useReducedMotion(), body = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<WeekStep>(start), [days, setDays] = useState(7), [people, setPeople] = useState(draft.people);
   const [known, setKnown] = useState<WeekKnown | null>(null), [plan, setPlan] = useState<{ days: number; parts: PlannedPart[] } | null>(null);
@@ -182,7 +186,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
   /** One save at a time. `work` answers true when all of it was saved. */
   async function run(work: () => Promise<boolean>) {
     if (running.current) return;
-    running.current = true; setBusy(true); setProblem(null); setFull(false); setGone(null);
+    running.current = true; setBusy(true); setProgress([0, 0]); setProblem(null); setFull(false); setGone(null);
     let done = false;
     try { done = await trackSave(account.userId, work()); } catch (cause) {
       if (mounted.current) {
@@ -196,6 +200,8 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     if (done && out.current) onClose();
     out.current = false;
   }
+  const planner = usePlanWeek({ account, known, days, busy, run, ports: planPorts, onChanged: readAgain,
+    toBuy: (from, parts) => foodsOf(from, parts).foods.filter((f) => f.why === "plan" && !f.inKitchen && !f.onList).length });
   /** The foods are saved. What was open on the list before goes to the same store, and the list is ready. */
   async function land(at: PlaceStore | null): Promise<boolean> {
     const id = job.current?.periodId ?? periodId;
@@ -278,7 +284,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
   const some = left !== null && left.rows.length < left.of;
   const foodsFooter = <div className="flex items-center justify-between gap-3">
     <span className="text-body font-semibold tabular-nums text-charcoal" aria-live="polite">{picks.length} {picks.length === 1 ? "food" : "foods"}</span>
-    <Button variant="primary" disabled={!picks.length || counting} onClick={() => go("store", !search.known)}>{search.known ? "Next: your store" : "Find a store near me"}</Button>
+    <Button variant={planner.state.kind === "proposal" ? "secondary" : "primary"} disabled={!picks.length || counting || busy} onClick={() => go("store", !search.known)}>{search.known ? "Next: your store" : "Find a store near me"}</Button>
   </div>;
   /** The foods are being read again: until then there is nothing to put on a list. */
   const waiting = start === "foods" && !saved && !week;
@@ -305,7 +311,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     footer={<div className="flex flex-col gap-2">
       {(problem ?? cart.problem) && <Notice tone="error" title={problem ?? cart.problem ?? undefined} />}
       {busy && (leaving || (start === "foods" && !saved)) && <p role="status" className="m-0 text-center text-caption text-muted">
-        {start === "foods" && !saved ? `Saving ${progress[0]} of ${progress[1]}…` : "Saving…"}{leaving && " This closes when it is saved."}</p>}
+        {start === "foods" && !saved && progress[1] > 0 ? `Saving ${progress[0]} of ${progress[1]}…` : "Saving…"}{leaving && " This closes when it is saved."}</p>}
       {left ? leftFooter : step === "foods" ? foodsFooter : step === "store" ? storeFooter
         : readyFooter}
     </div>}>
@@ -319,7 +325,9 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
       </div> : <motion.div key={step} initial={reduce ? false : { opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={spring("smooth", reduce)}>
         {step === "foods" && <StepFoods week={week} failed={failed} picked={picked} counting={counting} onRetry={readAgain}
           onPick={(food) => setChoice((cur) => new Map(cur).set(food.key, { on: !picked.has(food.key), verdict: verdictOf(food) }))}
-          people={people} peopleMax={MAX_DINERS} onPeople={setPeople} days={days} daysMax={WEEK_DAYS_MAX} onDays={setDays} />}
+          people={people} peopleMax={MAX_DINERS} onPeople={setPeople} days={days} daysMax={WEEK_DAYS_MAX} onDays={setDays}>
+          {(week?.from === "plan" || planner.state.kind !== "idle" || planner.problem) && !failed && <PlanWeek view={planner} days={Math.min(days, PLAN_DAYS_MAX)} off={!week || counting} />}
+        </StepFoods>}
         {step === "store" && <StepStore phase={search.phase} trip={trip} saved={stores} country={shopCountry} area={search.area} full={full} split={splitOver([...lines, ...later], stores)}
           newFoods={start === "foods" && !saved} askCountry={!country} onRetry={() => search.start(false)}
           onPick={(id) => { setWanted(id); setFull(false); setProblem(null); setGone(null); }} onForget={forget} gone={gone} busy={busy}

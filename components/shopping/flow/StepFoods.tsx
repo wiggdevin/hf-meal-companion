@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Check, Minus, Plus } from "lucide-react";
 import FoodDisc from "@/components/shopping/FoodDisc";
 import Button from "@/components/ui/Button";
@@ -18,6 +18,8 @@ export type StepFoodsProps = {
   counting?: boolean;
   people: number; peopleMax: number; onPeople: (people: number) => void;
   days: number; daysMax: number; onDays: (days: number) => void;
+  /** Stands between the size of the shop and its foods. */
+  children?: ReactNode;
 };
 const FROM: Readonly<Record<WeekFoods["from"], string>> = {
   plan: "From the meals you have planned.", likes: "From the foods you like and eat often.",
@@ -53,7 +55,7 @@ function FoodRow({ food, on, onPick }: { food: WeekFood; on: boolean; onPick: ()
 }
 
 /** Step 1: the week's foods, ticked already. The only questions are the two the app cannot know: how many people and days. */
-export default function StepFoods({ week, failed, onRetry, picked, onPick, counting = false, people, peopleMax, onPeople, days, daysMax, onDays }: StepFoodsProps) {
+export default function StepFoods({ week, failed, onRetry, picked, onPick, counting = false, people, peopleMax, onPeople, days, daysMax, onDays, children }: StepFoodsProps) {
   const [asking, setAsking] = useState(false), panelId = `${useId().replace(/:/g, "")}-size`;
   // A marked food is a row here too: a chip has no place for the reason, and a phone shows no tooltip.
   const chips = week?.more.filter((f) => !f.mark) ?? [], marked = week?.more.filter((f) => f.mark) ?? [];
@@ -68,6 +70,7 @@ export default function StepFoods({ week, failed, onRetry, picked, onPick, count
         <Stepper label="Days" value={days} min={1} max={daysMax} onChange={onDays} />
       </DisclosurePanel>
     </div>
+    {children}
     {failed && <Notice tone="error" title="Your foods could not be checked." action={{ label: "Try again", onClick: onRetry }}>
       Nothing is picked until your food rules are read.</Notice>}
     {!failed && week === null && <div role="status" className="flex flex-col gap-3">

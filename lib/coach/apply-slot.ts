@@ -95,18 +95,20 @@ export async function applyPlanMeals(action: PlanMealsAction, ctx: Ctx = {}): Pr
   return { status: "applied", token: { kind: "plan_meals", dates }, ...(open.length < all ? { notices: [`${open.length} of ${all} meals are planned. The others are over, or you had them already.`] } : {}) };
 }
 
-type NewMeal = { date: string; slot: SlotId; title: string; components: FoodComponent[] };
-/** All of them, or none: when one cannot be saved, those before it get their old meals back. */
-async function writeMeals(meals: readonly NewMeal[], ctx: Ctx): Promise<SlotUndoState[]> {
+export type NewMeal = { date: string; slot: SlotId; title: string; components: FoodComponent[] };
+/** All of them, or none: when one cannot be saved, those before it get their old meals back. `still` throws inside a meal's write when it may not be saved any more. */
+export async function writeMeals(meals: readonly NewMeal[], ctx: Ctx, still?: (meal: NewMeal, day: StoredDay | undefined) => void): Promise<SlotUndoState[]> {
   const account = ctx.account ?? accountHandle(), done: SlotUndoState[] = [];
   try {
-    for (const { date, slot, title, components } of meals) {
+    for (const meal of meals) {
+      const { date, slot, title, components } = meal;
       let token!: SlotUndoState;
       const saved = await writeSlot({
         account, date, slot, mode: "save", recheck: ctx.recheck, rules: ctx.rules, evidence: evidenceFor(account, null),
         edit: (now) => {
           token = stateOf(date, slot, now, components);
-          return { shows: components, judged: components, write: (opts) => saveMealEdit(date, slot, now.baseMealId, { planned: now.planned, components, title }, opts) };
+          return { shows: components, judged: components, write: (opts) => saveMealEdit(date, slot, now.baseMealId, { planned: now.planned, components, title },
+            { ...opts, guard: (day, patch) => { opts.guard?.(day, patch); still?.(meal, day); } }) };
         },
       });
       done.push({ ...token, ...written(saved, slot) });
