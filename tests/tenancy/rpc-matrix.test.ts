@@ -271,6 +271,7 @@ describe.skipIf(!HAS_BRANCH)("account RPCs, called by A with B's ids (spec 3.3)"
     await assert42501([["write_target_revision", base], ["write_target_revision_if_active", cas],
       ["write_target_revision_pair", { ...base, p_predecessor: {} }], ["write_target_revision_checked", base],
       ["write_target_revision_if_active_checked", cas],
+      ["write_target_revision_over_checked", { ...base, p_expected_id: null }],
       ["approve_target_proposal", { p_user_id: owner, p_proposal_id: String(proposal.match.id) }],
     ], [["target_profiles", owner], ["target_proposals", owner]]);
   });

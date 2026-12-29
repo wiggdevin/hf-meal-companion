@@ -19,5 +19,11 @@ export const rpcWriteTargetRevisionIfActiveChecked = (
   p_user_id: userId, p_row: row, p_expected_id: expectedActiveId, p_expected_settings_rev: expectedSettingsRev,
 });
 
+export const rpcWriteTargetRevisionOverChecked = (
+  userId: string, row: Row, expectedActiveId: string | null, predecessor?: Row,
+) => call("write_target_revision_over_checked", {
+  p_user_id: userId, p_row: row, p_expected_id: expectedActiveId, ...(predecessor ? { p_predecessor: predecessor } : {}),
+});
+
 export const rpcApproveTargetProposal = (userId: string, proposalId: string) =>
   call("approve_target_proposal", { p_user_id: userId, p_proposal_id: proposalId });
