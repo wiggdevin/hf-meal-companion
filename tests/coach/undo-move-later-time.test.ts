@@ -73,3 +73,17 @@ it("still sends a move the person made before the coach's move and its undo (LOG
   const ops = [step("12:00", "13:00", "20:00"), step("13:00", "14:00", "20:01"), step("14:00", "13:00", "20:02", true)];
   expect(movedFields(ops, { eaten_at: at("18:00") }, at("19:00")).fields).toEqual({ eaten_at: at("13:00") });
 });
+it("does not treat a move made after a queued undo as an undo when the pair conflicts twice", async () => {
+  const token = await move();
+  for (const op of await allOps(h)) await deleteOp(h, op.op_id);
+  await undoMoveEntry(token);
+  await saveExtraTime(DATE, ID, "16:15");
+  const mine = at();
+  const conflict = async (rev: number, hour: number) => {
+    const row = { ...(await getRow(h, "log_entries", ID) as object), eaten_at: `${DATE}T${hour}:00:00+00:00`, rev };
+    const [op] = await allOps(h);
+    await rebaseLogNote(h, op, { op_id: op.op_id, status: "conflict", current: row, current_rev: rev, at: "2020-01-01T00:00:00.000Z" });
+  };
+  await conflict(3, 18); await conflict(4, 19);
+  expect(await sent()).toEqual([mine]);
+});
