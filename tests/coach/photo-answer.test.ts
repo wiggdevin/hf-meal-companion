@@ -39,10 +39,12 @@ describe("what the coach knows about photos", () => {
       .toEqual([[false, true], [false, true], [false, true]]);
   });
 
-  it("logs a meal that they are about to eat, by parts that their food rules allow", async () => {
+  it("logs a meal that they are about to eat, and asks where their food rules turn on a part", async () => {
     const prompt = await told();
     expect(prompt).toContain("they asked for the log");
-    expect(prompt).toContain("have to guess is one that YOUR CONSTRAINTS allow");
+    // What they ate is never chosen from their food rules.
+    expect(prompt).toContain("Never pick a part from YOUR CONSTRAINTS");
+    expect(prompt).toContain("ask which one it was");
     expect(prompt).toContain("the dish is always made with");
   });
 });
