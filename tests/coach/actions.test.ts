@@ -14,6 +14,7 @@ import { ACTION_PROMPTS } from "@/lib/coach/actions/prompts";
 import type { FoodHit } from "@/lib/coach/executors";
 import { actionLine } from "@/lib/coach/history";
 import { buildSystemPrompt, SHOPPING_LOOKUP_PROMPT } from "@/lib/coach/prompt";
+import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 
 const AID = "3f1b1a2c-0000-4000-8000-0000000000a1";
@@ -65,7 +66,7 @@ describe("claimsAction, kinds, schemas & wire", () => {
 
   it("enforces gram, slot, uuid, weekday, title, legacy replay, wire, and profile bounds", () => {
     for (const bad of [
-      lm("meal-1", [{ name: "steak" }]), lm("meal-1", [{ name: "steak", grams: 0 }]),
+      lm("meal-1", [{ name: "steak", grams: 0 }]),
       { kind: "add_slot_item", date: D, slot: "meal-2", item: { name: "rice", grams: 0 } },
       { kind: "set_slot_item", date: D, slot: "meal-2", name: "rice", grams: 0 },
       lm("meal-1", [{ name: "eggs", grams: 150 }], { at: "9am" }), sm("snack", [{ name: "eggs", grams: 150 }], {}, D),
@@ -80,7 +81,7 @@ describe("claimsAction, kinds, schemas & wire", () => {
         .toBe(false);
     }
     expect(coachActionWireSchema.safeParse(lm("meal-1", [{ name: "steak", grams: 170 }])).success).toBe(true);
-    expect(coachActionWireSchema.safeParse(lm("meal-1", [{ name: "steak", grams: 0 }])).success).toBe(false);
+    expect(coachActionWireSchema.safeParse(lm("meal-1", [{ name: "steak", grams: 0 }])).data).toMatchObject({ kind: "log_meal", items: [{ name: "steak" }] });
     expect(coachActionSchema.safeParse(lm("snack", [{ name: "eggs", grams: 150 }], { at: "09:00" })).success).toBe(true);
 
     const range = sm("meal-1", [{ name: "oatmeal", grams: 234 }], { from: "2026-09-20", through: "2026-10-03",
@@ -200,12 +201,95 @@ describe("groundActions, act-not-ask & shopping", () => {
   it("gives the person's own food the portion of the catalog food, a usual serving without one, and asks when it has no nutrition", async () => {
     const log = (name: string, hits: FoodHit[]) => g(lm("meal-1", [{ name }]) as CoachActionInput, () => hits);
     const mango = hit("0a", "Dried mango", 320, 2, 78, 1, { catalogFoodRevisionId: null }), soup = { ...mango, name: "Soup", kcalPer100g: 50 };
-    const [dried] = (await log("dried mango", [mango, hit("0b", "Mango, dried", 319, 2, 79, 1, { portionGrams: 40 })])).actions;
-    expect(dried.kind === "log_meal" && dried.items[0]).toMatchObject({ foodRefId: mango.foodRefId, grams: 40 });
+    expect(await log("dried mango", [mango, hit("0b", "Mango, dried", 319, 2, 79, 1, { portionGrams: 40 })])).toEqual({ actions: [], clarifications: ["How much Dried mango?"] });
+    const jam = { ...mango, name: "Mango chutney", kcalPer100g: 200 };
+    const [spoon] = (await log("chutney", [jam, hit("0b", "Chutney, mango", 210, 1, 50, 0, { portionGrams: 40 })])).actions;
+    expect(spoon.kind === "log_meal" && spoon.items[0]).toMatchObject({ foodRefId: jam.foodRefId, grams: 40 });
     const [bowl] = (await log("soup", [soup])).actions;
     expect(bowl.kind === "log_meal" && bowl.items[0].grams).toBe(usualServing(soup));
     expect(await log("soup", [{ ...soup, kcalPer100g: null, proteinPer100g: null }, hit("0b", "Soup, canned", 40, 2, 6, 1, { portionGrams: 245 })]))
       .toEqual({ actions: [], clarifications: ['Your saved "soup" is missing some nutrition facts — what should I log it as?'] });
+  });
+
+  it("takes no portion that is far too much of the food, also not its own", async () => {
+    const own = hit("0a", "Butter", 717, 1, 0, 81, { catalogFoodRevisionId: null }), label = { ...own, kcalPer100g: null };
+    const portion = (name: string, kcal: number, portionGrams: number | null) => hit("0b", name, kcal, 1, 0, kcal / 9, { portionGrams });
+    for (const [hits, grams] of [
+      [[own, portion("Butter, salted", 717, 227)], 10], [[own, portion("Butter, salted", 717, 227), portion("Butter, salted", 717, 14)], 14],
+      [[label, portion("Butter, salted", 717, 227)], 10], [[label, portion("Butter, salted", 717, 14)], 14],
+      [[portion("Nuts, almonds", 579, 143)], 25], [[portion("Nuts, almonds", 579, 28)], 28],
+      [[{ ...own, name: "Cheeseburger", kcalPer100g: 295 }, portion("Cheeseburger", 295, 199)], 199], [[portion("Lasagna", 135, 300)], 300],
+      [[portion("Pie, pecan, commercially prepared", 407, 113)], 113], [[portion("Nuts, mixed nuts, dry roasted", 594, 137)], 25],
+    ] as const) for (const input of [lm("meal-1", [{ name: "food" }]), sm("meal-1", [{ name: "food" }], {}, D)]) {
+      const [action] = (await g(input as CoachActionInput, () => [...hits])).actions;
+      expect("items" in action && action.items[0], hits.map((h) => `${h.name} ${h.portionGrams}`).join()).toMatchObject({ grams });
+    }
+  });
+
+  it("borrows a portion only from the same preparation, and never for a concentrate", async () => {
+    const row = (ref: string, name: string, kcal: number, portionGrams: number | null = null) => hit(ref, name, kcal, 1, 1, 1, { prefStatus: null, portionGrams });
+    const log = async (hits: FoodHit[]) => g(lm("meal-1", [{ name: "food" }]) as CoachActionInput, () => hits);
+    const rice = row("0a", "Rice, white, raw", 360);
+    // Raw rice alone takes a usual serving. Beside a cooked row with a portion, nobody knows which of the two was weighed.
+    const [raw] = (await log([rice])).actions;
+    expect(raw.kind === "log_meal" && raw.items[0]).toMatchObject({ foodRefId: rice.foodRefId, grams: usualServing(rice) });
+    for (const [first, other] of [
+      [row("0a", "Coffee, instant, powder", 241), row("0b", "Coffee, brewed", 1, 237)],
+      [row("0a", "Cocoa mix, powder", 398), row("0b", "Cocoa, prepared with water", 55, 206)],
+      [row("0a", "Pasta, dry, enriched", 371), row("0b", "Pasta, cooked", 158, 140)],
+      [row("0a", "Milk, dry, nonfat", 362), row("0b", "Milk powder", 360, 120)],
+      [rice, row("0b", "Rice, white, cooked", 130, 158)],
+      [row("0a", "Lentils, raw", 352), row("0b", "Lentils, cooked", 116, 198)],
+    ]) expect(await log([first, other])).toEqual({ actions: [], clarifications: [`How much ${first.name}?`] });
+  });
+
+  it("never takes a cup of cheese or granola for one serving", async () => {
+    for (const [name, kcal, portionGrams] of [["Cheese, cheddar", 403, 132], ["Granola, homemade", 489, 122]] as const) {
+      const cup = hit("0a", name, kcal, 10, 20, 20, { prefStatus: null, portionGrams });
+      const [action] = (await g(lm("meal-1", [{ name: "food" }]) as CoachActionInput, () => [cup])).actions;
+      expect(action.kind === "log_meal" && action.items[0].grams).toBe(usualServing(cup));
+    }
+    const [pie] = (await g(lm("meal-1", [{ name: "pie" }]) as CoachActionInput, () => [hit("0b", "Pie, pecan", 407, 5, 55, 19, { portionGrams: 113 })])).actions;
+    expect(pie.kind === "log_meal" && pie.items[0].grams).toBe(113);
+  });
+
+  it("asks when the portion of the food is more than one item can hold, or does not fit a concentrate", async () => {
+    for (const [name, kcal, portionGrams] of [["Soup, broth", 10, 2400], ["Water, bottled", 0, 3785], ["Garlic powder", 331, 312], ["Coffee, instant, powder", 241, 300]] as const) {
+      const hits = () => [hit("0a", name, kcal, 1, 1, 0, { prefStatus: null, portionGrams })];
+      for (const input of [lm("meal-1", [{ name: "food" }]), sm("meal-1", [{ name: "food" }], {}, D)]) {
+        expect(await g(input as CoachActionInput, hits)).toEqual({ actions: [], clarifications: [`How much ${name}?`] });
+      }
+    }
+  });
+
+  it("asks how much sugar, honey or syrup it was", async () => {
+    for (const [name, kcal, portionGrams] of [["Sugars, granulated", 387, 200], ["Honey", 304, 339], ["Brown sugar", 380, null], ["Syrups, maple", 260, 315]] as const) {
+      const hits = () => [hit("0a", name, kcal, 0, 100, 0, { prefStatus: null, portionGrams })];
+      for (const input of [lm("meal-1", [{ name: "sweet" }]), sm("meal-1", [{ name: "sweet" }], {}, D)]) {
+        expect(await g(input as CoachActionInput, hits)).toEqual({ actions: [], clarifications: [`How much ${name}?`] });
+      }
+      const [said] = (await g(lm("meal-1", [{ name: "sweet", grams: 8 }]) as CoachActionInput, hits)).actions;
+      expect(said.kind === "log_meal" && said.items[0].grams).toBe(8);
+    }
+    const [ham] = (await g(lm("meal-1", [{ name: "ham" }]) as CoachActionInput, () => [hit("0b", "Ham, honey, sliced", 120, 17, 5, 3, { portionGrams: 55 })])).actions;
+    expect(ham.kind === "log_meal" && ham.items[0].grams).toBe(55);
+  });
+
+  it("keeps the best match with its own marks when another food has the portion", async () => {
+    const pesto = hit("0a", "Pesto, commercial", 400, 5, 6, 40, { prefStatus: null, allergenTags: ["tree_nut"] }), other = hit("0b", "Pesto, home style", 420, 5, 6, 42, { prefStatus: null, allergenTags: [], portionGrams: 60 });
+    const salmon = hit("0a", "Salmon", 200, 20, 0, 13, { prefStatus: null }), smoked = hit("0b", "Salmon, smoked", 117, 18, 0, 4, { prefStatus: "avoid", portionGrams: 85 });
+    const nuts = { ...TEST_PROFILE, avoid_allergens: ["tree_nut"] };
+    const cases: [FoodHit[], ConstraintProfile, object][] = [
+      [[pesto, other], nuts, { grams: 60, verdict: "blocked" }],
+      [[{ ...salmon, prefStatus: "avoid" }, { ...smoked, prefStatus: null }], TEST_PROFILE, { grams: usualServing(salmon), verdict: "blocked" }],
+      [[salmon, smoked], { ...TEST_PROFILE, avoid_food_ref_ids: [salmon.foodRefId!] }, { grams: usualServing(salmon), verdict: "blocked" }],
+      [[salmon, smoked], TEST_PROFILE, { grams: usualServing(salmon), verdict: "unverified" }],
+      [[{ ...salmon, prefStatus: "avoid", portionGrams: 300 }, smoked], TEST_PROFILE, { grams: 300, verdict: "blocked" }],
+    ];
+    for (const [hits, profile, item] of cases) for (const input of [lm("meal-1", [{ name: "food" }]), sm("meal-1", [{ name: "food" }], {}, D)]) {
+      const [action] = (await g(input as CoachActionInput, () => hits, profile)).actions;
+      expect("items" in action && action.items[0]).toMatchObject({ foodRefId: hits[0].foodRefId, ...item });
+    }
   });
 
   it("fills missing portions from household or usual servings, except misses and dry mixes", async () => {
@@ -233,6 +317,7 @@ describe("groundActions, act-not-ask & shopping", () => {
       ["Chicken breast, roasted", 165, 150], ["Greek yogurt, plain", 97, 200], ["Eggs, cooked", 155, 100],
       ["Candy, gummy", 350, 110], ["Olive oil", 884, 10], ["Mystery", null, 150], ["Lard", 100_000, 5],
     ] as const) expect(usualServing({ name, kcalPer100g })).toBe(want);
+    expect(usualServing({ name: "casserole", kcalPer100g: null, proteinPer100g: 10, carbsPer100g: 30, fatPer100g: 40 })).toBe(usualServing({ name: "casserole", kcalPer100g: 520 }));
   });
 
   it("handles shopping validation/wire/history and gates prompt blocks by shoppingEnabled", async () => {

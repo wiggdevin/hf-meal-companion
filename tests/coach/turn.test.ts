@@ -102,7 +102,7 @@ describe("turnStepSchema and wire form", () => {
         slot: "meal-1", name: "steak", grams: 0 }] },
     ]) expect(turnStepWireSchema.safeParse(bad).success).toBe(false);
     const miss = turnStepWireSchema.safeParse({ kind: "final", text: "logged",
-      actions: [{ kind: "log_meal", date: "2026-09-16", slot: "meal-1", items: [{ name: "steak" }] }] });
+      actions: [{ kind: "log_meal", date: "2026-09-16", slot: "meal-1", at: "9am", items: [{ name: "steak", grams: 170 }] }] });
     expect(!miss.success && miss.error.issues.length).toBe(1);
   });
 });
@@ -196,6 +196,11 @@ describe("zero-gram UI mirrors never become food quantities", () => {
     expect(flat.success && flat.data.kind === "final" && flat.data.suggestions).toBeUndefined();
     const pos = parse({ actions: [slotMeal], suggestions: [{ name: "Oatmeal", grams: 175 }] });
     expect(pos.success && pos.data.kind === "final" && pos.data.suggestions?.[0].grams).toBe(175);
+  });
+  it("takes a log whose serving the model could not judge, also when the suggestion repeats it", () => {
+    const log = parse({ actions: [{ kind: "log_meal", date: TODAY, slot: "meal-1", title: "Oatmeal", items: [{ name: "Oatmeal", grams: 0 }] }], suggestions: [z()] });
+    expect(log.success && log.data.kind === "final" && log.data.actions).toEqual([
+      { kind: "log_meal", date: TODAY, slot: "meal-1", title: "Oatmeal", items: [{ name: "Oatmeal" }] }]);
   });
   it("rejects invalid zero-mirror/quantity/identity inputs with exact issue codes", () => {
     const cases = [

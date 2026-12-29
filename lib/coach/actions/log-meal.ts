@@ -11,7 +11,8 @@ import type { SlotId, SlotOverride } from "@/lib/types";
 
 const input = z.object({
   kind: z.literal("log_meal"), date: localDate(), slot: z.enum(LOG_SLOT_IDS), title: mealTitle.optional(),
-  items: z.array(actionItem).min(1).max(8), note: z.string().max(2000).optional(), at: clockTime().optional(),
+  // The prompt sends 0 for a serving that the model cannot judge. Grounding then takes the household portion or a usual serving.
+  items: z.array(actionItem.partial({ grams: true })).min(1).max(8), note: z.string().max(2000).optional(), at: clockTime().optional(),
   instead: z.literal(true).optional(),
 });
 type Input = z.infer<typeof input>;
