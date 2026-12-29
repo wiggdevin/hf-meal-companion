@@ -1,4 +1,4 @@
-import { labelEvidence, looksLikeCompleteList, textNames } from "@/lib/policy/allergens";
+import { labelEvidence, looksLikeCompleteList, textNames, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import type { FacetFoodIdentity } from "@/lib/foods/facet-keys";
 
 export type FacetWarmFood = {
@@ -31,6 +31,10 @@ export function completenessText(rows: readonly CatalogIngredientRow[]): Complet
 /** "dairy" when only the label's own statement gives it, "Contains soy milk egg". A joined list is no label and adds nothing. */
 export const statedTags = ({ text, verbatim }: CompletenessText): string[] =>
   verbatim && !textNames("dairy", text) && labelEvidence(["dairy"], text).dairy.level === "listed" ? ["dairy"] : [];
+
+/** The same as evidence, for a reader whose tags must stay as they are: no tags at all means the food was not checked. */
+export const statedEvidence = (list: CompletenessText, stored: Readonly<Record<string, StoredAllergenEvidence>> = {}) =>
+  statedTags(list).length ? { ...stored, dairy: { level: "listed" as const, labelComplete: true } } : stored;
 
 export function catalogWarmFood(row: CatalogWarmRow): FacetWarmFood {
   const portions = [...(row.catalog_portions ?? [])].sort((a, b) => Number(b.is_default) - Number(a.is_default) || a.seq - b.seq);

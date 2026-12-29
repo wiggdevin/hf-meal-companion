@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateStructured } from "@/lib/ai/adapter";
 import { COACH_MODEL_ID, MODELS } from "@/lib/ai/models";
 import { isPackagedCatalogSource } from "@/lib/catalog/category-map";
+import { statedEvidence } from "@/lib/foods/catalog-ingredients";
 import type { FoodHit } from "@/lib/coach/executors";
 import { runWeeklyReview } from "@/lib/coach/weekly-review";
 import { isFoodKey } from "@/lib/meals/food-key";
@@ -36,7 +37,7 @@ export function mapCatalogFoodHit(hit: FoodSearchHit, detail: FoodDetail, foodRe
     ...(Number.isSafeInteger(detail.catalogFoodId) && detail.catalogFoodId > 0 && isFoodKey(key) ? { foodKey: key } : {}),
     kcalPer100g: detail.kcalPer100g, proteinPer100g: amount("protein"), carbsPer100g: amount("carbohydrate"), fatPer100g: amount("fat_total"),
     prefStatus: hit.prefStatus, allergenTags: tags.length ? tags : blockedAllergen === null ? null : [blockedAllergen],
-    allergenEvidence: detail.allergenEvidence, checkedAllergens: detail.checkedAllergens,
+    allergenEvidence: statedEvidence({ text: detail.ingredientsText, verbatim: detail.ingredientsTextIsLabel }, detail.allergenEvidence), checkedAllergens: detail.checkedAllergens,
     ingredientsText: detail.ingredientsText, ingredientsTextIsLabel: detail.ingredientsTextIsLabel,
     category: detail.policyCategories, rowRead: true, ...(hit.policy.verdict === "blocked" ? { blocked: true } : {}),
     portionGrams: detail.defaultPortion?.grams ?? null, portionLabel: detail.defaultPortion?.label ?? null,

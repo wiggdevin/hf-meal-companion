@@ -1,4 +1,5 @@
 /** Tool I/O ports built once per turn; every port is `(userId, ...)` with no model-supplied account scope. */
+import { statedEvidence } from "@/lib/foods/catalog-ingredients";
 import { isFoodKey } from "@/lib/meals/food-key";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -109,7 +110,7 @@ async function ownFoodHit(
     ...(isFoodKey(`food:${row.id}`) ? { foodKey: `food:${row.id}` } : {}),
     kcalPer100g: amount("energy_kcal") ?? amount("energy_kcal_calc"),
     proteinPer100g: amount("protein"), carbsPer100g: amount("carbohydrate"), fatPer100g: amount("fat_total"),
-    prefStatus: status, allergenTags: row.allergen_tags, allergenEvidence: evidence.get(foodKey) ?? {},
+    prefStatus: status, allergenTags: row.allergen_tags, allergenEvidence: statedEvidence({ text: row.ingredients_text ?? null, verbatim: isLabel }, evidence.get(foodKey)),
     checkedAllergens: checks.get(foodKey) ?? [], ingredientsText: row.ingredients_text ?? null,
     // Only label scans come from printed labels; custom text may never clear allergens or act as whole food.
     ingredientsTextIsLabel: isLabel, packaged: isLabel, category: null, portionGrams: null, portionLabel: null,
