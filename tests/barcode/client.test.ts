@@ -68,6 +68,7 @@ describe("toCachedRevision, offlineMatch & SCAN_FORMATS", () => {
     noteFoodRulesChanged();
     expect(offlineMatch(allowed)?.policy).toEqual({ verdict: "unverified" });
     expect(offlineMatch({ ...allowed, rules_epoch: undefined })?.policy).toEqual({ verdict: "unverified" });
+    expect(offlineMatch({ ...allowedRow(), verdict_epoch: undefined })?.policy).toEqual({ verdict: "unverified" });
     expect(offlineMatch(blocked)?.policy).toEqual({ verdict: "blocked", reason: "allergen:apple" });
 
     const fresh = allowedRow();
