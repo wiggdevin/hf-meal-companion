@@ -46,6 +46,7 @@ import { checkReplyLive } from "@/lib/server/reply-check";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
+import { withLoggedAmounts } from "@/lib/server/coach-turn/logged-amounts";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks, type TurnOutcome } from "@/lib/server/coach-turn/outcome";
 import { PRODUCTS_READY } from "@/lib/server/coach-turn/buy-claim";
@@ -83,8 +84,9 @@ export async function modelReply(
     recipeRefusals, logPolicyNotices, lookupSources, replyScan, replyClaimDropped } = state;
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
   let { draft, composed, blocks, actions } = state;
+  const said = step.kind === "final" ? sanitiseReply(step.text) : null;
   let text = claimWithoutAction ? step.kind === "final" && !claimsLog(step.text) && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
-    : step.kind === "final" ? sanitiseReply(step.text) : abortMessage(step.kind === "abort" ? step.reason : "max_tool_calls");
+    : step.kind === "final" ? withLoggedAmounts(said!, step.actions ?? [], actions) : abortMessage(step.kind === "abort" ? step.reason : "max_tool_calls");
   let scanText: string | null = !claimWithoutAction && step.kind === "final" ? text : null;
   const clarifying = !claimWithoutAction && actionClarifications.length > 0
     && (recipeRefusals.length > 0 || claimCorrectionRequested || replyClaimDropped || claimsAction(text) || !/\?\s*$/.test(text));
@@ -135,7 +137,8 @@ export async function modelReply(
     catch (error) { console.error("dietary profile proposal failed", { error: errMsg(error) }); }
   }
 
-  const scan = scanText === null ? null : replyScan?.text === scanText ? replyScan.scan : scanReply(turn, kit, state, scanText, named).scan;
+  // The running scan writes the logged amounts into the text itself.
+  const scan = scanText === null ? null : replyScan?.text === said ? replyScan.scan : scanReply(turn, kit, state, scanText, named).scan;
   const logItems = logItemsOf(actions, env.context);
   const projected = projectLogText(scanText ?? "", logItems, evidence, logPolicyNotices);
   if (scanText && text.startsWith(scanText)) text = projected.display + text.slice(scanText.length);

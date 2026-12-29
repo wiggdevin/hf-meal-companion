@@ -26,7 +26,7 @@ describe("wire parse, schema errors, and reaskMessage", () => {
         { ...PLACEHOLDER, kind: "add_to_eats", name: "salmon" }] }))
       .toMatchObject({ success: true, data: { kind: "final", actions: [{ kind: "add_to_eats", name: "salmon" }] } });
     const bad = wire.safeParse({ ...EMPTY, kind: "final", text: "Logged it.",
-      actions: [{ ...PLACEHOLDER, items: [{ name: "smoked tofu", grams: 0 }] }] });
+      actions: [{ ...PLACEHOLDER, date: "not a date", items: [{ name: "smoked tofu", grams: 90 }] }] });
     expect(bad.success).toBe(false);
     expect(schemaIssueSummary(bad.error!)).toBe("(root):custom(action_0_log_meal_unsupported)");
     expect(schemaIssueSummary(bad.error!)).not.toContain("tofu");
