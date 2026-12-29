@@ -354,18 +354,22 @@ describe("a change that the app version before left unsent", () => {
   });
 });
 
-describe("two names of one rule", () => {
-  it.each([
-    ["taken off here and saved again under the new name there", ["no_nuts", "halal"], ["halal"], ["no_peanuts", "halal"], ["halal"]],
-    ["added here under the new name and there under the old one", ["halal"], ["halal", "no_peanuts"], ["halal", "no_nuts"], ["halal", "no_peanuts"]],
-    ["stored twice", ["no_nuts", "no_peanuts", "halal", "halal"], ["no_nuts", "no_peanuts", "halal", "halal", "no_eggs"],
-      ["no_nuts", "no_peanuts", "halal", "halal"], ["no_peanuts", "halal", "no_eggs"]],
-  ])("are one rule: %s", async (_name, before, mine, theirs, after) => {
-    const server = casServer(withDiet({ flags: before }));
-    await sync(server, 1);
-    await setFlags(mine);
-    server.moveTo(withDiet({ flags: theirs }, 5));
+// The old name and the new name are kept as two entries: taking one off never takes off the other.
+describe("the old and the new name of the peanut rule", () => {
+  it("keeps the saved rule when two waiting writes switch the old name on and off before the settings were read", async () => {
+    const server = casServer(withDiet({ flags: ["no_peanuts"] }, 5));
+    await enqueueLegacy(h, withDiet({ flags: ["no_nuts"] }), { base_rev: 4 });
+    await enqueueLegacy(h, withDiet({ flags: [] }), { base_rev: 4 });
     await sync(server);
-    expect(diet(server)).toEqual({ flags: after });
+    expect(diet(server)).toEqual({ flags: ["no_peanuts"] });
+  });
+
+  it("keeps the new name saved elsewhere when the old one is taken off here", async () => {
+    const server = casServer(withDiet({ flags: ["no_nuts", "halal"] }));
+    await sync(server, 1);
+    await setFlags(["halal"]);
+    server.moveTo(withDiet({ flags: ["no_peanuts", "halal"] }, 5));
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: ["no_peanuts", "halal"] });
   });
 });

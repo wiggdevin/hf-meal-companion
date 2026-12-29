@@ -26,8 +26,6 @@ const SERVER_OWNED = new Set(["user_id", "rev", "seq", "created_at", "updated_at
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const strings = (v: unknown): string[] => (isStrArr(v) ? v : []);
-/** Each diet rule once, under the name it has today. */
-const rules = (v: unknown): string[] => [...new Set(strings(v).map((f) => (f === "no_nuts" ? "no_peanuts" : f)))];
 const isDelta = (d: unknown) => d === undefined || (isObj(d) && isStrArr(d.add) && isStrArr(d.remove));
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isServerWritable = (k: string) => k === "cuisines" || SUBKEYED.has(k);
@@ -35,10 +33,8 @@ const neverSawRow = (s: SettingsBaseline) => s.rev === null || s.rev === 0;
 const sameValue = (a: unknown, b: unknown) => Object.is(a, b) || (typeof a === "object" && typeof b === "object" && a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
 const unmetIntents = (row: SettingsRow, intents: readonly SettingsIntent[]) => intents.filter((i) => !i.fill || !isFilled(row[i.key]));
 const isIntent = (v: unknown): v is SettingsIntent => typeof v === "object" && v !== null && typeof (v as SettingsIntent).key === "string";
-const listed = (v: unknown) => (isObj(v) ? rules(v.flags) : []);
 const storedIntent = (i: SettingsIntent): SettingsIntent =>
-  !((i.sub === undefined || isStrArr(i.sub)) && isDelta(i.delta) && isDelta(i.flags)) ? { key: i.key, value: i.value }
-    : i.flags ? { ...i, flags: { add: rules(i.flags.add), remove: rules(i.flags.remove).filter((f) => !listed(i.value).includes(f)) } } : i;
+  (i.sub === undefined || isStrArr(i.sub)) && isDelta(i.delta) && isDelta(i.flags) ? i : { key: i.key, value: i.value };
 
 export const isFilled = (v: unknown): boolean => (typeof v === "string" ? v.trim() !== "" : v !== null && v !== undefined);
 export const pendingSettingsOps = (ops: readonly OutboxOp[]): SettingsOp[] =>
@@ -65,7 +61,7 @@ function editIntent(key: string, before: unknown, after: unknown): SettingsInten
     const old = isObj(before) ? before : {};
     // Diet rules are saved as the rules added and removed here, so a rule this phone never showed cannot be cleared by it.
     const sub = [...new Set([...Object.keys(old), ...Object.keys(after)])].filter((k) => !sameValue(old[k], after[k]));
-    const flags = sub.includes("flags") ? { flags: deltaOf(rules(old.flags), rules(after.flags)) } : {};
+    const flags = sub.includes("flags") ? { flags: deltaOf(strings(old.flags), strings(after.flags)) } : {};
     if (key === "diet_prefs" && sub.includes("taste") && has(after, "taste")) {
       const [was, now] = [tasteList(old.taste), tasteList(after.taste)];
       if (was !== null && now !== null) return { key, value: after, sub, delta: deltaOf(was, now), ...flags };
@@ -82,7 +78,7 @@ function applyIntent(current: unknown, intent: SettingsIntent): unknown {
   if (!intent.sub || !isObj(intent.value)) return intent.value;
   const next: Record<string, unknown> = isObj(current) ? { ...current } : {};
   for (const k of intent.sub) {
-    if (k === "flags" && intent.flags) next.flags = applyDelta(rules(next.flags), intent.flags, Infinity);
+    if (k === "flags" && intent.flags) next.flags = applyDelta(next.flags, intent.flags, Infinity);
     else if (!has(intent.value, k)) delete next[k];
     else if (k === "taste" && intent.delta) next.taste = { dislikes: applyDelta(isObj(next.taste) ? next.taste.dislikes : undefined, intent.delta, SET_CAPS.tasteDislikes) };
     else next[k] = intent.value[k];
@@ -106,7 +102,7 @@ function composeIntents(a: SettingsIntent, b: SettingsIntent): SettingsIntent {
 function withRuleDelta(i: SettingsIntent, before?: SettingsRow): SettingsIntent {
   if (i.key !== "diet_prefs" || i.flags || !i.sub?.includes("flags") || !isObj(i.value)) return i;
   const old = before && isObj(before.diet_prefs) ? before.diet_prefs.flags : undefined;
-  return { ...i, flags: deltaOf(rules(old), rules(i.value.flags)) };
+  return { ...i, flags: deltaOf(strings(old), strings(i.value.flags)) };
 }
 export const upgradeIntents = (row: SettingsRow, intents: readonly SettingsIntent[]) =>
   intents.map((i) => (i.sub || i.delta || !isServerWritable(i.key) ? withRuleDelta(i, row) : editIntent(i.key, row[i.key], i.value)));

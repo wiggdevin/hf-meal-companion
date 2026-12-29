@@ -129,7 +129,7 @@ describe("rules that arrive while the profile editor is open", () => {
     await persistCompletedOnboarding(base, edit(state));
     expect(loadStore().settings.dietPrefs?.flags).toEqual(expect.arrayContaining(SAVED.flags));
     await sync(server);
-    expect(server.row()?.diet_prefs).toEqual({ ...SAVED, flags: ["no_peanuts", "halal"] });
+    expect(server.row()?.diet_prefs).toEqual({ ...SAVED, flags: ["halal", "no_peanuts"] });
   });
 
   it("a rule switched on and off again goes away, also when it arrived in between", async () => {
