@@ -272,6 +272,13 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     expect([h.starter.saveUnticked.mock.calls.length, h.persist.done.mock.calls.length]).toEqual([2, 1]);
   });
 
+  it("puts focus back on Skip for now when skipping fails", async () => {
+    h.sync.flushOutboxNow.mockResolvedValue(false);
+    openFlow(); click("Skip for now"); btn("Skip setup").focus(); click("Skip setup");
+    await waitAlert(ONBOARDING_SYNC_WARNING);
+    await waitFor(() => expect(document.activeElement).toBe(btn("Skip for now")));
+  });
+
   it("drains before navigating/skipping, confirms Skip setup, and retries drain without re-writing skip", async () => {
     const order: string[] = []; let accepted = true;
     h.sync.flushOutboxNow.mockImplementation(async () => { order.push("drain"); return accepted; });

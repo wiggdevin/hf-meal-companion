@@ -193,6 +193,12 @@ export default function OnboardingFlow({
     if (swapped.current) footerRef.current?.querySelector<HTMLElement>("[data-skip-swap]")?.focus();
     swapped.current = false;
   }, [confirmSkipAt]);
+  // A skip that fails has taken its button away for a moment, and focus with it.
+  const skipped = useRef(false);
+  useEffect(() => {
+    if (saving || !skipped.current) return;
+    skipped.current = false; footerRef.current?.querySelector<HTMLElement>("[data-skip-swap]")?.focus();
+  }, [saving]);
   const shownStep = useRef<string | null>(null);
   useEffect(() => {
     if (stepKey === null) return;
@@ -296,7 +302,7 @@ export default function OnboardingFlow({
     if (offerDevice && activeDeviceCapability?.enabled) setShowDevice(true); else finish();
   }
   async function skip() {
-    setConfirmSkipAt(null); persistence.markSkipTried();
+    setConfirmSkipAt(null); persistence.markSkipTried(); skipped.current = true;
     const outcome = await feedback.run(async () => {
       await persistence.persistSkip(currentBase);
       if (!await persistence.drainAndMirror()) throw new Blocked(ONBOARDING_SYNC_WARNING);
