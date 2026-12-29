@@ -66,7 +66,7 @@ async function rebaseLogNoteOnce(h: AccountHandle, op: OutboxOp, result: Extract
 }
 
 export function movedFields(
-  ops: readonly Pick<OutboxOp, "payload" | "base_fields" | "client_ts" | "field_stamps">[],
+  ops: readonly Pick<OutboxOp, "payload" | "base_fields" | "client_ts" | "field_stamps" | "undo">[],
   server: Record<string, unknown>, serverTs: string,
 ): { fields: Record<string, unknown>; base?: Record<string, unknown>; stamps?: Record<string, string> } {
   const moves = ops.filter((op) => op.base_fields && MOVE_FIELDS.some((f) => f in op.base_fields!));
@@ -77,7 +77,8 @@ export function movedFields(
   const theirs = MOVE_FIELDS.some((f) => f in start && !sameValue(f, server[f], start[f]));
   const movedAt = last.field_stamps?.eaten_at ?? last.client_ts;
   const serverAt = Date.parse(serverTs);
-  if (theirs && (Number.isNaN(serverAt) || serverAt > Date.parse(movedAt))) return { fields: {} };
+  // An Undo never replaces a time set elsewhere, whenever it was tapped.
+  if (theirs && (last.undo || Number.isNaN(serverAt) || serverAt > Date.parse(movedAt))) return { fields: {} };
   const fields = Object.fromEntries(MOVE_FIELDS.filter((f) => f in end).map((f) => [f, end[f]]));
   return { fields, base: Object.fromEntries(Object.keys(fields).map((f) => [f, server[f] ?? null])), stamps: { eaten_at: movedAt } };
 }
