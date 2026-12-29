@@ -15,6 +15,7 @@
 --
 -- Safe to apply before the code: nothing sends `tap_at` yet. A nullable column with no default and
 -- a function replace; no data change.
+-- Run the down migration before any client rollback: an older client does not know `stale_tap`.
 -- Down: supabase/migrations/down/20270203090200_favorite_food_tap_order.down.sql.
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
