@@ -53,7 +53,11 @@ export async function commitOrDeferPickedFoods(input: PickedCommitInput & { fetc
   return { status: "sent", date: prepared.date, entry: prepared.entry, result };
 }
 
-export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = {}): Promise<DrainReport> {
+/** One pass at a time: two together would both resolve, and queue, the same uncached food. */
+export const drainDeferredPicks = (h: AccountHandle, opts: DrainOptions = {}): Promise<DrainReport> =>
+  inEntryTurn(h, "drain", () => drainPass(h, opts));
+
+async function drainPass(h: AccountHandle, opts: DrainOptions): Promise<DrainReport> {
   const now = opts.now ?? Date.now();
   const report: DrainReport = { committed: [], refused: [], waiting: [] };
   for (const record of await readAllDeferred(h)) {

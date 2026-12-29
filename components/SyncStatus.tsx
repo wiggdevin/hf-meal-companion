@@ -77,20 +77,26 @@ export function listenForSyncStatusRefresh(target: EventTarget, refresh: () => v
   return () => { for (const s of signals) target.removeEventListener(s, refresh); };
 }
 
+/** Meals this phone has not sent: queued, waiting, or held by a pending record alone. Count and result both read this. */
+async function unsentMeals(h: AccountHandle) {
+  const [queued, waiting, records] = await Promise.all([queuedEntityIds(h, "log_entries"), deferredEntryIds(h), readPending(h)]);
+  // A request the server has not confirmed may be held by its pending record alone.
+  const unsent = records.filter((r) => !r.confirmed && r.state !== "deleted" && r.request !== undefined && (r.userId === h.userId || r.userId === null));
+  const unqueued = [...new Set([...waiting, ...unsent.map((r) => r.entryId)])].filter((id) => !queued.has(id));
+  return { queued, unqueued };
+}
+
 export async function loadSyncStatus(
   client: SyncIdentityClient = browserClient(), h: AccountHandle | null = currentAccountOrNull(),
 ): Promise<Pick<SyncStatusState, "email" | "pending" | "lastSync" | "error" | "held">> {
   const { data } = await client.auth.getSession();
-  const [queued, sending, waiting, records, lastSync, error] = h === null ? [0, new Set<string>(), [], [], null, null]
-    : await Promise.all([pendingCount(h), queuedEntityIds(h, "log_entries"), deferredEntryIds(h), readPending(h), lastSyncAt(h), lastError(h)]);
+  const [queued, meals, lastSync, error] = h === null ? [0, { unqueued: [] }, null, null]
+    : await Promise.all([pendingCount(h), unsentMeals(h), lastSyncAt(h), lastError(h)]);
   const held = await legacyHeldCount().catch(() => 0);
   // Without a network an expired sign-in gives no session, but the account is still open here.
   const kept = h === null ? null : storedUser();
   const mine = [data.session?.user, kept].find((u) => u && (h === null || u.id === h.userId));
-  // A request the server has not confirmed may be held by its pending record alone.
-  const unsent = records.filter((r) => !r.confirmed && r.state !== "deleted" && r.request !== undefined && (r.userId === h?.userId || r.userId === null));
-  const unqueued = [...new Set([...waiting, ...unsent.map((r) => r.entryId)])].filter((id) => !sending.has(id));
-  return { email: mine?.email ?? null, pending: queued + unqueued.length, lastSync, error, held };
+  return { email: mine?.email ?? null, pending: queued + meals.unqueued.length, lastSync, error, held };
 }
 
 /** The sync state of this phone, kept current, with the action that sends what is waiting. */
@@ -123,8 +129,8 @@ export function useSyncStatus(): { state: SyncStatusState; onSync: () => void; s
       const { push } = await syncOnce(h);
       // A waiting meal goes now, whatever its next try was set to.
       const meals = await (await import("@/lib/log/picked-deferred")).drainDeferredPicks(h, { all: true });
-      const unsent = meals.waiting.length + meals.refused.length + meals.committed.filter((m) => ["queued", "unqueued", "unsettled"].includes(m.result.status)).length;
-      if (push.failed || unsent) throw new Error("some changes could not be sent");
+      const left = await unsentMeals(h);
+      if (push.failed || meals.refused.length || left.queued.size || left.unqueued.length) throw new Error("some changes could not be sent");
     });
     setState((s) => ({ ...s, syncing: false }));
     await refresh();
