@@ -16,6 +16,7 @@ it.each([
   "Watermelon", "Water melon", "Fig", "Figs, raw", "Dried fruit", "Fruit, dried, mixed", "Raisins", "Sultanas", "Prunes", "Dates",
   "Dates, medjool", "Date and walnut slice", "Dried apricots", "Apricots, dried, sulfured", "Dried cranberries", "Freeze-dried strawberries",
   "Dried pineapple", "Sun-dried bananas", "Craisins", "Mango habanero sauce", "Cherry flavored drink",
+  "Pineapple, dried rings", "Apricots, dried pitted", "Strawberries, freeze-dried whole", "Fruit-leather",
   "Pineapple, freeze-dried", "Strawberries, freeze-dried", "Currants, zante, dried", "Persimmons, japanese, dried", "Litchis, dried",
   "Apricots, sulfured, dried", "Fruit, mixed, dried", "Apricots (dried)", "Dried tropical fruit", "Dried and sweetened cranberries",
   "Dried tangerine segments", "Freeze-dried dragon fruit", "Dried Turkish apricots", "Dates on the vine",
@@ -46,7 +47,7 @@ it.each([
   "Cherry and plum tomatoes", "Yellow pear tomatoes", "Cherry peppers", "Apple cider vinegar", "Vinegar, apple cider", "Peach coloured candle",
   "Pear shaped pasta", "Figaro olives", "Configured blend", "Watermelon radish", "Sun-dried tomatoes", "Dried orange peel",
   "Dried banana peppers", "Balsam-pear (bitter gourd), pods, cooked", "Best before date stamp", "Strawberries, raw",
-  "Strawberries, dried milk", "Dried tomatoes with orange oil", "Pineapple, freeze-dried coffee",
+  "Dried skim milk and blueberries", "Dried egg and strawberries", "Strawberries, dried whole milk", "Strawberries, dried milk", "Dried tomatoes with orange oil", "Pineapple, freeze-dried coffee",
 ])("keeps the verdict for: %s", (name) => {
   expect(judge(name).verdict).toBe("allowed");
   expect(judge(name, null, null).verdict).toBe("unverified");

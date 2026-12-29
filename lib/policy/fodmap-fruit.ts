@@ -4,21 +4,21 @@
  * Table: apples, apple juice, cherries, dried fruit, mango, nectarines, peaches, pears, plums, watermelon.
  * Text, excess fructose and sorbitol: also figs and nashi pears. Do not add a fruit that the page does not name.
  */
-const HIGH = /\b(?:apples?|applesauce|applejuice|crab\s?apples?|cherry|cherries|mango(?:e?s)?|nectarines?|peach(?:es)?|pears?|nashis?|plums?|water[\s-]?melons?|figs?|prunes?|raisins?|sultanas?|craisins?|medjool|zante\s+currants?|currants?,\s*zante|fruit\s+leathers?|dry\s+fruits?)\b/;
+const HIGH = /\b(?:apples?|applesauce|applejuice|crab\s?apples?|cherry|cherries|mango(?:e?s)?|nectarines?|peach(?:es)?|pears?|nashis?|plums?|water[\s-]?melons?|figs?|prunes?|raisins?|sultanas?|craisins?|medjool|zante\s+currants?|currants?,\s*zante|fruit[\s-]+leathers?|dry\s+fruits?)\b/;
 /** Dates, but not the date on a pack. */
 const DATE = /\bdates?\b/;
 const DATE_ON_PACK = /\b(?:best (?:before|by)|use[\s-]by|sell[\s-]by|expiry|expiration|packed|packing|production|up[\s-]to)[\s-]+date\b|\bdate(?=\s*(?::(?!\s*\d+(?:\.\d+)?\s*%)|of\b|on\b|printed|stamped))/g;
 /** Any of these fruits is high once dried, also the ones that are low when fresh. */
 const FRUIT = "(?:[a-z]*fruits?|[a-z]*berr(?:y|ies)|[a-z]*currants?|apples?|apricots?|bananas?|cantaloupes?|cherries|cherry|clementines?|dates?|figs?|goji|grapes?|guavas?|honeydews?|jujubes?|kiwi(?:fruit)?s?|kumquats?|litchis?|longans?|lychees?|mandarins?|mango(?:e?s)?|melons?|nectarines?|oranges?|papayas?|pawpaws?|peach(?:es)?|pears?|persimmons?|pineapples?|plantains?|plums?|pomegranates?|rockmelons?|tamarinds?|tangerines?|watermelons?)";
 /** Up to three words between "dried" and the fruit: "dried and sweetened cranberries". Not "dried tomatoes with orange". */
-const KIND = "(?:(?!(?:with|in|from|or|plus)\\s)[^\\s,;:.()\\[\\]]+\\s+){0,3}";
+const KIND = "(?:(?!(?:with|in|from|or|plus|milk|whey|eggs?|cream|buttermilk|yogh?urt)\\s)[^\\s,;:.()\\[\\]]+\\s+){0,3}";
 const DRIED = "(?:desiccated|dehydrated|(?:(?:sun|freeze|air|oven|semi|soft)[\\s-]?)?dried)";
 /** The words that a food list puts between the fruit and "dried": "Currants, zante, dried". */
 const QUALIFIER = "(?:zante|japanese|chinese|turkish|mixed|tropical|organic|sliced|slices|diced|chopped|whole|pitted|halved|halves|pieces|segments|rings|(?:un)?sul(?:f|ph)ured|(?:un)?sweetened)";
 const DRIED_FRUIT = new RegExp(`\\b${DRIED}[\\s-]+${KIND}${FRUIT}\\b(?![\\s-]+(?:(?:peels?|zest|leaf|leaves|squash)\\b|peppers?\\b))`
   // "Apricots, dried, sulfured", "Apricots (dried)"; not "strawberries, dried milk".
   + `|\\b${FRUIT}(?:[\\s,]+${QUALIFIER}){0,2}\\s*[,(\\[]?\\s*(?:${QUALIFIER}\\s+)?${DRIED}\\b`
-  + `(?=\\s*(?:$|[,;:.()\\[\\]]|\\d+(?:\\.\\d+)?\\s*%|(?:and|uncooked|slices|pieces|halves|(?:un)?sweetened|(?:un)?sul(?:f|ph)ured)\\b))`);
+  + `(?=\\s*(?:$|[,;:.()\\[\\]]|\\d+(?:\\.\\d+)?\\s*%|(?:and|uncooked|slices|pieces|halves|rings|segments|pitted|(?:un)?sweetened|(?:un)?sul(?:f|ph)ured)\\b|(?:whole|sliced|diced|chopped|halved)\\s*(?:$|[,;.()\\[\\]])))`);
 /** Another fruit with one of the names in its own: not high when fresh, and a dried fruit once dried. */
 const OTHER_FRUIT = [
   /\bcustard[\s-]+apples?(?=\s*(?:$|[,;.()]|raw\b|pulp\b|puree\b))/g,
