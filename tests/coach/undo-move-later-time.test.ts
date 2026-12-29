@@ -8,7 +8,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import { saveExtraTime } from "@/lib/log-time-client";
 import { getDay, loadStore, saveStore, updateExtra, upsertExtra } from "@/lib/store";
 import { allOps, deleteOp, getRow, putRow } from "@/lib/sync/idb";
-import { rebaseLogNote } from "@/lib/sync/log-entry-ops";
+import { movedFields, rebaseLogNote } from "@/lib/sync/log-entry-ops";
 import { resetTestAccount } from "@/tests/helpers/account";
 
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => { throw new Error("offline"); } }));
@@ -66,4 +66,10 @@ it("keeps the time another phone set when the queued undo conflicts with it (LOG
   // Their write reached the server before this Undo was tapped, but this phone had not read it.
   await rebaseLogNote(h, op, { op_id: op.op_id, status: "conflict", current, current_rev: 3, at: `${DATE}T00:00:00.000Z` } as never);
   expect(await sent()).toEqual([`${DATE}T18:00:00.000Z`]);
+});
+it("still sends a move the person made before the coach's move and its undo (LOG-17)", () => {
+  const at = (time: string) => `${DATE}T${time}:00.000Z`;
+  const step = (from: string, to: string, tap: string, undo?: true) => ({ payload: { eaten_at: at(to) }, base_fields: { eaten_at: at(from) }, client_ts: at(tap), ...(undo ? { undo } : {}) });
+  const ops = [step("12:00", "13:00", "20:00"), step("13:00", "14:00", "20:01"), step("14:00", "13:00", "20:02", true)];
+  expect(movedFields(ops, { eaten_at: at("18:00") }, at("19:00")).fields).toEqual({ eaten_at: at("13:00") });
 });
