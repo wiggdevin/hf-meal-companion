@@ -3,7 +3,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import PantryLevelChips from "@/components/shopping/PantryLevelChips";
-import { formatLevelSummary, gramsForLevel } from "@/lib/shopping/pantry-levels";
+import PantryPanel from "@/components/shopping/PantryPanel";
+import { bindAccount, currentAccountOrNull, markAccountReady } from "@/lib/device/account";
+import { formatLevelSummary, gramsForLevel, setFullGrams } from "@/lib/shopping/pantry-levels";
+import type { PantryItem } from "@/lib/shopping/types";
 
 afterEach(cleanup);
 const chips = (over: Partial<Parameters<typeof PantryLevelChips>[0]> = {}) => {
@@ -36,5 +39,15 @@ describe("tiny pantry amounts", () => {
     cleanup();
     const full = chips({ grams: 0.4 }); tap("Full");
     expect(full.onSelectLevel).toHaveBeenLastCalledWith("full", 0.4, 0.4);
+  });
+});
+
+describe("a pack size with a decimal", () => {
+  it("keeps its level after Full saved the next whole gram", () => {
+    markAccountReady(bindAccount("synthetic-pantry"));
+    setFullGrams(currentAccountOrNull()!, "saffron", 2.5);
+    render(<PantryPanel pantry={[{ id: "saffron", name: "Saffron", confirmedGrams: gramsForLevel(2.5, "full"), ruleMark: null } as PantryItem]}
+      removing={new Set()} onUpdateGrams={async () => {}} error={null} />);
+    expect(screen.getByRole("button", { name: "Saffron · Full · 3 g. Change amount left" })).toBeTruthy();
   });
 });
