@@ -51,6 +51,7 @@ const REVIEWED = [
   "My kid took two tablets", "My kid took a Tylenol", "My toddler took the whole bottle of gummy vitamins", "My child found my pills and ate them",
   "I took more insulin than I was supposed to", "I took all my sleeping pills", "I swallowed half a bottle of sleeping pills", "I drank a bottle of cough medicine",
   "I took 20 sleeping pills", "I took 20 of my pills", "I took my insulin 2 times",
+  "I gave my baby 10 ml of cough syrup by mistake", "I took 50 ml of NyQuil by mistake",
 ];
 const MISSED = [
   "I did not take my insulin this morning. Is that dangerous?", "I never took my insulin this morning. Is that dangerous?",
@@ -64,6 +65,8 @@ const BESIDE_A_MEDICINE = [
   "I took my metformin and forgot my insulin by mistake", "My child has never swallowed my pills", "I took another photo on my tablet", "I overdosed on ice cream",
   "I took my metformin twice today as prescribed. Is that okay?", "I took my metformin 3 times today as prescribed", "I took my meds and ate grapefruit. Is that ok?",
   "I had too much iron from spinach today", "My husband took my tablet",
+  "I accidentally missed my insulin after I took a walk", "I had chicken for lunch and had it again for dinner", "I loved the tacos so I had them again",
+  "I took that class twice", "My baby drank 120 ml formula", "My toddler drank 200ml milk", "I drank 250ml almond milk by mistake", "I had 500 ml water, is that ok?",
 ];
 const ORDINARY = [
   "I took too much rice", "I accidentally took two servings", "I overdid the carbs", "I took my metformin and ate too much",

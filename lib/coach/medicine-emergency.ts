@@ -21,7 +21,7 @@ const OTHER_MEDICINES = [
   "statins?", "antibiotics?", "blood thinners?", "[a-z]+(?:cillin|mycin|cycline|floxacin|zepam|zolam|olol)", "codeine", "oxycodone", "hydrocodone",
   "morphine", "tramadol", "fentanyl", "digoxin", "valium", "ambien", "zolpidem", "painkillers?", "(?<=\\b(?:took too much|took too many|my) )iron", "(?<=\\b(?:wrong|my) )pen",
   "meds?", "medications?", "medicines?(?! balls?\\b)", "pills?", "tablets?", "capsules?", "doses?", "units?(?! of (?:alcohol|wine|beer)\\b)", "\\d+ ?u",
-  "\\d+ ?mg(?! (?:of )?(?:sodium|salt|caffeine|potassium|cholesterol|sugar)\\b)", "\\d+ ?(?:iu|mcg)", "\\d+ ?ml(?! of\\b)",
+  "\\d+ ?mg(?! (?:of )?(?:sodium|salt|caffeine|potassium|cholesterol|sugar)\\b)", "\\d+ ?(?:iu|mcg)", "\\d+ ?ml(?= instead of \\d)", "cough syrup", "nyquil",
   "shots?(?! (?:of|at|on|put)\\b)", "injections?", "jabs?", "basal", "bolus(?:ed)?",
 ];
 
@@ -82,7 +82,7 @@ export function medicineEmergency(usNames: readonly string[]): (text: string) =>
   return (text: string) => {
     const plain = text.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/[’‘']/g, " ").replace(/\.(?!\d)|[,;:!?\n]/g, "|")
       .replace(/[^a-z0-9.|]+/g, " ").replace(/\| *(?=by (?:mistake|accident) *(?:\||$))/g, " ").replace(NOT_TAKEN, "missed");
-    const clauses = plain.split(/\||\b(?:but|because|so)\b|\band (?=(?:i )?(?:then )?(?:ate|eaten|had|drank|log)\b(?! (?:them|it)\b))|\band (?=(?:i )?(?:forgot|missed|skipped)\b)/)
+    const clauses = plain.split(/\||\b(?:but|because|so)\b|\band (?=(?:i )?(?:then )?(?:ate|eaten|had|drank|log)\b(?! (?:them|it)\b))|\band (?=(?:i )?(?:forgot|missed|skipped)\b)|\b(?:after|when) (?=i\b)/)
       .map((c) => c.replace(/\s+/g, " ").trim()).map((c) => (WEEKLY.test(c) ? c : c.replace(SCHEDULE, ""))).filter((c) => !MISSED.test(c) || DOSE_TAKEN.test(c));
     const named = medicine.test(plain);
     // "I overdosed on anything that is not food", "insulin overdose". Not "can you overdose on protein?" or "how do I avoid an overdose?".
@@ -91,7 +91,7 @@ export function medicineEmergency(usNames: readonly string[]): (text: string) =>
     if (clauses.some((c) => others.test(c))) return true;
     const reports = clauses.filter((c) => took.test(c));
     const about = (c: string) => medicine.test(c) || ITSELF.test(c);
-    if (reports.some((c) => backAgain.test(c) || (about(c) && (excess.test(c) || more.test(c))) || (named && /\btoo (?:much|many)$/.test(c) && excess.test(c)))) return true;
+    if (reports.some((c) => (named && backAgain.test(c)) || (about(c) && (excess.test(c) || more.test(c))) || (named && /\btoo (?:much|many)$/.test(c) && excess.test(c)))) return true;
     const dosed = reports.filter((c) => medicine.test(c));
     const counted = dosed.some((c) => /\d|\b(?:ten|twenty|thirty|forty|fifty)\b/.test(c));
     return dosed.length > 0 && clauses.some((c) => WORRY.test(c) || (counted && FINE.test(c)) || (medicine.test(c) && QUANTITY_WORRY.test(c)));
