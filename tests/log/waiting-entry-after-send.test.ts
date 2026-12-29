@@ -122,6 +122,20 @@ it.each([["", false], [", also when the done mark cannot be written", true]])(
     expect([sent.length, await readAllDeferred(h), extras().map((e) => e.id)]).toEqual([1, [], [id]]);
   });
 
+it.each([["", false], [", also when the done mark cannot be written", true]])(
+  "queues a changed note once when the waiting record survives%s (LOG-W5)", async (_name, markFails) => {
+    const full = storage(() => true);
+    await drainDeferredPicks(h, { mint, fetchImpl: offline });
+    full.mockRestore();
+    await editDeferred(h, id, { note: "felt fine", at: new Date(2026, 10, 2, 13, 0).toISOString() });
+    const stuck = recordStays();
+    const noMark = markFails ? storage((value) => (value as { done?: unknown } | null)?.done !== undefined) : undefined;
+    await drainDeferredPicks(h, { mint, fetchImpl: replay });
+    stuck.mockRestore(); noMark?.mockRestore();
+    await drainDeferredPicks(h, { mint, fetchImpl: replay });
+    expect([(await allOps(h)).map((op) => [op.kind, op.payload.note]), await readAllDeferred(h)]).toEqual([[["update", "felt fine"]], []]);
+  });
+
 it("drops a meal the server says was removed, and does not put its card back (LOG-W5)", async () => {
   const removed = (async () => Response.json({ status: "deleted", deleted_at: "2026-11-02T21:00:00.000Z" }, { status: 410 })) as unknown as typeof fetch;
   const report = await drainDeferredPicks(h, { mint, fetchImpl: removed });

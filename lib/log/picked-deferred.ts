@@ -68,6 +68,8 @@ async function queueEdits(h: AccountHandle, entryId: string, edits: DeferredEdit
     op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entryId, kind: "update", base_rev: 1, payload, client_ts: new Date().toISOString(),
     note_base: sent.note?.trim() || null, base_fields: { eaten_at: sent.eaten_at, local_date: sent.local_date, tz: sent.tz },
   });
+  // They are in the outbox now. A record that outlives this pass must not put them over a later change.
+  await patchDeferred(h, entryId, (r) => ({ ...r, edits: undefined })).catch(rethrowAccountChanged);
 }
 
 export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = {}): Promise<DrainReport> {
