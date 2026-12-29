@@ -11,7 +11,7 @@ import type { CoachTurnRequest, CoachTurnResponse } from "@/lib/coach/types";
 import { HttpError } from "@/lib/server/auth";
 import { historySynthesisPrompt, historySynthesisSchema } from "@/lib/server/coach-history-recall";
 import { runAttachment } from "@/lib/server/coach-turn/attachment";
-import { medicineReply, whoAnswers } from "@/lib/server/coach-turn/deflect";
+import { emergency, medicineReply, whoAnswers } from "@/lib/server/coach-turn/deflect";
 import { runFastPath } from "@/lib/server/coach-turn/fast-path";
 import { finish } from "@/lib/server/coach-turn/finish";
 import { recallHistory } from "@/lib/server/coach-turn/history-recall";
@@ -58,10 +58,11 @@ export async function runTurn(
 ): Promise<CoachTurnResponse> {
   if (!coachEnabled()) throw new HttpError(404, "not_found", "No such route.");
   const turn = startTurn(client, admin, userId, req, deps), model = coachModel(turn, deps);
-  if (req.attachment) return runAttachment(turn, req.attachment);
+  if (req.attachment && !emergency(turn)) return runAttachment(turn, req.attachment);
   const opened = await openTurn(turn);
   if (opened.kind === "replay") return opened.response;
   const { turn: open, started } = opened;
+  const urgent = emergency(open); if (urgent) return finish(open, urgent);
   const listed = await listReminders(open); if (listed) return finish(open, listed);
   const answers = await whoAnswers(open, started), medicine = answers === "lines";
   if (typeof answers !== "string") return finish(open, answers);

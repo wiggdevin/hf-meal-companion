@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PrefsBeat from "./PrefsBeat";
+import { MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-emergency";
 import { CUISINE_TILE_LABELS, parseAllCuisinesText } from "@/lib/profile/onboarding-prefs-parse";
 import { CUISINES } from "@/lib/profile/cuisines";
 import { btn, fill, pressed, qBtn, qTid, tap } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
@@ -48,6 +49,12 @@ describe("PrefsBeat", () => {
     const d4 = renderBeat({ initial: ["korean"] }); expect(qBtn("None of these")).toBeNull();
     tap("Clear choices"); expect(d4).not.toHaveBeenCalled(); tap("None of these"); expect(d4).toHaveBeenCalledWith([]); cleanup();
     renderBeat(); fill("Cuisines", "thai"); expect(qBtn("None of these")).toBeNull();
+  });
+
+  it("shows the emergency words, not the health note, for a report of too much medicine", () => {
+    renderBeat({ onReviewSafety: vi.fn() }); fill("Cuisines", "I took too much insulin");
+    expect(screen.getByRole("alert").textContent).toBe(MEDICINE_EMERGENCY_REPLY);
+    expect([btn("Next").disabled, qBtn(/Review health/)]).toEqual([true, null]);
   });
 
   it.each([

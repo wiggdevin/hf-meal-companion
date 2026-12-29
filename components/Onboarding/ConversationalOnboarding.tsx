@@ -62,6 +62,7 @@ import FallingFoodPile from "./FallingFoodPile";
 import FoodsTopPickChips from "./FoodsTopPickChips";
 import SavingStage from "./SavingStage";
 import TribeSelector from "./TribeSelector";
+import { MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-emergency";
 import { readTypedAnswer } from "./typed-answer";
 import { useOnboardingFoodAccess } from "./useOnboardingFoodAccess";
 import { useStarterStep } from "./useStarterStep";
@@ -409,6 +410,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     try {
       const answer = await readTypedAnswer(text, from === "facts" ? askingField : null, { callsUsed: extractCalls });
       setExtractCalls(answer.callsUsed);
+      if (answer.status === "blocked" && answer.reason === "emergency") { setTyped(""); setComposerNote(MEDICINE_EMERGENCY_REPLY); return; }
       if (answer.status === "blocked") {
         setTyped(""); setComposerNote(null); setSafetyNote("That sounds like a health or allergy detail. Tap what applies here, so every plan respects it.");
         advance("safety"); return;
@@ -614,7 +616,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         advance(planNotice.action === "foods" ? "foods" : planNotice.action === "rules" ? "safety" : "facts");
       }}>{planNotice.actionLabel}</Button>
     </div>}
-    {composerLine && dockMode === "mic" && <p role="status" data-testid="composer-line" className={`${styles.composerNote} m-0 text-caption text-graphite`}>{composerLine}</p>}
+    {composerLine && dockMode === "mic" && <p role={composerLine === MEDICINE_EMERGENCY_REPLY ? "alert" : "status"} data-testid="composer-line"
+      className={`${styles.composerNote} m-0 text-caption ${composerLine === MEDICINE_EMERGENCY_REPLY ? "text-alert" : "text-graphite"}`}>{composerLine}</p>}
     {beat !== "minor" && <div className={styles.skipLink} data-last={dockMode ? undefined : "true"}>
       {confirmSkip
         ? <div role="group" aria-label="Skip setup" className="flex flex-col items-center gap-1">
