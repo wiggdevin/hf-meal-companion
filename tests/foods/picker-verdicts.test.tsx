@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Add a Food and the two slot editors show the same food verdict the catalog search shows. */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FoodComponent, ResolvedSlot } from "@/lib/types";
 
@@ -169,4 +169,14 @@ describe("the slot editor's list of what was had", () => {
     expect(screen.getByRole("button", { name: "Change Milk" })).toBeTruthy();
     expect(screen.getByText("off-plan: dairy")).toBeTruthy();
   });
+});
+
+it("keeps the card line's mark when the card is closed and opened again", async () => {
+  openCard();
+  fireEvent.click(screen.getByRole("button", { name: "Result" }));
+  await screen.findByText("off-plan: dairy");
+  fireEvent.click(screen.getByRole("button", { name: "Collapse Coffee" }));
+  await waitFor(() => expect(screen.queryByRole("region", { hidden: true, name: "Coffee details" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Expand Coffee" }));
+  expect(screen.getByText("off-plan: dairy")).toBeTruthy();
 });

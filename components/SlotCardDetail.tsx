@@ -32,6 +32,7 @@ type IngredientEditor = {
   foods: Record<string, Food>; onSave: (components: FoodComponent[]) => void | Promise<void>;
   draft: FoodComponent[] | null; onDraft: (next: FoodComponent[] | null) => void;
   saving: boolean; setSaving: (saving: boolean) => void;
+  verdicts: Record<string, Verdict>; addPicked: (name: string, verdict: Verdict) => void;
 };
 type MarkedSlot = Pick<ResolvedSlot, "components" | "componentRuleMarks" | "eaten">;
 const UNDO_MS = 5000;
@@ -46,10 +47,13 @@ export function useIngredientDraft(
   const base = JSON.stringify(components);
   const [held, setHeld] = useState<{ base: string; components: FoodComponent[] } | null>(null);
   const [saving, setSaving] = useState(false);
+  // Held here, not in the panel, so closing the card keeps the mark with the food.
+  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   if (held && held.base !== base) setHeld(null);
   const draft = held && held.base === base ? held.components : null;
   const editor: IngredientEditor | undefined = onSave
-    ? { foods: foods ?? {}, onSave, draft, saving, setSaving, onDraft: (n) => setHeld(n ? { base, components: n } : null) }
+    ? { foods: foods ?? {}, onSave, draft, saving, setSaving, verdicts,
+        addPicked: (name, verdict) => setVerdicts((v) => addVerdict(v, name, verdict)), onDraft: (n) => setHeld(n ? { base, components: n } : null) }
     : undefined;
   return { editor, draftMacros: editor && draft ? sumComponents(draft) : null };
 }
@@ -80,7 +84,6 @@ function Ingredients({ id, components, editor, marked }: {
   const working = editor?.draft ?? components, dirty = !!editor?.draft, saving = editor?.saving ?? false;
   const [searchError, setSearchError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [removed, setRemoved] = useState<{ component: FoodComponent; index: number } | null>(null);
   const shown = dirty ? working : components, marks = marked ? lineRuleMarks(marked, shown) : [];
   const shownRef = useRef(shown);
@@ -133,7 +136,7 @@ function Ingredients({ id, components, editor, marked }: {
       } catch { /* Keep draft on lookup failure. */ }
     }
     if (!next) { setSearchError("That food could not be read. Try another result."); return; }
-    setVerdicts((v) => addVerdict(v, next.name, verdict));
+    editor.addPicked(next.name, verdict);
     change(addComponent(shownRef.current, next));
   }
   async function save() {
@@ -166,7 +169,7 @@ function Ingredients({ id, components, editor, marked }: {
               </> : <span className="meal-quantity shrink-0">{qtyText(c)}</span>}
             </div>
             <RuleMark mark={marks[i]} className="pb-2" />
-            {verdicts[c.name] && <div className="flex flex-wrap gap-1.5 pb-2 empty:hidden"><VerdictTags {...verdicts[c.name]} /></div>}
+            {editor?.verdicts[c.name] && <div className="flex flex-wrap gap-1.5 pb-2 empty:hidden"><VerdictTags {...editor.verdicts[c.name]} /></div>}
           </div>
         </Fragment>)}
         {removed && removed.index >= shown.length && <UndoRow name={removed.component.name} onUndo={undoRemove} />}
