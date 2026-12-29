@@ -1,10 +1,11 @@
 // What the own-food answer and log must not do: each case here let a wrong word, log or write through.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isReask } from "@/lib/coach/reask";
+import { projectLogText } from "@/lib/coach/log-confirmation";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import type { FoodHit } from "@/lib/coach/executors";
-import { baseTurnPorts, fakeTurnDb, foodHit, lastAssistant, noRules, refId, TURN_REQ, type Writes } from "./_w4c3_reply_harness";
+import { baseTurnPorts, evEntry, fakeTurnDb, foodHit, lastAssistant, noRules, refId, TURN_REQ, type Writes } from "./_w4c3_reply_harness";
 
 const { runTurn } = await import("@/tests/coach/fixtures/run-turn");
 beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", ""); });
@@ -67,5 +68,17 @@ describe("a log that stays when other advice is held", () => {
     const oats = [{ name: "overnight oats", grams: 200, foodRefId: refId(1) }];
     for (const no of ["Don't add the overnight oats to my log", "don't put down the overnight oats", "Do not enter the overnight oats in my log", "Never save the overnight oats to today"])
       expect([no, kept(`I had overnight oats. ${no}.`, oats), kept(no, oats)]).toEqual([no, 0, 0]);
+  });
+});
+
+describe("a food whose name holds another food", () => {
+  const at = { slot: "meal-1", at: "09:00", occasion: "breakfast" };
+  const said = (text: string, name: string, title: string) => projectLogText(text, [{ name, grams: 150, foodRefId: refId(7), title, ...at }], { [name]: evEntry({ foodRefId: refId(7) }) }).sure;
+
+  it("is not confirmed by the other food's name", () => {
+    expect(said("Logged 150 g milk.", "oat milk", "Oat milk")).toEqual([]);
+    expect(said("Logged overnight oats with 150 g milk.", "oat milk", "Overnight oats")).toEqual([]);
+    for (const [text, name, title] of [["Logged 150 g oat milk.", "oat milk", "Oat milk"], ["Logged 150 g milk.", "Milk, whole", "Milk"], ["Logged 150 g oats.", "rolled oats", "Oats"]] as const)
+      expect(said(text, name, title)).toEqual([text]);
   });
 });

@@ -32,6 +32,8 @@ const PLAIN = new Set(("a an and of the some your usual typical regular small me
   + "including about around roughly approximately for as at it that in to eaten kcal calories g gram grams homemade so assuming using").split(" "));
 /**
  * "Logged overnight oats with 50 g oats and 150 g milk at 09:00": a dish by its title, or an amount in words. Each other word, amount, time and
+/** A name can lose these and still say the same food: "oats" are "rolled oats", and "milk" is no "oat milk". */
+const PREPARED = new Set("raw cooked roasted grilled fried boiled baked steamed dry dried rolled whole plain fresh".split(" "));
  * meal has to be that of the log. `title` is there when the title says more than the foods in the log: that is still to be checked.
  */
 function dishConfirmation(sentence: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName): { log: number[]; title?: string } {
@@ -53,6 +55,11 @@ function dishConfirmation(sentence: string, items: readonly LoggedConfirmationIt
     if (same && left.length > 0 && more.every((word) => called.has(word))) return { log, ...(more.length ? { title } : {}) };
   }
   return { log: [] };
+    const titled = [...called].every((word) => left.includes(word));
+    same &&= left.every((word) => !held.has(word) || (titled && called.has(word)) || foods.some((food) => namesOf(food).some((name) => {
+      const parts = [...wordsOf([name])];
+      return parts.includes(word) && parts.every((part) => left.includes(part) || PLAIN.has(part) || PREPARED.has(part));
+    })));
 }
 function warning(sentence: string, item: LoggedConfirmationItem, evidence: EvidenceByName, notices: readonly string[]): boolean {
   if (item.verdict !== "blocked" || !notices.includes(`Off-plan: ${item.name}.`)) return false;
