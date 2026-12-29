@@ -61,7 +61,7 @@ export function withRetryAfter(res: Response, seconds: number): Response {
 /** NULL = un-annotated (derive; empty stays null/undetermined), '{}' or non-empty = trust stored. A row that only the
  * pea wording knows stays null: its name still blocks a beans ban, and it says nothing about the other bans. */
 export const policyCategoriesOf = (stored: string[] | null | undefined, row: CategorizableRevision): string[] | null =>
-  stored ?? (policyCategoriesFor(row).length > 0 ? policyCategoriesFor(row) : null);
+  stored ?? (policyCategoriesFor(row, false).length > 0 ? policyCategoriesFor(row) : null);
 const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
 export function refsOfEmbed(embed: unknown): string[] {
   return (Array.isArray(embed) ? embed : embed ? [embed] : [])
