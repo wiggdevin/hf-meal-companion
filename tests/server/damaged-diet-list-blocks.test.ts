@@ -57,7 +57,7 @@ describe.each(DAMAGED)("a vegetarian list damaged by %s", (_kind, flags) => {
     use(flags);
     const evidence = await evidenceFor("ref-chicken", "ref-bread");
     const issues = logCommitPolicyIssues(EMPTY_PROFILE, ["ref-chicken", "ref-bread"].map((food_ref_id) => ({ food_ref_id }) as never),
-      [0, 1].map(() => ({ foodRefId: "", allergenTags: null, onEatsList: false, onAvoidList: false, preferenceFlags: [] })), evidence);
+      [0, 1].map(() => ({ foodRefId: "", allergenTags: null, category: null, onEatsList: false, onAvoidList: false, preferenceFlags: [] })), evidence);
     expect(issues.filter((i) => i.path === "items.0").map((i) => i.message)).toEqual([expect.stringMatching(/^blocked:/)]);
     expect(issues.filter((i) => i.path === "items.1").map((i) => i.message)).toContainEqual(expect.stringContaining("food_rules"));
     const card = await markLoggedActions(A, [{ kind: "log_meal", actionId: "a",
