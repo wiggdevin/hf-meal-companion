@@ -18,9 +18,9 @@ function contextual(text: string, asking: OnboardingFactKey | null, now: Date): 
   return null;
 }
 
-/** "82,5 kg" and "1,75" are one number. Any other "N,N" stays as typed, so "30,70 kg" and "34,5 FT" remain lists. */
+/** "82,5 kg" is one number, and so is "1,75" or "1,75 m" typed on its own. Any other "N,NN" stays as typed, so "5 ft 2,34" keeps the age. */
 const decimalPoints = (text: string) =>
-  text.replace(/(?<!\d)[12],\d\d(?!\d)|\d,\d(?=\s*(?:(?:kgs?|kilos?|kilograms?|lbs?|pounds?|cm|m|met(?:er|re)s?)(?![a-z\d])|[.!?]*\s*$))/gi,
+  text.replace(/^\s*[12],\d\d(?=\s*(?:m|met(?:er|re)s?)?[.!?]*\s*$)|\d,\d(?=\s*(?:(?:kgs?|kilos?|kilograms?|lbs?|pounds?|cm|m|met(?:er|re)s?)(?![a-z\d])|[.!?]*\s*$))/gi,
     (n) => n.replace(",", "."));
 
 export function readAnswerList(text: string, now = new Date()): FastPathFacts | null {
