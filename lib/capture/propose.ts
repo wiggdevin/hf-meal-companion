@@ -26,8 +26,10 @@ const PLANT_BRACKET = String.raw`\((?=[^()]*\b(?:${PLANTS})\b)(?:(?:${PLANTS}|or
 const ITEM_ENDS = String.raw`[*†‡]*\s*(?:${PLANT_BRACKET}\s*)?(?:[,;)\]]|\.(?!\d)|$)`;
 /** "Rice milk (whole)" or "cocoa butterfat" can be a lost comma, so only a phrase that ends its item stays together. */
 const LOST_COMMA = new RegExp(String.raw`\s+(?=(?:milk|butter|cream)(?!${ITEM_ENDS}))`, "gi");
-/** A line break inside a statement: a joining word stands on one side of it. */
-const WRAP = String.raw`(?<=\b(?:for|on|a|an|the|or|and|to|with|of)[^\S\n]*)\n|\n(?=[^\S\n]*(?:on|or|and|with)\b)`;
+/** A line break inside a statement: a joining word stands on one side of it. Both sides are one lookahead, so that
+ *  each break matches in only one way and a long run of these words cannot make the search backtrack. */
+const JOINS = "for|on|a|an|the|or|and|to|with|of";
+const WRAP = String.raw`\n(?=(?<=\b(?:${JOINS})[^\S\n]*\n)|[^\S\n]*(?:${JOINS})\b)`;
 /** "Unsuitable for gluten-free diets" names gluten; "Unsuitable for vegans, gluten free" does not, so this gap stays inside one statement. */
 const NOT_GLUTEN_FREE = new RegExp(String.raw`(?:(?:\b(?:not|cannot|never)|n['’]t)\b[^.;]*?|\bunsuitable\b(?:(?!\bsuitable\b)(?:[^.,;–—\n]|${WRAP}))*?|\bnon[\s-]+)\bgluten(?=[\s-]free)|\bgluten(?=[\s-]free(?:[\w-]|\s+range))`, "gi");
 
