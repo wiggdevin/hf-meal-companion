@@ -1,9 +1,19 @@
 /** Banned-category marks for evaluatePolicy (fail closed when category evidence is absent). */
-import { POLICY_CATEGORY_KEYS } from "@/lib/catalog/category-map";
+import { POLICY_CATEGORY_KEYS, policyCategoriesFor } from "@/lib/catalog/category-map";
 import type { PolicyEvidence, PolicyMark } from "@/lib/policy/constraints";
 import { classifyWholeFood, clearanceNameOf, nameCategories } from "@/lib/policy/whole-foods";
 
 const normalize = (v: string) => v.toLowerCase().trim();
+/** The oils that a list names behind "oil" are not the bean: "vegetable oil (soybean, canola)", "soybean and/or canola oil". */
+const OIL_OF = "soya?(?:\\s?bean)?|canola|corn|cottonseed|sunflower|safflower|rapeseed|palm";
+const OIL_SOURCES = new RegExp(`\\boils?\\s*[([](?:\\s|,|/|and\\b|or\\b|${OIL_OF})+[)\\]]|\\bsoya?\\s?bean\\s+(?=(?:and/or|and|or)\\s+(?:${OIL_OF})\\s+oils?\\b)`, "g");
+/** Each thing of a list is judged on its own, so that a word beside it cannot hide it: "soybean oil, black beans". */
+const listedThings = (text: string | null | undefined): string[] =>
+  (text ?? "").toLowerCase().replace(OIL_SOURCES, " ").split(/[,;:.()[\]\n/&]|\band\b|\bor\b/);
+/** The two categories that an ingredient list shows. It can only add one, never clear it. */
+export function listedInCategory(key: "onion_garlic" | "beans", ingredientsText: string | null | undefined): boolean {
+  return listedThings(ingredientsText).some((thing) => policyCategoriesFor({ description: thing, category: null }).includes(key));
+}
 export function categoryMarks(
   bannedCategories: readonly string[], e: PolicyEvidence,
 ): { present: PolicyMark[]; open: PolicyMark[] } {
@@ -14,6 +24,11 @@ export function categoryMarks(
   }
   const known: ReadonlySet<string> = new Set(POLICY_CATEGORY_KEYS);
   const found = new Set(present.map((m) => normalize(m.facet)));
+  for (const key of ["onion_garlic", "beans"] as const) {
+    if (!configured.has(key) || found.has(key) || !listedInCategory(key, e.ingredientsText)) continue;
+    present.push({ facet: key, source: "category", outcome: "present" });
+    found.add(key);
+  }
   const banned = [...configured].filter((k) => known.has(k));
   const unjudgeable: PolicyMark[] = [...configured].filter((k) => !known.has(k) && !found.has(k))
     .map((k) => ({ facet: k, source: "category", outcome: "unknown" }));
