@@ -29,11 +29,13 @@ export function sumMacros(items: readonly { macros: MealMacros }[]): MealMacros 
 }
 
 export function hitVerdict(hit: FoodHit, profile: ConstraintProfile, grams: number | null): Verdict["verdict"] {
-  return checkItem({
+  if (hit.blocked) return "blocked";
+  const { verdict } = checkItem({
     foodRefId: hit.foodRefId, name: hit.name, grams,
     allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
     rowRead: hit.rowRead, onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid",
-  }, profile).verdict;
+  }, profile);
+  return hit.unverified && verdict === "allowed" ? "unverified" : verdict;
 }
 
 export function hitToComposedItem(
