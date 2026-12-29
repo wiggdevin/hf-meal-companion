@@ -192,6 +192,15 @@ describe("a weigh-in writes over the target it was made on", () => {
     expect((await over([baseProfile({ id: "t2" })], null)).answer.newer).toMatchObject({ id: "t2" });
     expect((await over([], null)).writes).toHaveLength(1);
   });
+  it.each([
+    ["an approved target", { target_source: "proposal" as const, formula_name: "adaptive-tdee-v1" }],
+    ["a training-day calorie pin", { target_source: "manual" as const, pin_training_kcal: 2300 }],
+    ["own grams", { target_source: "manual" as const, formula_name: "manual-macro-v1" }],
+    ["a formula that is not the app's", { formula_name: "adaptive-tdee-v1" }],
+  ])("writes nothing over %s, also when the weigh-in was made on it", async (_name, own) => {
+    const kept = await over([baseProfile({ id: "t1", rev: 1, ...own })], "t1");
+    expect([kept.answer.newer?.id, kept.writes]).toEqual(["t1", []]);
+  });
   it("still writes its own day when only a later day has another target", async () => {
     const later = await over([baseProfile({ id: "t1", rev: 1 }), baseProfile({ id: "t2", rev: 2, effective_from: "2026-09-20" })], "t1");
     expect([later.answer.newer, later.writes]).toEqual([undefined, [expect.objectContaining({ request_id: "r1" })]]);

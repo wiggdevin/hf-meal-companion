@@ -24,6 +24,12 @@ export function eligibleSettings(input: DeriveTargetRevisionInput): Settings {
 }
 export const targetSourceFor = (s: Pick<Settings, "trainingKcal" | "restKcal" | "proteinG">): Extract<TargetSource, "derived" | "manual"> =>
   s.trainingKcal !== null || s.restKcal !== null || s.proteinG !== null ? "manual" : "derived";
+/**
+ * A target that is the person's own: approved, set by hand (a calorie or protein number makes it "manual", own grams too) or
+ * from a formula that is not the app's. A weigh-in saves the weight and leaves such a target as it is.
+ */
+export const isOwnTarget = (t: Partial<Pick<TargetRevision, "source" | "inputs">>): boolean =>
+  t.source === "proposal" || t.source === "manual" || (!!t.inputs && t.inputs.formulaName !== TARGET_FORMULA_NAME);
 function atRevisionFloors(day: Macros): Macros {
   const carbs = Math.max(day.carbs, PROFILE_CARB_G_MIN);
   const fat = Math.max(day.fat, PROFILE_FAT_G_MIN);

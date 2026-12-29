@@ -1,5 +1,5 @@
 "use client";
-import { TARGET_FORMULA_NAME, targetSourceFor, type DeriveTargetRevisionInput } from "@/lib/profile/derive";
+import { isOwnTarget, targetSourceFor, type DeriveTargetRevisionInput } from "@/lib/profile/derive";
 import { isProfileComplete } from "@/lib/profile/energy";
 import type { TargetsResponse } from "@/lib/api-types";
 import { AccountChanged, accountFetch, accountHandle, accountJson, currentAccountOrNull, isCurrent, rethrowAccountChanged,
@@ -63,8 +63,11 @@ function authorityBody(input: DeriveTargetRevisionInput, requestId = crypto.rand
   };
 }
 
-/** `replaced` is null when nothing was written or there was no target before, and missing when that is not known. */
-type SentTargets = TargetRevisionSet & { replaced?: string | null };
+/**
+ * `replaced` is null when nothing was written or there was no target before, and missing when that is not known.
+ * `kept`: a weigh-in met the person's own target and left it.
+ */
+type SentTargets = TargetRevisionSet & { replaced?: string | null; kept?: true };
 async function postRevisionSet(h: AccountHandle, body: object, fetchImpl: typeof fetch): Promise<TargetRevisionSet> {
   const response = await accountFetch(h, "/api/targets", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
@@ -87,8 +90,8 @@ function joinedTo({ inputs, pins }: TargetRevision, body: AuthorityBody): Author
 }
 /**
  * A weigh-in changes only the target it was made on. When another one is in force on its own day, known here or told by the
- * server, the weigh-in joins that one; if the formula did not make it (approved, or own grams), it stays as it is. Only the
- * server's word ends a weigh-in that way: this phone's copy of such a target may be replaced already.
+ * server, the weigh-in joins that one. The person's own target (`isOwnTarget`) stays as it is, also when the weigh-in was made
+ * on it. Only the server's word ends a weigh-in that way: this phone's copy of such a target may be replaced already.
  * A weigh-in that was corrected or already sent meanwhile does not try again: its late answer must not undo the newer one.
  */
 async function postEntry(h: AccountHandle, { basis, body, direct, requestId }: PendingTargetRevision, fetchImpl: typeof fetch, stored = true): Promise<SentTargets> {
@@ -98,8 +101,8 @@ async function postEntry(h: AccountHandle, { basis, body, direct, requestId }: P
   const { latestWeighInKg: kg } = body;
   if (newer && (basis === undefined ? kg === null || kg === newer.inputs.weightKg : newer.id === basis)) newer = null;
   for (let attempt = 1; ; attempt += 1) {
-    const fixed = !!newer && (newer.source === "proposal" || newer.inputs.formulaName !== TARGET_FORMULA_NAME);
-    if (newer && fixed && told) return { revision: newer, replaced: null };
+    const fixed = !!newer && isOwnTarget(newer);
+    if (newer && fixed && told) return { revision: newer, replaced: null, kept: true };
     const over = fixed ? null : newer;
     const expectedActiveId = over ? over.id : fixed ? basis ?? null : basis;
     try {

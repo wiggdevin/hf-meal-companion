@@ -67,7 +67,8 @@ const strict = (async (input: RequestInfo | URL, init?: RequestInit) => {
   posts.push(body);
   const had = byRequest.get(body.requestId);
   if (had) return Response.json({ revision: had });
-  if (body.expectedActiveId !== undefined && body.expectedActiveId !== inForce().id) return Response.json({ error: "target_changed", revision: inForce() }, { status: 409 });
+  const own = inForce().source !== "derived" || inForce().inputs!.formulaName !== "profile-energy-v1";
+  if (body.expectedActiveId !== undefined && (own || body.expectedActiveId !== inForce().id)) return Response.json({ error: "target_changed", revision: inForce() }, { status: 409 });
   const made = await (await server(input, init)).json() as { revision: TargetRevision };
   byRequest.set(body.requestId, made.revision);
   return Response.json(made);
@@ -88,6 +89,19 @@ describe("Undo puts back only the target that its card replaced", () => {
     const weighed = await weigh(60);
     await undoLogWeight(weighed, ctx);
     expect(latest().inputs!.activity).toBe(newer.inputs!.activity);
+  });
+
+  it.each(["sent at once", "waited"] as const)("keeps a target set by hand through a weigh-in and its Undo (%s)", async (when) => {
+    await kcal(2300);
+    const own = latest(), written = revisions.length;
+    if (when === "waited") vi.stubGlobal("fetch", offline);
+    const res = await applyLogWeight({ ...card, kind: "log_weight", kg: 60, date: TODAY }, ctx);
+    expect(res).toMatchObject({ status: "applied", notices: [expect.stringContaining("Your own target was kept")] });
+    const weighed = await token("log_weight", Promise.resolve(res));
+    vi.stubGlobal("fetch", strict);
+    await online();
+    await undoLogWeight(weighed, ctx);
+    expect([lbOf(), revisions.length, latest().id, loadStore().settings.activeTargetProfile?.id]).toEqual([undefined, written, own.id, own.id]);
   });
 
   it("takes back the weight alone when the card wrote no target", async () => {

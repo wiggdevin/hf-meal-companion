@@ -6,7 +6,7 @@ import { bodyMassSource, pillWeightLb } from "@/lib/health/daily";
 import { lbToKg } from "@/lib/health/units";
 import { saveWeighIn, type WeighInOptions } from "@/lib/health/weigh-in-client";
 import { readCachedDaily } from "@/lib/health-client";
-import { targetSourceFor } from "@/lib/profile/derive";
+import { isOwnTarget, targetSourceFor } from "@/lib/profile/derive";
 import { isProfileComplete } from "@/lib/profile/energy";
 import { getDay, loadStore, saveStoreFor, updateDay } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
@@ -20,6 +20,7 @@ import { waterWeightKg } from "@/lib/water-goal";
 export type WaterLine = WaterRead;
 export type DatedWater = WaterLine & { date: string };
 export const TARGETS_PARTIAL_MESSAGE = "Weight saved; targets will refresh on the next sync";
+export const TARGETS_KEPT_MESSAGE = "Weight saved. Your own target was kept. You can change it in Settings, under Body & targets.";
 export const ACCOUNT_CHANGED_REASON = "Signed in as someone else; that weight stays with the other account.";
 export const readWater = async (date: string, dayType: DayType, weightKg?: number | null): Promise<DatedWater> => ({ date, ...(await getWater(date, dayType, weightKg)) });
 export const applyRead = (next: DatedWater, liveDate: string, current: DatedWater | undefined) => (next.date === liveDate ? next : current);
@@ -98,8 +99,12 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
   if (opts.skipTargets || !isProfileComplete(store.settings) || (beforeEffectiveKg !== null && effectiveKg === beforeEffectiveKg)) {
     return opts.detailed ? { ok: true, previousTargetRevisionId: null } : null; // No revision was written, so Undo has none to put back.
   }
+  const inForce = targetRevisionOn(store.settings, targetDate), own = !!inForce && isOwnTarget(inForce);
+  const kept = (targetRequestId?: string): MorningWeightResult | string => (opts.detailed
+    ? { ok: true, partial: "targets", message: TARGETS_KEPT_MESSAGE, previousTargetRevisionId: null, ...(targetRequestId ? { targetRequestId } : {}) }
+    : TARGETS_KEPT_MESSAGE);
   try {
-    const result: TargetRevisionSet & { replaced?: string | null } = await (opts.writeTargets ?? persistDerivedTargetRevisionSet)(
+    const result: TargetRevisionSet & { replaced?: string | null; kept?: true } = await (opts.writeTargets ?? persistDerivedTargetRevisionSet)(
       { settings: store.settings, latestWeighInKg: effectiveKg, today: targetDate, trainingWeekdays: store.settings.trainingWeekdays ?? [], source: targetSourceFor(store.settings) },
       { fetchImpl: opts.fetchImpl ?? fetch, predecessor: opts.predecessor, queueOnFailure: true, account: h },
     );
@@ -107,12 +112,15 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
     // Meals, logs and settings can change during the request, so the revision joins the store as it is now.
     const now = loadStore();
     saveStoreFor(h, { ...now, settings: settingsWithTargetRevision(now.settings, result.revision) }); onStored();
+    if (result.kept) return kept();
     // Undo puts back what this write replaced, which can be newer than the cached target, or nothing.
     const replaced = result.replaced === undefined ? prevRevId ?? result.predecessor?.id ?? null : result.replaced;
     return opts.detailed ? { ok: true, previousTargetRevisionId: replaced } : null;
   } catch (error) {
     if (error instanceof AccountChanged || !isCurrent(h)) return gone();
     const targetRequestId = error instanceof TargetRevisionQueuedError ? error.requestId : undefined;
+    // Not sent yet: the server keeps the person's own target when it is.
+    if (own && !isFinalRefusal(error)) return kept(targetRequestId);
     const message = isFinalRefusal(error) ? `Weight saved. Your targets were not changed: ${error.message}` : TARGETS_PARTIAL_MESSAGE;
     return opts.detailed ? { ok: true, partial: "targets", message, previousTargetRevisionId: isFinalRefusal(error) ? null : prevRevId, ...(targetRequestId ? { targetRequestId } : {}) } : message;
   }
