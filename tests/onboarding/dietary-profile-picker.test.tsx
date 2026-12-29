@@ -290,5 +290,16 @@ describe("falling food lanes, reward card times, and legacy draft clamp", () => 
     // Picked in the draft, also under the old name for peanuts.
     expect(restore({ flags: ["no_nuts", "vegan"], userOverrides: { no_nuts: true } }, ["halal"]))
       .toEqual([["vegan", "no_peanuts", "halal"], { no_peanuts: true }]);
+
+    // Text that was not typed in the draft gives way to text saved since; text typed or cleared there stays.
+    const withText = (text: string) => createOnboardingState({ ...defaultSettings(), dietPrefs: { flags: [], text } as never });
+    const textAfter = (drafted: object, saved: string) => {
+      window.localStorage.setItem(accountKey(handle, "onboarding-legacy-draft"), JSON.stringify({ savedAt: Date.now(), state: drafted }));
+      return readLegacyDraft(handle, withText(saved))!.prefsText;
+    };
+    expect(textAfter(fresh, "I love fish")).toBe("I love fish");
+    expect(textAfter(withText("no olives"), "I love fish")).toBe("I love fish");
+    expect(textAfter({ ...withText("no olives"), prefsText: "" }, "no olives")).toBe("");
+    expect(textAfter({ ...fresh, prefsText: "no mushrooms" }, "I love fish")).toBe("no mushrooms");
   });
 });

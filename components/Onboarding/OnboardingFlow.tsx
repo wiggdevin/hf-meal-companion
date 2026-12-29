@@ -80,7 +80,9 @@ export function readLegacyDraft(handle: AccountHandle, fresh: OnboardingState, n
     const saved = draft as Partial<OnboardingState>;
     const body = saved.body && typeof saved.body === "object" && !Array.isArray(saved.body) ? { ...fresh.body, ...saved.body } : fresh.body;
     const step = typeof saved.step === "number" && Number.isInteger(saved.step) ? Math.max(0, Math.min(2, saved.step)) : fresh.step;
-    return { ...fresh, ...saved, ...draftRules(saved, fresh.savedFlags ?? []), savedFlags: fresh.savedFlags, body, step };
+    const prefsText = (saved.prefsText ?? "") === (saved.savedText ?? "") ? fresh.prefsText : saved.prefsText ?? "";
+    return { ...fresh, ...saved, ...draftRules(saved, fresh.savedFlags ?? []), savedFlags: fresh.savedFlags,
+      savedText: fresh.savedText, prefsText, body, step };
   } catch { return null; }
 }
 const writeLegacyDraft = (handle: AccountHandle, state: OnboardingState) => {
