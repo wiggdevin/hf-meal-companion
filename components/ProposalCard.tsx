@@ -40,9 +40,12 @@ export default function ProposalCard({ proposal, offline, asOf, onDecided, feedb
   const feedback = shared ?? own;
   const decisionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (decisionTimer.current) clearTimeout(decisionTimer.current); }, []);
+  // A button loses focus while it is disabled. Give it back, unless the person has moved on to something else.
+  const pressed = useRef<Element | null>(null);
+  useEffect(() => { if (!busy && document.activeElement === document.body) (pressed.current as HTMLElement | null)?.focus(); }, [busy]);
 
   async function decide(decision: "approve" | "reject") {
-    setBusy(true); setActiveDecision(decision);
+    pressed.current = document.activeElement; setBusy(true); setActiveDecision(decision);
     const result = await feedback.run(() => decideProposalOnline(proposal.id, decision), {
       kind: "commit", failureMessage: decideErrorMessage, key: decisionKey(decision),
     });
