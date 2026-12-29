@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { baseFoodName } from "@/lib/foods/base-name";
 import { planDay, rankDay } from "@/lib/meals/day";
 import { livePool } from "@/lib/meals/open-world";
+import { QUICK_PLATES } from "@/lib/foods/layout-plan";
+import { quickFit } from "@/lib/meals/day";
 import { MAX_PER_MAIN, planWeek, weekProblem, type WeekPlan, type WeekPlanInput } from "@/lib/meals/week";
 import { searchWeek, weekCost, weekTotal, weekWeights, type WeekProblem } from "@/lib/meals/week-search";
 import { familyKey, weekKey } from "@/lib/shopping/week/foods";
@@ -104,6 +106,27 @@ describe("planWeek", () => {
       expect(names.length).toBeGreaterThan(0);
       expect(names.filter((n) => avoided.has(baseFoodName(n)))).toEqual([]);
     }
+  });
+
+  it("counts a meal that is set, and keeps its main food off the next day", () => {
+    const input = closed("open-control", 3), [first, second] = input.days, plain = weekProblem({ ...input, days: [first, second] });
+    const options = plain.problem.meals[3].options, main = plain.plates[3][0].anchor!.name;
+    expect(options.length).toBeGreaterThan(1);
+    const fixed = [{ slot: first.slots[0].id, main, foods: [main] }];
+    const { problem } = weekProblem({ ...input, days: [{ ...first, slots: first.slots.slice(1), fixed }, second] });
+    const set = problem.meals.filter((m) => m.options.length === 1 && m.options[0].foods.length === 1);
+    expect(set).toHaveLength(1);
+    const plan = planWeek({ ...input, days: [{ ...first, slots: first.slots.slice(1), fixed }, second] });
+    expect(plan.days[0].plates.map((p) => p.slot)).toEqual(first.slots.slice(1).map((s) => s.id));
+    expect(familyKey(plan.days[1].plates[0].plate.anchor?.name ?? "")).not.toBe(familyKey(main));
+  });
+
+  it("offers only quick plates on a quick day, or the meal that the day has already", () => {
+    const input = closed("open-control", 3), quick = QUICK_PLATES;
+    const { problem, plates } = weekProblem({ ...input, days: input.days.map((d) => ({ ...d, quick })) });
+    plates.forEach((own, i) => own.forEach((plate, k) => {
+      if (k !== problem.meals[i].start) expect(quickFit(quick)(plate)).toBe(true);
+    }));
   });
 
   it("answers as the day planner does without foods, slots or evidence", () => {

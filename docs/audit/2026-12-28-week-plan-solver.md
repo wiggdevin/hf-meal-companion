@@ -1,7 +1,7 @@
 # Week planner: TypeScript search or OR-Tools (2026-12-28)
 
 **Decision:** `planWeek` (`lib/meals/week.ts`) searches in TypeScript. OR-Tools CP-SAT finds weeks of the same
-quality, so it does not pay for a Python service. Nothing calls `planWeek` yet.
+quality, so it does not pay for a Python service. "Plan my week" in the grocery sheet calls it.
 
 ## The question
 `planDay` fills one day well and cannot see the other six. Over a week: which ranked plate goes in each slot?
@@ -59,10 +59,11 @@ leaves out the start of Python and any network call.
 Run it again with `pnpm exec tsx scripts/bench/plan-week.ts [--turn 1] [--problems <file>]`; the file holds the weeks as numbers
 for another solver. The CP-SAT script is not in the repo, so this command alone gives the first two columns only.
 
-## Next slice
-The coach's `plan_meals` already previews many dates behind one Confirm and one Undo. "Plan my week" can fill it from
-`planWeek`, for at most its 21 meals. That slice has to:
-- hold meals that are eaten or set by the person as fixed, and count them for repeats and shopping;
-- hand over each date's target from the revision in force on that date, and foods at home from `readWeek`;
-- pass the shopping focus and "Quick meals", which `planWeek` does not take yet;
-- run off the main thread or on the server: over half a second here is longer on a phone.
+## In the app
+"Plan my week" is in the first step of the grocery sheet (`components/shopping/flow/PlanWeek.tsx`), not in the coach:
+the groceries are what a planned week changes most.
+- Meals that are eaten or set by the person stay, and count for repeats and shopping.
+- Each date uses the target in force on it, its own shopping focus and "Quick meals".
+- Only foods the food rules clear are offered, because the save refuses any other.
+- It plans at most 7 days, in a worker, and saves only after "Use these meals". Undo puts the days back, and leaves a meal that was changed since. A meal eaten or edited, or a rule changed, while the week saves stops the save and puts the others back.
+- A saved meal counts as set by the person: a second run keeps it, and a later target does not resize it.
