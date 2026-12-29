@@ -218,10 +218,15 @@ describe("what a note says", () => {
 
 describe("a recording whose answer was lost", () => {
   const take = { id: NOTE_1, linkId: LINK_1, title: "Legs today", words: "Go easy. ", items: [], clip: new Blob(["x"]), seconds: 3 };
-  const listed = (words: string | null) => ({ clients: [], coaches: [], notes: [noteOf({ mine: true, words })] });
+  const listed = (words: string | null, over = {}) => ({ clients: [], coaches: [], notes: [noteOf({ mine: true, words, title: "Legs today", ...over })] });
   it("has arrived once it is listed with the words it has now, and not while the list holds earlier ones", () => {
     expect([arrived({ take, feed: listed("Go easy.") }), arrived({ take: { ...take, words: "" }, feed: listed(null) })]).toEqual([true, true]);
     expect([arrived({ take, feed: listed("Go.") }), arrived({ take, feed: listed(null) })]).toEqual([false, false]);
+  });
+  it("has not arrived while the list holds another name or listener, and knows the name an unnamed one is sent under", () => {
+    const heard = (t: object, over: object = {}) => arrived({ take: { ...take, ...t }, feed: listed("Go easy.", over) });
+    expect([heard({ title: "Arms today" }), heard({ linkId: null }), heard({}, { linkId: null })]).toEqual([false, false, false]);
+    expect([heard({ title: " Legs today " }), heard({ linkId: null }, { linkId: null }), heard({ title: " " }, { title: "Today's session" })]).toEqual([true, true, true]);
   });
   it("says in words that an earlier version was sent", async () => {
     refuse = { post: ["already_sent", 409] };
