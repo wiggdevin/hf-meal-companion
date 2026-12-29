@@ -115,3 +115,32 @@ describe("typed lists keep every item and never save the opposite", () => {
     ["no nuts, beef is fine", []],
   ])("food rules: %s", (text, practices) => { expect(parsePractices(text).practices).toEqual(practices); });
 });
+
+describe("a sentence, a comma or an exception does not turn a food into a skipped one", () => {
+  it.each([
+    ["No pork. Beef works for me.", ["no_pork"]],
+    ["Without pork. Beef tastes great.", ["no_pork"]],
+    ["no pork, beef works for me", ["no_pork"]],
+    ["nothing with chicken, turkey, or beef", ["no_beef"]],
+    ["no pork, beef, and lamb", ["no_pork", "no_beef"]],
+  ])("food rules: %s", (text, practices) => { expect(parsePractices(text).practices).toEqual(practices); });
+
+  it.each(["I hate fish except sardines", "no fish but sardines", "I don't eat fish except sardines"])(
+    "never skips the excepted food: %s", (text) => {
+      expect(parseDislikes(text).dislikes).not.toContain("f:sardines");
+    });
+
+  it.each(["mushrooms, olives are fine", "no mushrooms, olives are fine"])("keeps a food listed before a fine one: %s", (text) => {
+    expect(parseDislikes(text).dislikes).toContain("f:mushrooms");
+  });
+
+  it.each([
+    ["I hate fish but sardines are ok", ["f:fish"]],
+    ["no celery, but olives are fine", ["f:celery"]],
+    ["I love rice but hate beets", ["f:beets"]],
+    ["olives and mushrooms are fine", []],
+    ["everything is fine except olives", ["f:olives"]],
+    ["all good except olives", ["f:olives"]],
+    ["I love all veg except olives", ["f:olives"]],
+  ])("foods to skip: %s", (text, dislikes) => { expect(parseDislikes(text).dislikes).toEqual(dislikes); });
+});
