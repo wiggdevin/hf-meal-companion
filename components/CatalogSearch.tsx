@@ -87,7 +87,7 @@ export default function CatalogSearch({ mine, autoFocus, onPick, maxResults }: {
       </label>
       {result.kind === "offline" && <p className="px-1.5 text-tiny text-muted" role="status">
         {result.reason === "no_match" ? "Built-in foods — no catalog match for that search." : "Offline results — from the foods built into the app."}
-        {result.reason === "no_catalog" && " The catalog is not available right now."}
+        {result.reason === "no_catalog" && " The catalog is not available right now."} Your food rules were not checked.
       </p>}
       {failed && <Notice tone="attention" title="Search did not answer. Try again, or type it from the label." />}
       {query.trim() !== "" && !rows.length && !failed && <Notice tone="neutral" title="Nothing matches. Try fewer words, or type it from the label below." />}

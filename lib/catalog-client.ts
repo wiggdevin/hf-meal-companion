@@ -103,7 +103,7 @@ export function toRows(result: SearchResult): CatalogRow[] {
     return result.hits.map((h) => ({
       key: `offline:${h.source}:${h.id}`, catalogFoodId: null, revisionId: null, description: h.name, brand: null,
       sourceTile: h.source === "mine" ? "MINE" : "USDA", qualityFlags: [], prefStatus: null, score: h.score,
-      offPlan: [], offline: true, offlineFoodId: h.id, offlineSource: h.source,
+      offPlan: [], unverified: true, offline: true, offlineFoodId: h.id, offlineSource: h.source,
       ...(h.source === "mine" ? { kcalPer100g: null, per100g: null, portions: [], defaultPortion: null }
         : { kcalPer100g: h.kcalPer100g, per100g: h.per100g, portions: h.portions, defaultPortion: h.defaultPortion }),
     }));

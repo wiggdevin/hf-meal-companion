@@ -47,6 +47,7 @@ import { beginRun } from "@/lib/timing";
 import type { LoggedFood, Macros, SlotId, StoredDay } from "@/lib/types";
 
 const WRAP_CHIP = "h-auto max-w-full shrink-0 flex-col items-start whitespace-normal py-1.5 text-left";
+const NOT_VERIFIED = "Not verified — check the pack";
 const LOG_ERROR = "That did not log. Try again.";
 
 export const canConfirmPortion = (grams: number, foodRefId: string | null, submitting: boolean): boolean =>
@@ -62,7 +63,7 @@ type CatalogRef =
 type PickerState =
   | { kind: "idle"; blocked?: string | null; favoriteNote?: string | null }
   | { kind: "loading" }
-  | { kind: "bundled"; food: DbFood; portion: DbPortion; qty: number }
+  | { kind: "bundled"; food: DbFood; portion: DbPortion; qty: number; unverified?: boolean }
   | {
       kind: "catalog"; revision: CachedRevision; offPlan: string[]; unverified?: boolean; portion: CachedPortion | null;
       qty: number; grams: number; gramsText: string; typedPer: number | null;
@@ -168,10 +169,10 @@ export default function LogFoodSheet({
   const favoriteNote = picker.kind === "idle" ? picker.favoriteNote ?? null : null;
 
   const backToSearch = () => { pickSeq.current += 1; setPicker({ kind: "idle" }); setView("search"); };
-  function pick(id: string, source: "db" | "mine") {
+  function pick(id: string, source: "db" | "mine", unverified?: boolean) {
     const food = source === "mine" ? mineAsDb(mine[id]) : dbFood(id);
     if (!food) return;
-    setPicker({ kind: "bundled", food, portion: logPortionsFor(food)[0], qty: 1 });
+    setPicker({ kind: "bundled", food, portion: logPortionsFor(food)[0], qty: 1, unverified });
     setView("portion");
   }
 
@@ -193,7 +194,7 @@ export default function LogFoodSheet({
         setPicker({ kind: "idle", blocked: "That result cannot be opened. Try another." });
         return;
       }
-      pick(row.offlineFoodId, row.offlineSource ?? "db");
+      pick(row.offlineFoodId, row.offlineSource ?? "db", row.unverified);
       return;
     }
     const result = await getFoodDetail(row.catalogFoodId, { revisionId: row.revisionId ?? undefined });
@@ -373,7 +374,7 @@ export default function LogFoodSheet({
     const foodRefId = picker.ref.status === "ready" ? picker.ref.foodRefId : null;
     return (
       <LogFoodPortion revision={picker.revision}
-        subtitle={picker.offPlan.length ? offPlanLine(picker.offPlan) : picker.unverified ? "Not verified — check the pack" : undefined}
+        subtitle={picker.offPlan.length ? offPlanLine(picker.offPlan) : picker.unverified ? NOT_VERIFIED : undefined}
         portion={picker.portion} qty={picker.qty} grams={picker.grams} gramsText={picker.gramsText}
         mode={mode} projection={projection} mealSoFar={mealSoFar}
         canCommit={canConfirmPortion(picker.grams, foodRefId, submitting)} saving={submitting}
@@ -409,7 +410,7 @@ export default function LogFoodSheet({
       </button>
     );
     return (
-      <Sheet title={picker.food.name} onClose={onClose}
+      <Sheet title={picker.food.name} subtitle={picker.unverified ? NOT_VERIFIED : undefined} onClose={onClose}
         footer={
           <div className="flex flex-col gap-2.5">
             <Button variant="primary" size="lg" block disabled={submitting} onClick={confirmPortion}>
