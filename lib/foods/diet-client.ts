@@ -2,19 +2,22 @@
 
 import { accountFetch, accountHandle, accountJson, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { PREFERENCE_FLAGS, type PreferenceFlag } from "@/lib/profile/onboarding-state";
+import { readDietFlags } from "@/lib/profile/stored-diet-flags";
 import { loadStore, saveStore } from "@/lib/store";
 import type { ProfileDietPrefs } from "@/lib/sync/user-settings";
 import { flushOutboxNow, syncOnce } from "@/lib/sync/client";
 import { mutateUserSettings, USER_SETTINGS_KEY } from "@/lib/sync/outbox";
 
-export type DietState = { dietPrefs: ProfileDietPrefs | null; rev: number };
+/** `unreadable`: the saved list holds something this version does not know, so the server clears no food for it. */
+export type DietState = { dietPrefs: ProfileDietPrefs | null; rev: number; unreadable?: true };
 const validFlags = (value: unknown): PreferenceFlag[] => Array.isArray(value) ? PREFERENCE_FLAGS.filter((f) => value.includes(f)) : [];
 
 export async function loadDiet(h: AccountHandle = accountHandle()): Promise<DietState> {
   const res = await accountFetch(h, "/api/foods/diet", { cache: "no-store" }, { budget: "prefs" });
   if (!res.ok) throw new Error("Could not load diet settings.");
   const body = await accountJson<{ dietPrefs: ProfileDietPrefs | null; rev: number }>(h, res);
-  return { dietPrefs: body.dietPrefs ? { ...body.dietPrefs, flags: validFlags(body.dietPrefs.flags) } : null, rev: body.rev };
+  return { dietPrefs: body.dietPrefs ? { ...body.dietPrefs, flags: validFlags(body.dietPrefs.flags) } : null, rev: body.rev,
+    ...(readDietFlags(body.dietPrefs).readable ? {} : { unreadable: true as const }) };
 }
 
 export async function saveDiet(flags: readonly PreferenceFlag[], baseRev: number): Promise<DietState> {

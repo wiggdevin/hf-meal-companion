@@ -5,6 +5,7 @@ import AvoidRules from "@/components/AvoidRules";
 import RuleReviewCard from "@/components/RuleReviewCard";
 import { loadDiet, saveDiet, type DietState } from "@/lib/foods/diet-client";
 import AvoidImpact, { FOOD_SETTINGS_ID } from "@/components/AvoidImpact";
+import { UnreadableRuleNotice } from "@/components/DietRuleNotices";
 import { PREFERENCE_FLAGS, type PreferenceFlag } from "@/lib/profile/onboarding-state";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import Notice from "@/components/ui/Notice";
@@ -55,7 +56,8 @@ export function DietStyleCard() {
       {!state && !error && <p className="m-0 text-caption text-graphite">Checking your diet settings…</p>}
       {!state && error && <Button variant="tertiary" className="self-start" onClick={() => setUi((u) => ({ ...u, error: null, attempt: u.attempt + 1 }))}>Retry</Button>}
       {state && (visible.length ? <div className="flex flex-wrap gap-2">{visible.map((f) => <span key={f} className="pill px-3 py-2 text-caption text-graphite">{DIET_LABELS[f]}</span>)}</div>
-        : <Notice tone="neutral" title="No diet style selected." />)}
+        : !state.unreadable && <Notice tone="neutral" title="No diet style selected." />)}
+      {state?.unreadable && <UnreadableRuleNotice />}
       {state && draft === null && <Button variant="secondary" className="self-start" onClick={() => setUi((u) => ({ ...u, draft: PREFERENCE_FLAGS.filter((f) => flags.includes(f)), error: null }))}>Edit diet style and exclusions</Button>}
       {draft !== null && <>
         <div role="group" aria-label="Diet style and exclusions" className="grid grid-cols-2 gap-2">
