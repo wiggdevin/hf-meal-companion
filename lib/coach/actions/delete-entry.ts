@@ -1,6 +1,7 @@
 // delete_entry: removes one logged entry; Undo restores the original entry and unit details.
 import { z } from "zod";
 import type { SlotId } from "@/lib/coach/types";
+import type { DeferredPickedCommit } from "@/lib/log/deferred-store";
 import type { StoodFor } from "@/lib/plan/eaten-estimate";
 import type { LoggedFood } from "@/lib/types";
 import { groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
@@ -20,6 +21,8 @@ type Types = {
     }[];
     /** The planned meal came back with this deletion. This is what the slot was while the log stood for it. */
     stoodFor?: StoodFor;
+    /** The entry still waited to be sent. Undo puts this back, as the card alone cannot say what to send. */
+    waiting?: DeferredPickedCommit;
   };
 };
 

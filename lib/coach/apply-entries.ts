@@ -2,16 +2,17 @@
 import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
-import { editDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
+import { deferredKey, editDeferred, readDeferred, type DeferredEdits, type DeferredPickedCommit } from "@/lib/log/deferred-store";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { standInAgain, stoodForMeal, unlogEntry } from "@/lib/log/plan-again";
 import { joinCommit } from "@/lib/log/live-commits";
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry } from "@/lib/log-commit-client";
+import { announceLog } from "@/lib/log/pending";
 import { commitNutritionUnchecked } from "@/lib/nutrition-display";
 import { addExtra, getDay, loadStore, updateExtra } from "@/lib/store";
-import { allOps, getRow, type QueuePrecondition } from "@/lib/sync/idb";
+import { allOps, getRow, putMeta, type QueuePrecondition } from "@/lib/sync/idb";
 import { enqueueWithRow } from "@/lib/sync/outbox";
 import { isWaitingSave, latestQueued, retryStaleRead, unchangedSince } from "@/lib/sync/row-queue";
 import { browserClient } from "@/lib/supabase/client";
@@ -81,11 +82,29 @@ export async function applyDeleteEntry(action: Extract<CoachAction, { kind: "del
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const wire = await wireOfEntry(h, action.entryId, found.entry);
   const stoodFor = wire.slot === "snack" ? undefined : stoodForMeal(getDay(found.date), wire.slot);
+  let waiting: DeferredPickedCommit | undefined;
+  try { waiting = await readDeferred(h, action.entryId); } catch (e) { rethrowAccountChanged(e); }
   await unlogEntry(found.date, action.entryId, h);
-  return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}) } };
+  return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}), ...(waiting ? { waiting } : {}) } };
+}
+/** A new entry and item ids: a send that was under way may still deliver the old ones, and their delete is kept. */
+async function waitAgain(h: AccountHandle, date: string, entry: LoggedFood, held: DeferredPickedCommit): Promise<void> {
+  if (held.userId !== h.userId) throw new Error("That entry cannot be put back.");
+  const entryId = crypto.randomUUID(), ids = new Map<string, string>();
+  const fresh = (id: string) => ids.get(id) ?? ids.set(id, crypto.randomUUID()).get(id)!;
+  const card = (c: LoggedFood): LoggedFood => ({ ...c, ...(c.items ? { items: c.items.map((i) => ({ ...i, id: fresh(i.id) })) } : {}) });
+  const picks = held.picks.map((p) => (p.source === "catalog" ? { ...p, itemId: fresh(p.itemId), card: card(p.card) } : p));
+  const back = { ...card(entry), id: entryId };
+  await putMeta(h, deferredKey(entryId), { ...held, entryId, picks, card: back, sending: undefined, attempts: 0, nextAttemptAt: 0 });
+  assertCurrent(h); addExtra(date, back); announceLog();
 }
 export async function undoDeleteEntry(token: Extract<UndoToken, { kind: "delete_entry" }>): Promise<UndoOutcome> {
   const h = accountHandle(), entry = token.entry;
+  if (token.waiting) {
+    await waitAgain(h, token.date, entry, token.waiting);
+    if (token.stoodFor) await standInAgain(h, token.date, token.stoodFor).catch(rethrowAccountChanged);
+    return;
+  }
   if (token.items.length === 0) throw new Error("That entry cannot be put back.");
   const entryId = crypto.randomUUID(), itemIds = token.items.map(() => crypto.randomUUID());
   const request = { ...buildCommitRequest({
