@@ -61,6 +61,7 @@ describe("a food that is named after a dairy food and has none", () => {
       ["Try cow or oat milk.", "milk"], ["Use regular or almond milk in it.", "milk"], ["Use dairy or oat milk.", "milk"], ["Use salted or peanut butter.", "butter"],
       ["Use cow's or oat milk.", "milk"], ["Use 2% or oat milk.", "milk"], ["Use goat or oat milk.", "milk"], ["Use chocolate or oat milk.", "milk"],
       ["Use dairy, oat or soy milk.", "milk"], ["Use cow or unsweetened oat milk.", "milk"], ["Use cow/oat milk.", "milk"], ["Use cow & oat milk.", "milk"],
+      ["Use cow or your favourite oat milk.", "milk"], ["Use oat milk or regular.", "milk"], ["Use oat milk or dairy, as you like.", "milk"], ["Use peanut butter and/or salted.", "butter"],
     ] as const)
       expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
   });
