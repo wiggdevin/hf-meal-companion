@@ -77,6 +77,16 @@ export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
 
 /** What can stand behind the name of a food. In "peanut butter fudge" the name goes on, and it is another food. */
 const NAME_ENDS = "(?![^\\S\\n]+(?!(?:a|an|the|and|or|but|is|are|was|has|have|with|in|into|on|onto|for|from|to|as|at|it|if|so|too|then|than|instead|goes|works|fits|by|you|your|now|also|well|here|there|gives|adds|makes|would|can|will|that)\\b)[a-z])";
+/** "Cow or oat milk" offers cow milk: there the last word belongs to what stands before "or" too. */
+const JOINED = /(?:(?:\bor\b|[&/])\s*(?:[\w%'-]+\s+)?|\band\s+)$/i;
+const PLANT = /\b(?:almond|cashew|coconut|hemp|oat|peanut|rice|soy|sunflower)\s*$/i;
+/** Unless what stands there is a whole milk or butter, or one plant that is not the end of a longer list. Anything else is looked up. */
+function sharesLastWord(before: string): boolean {
+  const joined = JOINED.exec(before);
+  if (!joined) return false;
+  const head = before.slice(0, joined.index), rest = head.replace(PLANT, "");
+  return !/\b(?:milk|butter)s?\s*,?\s*$/i.test(head) && (rest === head || /(?:[,&/]|\b(?:or|and))\s*$/i.test(rest));
+}
 /**
  * "Oat milk" is no milk, and "peanut butter" is no butter. Such a name is looked up as itself, so there its last word is no food of its own.
  * The first word still is, for a person who avoids oats or peanuts. "Goat milk" stays milk, and so does the milk
@@ -86,7 +96,8 @@ function withoutOtherKinds(text: string, names: ReadonlySet<string>): string {
   let rest = text;
   for (const name of names) {
     const at = name.lastIndexOf(" "), alone = at > 0 ? namedAllergenHints(name.slice(at + 1)) : [], hints = alone.length ? namedAllergenHints(name) : [];
-    if (alone.length && !alone.some((key) => hints.includes(key))) rest = rest.replace(new RegExp(`(^|[^a-z'-])(${name.slice(0, at)}) ${name.slice(at + 1)}(?![a-z'-])${NAME_ENDS}`, "gi"), "$1$2 x ");
+    if (alone.length && !alone.some((key) => hints.includes(key))) rest = rest.replace(new RegExp(`(^|[^a-z'-])(${name.slice(0, at)}) ${name.slice(at + 1)}(?![a-z'-])${NAME_ENDS}`, "gi"),
+      (found: string, lead: string, first: string, offset: number, all: string) => sharesLastWord(all.slice(0, offset) + lead) ? found : `${lead}${first} x `);
   }
   return rest;
 }

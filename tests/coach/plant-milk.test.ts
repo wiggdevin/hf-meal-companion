@@ -56,6 +56,20 @@ describe("a food that is named after a dairy food and has none", () => {
       expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
   });
 
+  it("does not hide a dairy word that an alternative shares with the name", async () => {
+    for (const [text, food] of [
+      ["Try cow or oat milk.", "milk"], ["Use regular or almond milk in it.", "milk"], ["Use dairy or oat milk.", "milk"], ["Use salted or peanut butter.", "butter"],
+      ["Use cow's or oat milk.", "milk"], ["Use 2% or oat milk.", "milk"], ["Use goat or oat milk.", "milk"], ["Use chocolate or oat milk.", "milk"],
+      ["Use dairy, oat or soy milk.", "milk"], ["Use cow or unsweetened oat milk.", "milk"], ["Use cow/oat milk.", "milk"], ["Use cow & oat milk.", "milk"],
+    ] as const)
+      expect([text, (await check(text)).held?.some(([name, reason]) => name === food && reason === "allergen:dairy")]).toEqual([text, true]);
+  });
+
+  it("still passes two such names, or two plants that share the word", async () => {
+    for (const text of ["Swap it for oat milk and peanut butter.", "Have berries, oat milk and peanut butter.", "Use almond or oat milk."])
+      expect(await check(text, [[/^almonds?$/, allowedHit("Almonds", { foodRefId: refId(11) })], ...FOODS])).toEqual({ content: text, held: undefined });
+  });
+
   it("leaves the words around it to be looked up", () => {
     const names = new Set(["oat milk", "goat milk"]);
     expect(candidatePhrases("Stir oat milk into skyr", names)).not.toContain("milk");
