@@ -13,13 +13,13 @@ const FOODS: readonly [PreferenceFlag, string][] = [
   ["no_shellfish", "shellfish|shrimps?|prawns?|crabs?|lobsters?|scallops?|clams?|mussels?|oysters?"],
   ["no_eggs", "eggs?"], ["no_soy", "soya? ?beans?|soya?|tofu|edamame|tempeh"], ["no_peanuts", "peanuts?"],
 ];
-const BEFORE = "(?:no|without|avoid|avoiding|avoids|skip|skipping|exclude|excluding|allergic to|allergy to|(?<!(?:\\bno |n'?t have |\\bnot have )(?:known |food |any )?)allergies to|intolerant to|"
+const BEFORE = "(?:no|without|avoid|avoiding|avoids|skip|skipping|exclude|excluding|allergic to|allergy to|(?<!(?:\\bno |n'?t have |\\bnot have )(?:known |food |any )*)allergies to|intolerant to|"
   + "can'?t (?:eat|have|do|touch)|cannot (?:eat|have)|can not (?:eat|have)|don'?t (?:eat|have)|do not (?:eat|have)|"
   + "won'?t (?:eat|have)|never (?:eat|have)|not eating|stay away from|staying away from|cut out|cutting out)";
 const PRACTICES: readonly [PreferenceFlag, RegExp][] = [
   ["vegan", /\bvegan\b|plant-? ?based|no animal products/],
   ["vegetarian", /\bvegetarian\b|\bveggie\b(?! burgers?)|\b(no|without) meat\b|\b(don'?t|do not) eat meat\b|\bmeat-? ?free\b|\bmeatless\b/],
-  ["pescatarian", /\bpesc[ae]tarian\b|\bonly (eat )?fish\b|\bfish but no (other )?meat\b|\bno meat (except|but) fish\b/],
+  ["pescatarian", /\bpesc[ae]tarian\b|\bonly (eat )?fish\b|\bfish but no (other )?meat\b|\b(?:no meat|do not eat meat) (except|but) fish\b/],
   ["low_fodmap", /\blow[- ]?fodmap\b/], ["halal", /\bhalal\b/], ["kosher", /\bkosher\b/],
 ];
 const DIET = "(?:vegan|vegetarian|veggie|plant[- ]?based|pesc[ae]tarian|halal|kosher)";
@@ -79,7 +79,7 @@ export function localDietSuggestion(raw: string, kept: "rules" | "symptom" | "un
   const text = normalizeTasteText(raw);
   if (kept === "symptom" || mentionsSymptom(text) || MEDICAL.test(text)) return { flags: {}, cookingEffort: null };
   const flags: Partial<Record<PreferenceFlag, number>> = {};
-  if (/\bno meat (except|but) fish\b/.test(text)) flags.pescatarian = 1;
+  if (/\b(?:no meat|do not eat meat) (except|but) fish\b/.test(text)) flags.pescatarian = 1;
   const clauses = text.split(CLAUSE_BREAK).map((p) => (p ?? "").trim()).filter(Boolean);
   const lines = normalizeTasteText(raw.replace(/\n/g, "; ")), listed = listedFoods(lines);
   const denialStands = clauses.every((c) => NO_DIET.test(c) || isPlain(c));
@@ -88,7 +88,7 @@ export function localDietSuggestion(raw: string, kept: "rules" | "symptom" | "un
     for (const [flag, foods] of FOODS) if (governed(clause, foods)) flags[flag] = 1;
   }
   // The vegetarian rule from "no meat" would block the fish this person eats.
-  if (/\bno meat except fish\s*(?:$|[;,.!?])/.test(text) && text.match(/\b(?:meat|fish|vegetarian|veggie)\b/g)?.length === 2) delete flags.vegetarian;
+  if (/\b(?:no|do not eat) meat except fish\s*(?:$|[;,.!?])/.test(text) && text.match(/\b(?:meat|fish|vegetarian|veggie)\b/g)?.length === 2) delete flags.vegetarian;
   // A list can only add a rule, and never one for a food the text calls fine.
   for (const [flag, foods] of FOODS) {
     const food = `\\b(?:${foods})\\b`;

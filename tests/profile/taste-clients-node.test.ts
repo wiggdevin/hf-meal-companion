@@ -109,6 +109,8 @@ describe("prefs-client local safety and flag suggester", () => {
     ["no soybeans", ["no_soy"]], ["no soy beans please", ["no_soy"]],
     ["allergies to peanuts and eggs", ["no_eggs", "no_peanuts"]], ["I have allergies to shellfish", ["no_shellfish"]],
     ["no allergies to peanuts", []], ["no known allergies to eggs", []], ["I do not have allergies to peanuts", []],
+    ["I have no known food allergies to peanuts", []], ["I don't have any known food allergies to eggs", []],
+    ["I do not eat meat except fish", ["pescatarian"]],
   ])("reads %j", (text, flags) => {
     expect(Object.keys(localDietSuggestion(text, "rules").flags).sort()).toEqual(flags);
   });
