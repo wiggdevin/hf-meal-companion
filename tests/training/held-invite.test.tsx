@@ -85,6 +85,10 @@ describe("the kept code", () => {
     const other = (await newPage("user-b"))!; expect(heldInvite(other)).toBeNull(); dropInvite(other, TOKEN); expect(stored()).toContain(TOKEN);
     signedIn("user-b"); await nextPage(); expect(stored()).not.toContain(TOKEN);
   });
+  it("is still there when the stored session cannot be read for a moment", async () => {
+    document.cookie = "sb-meal-auth-token=base64-eyJ1c2Vy; Path=/; Secure"; // Another tab is rewriting it.
+    await nextPage(); expect(stored()).toContain(TOKEN);
+  });
   it("is gone once the person signs out", async () => {
     expect(await signOutHere(port, "user-a")).toBe("leaving"); await nextPage(); expect(stored()).not.toContain(TOKEN);
   });
