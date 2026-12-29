@@ -1,8 +1,12 @@
 /** A coach meal reads "Contains soy milk egg" as milk, although the raw ingredient rows tag only soy and egg. */
 import { expect, it } from "vitest";
 import { hitVerdict } from "@/lib/coach/compose-item";
+import { logCommitPolicyIssues } from "@/lib/coach/log-policy";
 import { searchExactUserFoods } from "@/lib/server/coach-ports";
 import { mapCatalogFoodHit } from "@/lib/server/coach";
+import { evidenceForItems } from "@/lib/server/log-evidence";
+import { LABEL_FOOD_PLACEHOLDER_REF } from "@/lib/server/log-label-food";
+import { fakeDb } from "@/tests/helpers/occasion-fake-db";
 import { makeFakeSupabase } from "@/tests/server/_helpers";
 
 const TEXT = "Water, sugar, salt. Contains soy milk egg.";
@@ -45,4 +49,11 @@ it("leaves the tags as they were, so a food with none stays unchecked", () => {
       ingredientsText: TEXT, ingredientsTextIsLabel: true, policyCategories: null, kcalPer100g: 10, defaultPortion: null } as never, "ref-1");
   expect(hit.allergenTags).toBeNull();
   expect(hitVerdict(hit, dairy, 100)).toBe("blocked");
+});
+it("blocks logging a photographed label, which no stored food backs yet", async () => {
+  const label = { name: "Synthetic drink", per100g: {}, ingredientsText: TEXT, allergenTags: ["soy", "egg"] };
+  const items = [{ food_ref_id: LABEL_FOOD_PLACEHOLDER_REF, grams: 100 }] as never;
+  const base = await evidenceForItems(fakeDb({ food_refs: [], user_food_prefs: [] }).client, items, label as never);
+  expect(logCommitPolicyIssues(dairy, items, base, { status: "ready", byIdentity: {}, preferenceFlags: [] } as never))
+    .toEqual([{ path: "items.0", message: "blocked:allergen:dairy" }]);
 });
