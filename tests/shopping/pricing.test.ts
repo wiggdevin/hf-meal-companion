@@ -365,9 +365,9 @@ describe("two prices for the same pack at the same store", () => {
     const pick = (rows: PriceBookQuote[]) => pickQuote(rows, opts({ priceMode: "save_money", netGrams: 500 })).quote?.id;
     expect([pick([old, now]), pick([old, now, big]), pick([old, now, other])]).toEqual(["now", "now", "other"]);
   });
-  it("keeps both of two quotes whose store was not recorded", () => {
-    const rows = [quote({ id: "low", storeId: null, storeName: null, amount: 2, observedAt: "2026-12-01" }),
-      quote({ id: "high", storeId: null, storeName: null, amount: 4 })];
+  it.each([null, "Costco"])("keeps both of two quotes whose store location is not known (name %s)", (storeName) => {
+    const rows = [quote({ id: "low", storeId: null, storeName, amount: 2, observedAt: "2026-12-01" }),
+      quote({ id: "high", storeId: null, storeName, amount: 4 })];
     expect(pickQuote(rows, opts({ priceMode: "save_money", netGrams: 500 })).quote?.id).toBe("low");
   });
 });
