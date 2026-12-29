@@ -22,8 +22,8 @@ async function openSettingsTx(h: AccountHandle, stores: string[]) {
   const tx = db.transaction(stores, "readwrite");
   const meta = tx.objectStore(META_STORE);
   const outbox = tx.objectStore(OUTBOX_STORE);
-  const stored = normalizeBaseline(await meta.get(BASELINE_KEY));
   const read = pendingSettingsOps((await outbox.getAll()) as OutboxOp[]);
+  const stored = normalizeBaseline(await meta.get(BASELINE_KEY), read);
   assertCurrent(h);
   return { tx, meta, outbox, stored, read };
 }
@@ -34,6 +34,8 @@ async function upgradeInTx(meta: { get(k: string): Promise<unknown>; put(v: unkn
   if (held.length > 0) {
     const before = await meta.get(HELD_INTENTS_KEY);
     await meta.put([...(Array.isArray(before) ? before : []), ...held.map((i) => ({ ...i, heldAt: new Date().toISOString() }))], HELD_INTENTS_KEY);
+    // The changes behind it were compared with the payload that is cut now, so they are saved as they were read.
+    await meta.put(stored, BASELINE_KEY);
     console.warn(`sync: held ${held.length} settings change(s) an older build queued: ${held.map((i) => i.key).join(", ")}`);
   }
   return queued;
@@ -49,8 +51,8 @@ export async function mutateSettingsRow<T>(
   return mutateRowWithOp(h, ENTITY, USER_SETTINGS_KEY, (current, reads) => {
     const mirror = (current ?? {}) as SettingsRow;
     const { op: writer, result } = mutate(mirror);
-    const stored = normalizeBaseline(reads.meta.get(BASELINE_KEY));
-    const { queued } = withFrozenIntents(stored, pendingSettingsOps(reads.ops));
+    const read = pendingSettingsOps(reads.ops), stored = normalizeBaseline(reads.meta.get(BASELINE_KEY), read);
+    const { queued } = withFrozenIntents(stored, read);
     const unconfirmed = stored === null && queued.some((op) => op.base_rev !== null);
     if (fill.length > 0 && (unconfirmed || fill.some((k) => isFilled(mirror[k])))) throw new NothingToFill();
     const w = unconfirmed ? unconfirmedWrite(queued, writer, result) : confirmedWrite(mirror, stored, queued, writer, result, fill);
