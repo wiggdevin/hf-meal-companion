@@ -243,6 +243,16 @@ describe("groundActions, act-not-ask & shopping", () => {
     ]) expect(await log([first, other])).toEqual({ actions: [], clarifications: [`How much ${first.name}?`] });
   });
 
+  it("never takes a cup of cheese or granola for one serving", async () => {
+    for (const [name, kcal, portionGrams] of [["Cheese, cheddar", 403, 132], ["Granola, homemade", 489, 122]] as const) {
+      const cup = hit("0a", name, kcal, 10, 20, 20, { prefStatus: null, portionGrams });
+      const [action] = (await g(lm("meal-1", [{ name: "food" }]) as CoachActionInput, () => [cup])).actions;
+      expect(action.kind === "log_meal" && action.items[0].grams).toBe(usualServing(cup));
+    }
+    const [pie] = (await g(lm("meal-1", [{ name: "pie" }]) as CoachActionInput, () => [hit("0b", "Pie, pecan", 407, 5, 55, 19, { portionGrams: 113 })])).actions;
+    expect(pie.kind === "log_meal" && pie.items[0].grams).toBe(113);
+  });
+
   it("asks how much sugar, honey or syrup it was", async () => {
     for (const [name, kcal, portionGrams] of [["Sugars, granulated", 387, 200], ["Honey", 304, 339], ["Brown sugar", 380, null], ["Syrups, maple", 260, 315]] as const) {
       const hits = () => [hit("0a", name, kcal, 0, 100, 0, { prefStatus: null, portionGrams })];

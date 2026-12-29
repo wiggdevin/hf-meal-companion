@@ -55,9 +55,13 @@ export function usualServing(hit: Pick<FoodHit, "name"> & Energy): number {
   return Math.max(band.step, rounded);
 }
 
-/** A cup is a household portion of butter and of almonds too, but nobody eats one. A slice of pecan pie is no handful of pecans. */
-const fitsServing = (hit: FoodHit, grams: number) => grams > 0 && (grams <= portionBand(hit.name, sidePartOf(hit.name) ?? "anchor").max
-  || (kcalPer100g(hit) <= DISH_MAX_KCAL_PER_100G && kcalPer100g(hit) * grams <= DISH_MAX_KCAL * 100));
+/** A cup is a household portion of butter, of almonds and of cheese too, but nobody eats one. A slice of pecan pie is no handful of
+ * pecans: only a food that is no side, such as a dish, may pass its usual range. */
+const fitsServing = (hit: FoodHit, grams: number) => {
+  const side = sidePartOf(hit.name);
+  return grams > 0 && (grams <= portionBand(hit.name, side ?? "anchor").max
+    || (side === null && kcalPer100g(hit) <= DISH_MAX_KCAL_PER_100G && kcalPer100g(hit) * grams <= DISH_MAX_KCAL * 100));
+};
 
 /** Raw and cooked, or powder and drink, differ in energy. A portion of one is no portion of the other. */
 const samePreparation = (hit: FoodHit, other: FoodHit) => Math.abs(kcalPer100g(hit) - kcalPer100g(other)) <= kcalPer100g(hit) * 0.2;
