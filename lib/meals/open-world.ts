@@ -13,6 +13,7 @@ import { generationPool } from "@/lib/meals/pool";
 import type { TasteEntry, TasteValues } from "@/lib/meals/preference";
 import { REASON_CHIPS, type MealReasonChip } from "@/lib/meals/reason-chips";
 import { findSnapshotEntry, indexByRef, type LocalRefs, type MealEvidence } from "@/lib/meals/snapshot";
+import { avoidFoodDbIds } from "@/lib/recipe-catalog/avoid-food-db";
 import { snapshotToken, type MealSnapshotV3, type SnapshotFoodV3 } from "@/lib/meals/snapshot-v3";
 import { checkPlateRules, type PlateFoodEvidence } from "@/lib/policy/plate-rules";
 
@@ -33,33 +34,38 @@ function admittedOwn(food: Food, refs: LocalRefs, snapshot: MealSnapshotV3, admi
   return food.catalogFoodId === undefined && entry?.source === "favored" && entry.userRefId !== null && admittedRefs.has(entry.userRefId);
 }
 
-const localAvoidFamilies = (foods: Readonly<Record<string, Food>> | readonly Food[]) =>
-  new Set(((Array.isArray(foods) ? foods : Object.values(foods)) as Food[]).filter((f) => f.status === "avoid").map((f) => baseFoodName(f.name)).filter(Boolean));
+/** The device's Avoid names as families, and as the bundled ids that recipes leave out for them. */
+function localAvoid(foods: Readonly<Record<string, Food>> | readonly Food[]) {
+  const names = ((Array.isArray(foods) ? foods : Object.values(foods)) as Food[]).filter((f) => f.status === "avoid").map((f) => f.name);
+  const families = new Set(names.map(baseFoodName).filter(Boolean));
+  return { families, ids: new Set(avoidFoodDbIds([...names, ...families])) };
+}
 
 /** The bundled id of a food in the pool. Null for a food of the account. */
 export const bundledIdOf = (poolId: string): string | null => universeIdOf(poolId);
 
-function avoided(id: string, food: Food, families: ReadonlySet<string>): boolean {
+function avoided(id: string, food: Food, { families, ids }: ReturnType<typeof localAvoid>): boolean {
   if (!families.size) return false;
   const uid = universeIdOf(id);
+  if (uid && ids.has(uid)) return true;
   const row = uid ? dbFood(uid) : undefined;
   return [food.name, ...(row ? universeAvoidNames(row) : [])].some((n) => { const k = baseFoodName(n); return k.length > 0 && families.has(k); });
 }
 
 export function livePool(open: Pick<OpenWorldInputs, "foods">, foods: Readonly<Record<string, Food>>): Record<string, Food> {
-  const families = localAvoidFamilies(foods);
-  return Object.fromEntries(Object.entries(open.foods).filter(([id, food]) => (universeIdOf(id) !== null || foods[id]?.status === "eats") && !avoided(id, food, families)));
+  const avoid = localAvoid(foods);
+  return Object.fromEntries(Object.entries(open.foods).filter(([id, food]) => (universeIdOf(id) !== null || foods[id]?.status === "eats") && !avoided(id, food, avoid)));
 }
 
 export function openWorldInputs(snapshot: MealSnapshotV3, foods: Readonly<Record<string, Food>> | readonly Food[], refs: LocalRefs = {}): OpenWorldInputs {
   const admittedRefs = new Set(snapshot.admittedRefIds);
   const byRef = indexByRef(snapshot.foods, (e) => e.source === "favored");
   const list = (Array.isArray(foods) ? [...foods] : Object.values(foods)) as Food[];
-  const families = localAvoidFamilies(list);
+  const avoid = localAvoid(list);
   const pool: Record<string, Food> = {};
   const entryOf = new Map<string, SnapshotFoodV3 | undefined>();
   for (const food of [...list].sort((a, b) => byCode(a.id, b.id))) {
-    if (!admittedOwn(food, refs, snapshot, admittedRefs) || avoided(food.id, food, families)) continue;
+    if (!admittedOwn(food, refs, snapshot, admittedRefs) || avoided(food.id, food, avoid)) continue;
     pool[food.id] = { ...food, perUnit: { ...food.perUnit } };
     entryOf.set(food.id, findSnapshotEntry(food, refs, snapshot.foods, byRef));
   }
@@ -68,7 +74,7 @@ export function openWorldInputs(snapshot: MealSnapshotV3, foods: Readonly<Record
     if (!row) continue;
     const poolId = universePoolId(id);
     const food: Food = { ...universeFood(row), id: poolId, status: "eats" };
-    if (!avoided(poolId, food, families)) { pool[poolId] = food; entryOf.set(poolId, snapshot.foods[poolId]); }
+    if (!avoided(poolId, food, avoid)) { pool[poolId] = food; entryOf.set(poolId, snapshot.foods[poolId]); }
   }
   const taste: Record<string, TasteEntry> = {};
   const history: Record<string, Partial<Record<Occasion, number>>> = {};
