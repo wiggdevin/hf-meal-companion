@@ -236,7 +236,8 @@ describe("a weigh-in and a target that was changed elsewhere", () => {
     await q60(); apply(kept);
     const known = server(kept);
     await expect(drain(h, { fetchImpl: known })).resolves.toEqual({ posted: 1, pending: 0 });
-    expect(known).not.toHaveBeenCalled();
+    // This phone's copy may be replaced already, so the server is asked once, on the old target, and writes nothing.
+    expect([known.mock.calls.length, bodies(known)[0]]).toEqual([1, expect.objectContaining({ expectedActiveId: REV.id })]);
     expect(loadStore().settings.activeTargetProfile).toMatchObject({ id: REV_1 });
   });
   it.each(["sent at once", "waited"] as const)("a corrected weigh-in stays when the first one is answered late (%s)", async (first) => {
