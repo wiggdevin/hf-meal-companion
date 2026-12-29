@@ -1,8 +1,9 @@
 // write_target_revision_over_checked (ACC-15) against the real database.
 import "../tenancy/local-only";
+import { spawn } from "node:child_process";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createTestUsers, HAS_BRANCH, HAS_DB, resetUser, runSql } from "../helpers/supabase";
+import { createTestUsers, HAS_BRANCH, HAS_DB, pgEnvFromUrl, resetUser, runSql } from "../helpers/supabase";
 import { claimsSql, expectRevoked, plRefused, readDown, readUp, sqlOnly } from "../tenancy/_grant-helpers";
 import { AT_MINIMUM, both, checkFloor, dbRow, dbRows, seedDbProfile } from "./_db-harness";
 
@@ -10,6 +11,26 @@ const MIGRATION = "20270203090100_target_write_over";
 const SIG = "write_target_revision_over_checked(uuid, jsonb, uuid, jsonb)";
 const [UP, DOWN] = [readUp(MIGRATION), readDown(MIGRATION)];
 const uuid = () => crypto.randomUUID();
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Runs `call` in an open transaction, so its locks stay held until `commit()`. */
+async function holdOpen(call: string) {
+  const psql = spawn("psql", ["-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"],
+    { env: { ...process.env, ...pgEnvFromUrl(process.env.SUPABASE_TEST_DB_URL ?? "") } });
+  let [out, err] = ["", ""];
+  psql.stderr.on("data", (chunk) => { err += String(chunk); });
+  const closed = new Promise<number | null>((done) => psql.on("close", done));
+  const answered = new Promise<void>((done) => psql.stdout.on("data", (chunk) => { out += String(chunk); if (out.includes("\n")) done(); }));
+  psql.stdin.write(`begin; select ${call};\n`);
+  await Promise.race([answered, closed]);
+  if (!out) throw new Error(`held session failed: ${err}`);
+  return {
+    answer: JSON.parse(out) as { id?: string; revision?: { id: string } },
+    commit: async () => { if (psql.stdin.writable) psql.stdin.end("commit;\n"); expect([await closed, err]).toEqual([0, ""]); },
+  };
+}
+const lockWaiters = () => Number(runSql("select count(*) from pg_stat_activity where wait_event = 'advisory' "
+  + "and pid <> pg_backend_pid() and query like '%write_target_revision_over_checked%';"));
 
 describe(`${MIGRATION} (static)`, () => {
   const [up, down] = [sqlOnly(UP).replace(/\s+/g, " "), sqlOnly(DOWN).replace(/\s+/g, " ")];
@@ -108,24 +129,34 @@ run("write_target_revision_over_checked", () => {
     expect((await client.rpc("write_target_revision_over_checked",
       { p_user_id: userId, p_row: dbRow(), p_expected_id: mine })).error?.code).toBe("42501");
   });
-  it.each([["singles", null], ["pairs", { effective_from: "2026-09-30" }]])(
-    "lets only one of two concurrent %s write", async (_name, pred) => {
-      for (let round = 0; round < 5; round += 1) {
-        await wipe();
-        const send = () => over(dbRow({ request_id: uuid() }), null, pred && dbRow({ ...pred, request_id: uuid() }));
-        const answers = await Promise.all([send(), send()]);
-        expect(answers.map((a) => a.error)).toEqual([null, null]);
-        expect(answers.filter((a) => (a.data as { conflict?: boolean }).conflict)).toHaveLength(1);
-        expect(await rows()).toHaveLength(pred ? 2 : 1);
-      }
+  // The overlap is forced: the first write is still uncommitted when the second one starts.
+  it.skipIf(!HAS_DB).each([["singles", null], ["pairs", { effective_from: "2026-09-30" }]])(
+    "makes the second of two overlapping %s wait, then refuses it", async (_name, pred) => {
+      const half = () => (pred ? dbRow({ ...pred, request_id: uuid() }) : null);
+      const json = (row: object | null) => (row ? `'${JSON.stringify(row)}'::jsonb` : "null");
+      const held = await holdOpen(`write_target_revision_over_checked('${userId}', `
+        + `${json(dbRow({ request_id: uuid() }))}, null, ${json(half())})`);
+      let settled = false;
+      const second = over(dbRow({ request_id: uuid() }), null, half()).then((out) => { settled = true; return out; });
+      try {
+        for (let poll = 0; poll < 100 && !settled && lockWaiters() === 0; poll += 1) await sleep(50);
+        expect([lockWaiters(), settled]).toEqual([1, false]);
+      } finally { await held.commit(); }
+      const out = await second;
+      expect(out.error).toBeNull();
+      expect(out.data).toEqual({ conflict: true, active_id: held.answer.revision?.id ?? held.answer.id });
+      expect(await rows()).toHaveLength(pred ? 2 : 1);
     });
   it("leaves the older phone's writers working", async () => {
     const id = await first();
-    expect((await admin.rpc("write_target_revision_checked",
-      { p_user_id: userId, p_row: dbRow(), p_predecessor: dbRow() })).error).toBeNull();
-    const active = (await rows()).at(-1) as unknown as { id: string };
-    expect(active.id).not.toBe(id);
-    expect((await admin.rpc("write_target_revision_if_active_checked",
-      { p_user_id: userId, p_row: dbRow(), p_expected_id: active.id })).error).toBeNull();
+    const pair = await admin.rpc("write_target_revision_checked", { p_user_id: userId, p_row: dbRow(), p_predecessor: dbRow() });
+    expect(pair.error).toBeNull();
+    const active = (pair.data as { revision: { id: string } }).revision.id;
+    expect([active === id, (await rows()).length]).toEqual([false, 3]);
+    const cas = await admin.rpc("write_target_revision_if_active_checked", { p_user_id: userId, p_row: dbRow(), p_expected_id: active });
+    expect(cas.error).toBeNull();
+    // A refusal is data, not an error.
+    expect(cas.data).not.toHaveProperty("conflict");
+    expect(await rows()).toHaveLength(4);
   });
 });

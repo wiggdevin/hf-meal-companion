@@ -1,7 +1,7 @@
 -- ACC-15: one conditional target write for a weigh-in, single or pair.
 --
 -- lib/server/targets.ts writeTargetRevisionOver checked the revision in force and then wrote in a
--- second step for a first target, a training/rest pair (the target and its Undo predecessor), and
+-- second step for a first target, a revision with its Undo predecessor (two rows), and
 -- when a later-dated or unreadable target existed. Another phone could write between the two.
 --
 -- WHAT IT ADDS (nothing existing is changed)
