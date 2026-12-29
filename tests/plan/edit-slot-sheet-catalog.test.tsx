@@ -7,7 +7,7 @@ const detail = vi.hoisted(() => ({ per100g: {} as Record<string, number | null> 
 vi.mock("@/components/Sheet", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("@/components/CatalogSearch", () => ({
   default: ({ onPick }: { onPick: (row: unknown) => void }) => (
-    <button type="button" onClick={() => onPick({ catalogFoodId: 5, revisionId: 50 })}>Catalog milk</button>
+    <button type="button" onClick={() => onPick({ catalogFoodId: 5, revisionId: 50, offPlan: [] })}>Catalog milk</button>
   ),
 }));
 vi.mock("@/lib/catalog-client", async (orig) => ({ ...(await orig<typeof import("@/lib/catalog-client")>()),

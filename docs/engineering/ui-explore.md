@@ -1,7 +1,7 @@
 # Random exploration of the signed-in app
 
 `pnpm test:explore` builds the app, signs fresh test accounts in and lets
-[Bombadil](https://github.com/antithesishq/bombadil) (pinned 0.7.10) tap and type at random on each main
+[Bombadil](https://github.com/antithesishq/bombadil) (pinned 0.9.0) tap and type at random on each main
 screen, at 390×844 and 1280×800, for 60 seconds each. After every step it checks the rules in
 `tests/explore/jados.spec.ts`.
 
@@ -18,10 +18,12 @@ screen, at 390×844 and 1280×800, for 60 seconds each. After every step it chec
 | Every screen, both widths | `pnpm test:explore` |
 | One screen | `pnpm test:explore --only /shop --width phone` |
 | Reuse the last build | `pnpm test:explore --no-build` |
-| Look at a run | `pnpm exec bombadil browser inspect --no-open .work/bombadil/<run>/<screen>-<width>` |
+| Look at a run | `pnpm exec bombadil browser inspect --no-open .work/bombadil/<run>/<screen>-<width>/trace.jsonl` |
+| List its states | `pnpm exec bombadil trace .work/bombadil/<run>/<screen>-<width>/trace.jsonl` |
 
-Output goes to `.work/bombadil/<run>/` (git-ignored): one folder per screen with `trace.jsonl` and
-screenshots, plus `summary.json`. The exit code is 0 only when every run recorded states and broke no rule.
+Output goes to `.work/bombadil/<run>/` (git-ignored): one folder per screen with `trace.jsonl`, plus
+`summary.json`. The trace is a binary file that holds the screenshots too; `pnpm exec bombadil trace
+<file> --screenshots <folder>` writes them out. The exit code is 0 only when every run recorded states and broke no rule.
 
 `summary.json` also lists, per screen, every answer of 400 or above the app's own server gave (`refused`).
 A 5xx breaks the rule `no_request_fails`. The exceptions are the answers named in `SWITCHED_OFF`: the coach

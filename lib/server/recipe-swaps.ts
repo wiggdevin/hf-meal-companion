@@ -25,6 +25,8 @@ export type RankSwapInput = {
   own: Omit<PerGram, "kcal">;
   lineRefId: string | null;
   lineFood: SwapFood | undefined;
+  /** What the other lines are now. None of these is offered. */
+  taken?: readonly { refId: string | null; food: SwapFood | undefined }[];
   others: readonly PlateFoodEvidence[];
   facts: readonly AdmittedFact[];
   refFoods: ReadonlyMap<string, SwapFood>;
@@ -49,11 +51,12 @@ export function rankSwapCandidates(input: RankSwapInput): SwapCandidate[] {
   if (!target) return [];
   const graph = input.graph === undefined ? defaultGraph() : input.graph;
   const lineKey = input.lineFood?.graphKey ?? null;
+  const used = [{ refId: input.lineRefId, food: input.lineFood }, ...(input.taken ?? [])];
   const ranked = input.facts.flatMap((fact) => {
     const food = input.refFoods.get(fact.refId);
-    const same = fact.refId === input.lineRefId
-      || (!!food?.identity && food.identity === input.lineFood?.identity)
-      || (!!food?.graphKey && food.graphKey === lineKey);
+    const same = used.some((line) => fact.refId === line.refId
+      || (!!food?.identity && food.identity === line.food?.identity)
+      || (!!food?.graphKey && food.graphKey === line.food?.graphKey));
     if (!fact.name || !fact.nutrition || !food || same) return [];
     const perGram = perGramFrom(fact.nutrition);
     if (mainMacro(perGram) !== target || !checkPlateRules(input.flags, [...input.others, food.plate]).ok) return [];
@@ -108,12 +111,13 @@ export async function swapCandidates(
   const byRef = new Map(facts.map((fact) => [fact.refId, fact]));
   if (applied.some((swap) => !byRef.get(swap.foodRefId)?.name)) return none("swap_not_admitted", admission.token);
   const swappedTo = new Map(applied.map((swap) => [swap.seq, swap.foodRefId]));
-  const others = recipe.ingredients.filter((item) => item.seq !== body.seq).map((item) => {
+  const taken = recipe.ingredients.filter((item) => item.seq !== body.seq).map((item) => {
     const ref = swappedTo.get(item.seq);
-    return (ref ? foods.refs.get(ref) : foods.lines.get(item.seq))?.plate ?? ({ meat: "unknown", dairy: "unknown" } as const);
+    return { refId: ref ?? item.foodRefId ?? null, food: ref ? foods.refs.get(ref) : foods.lines.get(item.seq) };
   });
+  const others = taken.map(({ food }) => food?.plate ?? ({ meat: "unknown", dairy: "unknown" } as const));
   const candidates = rankSwapCandidates({
-    own, lineRefId: line.foodRefId ?? null, lineFood: foods.lines.get(line.seq), others, facts,
+    own, lineRefId: line.foodRefId ?? null, lineFood: foods.lines.get(line.seq), taken, others, facts,
     refFoods: foods.refs, flags: admission.flags, token: admission.token,
     graph: (deps.graph ?? defaultGraph)(), limit: MAX_SWAP_CANDIDATES,
   });

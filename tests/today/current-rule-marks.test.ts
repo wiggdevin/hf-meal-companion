@@ -10,7 +10,7 @@ import {
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { loadRuleReview, submitRuleReview } from "@/lib/rule-review-client";
 import { confirmFoodPreference, confirmProfileInstance, fetchProfileInstances, removeProfileInstance } from "@/lib/profile/instances-client";
-import { foodRulesKey } from "@/lib/foods/rule-marks";
+import { foodRulesKey, UNJUDGED_DIET_FLAGS } from "@/lib/foods/rule-marks";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { loadConstraints, saveConstraints } from "@/lib/constraints-client";
 import { recipeEligibility } from "@/lib/recipes/eligibility";
@@ -181,6 +181,24 @@ describe("current rule marks (F1-F3 & review rounds 3-5)", () => {
     const sig = stamped([]); noteRulesSignature("profile-instances", "[]", ACCOUNT); expect(sig.revoked).toBe(true);
     const sig2 = stamped([]); noteRulesSignature("profile-instances", "[]", ACCOUNT); expect(sig2.revoked).toBe(false);
     expect(EPOCH_SYNCED_EVENT).toBe(SYNCED_EVENT);
+  });
+
+  it("keeps a known block on a saved plan while the diet choices cannot be judged", () => {
+    const unjudged = new StampedEligibleSet([], new Map([["pb", allergy]]), UNJUDGED_DIET_FLAGS, foodRulesEpoch());
+    const saved = slot(storeWith(savedSlot([line("Peanut butter"), line("Mystery bar"), line("Oat bar")]), [pb, food("oat", "Oat bar")]), unjudged);
+    expect(saved?.componentRuleMarks?.map((mark) => mark?.verdict)).toEqual(["blocked", "unknown", "unknown"]);
+    const picked = withAcceptedRecipeSelections(storeWith({}, [pb]), [sel({ ingredientSnapshot: [snapLine("Peanut butter")] })]);
+    expect(slot(picked, unjudged)?.ruleMark?.verdict).toBe("blocked");
+  });
+
+  it("shows a server block on an accepted recipe that came with no rules key and no food record", () => {
+    const unjudged = new StampedEligibleSet([], new Map(), UNJUDGED_DIET_FLAGS, foodRulesEpoch());
+    const picked = (ruleMark: RuleMark | null) => withAcceptedRecipeSelections(storeWith({}, []),
+      [sel({ ingredientSnapshot: [snapLine("Mystery bar")], ruleMark, ruleMarkRulesKey: undefined })]);
+    for (const set of [unjudged, undefined]) {
+      expect(slot(picked(allergy), set)?.ruleMark).toEqual(allergy);
+      expect(slot(picked(null), set)?.ruleMark?.verdict).toBe("unknown");
+    }
   });
 
   it("checks diet flag drift, unjudged snapshots, followPlan recipes, and unflagged eligible answers", async () => {

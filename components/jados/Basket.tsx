@@ -53,7 +53,8 @@ function Review({ draft, lines, pantry, add }: Props & { draft: Draft }) {
   const stale = rules !== "" && rules !== draft.rules;
   const { reader } = useRecipeReader<RecipeCandidate | null>({
     apply: (next, inputs) => {
-      if (!staged(draft) || !judgedNow(next) || inputs !== recipeRuleInputs()) return;
+      const usable = judgedNow(next) || next?.ruleMark?.verdict === "blocked";
+      if (!staged(draft) || !usable || inputs !== recipeRuleInputs()) return;
       if (!next || next.ruleMark || !plannable(next) || next.revisionId !== recipe.revisionId) setRefused(true);
       else { setRefused(false); stage({ ...draft, recipe: next, rules: inputs }); }
     },

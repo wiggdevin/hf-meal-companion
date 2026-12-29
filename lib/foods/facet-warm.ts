@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { JEV_MODEL } from "@/lib/ai/models";
 import { facetPayload } from "@/lib/ai/payloads";
 import { systemOne, type NoulAnswer } from "@/lib/ai/typesafe";
-import { catalogWarmFood, type CatalogWarmRow, type FacetWarmFood } from "@/lib/foods/catalog-ingredients";
+import { catalogWarmFood, type CatalogWarmRow, type FacetWarmFood, statedTags } from "@/lib/foods/catalog-ingredients";
 import { FACETS, type Facet } from "@/lib/foods/facets";
 import { looksLikeCompleteList } from "@/lib/policy/allergens";
 import { avoidedAllergensFor, recordAllergenEvidence } from "@/lib/server/allergen-evidence";
@@ -130,7 +130,7 @@ export const ensureUserFoodFacets = (userFoodIds: readonly string[], opts: Ensur
     return ((data ?? []) as UserFoodWarmRow[]).map((r): FacetWarmFood => ({
       identity: { kind: "user_food", id: r.id, rev: r.rev }, name: r.name, brand: r.brand,
       ingredientsText: r.ingredients_text, ownerUserId: r.user_id,
-      labelComplete: r.kind === "label_scan" && looksLikeCompleteList(r.ingredients_text), allergenTags: r.allergen_tags ?? [],
+      labelComplete: r.kind === "label_scan" && looksLikeCompleteList(r.ingredients_text), allergenTags: [...(r.allergen_tags ?? []), ...statedTags({ text: r.ingredients_text, verbatim: r.kind === "label_scan" })],
     }));
   });
 };

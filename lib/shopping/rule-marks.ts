@@ -20,7 +20,9 @@ import type { IngredientIdentity, ShoppingLine } from "./types";
 export type ShoppingAvoid = { refIds: ReadonlySet<string>; names: ReadonlySet<string>; foodDbIds: ReadonlySet<string>; said?: readonly string[] };
 export type ShoppingEvidence = { status: "unavailable" } | { status: "ready"; preferenceFlags: readonly PolicyPreferenceFlag[]; facts: ReadonlyMap<string, SuggestionFoodEvidence> };
 /** `avoid` is null when a part of the Avoid list could not be read; `knownAvoid` then holds the parts that were. */
-export type ShoppingRuleContext = { profile: ConstraintProfile | null; avoid: ShoppingAvoid | null; knownAvoid?: ShoppingAvoid; evidence: ShoppingEvidence };
+type ReadEvidence = { status: "ready"; preferenceFlags: readonly PolicyPreferenceFlag[]; facts: ReadonlyMap<string, SuggestionFoodEvidence> };
+/** `known` is there when only the list of diet choices is damaged: what it still blocks stays blocked. */
+export type ShoppingRuleContext = { profile: ConstraintProfile | null; avoid: ShoppingAvoid | null; evidence: ShoppingEvidence };
 export const UNAVAILABLE_CONTEXT: ShoppingRuleContext = { profile: null, avoid: null, evidence: { status: "unavailable" } };
 export type MarkableSource = { ingredientName?: string | null; [key: string]: unknown };
 export type MarkableItem = { name: string; identity: IngredientIdentity | null; sources?: readonly MarkableSource[] | null }
@@ -115,6 +117,10 @@ export function shoppingRuleMark(item: MarkableItem, context: ShoppingRuleContex
 
 function readMark(item: MarkableItem, context: ShoppingRuleContext): RuleMark | null {
   const name = displayName(item.name);
+  if (context.evidence.status === "unavailable" && context.evidence.known) {
+    const held = shoppingRuleMark(item, { ...context, evidence: context.evidence.known });
+    return held?.verdict === "blocked" ? held : unavailable(name);
+  }
   const foodRefId = item.identity?.foodRefId ?? null; const foodDbId = item.identity?.foodDbId ?? null;
   const profile = context.profile ?? EMPTY_PROFILE; const avoid = context.avoid ?? NO_AVOID;
   const flags = context.evidence.status === "ready" ? context.evidence.preferenceFlags : [];
@@ -164,6 +170,10 @@ function fallbackMark(item: unknown, context: ShoppingRuleContext): RuleMark | n
 export const withShoppingRuleMarks = <T extends MarkableItem>(items: readonly T[], context: ShoppingRuleContext): (T & { ruleMark: RuleMark | null })[] =>
   items.map((item) => {
     let ruleMark: RuleMark | null;
-    try { ruleMark = shoppingRuleMark(item, context); } catch { ruleMark = fallbackMark(item, context); }
+    try { ruleMark = shoppingRuleMark(item, context); } catch {
+      // Under a damaged diet list the readable choices still block, and no line reads as cleared.
+      const known = context.evidence.status === "unavailable" ? context.evidence.known : undefined;
+      ruleMark = known ? fallbackMark(item, { ...context, evidence: known }) ?? unavailable("This item") : fallbackMark(item, context);
+    }
     try { return { ...item, ruleMark }; } catch { return { ruleMark } as T & { ruleMark: RuleMark | null }; }
   });

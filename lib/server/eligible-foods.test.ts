@@ -22,7 +22,7 @@ const OWN = { user_food_prefs: ok([prefs[0]]), food_refs: ok([own]) };
 const facts = (allowed: boolean) => ({ allergenTags: [], checkedAllergens: [], ingredientsText: null, policyCategories: [],
   facets: { human_food: { p: allowed ? 1 : 0, rubricVersion: 1, judgedAt: "2026-09-27" } },
   noCook: null, onEatsList: true, onAvoidList: false, role: "protein" });
-const run = (tables: TableMap) => eligibleFoods(stubClient(tables) as unknown as SupabaseClient, "account");
+const run = (tables: TableMap) => eligibleFoods(stubClient(tables, { filterStatus: true }) as unknown as SupabaseClient, "account");
 const ev = (status: "ready" | "unavailable", byIdentity = {}, preferenceFlags: string[] = []) =>
   mocks.evidence.mockResolvedValue({ status, preferenceFlags, byIdentity });
 const excl = (refId: string, verdict: string, reason: string, name: string) =>

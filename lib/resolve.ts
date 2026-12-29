@@ -16,7 +16,7 @@ import { rotationIndex } from "./rotation";
 import type { DayType, FoodComponent, Macros, Meal, ResolvedDay, ResolvedSlot, RuleMark, SlotId, SlotOverride,
   Store } from "./types";
 import { componentsForSlot } from "./plan/slot-override";
-import { componentRuleMark, currentEligibleView, focusOf, mealEvidenceOf, openWorldOf, recipeRuleMark, worstRuleMark,
+import { componentRuleMark, currentEligibleView, focusOf, knownBlocks, mealEvidenceOf, openWorldOf, recipeRuleMark, worstRuleMark,
   type EligibleView } from "./foods/rule-marks";
 import { livePool, type OpenWorldInputs } from "./meals/open-world";
 import { entryMacros } from "./plan/entry-macros";
@@ -145,6 +145,7 @@ export function resolveDay(
   const { plan, undescribedEaten, view, open } = planForDay(store, date, dayType, targets, layoutIds, layoutTimes, eligibleFoodIds);
   const rotationBySlot = new Map(plan.meals.map((entry) => [entry.slot, entry.meal]));
   const admittedFoods = open ? Object.values(livePool(open, store.foods)) : undefined;
+  const markView = view ?? knownBlocks(eligibleFoodIds);
   const slots: ResolvedSlot[] = [...layoutIds, ...savedRitualIds(store, date)].map((slotId) => {
     const historical = HISTORICAL_RITUAL_IDS.includes(slotId);
     const historicalMeal = historical && (stored?.eaten?.[slotId] || stored?.swaps?.[slotId])
@@ -181,13 +182,13 @@ export function resolveDay(
     const fromRotation = !consumed && !planSnapshot && rotationBySlot.has(slotId)
       && (!override || (!!override.followPlan && !override.baseMealId?.startsWith("recipe:")));
     const componentRuleMarks = eatenAt || !shown ? shownComponents.map(() => null)
-      : savedRuleMarks(store, override, fromRotation, shownComponents, view, admittedFoods);
+      : savedRuleMarks(store, override, fromRotation, shownComponents, markView, admittedFoods);
     return {
       slot: slotId, time, label: SLOT_LABELS[slotId], meal: shown, components: shownComponents,
       macros: estimate ? estimate.macros : meal ? sumMacros(components) : zeroMacros(),
       eaten: !!eatenAt, eatenAt, note: stored?.notes?.[slotId],
       ruleMark: !eatenAt && shown && shownComponents.length === 0 && !fromRotation && override?.baseMealId?.startsWith("recipe:")
-        ? recipeRuleMark(override, store.foods, view) : worstRuleMark(componentRuleMarks),
+        ? recipeRuleMark(override, store.foods, markView) : worstRuleMark(componentRuleMarks),
       componentRuleMarks,
     };
   }).sort((a, b) => a.time.localeCompare(b.time));

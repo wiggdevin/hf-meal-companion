@@ -66,14 +66,17 @@ async function readEvidence(userId: string, refItems: readonly RefItem[], profil
     const options = { needsNoCook: false, facets: profileRuleFacets(profile?.profileRules) };
     const answers = await Promise.all(rounds.map((round) => loadSuggestionEvidence(userId, round, options)));
     const facts = new Map<string, SuggestionFoodEvidence>();
+    let damaged = false;
     for (const [i, answer] of answers.entries()) {
-      if (answer.status !== "ready") return { status: "unavailable" };
+      if (answer.status !== "ready" && !answer.dietUnreadable) return { status: "unavailable" };
+      damaged ||= answer.status !== "ready";
       for (const item of rounds[i]) {
         const found = answer.byIdentity[`ref:${item.foodRefId}`];
         if (found) facts.set(evidenceKey(item.foodRefId, item.catalogFoodRevisionId), found);
       }
     }
-    return { status: "ready", preferenceFlags: answers[0].preferenceFlags, facts };
+    const read = { status: "ready" as const, preferenceFlags: answers[0].preferenceFlags, facts };
+    return damaged ? { status: "unavailable", known: read } : read;
   } catch (error) { logFailure("evidence", error); return { status: "unavailable" }; }
 }
 /** Every part that can be read counts, so that one failed read does not hide a food that is known to be avoided. */

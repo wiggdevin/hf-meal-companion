@@ -46,7 +46,7 @@ import { resetFlightsForTests } from "@/components/single-flight";
 import { noteFoodRulesChanged, noteRulesToken, RECIPE_SELECTIONS_EVENT, resetFoodRulesMemoryForTests,
   SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { MAX_RECIPE_RETRIES, phoneRulesKey, RECIPE_RETRY_MS, RULE_SIGNAL_DEBOUNCE_MS,
-  useRecipeReader } from "@/lib/recipes/recipe-freshness";
+  UNJUDGED_RECIPE_RULES, useRecipeReader } from "@/lib/recipes/recipe-freshness";
 import { foodRulesKey, RECIPE_RECHECK } from "@/lib/foods/rule-marks";
 import { avoidedLine, localAvoids } from "@/lib/recipes/local-avoid";
 
@@ -292,6 +292,17 @@ describe("rules token watermark (JA-014, second review)", () => {
     expect(avoidedLine([{ name: "Pink fillet", foodDbId: "canned-salmon-pink" }], localAvoids({}))).toBe("Pink fillet");
     tok(7); await mountBox(); emit(RECIPE_SELECTIONS_EVENT); tok(7); tok(6); await debounce();
     expect([m.search.mock.calls.length, marks(box())]).toEqual([1, []]);
+  });
+  it.each([["the saved plan", () => previewPlan(true)], ["the placed meal", placePicker]])(
+    "%s shows a block read back without the diet flags", async (_, w) => {
+      tok(7); stubPlan(prevFlow()); await w();
+      planRead.mockImplementation(async () => Response.json({ selections: [{ id: "s", ingredientSnapshot: [], ruleMark: BLOCKED }] }));
+      tok(8); await debounce(); await tick(); expect(marks()).toEqual(["blocked"]);
+    });
+  it("a staged basket refuses on a block the server sent without judging the diet choices", async () => {
+    await openBasket(undefined, false, 7);
+    m.detail.mockImplementation(async () => ({ ...basketSatay(BLOCKED), ruleMarkRulesKey: UNJUDGED_RECIPE_RULES }));
+    tok(8); await debounce(); expect([alertText(), qBtn(/to list/)]).toEqual([has("Your rules changed"), null]);
   });
   it.each([["the saved plan", () => previewPlan(true)], ["the placed meal", placePicker]])("W3: %s is read again", async (_, w) => {
     tok(7); stubPlan(prevFlow()); await w(); expect(marks()).toEqual([]);

@@ -25,8 +25,12 @@ export function textNames(name: string, text: string | null | undefined): boolea
 export const namedAllergenHints = (text: string | null | undefined, extraKeys: readonly string[] = []): string[] =>
   [...new Set([...EVIDENCE_KEYS, ...extraKeys.map(allergenKey)])].filter((k) => textNames(k, text));
 const CRUSTACEAN_CLASS_TAGS = new Set(["crustacean", "crustaceans", "shellfish"]);
-const tagCovers = (tag: string, key: string): boolean => allergenKey(tag) === key
-  || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(tag.toLowerCase().trim().replace(/^en:/, "")));
+/** A tag may name the group or one food in it, "en:cheddar", as a whole name: "oyster-mushrooms" and "dairy-free" name neither. */
+const tagCovers = (tag: string, key: string): boolean => {
+  const bare = tag.toLowerCase().trim().replace(/^[a-z]{2}:/, ""), words = bare.replace(/[-_]/g, " ");
+  return allergenKey(tag) === key || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(bare))
+    || [bare, words].some((name) => allergenKey(name) === key || allergenRule(key).keywords.includes(name));
+};
 const OTHER_GRAIN = "(?:barley|rye|oats?|malt)", NOT_JOINED = "(?!(?:and|or|with)\\b)", DENIED = "(?:(?!contain|with\\b|may\\b|but\\b)[a-z, ])";
 /** Gluten that a label says is absent, or ties to a grain other than wheat: "no gluten", "corn gluten", "rye flour (gluten)", "gluten (oats, barley)". */
 const EXPLAINED_GLUTEN = [
@@ -37,8 +41,12 @@ const EXPLAINED_GLUTEN = [
   new RegExp(`\\bgluten\\s?(?:[([:]|from\\s)(?:[\\s,]|(?:${OTHER_GRAIN}|corn|maize|rice|malted|extract|flour|and|or)\\b)+(?=[)\\].;]|$)`, "g"),
 ];
 /** A label that says "gluten" and not from which grain cannot rule wheat out: the dietary map's wheat entry falls back to contains_gluten. */
-const leavesWheatOpen = (text: string): boolean => /\bgluten\b/.test(EXPLAINED_GLUTEN.reduce((cur, said) => cur.replace(said, " "),
+export const leavesWheatOpen = (text: string): boolean => /\bgluten\b/.test(EXPLAINED_GLUTEN.reduce((cur, said) => cur.replace(said, " "),
   text.toLowerCase().replace(/[_*\d]+/g, " ").replace(/[\r\u2028\u2029]/g, "\n").replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n").trim()));
+/** A "gluten" tag may mean wheat, unless the label names the other grain it stands for. */
+const taggedGlutenLeavesWheatOpen = (key: string, tags: readonly string[] | null | undefined, text: string): boolean =>
+  key === "wheat" && !new RegExp(`\\b${OTHER_GRAIN}\\b`, "i").test(text) && (tags ?? []).some((tag) => tagCovers(tag, "gluten")
+    && tag.toLowerCase().trim().replace(/^[a-z]{2}:/, "") === "gluten");
 export function deriveEvidence(name: string, input: {
   ingredientsText: string | null | undefined; labelComplete: boolean;
   tags?: readonly string[] | null; foodName?: string | null;
@@ -49,7 +57,7 @@ export function deriveEvidence(name: string, input: {
   if (tagged || textNames(key, text) || textNames(key, nameForScan(input.foodName))) {
     return { level: "listed", labelComplete };
   }
-  const clears = labelComplete && !(key === "wheat" && leavesWheatOpen(text));
+  const clears = labelComplete && !(key === "wheat" && leavesWheatOpen(text)) && !taggedGlutenLeavesWheatOpen(key, input.tags, text);
   return { level: clears ? "not_listed" : "no_evidence", labelComplete: clears };
 }
 /** Monotonic merge: deterministic listed > held > not_listed > no_evidence. */
@@ -88,7 +96,8 @@ export function allergenFinding(name: string, input: {
     tags: input.tags, foodName: input.foodName,
   });
   // Drop stale stored not_listed if the current ingredient text no longer parses as complete.
-  const recheck = input.stored?.level === "not_listed" && live.level !== "not_listed" && (input.ingredientsText ?? "").trim() !== "";
+  const tagOpen = taggedGlutenLeavesWheatOpen(key, input.tags, input.ingredientsText ?? "");
+  const recheck = input.stored?.level === "not_listed" && live.level !== "not_listed" && ((input.ingredientsText ?? "").trim() !== "" || tagOpen);
   const evidence = mergeEvidence(recheck ? undefined : input.stored, live) ?? { level: "no_evidence", labelComplete: false };
   if (evidence.level === "listed" && evidence.held) {
     return { allergen: key, outcome: "unknown", text: HELD_ALLERGEN_TEXT, checkable: false };
@@ -104,7 +113,7 @@ export function allergenFinding(name: string, input: {
       text: `No ${rule.label} listed, but labels need not declare it. Check with the maker and mark this product checked`,
     };
   }
-  const wholeFood = classifyWholeFood({
+  const wholeFood = tagOpen ? null : classifyWholeFood({
     foodName: clearanceNameOf(input), brand: input.brand, ingredientsText: input.ingredientsText, packaged: input.packaged,
   });
   if (wholeFood && wholeFoodLacks(wholeFood, key, clearanceNameOf(input) ?? "")) {
@@ -127,8 +136,19 @@ export function evidenceFromInputs(input: {
 const STATEMENT = /\bcontains?\b(?:\([^()]*\)|\[[^[\]]*\]|[^.()[\]])*/gi;
 /** A plant milk stays one name with its own ingredients in brackets, "oat milk (water, oats)", or first in brackets behind an item, "almonds (almond milk)". */
 const PLAIN_MILK = /(?<!\bcontains?\s?)(?<=[a-z]\s?)[([]\s?[a-z]+ milk\s?[)\],]|\bcoconut milk powder\b|\bmilk\b(?!\s?[([](?!\s?(?:may )?contains?\b))/gi;
-const statesMilk = (label: string) => textNames("dairy", label.replace(STATEMENT, (said) =>
+const readsMilk = (label: string) => textNames("dairy", label.replace(STATEMENT, (said) =>
   said.replace(PLAIN_MILK, (name) => /^milk$/i.test(name) ? `, ${name}` : name)));
+/** A bracket that qualifies ("soy (lecithin)", "almonds (ground)") rather than lists a plant milk's ingredients, which include
+ * water. Behind "milk" it lists them, "oat milk (oats)", unless it only names a dairy kind, "soy milk (skim)". */
+const QUALIFIER = / ?(?!(?<=\bmilk\s?)[([](?!(?:skim|skimmed|whole|cow's|goat's)[)\]]))[([](?![^()[\]]*\b(?:water|contains?)\b)[^()[\]]*[)\]]/gi;
+/** The label without what hides a word: line breaks, double spaces, footnote digits and qualifiers, innermost first. */
+function plainer(label: string): string {
+  let text = label.replace(/\s+/g, " ").replace(/(?<=[a-z])\d+\b/gi, ""), before = "";
+  while (text !== before) { before = text; text = text.replace(QUALIFIER, ""); }
+  return text;
+}
+/** Either reading may find milk, so the plainer one only adds. */
+const statesMilk = (label: string) => readsMilk(label) || readsMilk(plainer(label));
 /** For the text of a label itself, from a photo or a barcode. A stored list that joins several rows is no label. */
 export function labelEvidence(
   avoided: readonly string[], text: string | null | undefined, tags?: readonly string[] | null,
@@ -150,5 +170,5 @@ export function labelFindings(
   const evidence = revisionEvidence ? mergeStoredEvidence(live, revisionEvidence) : live;
   const checked = new Set((checkedAllergens ?? []).map(allergenKey));
   return Object.entries(evidence).map(([k, stored]) =>
-    allergenFinding(k, { stored, ingredientsText: text, userChecked: checked.has(k) }));
+    allergenFinding(k, { stored, tags, ingredientsText: text, userChecked: checked.has(k) }));
 }

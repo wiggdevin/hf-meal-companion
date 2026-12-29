@@ -57,8 +57,10 @@ async function rebaseLogNoteOnce(h: AccountHandle, op: OutboxOp, result: Extract
   const parked = attempts >= MAX_UPDATE_REBASES || typeof result.current_rev !== "number";
   if (parked) console.warn(`sync: note for ${op.entity_id} parked after ${attempts} refusals.`);
   const moved = movedFields([op, ...folded], server, serverTs);
+  // Still an Undo only when it is the one move here, as `movedFields` reads it.
+  const moves = [op, ...folded].filter((o) => o.base_fields);
   await replaceQueued(h, op, {
-    ...op, base_rev: typeof result.current_rev === "number" ? result.current_rev : op.base_rev,
+    ...op, undo: moves.length === 1 ? moves[0].undo : undefined, base_rev: typeof result.current_rev === "number" ? result.current_rev : op.base_rev,
     payload: { ...serverFields(server), ...moved.fields, id: op.entity_id, note: note ?? null },
     client_ts: latest.client_ts, note_base: (typeof server.note === "string" ? server.note.trim() : "") || null,
     base_fields: moved.base, field_stamps: moved.stamps, error_attempts: attempts, next_attempt_at: now() + (parked ? PARK_MS : backoffMs(attempts)),
@@ -66,7 +68,7 @@ async function rebaseLogNoteOnce(h: AccountHandle, op: OutboxOp, result: Extract
 }
 
 export function movedFields(
-  ops: readonly Pick<OutboxOp, "payload" | "base_fields" | "client_ts" | "field_stamps">[],
+  ops: readonly Pick<OutboxOp, "payload" | "base_fields" | "client_ts" | "field_stamps" | "undo">[],
   server: Record<string, unknown>, serverTs: string,
 ): { fields: Record<string, unknown>; base?: Record<string, unknown>; stamps?: Record<string, string> } {
   const moves = ops.filter((op) => op.base_fields && MOVE_FIELDS.some((f) => f in op.base_fields!));
@@ -77,7 +79,8 @@ export function movedFields(
   const theirs = MOVE_FIELDS.some((f) => f in start && !sameValue(f, server[f], start[f]));
   const movedAt = last.field_stamps?.eaten_at ?? last.client_ts;
   const serverAt = Date.parse(serverTs);
-  if (theirs && (Number.isNaN(serverAt) || serverAt > Date.parse(movedAt))) return { fields: {} };
+  // An Undo never replaces a time set elsewhere, whenever it was tapped. A move queued before it keeps the time rule.
+  if (theirs && ((last.undo && moves.length === 1) || Number.isNaN(serverAt) || serverAt > Date.parse(movedAt))) return { fields: {} };
   const fields = Object.fromEntries(MOVE_FIELDS.filter((f) => f in end).map((f) => [f, end[f]]));
   return { fields, base: Object.fromEntries(Object.keys(fields).map((f) => [f, server[f] ?? null])), stamps: { eaten_at: movedAt } };
 }

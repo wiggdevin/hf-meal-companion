@@ -23,7 +23,7 @@ const MEMBERS: Readonly<Record<string, string>> = {
   mollusc: "clam|mussel|oyster|scallop|squid|octopus",
   seafood: "fish|shellfish",
   "animal product": "meat|seafood|dairy|egg|honey",
-  cheese: "cheddar|mozzarella|parmesan|ricotta|paneer|feta|burrata|brie|gouda|mascarpone",
+  cheese: "cheddar|mozzarella|parmesan|ricotta|paneer|feta|burrata|brie|gouda|mascarpone|provolone|camembert|gruyere|gruyère|emmental|pecorino|gorgonzola|asiago|havarti|manchego|muenster|halloumi",
   butter: "ghee|butterfat",
   bean: "soy",
   legume: "bean|pea|peanut|lentil|chickpea",

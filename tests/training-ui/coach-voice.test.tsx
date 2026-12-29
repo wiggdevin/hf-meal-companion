@@ -226,7 +226,7 @@ describe("recording a note", () => {
   });
   const recorded = async () => { await openTrain(); await tap("Record it"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull()); stopAt(9); };
   /** What the server does with a post: it stores the note, and only then answers. */
-  const stores = (a: CoachAction) => { if (a.action === "post") coach.feed.notes = [today({ id: a.id, mine: true, to: "Ben" })]; };
+  const stores = (a: CoachAction) => { if (a.action === "post") coach.feed.notes = [today({ id: a.id, linkId: a.linkId, title: a.title, words: a.words, mine: true, to: "Ben" })]; };
   it("is sent when the sheet is closed while the server stores it", async () => {
     await recorded(); const send = globalThis.fetch;
     globalThis.fetch = (url, init) => Promise.race([send(url, init), new Promise<never>((_, stop) => {

@@ -39,6 +39,8 @@ export function PlaybackSentence({ facts, today = new Date(), activeField = null
     const ghost = effectiveBand(facts, key) === "ghost";
     const label = valueLabel(key, facts, today);
     const name = FIELD_NAME[key] ?? key;
+    // The week step owns activity, so there is no question to open from here.
+    if (key === "activity") return <span key={key}>{ghost ? `${label}?` : label}</span>;
     return <button key={key} type="button" data-chip-kind={ghost ? "ghost" : "value"} aria-pressed={activeField === key}
       aria-label={ghost ? `Your ${name}: ${label}? Tap to confirm` : `Your ${name}: ${label}. Tap to change`}
       onClick={() => onEdit(key)}

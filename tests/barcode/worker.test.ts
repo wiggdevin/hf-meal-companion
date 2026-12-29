@@ -64,3 +64,15 @@ describe("barcode decoder file", () => {
     await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith({ id: 9, results: [{ text: "4006381333931", format: expect.stringMatching(/^EAN-?13$/) }] }), { timeout: 10_000 });
   });
 });
+
+/** A worker bundles everything it imports again, so it takes only the decoder and a small leaf (bundle budget). */
+describe("barcode worker bundle", () => {
+  const runtimeImports = (file: string) => readFileSync(path.join(ROOT, file), "utf8").split("\n")
+    .filter((line) => line.startsWith("import ") && !line.startsWith("import type "))
+    .map((line) => /["']([^"']+)["'];?\s*$/.exec(line)?.[1] ?? line);
+
+  it("loads nothing of the app but the list of code formats", () => {
+    expect(runtimeImports("lib/barcode/worker.ts")).toEqual(["zxing-wasm/reader", "@/lib/barcode/formats"]);
+    expect(runtimeImports("lib/barcode/formats.ts")).toEqual([]);
+  });
+});
