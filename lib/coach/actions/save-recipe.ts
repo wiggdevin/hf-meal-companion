@@ -17,7 +17,7 @@ export const saveRecipe: ActionSpec<{
     items: z.array(groundedActionItemSchema).min(1).max(12), refusals: z.array(z.string().min(1).max(240)).max(12).optional(),
   }),
   ground: async (value, kit) => {
-    const grounded = await groundItems(kit, value.items);
+    const grounded = await groundItems(kit, value.items, true);
     return "missing" in grounded ? clarify(...grounded.missing)
       : act((actionId) => ({ ...value, actionId, flagged: flagged(grounded.items), items: grounded.items }));
   },

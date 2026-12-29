@@ -36,7 +36,7 @@ export const addSlotItem: ActionSpec<{
   kind: "add_slot_item", input: addInput, wire: { named: ["date", "slot", "item"] },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("add_slot_item"), date: z.string().regex(LOCAL_DATE), slot: z.enum(SLOT_IDS), item: groundedActionItemSchema }),
   ground: async (input, kit) => {
-    const grounded = await groundItems(kit, [input.item]);
+    const grounded = await groundItems(kit, [input.item], true);
     return "missing" in grounded ? clarify(...grounded.missing)
       : act((actionId) => ({ ...input, actionId, flagged: flagged(grounded.items), item: grounded.items[0] }));
   },
