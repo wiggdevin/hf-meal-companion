@@ -186,7 +186,7 @@ export function PreferencesStep({
         <Pill key={flag} active={state.flags.includes(flag)} onClick={() => dispatch({ type: "toggle_flag", flag })}>{FLAG_LABELS[flag]}</Pill>
       ))}</div>
     </section>
-    <HalalKosherNote flags={state.flags} shop />
+    <HalalKosherNote flags={state.flags} />
     <DietaryProfilePicker onRulesChanged={onRulesChanged} />
     <section className="flex flex-col gap-2">
       <div className="flex flex-col gap-1"><h2 className={`m-0 ${LABEL}`}>Cooking effort</h2><p className={`m-0 ${CAPTION}`}>Choose one only if it fits.</p></div>

@@ -13,13 +13,12 @@ import Transcript from "@/components/coach/Transcript";
 import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
 import { PreferencesStep } from "@/components/Onboarding/OnboardingSteps";
 import PlanSheet from "@/components/PlanSheet";
-import { NO_MEAL_FIT_MESSAGE } from "@/lib/coach/suggest-messages";
+import { LABELS_HIDDEN_MESSAGE, NO_MEAL_FIT_MESSAGE, NO_SNACK_FIT_MESSAGE } from "@/lib/coach/suggest-messages";
 import { reaskMessage } from "@/lib/coach/reask";
 import { createOnboardingState, type PreferenceFlag } from "@/lib/profile/onboarding-state";
 import { defaultSettings, loadStore, saveStore } from "@/lib/store";
 
 const NOTE = /can’t confirm halal or kosher for most foods yet/i;
-const SHOP = /In Shop, a product whose name says it is halal or kosher/;
 const settings = (flags: PreferenceFlag[]) => ({ ...defaultSettings(), dietPrefs: { flags } });
 const remember = (flags: PreferenceFlag[]) => saveStore({ ...loadStore(), settings: settings(flags) });
 const step = (flags: PreferenceFlag[]) => <PreferencesStep state={createOnboardingState(settings(flags))} dispatch={() => {}} onBlur={() => {}} classifying={false} />;
@@ -36,11 +35,11 @@ afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 describe.each(["halal", "kosher"] as const)("%s", (flag) => {
   it("is explained at the choice, in setup and Edit profile and in Foods", async () => {
     render(step([flag]));
-    expect(screen.getByText(NOTE).textContent).toMatch(SHOP);
+    expect(screen.getByText(NOTE).textContent).toContain("You can still log anything you eat.");
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ dietPrefs: { flags: [flag] }, rev: 1 })));
     render(<DietStyleCard />);
-    expect((await screen.findByText(NOTE)).textContent).toMatch(SHOP);
+    expect((await screen.findByText(NOTE)).textContent).toContain("You can still log anything you eat.");
   });
   it("is explained when plan ideas come back empty", async () => {
     remember([flag]);
@@ -56,7 +55,7 @@ describe.each(["halal", "kosher"] as const)("%s", (flag) => {
   });
   it("is explained under a coach answer that holds food back", () => {
     remember([flag]);
-    for (const content of [NO_MEAL_FIT_MESSAGE, reaskMessage([{ name: "soup", reason: null }])]) {
+    for (const content of [LABELS_HIDDEN_MESSAGE, NO_MEAL_FIT_MESSAGE, NO_SNACK_FIT_MESSAGE, reaskMessage([{ name: "soup", reason: null }])]) {
       render(said(content));
       expect(screen.getByText(NOTE)).toBeTruthy();
       cleanup();
@@ -75,6 +74,9 @@ it("says nothing without halal or kosher", () => {
 
 it("says nothing under a coach answer that holds no food back", () => {
   remember(["halal"]);
-  render(said("Here are some options."));
-  expect(screen.queryByText(NOTE)).toBeNull();
+  for (const content of ["Here are some options.", "Your food rules are saved in Settings."]) {
+    render(said(content));
+    expect(screen.queryByText(NOTE)).toBeNull();
+    cleanup();
+  }
 });

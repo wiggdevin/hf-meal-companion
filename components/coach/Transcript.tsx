@@ -4,6 +4,7 @@ import CoachActionCard from "@/components/CoachActionCard";
 import CoachMessage from "@/components/CoachMessage";
 import NewMessagePill from "@/components/coach/NewMessagePill";
 import Notice from "@/components/ui/Notice";
+import { LABELS_HIDDEN_MESSAGE, NO_MEAL_FIT_MESSAGE, NO_SNACK_FIT_MESSAGE } from "@/lib/coach/suggest-messages";
 import HalalKosherNote from "@/components/HalalKosherNote";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { isCoachActionApplying } from "@/lib/coach/apply-client";
@@ -38,7 +39,8 @@ function useReplyAnnouncement(messages: readonly ChatMessage[]): string {
   return text;
 }
 /** Coach answers that hold food back say one of these. */
-const HELD_FOOD = /food rules|until their labels are checked/i;
+const HELD_FOOD = [NO_MEAL_FIT_MESSAGE, NO_SNACK_FIT_MESSAGE, LABELS_HIDDEN_MESSAGE,
+  "Ask me for something else and I’ll check it first."]; // the end of a food-rule re-ask (lib/coach/reask.ts)
 
 const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
   messages, actions = [], contentVersion, children, hasOlder = false, loadingOlder = false,
@@ -77,7 +79,7 @@ const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
           {renderExtras?.(m)}{actions.filter((e) => e.messageId === m.id).map(card)}
         </Fragment>)}
         {actions.filter((e) => e.server && e.messageId === null).map(card)}{children}
-        {latest?.role === "assistant" && !latest.pending && HELD_FOOD.test(latest.content) && <HalalKosherNote />}
+        {latest?.role === "assistant" && !latest.pending && HELD_FOOD.some((said) => latest.content.includes(said)) && <HalalKosherNote />}
       </div>
     </div>
     <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
