@@ -56,6 +56,7 @@ import type { BarcodeResponse } from "@/lib/barcode/client";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { Food } from "@/lib/foods";
 import type { FoodComponent, LoggedFood, ResolvedDay, ResolvedSlot, SlotId } from "@/lib/types";
+import HalalKosherNote from "@/components/HalalKosherNote";
 import DayTypeToggle from "@/components/DayTypeToggle";
 import { formatMacro } from "@/components/nutrition/spec";
 import LogNowButton from "@/components/today/LogNowButton";
@@ -489,6 +490,7 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
       {!recipeAccess.enabled && starterGate === "ready" && eligibleFoodIds?.size === 0 && !proteinShort && <Notice tone="attention"
         title={"No meal suggestions yet: none of your Favorites could be checked against your food rules. "
           + "Check Foods › Avoids, or star a few Favorites."} />}
+      {!recipeAccess.enabled && (proteinShort || (starterGate === "ready" && eligibleFoodIds?.size === 0)) && <HalalKosherNote />}
       {timeline.map((item, index) => {
         if (item.kind === "extra") return <SlotCardEnter key={item.key} index={index}>
           <LoggedExtraCard entry={item.entry} pending={entryStates.pending.has(item.entry.id)}

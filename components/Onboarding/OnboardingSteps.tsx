@@ -25,6 +25,8 @@ import { kgToLb } from "@/lib/health/units";
 import { mealCountFor } from "@/lib/plan";
 import Thinking from "@/components/ui/Thinking";
 import DietaryTextHint, { type DietaryTextOffer } from "@/components/ui/DietaryTextHint";
+import { SavedRuleNotice } from "@/components/DietRuleNotices";
+import HalalKosherNote from "@/components/HalalKosherNote";
 
 const CAPTION = "text-tiny font-normal leading-body-sm text-muted";
 const LABEL = "text-caption font-normal"; const FIELD_LABEL = "text-caption font-medium text-charcoal"; const FIELD = "text-body font-medium text-charcoal";
@@ -177,12 +179,14 @@ export function PreferencesStep({
     <DietaryTextHint offer={dietaryHintOffer} onAddRule={onAddRule} />
     {classifying ? <Thinking label="Reading your preferences…" /> : <p className={`m-0 ${CAPTION}`}>Confirm anything that applies.</p>}
     <p className={`m-0 ${CAPTION}`}>{PREFERENCE_POLICY_COPY}</p>
+    <SavedRuleNotice />
     <section className="flex flex-col gap-2">
       <div className="flex flex-col gap-1"><h2 className={`m-0 ${LABEL}`}>Foods to block</h2><p className={`m-0 ${CAPTION}`}>These become rules that block matching foods.</p></div>
       <div className="flex flex-wrap gap-2">{enforcedFlags().map((flag) => (
         <Pill key={flag} active={state.flags.includes(flag)} onClick={() => dispatch({ type: "toggle_flag", flag })}>{FLAG_LABELS[flag]}</Pill>
       ))}</div>
     </section>
+    <HalalKosherNote flags={state.flags} ask={false} />
     <DietaryProfilePicker onRulesChanged={onRulesChanged} />
     <section className="flex flex-col gap-2">
       <div className="flex flex-col gap-1"><h2 className={`m-0 ${LABEL}`}>Cooking effort</h2><p className={`m-0 ${CAPTION}`}>Choose one only if it fits.</p></div>

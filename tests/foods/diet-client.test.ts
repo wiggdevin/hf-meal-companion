@@ -11,7 +11,7 @@ vi.mock("@/lib/device/account", () => ({
 vi.mock("@/lib/store", () => ({ loadStore: m.loadStore, saveStore: m.saveStore }));
 vi.mock("@/lib/sync/outbox", () => ({ mutateUserSettings: m.mutate, USER_SETTINGS_KEY: "user_settings" }));
 vi.mock("@/lib/sync/client", () => ({ flushOutboxNow: m.flush, syncOnce: m.sync }));
-import { saveDiet } from "@/lib/foods/diet-client";
+import { loadDiet, saveDiet } from "@/lib/foods/diet-client";
 
 const DIET = { flags: ["vegan"], lifestyle: { cookingEffort: "minimal" } };
 const reset = () => {
@@ -42,5 +42,21 @@ it("saveDiet folds flags into settings outbox and rejects stale, queued, or swit
   ] as const) {
     reset(); setup(); await expect(saveDiet(["vegetarian"], rev)).rejects.toThrow(msg);
     expect(m.saveStore).not.toHaveBeenCalled(); if (noMut) expect(m.mutate).not.toHaveBeenCalled();
+  }
+});
+
+it("saving keeps an old no_nuts rule as no_peanuts, per account and in the queued change", async () => {
+  for (const [userId, epoch, added] of [["account-a", 1, "vegan"], ["account-b", 2, "vegetarian"]] as const) {
+    reset(); m.account = { userId, epoch };
+    const old = { flags: ["no_nuts"] };
+    m.mutate.mockImplementation(async (_h, edit) => edit({ rev: 4, diet_prefs: old }));
+    m.fetch.mockReset().mockImplementation(async () => Response.json({ dietPrefs: old, rev: 4 }));
+    m.flush.mockResolvedValueOnce(true).mockResolvedValueOnce(false); // offline after queueing: the change replays later
+    const shown = (await loadDiet()).dietPrefs!.flags!;
+    await expect(saveDiet([added, ...(shown as ["no_peanuts"])], 4)).rejects.toThrow("queued");
+    const queued = (await m.mutate.mock.results[0].value).op.payload.diet_prefs.flags;
+    expect(queued).toContain("no_peanuts");
+    expect(queued).toContain(added);
+    expect(m.mutate.mock.calls[0][0]).toEqual({ userId, epoch });
   }
 });

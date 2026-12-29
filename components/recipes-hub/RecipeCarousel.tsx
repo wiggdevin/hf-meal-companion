@@ -18,6 +18,7 @@ import { fitLabel, fitToday, recipePhoto, servingFacts, type Fit } from "@/lib/r
 import { phoneRulesKey, RecipeFreshness, recipesJudgedNow, shownRecipeRuleMark, useRecipeReader } from "@/lib/recipes/recipe-freshness";
 import type { ServingMacros } from "@/lib/recipes/swap-contract";
 import type { Macros } from "@/lib/types";
+import HalalKosherNote from "@/components/HalalKosherNote";
 
 export const CAROUSEL_LIMIT = 25;
 export const FitTag = ({ fit }: { fit: Fit }) => {
@@ -77,7 +78,9 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: { remaini
     <p role="status" className="m-0 text-caption text-graphite">The recipe catalog didn’t load. Try again, or ask below.</p>
     <Button onClick={retry}>Try again</Button></div>;
   if (!recipes) return <p role="status" className="m-0 text-caption text-graphite">Loading recipes…</p>;
-  if (!recipes.length) return <p role="status" className="m-0 text-caption text-graphite">No catalog recipes fit your food rules yet.</p>;
+  if (!recipes.length) return <div className="flex flex-col gap-2">
+    <p role="status" className="m-0 text-caption text-graphite">No catalog recipes fit your food rules yet.</p>
+    <HalalKosherNote /></div>;
   const phoneKey = phoneRulesKey();
   const tagOf = (r: RecipeCandidate, facts: Parameters<typeof fitToday>[0], mark: boolean, showCost: boolean) => (
     <span className="flex flex-wrap items-center gap-1">

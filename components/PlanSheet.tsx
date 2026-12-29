@@ -21,6 +21,7 @@ import { composedMealSignalEvents, PLAN_SHEET_RANKING_VERSION } from "@/componen
 import AiLabel from "@/components/ui/AiLabel";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
+import HalalKosherNote from "@/components/HalalKosherNote";
 import PhotoPrivacyNotice from "@/components/ui/PhotoPrivacyNotice";
 import Thinking from "@/components/ui/Thinking";
 import { ASSISTANT_NAME } from "@/lib/brand";
@@ -320,6 +321,7 @@ export default function PlanSheet({ date, slot, target, onClose, onPlaced, mode 
           <AiLabel provenance={replyProvenance} className="self-start" />
         </div>}
         {empty && !tone && <Notice tone="neutral" title={EMPTY_TITLE}>{EMPTY_BODY}</Notice>}
+        {!loading && !aside && Boolean(response || ideas) && choices.length < 3 && <HalalKosherNote />}
         {!loading && choices.map((meal, index) => <IdeaCard key={`${meal.wish}-${index}`} meal={meal} provenance={replyProvenance}
           label={label} busy={busy} placing={placer.placing && placingWish === meal.wish}
           onPlace={() => place(meal)} onSkip={() => skip(meal)} />)}

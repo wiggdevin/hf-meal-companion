@@ -3,6 +3,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { defaultSettings, loadStore, saveStore } from "@/lib/store";
 import type { ServingMacros } from "@/lib/recipes/swap-contract";
 import { ACCOUNT, click, known, makeIngredient, makeList, makeRecipe } from "./_fixtures";
 
@@ -26,7 +27,7 @@ const lasagna = makeRecipe("Beef lasagna", {
   nutritionPerServing: { kcal: known(520), protein: known(38), carbs: known(40), fat: known(20) },
 });
 beforeEach(() => { unbindAccount(); bindAccount(ACCOUNT); search.mockReset().mockResolvedValue(makeList(lasagna)); });
-afterEach(() => { cleanup(); unbindAccount(); });
+afterEach(() => { cleanup(); unbindAccount(); localStorage.clear(); });
 async function openCard() {
   render(<RecipeCarousel remaining={{ kcal: 600, protein: 50, carbs: 60, fat: 20 }} date="2026-10-03" />);
   const c = await screen.findByRole("region", { name: "Recipe catalog" });
@@ -48,4 +49,12 @@ describe("an open carousel card while swaps apply", () => {
       .toEqual([null, null, null]);
     expect(card().textContent).not.toMatch(/520|38g/);
   });
+});
+
+it("says why a halal or kosher person may see no catalog recipe", async () => {
+  saveStore({ ...loadStore(), settings: { ...defaultSettings(), dietPrefs: { flags: ["halal"] } } });
+  search.mockResolvedValue(makeList());
+  render(<RecipeCarousel remaining={null} date="2026-10-03" />);
+  await screen.findByText("No catalog recipes fit your food rules yet.");
+  expect(screen.getByText(/can’t confirm halal or kosher/)).toBeTruthy();
 });

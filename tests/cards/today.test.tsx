@@ -158,6 +158,14 @@ describe("Today, the page", () => {
     expect(notice.textContent).toBe("0 eligible proteins for 3 meals. Star a protein you like in Foods › Favorites.");
     expect(within(notice).getByRole("link", { name: "Foods › Favorites" }).getAttribute("href")).toBe("/foods#eats");
   });
+  it("says why a halal or kosher person may have no suggestions", async () => {
+    await resetTestAccount();
+    const settings = { ...todayStore().settings, ruleReviewReady: true, dietPrefs: { flags: ["halal" as const] } };
+    eligible.mockResolvedValueOnce(new Set());
+    await renderToday({ store: { foods: {}, settings } });
+    await screen.findByText(/No meal suggestions yet/);
+    expect(screen.getByText(/can’t confirm halal or kosher/)).toBeTruthy();
+  });
   it("rechecks eligible foods on sync, keeps last good IDs on failure, and skips while closing", async () => {
     await resetTestAccount(); eligible.mockClear(); eligSeen.values.length = 0;
     await renderToday();
