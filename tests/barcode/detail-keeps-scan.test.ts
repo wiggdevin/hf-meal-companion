@@ -59,6 +59,12 @@ describe("reading details over a saved scan", () => {
     expect((await offline())?.policy).toEqual(BASE_MATCH.policy);
   });
 
+  it("keeps the source line saved with the scan", async () => {
+    await scan();
+    await open({ verdict: "allowed" });
+    expect((await offline())?.attribution).toBe(BASE_MATCH.attribution);
+  });
+
   it("keeps one account's scan out of the other account after a switch", async () => {
     await scan();
     unbindAccount(); bindAccount(B);
