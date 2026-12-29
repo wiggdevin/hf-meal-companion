@@ -37,6 +37,8 @@ type AuthorityBody = {
 };
 export const PENDING_TARGET_REVISIONS_KEY = "pending_target_revisions";
 const TARGET_RETRY_LIMIT = 20;
+/** Per request id: the target that a waiting weigh-in replaced when it was sent, or null when it wrote none. */
+const REPLACED_KEY = "replaced_targets", REPLACED_KEPT = 50;
 const TARGET_LOCK_NAME = "mc-pending-target-revisions";
 /** `basis` is set on a weigh-in: the target in force when it was made. `direct`: the person changed the target itself. */
 export type PendingTargetRevision = { ownerId: string; requestId: string; body: AuthorityBody; basis?: string | null; direct?: true };
@@ -61,6 +63,8 @@ function authorityBody(input: DeriveTargetRevisionInput, requestId = crypto.rand
   };
 }
 
+/** `replaced` is null when nothing was written or there was no target before, and missing when that is not known. */
+type SentTargets = TargetRevisionSet & { replaced?: string | null };
 async function postRevisionSet(h: AccountHandle, body: object, fetchImpl: typeof fetch): Promise<TargetRevisionSet> {
   const response = await accountFetch(h, "/api/targets", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
@@ -83,24 +87,31 @@ function joinedTo({ inputs, pins }: TargetRevision, body: AuthorityBody): Author
 }
 /**
  * A weigh-in changes only the target it was made on. When another one is in force on its own day, known here or told by the
- * server, the weigh-in joins that one; if the formula did not make it (approved, or own grams), it stays as it is.
+ * server, the weigh-in joins that one; if the formula did not make it (approved, or own grams), it stays as it is. Only the
+ * server's word ends a weigh-in that way: this phone's copy of such a target may be replaced already.
  * A weigh-in that was corrected or already sent meanwhile does not try again: its late answer must not undo the newer one.
  */
-async function postEntry(h: AccountHandle, { basis, body, direct, requestId }: PendingTargetRevision, fetchImpl: typeof fetch, stored = true): Promise<TargetRevisionSet> {
+async function postEntry(h: AccountHandle, { basis, body, direct, requestId }: PendingTargetRevision, fetchImpl: typeof fetch, stored = true): Promise<SentTargets> {
   if (direct) return postRevisionSet(h, body, fetchImpl);
-  let newer = revisionInForce(loadStore().settings.targetHistory ?? [], body.effectiveFrom);
+  let newer = revisionInForce(loadStore().settings.targetHistory ?? [], body.effectiveFrom), told = false;
   // An older app version stored neither `basis` nor `direct`. Its weigh-ins carry a weight that the target does not have yet.
   const { latestWeighInKg: kg } = body;
   if (newer && (basis === undefined ? kg === null || kg === newer.inputs.weightKg : newer.id === basis)) newer = null;
   for (let attempt = 1; ; attempt += 1) {
-    if (newer && (newer.source === "proposal" || newer.inputs.formulaName !== TARGET_FORMULA_NAME)) return { revision: newer };
-    const expectedActiveId = newer ? newer.id : basis;
+    const fixed = !!newer && (newer.source === "proposal" || newer.inputs.formulaName !== TARGET_FORMULA_NAME);
+    if (newer && fixed && told) return { revision: newer, replaced: null };
+    const over = fixed ? null : newer;
+    const expectedActiveId = over ? over.id : fixed ? basis ?? null : basis;
     try {
-      return await postRevisionSet(h, { ...(newer ? joinedTo(newer, body) : body), ...(expectedActiveId === undefined ? {} : { expectedActiveId }) }, fetchImpl);
+      const sent = await postRevisionSet(h, { ...(over ? joinedTo(over, body) : body), ...(expectedActiveId === undefined ? {} : { expectedActiveId }) }, fetchImpl);
+      const replaced = expectedActiveId === undefined ? undefined : expectedActiveId ?? sent.predecessor?.id ?? null;
+      // A target that already has this weight can be this request's own, when its first answer was lost.
+      const own = replaced === sent.revision.id || (!!over && kg !== null && Math.abs(over.inputs.weightKg - kg) < 0.001);
+      return replaced === undefined ? sent : { ...sent, replaced: own ? null : replaced };
     } catch (e) {
       if (!(e instanceof TargetChangedError) || attempt === 3) throw e;
       if (stored && !(await readPendingTargetRevisions(h)).some((i) => i.requestId === requestId)) throw e;
-      newer = e.revision;
+      newer = e.revision; told = true;
     }
   }
 }
@@ -124,6 +135,14 @@ export async function readPendingTargetRevisions(h: AccountHandle): Promise<Pend
     return [];
   }
 }
+const readReplaced = (h: AccountHandle) =>
+  getMeta<Record<string, string | null>>(h, REPLACED_KEY).then((v) => v ?? {}, (e): Record<string, string | null> => { rethrowAccountChanged(e); return {}; });
+export const replacedBy = async (h: AccountHandle, requestId: string): Promise<string | null | undefined> => (await readReplaced(h))[requestId];
+const keepReplaced = (h: AccountHandle, requestId: string, replaced: string | null) =>
+  withPendingLock(async () => {
+    const kept = Object.entries({ ...await readReplaced(h), [requestId]: replaced }).slice(-REPLACED_KEPT);
+    await putMeta(h, REPLACED_KEY, Object.fromEntries(kept)).catch(rethrowAccountChanged);
+  });
 const replacePendingForOwner = (h: AccountHandle, entry: PendingTargetRevision) =>
   withPendingLock(async () => {
     const pending = await readPendingTargetRevisions(h);
@@ -142,7 +161,7 @@ const restorePendingForOwner = (
 /** Persist intent before sending so a lost answer on account switch replays the newest requestId. */
 async function sendRevision(
   h: AccountHandle, body: AuthorityBody, send: typeof fetch, opts: { requestId: string; queue: boolean },
-): Promise<TargetRevisionSet> {
+): Promise<SentTargets> {
   const entry: PendingTargetRevision = { ownerId: h.userId, requestId: opts.requestId, body,
     ...(opts.queue ? { basis: loadStore().settings.activeTargetProfile?.id ?? null } : { direct: true }) };
   let written = true;
@@ -182,11 +201,11 @@ export async function cancelPendingTargetRevision(requestId: string, h: AccountH
 
 export async function persistDerivedTargetRevisionSet(
   input: DeriveTargetRevisionInput,
-  options: { fetchImpl?: typeof fetch; predecessor?: TargetPredecessor; queueOnFailure?: boolean; account?: AccountHandle } = {},
-): Promise<TargetRevisionSet> {
+  options: { fetchImpl?: typeof fetch; predecessor?: TargetPredecessor; queueOnFailure?: boolean; account?: AccountHandle; requestIds?: [string, string] } = {},
+): Promise<SentTargets> {
   const h = options.account ?? accountHandle();
-  const body = authorityBody(input);
-  if (options.predecessor) body.predecessor = authorityBody(options.predecessor.input);
+  const body = authorityBody(input, options.requestIds?.[0]);
+  if (options.predecessor) body.predecessor = authorityBody(options.predecessor.input, options.requestIds?.[1]);
   return sendRevision(h, body, options.fetchImpl ?? fetch, { requestId: body.requestId, queue: options.queueOnFailure === true });
 }
 
@@ -198,7 +217,7 @@ export async function drainPendingTargetRevisions(
   let posted = 0;
   for (const entry of entries) {
     if (!(await readPendingTargetRevisions(h)).some((i) => i.requestId === entry.requestId)) continue;
-    let result: TargetRevisionSet;
+    let result: SentTargets;
     try {
       result = await postEntry(h, entry, options.fetchImpl ?? fetch);
     } catch (e) {
@@ -206,6 +225,7 @@ export async function drainPendingTargetRevisions(
       if (isFinalRefusal(e)) await cancelPendingTargetRevision(entry.requestId, h);
       continue;
     }
+    if (result.replaced !== undefined) await keepReplaced(h, entry.requestId, result.replaced);
     await cancelPendingTargetRevision(entry.requestId, h);
     const store = loadStore();
     saveStoreFor(h, { ...store, settings: settingsWithTargetRevision(store.settings, result.revision) });

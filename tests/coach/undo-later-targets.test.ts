@@ -27,6 +27,7 @@ const add = (rev: Omit<TargetRevision, "id" | "revision">) => {
 /** The server derives each revision itself, and writes a new row for a restore. */
 const server = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!String(input).startsWith("/api/targets")) return init?.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({ kg: 58, sampleId: "s" });
+  if (!init?.body) return Response.json({ status: "ready", target: { revision: revisions.at(-1) } });
   const body = JSON.parse(String(init?.body));
   if (body.operation === "restore") return Response.json({ revision: add({ ...revisions.find((r) => r.id === body.revisionId)!, effectiveFrom: body.effectiveFrom }) });
   return Response.json({ revision: add(deriveTargetRevision({ settings: { ...defaultStore().settings, ...body.settings, trainingWeekdays: body.trainingWeekdays },
