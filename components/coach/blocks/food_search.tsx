@@ -66,6 +66,7 @@ export default function FoodSearchBlock({ block, ctx }: { block: FoodSearchBlock
               {status !== "neutral" && <Tag tone={status === "eats" ? "sage" : "red"} size="sm">
                 {status === "eats" ? "Favored" : "Avoid"}</Tag>}
               {blocked && <span className="font-normal text-alert">Blocked</span>}
+              {!blocked && row.unverified && <span className="font-normal">Not verified</span>}
             </span>
           </span>
           {desired !== null && status === desired ? <span className="text-tiny font-normal text-graphite">{label}</span>

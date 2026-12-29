@@ -132,7 +132,7 @@ function withSearchVerdict(profile: VerdictProfile, hit: FoodHit): FoodHit {
   const { verdict } = judgeFood(profile, { foodRefId: hit.foodRefId, foodName: hit.name, allergenTags: hit.allergenTags ?? null,
     ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
     onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid" });
-  return verdict === "blocked" ? { ...hit, blocked: true } : hit;
+  return verdict === "blocked" ? { ...hit, blocked: true } : verdict === "unverified" ? { ...hit, unverified: true } : hit;
 }
 
 function remainingMealShare(day: DayContext): NonNullable<DayContext["remaining"]> {

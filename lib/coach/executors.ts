@@ -23,6 +23,8 @@ export type FoodHit = {
   category?: string[] | null; rowRead?: true; portionGrams?: number | null; portionLabel?: string | null; packaged?: boolean;
   /** The search itself blocks this food, also by a diet choice from the setup. */
   blocked?: boolean;
+  /** The search could not check this food against the food rules. */
+  unverified?: true;
   favor?: FavorClearance;
   /** One of the person's own foods with this name is on Avoid. */
   nameAvoided?: true;

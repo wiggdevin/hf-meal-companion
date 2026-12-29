@@ -23,6 +23,7 @@ export function hydrateFoodSearch(
       revisionId: String(hit.catalogFoodRevisionId), name: hit.name,
       ...(hit.kcalPer100g === null ? {} : { kcalPer100g: hit.kcalPer100g }),
       status: (hit.prefStatus ?? "neutral") as "eats" | "avoid" | "neutral", blocked,
+      ...(!blocked && hit.unverified ? { unverified: true } : {}),
       ...(hit.favor ? { favor: hit.favor } : {}),
     }];
   }).slice(0, limit);

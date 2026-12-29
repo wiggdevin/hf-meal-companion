@@ -133,7 +133,7 @@ export const foodSearchBlockV1Schema = z.object({
   ...blockHead("food_search"), query: str(160), intent: z.enum(["log", "eats", "avoid"]), truncated: z.boolean(),
   results: z.array(z.object({
     foodRefId: idStr, revisionId: idStr, name: str(160), kcalPer100g: z.number().optional(),
-    status: z.enum(["eats", "avoid", "neutral"]), blocked: z.boolean().optional(),
+    status: z.enum(["eats", "avoid", "neutral"]), blocked: z.boolean().optional(), unverified: z.boolean().optional(),
     favor: z.enum(["allowed", "avoid", "unverified", "refused"]).optional(),
   })),
 });
