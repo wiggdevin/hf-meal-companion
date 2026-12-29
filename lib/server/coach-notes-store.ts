@@ -198,11 +198,12 @@ export async function postNote(admin: SupabaseClient, coachId: string, draft: No
   if (said === "no_listener") throw noListener();
   if (said === "too_many") throw new HttpError(429, "too_many_notes", `You can send up to ${MAX_NOTES_A_DAY} notes a day.`);
   if (said === "deleted") throw notFound(); if (said !== "posted") throw recordAgain();
-  // "posted" is also the answer when another post of this id got there first, so what was stored is compared.
-  const stored = await ownNote(admin, coachId, draft.id);
-  if (stored) assertSameNote(stored, draft);
   const { error } = await admin.storage.from(COACH_NOTES_BUCKET).remove([uploadObject(coachId, draft.id)]);
   if (error) console.error("coach note upload cleanup failed; the sweep retries", { id: draft.id });
+  // "posted" is also the answer when another post of this id got there first, so what was stored is compared, after the
+  // cleanup: a read that fails must not leave the upload behind, and a repeat compares again.
+  const stored = await ownNote(admin, coachId, draft.id);
+  if (stored) assertSameNote(stored, draft);
 }
 /** Checks the upload and stores those same bytes as the note's recording, once. Answers how long it is. */
 async function publish(admin: SupabaseClient, coachId: string, id: string, now: number): Promise<number> {

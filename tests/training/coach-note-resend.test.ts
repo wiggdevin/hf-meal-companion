@@ -14,7 +14,7 @@ const admin = (row: object) => ({ schema: () => ({ from: () => ({ select: () => 
   ({ data: { coach_id: COACH, deleted_at: null, link_id: LINK, title: draft.title, words: draft.words, ...row }, error: null }) }) }) }) }) }) as unknown as SupabaseClient;
 
 /** No note at the first read; the other post stores `row` before the database is asked, which answers "posted" for either. */
-function racing(row: object): SupabaseClient {
+function racing(row: object, remove = async () => ({ error: null }), lost = false): SupabaseClient {
   let reads = 0;
   const note = () => (++reads === 1 ? null : { coach_id: COACH, deleted_at: null, link_id: LINK, title: draft.title, words: draft.words, ...row });
   const links = [{ id: LINK, client_id: "client" }];
@@ -22,12 +22,12 @@ function racing(row: object): SupabaseClient {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "eq", "is", "or", "order"]) q[m] = () => q;
     q.limit = async () => ({ data: name === "coach_links" ? links : [], error: null });
-    q.maybeSingle = async () => ({ data: note(), error: null });
+    q.maybeSingle = async () => { const data = note(); return lost && data ? { data: null, error: { message: "lost" } } : { data, error: null }; };
     return q;
   };
   return { schema: () => ({ from: query, rpc: async () => ({ data: "posted", error: null }) }),
     storage: { from: () => ({ info: async () => ({ data: { createdAt: new Date(NOW).toISOString() }, error: null }),
-      download: async () => ({ data: new Blob([new Uint8Array(readFileSync("tests/fixtures/coach-note.m4a"))]), error: null }), remove: async () => ({ error: null }) }) } } as unknown as SupabaseClient;
+      download: async () => ({ data: new Blob([new Uint8Array(readFileSync("tests/fixtures/coach-note.m4a"))]), error: null }), remove }) } } as unknown as SupabaseClient;
 }
 
 describe("posting a note that is there already", () => {
@@ -42,6 +42,11 @@ describe("posting a note that is there already", () => {
   });
   it("answers the same note posted twice at once as sent", async () => {
     await expect(postNote(racing({}), COACH, draft, NOW)).resolves.toBeUndefined();
+  });
+  it("removes the upload also when what was stored cannot be read back, and does not call the note sent", async () => {
+    const remove = vi.fn(async () => ({ error: null }));
+    await expect(postNote(racing({}, remove, true), COACH, draft, NOW)).rejects.toThrow();
+    expect(remove).toHaveBeenCalledOnce();
   });
   it("tells another coach who sends that id nothing about its words", async () => {
     await expect(postNote(admin({}), LINK, { ...draft, words: "Go heavy." })).rejects.toMatchObject({ status: 409, code: "note_conflict" });
