@@ -11,7 +11,11 @@ export type CachedRevision = {
   per100g?: { kcal: number | null; protein: number | null; carbs: number | null; fat: number | null } | null;
   servingPortions?: Portion[]; defaultPortion?: Portion | null;
   gtin14?: string; food_ref_id?: string; allergen_tags?: string[]; policy?: PolicyVerdict;
+  /** Absent on rows saved before it was kept; null when the product has no list. */
+  ingredients_text?: string | null;
   rules_epoch?: number; membership_epoch?: number; verdict_epoch?: number; cached_at: string;
+  /** When the scan was answered, once later details have moved `cached_at` on. */
+  scanned_at?: string;
 };
 export async function getRevision(id: number, h: AccountHandle = accountHandle()): Promise<CachedRevision | undefined> {
   const row = (await (await openAccountDb(h)).get(CATALOG_STORE, id)) as CachedRevision | undefined;
@@ -23,12 +27,24 @@ export async function getByGtin(gtin14: string, h: AccountHandle = accountHandle
   const rows = (await (await openAccountDb(h)).getAll(CATALOG_STORE)) as CachedRevision[];
   assertCurrent(h);
   return rows.filter((r) => r.gtin14 === gtin14)
+    // Details read over a scan keep its code only while no other scan of it is later.
+    .filter((r, _, all) => !r.scanned_at || all.every((o) => (o.scanned_at ?? o.cached_at) <= r.scanned_at!))
     .reduce<CachedRevision | undefined>((best, r) => (!best || r.revision_id > best.revision_id ? r : best), undefined);
 }
 export async function putRevision(row: CachedRevision, h: AccountHandle = accountHandle()): Promise<void> {
   const db = await openAccountDb(h);
   assertCurrent(h);
   await db.put(CATALOG_STORE, row);
+}
+/** Read and write in one transaction, so a scan saved in between is not written over. */
+export async function updateRevision(id: number, next: (old?: CachedRevision) => CachedRevision, h: AccountHandle = accountHandle()): Promise<CachedRevision> {
+  const db = await openAccountDb(h);
+  assertCurrent(h);
+  const tx = db.transaction(CATALOG_STORE, "readwrite");
+  const row = next((await tx.store.get(id)) as CachedRevision | undefined);
+  await tx.store.put(row);
+  await tx.done;
+  return row;
 }
 /** Evict only barcode-cached rows (`gtin14 !== undefined`), keeping search-detail rows intact. */
 export async function evictOlderThan(days: number, now: number = Date.now(), h: AccountHandle = accountHandle()): Promise<number> {
@@ -39,7 +55,7 @@ export async function evictOlderThan(days: number, now: number = Date.now(), h: 
   assertCurrent(h);
   let removed = 0;
   for (const row of rows) {
-    if (row.gtin14 !== undefined && Date.parse(row.cached_at) < cutoff) {
+    if (row.gtin14 !== undefined && row.scanned_at === undefined && Date.parse(row.cached_at) < cutoff) {
       await tx.store.delete(row.revision_id);
       removed += 1;
     }

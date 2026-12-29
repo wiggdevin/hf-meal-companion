@@ -1,5 +1,6 @@
 /** Browser side of food catalog search with bundled-DB offline fallback. */
-import { getRevision, putRevision, type CachedRevision } from "@/lib/db/catalog-cache";
+import { rulesStand, savedPolicy, scanRulesStamp, type ScanRulesStamp } from "@/lib/barcode/client";
+import { getRevision, updateRevision, type CachedRevision } from "@/lib/db/catalog-cache";
 import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
 import { searchFoods as searchBundledFoods, type SearchHit } from "@/lib/food-db";
@@ -34,6 +35,16 @@ export const offPlanFor = (item: { description?: string; brand?: string | null; 
   return reason ? [reason.replace(/^(?:allergen|category|facet):|^rule:(?:.*:|contains_)?/, "")] : [];
 };
 export const isUnverified = (item: { policy?: { verdict: string } | null }) => item.policy?.verdict === "unverified";
+/** The row and the opened food were judged apart, so the stricter one counts. Without a signal the last scan speaks for the food.
+ *  `stamp` was taken before the detail request: rules that arrived since leave both answers unchecked.
+ *  `judged` is false for a star, which carries no verdict of its own. */
+export function openedVerdict(
+  row: { offPlan: string[]; unverified?: boolean }, result: Extract<DetailResult, { kind: "ok" | "cached" }>, stamp: ScanRulesStamp, judged = true,
+): { offPlan: string[]; unverified: boolean } {
+  const opened = result.kind === "ok" ? result.detail : result.revision.policy ? { policy: savedPolicy(result.revision) } : {};
+  const now = offPlanFor(opened);
+  return { offPlan: now.length ? now : row.offPlan, unverified: !!row.unverified || isUnverified(opened) || !rulesStand(stamp) || (!judged && result.kind === "cached") };
+}
 const searchUrl = (q: string, opts: SearchOptions): string => {
   const params = new URLSearchParams({ q, limit: String(opts.limit ?? 25) });
   if (opts.brand) params.set("brand", opts.brand);
@@ -93,7 +104,7 @@ export function toRows(result: SearchResult): CatalogRow[] {
     return result.hits.map((h) => ({
       key: `offline:${h.source}:${h.id}`, catalogFoodId: null, revisionId: null, description: h.name, brand: null,
       sourceTile: h.source === "mine" ? "MINE" : "USDA", qualityFlags: [], prefStatus: null, score: h.score,
-      offPlan: [], offline: true, offlineFoodId: h.id, offlineSource: h.source,
+      offPlan: [], unverified: true, offline: true, offlineFoodId: h.id, offlineSource: h.source,
       ...(h.source === "mine" ? { kcalPer100g: null, per100g: null, portions: [], defaultPortion: null }
         : { kcalPer100g: h.kcalPer100g, per100g: h.per100g, portions: h.portions, defaultPortion: h.defaultPortion }),
     }));
@@ -144,20 +155,25 @@ export function toCachedRevision(detail: FoodDetail, now: number = Date.now()): 
     defaultPortion: detail.defaultPortion, cached_at: new Date(now).toISOString(),
   };
 }
-export async function cacheDetail(detail: FoodDetail, now?: number, h: AccountHandle = accountHandle()): Promise<CachedRevision> {
-  const row = toCachedRevision(detail, now);
-  await putRevision(row, h);
-  return row;
+const STRICTNESS = { allowed: 0, unverified: 1, blocked: 2 };
+/** Details write over the same revision as a saved scan: they keep what the scan knew and may only tighten its verdict. */
+export async function cacheDetail(detail: FoodDetail, now?: number, h: AccountHandle = accountHandle(), stamp = scanRulesStamp()): Promise<CachedRevision> {
+  const next = toCachedRevision(detail, now), policy = detail.policy;
+  return updateRevision(detail.revisionId, (old) => {
+    const tighter = policy && (!old?.gtin14 || !old.policy || STRICTNESS[policy.verdict] > STRICTNESS[old.policy.verdict]);
+    return { ...old, ...next, ...(old?.gtin14 ? { version_label: old.version_label, scanned_at: old.scanned_at ?? old.cached_at } : {}),
+      ...(tighter ? { policy, rules_epoch: stamp.rulesEpoch, membership_epoch: stamp.membershipEpoch, verdict_epoch: stamp.verdictEpoch } : {}) };
+  }, h);
 }
 export async function getFoodDetail(
   catalogFoodId: number, opts: { revisionId?: number; signal?: AbortSignal; fetchImpl?: typeof fetch; account?: AccountHandle } = {},
 ): Promise<DetailResult> {
-  const h = opts.account ?? accountHandle();
+  const h = opts.account ?? accountHandle(), stamp = scanRulesStamp();
   try {
     const res = await accountFetch(h, `/api/foods/${catalogFoodId}`, { signal: opts.signal, headers: { accept: "application/json" } },
       { budget: "search", fetchImpl: opts.fetchImpl });
     if (res.status === 404) return { kind: "not_found" };
-    if (res.ok) { const detail = await accountJson<FoodDetail>(h, res); await cacheDetail(detail, undefined, h); return { kind: "ok", detail }; }
+    if (res.ok) { const detail = await accountJson<FoodDetail>(h, res); await cacheDetail(detail, undefined, h, stamp); return { kind: "ok", detail }; }
   } catch (e) { rethrowAccountChanged(e); if (isAbort(e)) throw e; }
   const cached = opts.revisionId === undefined ? undefined : await getRevision(opts.revisionId, h);
   return cached ? { kind: "cached", revision: cached } : { kind: "blocked" };

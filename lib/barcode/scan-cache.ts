@@ -20,7 +20,7 @@ export async function rememberScan(
 
 export async function resolveOffline(gtin14: string, h: AccountHandle = accountHandle()): Promise<CachedRevision | null> {
   const row = await getByGtin(gtin14, h);
-  return row && Date.now() - Date.parse(row.cached_at) <= SCAN_CACHE_RETENTION_DAYS * 86_400_000 ? row : null;
+  return row && Date.now() - Date.parse(row.scanned_at ?? row.cached_at) <= SCAN_CACHE_RETENTION_DAYS * 86_400_000 ? row : null;
 }
 
 export function readPendingScans(): PendingScan[] {

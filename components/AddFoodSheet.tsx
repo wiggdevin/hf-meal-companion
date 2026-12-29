@@ -10,6 +10,7 @@ import KcalText from "@/components/ui/KcalText";
 import Notice from "@/components/ui/Notice";
 import WorkingLine from "@/components/WorkingLine";
 import SearchField from "@/components/ui/SearchField";
+import VerdictTags from "@/components/ui/VerdictTags";
 import { PlusIcon } from "@/components/ui/icons";
 import { createSearchController, toRows, type CatalogRow } from "@/lib/catalog-client";
 import { rowServingLine } from "@/lib/catalog/serving";
@@ -227,6 +228,7 @@ export default function AddFoodSheet({
                   <span className={`flex min-w-0 items-center gap-1.5 ${ROW_META}`}>
                     <SourceTag tile={row.sourceTile} />
                     <span className="truncate tabular-nums"><KcalText text={[rowServingLine(row, existing), row.brand].filter(Boolean).join(" · ")} /></span>
+                    <VerdictTags offPlan={row.offPlan} unverified={row.unverified} />
                   </span>
                 </span>
                 <span className="chip-on flex size-9 shrink-0 items-center justify-center rounded-full" aria-hidden="true"><PlusIcon /></span>
