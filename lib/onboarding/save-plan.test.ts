@@ -29,6 +29,13 @@ describe("saveOnboardingPlan", () => {
     expect(d.writeStarter).not.toHaveBeenCalled();
     expect(d.deliverWrites).not.toHaveBeenCalled();
   });
+  it("saves no plan when a rule from another phone is already here and takes a picked food out", async () => {
+    const store = defaultStore();
+    saveStore({ ...store, settings: { ...store.settings, dietPrefs: { text: "", flags: ["no_peanuts"] } } });
+    const d = makeDeps();
+    expect(await saveOnboardingPlan(pilot(PEANUT_ONLY), d)).toMatchObject({ ok: false, code: "starter_rules" });
+    expect(d.persistPlan).not.toHaveBeenCalled();
+  });
   it.each([
     ["reads rules once and reuses read", async () => {
       const d = makeDeps(); expect(await saveOnboardingPlan(makeInput(), d)).toEqual({ ok: true });

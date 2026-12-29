@@ -85,6 +85,7 @@ export async function saveOnboardingPlan(
   try {
     const safety = input.safety ?? {};
     const flags = input.onboardingState.flags;
+    const before = starterRules(input.onboardingState);
     let freshChoices: readonly Starter[] = [];
     let scopedMarks: Record<string, StarterMark> = {};
     let fresh: FreshStarterRules | null = null;
@@ -110,7 +111,8 @@ export async function saveOnboardingPlan(
       fresh = await d.readRules(h).catch(() => null);
       if (!fresh) return { ok: false, error: STARTER_RULES_UNAVAILABLE_ERROR };
       assertCurrent(h);
-      const refused = chooseFoods(flags, fresh.profile);
+      // A rule that reached this phone during setup counts for the foods too, before anything is written.
+      const refused = chooseFoods(before, fresh.profile);
       if (refused) return refused;
     }
     const completed = await d.persistPlan(input.settings, input.onboardingState, undefined, undefined, safety,
@@ -121,9 +123,9 @@ export async function saveOnboardingPlan(
     if (!completed.constraintsSaved && !(await d.retryConstraints(flags))) {
       return { ok: false, error: CONSTRAINT_SAVE_WARNING };
     }
-    // A rule that reached this phone during setup counts for the foods too.
+    // Checked again for a rule that arrived while the plan was saving.
     const rules = starterRules(input.onboardingState);
-    if (fresh && rules.length > flags.length) {
+    if (fresh && rules.length > before.length) {
       const refused = chooseFoods(rules, fresh.profile);
       if (refused) return refused;
     }
