@@ -84,6 +84,12 @@ export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = 
   return report;
 }
 
+/** The server has it. A record that cannot be removed keeps a mark, so it is not sent again. */
+async function dropRecord(h: AccountHandle, entryId: string): Promise<void> {
+  try { await deleteMeta(h, keyFor(entryId)); }
+  catch (e) { rethrowAccountChanged(e); await patchDeferred(h, entryId, (r) => ({ ...r, done: true })).catch(rethrowAccountChanged); }
+}
+
 async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: number, opts: DrainOptions, report: DrainReport): Promise<void> {
   const prepared = await preparePickedCommit({ picks: record.picks, slot: record.slot, meal: record.meal, at: new Date(record.at), tz: record.tz, entryId: record.entryId, account: h, ...(opts.mint ? { mint: opts.mint } : {}), ...(opts.catalogRef ? { catalogRef: opts.catalogRef } : {}) });
   if (prepared.status !== "ready") {
@@ -94,12 +100,25 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
     const held = await takeDeferred(h, record.entryId);
     if (!held) return;
     const offline = () => globalThis.navigator?.onLine === false, offlineBefore = offline();
+    const mirrored = await getRow(h, "log_entries", record.entryId) as Record<string, unknown> | undefined;
+    // Only a row that the server answered for carries a revision.
+    if (held.done || typeof mirrored?.rev === "number") {
+      if (!mirrored?.deleted_at) await queueEdits(h, record.entryId, held.edits, prepared.req);
+      return dropRecord(h, record.entryId);
+    }
     const { edits } = held, entry = editedCard(prepared.entry, edits);
     const req = { ...prepared.req, ...noteEdit(edits), ...(edits?.at ? { eaten_at: edits.at, tz: edits.tz ?? prepared.req.tz } : {}) };
     const result = await commitLogEntry(req, { optimistic: { date: prepared.date, entry }, account: h, automatic: true, fetchImpl: opts.fetchImpl });
     if (result.status === "owned_elsewhere") { report.waiting.push(record.entryId); return; }
     // Neither the outbox nor the pending records took it, so this record is the last copy.
     if ((result.status === "unqueued" || result.status === "unsettled") && await unsavedRequest(h, record.entryId) === null) return waitLonger(h, record.entryId, now, report, !held.sending && offlineBefore && offline());
+    // Only a send that arrived can have been removed: it goes, and no card comes back for it.
+    if (result.status === "gone" || result.status === "deleted") {
+      assertCurrent(h); removeExtra(record.localDate, record.entryId);
+      await dropRecord(h, record.entryId);
+      report.committed.push({ entryId: record.entryId, result });
+      return;
+    }
     if (isRefusal(result)) {
       const reason = refusalReason(result), refused = { status: result.status, reason, at: new Date().toISOString() };
       // The commit took the card down. It goes back unless the person removed the entry, also when the refusal cannot be saved.
@@ -110,7 +129,7 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
       return;
     }
     if (result.status === "ok" && result.replayed) await queueEdits(h, record.entryId, edits, prepared.req);
-    try { await deleteMeta(h, keyFor(record.entryId)); } catch (e) { rethrowAccountChanged(e); }
+    await dropRecord(h, record.entryId);
     // A refusal that could not be saved leaves its words on the card, and the card merge keeps them.
     assertCurrent(h); updateExtra(record.localDate, record.entryId, { notSaved: undefined, localOnly: undefined });
     report.committed.push({ entryId: record.entryId, result });

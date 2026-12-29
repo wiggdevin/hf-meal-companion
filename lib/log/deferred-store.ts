@@ -15,6 +15,8 @@ export type DeferredPickedCommit = {
   refused?: { status: string; reason: string; at: string }; edits?: DeferredEdits;
   /** Set in the same step that hands the entry to a send, and kept until the server refuses it: a delete then knows that it can still arrive. */
   sending?: true;
+  /** The server has the entry and only removing this record failed: it is never sent again. */
+  done?: true;
 };
 
 export const deferredKey = (entryId: string) => `${DEFERRED_KEY_PREFIX}${entryId}`;
@@ -44,7 +46,9 @@ export async function takeDeferred(h: AccountHandle, entryId: string): Promise<D
 /** The drain rebuilds a waiting entry from its record, so an edit must reach the record, not only the card. */
 export const editDeferred = (h: AccountHandle, entryId: string, edits: DeferredEdits): Promise<boolean> =>
   // A time put back without its zone belongs to the zone the entry was logged in.
-  patchDeferred(h, entryId, (r) => ({ ...r, edits: { ...r.edits, ...(edits.at ? { tz: undefined } : {}), ...edits } }));
+  patchDeferred(h, entryId, (r) => ({ ...r, edits: { ...r.edits, ...(edits.at ? { tz: undefined } : {}), ...edits } }))
+    // A saved entry is edited through its row, not through what is left of its record.
+    .then(async (found) => found && !(await readDeferred(h, entryId))?.done);
 
 export async function readAllDeferred(h: AccountHandle): Promise<DeferredPickedCommit[]> {
   try {
@@ -59,7 +63,7 @@ export async function readAllDeferred(h: AccountHandle): Promise<DeferredPickedC
 }
 
 export const deferredEntryIds = async (h: AccountHandle) =>
-  (await readAllDeferred(h)).filter((r) => !r.refused).map((r) => r.entryId);
+  (await readAllDeferred(h)).filter((r) => !r.refused && !r.done).map((r) => r.entryId);
 
 export const refusedDeferred = async (h: AccountHandle) =>
   (await readAllDeferred(h)).flatMap((r) => (r.refused ? [{ entryId: r.entryId, localDate: r.localDate, ...r.refused }] : []));
@@ -70,6 +74,6 @@ export async function forgetDeferred(h: AccountHandle, entryId: string): Promise
     const { store, done } = (await openAccountDb(h)).transaction(META_STORE, "readwrite");
     const held = await store.get(deferredKey(entryId)) as DeferredPickedCommit | undefined;
     await Promise.all([held && store.delete(deferredKey(entryId)), done]);
-    return held === undefined ? "none" : held.sending ? "sending" : "waiting";
+    return held === undefined ? "none" : held.sending || held.done ? "sending" : "waiting";
   } catch (e) { rethrowAccountChanged(e); return "unreadable"; }
 }

@@ -107,3 +107,33 @@ it("keeps the delete waiting when a request may have left the phone (LOG-W4)", a
   full.mockRestore();
   expect((await readAllDeferred(h)).map((r) => r.sending)).toEqual([true]);
 });
+
+const recordStays = () => {
+  const del = IDBObjectStore.prototype.delete;
+  return vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function (this: IDBObjectStore, key) {
+    if (key === deferredKey(id)) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    return del.call(this, key);
+  });
+};
+const counted = () => {
+  const sent: string[] = [], ok = answer(200);
+  return { sent, fetchImpl: ((url: string, init?: RequestInit) => { sent.push(url); return ok(url, init); }) as unknown as typeof fetch };
+};
+
+it.each([["", false], [", also when the done mark cannot be written", true]])(
+  "does not send a saved meal again when its waiting record survives%s (LOG-W5)", async (_name, markFails) => {
+    const stuck = recordStays();
+    const full = markFails ? storage((value) => (value as { done?: unknown } | null)?.done !== undefined) : undefined;
+    const { sent, fetchImpl } = counted();
+    await drainDeferredPicks(h, { mint, fetchImpl });
+    expect(sent.length).toBe(1);
+    stuck.mockRestore(); full?.mockRestore();
+    await drainDeferredPicks(h, { mint, fetchImpl });
+    expect([sent.length, await readAllDeferred(h), extras().map((e) => e.id)]).toEqual([1, [], [id]]);
+  });
+
+it("drops a meal the server says was removed, and does not put its card back (LOG-W5)", async () => {
+  const removed = (async () => Response.json({ status: "deleted", deleted_at: "2026-11-02T21:00:00.000Z" }, { status: 410 })) as unknown as typeof fetch;
+  const report = await drainDeferredPicks(h, { mint, fetchImpl: removed });
+  expect([report.refused, extras(), await readAllDeferred(h)]).toEqual([[], [], []]);
+});
