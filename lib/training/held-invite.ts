@@ -12,8 +12,9 @@ export function holdInvite(h: AccountHandle | null, token: string | null, now = 
 /** The code that is kept for this account, for a day. It stays until it is dropped, so that a closed app does not lose it. */
 export function heldInvite(h: AccountHandle, now = Date.now()): string | null {
   try {
-    const { token, at } = JSON.parse(readAccountItem(h, KEY) ?? "null") as { token: string; at: number };
-    if (INVITE_TOKEN.test(token) && at <= now && now - at < DAY_MS) return token;
+    const { token, at } = JSON.parse(readAccountItem(h, KEY) ?? "null") as { token?: unknown; at?: unknown };
+    // A pattern and a subtraction both read an array or a numeral in quotes, so the types are checked first.
+    if (typeof token === "string" && INVITE_TOKEN.test(token) && typeof at === "number" && at <= now && now - at < DAY_MS) return token;
   } catch { /* nothing is kept, or nothing that can be read */ }
   removeAccountItem(h, KEY); return null;
 }

@@ -112,7 +112,7 @@ describe("what is kept", () => {
     holdInvite(h, OTHER); holdInvite(h, TOKEN); dropInvite(h, OTHER); expect(heldInvite(h)).toBe(TOKEN);
     dropInvite(h, TOKEN); expect(stored()).not.toContain(TOKEN);
   });
-  it.each(["{", "7", "null", "{}", `{"token":"${TOKEN}"}`, `{"token":7,"at":1}`])("is nothing when the storage holds %s", async (value) => {
-    const h = (await newPage("user-a"))!; localStorage.setItem("smc:u:user-a:coach-invite", value); expect(heldInvite(h)).toBeNull();
+  it.each(["{", "7", "null", "{}", `{"token":"${TOKEN}"}`, `{"token":7,"at":1}`, `{"token":["${TOKEN}"],"at":NOW}`, `{"token":"${TOKEN}","at":"NOW"}`])("is nothing when the storage holds %s", async (value) => {
+    const h = (await newPage("user-a"))!; localStorage.setItem("smc:u:user-a:coach-invite", value.replace("NOW", String(Date.now()))); expect(heldInvite(h)).toBeNull();
   });
 });
