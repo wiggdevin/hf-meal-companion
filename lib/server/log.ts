@@ -137,6 +137,14 @@ async function policyIssues(client: SupabaseClient, userId: string, req: LogComm
       .filter((m) => !issues.some((i) => i.path === m.path && i.message === m.message)) : []),
     ...(profileRulesReadable ? [] : req.items.map((_, index) => ({ path: `items.${index}`, message: PROFILE_RULES_UNREADABLE })))];
 }
+/** `flagged` plus the marks of the saved food now on the items. The entry is written by now, so a failed read only marks. */
+async function withSavedFoodMarks(client: SupabaseClient, userId: string, req: LogCommitRequest, flagged: Awaited<ReturnType<typeof policyIssues>>) {
+  const after = await policyIssues(client, userId, req, null).catch((error: unknown) => {
+    console.error("policy marks for a reused label food could not be read", { error: errName(error) });
+    return req.items.map((_, index) => ({ path: `items.${index}`, message: RULES_UNREADABLE_MESSAGE }));
+  });
+  return [...flagged, ...after.filter((m) => !flagged.some((f) => f.path === m.path && f.message === m.message))];
+}
 const storedItemFlags = (client: SupabaseClient, userId: string, req: LogCommitRequest, items: LogCommitResponse["items"]) =>
   policyIssues(client, userId, { ...req, items: items.map((i) => ({ ...i, confidence: i.confidence ?? undefined })) }, null);
 /** Policy marks for an entry written through /api/sync/ops, judged from stored items. */
@@ -167,6 +175,8 @@ export async function applyLogEntry(
   const stale = await staleRevision(client, req);
   if (stale) return stale;
   const { userFoodId } = await commitLabelFood(client, userId, req, labelCheck.label);
+  // A label that reused a saved food was judged above by the placeholder ref, which carries none of that food's marks.
+  const reused = labelCheck.label !== null && !userFoodId;
   const result = await queryData<OpResult>(client.rpc("apply_sync_op", { p_user_id: userId, p_op: opFor(req) }));
   if (result.status === "applied") {
     await recordFingerprint(client, userId, req);
@@ -174,7 +184,8 @@ export async function applyLogEntry(
     await deleteCommittedMedia(extras.admin ?? client, userId, req.entry_id, req.draft_id);
     await linkThumbnail(extras.admin ?? client, userId, req, extras.thumbnailPath);
     if (extras.admin && req.draft_id) await markDraftSaved(extras.admin, userId, req.draft_id, req.entry_id);
-    return { ...(await ok(client, userId, req, result.rev as number)), ...(userFoodId ? { user_food_id: userFoodId } : {}), ...(flagged.length ? { flagged } : {}) };
+    const marks = reused ? await withSavedFoodMarks(client, userId, req, flagged) : flagged;
+    return { ...(await ok(client, userId, req, result.rev as number)), ...(userFoodId ? { user_food_id: userFoodId } : {}), ...(marks.length ? { flagged: marks } : {}) };
   }
   if (result.status === "duplicate") {
     const row = await queryData<{ rev: number } | null>(client.from("log_entries").select("rev").eq("id", req.entry_id).maybeSingle());
