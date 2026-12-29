@@ -267,9 +267,10 @@ export async function signSocialMediaUrl(admin: SupabaseClient, path: string | n
 const MIME_BY_ENDING: ReadonlyMap<string, string> = new Map([
   ["jpg", "image/jpeg"], ["png", "image/png"], ["webp", "image/webp"], ["mp4", "video/mp4"], ["mov", "video/quicktime"], ["webm", "video/webm"],
 ]);
+const mimeOfPath = (path: string) => MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg";
 /** Whether the stored file is a video, going by its own ending. Refuses a stated type or kind that says otherwise. */
 function storedVideo(path: string, kind: CreatePostInput["kind"], stated: string | null | undefined): boolean {
-  const type = MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg", isVideo = type.startsWith("video/");
+  const type = mimeOfPath(path), isVideo = type.startsWith("video/");
   if ((stated ?? "image/jpeg").startsWith("video/") !== isVideo || (stated && isVideo && stated !== type)
     || (kind === "video") !== isVideo) {
     throw new HttpError(400, "media_kind_mismatch", kind === "video" ? "A video post needs a video file." : "Choose Video to post a video, or add a photo.");
@@ -592,6 +593,7 @@ export async function hydrateProfiles(
 }
 const buildPostShell = (row: SocialPostDbRow, author: SocialProfilePublic, counts: PostCounts): SocialPostView => ({
   id: row.id, author, kind: row.kind, caption: row.caption, mediaUrl: null, posterUrl: null,
+  ...(mimeOfPath(row.media_path ?? "").startsWith("video/") ? { mediaIsVideo: true } : {}),
   mimeType: row.mime_type, durationSec: row.duration_sec, tribe: row.tribe, city: row.city,
   tags: Array.isArray(row.tags) ? row.tags : [], recipePayload: row.recipe_payload ?? null,
   mealCostCents: row.meal_cost_cents, spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,

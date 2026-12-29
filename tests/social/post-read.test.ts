@@ -19,7 +19,7 @@ import { resetRateLimits } from "@/lib/server/ratelimit";
 
 const read = async (postId = OLD) => {
   const res = await GET(req(`http://localhost/api/social/posts/${postId}`), idParam(postId));
-  return { status: res.status, body: await res.json() as { error?: string; post?: { id: string; mediaUrl: string | null } } };
+  return { status: res.status, body: await res.json() as { error?: string; post?: { id: string; mediaUrl: string | null; mediaIsVideo?: boolean } } };
 };
 const row = (table: string, key: string, value: string) => state.db!.tables[table].find((r) => r[key] === value)!;
 
@@ -66,4 +66,12 @@ describe("one post by its id", () => {
     expect((await read()).status).toBe(403);
     expect(state.db!.signedMediaPaths).toEqual([]);
   });
+});
+
+// Before new posts were checked, a tip, a recipe or a routine could be saved with a video.
+it("says that the file of a post is a video, whatever the kind of the post", async () => {
+  row("social.posts", "id", OLD).kind = "tip";
+  expect((await read()).body.post!.mediaIsVideo).toBe(true);
+  row("social.posts", "id", OLD).media_path = `${ANN_PROFILE}/1.jpg`;
+  expect((await read()).body.post!.mediaIsVideo).toBeUndefined();
 });
