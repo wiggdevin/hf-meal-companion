@@ -68,4 +68,9 @@ describe("the Train page", () => {
     await screen.findByText(/is finished\. What next\?/); expect(change.isConnected).toBe(false);
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
   });
+  it("leaves the keyboard on the button when the sheet is closed with nothing saved", async () => {
+    await openTrain(); const change = await button("Change days"); await press("Change days");
+    await press("Close"); await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+    expect(document.activeElement).toBe(change);
+  });
 });
