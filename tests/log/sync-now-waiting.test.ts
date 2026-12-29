@@ -45,6 +45,8 @@ it("counts a meal that only its pending record holds (LOG-W6)", async () => {
   expect(await readAllDeferred(h)).toEqual([]);
   expect((await loadSyncStatus(undefined, h)).pending).toBe(1);
   expect(statusLine({ ...await loadSyncStatus(undefined, h), syncing: false, loaded: true })).toContain("1 change waiting to send.");
+  const other = await resetTestAccount("22222222-2222-4222-8222-222222222222");
+  expect((await loadSyncStatus(undefined, other)).pending).toBe(0);
 });
 
 it("sends a waiting meal on Sync now even before its next try is due (LOG-W6)", async () => {
