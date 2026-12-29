@@ -411,11 +411,12 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
     try { return (await refresh(account) || await refresh(account)) && !s.current.partial; } catch { return false; }
   }
   /** Writes to one line go one at a time, and a waiting one takes the row the write before it saved.
-   * Only a write of this screen moves the revision on: a change from another device is still refused. */
+   * Only a write of this screen moves the revision on: a change from another device is still refused.
+   * A renamed row is not the one the person acted on, so the waiting write keeps the old one and is refused. */
   function inTurn<T extends ShoppingLine | void>(line: ShoppingLine, account: AccountHandle, send: (line: ShoppingLine) => Promise<T>): Promise<T> {
     const writes = s.current.lineWrites, before = writes.get(line.id);
     const sent = before
-      ? before.then((own) => { assertCurrent(account); return send(own && own.revision > line.revision ? own : line); })
+      ? before.then((own) => { assertCurrent(account); return send(own && own.revision > line.revision && own.name === line.name ? own : line); })
       : send(line);
     writes.set(line.id, sent.then((saved: ShoppingLine | void) => saved ?? null, () => before ?? null));
     return sent;

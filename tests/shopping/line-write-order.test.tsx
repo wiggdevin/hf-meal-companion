@@ -9,7 +9,7 @@ import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import { bindReady, chk, clickBtn, fill, held, mkLine, mkPeriod, OTHER_USER, tap, USER } from "./_s3_ui";
 
-const api = vi.hoisted(() => ({ listShoppingPeriods: vi.fn(), getShoppingPeriod: vi.fn(), listPantry: vi.fn(), patchShoppingLine: vi.fn() }));
+const api = vi.hoisted(() => ({ listShoppingPeriods: vi.fn(), getShoppingPeriod: vi.fn(), listPantry: vi.fn(), patchShoppingLine: vi.fn(), deleteShoppingLine: vi.fn() }));
 vi.mock("@/lib/shopping-client", async (orig) => ({ ...(await orig<typeof import("@/lib/shopping-client")>()), ...api }));
 vi.mock("@/lib/shopping/price-book-client", () => ({ loadOverrides: async () => new Map(), writeOverride: vi.fn() }));
 vi.mock("@/lib/shopping/stores-client", async (orig) => ({
@@ -43,6 +43,22 @@ it("sends the second edit after the first, with the revision the first one saved
   serve({ ...noted, revision: 7 }); // A change from another device that this edit did not see is not taken over.
   await act(async () => { first.resolve(noted); });
   await waitFor(() => expect(sent()).toEqual([[1, { note: "green" }], [2, { checked: true }]]));
+});
+
+it.each([
+  ["remove", () => clickBtn("Remove Soap"), () => api.deleteShoppingLine],
+  ["tick", () => tap(chk("Soap, to buy")), () => api.patchShoppingLine],
+])("sends a %s of the old name as it was seen, not with the revision of a rename before it", async (_what, act2, sender) => {
+  const first = held<ShoppingLine>();
+  api.patchShoppingLine.mockReturnValueOnce(first.promise).mockRejectedValue(new Error("stale"));
+  api.deleteShoppingLine.mockRejectedValue(new Error("stale"));
+  render(<ShoppingRoot />); await screen.findByRole("heading", { name: "Your list" });
+  clickBtn("Details for Soap"); fill("Name", "Shampoo"); clickBtn("Save name"); act2();
+  await act(async () => {});
+  const calls = sender().mock.calls.length;
+  await act(async () => { first.resolve({ ...soap, name: "Shampoo", revision: 2 }); });
+  await waitFor(() => expect(sender().mock.calls.length).toBe(calls + 1));
+  expect(sender().mock.calls.at(-1)![0]).toMatchObject({ name: "Soap", revision: 1 });
 });
 
 it("does not send the second edit for another account", async () => {
