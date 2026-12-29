@@ -120,6 +120,18 @@ describe("Undo puts back only the target that its card replaced", () => {
     expect(await readPendingTargetRevisions(accountHandle())).toEqual([]);
   });
 
+  it("restores nothing over a hand-set target when a same-weight weigh-in is undone", async () => {
+    const first = latest();
+    const own = elsewhere({ source: "manual", inputs: { ...first.inputs!, weightKg: 60, weightSource: "weigh-in" } });
+    pull(own);
+    await leadOn(accountHandle(), { [own.id!]: { before: first.id!, lb: 1 } });
+    await weigh(60);
+    // The same weight again writes no target, so the card carries nothing about the one in force.
+    const second = await weigh(60), written = revisions.length;
+    await undoLogWeight(second, ctx);
+    expect([revisions.length, latest().id, loadStore().settings.activeTargetProfile?.id]).toEqual([written, own.id, own.id]);
+  });
+
   it("takes back the weight alone when the card wrote no target", async () => {
     const approved = elsewhere(proposal());
     const weighed = await weigh(60), written = revisions.length;

@@ -99,7 +99,7 @@ async function postEntry(h: AccountHandle, { basis, body, direct, requestId }: P
   let newer = revisionInForce(loadStore().settings.targetHistory ?? [], body.effectiveFrom), told = false;
   // An older app version stored neither `basis` nor `direct`. Its weigh-ins carry a weight that the target does not have yet.
   const { latestWeighInKg: kg } = body;
-  if (newer && (basis === undefined ? kg === null || kg === newer.inputs.weightKg : newer.id === basis)) newer = null;
+  if (newer && (basis === undefined ? kg === null || (kg === newer.inputs.weightKg && !isOwnTarget(newer)) : newer.id === basis)) newer = null;
   for (let attempt = 1; ; attempt += 1) {
     const fixed = !!newer && isOwnTarget(newer);
     if (newer && fixed && told) return { revision: newer, replaced: null, kept: true };

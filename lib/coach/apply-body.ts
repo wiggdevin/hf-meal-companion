@@ -7,7 +7,7 @@ import { replayId } from "@/lib/coach/replay";
 import { leadOn, targetsBefore } from "@/lib/coach/undone-weights";
 import { drainWeighIns, dropWeighIn, saveWeighIn } from "@/lib/health/weigh-in-client";
 import { LB_PER_KG, lbToKg } from "@/lib/health/units";
-import { TARGET_FORMULA_NAME } from "@/lib/profile/derive";
+import { isOwnTarget, TARGET_FORMULA_NAME } from "@/lib/profile/derive";
 import { isProfileComplete } from "@/lib/profile/energy";
 import { targetDayFor } from "@/lib/targets/revision";
 import { getDay, loadStore, saveStore, updateDay } from "@/lib/store";
@@ -190,8 +190,9 @@ export async function undoLogWeight(token: WeightToken, ctx: { now?: Date } = {}
   // Sent while this Undo ran: the targets may now rest on the weight that is gone.
   const sentSince = unknown && token.targetRequestId ? await replacedBy(h, token.targetRequestId) : undefined;
   if (sentSince !== undefined && !(token.kept && sentSince === null)) throw new Error(TARGETS_KEPT);
-  // The card kept the person's own target and wrote none, so no link from an earlier Undo may lead away from it.
-  if (token.kept && !before) return;
+  // The card wrote no target, so no link from an earlier Undo may lead away from the person's own.
+  const inForce = loadStore().settings.activeTargetProfile;
+  if (!before && (token.kept || (inForce && isOwnTarget(inForce)))) return;
   if (before) await leadOn(h, token.made && token.made !== before ? { [token.made]: { before, lb } } : {}, own, { before, lb });
   const lead = (id: string) => targetsBefore(h, id, (kept) => isNewestWeight(kept, today));
   /** Where the list leads from targets that this card did not replace; nothing when they may stay. */

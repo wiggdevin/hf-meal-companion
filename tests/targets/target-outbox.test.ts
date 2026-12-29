@@ -172,6 +172,30 @@ describe("a weigh-in and a target that was changed elsewhere", () => {
     await expect(drain(h, { fetchImpl: retry })).resolves.toEqual({ posted: 1, pending: 0 });
     expect(bodies(retry)).toEqual([expect.objectContaining(JOINED)]);
   });
+  it("keeps an own target at the same weight when the app version that queued the weigh-in stored no basis", async () => {
+    const own = sampleRevision({ id: REV_1, revision: 5, source: "proposal", inputs: { ...REV.inputs, weightKg: 60, formulaName: "adaptive-tdee-v1" } });
+    await q60();
+    const [{ ownerId, requestId, body }] = await readQ(h);
+    await putMeta(h, "pending_target_revisions", [{ ownerId, requestId, body }]);
+    apply(own);
+    unbindAccount();
+    const none = server(own);
+    await expect(drain(bindAccount(UID_B), { fetchImpl: none })).resolves.toEqual({ posted: 0, pending: 0 });
+    expect(none).not.toHaveBeenCalled();
+    const a = backToA();
+    saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true }); apply(own);
+    const sent = server(own);
+    await expect(drain(a, { fetchImpl: sent })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(bodies(sent)).toEqual([{ ...body, expectedActiveId: null }]);
+    expect(loadStore().settings.activeTargetProfile).toMatchObject({ id: REV_1 });
+  });
+  it("leaves the phone's target alone when the server refuses without sending one", async () => {
+    await q60();
+    const before = loadStore().settings;
+    const refused = jRes({ error: "own_target", message: "Kept." }, 409);
+    await expect(drain(h, { fetchImpl: refused })).resolves.toEqual({ posted: 0, pending: 1 });
+    expect([refused.mock.calls.length, loadStore().settings]).toEqual([1, before]);
+  });
   it("joins the newer target, with no first target to undo to, when it was made with none in force", async () => {
     const first = async () => {
       saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true });
