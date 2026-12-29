@@ -5,7 +5,7 @@ import type { ProposeResponse } from "@/lib/capture/types";
 
 export type ClaimKey = { userId: string; purpose: string; inputHash: string };
 export type Claim =
-  | { kind: "claimed"; claimId: string } | { kind: "ready"; draft: ProposeResponse; rulesVersion: number | null }
+  | { kind: "claimed"; claimId: string } | { kind: "ready"; draft: ProposeResponse; rulesVersion: number | null; build?: string }
   | { kind: "running" } | { kind: "saved" } | { kind: "unguarded" };
 
 const isDraft = (v: unknown): v is ProposeResponse =>
@@ -24,17 +24,20 @@ export async function claimCapture(admin: SupabaseClient, key: ClaimKey): Promis
     if (row?.claimed === false && row.state === "pending") return { kind: "running" };
     if (row?.claimed === false && row.state === "saved") return { kind: "saved" };
     if (row?.claimed === false && row.state === "ready" && isDraft(row.draft)) {
-      const { rulesVersion, ...draft } = row.draft as ProposeResponse & { rulesVersion?: number | null };
-      return { kind: "ready", draft, rulesVersion: rulesVersion ?? null };
+      const { rulesVersion, build, ...draft } = row.draft as ProposeResponse & { rulesVersion?: number | null; build?: string };
+      return { kind: "ready", draft, rulesVersion: rulesVersion ?? null, build };
     }
     console.error("capture claim: unrecognised answer", { user_id: key.userId });
   } catch (error) { console.error("capture claim failed", { user_id: key.userId, error }); }
   return { kind: "unguarded" };
 }
-/** Claims the input again when its kept draft was judged under other food rules: that verdict is never shown again. */
+/** The deployed commit: a newer build may judge the same food more strictly. Unset outside a deployment. */
+const thisBuild = (): string | undefined => process.env.VERCEL_GIT_COMMIT_SHA;
+/** Claims the input again when its kept draft was judged under other food rules or by another build: that verdict is never shown again. */
 export async function claimUnderRules(admin: SupabaseClient, key: ClaimKey, rules: Promise<number | null>): Promise<Claim> {
   const [first, rulesVersion] = await Promise.all([claimCapture(admin, key), rules]);
-  const old = (claim: Claim) => claim.kind === "ready" && (rulesVersion === null || claim.rulesVersion !== rulesVersion);
+  const old = (claim: Claim) => claim.kind === "ready"
+    && (rulesVersion === null || claim.rulesVersion !== rulesVersion || claim.build !== thisBuild());
   if (first.kind !== "ready" || !old(first)) return first;
   const { error } = await admin.from("capture_attempts").delete()
     .match({ user_id: key.userId, purpose: key.purpose, input_hash: key.inputHash, state: "ready", draft_id: first.draft.draftId });
@@ -52,7 +55,7 @@ export async function storeDraft(admin: SupabaseClient, key: ClaimKey, claimId: 
   rulesVersion: number | null): Promise<void> {
   try {
     const { error } = await admin.from("capture_attempts")
-      .update({ state: "ready", draft: { ...draft, rulesVersion }, draft_id: draft.draftId, updated_at: new Date().toISOString() }).match(byClaim(key, claimId));
+      .update({ state: "ready", draft: { ...draft, rulesVersion, build: thisBuild() }, draft_id: draft.draftId, updated_at: new Date().toISOString() }).match(byClaim(key, claimId));
     if (error) throw error;
   } catch (error) { console.error("capture draft store failed", { user_id: key.userId, error }); await releaseClaim(admin, key, claimId); }
 }

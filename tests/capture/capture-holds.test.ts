@@ -87,3 +87,17 @@ it("a label's other suggestion keeps a block, and only a block", async () => {
   const [item] = (await labelRun(makeProposeDb({ constraints: OPEN }), searchOf([HIT, blocked]))).items;
   expect(item.alternatives.map((a) => a.policy?.verdict)).toEqual([undefined, "blocked"]);
 });
+
+it("never repeats a kept draft that another build judged", async () => {
+  const fake = makeProposeDb({ ledger: true, constraints: OPEN });
+  await run(fake); // judged by a build that recorded no id
+  vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "build-b");
+  await run(fake);
+  expect(capture).toHaveBeenCalledTimes(2);
+  const kept = await run(fake);
+  expect(capture).toHaveBeenCalledTimes(2);
+  expect(kept).not.toHaveProperty("build");
+  vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "build-c");
+  await run(fake);
+  expect(capture).toHaveBeenCalledTimes(3);
+});
