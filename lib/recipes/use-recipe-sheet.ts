@@ -92,13 +92,12 @@ export function useRecipeSheet({ recipe, onSaved }: { recipe?: RecipeRow; onSave
     const seed = (recipe?.items ?? []).map(draftFromWire);
     if (!seed.length) return;
     let live = true;
-    void Promise.all(seed.map((d) => seededDraft(d))).then((named) => {
+    // Each line is filled as its own food is read, and only from the revision that line saved.
+    for (const d of seed) void seededDraft(d).then((s) => {
       if (!live) return;
-      const byRef = new Map(named.map((d) => [d.foodRefId, d]));
-      setSheet((prev) => ({ ...prev, items: prev.items.map((item) => {
-        const s = byRef.get(item.foodRefId);
-        return !s || item.name !== PLACEHOLDER_NAME ? item : { ...item, name: s.name, per100g: s.per100g ?? item.per100g };
-      }) }));
+      setSheet((prev) => ({ ...prev, items: prev.items.map((item) =>
+        item.name !== PLACEHOLDER_NAME || item.foodRefId !== s.foodRefId || item.foodRevisionId !== s.foodRevisionId
+          ? item : { ...item, name: s.name, per100g: s.per100g ?? item.per100g }) }));
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

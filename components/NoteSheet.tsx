@@ -1,5 +1,6 @@
 "use client";
 
+import { flagWords } from "@/lib/policy/reason-words";
 import { useRef, useState } from "react";
 import CorrectPortion, { type CorrectionMessage } from "@/components/CorrectPortion";
 import Sheet from "@/components/Sheet";
@@ -90,11 +91,11 @@ export default function NoteSheet({
                   </li>
                 ))}
               </ul>
-              {entry.flags?.length ? <p className="m-0 text-tiny font-normal text-caution">off-plan: {entry.flags.join(", ")}</p> : null}
+              {entry.flags?.length ? <p className="m-0 text-tiny font-normal text-caution">off-plan: {flagWords(entry.flags)}</p> : null}
             </> : (
               <p className="m-0 text-tiny font-normal text-muted">
                 {fmt(entry.qty)} × {entry.portionLabel}
-                {entry.flags?.length ? <span className="text-caution"> · off-plan: {entry.flags.join(", ")}</span> : null}
+                {entry.flags?.length ? <span className="text-caution"> · off-plan: {flagWords(entry.flags)}</span> : null}
               </p>
             )}
           </section>

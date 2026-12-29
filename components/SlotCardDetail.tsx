@@ -5,7 +5,8 @@ import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/
 import { ArrowLeftRight, Minus, Plus, X } from "lucide-react";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { portionForName, rememberPortion, servingOf, servingOfDbFood } from "@/lib/catalog/serving";
-import { getFoodDetail, type CatalogRow } from "@/lib/catalog-client";
+import { getFoodDetail, openedVerdict, type CatalogRow } from "@/lib/catalog-client";
+import { scanRulesStamp } from "@/lib/barcode/client";
 import { CARD_SECTION } from "@/lib/design/meal-type";
 import { FADES, MORPH } from "@/lib/design/motion";
 import { dbFood } from "@/lib/food-db";
@@ -24,12 +25,14 @@ import Disclosure from "@/components/ui/Disclosure";
 import { ChevronIcon, SearchIcon } from "@/components/ui/icons";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
+import VerdictTags, { addVerdict, type Verdict } from "@/components/ui/VerdictTags";
 
 export type DayTotals = { consumed: Macros; targets: Macros | null; partial?: boolean; loggedSlots?: readonly string[] };
 type IngredientEditor = {
   foods: Record<string, Food>; onSave: (components: FoodComponent[]) => void | Promise<void>;
   draft: FoodComponent[] | null; onDraft: (next: FoodComponent[] | null) => void;
   saving: boolean; setSaving: (saving: boolean) => void;
+  verdicts: Record<string, Verdict>; addPicked: (name: string, verdict: Verdict) => void;
 };
 type MarkedSlot = Pick<ResolvedSlot, "components" | "componentRuleMarks" | "eaten">;
 const UNDO_MS = 5000;
@@ -44,10 +47,13 @@ export function useIngredientDraft(
   const base = JSON.stringify(components);
   const [held, setHeld] = useState<{ base: string; components: FoodComponent[] } | null>(null);
   const [saving, setSaving] = useState(false);
+  // Held here, not in the panel, so closing the card keeps the mark with the food.
+  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   if (held && held.base !== base) setHeld(null);
   const draft = held && held.base === base ? held.components : null;
   const editor: IngredientEditor | undefined = onSave
-    ? { foods: foods ?? {}, onSave, draft, saving, setSaving, onDraft: (n) => setHeld(n ? { base, components: n } : null) }
+    ? { foods: foods ?? {}, onSave, draft, saving, setSaving, verdicts,
+        addPicked: (name, verdict) => setVerdicts((v) => addVerdict(v, name, verdict)), onDraft: (n) => setHeld(n ? { base, components: n } : null) }
     : undefined;
   return { editor, draftMacros: editor && draft ? sumComponents(draft) : null };
 }
@@ -102,7 +108,7 @@ function Ingredients({ id, components, editor, marked }: {
   async function add(row: CatalogRow) {
     if (!editor || saving) return;
     setSearchError(null);
-    let next: FoodComponent | null = null;
+    let next: FoodComponent | null = null, verdict: Verdict = row;
     if (row.offline && row.offlineFoodId) {
       if (row.offlineSource === "mine") {
         const food = editor.foods[row.offlineFoodId];
@@ -118,7 +124,9 @@ function Ingredients({ id, components, editor, marked }: {
       }
     } else if (row.catalogFoodId !== null) {
       try {
+        const stamp = scanRulesStamp();
         const r = await getFoodDetail(row.catalogFoodId, row.revisionId === null ? {} : { revisionId: row.revisionId });
+        if (r.kind === "ok" || r.kind === "cached") verdict = openedVerdict(row, r, stamp);
         if (r.kind === "ok") {
           const per100g: Per100g = Object.fromEntries(Object.entries(r.detail.per100g).map(([k, v]) => [k, v.amount]));
           next = pickCatalogComponent(r.detail.description, per100g, r.detail, r.detail.portions);
@@ -127,8 +135,9 @@ function Ingredients({ id, components, editor, marked }: {
         }
       } catch { /* Keep draft on lookup failure. */ }
     }
-    if (next) change(addComponent(shownRef.current, next));
-    else setSearchError("That food could not be read. Try another result.");
+    if (!next) { setSearchError("That food could not be read. Try another result."); return; }
+    editor.addPicked(next.name, verdict);
+    change(addComponent(shownRef.current, next));
   }
   async function save() {
     if (!editor || saving || !dirty) return;
@@ -160,6 +169,7 @@ function Ingredients({ id, components, editor, marked }: {
               </> : <span className="meal-quantity shrink-0">{qtyText(c)}</span>}
             </div>
             <RuleMark mark={marks[i]} className="pb-2" />
+            {editor?.verdicts[c.name] && <div className="flex flex-wrap gap-1.5 pb-2 empty:hidden"><VerdictTags {...editor.verdicts[c.name]} /></div>}
           </div>
         </Fragment>)}
         {removed && removed.index >= shown.length && <UndoRow name={removed.component.name} onUndo={undoRemove} />}
