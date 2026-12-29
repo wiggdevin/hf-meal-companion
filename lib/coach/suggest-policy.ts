@@ -101,8 +101,8 @@ export async function loadSuggestionEvidence(
       };
     };
     for (const item of catalogPrepared) {
-      const tags = item.row.catalog_ingredients ? [...new Set(item.row.catalog_ingredients.flatMap((i) => i.allergen_tags ?? []))] : null;
       const completeness = catalogMod.completenessText((item.row.catalog_ingredients ?? []).filter((i) => i.seq >= 1));
+      const tags = item.row.catalog_ingredients ? [...new Set([...item.row.catalog_ingredients.flatMap((i) => i.allergen_tags ?? []), ...catalogMod.statedTags(completeness)])] : null;
       const packaged = categoryMod.isPackagedCatalogSource(one(item.row.catalog_foods)?.source ?? null);
       const policyCategories = serverCatalogMod.policyCategoriesOf(item.row.policy_categories, item.row);
       for (const matching of items.filter((food) => revisionFor(food) === item.row.id)) {
@@ -118,7 +118,8 @@ export async function loadSuggestionEvidence(
       const matching = items.find((food) => food.foodRefId === item.ref.id);
       if (!matching) continue;
       const facts: SuggestionFoodEvidence = {
-        allergenTags: item.row.allergen_tags ?? null, ingredientsText: item.row.ingredients_text,
+        allergenTags: item.row.allergen_tags ? [...item.row.allergen_tags, ...catalogMod.statedTags({ text: item.row.ingredients_text, verbatim: item.row.kind === "label_scan" })] : null,
+        ingredientsText: item.row.ingredients_text,
         ingredientsTextIsLabel: item.row.kind === "label_scan", foodName: item.row.name, foodBrand: item.row.brand,
         packaged: item.row.kind === "label_scan", policyCategories: null,
         ...commonFacts(item.key.foodKey, item.cacheKey, matching.foodRefId),

@@ -1,4 +1,5 @@
 /** Label-food validation, repeat-scan deduplication, and placeholder-ref commit swap. */
+import { statedTags } from "@/lib/foods/catalog-ingredients";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { per100gSchema } from "@/lib/ai/schemas";
@@ -15,9 +16,12 @@ export type LabelFoodInput = z.infer<typeof labelFoodSchema>;
 export type StoredLabelFood = { id: string; name: string; brand: string | null;
   per_100g: Record<string, number | null> | null; allergen_tags: string[] | null; ingredients_text?: string | null };
 
-/** Full allergen vocabulary plus legacy "apple"; photographed labels are always packaged. */
+/** The tags a commit reads from a label's own text: full allergen vocabulary plus legacy "apple". */
+export const textTags = (text: string | null | undefined): string[] =>
+  [...namedAllergenHints(text, ["apple"]), ...statedTags({ text: text ?? null, verbatim: true })];
+/** Photographed labels are always packaged. */
 export const labelPolicyEvidence = (label: LabelFoodInput) => ({
-  allergenTags: [...new Set([...label.allergenTags, ...namedAllergenHints(label.ingredientsText, ["apple"])])],
+  allergenTags: [...new Set([...label.allergenTags, ...textTags(label.ingredientsText)])],
   ingredientsText: label.ingredientsText ?? null, ingredientsTextIsLabel: true,
   foodName: label.name, foodBrand: label.brand ?? null, packaged: true,
 });
@@ -25,7 +29,8 @@ const CORE_CODES = new Set(["energy_kcal", "protein", "carbohydrate", "fat_total
 export const labelKey = (text: string | null | undefined): string =>
   (text ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const closeEnough = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.5, 0.02 * Math.max(Math.abs(a), Math.abs(b)));
-/** Match repeat scans only when identity, ingredients, core presence, numbers, and allergen tags agree. */
+/** Match repeat scans only when identity, ingredients, core presence, numbers, and allergen tags agree.
+ * A tag the commit reads from the ingredient text is no difference: the row saved before that word was read is the same food. */
 export function sameLabelFood(label: LabelFoodInput, allergenTags: string[], row: StoredLabelFood): boolean {
   const ingredients = labelKey(label.ingredientsText);
   // Without a list the recipe can differ under one brand and name, and a check of one would count for the other.
@@ -40,7 +45,8 @@ export function sameLabelFood(label: LabelFoodInput, allergenTags: string[], row
     else if (aSet !== bSet && CORE_CODES.has(code)) return false;
   }
   const held = new Set(row.allergen_tags ?? []);
-  return allergenTags.every((tag) => held.has(tag));
+  const fromText = new Set(textTags(label.ingredientsText));
+  return allergenTags.every((tag) => held.has(tag) || fromText.has(tag));
 }
 async function repeatLabelFood(client: SupabaseClient, userId: string, label: LabelFoodInput, allergenTags: string[]) {
   try {
