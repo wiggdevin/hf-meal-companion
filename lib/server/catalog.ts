@@ -12,6 +12,7 @@ import { namedAllergenHints, type StoredAllergenEvidence } from "@/lib/policy/al
 import { heldAllergenKeys } from "@/lib/policy/held-allergens";
 import type { PolicyVerdict } from "@/lib/policy/constraints";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
+import { fetchAllChunked } from "@/lib/server/paged-read";
 import { judgeFood, readVerdictProfile, type VerdictProfile } from "@/lib/server/policy-profile";
 import { readKeysetPages, sortBySeq } from "@/lib/server/query-helpers";
 
@@ -60,6 +61,7 @@ export function withRetryAfter(res: Response, seconds: number): Response {
 /** NULL = un-annotated (derive; empty stays null/undetermined), '{}' or non-empty = trust stored. */
 export const policyCategoriesOf = (stored: string[] | null | undefined, row: CategorizableRevision): string[] | null =>
   stored ?? (policyCategoriesFor(row).length > 0 ? policyCategoriesFor(row) : null);
+const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
 export function refsOfEmbed(embed: unknown): string[] {
   return (Array.isArray(embed) ? embed : embed ? [embed] : [])
     .map((r) => (r as { id?: string }).id).filter((id): id is string => !!id);
@@ -149,16 +151,19 @@ export async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds
   if (catalogFoodIds.length === 0) return { byFood, failed: false };
   const add = (id: number, refId: string) => byFood.set(id, [...(byFood.get(id) ?? []), refId]);
   const [catalog, mine] = await Promise.all([
-    client.from("food_refs").select("id, catalog_food_id").eq("kind", "catalog").in("catalog_food_id", catalogFoodIds),
-    client.from("user_foods").select("catalog_food_id, food_refs ( id )").is("deleted_at", null).in("catalog_food_id", catalogFoodIds),
+    settle(fetchAllChunked<number, { id: string; catalog_food_id: number }>(catalogFoodIds, (ids, from, to) =>
+      client.from("food_refs").select("id, catalog_food_id").eq("kind", "catalog").in("catalog_food_id", ids).order("id").range(from, to))),
+    settle(fetchAllChunked<number, { catalog_food_id: number; food_refs: unknown }>(catalogFoodIds, (ids, from, to) =>
+      client.from("user_foods").select("catalog_food_id, food_refs ( id )").is("deleted_at", null).in("catalog_food_id", ids)
+        .order("id").range(from, to))),
   ]);
-  if (catalog.error) console.error("food_refs lookup for the policy failed", { error: catalog.error });
-  else for (const r of (catalog.data ?? []) as { id: string; catalog_food_id: number }[]) add(r.catalog_food_id, r.id);
-  if (mine.error) console.error("mapped user_foods lookup for the policy failed", { error: mine.error });
-  else for (const r of (mine.data ?? []) as { catalog_food_id: number; food_refs: unknown }[]) {
+  if (!catalog.ok) console.error("food_refs lookup for the policy failed", { error: catalog.error });
+  else for (const r of catalog.value) add(r.catalog_food_id, r.id);
+  if (!mine.ok) console.error("mapped user_foods lookup for the policy failed", { error: mine.error });
+  else for (const r of mine.value) {
     for (const refId of refsOfEmbed(r.food_refs)) add(r.catalog_food_id, refId);
   }
-  return { byFood, failed: Boolean(catalog.error || mine.error) };
+  return { byFood, failed: !catalog.ok || !mine.ok };
 }
 
 /**
@@ -193,7 +198,6 @@ export async function otherAvoidMarks(
   }
 }
 
-const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
 export async function activeVersionLabel(client: SupabaseClient): Promise<string> {
   const { data, error } = await client.from("catalog_versions").select("version_label")
     .eq("is_active", true).order("imported_at", { ascending: false }).limit(1).maybeSingle();

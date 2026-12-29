@@ -51,6 +51,7 @@ const { acceptPreview } = await import("@/lib/server/recipe-plan");
 const { getPinnedRecipeRevisions, searchCatalog } = await import("@/lib/recipe-catalog/repository");
 const { pilotRecipes } = await import("@/lib/recipe-catalog/pilot");
 const { evidenceForItems } = await import("@/lib/server/log-evidence");
+const { refIdsByCatalogFood } = await import("@/lib/server/catalog");
 const { groundItem, labelFoodOf } = await import("@/lib/server/capture");
 const { ensureFacets } = await import("@/lib/foods/facet-warm");
 const { FACETS, facetRubricVersion } = await import("@/lib/foods/facets");
@@ -249,4 +250,14 @@ describe("facet warm cache check and Eats-list reads (t18 r5)", () => {
     await expect(eatsForSuggestions(fake(), USER)).rejects.toThrow();
     await expect(eligibleFoods(fake(), USER)).rejects.toThrow();
   }, 20_000);
+
+  it("reads every own food mapped to a catalog product, and says so when a page fails", async () => {
+    state.tables.user_foods = seq(1500, (i) => (
+      { id: `uf-${pad(i)}`, catalog_food_id: 7, deleted_at: null, food_refs: { id: `own-${pad(i)}` } }));
+    state.tables.food_refs = [{ id: "cat-ref", kind: "catalog", catalog_food_id: 7 }];
+    const all = await refIdsByCatalogFood(fake(), [7]);
+    expect([all.failed, all.byFood.get(7)?.length]).toEqual([false, 1501]);
+    mute("error"); state.failFrom.user_foods = PAGE_SIZE;
+    expect((await refIdsByCatalogFood(fake(), [7])).failed).toBe(true);
+  });
 });
