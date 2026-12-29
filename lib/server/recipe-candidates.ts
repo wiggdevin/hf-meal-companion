@@ -14,7 +14,7 @@ import { HttpError } from "@/lib/server/auth";
 import { policyCategoriesOf } from "@/lib/server/catalog";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
-import { avoidedFoodDbIds, avoidRefNames, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
+import { avoidedFoodDbIds, avoidRefMatches, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { EMPTY_PROFILE, type PolicyEvidence } from "@/lib/policy/constraints";
@@ -133,8 +133,8 @@ async function accountContext(client: SupabaseClient, userId: string, recipes: r
     revisionEvidence(client, userId, recipes),
   ]);
   for (const res of [stars, foodStars, settings]) check(res.error);
-  const ruleNames = await avoidRefNames(client, userId, policy.profile.avoid_food_ref_ids).catch((cause) => { throw policyUnavailable(cause); });
-  const avoid = { refIds: marked.refIds, names: [...new Set([...marked.names, ...ruleNames])] };
+  const ruled = await avoidRefMatches(client, userId, policy.profile.avoid_food_ref_ids).catch((cause) => { throw policyUnavailable(cause); });
+  const avoid = { refIds: [...new Set([...marked.refIds, ...ruled.catalogRefIds])], names: [...new Set([...marked.names, ...ruled.names])] };
   const foodDbIds = avoidedFoodDbIds(avoid.names);
   const flags = recipeFlagsFrom(settings.data?.diet_prefs);
   const forRecipe = (recipe: CatalogRecipe): RecipeEligibilityInput => ({

@@ -7,22 +7,34 @@ import { fetchAllChunked, fetchUpTo } from "@/lib/server/paged-read";
 import { fetchActiveRevisions, readFoodRefsChunked, readPrefRefIds } from "@/lib/server/query-helpers";
 
 export type AvoidList = { refIds: string[]; names: string[] };
-/** The names behind avoided food refs, own foods and active catalog foods only. */
-export async function avoidRefNames(client: SupabaseClient, userId: string, refIds: readonly string[]): Promise<string[]> {
+/** The names behind avoided food refs (own foods, active catalog foods) and the catalog refs of the
+ *  products those own foods are mapped to, so a mapped product is avoided under either name. */
+export async function avoidRefMatches(
+  client: SupabaseClient, userId: string, refIds: readonly string[],
+): Promise<{ names: string[]; catalogRefIds: string[] }> {
   const refs = await readFoodRefsChunked<{ id: string; kind: "catalog" | "user"; catalog_food_id: number | null; user_food_id: string | null }>(
     client, refIds, "id,kind,catalog_food_id,user_food_id");
   const userFoodIds = refs.flatMap((r) => (r.kind === "user" && r.user_food_id ? [r.user_food_id] : []));
+  const mine = await fetchAllChunked<string, { name: string; catalog_food_id: number | null }>(userFoodIds, (ids, from, to) =>
+    client.from("user_foods").select("name,catalog_food_id").eq("user_id", userId).in("id", ids).order("id").range(from, to));
+  const mapped = [...new Set(mine.flatMap((r) => (r.catalog_food_id ? [r.catalog_food_id] : [])))];
   const catalogIds = refs.flatMap((r) => (r.kind === "catalog" && r.catalog_food_id ? [r.catalog_food_id] : []));
-  const [mine, catalog] = await Promise.all([
-    fetchAllChunked<string, { name: string }>(userFoodIds, (ids, from, to) =>
-      client.from("user_foods").select("name").eq("user_id", userId).in("id", ids).order("id").range(from, to)),
-    fetchActiveRevisions<{ description: string }>(client, catalogIds, "description"),
+  const [catalog, mappedRefs] = await Promise.all([
+    fetchActiveRevisions<{ description: string }>(client, [...new Set([...catalogIds, ...mapped])], "description"),
+    fetchAllChunked<number, { id: string }>(mapped, (ids, from, to) =>
+      client.from("food_refs").select("id").eq("kind", "catalog").in("catalog_food_id", ids).order("id").range(from, to)),
   ]);
-  return [...new Set([...mine.map((r) => r.name), ...catalog.map((r) => r.description)])];
+  return {
+    names: [...new Set([...mine.map((r) => r.name), ...catalog.map((r) => r.description)])],
+    catalogRefIds: mappedRefs.map((r) => r.id),
+  };
 }
+export const avoidRefNames = async (client: SupabaseClient, userId: string, refIds: readonly string[]): Promise<string[]> =>
+  (await avoidRefMatches(client, userId, refIds)).names;
 export async function readAvoidList(client: SupabaseClient, userId: string): Promise<AvoidList> {
-  const refIds = await readPrefRefIds(client, userId, "avoid");
-  return { refIds, names: await avoidRefNames(client, userId, refIds) };
+  const marked = await readPrefRefIds(client, userId, "avoid");
+  const { names, catalogRefIds } = await avoidRefMatches(client, userId, marked);
+  return { refIds: [...new Set([...marked, ...catalogRefIds])], names };
 }
 export async function readAvoidMarks(client: SupabaseClient, userId: string): Promise<string[]> {
   const marks = await fetchUpTo<{ name_norm: string }>(Infinity, (after, size) => {
