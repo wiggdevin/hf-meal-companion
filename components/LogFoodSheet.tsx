@@ -178,9 +178,10 @@ export default function LogFoodSheet({
     setView("portion");
   }
 
-  async function attachFoodRef(catalogFoodId: number, seq: number) {
+  /** `saved` is the reference the scan stored on this phone, for when the server cannot be asked. */
+  async function attachFoodRef(catalogFoodId: number, seq: number, saved?: string) {
     let ref: string | null = null, reason: FoodRefFailureReason | null = null;
-    try { ref = await resolveFoodRef(catalogFoodId, (r) => { reason = r; }); }
+    try { ref = await resolveFoodRef(catalogFoodId, (r) => { reason = r; }) ?? ((reason as FoodRefFailureReason | null) === "rpc_error" ? saved ?? null : null); }
     catch { ref = null; reason = "rpc_error"; }
     if (seq !== pickSeq.current) return;
     setPicker((cur) => cur.kind === "catalog" && cur.revision.catalog_food_id === catalogFoodId
@@ -219,7 +220,7 @@ export default function LogFoodSheet({
       detail: result.kind === "ok" ? result.detail : null, detailsOpen: false, ref: { status: "pending" },
     });
     setView("portion");
-    await attachFoodRef(revision.catalog_food_id, seq);
+    await attachFoodRef(revision.catalog_food_id, seq, revision.food_ref_id);
   }
 
   async function handleFavoritePick(fav: FavoriteRow) {
