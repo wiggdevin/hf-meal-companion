@@ -1,5 +1,6 @@
 "use client";
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { replayId } from "@/lib/coach/replay";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
 import { loadStore, saveStore } from "@/lib/store";
@@ -79,9 +80,9 @@ export async function syncProfileSettings(settings: Settings, h: AccountHandle =
     };
   });
 }
-async function persistTargets(h: AccountHandle, settings: Settings, ctx: TargetWriteContext, previous: Settings) {
+async function persistTargets(h: AccountHandle, settings: Settings, ctx: TargetWriteContext, previous: Settings, requestIds?: [string, string]) {
   const today = effectiveDate(ctx);
-  const result = await persistDerivedTargetRevisionSet(deriveInput(settings, today), { fetchImpl: ctx.fetchImpl, predecessor: targetPredecessorFor(previous, ctx, today), account: h });
+  const result = await persistDerivedTargetRevisionSet(deriveInput(settings, today), { fetchImpl: ctx.fetchImpl, predecessor: targetPredecessorFor(previous, ctx, today), account: h, requestIds });
   return { revision: result.revision, undoPrevious: result.predecessor ? settingsWithTargetRevision(previous, result.predecessor) : previous };
 }
 export const targetPredecessorFor = (previous: Settings, ctx: TargetWriteContext, today: string = effectiveDate(ctx)): TargetPredecessor | undefined =>
@@ -102,10 +103,15 @@ export async function applyUpdateProfile(action: ProfileAction, ctx: TargetWrite
     await syncProfileSettings(patched(h, units), h, touched); writeSettings(h, units); announceSettingsChanged();
     return { status: "applied", token: { kind: "update_profile", previous, ...leftBy(touched) } };
   }
-  const next: Settings = settingsWithGoalRate(store.settings, settingsWithBodyFatProvenance(store.settings, { ...store.settings, ...fields }));
-  const persisted = isProfileComplete(next) ? await persistTargets(h, next, ctx, previous) : null;
+  const withCard = (current: Settings): Settings => settingsWithGoalRate(current, settingsWithBodyFatProvenance(current, { ...current, ...fields }));
+  const next = withCard(store.settings);
+  // Try again on a coach card asks for the same revision. Settings has no card of its own, so each save is new.
+  const requestIds: [string, string] | undefined = action.actionId === "settings" ? undefined
+    : [await replayId(h, action, "target"), await replayId(h, action, "prior")];
+  const persisted = isProfileComplete(next) ? await persistTargets(h, next, ctx, previous, requestIds) : null;
   const extra: (keyof Settings)[] = [...(touched.includes("bodyFatPct") ? (["bodyFatSource", "bodyFatMeasuredOn"] as const) : []), ...(touched.includes("goal") ? (["goalRateBpWeek"] as const) : [])];
-  const patch = patchOf(next, [...touched, ...extra], persisted?.revision);
+  // The fields that follow from the card's are worked out again from the settings of now, which may have changed meanwhile.
+  const patch: SettingsPatch = (current) => patchOf(withCard(current), [...touched, ...extra], persisted?.revision)(current);
   await syncProfileSettings(patched(h, patch), h, [...touched, ...extra, ...(persisted ? MACRO_FIELDS : [])]);
   writeSettings(h, patch); if (unitTouched.length > 0) announceSettingsChanged();
   const all = [...new Set([...touched, ...extra, "activeTargetProfile" as const])];

@@ -173,6 +173,7 @@ describe("profile and target actions", () => {
     expect(mocks.persistTargetSet).toHaveBeenCalledOnce();
     expect(mocks.persistTargetSet).toHaveBeenCalledWith(expect.any(Object), {
       fetchImpl: undefined, predecessor: expect.objectContaining({ operation: "derive" }), account: h,
+      requestIds: [expect.any(String), expect.any(String)],
     });
     const prior = token.previous.activeTargetProfile!;
     expect(prior.id).toBe(uid(0));

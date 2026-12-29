@@ -184,11 +184,11 @@ export async function cancelPendingTargetRevision(requestId: string, h: AccountH
 
 export async function persistDerivedTargetRevisionSet(
   input: DeriveTargetRevisionInput,
-  options: { fetchImpl?: typeof fetch; predecessor?: TargetPredecessor; queueOnFailure?: boolean; account?: AccountHandle } = {},
-): Promise<TargetRevisionSet> {
+  options: { fetchImpl?: typeof fetch; predecessor?: TargetPredecessor; queueOnFailure?: boolean; account?: AccountHandle; requestIds?: [string, string] } = {},
+): Promise<SentTargets> {
   const h = options.account ?? accountHandle();
-  const body = authorityBody(input);
-  if (options.predecessor) body.predecessor = authorityBody(options.predecessor.input);
+  const body = authorityBody(input, options.requestIds?.[0]);
+  if (options.predecessor) body.predecessor = authorityBody(options.predecessor.input, options.requestIds?.[1]);
   return sendRevision(h, body, options.fetchImpl ?? fetch, { requestId: body.requestId, queue: options.queueOnFailure === true });
 }
 
