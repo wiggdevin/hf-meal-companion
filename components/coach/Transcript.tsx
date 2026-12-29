@@ -4,6 +4,7 @@ import CoachActionCard from "@/components/CoachActionCard";
 import CoachMessage from "@/components/CoachMessage";
 import NewMessagePill from "@/components/coach/NewMessagePill";
 import Notice from "@/components/ui/Notice";
+import HalalKosherNote from "@/components/HalalKosherNote";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { isCoachActionApplying } from "@/lib/coach/apply-client";
 import type { ChatAction, ChatMessage } from "@/lib/coach/chat-state";
@@ -36,6 +37,9 @@ function useReplyAnnouncement(messages: readonly ChatMessage[]): string {
   }, [latest, latestId, messages]);
   return text;
 }
+/** Coach answers that hold food back say one of these. */
+const HELD_FOOD = /food rules|until their labels are checked/i;
+
 const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
   messages, actions = [], contentVersion, children, hasOlder = false, loadingOlder = false,
   onLoadOlder, onUndo, onRetryAction, onAnswerAction, historyError, onRetryHistory, renderExtras,
@@ -44,6 +48,7 @@ const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
     scroller, content, hasNewMessage, scrollToBottom, onScroll,
     cancelPrependAnchor, captureBeforeUpdate, capturePrependAnchor, restorePrependAnchor,
   } = useBottomFollow(contentVersion);
+  const latest = messages.at(-1);
   const announcement = useReplyAnnouncement(messages);
   const card = (e: ChatAction) => (
     <CoachActionCard key={e.action.actionId} action={e.action} server={e.server} status={e.status}
@@ -72,6 +77,7 @@ const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
           {renderExtras?.(m)}{actions.filter((e) => e.messageId === m.id).map(card)}
         </Fragment>)}
         {actions.filter((e) => e.server && e.messageId === null).map(card)}{children}
+        {latest?.role === "assistant" && !latest.pending && HELD_FOOD.test(latest.content) && <HalalKosherNote />}
       </div>
     </div>
     <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
