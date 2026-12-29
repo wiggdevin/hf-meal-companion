@@ -47,3 +47,37 @@ it("a lower hit with the top hit's name that is on Avoid blocks the food", async
   }
   expect((await ground(NONE, [TOP, { ...NEXT, prefStatus: "avoid" } as ScoredHit])).verdict.verdict).toBe("allowed");
 });
+
+describe("food rules whose version does not settle", () => {
+  const unsettled = (kind: "unreadable" | "moving") => {
+    const opts: Parameters<typeof makeProposeDb>[0] = { constraints: OPEN, rulesRev: kind === "moving" ? 4 : "error" };
+    const wrap = (hits: unknown[]) => vi.fn(async () => {
+      if (kind === "moving") opts.rulesRev = Number(opts.rulesRev) + 1;
+      return { hits, queryClass: "generic", autoResolve: null, catalogVersion: "v1" };
+    });
+    return { fake: makeProposeDb(opts), wrap };
+  };
+  it.each(["unreadable", "moving"] as const)("marks nothing allowed and keeps no rules version: %s", async (kind) => {
+    const { fake, wrap } = unsettled(kind);
+    expect((await run(fake, wrap(CERTAIN))).items[0].policy?.verdict).toBe("unverified");
+    expect(fake.attempts.at(-1)?.row?.draft).toMatchObject({ rulesVersion: null });
+    const pick = unsettled(kind);
+    expect((await run(pick.fake, pick.wrap([HIT]))).items[0].alternatives[0].policy?.verdict).toBe("unverified");
+    const scan = unsettled(kind);
+    const draft = await labelRun(scan.fake, scan.wrap(CERTAIN));
+    expect(draft.items[0].policy?.verdict).toBe("unverified");
+  });
+  it("leaves a block standing", async () => {
+    const fake = makeProposeDb({ constraints: { ...RULES, avoid_allergens: ["egg"] }, rulesRev: "error" });
+    expect((await run(fake)).items[0].policy?.verdict).toBe("blocked");
+  });
+  it("keeps a re-judged draft under the version it was judged with, so the repeat calls no model", async () => {
+    const opts: Parameters<typeof makeProposeDb>[0] = { ledger: true, constraints: OPEN, rulesRev: 4 };
+    const fake = makeProposeDb(opts), search = searchOf(CERTAIN);
+    const answer = await search();
+    search.mockImplementationOnce(async () => { opts.rulesRev = 5; return answer; });
+    const first = await run(fake, search);
+    expect(await run(fake, search)).toEqual(first);
+    expect(capture).toHaveBeenCalledTimes(1);
+  });
+});

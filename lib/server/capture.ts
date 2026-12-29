@@ -266,6 +266,13 @@ export function labelFoodOf(
   };
 }
 
+/** The food rules could not be shown to be the ones these foods were judged under: nothing is cleared. */
+const unproven = (r: GroundResult): GroundResult => {
+  const held = (verdict: PolicyVerdict) => withUnreadIngredients(verdict, r.checkedAllergens);
+  return { ...r, verdict: held(r.verdict), ingredientsUnread: true,
+    grounded: { ...r.grounded, alternatives: r.grounded.alternatives.map((a) => (a.policy ? { ...a, policy: held(a.policy) } : a)) } };
+};
+
 const rulesVersionOf = (client: SupabaseClient, userId: string): Promise<number | null> =>
   readRulesToken(client, userId).then((token) => token.rulesVersion, () => null);
 
@@ -289,8 +296,9 @@ export async function proposeDraft(
   if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
   const claimId = claim.kind === "claimed" ? claim.claimId : null;
   try {
-    const response = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead, rules });
-    if (claimId) await storeDraft(admin, key, claimId, response, await rules);
+    const { response, rulesVersion } = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead, rules });
+    // A draft kept with no version still guards a second save, and is never shown again.
+    if (claimId) await storeDraft(admin, key, claimId, response, rulesVersion);
     return response;
   } catch (error) { if (claimId) await releaseClaim(admin, key, claimId); throw error; }
 }
@@ -299,7 +307,7 @@ async function proposeClaimed(
   client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps,
   c: { purpose: CapturePurpose; media: Media | null; text: string | undefined;
     payload: ReturnType<typeof capturePayload>; inputHash: string; capsRead: Promise<CapRead>; rules: Promise<number | null> },
-): Promise<ProposeResponse> {
+): Promise<{ response: ProposeResponse; rulesVersion: number | null }> {
   const { purpose, media, text, payload, inputHash } = c;
   const caps = await c.capsRead;
   if (caps.state === "blocked") {
@@ -331,14 +339,15 @@ async function proposeClaimed(
     return { profile, results: await Promise.all(parsed.items.map((item) =>
       groundItem(client, userId, item, label, profile, searchFoods).catch((e: unknown) => ungroundable(item, e)))) };
   };
-  let judged = await judge(), rulesVersion = await c.rules;
+  let judged = await judge(), rulesVersion = await c.rules, settled = false;
   // A rule saved while the foods were judged: judge them again under it. The number of turns is only a stop.
-  for (let turn = 0; turn < 3; turn += 1) {
+  for (let turn = 0; ; turn += 1) {
     const now = await rulesVersionOf(client, userId);
-    if (now === rulesVersion) break;
+    if (now === rulesVersion) { settled = now !== null; break; }
+    if (turn === 3) break;
     rulesVersion = now; judged = await judge();
   }
-  const { profile, results } = judged;
+  const { profile } = judged, results = settled ? judged.results : judged.results.map(unproven);
   const groundMs = Date.now() - groundStarted;
   const path = mediaPathOf(req);
   const labelFood = labelFoodOf(label, profile, results[0]?.storedEvidence,
@@ -356,5 +365,5 @@ async function proposeClaimed(
     const roleAdvice = item.foodRefId ? advice.get(item.foodRefId) : undefined;
     return roleAdvice ? { ...item, roleAdvice } : item;
   });
-  return { ...draft, items, provenance: byModel(purpose) };
+  return { response: { ...draft, items, provenance: byModel(purpose) }, rulesVersion: settled ? rulesVersion : null };
 }
