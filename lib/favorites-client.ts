@@ -20,34 +20,39 @@ export const toggleFavorite = (kind: FavoriteKind, id: string, sort?: number, me
   toggleAs(accountHandle(), kind, id, sort, meta);
 export async function setFavorite(
   kind: FavoriteKind, id: string, on: boolean, meta?: FavoriteMeta, h: AccountHandle = accountHandle(),
+  tappedAt: string = new Date().toISOString(),
 ): Promise<boolean> {
   assertCurrent(h);
   const row = (await getRow(h, ENTITY[kind], id)) as Record<string, unknown> | undefined;
-  if (Boolean(row && !row.deleted_at) !== on) return toggleAs(h, kind, id, undefined, meta);
+  if (Boolean(row && !row.deleted_at) !== on) return toggleAs(h, kind, id, undefined, meta, tappedAt, on);
   if (on && meta) await writeIndex(h, `${kind}:${id}`, meta);
   return on;
 }
 async function toggleAs(
-  h: AccountHandle, kind: FavoriteKind, id: string, sort?: number, meta?: FavoriteMeta,
+  h: AccountHandle, kind: FavoriteKind, id: string, sort?: number, meta?: FavoriteMeta, tappedAt?: string, want?: boolean,
 ): Promise<boolean> {
   const entity = ENTITY[kind];
   const now = new Date().toISOString();
   if (meta) await writeIndex(h, `${kind}:${id}`, meta);
+  // When this tap happened. The server ignores a food star or unstar older than one it already holds.
+  const tap: { tap_at?: string } = kind === "food" ? { tap_at: tappedAt ?? now } : {};
   return favoritesTx(h, entity, async (tx) => {
     const row = await tx.get(id);
+    // A sync can change the row between the caller's read and this one: never flip away from what was asked.
+    if (want !== undefined && Boolean(row && !row.deleted_at) === want) return want;
     if (row) {
       const deleting = !row.deleted_at;
       await tx.put(id, { ...row, deleted_at: deleting ? now : null });
       await tx.enqueue({
         op_id: crypto.randomUUID(), entity, entity_id: id, kind: deleting ? "delete" : "restore",
-        base_rev: typeof row.rev === "number" ? row.rev : null, payload: {}, client_ts: now,
+        base_rev: typeof row.rev === "number" ? row.rev : null, payload: tap, client_ts: now,
       });
       return !deleting;
     }
     if (kind === "meal") throw new Error("favorites_meals: a saved meal is starred, not created, by toggleFavorite");
     const payload = { [KEY_COLUMN[kind]]: id, sort: sort ?? nextSort((await tx.getAll()).map((r) => ({ sort: Number(r.sort ?? 0) }))) };
     await tx.put(id, { ...payload, rev: 1, deleted_at: null, updated_at: now });
-    await tx.enqueue({ op_id: crypto.randomUUID(), entity, entity_id: id, kind: "create", base_rev: null, payload, client_ts: now });
+    await tx.enqueue({ op_id: crypto.randomUUID(), entity, entity_id: id, kind: "create", base_rev: null, payload: { ...payload, ...tap }, client_ts: now });
     return true;
   });
 }
