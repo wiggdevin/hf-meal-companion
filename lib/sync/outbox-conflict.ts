@@ -38,16 +38,13 @@ async function settleGut(h: AccountHandle, op: OutboxOp, seen: OutboxOp[], serve
     for (const o of drop) await deleteOp(h, o.op_id);
     return null;
   }
-  // A restore carries no state of its own: the check-in is in the writes queued behind it.
-  const restored = op.kind === "restore" && seen.length > 0 && seen.every((o) => o.kind === "create" || o.kind === "update");
-  if (!server.deleted_at || (op.kind !== "create" && op.kind !== "update" && !restored)) return undefined;
+  if (!server.deleted_at || (op.kind !== "create" && op.kind !== "update")) return undefined;
   const mirror = ((await getRow(h, op.entity, op.entity_id)) ?? {}) as Row;
   const local = Object.assign({ ...server, ...mirror }, op.payload, ...seen.map((o) => o.payload)) as Row;
   const payload = { id: op.entity_id, local_date: server.local_date, tz: server.tz, state: local.state, note: local.note ?? server.note ?? null };
   return {
     op: restarAsRestore(op, currentRev, now), retire: seen.map((o) => o.op_id), seen,
-    // A queued restore keeps showing the removal until the server takes it back.
-    mirror: { ...server, ...payload, deleted_at: restored ? server.deleted_at : null, rev: currentRev + 2 },
+    mirror: { ...server, ...payload, deleted_at: null, rev: currentRev + 2 },
     then: { op_id: crypto.randomUUID(), entity: op.entity, entity_id: op.entity_id, kind: "update", base_rev: currentRev + 1, payload, client_ts: new Date(now).toISOString() },
   };
 }

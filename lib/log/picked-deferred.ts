@@ -1,8 +1,5 @@
 /** Persist unresolved picked commits whole in IDB `meta` and drain them once refs resolve. */
-import { jsonInit } from "@/lib/client-http";
-import { accountFetch, assertCurrent, type AccountHandle, currentAccountOrNull, rethrowAccountChanged } from "@/lib/device/account";
-import { markDrainedFlags } from "@/lib/log/drain-flags";
-import { readResult } from "@/lib/log/read-result";
+import { assertCurrent, type AccountHandle, currentAccountOrNull, rethrowAccountChanged } from "@/lib/device/account";
 import { commitLogEntry, type CommitResult } from "@/lib/log-commit-client";
 import { refreshCatalogPicks, type CurrentRevision } from "@/lib/log/deferred-refresh";
 import { inEntryTurn } from "@/lib/log/entry-turn";
@@ -11,10 +8,7 @@ import { announceLog, unsavedRequest } from "@/lib/log/pending";
 import { localOnlyCard, preparePickedCommit, provisionalPickedEntry, type CatalogRefResolver, type NotSent, type PickedCommit, type PickedCommitInput, type RefMinter } from "@/lib/log/picked-commit";
 import { deferredKey as keyFor, patchDeferred, readAllDeferred, readDeferred, takeDeferred, type DeferredEdits, type DeferredPickedCommit } from "@/lib/log/deferred-store";
 import { removeExtra, updateExtra, upsertExtra } from "@/lib/store";
-import { deleteMeta, getRow, putMeta } from "@/lib/sync/idb";
-import { enqueueWithRow } from "@/lib/sync/outbox";
-import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
-import type { LogCommitRequest } from "@/lib/log/contract";
+import { deleteMeta, putMeta } from "@/lib/sync/idb";
 import type { LoggedFood } from "@/lib/types";
 
 export { deferredEntryIds, forgetDeferred, readAllDeferred, readDeferred, refusedDeferred, type DeferredPickedCommit } from "@/lib/log/deferred-store";
@@ -33,10 +27,9 @@ export const refusalReason = (r: CommitResult) =>
   r.status === "stale_revision" ? "Not saved: a food in it changed in the catalog. Log it again to save it."
     : r.status === "invalid" ? "Not saved: the server could not accept it as sent." : "Not saved: the server would not take it. Try again.";
 
-/** `unsent` takes the sending mark off: only for a try that could not have reached the server, after no earlier one. */
-async function waitLonger(h: AccountHandle, entryId: string, now: number, report: DrainReport, unsent = false): Promise<void> {
+async function waitLonger(h: AccountHandle, entryId: string, now: number, report: DrainReport): Promise<void> {
   report.waiting.push(entryId);
-  await patchDeferred(h, entryId, (r) => ({ ...r, attempts: r.attempts + 1, nextAttemptAt: now + nextGap(r.attempts + 1), ...(unsent ? { sending: undefined } : {}) })).catch(rethrowAccountChanged);
+  await patchDeferred(h, entryId, (r) => ({ ...r, attempts: r.attempts + 1, nextAttemptAt: now + nextGap(r.attempts + 1) })).catch(rethrowAccountChanged);
 }
 
 export async function deferPickedCommit(input: PickedCommitInput, notSent: NotSent): Promise<Deferred | NotSent> {
@@ -60,22 +53,6 @@ export async function commitOrDeferPickedFoods(input: PickedCommitInput & { fetc
   return { status: "sent", date: prepared.date, entry: prepared.entry, result };
 }
 
-/** The server already holds this entry as `sent`, so what was edited since goes as its own update. */
-async function queueEdits(h: AccountHandle, entryId: string, edits: DeferredEdits | undefined, sent: LogCommitRequest): Promise<void> {
-  if (!edits || (edits.note === undefined && !edits.at)) return;
-  const row = await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined;
-  if (!row || !isCompleteEntryRow(row)) throw new Error("The entry is not ready for editing.");
-  const payload = { ...serverFields(row), id: entryId, ...(edits.note === undefined ? {} : { note: edits.note || null }), ...(edits.at ? { eaten_at: edits.at, tz: edits.tz ?? sent.tz } : {}) };
-  // Based on the entry as it was first stored and stamped with the tap, so a later change made elsewhere stands.
-  await enqueueWithRow(h, { ...payload, rev: 2 }, {
-    op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entryId, kind: "update", base_rev: 1, payload, client_ts: edits.ts ?? new Date().toISOString(),
-    note_base: sent.note?.trim() || null,
-    ...(edits.at ? { base_fields: { eaten_at: sent.eaten_at, local_date: sent.local_date, tz: sent.tz }, ...(edits.atTs ? { field_stamps: { eaten_at: edits.atTs } } : {}) } : {}),
-  });
-  // They are in the outbox now. A record that outlives this pass must not put them over a later change.
-  await patchDeferred(h, entryId, (r) => ({ ...r, edits: undefined })).catch(rethrowAccountChanged);
-}
-
 export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = {}): Promise<DrainReport> {
   const now = opts.now ?? Date.now();
   const report: DrainReport = { committed: [], refused: [], waiting: [] };
@@ -90,24 +67,6 @@ export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = 
   return report;
 }
 
-/** The server has it. A record that cannot be removed keeps a mark, so it is not sent again. */
-async function dropRecord(h: AccountHandle, entryId: string): Promise<void> {
-  try { await deleteMeta(h, keyFor(entryId)); }
-  catch (e) { rethrowAccountChanged(e); await patchDeferred(h, entryId, (r) => ({ ...r, done: true })).catch(rethrowAccountChanged); }
-}
-
-/** For a row the server already has: only the answer carries its food-rule marks, so it is asked for and nothing else is written. Null: ask later. */
-async function askForMarks(h: AccountHandle, req: LogCommitRequest, fetchImpl?: typeof fetch): Promise<CommitResult | null> {
-  let res: Response;
-  try { res = await accountFetch(h, "/api/log/commit", jsonInit("POST", req, { headers: { accept: "application/json" } }), { budget: "commit", fetchImpl }); }
-  catch (e) { rethrowAccountChanged(e); return null; }
-  if (res.status >= 500 || [401, 408, 429].includes(res.status)) return null;
-  const answer = await readResult(res); assertCurrent(h);
-  if (answer.status === "unread") return res.ok ? null : { status: "refused" };
-  if (answer.status === "ok") markDrainedFlags(h, req.entry_id, undefined, answer.flagged);
-  return answer;
-}
-
 async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: number, opts: DrainOptions, report: DrainReport): Promise<void> {
   const prepared = await preparePickedCommit({ picks: record.picks, slot: record.slot, meal: record.meal, at: new Date(record.at), tz: record.tz, entryId: record.entryId, account: h, ...(opts.mint ? { mint: opts.mint } : {}), ...(opts.catalogRef ? { catalogRef: opts.catalogRef } : {}) });
   if (prepared.status !== "ready") {
@@ -117,36 +76,15 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
   await inEntryTurn(h, record.entryId, async () => {
     const held = await takeDeferred(h, record.entryId);
     if (!held) return;
-    const offline = () => globalThis.navigator?.onLine === false, offlineBefore = offline();
-    const mirrored = await getRow(h, "log_entries", record.entryId) as Record<string, unknown> | undefined;
-    // Only a row that the server answered for carries a revision.
-    if (held.done || typeof mirrored?.rev === "number") {
-      if (!mirrored?.deleted_at) await queueEdits(h, record.entryId, held.edits, prepared.req);
-      if (held.done || mirrored?.deleted_at) return dropRecord(h, record.entryId);
-      // A pull can bring the row after the first answer was lost.
-      const result = await askForMarks(h, prepared.req, opts.fetchImpl);
-      if (!result) return waitLonger(h, record.entryId, now, report);
-      await dropRecord(h, record.entryId);
-      assertCurrent(h);
-      if (result.status === "gone" || result.status === "deleted") removeExtra(record.localDate, record.entryId);
-      else updateExtra(record.localDate, record.entryId, { notSaved: undefined, localOnly: undefined });
-      report.committed.push({ entryId: record.entryId, result });
-      return;
-    }
     const { edits } = held, entry = editedCard(prepared.entry, edits);
     const req = { ...prepared.req, ...noteEdit(edits), ...(edits?.at ? { eaten_at: edits.at, tz: edits.tz ?? prepared.req.tz } : {}) };
     const result = await commitLogEntry(req, { optimistic: { date: prepared.date, entry }, account: h, automatic: true, fetchImpl: opts.fetchImpl });
     if (result.status === "owned_elsewhere") { report.waiting.push(record.entryId); return; }
     // Neither the outbox nor the pending records took it, so this record is the last copy.
-    if ((result.status === "unqueued" || result.status === "unsettled") && await unsavedRequest(h, record.entryId) === null) return waitLonger(h, record.entryId, now, report, !held.sending && offlineBefore && offline());
+    if ((result.status === "unqueued" || result.status === "unsettled") && await unsavedRequest(h, record.entryId) === null) return waitLonger(h, record.entryId, now, report);
     // Only a send that arrived can have been removed: it goes, and no card comes back for it.
-    if (result.status === "gone" || result.status === "deleted") {
-      assertCurrent(h); removeExtra(record.localDate, record.entryId);
-      await dropRecord(h, record.entryId);
-      report.committed.push({ entryId: record.entryId, result });
-      return;
-    }
-    if (isRefusal(result)) {
+    const removed = result.status === "gone" || result.status === "deleted";
+    if (!removed && isRefusal(result)) {
       const reason = refusalReason(result), refused = { status: result.status, reason, at: new Date().toISOString() };
       // The commit took the card down. It goes back unless the person removed the entry, also when the refusal cannot be saved.
       if (await patchDeferred(h, record.entryId, (r) => ({ ...r, sending: undefined, refused })).catch((e) => { rethrowAccountChanged(e); return true; })) {
@@ -155,10 +93,11 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
       }
       return;
     }
-    if (result.status === "ok" && result.replayed) await queueEdits(h, record.entryId, edits, prepared.req);
-    await dropRecord(h, record.entryId);
+    try { await deleteMeta(h, keyFor(record.entryId)); } catch (e) { rethrowAccountChanged(e); }
+    assertCurrent(h);
+    if (removed) removeExtra(record.localDate, record.entryId);
     // A refusal that could not be saved leaves its words on the card, and the card merge keeps them.
-    assertCurrent(h); updateExtra(record.localDate, record.entryId, { notSaved: undefined, localOnly: undefined });
+    else updateExtra(record.localDate, record.entryId, { notSaved: undefined, localOnly: undefined });
     report.committed.push({ entryId: record.entryId, result });
   });
 }
