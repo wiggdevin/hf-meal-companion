@@ -57,8 +57,10 @@ async function rebaseLogNoteOnce(h: AccountHandle, op: OutboxOp, result: Extract
   const parked = attempts >= MAX_UPDATE_REBASES || typeof result.current_rev !== "number";
   if (parked) console.warn(`sync: note for ${op.entity_id} parked after ${attempts} refusals.`);
   const moved = movedFields([op, ...folded], server, serverTs);
+  // Still an Undo only when it is the one move here, as `movedFields` reads it.
+  const moves = [op, ...folded].filter((o) => o.base_fields);
   await replaceQueued(h, op, {
-    ...op, undo: [op, ...folded].filter((o) => o.base_fields).at(-1)?.undo, base_rev: typeof result.current_rev === "number" ? result.current_rev : op.base_rev,
+    ...op, undo: moves.length === 1 ? moves[0].undo : undefined, base_rev: typeof result.current_rev === "number" ? result.current_rev : op.base_rev,
     payload: { ...serverFields(server), ...moved.fields, id: op.entity_id, note: note ?? null },
     client_ts: latest.client_ts, note_base: (typeof server.note === "string" ? server.note.trim() : "") || null,
     base_fields: moved.base, field_stamps: moved.stamps, error_attempts: attempts, next_attempt_at: now() + (parked ? PARK_MS : backoffMs(attempts)),
