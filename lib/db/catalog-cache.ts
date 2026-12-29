@@ -32,6 +32,16 @@ export async function putRevision(row: CachedRevision, h: AccountHandle = accoun
   assertCurrent(h);
   await db.put(CATALOG_STORE, row);
 }
+/** Read and write in one transaction, so a scan saved in between is not written over. */
+export async function updateRevision(id: number, next: (old?: CachedRevision) => CachedRevision, h: AccountHandle = accountHandle()): Promise<CachedRevision> {
+  const db = await openAccountDb(h);
+  assertCurrent(h);
+  const tx = db.transaction(CATALOG_STORE, "readwrite");
+  const row = next((await tx.store.get(id)) as CachedRevision | undefined);
+  await tx.store.put(row);
+  await tx.done;
+  return row;
+}
 /** Evict only barcode-cached rows (`gtin14 !== undefined`), keeping search-detail rows intact. */
 export async function evictOlderThan(days: number, now: number = Date.now(), h: AccountHandle = accountHandle()): Promise<number> {
   const cutoff = now - days * 86_400_000;

@@ -5,11 +5,12 @@ import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { offlineMatch, toCachedRevision } from "@/lib/barcode/client";
 import { rememberScan, resolveOffline } from "@/lib/barcode/scan-cache";
-import { getFoodDetail } from "@/lib/catalog-client";
-import { getRevision } from "@/lib/db/catalog-cache";
+import { cacheDetail, getFoodDetail } from "@/lib/catalog-client";
+import { getRevision, putRevision } from "@/lib/db/catalog-cache";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { closeAllAccountDbs } from "@/lib/sync/idb";
+import type { FoodDetail } from "@/lib/server/catalog";
 import { BASE_MATCH, GTIN, jsonRes } from "./_helpers";
 
 const [A, B] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
@@ -49,6 +50,13 @@ describe("reading details over a saved scan", () => {
     noteFoodRulesChanged();
     await open({ verdict: "allowed" });
     expect((await offline())?.policy).toEqual({ verdict: "unverified" });
+  });
+
+  it("does not write over a block saved while the details are being stored", async () => {
+    const stored = cacheDetail(detail({ verdict: "allowed" }) as unknown as FoodDetail);
+    const scanned = putRevision(toCachedRevision(BASE_MATCH, GTIN));
+    await Promise.all([stored, scanned]);
+    expect((await offline())?.policy).toEqual(BASE_MATCH.policy);
   });
 
   it("keeps one account's scan out of the other account after a switch", async () => {

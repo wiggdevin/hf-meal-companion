@@ -1,6 +1,6 @@
 /** Browser side of food catalog search with bundled-DB offline fallback. */
 import { rulesStand, savedPolicy, scanRulesStamp, type ScanRulesStamp } from "@/lib/barcode/client";
-import { getRevision, putRevision, type CachedRevision } from "@/lib/db/catalog-cache";
+import { getRevision, updateRevision, type CachedRevision } from "@/lib/db/catalog-cache";
 import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
 import { searchFoods as searchBundledFoods, type SearchHit } from "@/lib/food-db";
@@ -158,12 +158,12 @@ export function toCachedRevision(detail: FoodDetail, now: number = Date.now()): 
 const STRICTNESS = { allowed: 0, unverified: 1, blocked: 2 };
 /** Details write over the same revision as a saved scan: they keep what the scan knew and may only tighten its verdict. */
 export async function cacheDetail(detail: FoodDetail, now?: number, h: AccountHandle = accountHandle(), stamp = scanRulesStamp()): Promise<CachedRevision> {
-  const old = await getRevision(detail.revisionId, h), next = toCachedRevision(detail, now), policy = detail.policy;
-  const tighter = policy && (!old?.gtin14 || !old.policy || STRICTNESS[policy.verdict] > STRICTNESS[old.policy.verdict]);
-  const row: CachedRevision = { ...old, ...next, cached_at: old?.gtin14 ? old.cached_at : next.cached_at,
-    ...(tighter ? { policy, rules_epoch: stamp.rulesEpoch, membership_epoch: stamp.membershipEpoch, verdict_epoch: stamp.verdictEpoch } : {}) };
-  await putRevision(row, h);
-  return row;
+  const next = toCachedRevision(detail, now), policy = detail.policy;
+  return updateRevision(detail.revisionId, (old) => {
+    const tighter = policy && (!old?.gtin14 || !old.policy || STRICTNESS[policy.verdict] > STRICTNESS[old.policy.verdict]);
+    return { ...old, ...next, cached_at: old?.gtin14 ? old.cached_at : next.cached_at,
+      ...(tighter ? { policy, rules_epoch: stamp.rulesEpoch, membership_epoch: stamp.membershipEpoch, verdict_epoch: stamp.verdictEpoch } : {}) };
+  }, h);
 }
 export async function getFoodDetail(
   catalogFoodId: number, opts: { revisionId?: number; signal?: AbortSignal; fetchImpl?: typeof fetch; account?: AccountHandle } = {},
