@@ -30,6 +30,7 @@
 /* The guided sheet. One height for every step, so the sheet does not jump. */
 .week-flow { display: flex; flex-direction: column; gap: 18px; min-height: min(62dvh, 560px) }
 .week-size { background: var(--color-fog); box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.06) }
+.week-plan { background: var(--color-fog); box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.06) }
 .food-disc {
   display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
   background: var(--color-fog); color: var(--color-graphite); }

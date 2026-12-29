@@ -6,7 +6,9 @@ import type { PlaceStore } from "@/lib/shopping/contracts";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { PlannedPart } from "@/lib/shopping/week/foods";
 import type { WeekKnown } from "@/lib/shopping/week/load";
+import type { WeekProposal } from "@/lib/shopping/week/plan";
 import type { SavePorts } from "@/lib/shopping/week/save";
+import type { PlanPorts } from "@/lib/shopping/week/save-plan";
 
 const fx = vi.hoisted(() => ({ saveStore: vi.fn(), removeStore: vi.fn() }));
 vi.mock("@/lib/shopping/stores-client", async (orig) => ({
@@ -29,7 +31,7 @@ const TODAY = "2026-12-14", UNSURE = { verdict: "unknown" as const, reason: "It 
 const part = (name: string, qty: number, unit: string, over: Partial<PlannedPart> = {}): PlannedPart =>
   ({ mealKey: `${TODAY}:meal-1`, name, qty, unit, role: null, mark: null, ...over });
 const known = (over: Partial<WeekKnown> = {}): WeekKnown => ({
-  today: TODAY, metric: false, avoid: ["Peanuts"], pantry: [{ name: "Brown rice", grams: null, fresh: true, cooked: false }], holds: async () => true,
+  today: TODAY, metric: false, avoid: ["Peanuts"], pantry: [{ name: "Brown rice", grams: null, fresh: true, cooked: false }], holds: async () => true, propose: async () => null,
   liked: [{ name: "Avocado", why: "starred", role: null, mark: null }, { name: "Peanuts", why: "often", role: null, mark: null }],
   parts: async (days) => [
     ...Array.from({ length: days }, (_, i) => part("Chicken breast, cooked", 8, "oz", { mealKey: `day-${i}:meal-3` })),
@@ -526,5 +528,65 @@ describe("the ready step", () => {
   it("does not ask the phone where it is for a store whose place is not known", async () => {
     const old = savedAt(WHOLE, { lat: null, lon: null }), { places } = await mount({ start: "ready", periodId: "list-7", store: old, stores: [old], lines: [shopLine({ name: "Milk" })] });
     await tap("Change store"); sheet("Your store"); expect([places.locate.mock.calls, button("Use my location")]).toEqual([[], expect.anything()]);
+  });
+});
+
+describe("planning the week from the foods step", () => {
+  const meal = (date: string, title: string) => ({ date, slot: "meal-3" as const, label: "Dinner", title, components: [], was: "Chicken and rice" });
+  const proposal = (over: Partial<WeekProposal> = {}): WeekProposal => ({ meals: [meal("2026-12-15", "Salmon and rice"), meal("2026-12-16", "Eggs and broccoli")], days: 7,
+    before: [part("Broccoli", 2, "cup"), part("Kale", 1, "cup"), part("Brown rice", 1, "cup")], after: [part("Broccoli", 4, "cup"), part("Brown rice", 1, "cup")],
+    repeats: { before: 4, after: 0 }, stands: async () => true, ...over });
+  const planPorts = () => ({ save: vi.fn<PlanPorts["save"]>(async () => [{ date: "2026-12-15", slot: "meal-3" }] as unknown as Awaited<ReturnType<PlanPorts["save"]>>), undo: vi.fn<PlanPorts["undo"]>(async () => null) });
+  const open = async (over: Partial<WeekKnown> = {}, ports = planPorts()) => {
+    const plan = known({ propose: async () => proposal(), ...over }), read = vi.fn(async () => plan);
+    return { ...(await mount({ read, planPorts: ports })), read, plan: ports };
+  };
+
+  it("shows the meals and the shorter list first, saves on the tap, and takes it back", async () => {
+    const { plan, read } = await open(); button("Plan my week").focus(); await tap("Plan my week");
+    expect(screen.getByText("1 food to buy instead of 2")).toBeTruthy();
+    expect(plan.save).not.toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Plan my week");
+    await tap(/^2 meals on 2 days/); expect(screen.getByRole("region", { name: "Tuesday" }).textContent).toContain("Salmon and rice");
+    await tap("Use these meals");
+    expect([plan.save.mock.calls.length, read.mock.calls.length, screen.queryByText("Your meals are planned.") !== null]).toEqual([1, 2, true]);
+    await tap("Undo the planned meals");
+    expect([plan.undo.mock.calls.length, read.mock.calls.length, screen.queryByText("Your meals are what they were.") !== null]).toEqual([1, 3, true]);
+  });
+
+  it("drops the proposal for other days and when it is not wanted, and saves nothing", async () => {
+    const { plan } = await open(); await tap("Plan my week"); await tap("Keep mine");
+    expect(screen.queryByText(/to buy instead of/)).toBeNull();
+    await tap("Plan my week"); await tap(/^For 1 person, 7 days/); await tap("Fewer days");
+    expect([screen.queryByText(/to buy instead of/), button("Plan my 6 days").disabled, plan.save.mock.calls.length]).toEqual([null, false, 0]);
+  });
+
+  it("says so when the list gets no shorter, when nothing is better, and when it did not work", async () => {
+    await open({ propose: async () => proposal({ after: proposal().before }) }); await tap("Plan my week");
+    expect(screen.getByText("More variety, and as many foods to buy")).toBeTruthy(); cleanup();
+    await open({ propose: async () => proposal({ after: proposal().before, repeats: { before: 2, after: 2 } }) }); await tap("Plan my week");
+    expect(screen.getByText("Other meals, and as many foods to buy")).toBeTruthy(); cleanup();
+    await open({ propose: async () => null }); await tap("Plan my week");
+    expect(screen.getByText("Your meals already share their foods.")).toBeTruthy(); cleanup();
+    await open({ propose: async () => { throw new Error("Connect to the internet to plan your week."); } }); await tap("Plan my week");
+    expect(said()).toContain("Connect to the internet"); expect(button("Plan my week").disabled).toBe(false);
+  });
+
+  it("reads the week again after a save that was refused, and offers the plan anew", async () => {
+    const ports = planPorts(); ports.save.mockRejectedValueOnce(new Error("Your meals or food rules changed, so nothing was saved. Plan your week again."));
+    const { read } = await open({}, ports); await tap("Plan my week"); await tap("Use these meals");
+    expect(said()).toContain("nothing was saved"); expect(read).toHaveBeenCalledTimes(2);
+    expect(button("Plan my week").disabled).toBe(false);
+  });
+
+  it("saves once for two quick taps", async () => {
+    const wait = held(), ports = planPorts(); ports.save.mockImplementation(async () => { await wait.wait; return []; });
+    await open({}, ports); await tap("Plan my week"); const use = button("Use these meals");
+    fireEvent.click(use); fireEvent.click(use); await wait.answer();
+    expect(ports.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not offer it when the foods are not from a plan", async () => {
+    await open({ parts: async () => [] }); expect(screen.queryByRole("button", { name: "Plan my week" })).toBeNull();
   });
 });
