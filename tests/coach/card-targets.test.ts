@@ -4,7 +4,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyLogWeight, undoLogWeight } from "@/lib/coach/apply-body";
-import { applySetTargets, applyUpdateProfile } from "@/lib/coach/apply-profile";
+import { applySetTargets, applyUpdateProfile, undoSettingsAction } from "@/lib/coach/apply-profile";
 import type { ApplyResult } from "@/lib/coach/apply-shared";
 import { accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
 import { __resetWeighInDrain, drainWeighIns } from "@/lib/health/weigh-in-client";
@@ -294,7 +294,10 @@ describe("a coach profile card", () => {
       saveStore({ ...loadStore(), settings: { ...loadStore().settings, goal: "lose_fat", goalRateBpWeek: -25 } });
       return res;
     }) as typeof fetch);
-    await applyUpdateProfile({ ...card, kind: "update_profile", goal: "lose_fat" }, ctx);
+    const done = await token("update_profile", applyUpdateProfile({ ...card, kind: "update_profile", goal: "lose_fat" }, ctx));
+    expect(loadStore().settings.goalRateBpWeek).toBe(-25);
+    vi.stubGlobal("fetch", strict);
+    await undoSettingsAction(done, ctx);
     expect(loadStore().settings.goalRateBpWeek).toBe(-25);
   });
 

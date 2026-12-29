@@ -113,8 +113,10 @@ export async function applyUpdateProfile(action: ProfileAction, ctx: TargetWrite
   // The fields that follow from the card's are worked out again from the settings of now, which may have changed meanwhile.
   const patch: SettingsPatch = (current) => patchOf(withCard(current), [...touched, ...extra], persisted?.revision)(current);
   await syncProfileSettings(patched(h, patch), h, [...touched, ...extra, ...(persisted ? MACRO_FIELDS : [])]);
+  // A following field that changed during the request is that later choice, so Undo of this card leaves it.
+  const own = extra.filter((f) => JSON.stringify(loadStore().settings[f]) === JSON.stringify(previous[f]) || touched.includes(f));
   writeSettings(h, patch); if (unitTouched.length > 0) announceSettingsChanged();
-  const all = [...new Set([...touched, ...extra, "activeTargetProfile" as const])];
+  const all = [...new Set([...touched, ...own, "activeTargetProfile" as const])];
   return { status: "applied", token: { kind: "update_profile", previous: persisted?.undoPrevious ?? previous, ...leftBy(all) } };
 }
 export async function applySetTargets(action: TargetsAction, ctx: TargetWriteContext = {}): Promise<ApplyResult> {
