@@ -15,7 +15,7 @@ export const logErr = (label: string, error: unknown, max = 300): void => consol
 type SlotContext = { day: { date: string; slots: readonly { slot: string; time?: string | null }[] } } | null | undefined;
 export const logItemsOf = (actions: readonly CoachAction[], ctx?: SlotContext) => actions.flatMap((a) =>
   a.kind === "log_meal" ? a.items.map((item) => ({
-    ...item, slot: a.slot, at: a.at, title: a.title,
+    ...item, slot: a.slot, at: a.at,
     occasion: a.slot === "snack" ? "snack" as const
       : occasionAt(a.at ?? (ctx?.day.date === a.date ? ctx.day.slots.find((s) => s.slot === a.slot)?.time ?? undefined : undefined)),
   })) : []);

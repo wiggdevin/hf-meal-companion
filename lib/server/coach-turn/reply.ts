@@ -7,9 +7,7 @@ import { claimsAction, type CoachAction } from "@/lib/coach/actions";
 import { waitingText } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
-import { marked, projectLogText } from "@/lib/coach/log-confirmation";
-import { type LogAction, ownFood, saysClaim, uncheckedNote, wantsLog, withPlainTitles } from "@/lib/coach/own-food";
-import { ASK_SIZE, plainAnswer, RECORD_READY } from "@/lib/coach/plain-answer";
+import { projectLogText } from "@/lib/coach/log-confirmation";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { catalogReviewIntent } from "@/lib/coach/catalog-review";
 import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report";
@@ -57,7 +55,6 @@ import { judgeUnderRules } from "@/lib/server/rules-stamp";
 import type { CoachSuggestion } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 
-const LEFT_OUT = "I left the additional advice out because I could not verify it against your food rules.";
 const EVENTS_HELD = "I made no card for your calendar, because I could not check the foods in it against your food rules.";
 /** What they wrote can bring a card for a new food rule. That one has a Confirm of its own, and is no action. */
 export const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null;
@@ -140,38 +137,25 @@ export async function modelReply(
 
   const scan = scanText === null ? null : replyScan?.text === scanText ? replyScan.scan : scanReply(turn, kit, state, scanText, named).scan;
   const logItems = logItemsOf(actions, env.context);
-  const projected = projectLogText(scanText ?? "", logItems, evidence, logPolicyNotices, `${state.reminderSaid ?? ""} ${state.reminderRefused ?? ""}`);
+  const projected = projectLogText(scanText ?? "", logItems, evidence, logPolicyNotices);
   if (scanText && text.startsWith(scanText)) text = projected.display + text.slice(scanText.length);
   const planReads = state.planReads.length ? planReadsForRequest(state.planReads, turn.question, turn.clock.date) : [];
   let planExempt = false;
   const adviceText = withoutPlanReports(projected.advice, planReads, () => { planExempt = true; });
-  // What they ate or asked to log is no advice: when nothing is known against it, the answer about its size and its log stays, and says that it was not checked.
-  const toCheck = { text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile };
-  const theirs = [turn.question, ...(env.earlier ?? []).slice(-3)], logs = withPlainTitles(actions, theirs).filter((a): a is LogAction => a.kind === "log_meal");
-  const asked = retainRequestedLogs(turn.question, withPlainTitles(state.actions, theirs), logItems, evidence, env.earlier);
-  const plainly = (names: readonly string[], of: readonly LogAction[]) => plainAnswer(projected.display, theirs, names, of, projected.sure);
-  let checked = await checkReplyLive({ ...toCheck, own: ownFood(turn.question, env.earlier, asked, logs) }, scan);
-  const plain = checked.unverified ? plainly(checked.unverified, logs) || (logs.length ? RECORD_READY : wantsLog(turn.question) ? ASK_SIZE : "") : "";
-  if (checked.unverified && !plain) checked = await checkReplyLive(toCheck, scan);
+  const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile }, scan);
   const { draftChecks, textChecks } = checked;
   let { suggestions, content } = checked;
   logFallback(state, claimWithoutAction, checked.replaced);
-  draft = checked.draft; actions = checked.unverified ? withPlainTitles(checked.actions, theirs) : checked.actions;
-  if (checked.unverified) {
-    // The line about a reminder is ours, so it stays. The coach's own "I could not check it" is said again below.
-    const ours = state.reminderSaid ?? "", cut = (ours ? projected.display.replace(ours, "") : projected.display).split(/(?<=[.!?])\s+/)
-      .some((s) => s.trim() && !plain.split(/(?<=[.!?])\s+/).includes(s) && !/^i (?:couldn['\u2019]t|could not) check [^,;:]* against your food rules[.!]?$/i.test(s.trim()));
-    content = text = [plain, text.slice(projected.display.length).trim(), cut || projected.held ? LEFT_OUT : "", ours, uncheckedNote(checked.unverified, adviceText, logs, logPolicyNotices)].filter(Boolean).join(" ");
-  } else if (projected.held && !checked.replaced) content = text = `${content} ${LEFT_OUT}`;
+  draft = checked.draft; actions = checked.actions;
   if (checked.replaced && !groundingLate) {
-    if (asked.length) {
-      actions = asked; suggestions = [];
-      const names = asked.flatMap((a) => a.items.map((i) => i.name));
-      content = [plainly([], asked) || RECORD_READY, LEFT_OUT, ...marked(names, logPolicyNotices)].join(" ");
+    const retained = retainRequestedLogs(turn.question, state.actions, logItems, evidence);
+    if (retained.length) {
+      actions = retained; suggestions = [];
+      const names = retained.flatMap((a) => a.kind === "log_meal" ? a.items.map((i) => i.name) : []);
+      const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
+      content = ["Your food record is ready. I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
     }
   }
-  // A log of a food with a mark is saved with no title or note that calls it fine.
-  if (logPolicyNotices.length) actions = withPlainTitles(actions, theirs).map((a) => a.kind === "log_meal" && a.note && !turn.question.includes(a.note) && a.note.toLowerCase().split(/[^\p{L}-]+/u).some(saysClaim) ? { ...a, note: undefined } : a);
   const retainedRecord = checked.replaced !== undefined && actions.some((a) => a.kind === "log_meal");
   const report = !checked.replaced || retainedRecord || groundingLate ? null
     : shoppingReport(state.shopping, turn.question, checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })));
@@ -270,9 +254,9 @@ export async function modelReply(
   const tasteCard = tasteChips !== null || blocks.some((b) => b.kind === "dietary_profile_proposal");
   const learned = tasteCard || actions.some((a) => (LIST_MARK_KINDS as readonly string[]).includes(a.kind)) ? withoutTastes(state.learned) : state.learned;
   const was = learned.ops.flatMap((o) => learned.was[o.id] ? [[o.id, learned.was[o.id]] as const] : []);
-  const byWords = foodRulesTold(turn.question), told = [...byWords, ...learned.rules.filter((one) => !byWords.includes(one))], onCards = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
-    profiles: [...profileInstances.map((i) => i.profileId), ...onCards.profiles],
-    foods: [...profile?.avoid_allergens ?? [], ...onCards.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
+  const byWords = foodRulesTold(turn.question), told = [...byWords, ...learned.rules.filter((one) => !byWords.includes(one))], asked = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
+    profiles: [...profileInstances.map((i) => i.profileId), ...asked.profiles],
+    foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
   });
   content = waitingText(honest(content, learned, { message: turn.question, acted: actions.length > 0, card: tasteCard, ruled }), actions);
   const rules = state.rules !== undefined || !composed.length ? state.rules
