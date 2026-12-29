@@ -12,8 +12,12 @@ export const PANTRY_LEVELS: readonly PantryLevelOption[] = [
 ];
 export const PANTRY_FULL_GRAMS_KEY = "pantry-full-grams";
 export const levelOption = (key: PantryLevelKey) => PANTRY_LEVELS.find((i) => i.key === key) ?? PANTRY_LEVELS[0];
+/** To a tenth of a gram, and an amount above zero never becomes zero (saffron, yeast). */
+export const keepGrams = (grams: number) => grams > 0 ? Math.round(grams * 10) / 10 || 0.1 : 0;
+const wholeGrams = (grams: number) => Math.round(grams) || keepGrams(grams);
+/** A pack under 1 g keeps whole grams: a tenth is so large a part of it that a low level would read as a fuller one. */
 export const gramsForLevel = (fullGrams: number, level: PantryLevelKey) =>
-  positiveNum(fullGrams) ? Math.max(0, Math.round(fullGrams * levelOption(level).fraction)) : 0;
+  positiveNum(fullGrams) ? (fullGrams < 1 ? Math.round : keepGrams)(fullGrams * levelOption(level).fraction) : 0;
 
 export function nearestLevel(confirmedGrams: number | null, fullGrams: number | null): PantryLevelKey | null {
   if (confirmedGrams === null || !Number.isFinite(confirmedGrams) || !positiveNum(fullGrams)) return null;
@@ -23,7 +27,7 @@ export function nearestLevel(confirmedGrams: number | null, fullGrams: number | 
 }
 export function formatLevelSummary(confirmedGrams: number | null, fullGrams: number | null): string {
   if (confirmedGrams === null) return "quantity not confirmed";
-  const rounded = Math.round(confirmedGrams);
+  const rounded = wholeGrams(confirmedGrams);
   const level = nearestLevel(confirmedGrams, fullGrams);
   return level ? `${levelOption(level).label} · ${rounded} g` : `${rounded} g`;
 }
@@ -55,5 +59,5 @@ export const getFullGrams = (h: AccountHandle | null, itemId: string): number | 
   return positiveNum(v) ? v : null;
 };
 export const setFullGrams = (h: AccountHandle, itemId: string, grams: number) => {
-  if (positiveNum(grams)) writeFullGramsMap(h, { ...readFullGramsMap(h), [itemId]: Math.round(grams) });
+  if (positiveNum(grams)) writeFullGramsMap(h, { ...readFullGramsMap(h), [itemId]: keepGrams(grams) });
 };

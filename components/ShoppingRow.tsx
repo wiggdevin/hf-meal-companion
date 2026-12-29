@@ -45,14 +45,21 @@ function SaveField({ label, value, numeric = false, focus = 0, button, onSave }:
 }) {
   const [draft, setDraft] = useState({ base: value, text: value });
   const [status, setStatus] = useState<"idle" | "pending" | "success">("idle"), [error, setError] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null), tapped = useRef(false);
+  /** The button is switched off while it saves and after: a keyboard user goes back to the box, a tap opens no keyboard. */
+  const keepFocus = (form: HTMLFormElement) => {
+    const at = document.activeElement;
+    if (!tapped.current && (at === document.body || (at instanceof HTMLButtonElement && form.contains(at)))) input.current?.focus({ preventScroll: true });
+  };
   useEffect(() => { if (focus > 0) input.current?.focus(); }, [focus]);
   const text = draft.base === value ? draft.text : value;
   const usable = numeric ? text !== "" && Number.isFinite(Number(text)) && Number(text) >= 0 : text !== value;
-  return <form className="flex flex-col gap-1" onSubmit={(e) => {
+  return <form className="flex flex-col gap-1" onClickCapture={(e) => { tapped.current = e.detail > 0; }} onSubmit={(e) => {
     e.preventDefault(); if (!usable || status === "pending") return;
     setStatus("pending"); setError(null);
-    void onSave(text).then(() => setStatus("success"), (c) => { setStatus("idle"); setError(errMsg(c, "That did not save. Try again.")); });
+    const form = e.currentTarget;
+    void onSave(text).then(() => { setStatus("success"); keepFocus(form); },
+      (c) => { setStatus("idle"); setError(errMsg(c, "That did not save. Try again.")); keepFocus(form); });
   }}>
     <span className="flex items-end gap-2">
       <label className="flex min-w-0 flex-1 flex-col gap-1 text-caption text-muted">{label}

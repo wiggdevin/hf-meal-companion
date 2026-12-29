@@ -177,7 +177,8 @@ describe("shopping routes attach current-rule marks", () => {
       .toEqual([["paper towels", null], ["peanut butter", "blocked"], ["Rice", "unknown"]]);
     mocks.profile.mockResolvedValue({ profile: EMPTY_PROFILE, rev: 1, instances: [] });
     mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} });
-    expect((await getLines()).map(verdict)).toEqual([null, null, "unknown"]);
+    // The diet settings come with the evidence: without them a typed food cannot be called fine. Paper towels are not a food.
+    expect((await getLines()).map(verdict)).toEqual([null, "unknown", "unknown"]);
     mocks.profile.mockResolvedValue({ profile: { ...EMPTY_PROFILE, avoid_allergens: ["peanut"] }, rev: 2, instances: [] });
     mocks.evidence.mockResolvedValue({ status: "ready", preferenceFlags: [], byIdentity: {} });
     dbWith({ shopping_periods: [periodRow()], shopping_lines: lines, shopping_purchase_windows: [],

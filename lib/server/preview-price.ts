@@ -7,6 +7,7 @@ import { listQuotes, priceBookEnabled } from "@/lib/server/price-book";
 import { priceList, type PriceSummary } from "@/lib/shopping/pricing";
 import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import { boughtByWeek } from "@/lib/shopping/week/rows";
 
 export const PLANNER_COVERAGE_NOTE = "Price coverage is incomplete; the budget cannot be confirmed.";
 export const PLANNER_OVER_BUDGET_NOTE = "Estimated checkout cost exceeds the selected budget.";
@@ -25,13 +26,15 @@ export function previewWindows(periodId: string, lines: readonly ShoppingLine[],
   })));
 }
 export async function summarizePrice(client: SupabaseClient, userId: string, input: {
-  period: Pick<ShoppingPeriod, "currency" | "budgetAmount" | "timezone" | "priceMode">;
+  period: Pick<ShoppingPeriod, "currency" | "budgetAmount" | "timezone" | "priceMode" | "startDate" | "endDate">;
   lines: readonly ShoppingLine[]; windows: readonly ShoppingPurchaseWindow[]; readComplete: boolean; purpose: string;
 }): Promise<PriceSummary> {
   const [quotes, day] = await Promise.all([
     listQuotes(client, userId), accountDay(client, userId, { purpose: input.purpose, requestZone: input.period.timezone }),
   ]);
-  return priceList({ period: input.period, lines: input.lines, windows: input.windows, quotes, asOf: day.date, readComplete: input.readComplete });
+  // Under four weeks is one shop: pricing it week by week would round up to a pack in every week.
+  const windows = boughtByWeek(input.period) ? input.windows : [];
+  return priceList({ period: input.period, lines: input.lines, windows, quotes, asOf: day.date, readComplete: input.readComplete });
 }
 export async function withPreviewPrice(client: SupabaseClient, userId: string,
   wire: ShoppingPreviewResult, readComplete: boolean): Promise<ShoppingPreviewResult> {

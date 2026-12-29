@@ -49,8 +49,12 @@ export function endOfLocalDay(date: string, zone?: string | null): string {
 }
 export const shoppingFocusActive = (until: string | null | undefined, now: Date) =>
   typeof until === "string" && Number.isFinite(Date.parse(until)) && Date.parse(until) > now.getTime();
-export const defaultFocusEnd = (now: Date, openPeriodEndDate: string | null, zone?: string | null) =>
-  openPeriodEndDate ? endOfLocalDay(openPeriodEndDate, zone ?? "UTC") : new Date(now.getTime() + FOCUS_DEFAULT_DAYS * DAY_MS).toISOString();
+/** The open list's last day, or today once that day is over, so a focus never ends before it starts. */
+export function defaultFocusEnd(now: Date, openPeriodEndDate: string | null, zone?: string | null): string {
+  if (!openPeriodEndDate) return new Date(now.getTime() + FOCUS_DEFAULT_DAYS * DAY_MS).toISOString();
+  const end = endOfLocalDay(openPeriodEndDate, zone ?? "UTC");
+  return shoppingFocusActive(end, now) ? end : endOfLocalDay(dateIn(now.toISOString(), zone ?? "UTC"), zone ?? "UTC");
+}
 export const maxFocusEnd = (now: Date) => new Date(now.getTime() + FOCUS_MAX_DAYS * DAY_MS).toISOString();
 export const coverageOf = (items: readonly { key: string; kcal: number }[], usedKeys: ReadonlySet<string>) => {
   const total = items.reduce((s, i) => s + Math.max(0, i.kcal), 0);

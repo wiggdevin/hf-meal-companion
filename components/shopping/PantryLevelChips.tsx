@@ -1,7 +1,7 @@
 "use client";
 import { useId, useState, type CSSProperties } from "react";
 import Button from "@/components/ui/Button";
-import { gramsForLevel, nearestLevel, PANTRY_LEVELS, type PantryLevelKey } from "@/lib/shopping/pantry-levels";
+import { gramsForLevel, keepGrams, nearestLevel, PANTRY_LEVELS, type PantryLevelKey } from "@/lib/shopping/pantry-levels";
 
 export type PantryLevelChipsProps = {
   itemName: string; grams: number | null; fullGrams: number | null; selectedLevel?: PantryLevelKey | null;
@@ -18,9 +18,9 @@ export default function PantryLevelChips({
 }: PantryLevelChipsProps) {
   const idBase = useId().replace(/:/g, "");
   const [pending, setPending] = useState<PantryLevelKey | null>(null);
-  const [packText, setPackText] = useState(() => (fullGrams ?? grams) ? String(Math.round((fullGrams ?? grams)!)) : "");
+  const [packText, setPackText] = useState(() => (fullGrams ?? grams) ? String(keepGrams((fullGrams ?? grams)!)) : "");
   const [customOpen, setCustomOpen] = useState(false);
-  const [customText, setCustomText] = useState(() => (grams !== null ? String(Math.round(grams)) : ""));
+  const [customText, setCustomText] = useState(() => (grams !== null ? String(keepGrams(grams)) : ""));
   const active = pending ?? (selectedLevel !== undefined ? selectedLevel : nearestLevel(grams, fullGrams));
 
   const pick = (level: PantryLevelKey) => {
@@ -30,26 +30,26 @@ export default function PantryLevelChips({
     }
     const typed = packOnApply && pending !== null; // An open box can hold a size that is not saved yet.
     if (!typed && level === "full" && grams !== null && grams > 0) {
-      setPending(null); onSelectLevel("full", Math.round(grams), Math.round(grams)); return;
+      setPending(null); onSelectLevel("full", keepGrams(grams), keepGrams(grams)); return;
     }
-    setPending(level); if (!typed) setPackText(grams !== null && grams > 0 ? String(Math.round(grams)) : "");
+    setPending(level); if (!typed) setPackText(grams !== null && grams > 0 ? String(keepGrams(grams)) : "");
   };
   const applyPack = (raw: string, close: boolean) => {
     setPackText(raw); const n = Number(raw.trim());
     if (!pending || !Number.isFinite(n) || n <= 0) return;
-    onSelectLevel(pending, gramsForLevel(Math.round(n), pending), Math.round(n));
+    onSelectLevel(pending, gramsForLevel(keepGrams(n), pending), keepGrams(n));
     if (close) setPending(null);
   };
   const saveCustom = () => {
     if (!onCustomGrams) return;
     const raw = customText.trim(); if (!raw) { onCustomGrams(null); setCustomOpen(false); return; }
-    const n = Number(raw); if (Number.isFinite(n) && n >= 0) { onCustomGrams(Math.round(n)); setCustomOpen(false); }
+    const n = Number(raw); if (Number.isFinite(n) && n >= 0) { onCustomGrams(keepGrams(n)); setCustomOpen(false); }
   };
   const box = (id: string, label: string, ph: string, val: string,
     set: (v: string) => void, go: () => void, cta: string, off: boolean) => (
     <div className="flex flex-wrap items-end gap-2">
       <label htmlFor={id} className="flex flex-1 flex-col gap-1 text-tiny text-muted">{label}
-        <input id={id} type="text" inputMode="numeric" placeholder={ph} value={val} disabled={disabled}
+        <input id={id} type="text" inputMode="decimal" placeholder={ph} value={val} disabled={disabled}
           onChange={(e) => set(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); go(); } }}
           className="well min-h-11 px-3 text-caption text-charcoal" /></label>
       <Button type="button" variant="secondary" size="sm" disabled={off} onClick={go}>{cta}</Button>
@@ -63,7 +63,7 @@ export default function PantryLevelChips({
         <span>{o.label}</span></button>)}
       <button type="button" className="min-h-11" disabled={disabled} aria-pressed={customOpen} onClick={() => {
         setPending(null); if (onFocusCustom) { onFocusCustom(); return; }
-        setCustomText(grams !== null ? String(Math.round(grams)) : ""); setCustomOpen((o) => !o);
+        setCustomText(grams !== null ? String(keepGrams(grams)) : ""); setCustomOpen((o) => !o);
       }}><span>Custom g</span></button>
     </div>
     {pending && box(`${idBase}-pack`, "Full pack size? (g)", "e.g. 400", packText,

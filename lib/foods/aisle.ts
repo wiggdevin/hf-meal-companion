@@ -31,6 +31,8 @@ const HOUSEHOLD = new RegExp(`\\b(?:${[
 ].join("|")})\\b`);
 /** Paper towels, soap, cat food: on the list, and nothing to eat. */
 export const isHousehold = (name: string): boolean => HOUSEHOLD.test(normalName(name));
+/** The whole name is the household item: "razor clams" and "salmon in foil" only mention one. */
+export const isOnlyHousehold = (name: string): boolean => HOUSEHOLD.exec(normalName(name))?.[0] === normalName(name);
 const normalName = (name: string) => name.trim().toLowerCase().replace(/[’']/g, "").replace(/\s+/g, " ");
 /** "Bananas", "Sweet potatoes": the plain food behind a name, so a shopper's word finds the table's row. */
 const plainName = (name: string) => foldPlural(baseFoodName(name));
