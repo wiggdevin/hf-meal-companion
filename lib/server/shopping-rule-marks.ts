@@ -14,15 +14,13 @@ import { evidenceKey, UNAVAILABLE_CONTEXT, withShoppingRuleMarks, type MarkableI
 import type { RuleMark } from "@/lib/types";
 
 type RefItem = { foodRefId: string; catalogFoodRevisionId: number | null };
-/** `avoid` is null when a part of the Avoid list could not be read; `knownAvoid` then holds the parts that were. */
-type LoadedContext = ShoppingRuleContext & { knownAvoid?: ShoppingAvoid };
 /** Long enough for two retries of the database client (1 + 2 s), short enough for the phone, which waits 6 s for the list. */
 const RULE_NAMES_MS = 4_500;
 const logFailure = (stage: "rules" | "avoid" | "evidence" | "context", error: unknown): void =>
   console.warn(`[shopping-rule-marks] ${stage} read failed; marking from what is known`, { error: errMsg(error, String(error)).slice(0, 200) });
 
 export async function loadShoppingRuleContext(client: SupabaseClient, userId: string,
-  items: readonly MarkableItem[], asOf: Date = new Date()): Promise<LoadedContext> {
+  items: readonly MarkableItem[], asOf: Date = new Date()): Promise<ShoppingRuleContext> {
   try {
     const reading = readPolicyProfile(client, userId, asOf);
     // Without the rules every line is already "unknown", so the marked foods alone are enough then.
@@ -37,13 +35,10 @@ export async function loadShoppingRuleContext(client: SupabaseClient, userId: st
 export async function markShoppingItems<T extends MarkableItem>(client: SupabaseClient, userId: string,
   items: readonly T[] | null | undefined): Promise<(T & { ruleMark: RuleMark | null })[]> {
   if (!Array.isArray(items) || items.length === 0) return [];
-  let context: LoadedContext;
+  let context: ShoppingRuleContext;
   try { context = await loadShoppingRuleContext(client, userId, items); }
   catch (error) { logFailure("context", error); context = UNAVAILABLE_CONTEXT; }
-  const marked = withShoppingRuleMarks(items, context);
-  if (!context.knownAvoid) return marked;
-  const known = withShoppingRuleMarks(items, { ...context, avoid: context.knownAvoid });
-  return marked.map((line, i) => (known[i].ruleMark?.verdict === "blocked" ? known[i] : line));
+  return withShoppingRuleMarks(items, context);
 }
 function refItemsOf(items: readonly MarkableItem[]): RefItem[] {
   const out = new Map<string, RefItem>();
