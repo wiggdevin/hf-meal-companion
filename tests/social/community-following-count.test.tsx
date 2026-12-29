@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "Following (N)" moves with a follow, an unfollow and a block, and takes the step back when the server refuses it.
+// "Following (N)" is the server's number, read again after each follow, unfollow and block, refused or not.
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, it } from "vitest";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
@@ -13,37 +13,81 @@ const followed = makePost({ author: makeAuthor({ isFollowing: true }) });
 const refused = () => Response.json({ error: "social_unavailable" }, { status: 503 });
 
 describe("the Following number", () => {
-  it("goes up with a follow and down with an unfollow", async () => {
-    mockSocialFetch({}, { me: makeMe(), posts: [makePost()] });
+  /** A server that holds how many the viewer follows, and answers follow and unfollow when the test says. */
+  function server(followingCount: number, post = makePost()) {
+    const held = { count: followingCount, waiting: [] as ((r: Response) => void)[] };
+    const me = () => makeMe({ profile: { ...makeMe().profile!, followingCount: held.count } });
+    mockSocialFetch({
+      profileGet: () => Response.json(me()),
+      profilePut: () => Response.json(me()),
+      interactPost: (_url, body) => body.action === "block" ? Response.json({ ok: true })
+        : new Promise<Response>((resolve) => held.waiting.push(resolve)),
+    }, { posts: [post] });
     render(<CommunityWorkspace />);
-    await count(5);
-    fireEvent.click(await screen.findByRole("button", { name: "Follow" }));
+    return held;
+  }
+  const tap = async (name: string) => fireEvent.click(await screen.findByRole("button", { name, pressed: name === "Following" }));
+  const block = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Report or block @peer_chef" }));
+    fireEvent.click(screen.getByRole("button", { name: "Block" }));
+  };
+  const answer = (held: ReturnType<typeof server>, i: number, r: Response) => act(async () => held.waiting[i]!(r));
+  const ok = () => Response.json({ ok: true });
+
+  it("goes up with a follow and down with an unfollow", async () => {
+    const held = server(5);
+    await tap("Follow");
+    held.count = 6;
+    await answer(held, 0, ok());
     await count(6);
-    fireEvent.click(screen.getByRole("button", { name: "Following", pressed: true }));
+    await tap("Following");
+    held.count = 5;
+    await answer(held, 1, ok());
     await count(5);
   });
 
-  it.each([["follow", makePost(), "Follow", 6], ["unfollow", followed, "Following", 4]] as const)(
-    "takes a refused %s back", async (_, post, button, shown) => {
-      let answer: (r: Response) => void = () => {};
-      mockSocialFetch({ interactPost: () => new Promise<Response>((resolve) => { answer = resolve; }) }, { me: makeMe(), posts: [post] });
-      render(<CommunityWorkspace />);
-      fireEvent.click(await screen.findByRole("button", { name: button, pressed: button === "Following" }));
-      await count(shown);
-      await act(async () => answer(refused()));
+  it.each([["follow", makePost(), "Follow"], ["unfollow", followed, "Following"]] as const)(
+    "stays when a %s is refused", async (_, post, button) => {
+      const held = server(5, post);
+      await tap(button);
+      await answer(held, 0, refused());
+      await screen.findByRole("alert");
       await count(5);
     });
 
-  it.each([["goes down when a followed person is blocked", true, 4], ["stays when the block is refused", false, 5]] as const)(
-    "%s", async (_, ok, shown) => {
-      mockSocialFetch(ok ? {} : { interactPost: refused }, { me: makeMe(), posts: [followed] });
-      render(<CommunityWorkspace />);
-      await count(5);
-      fireEvent.click(await screen.findByRole("button", { name: "Report or block @peer_chef" }));
-      fireEvent.click(screen.getByRole("button", { name: "Block" }));
-      if (!ok) await screen.findByRole("alert");
-      await count(shown);
-    });
+  it("goes down when a followed person is blocked", async () => {
+    const held = server(5, followed);
+    await count(5);
+    held.count = 4;
+    await block();
+    await count(4);
+  });
+
+  it("is right when a follow is refused after the same person was blocked", async () => {
+    const held = server(5);
+    await tap("Follow");
+    await block();
+    await answer(held, 0, refused());
+    await count(5);
+  });
+
+  it("is right when a follow and the unfollow after it are both refused", async () => {
+    const held = server(0);
+    await tap("Follow");
+    await tap("Following");
+    await answer(held, 0, refused());
+    await answer(held, 1, refused());
+    await count(0);
+  });
+
+  it("is right when a follow is refused after the profile was saved", async () => {
+    const held = server(5);
+    await tap("Follow");
+    fireEvent.click(await screen.findByRole("button", { name: /profile/i }));
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Save profile" })); });
+    await answer(held, 0, refused());
+    await count(5);
+  });
 
   it("leaves the next account's number alone when a follow of the first fails late", async () => {
     let answer: (r: Response) => void = () => {}, me = makeMe();
@@ -51,7 +95,6 @@ describe("the Following number", () => {
       { posts: [makePost()] });
     render(<CommunityWorkspace />);
     fireEvent.click(await screen.findByRole("button", { name: "Follow" }));
-    await count(6);
     me = makeMe({ profile: { ...makeMe().profile!, publicProfileId: "prof-9", followingCount: 9 } });
     await act(async () => { unbindAccount(); markAccountReady(bindAccount(UI_USER_2)); });
     await count(9);

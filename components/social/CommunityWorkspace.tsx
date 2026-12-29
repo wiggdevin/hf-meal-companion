@@ -322,14 +322,19 @@ export default function CommunityWorkspace() {
       "Could not save recipe.", post,
     ).finally(() => savingRef.current.delete(post.id));
   };
-  const countFollow = (d: number) => setAcct((p) => p.me?.profile ? { ...p, me: { ...p.me, profile: {
-    ...p.me.profile, followingCount: Math.max(0, p.me.profile.followingCount + d),
-  } } } : p);
-  // The number is not part of the feed, so a refused request takes its step back even after the feed loaded again.
-  const sendCounted = (d: number, send: () => Promise<unknown>) => {
+  const countReadRef = useRef(0);
+  // "Following (N)" is read from the server again after each request, so no order of failures can leave it off.
+  const thenCount = (sent: Promise<unknown>) => {
     const session = epochRef.current;
-    countFollow(d);
-    return send().catch((c) => { if (epochRef.current === session) countFollow(-d); throw c; });
+    return sent.finally(() => {
+      if (epochRef.current !== session) return;
+      const read = ++countReadRef.current;
+      void getSocialMe().then(({ profile }) => {
+        if (!profile || epochRef.current !== session || countReadRef.current !== read) return;
+        const { followingCount } = profile;
+        setAcct((p) => p.me?.profile ? { ...p, me: { ...p.me, profile: { ...p.me.profile, followingCount } } } : p);
+      }).catch(() => {});
+    });
   };
   const onFollow = (post: SocialPostView) => {
     const next = !post.author.isFollowing;
@@ -338,7 +343,7 @@ export default function CommunityWorkspace() {
       p.author.publicProfileId === id ? { ...p, author: { ...p.author, isFollowing: v } } : p
     )));
     void runOpt(
-      () => set(next), () => sendCounted(next ? 1 : -1, () => interactPost(post.id, { action: next ? "follow" : "unfollow" })),
+      () => set(next), () => thenCount(interactPost(post.id, { action: next ? "follow" : "unfollow" })),
       () => set(Boolean(post.author.isFollowing)), "Could not update follow status.",
     );
   };
@@ -346,7 +351,7 @@ export default function CommunityWorkspace() {
     void runOpt(
       // The posts are hidden, not removed: a page that arrives later can hold more of them, and a failed block shows them again.
       () => setBlocked((b) => [...b, post]),
-      () => sendCounted(post.author.isFollowing ? -1 : 0, () => interactPost(post.id, { action: "block" }))
+      () => thenCount(interactPost(post.id, { action: "block" }))
         .catch((c) => { setBlocked((b) => b.filter((x) => x !== post)); throw c; }),
       () => {}, "Could not block account.",
     );
