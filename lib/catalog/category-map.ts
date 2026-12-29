@@ -54,8 +54,8 @@ const RULES: readonly Rule[] = [
   },
 ];
 
-function matches(rule: Rule, said: string, category: string): boolean {
-  const text = rule.reword?.(said) ?? said;
+function matches(rule: Rule, said: string, category: string, reworded: boolean): boolean {
+  const text = (reworded && rule.reword?.(said)) || said;
   if (!rule.description.test(rule.headOnly ? headOf(text) : text) || COMPOSED_PICKLE.test(text)) return false;
   if (rule.unprepared) {
     const plain = text.replace(/\bno\s+\w+/g, " ");
@@ -67,8 +67,9 @@ function matches(rule: Rule, said: string, category: string): boolean {
 export const isPackagedCatalogSource = (source: string | null | undefined): boolean =>
   source === "off" || source === "fdc_branded";
 
-export function policyCategoriesFor(revision: CategorizableRevision): PolicyCategoryKey[] {
+/** `reworded = false` leaves the pea wording out: what the map knew of a row before it. */
+export function policyCategoriesFor(revision: CategorizableRevision, reworded = true): PolicyCategoryKey[] {
   const text = revision.description.toLowerCase();
   const category = (revision.category ?? "").trim().toLowerCase();
-  return RULES.filter((rule) => matches(rule, text, category)).map((rule) => rule.key);
+  return RULES.filter((rule) => matches(rule, text, category, reworded)).map((rule) => rule.key);
 }
