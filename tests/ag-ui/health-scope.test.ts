@@ -24,17 +24,17 @@ async function portsFor(scopes: string[]) {
 }
 
 it("reads sleep, body and training data for a connection only when it holds health:read", async () => {
-  const ports = await portsFor(["read", "shopping:read"]);
+  const ports = await portsFor(["read", "log:write", "shopping:read"]);
   await expect(ports.bodyDays?.()).rejects.toMatchObject({ status: 403 });
   await expect(ports.training?.()).rejects.toMatchObject({ status: 403 });
   expect(ports.shopping).toBeUndefined();
 });
 it("reads the shopping list and the pantry for a connection only when it holds shopping:read", async () => {
-  const ports = await portsFor(["read", "health:read"]);
+  const ports = await portsFor(["read", "log:write", "health:read"]);
   await expect(ports.shopping?.()).rejects.toMatchObject({ status: 403 });
   expect(Object.keys(ports)).toEqual(["shopping", "busyTimes"]);
   runTurn.mockReset();
-  const all = await portsFor(["read", "health:read", "shopping:read"]);
+  const all = await portsFor(["read", "log:write", "health:read", "shopping:read"]);
   expect(Object.keys(all)).toEqual(["busyTimes"]);
   // No permission of an app covers the calendar.
   await expect(all.busyTimes?.()).rejects.toMatchObject({ status: 403 });

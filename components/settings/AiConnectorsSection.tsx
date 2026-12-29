@@ -14,7 +14,7 @@ import { ALERT, CAPTION, FIELD_LABEL, ROW_TITLE } from "./settings-styles";
 
 type Token = { id: string; label: string; scopes: TokenScope[]; revoked_at: string | null; expires_at: string | null };
 const SCOPE_NAMES: Record<TokenScope, string> = {
-  read: "Read meals, targets, health data and coach chats. Ask the coach.", "log:write": "Set water totals",
+  read: "Read meals, targets, health data and coach chats", "log:write": "Set water totals. Ask the coach (also needs read)",
   "constraints:write": "Change food and health rules", "shopping:read": "Read shopping lists", "shopping:write": "Add and check items",
   "foods:write": "Edit foods (reserved)", "health:read": "Read workouts, sleep and dynamic nutrition", "health:write": "Log workouts and sleep",
 };
@@ -109,7 +109,7 @@ export default function AiConnectorsSection() {
         <Button ref={add} onClick={() => setMinting(true)} aria-haspopup="dialog">New token</Button>
       </Disclosure>
       <div ref={connect}><Disclosure variant="row" divider title="Connect an app">
-        <p className={CAPTION}>Set MEAL_COMPANION_TOKEN privately. Claude Desktop needs mcp-remote on your PATH. Use a bearer token with read access for AG-UI.</p>
+        <p className={CAPTION}>Set MEAL_COMPANION_TOKEN privately. Claude Desktop needs mcp-remote on your PATH. AG-UI needs a token with read and log:write.</p>
         {Object.entries(connectorSnippets(window.location.origin)).map(([title, text]) => <div key={title} className="py-2">
           <div className="flex flex-wrap items-center justify-between gap-2"><span className={FIELD_LABEL}>{title}</span><Copy text={text} target={title} /></div>
           <pre className="well mt-2 whitespace-pre-wrap break-all p-3 text-tiny text-charcoal">{text}</pre>

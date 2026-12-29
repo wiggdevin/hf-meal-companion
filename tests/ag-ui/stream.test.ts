@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.stubEnv("COACH_ENABLED", "true"); vi.clearAllMocks();
   claims.mockResolvedValue({ data: { claims: { sub: account } } }); summary.mockResolvedValue(snapshot);
   readThread.mockResolvedValue({ data: null, error: null });
-  lookup.mockResolvedValue({ data: [{ id: "t", user_id: account, scopes: ["read"] }] }); turn.mockResolvedValue(reply);
+  lookup.mockResolvedValue({ data: [{ id: "t", user_id: account, scopes: ["read", "log:write"] }] }); turn.mockResolvedValue(reply);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 it("encodes SSE records cleanly and tolerates extension fields/text parts while discarding activity messages", () => {
@@ -57,7 +57,7 @@ it("streams only verified final text, authoritative state and proposed UI in ord
   expect([turn.mock.calls[0][2], turn.mock.calls[0][3], "draft" in turn.mock.calls[0][4]]).toEqual([
     account, { messageId: expect.any(String), threadId: null, text: user.content, tz: "UTC", now: expect.any(String) }, false]);
 });
-it("accepts a read PAT, keeps replay ids stable, and does not fall back to cookies", async () => {
+it("accepts a PAT with read and log:write, keeps replay ids stable, and does not fall back to cookies", async () => {
   const headers = { authorization: "Bearer fixture" }; await events(await post(input, headers));
   const newThread = turn.mock.calls[0][4].newId(); readThread.mockResolvedValue({ data: { id: newThread } });
   await events(await post(input, headers));
