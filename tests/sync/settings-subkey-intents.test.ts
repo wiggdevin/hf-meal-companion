@@ -83,8 +83,8 @@ describe("settings intent algebra (W5b-2, W3)", () => {
     expect(sub.sub?.sort()).toEqual(["water", "widget"]);
     expect(p({ diet_prefs: CONF }, [sub]).diet_prefs).toEqual({ flags: ["no_gluten"], taste: CONF.taste, widget: { ring: "p" } });
     // A cleared diet takes off what this phone showed, and nothing that another phone saved.
-    const cleared = f({ diet_prefs: OLD }, [], { diet_prefs: null });
-    expect(p({ diet_prefs: { flags: ["no_gluten", "halal"], taste: CONF.taste } }, cleared).diet_prefs)
+    const cleared = f({ diet_prefs: { ...OLD, flags: ["vegan"] } }, [], { diet_prefs: null });
+    expect(p({ diet_prefs: { flags: ["vegan", "halal"], taste: CONF.taste } }, cleared).diet_prefs)
       .toEqual({ flags: ["halal"], taste: { dislikes: ["t:bitter"] } });
     // The first diet is saved in full, and beside one that another phone saved first.
     const first = f({ diet_prefs: null }, [], { diet_prefs: OLD });

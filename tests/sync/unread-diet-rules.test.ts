@@ -371,6 +371,25 @@ describe("a diet list that cannot be read", () => {
 });
 
 describe("a diet list with a choice that this app does not know", () => {
+  const unknown = { flags: ["no_beef", "future_rule"], text: "x" };
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["a save with no rules", () => setFlags([])],
+    ["a clear of every diet preference", () => editSettings(h, () => ({ diet_prefs: null }))],
+  ])("keeps that choice and takes off the known one after %s, also offline and after a switch", async (_name, edit) => {
+    const [a, b] = [casServer(withDiet(unknown)), casServer(withDiet(SAVED))];
+    h = await resetTestAccount(USER_A);
+    await sync(a, 1);
+    await edit();
+    await pushOutbox(h, { fetchFn: offline });
+    h = await resetTestAccount(USER_B);
+    await sync(b, 1);
+    expect(diet(b)).toEqual(SAVED);
+    h = await resetTestAccount(USER_A);
+    await later(() => sync(a));
+    expect((diet(a) as { flags: unknown }).flags).toEqual(["future_rule"]);
+  });
+
   const mixed = { flags: ["no_beef", 7], text: "x" };
 
   it.each<[string, () => Promise<unknown>]>([

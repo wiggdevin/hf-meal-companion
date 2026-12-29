@@ -1,4 +1,5 @@
 /** Pure `user_settings` intent/baseline algebra: one unsent op, frozen generation on send, never promote legacy ops. */
+import { normalizePreferenceFlags } from "../profile/onboarding-state";
 import type { OutboxOp } from "./idb";
 import type { SyncOp } from "./types";
 
@@ -84,7 +85,9 @@ function applyIntent(current: unknown, intent: SettingsIntent): unknown {
   for (const k of intent.sub) {
     if (k === "flags" && intent.flags) {
       // A stored list that cannot be read holds foods back. Only an edit that adds a rule replaces it.
-      if (next.flags === undefined || isStrArr(next.flags) || intent.flags.add.length > 0) next.flags = applyDelta(next.flags, intent.flags, Infinity);
+      // A name that this app does not know also holds foods back, and is never taken off.
+      const remove = intent.flags.remove.filter((f) => normalizePreferenceFlags([f]).length === 1);
+      if (next.flags === undefined || isStrArr(next.flags) || intent.flags.add.length > 0) next.flags = applyDelta(next.flags, { add: intent.flags.add, remove }, Infinity);
     } else if (!has(intent.value, k)) delete next[k];
     else if (k === "taste" && intent.delta) next.taste = { dislikes: applyDelta(isObj(next.taste) ? next.taste.dislikes : undefined, intent.delta, SET_CAPS.tasteDislikes) };
     else next[k] = intent.value[k];
