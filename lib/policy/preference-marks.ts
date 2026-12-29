@@ -1,4 +1,5 @@
 /** Deterministic preference-flag marks for evaluatePolicy (no Jev facet reads). */
+import { listedForLowFodmap } from "@/lib/policy/category-marks";
 import { dietFacetOutcome, facetHeld, type DietEvidence } from "@/lib/policy/diet-evidence";
 import { FACET_RULES, type FacetOutcome, type PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 
@@ -8,7 +9,7 @@ export function preferenceMarks(
   flags: readonly PolicyPreferenceFlag[], verified: ReadonlySet<PolicyPreferenceFlag>, e: DietEvidence,
 ): PreferenceMark[] {
   const tags = e.allergenTags?.map(normalize) ?? null;
-  // Stored categories only: name-derived lists are for bans, never for clearing.
+  // Only stored categories can clear: name-derived lists are for bans.
   const categories = e.category?.map(normalize) ?? null;
   const marks: PreferenceMark[] = [];
   for (const flag of flags) {
@@ -19,8 +20,9 @@ export function preferenceMarks(
       if (det?.source === "category") {
         marks.push({
           facet: rule.facet, source: "category",
-          outcome: categories === null ? "unknown"
-            : categories.some((item) => det.keys.map(normalize).includes(item)) ? "present" : "absent",
+          outcome: categories?.some((item) => det.keys.map(normalize).includes(item))
+            || listedForLowFodmap(rule.facet as "onion_garlic" | "beans", e) ? "present"
+            : categories === null ? "unknown" : "absent",
         });
         continue;
       }

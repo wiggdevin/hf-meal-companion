@@ -1,5 +1,6 @@
 /** A photographed label is read with the same allergen words as every other food. */
 import { expect, it } from "vitest";
+import { allergenTagsFromIngredients } from "@/lib/capture/propose";
 import type { LabelNutrients } from "@/lib/ai/schemas";
 import { groundItem, labelFoodOf } from "@/lib/server/capture";
 import { rowsClient } from "./_ports_helpers";
@@ -62,6 +63,16 @@ it.each([
   "Oats, honey. This product is not gluten free.", "Oats, honey. Not gluten-free.", "Oats, honey. May not be gluten free.", "Oats, honey. This isn't gluten free.",
   "Oats, honey. Cannot be called gluten free.", "Oats, honey. Non gluten free.", "Oats, honey. Never gluten-free.", "Oats, honey. NOT GLUTEN FREE.",
   "Oats, honey. Unsuitable for gluten-free diets.", "Oats, honey. Unsuitable for people on a gluten-free or wheat-free diet.", "Oats, honey. UNSUITABLE FOR A GLUTEN FREE DIET.",
+  // The statement wraps over two lines of the label.
+  "Oats, honey. Unsuitable for people on a\ngluten-free diet.", "Oats, honey. Unsuitable for people with coeliac disease or\r\non a gluten-free diet.",
+  "Oats, honey. UNSUITABLE FOR PEOPLE\nON A GLUTEN FREE DIET.", "Oats, honey. Unsuitable for\n gluten-free diets.", "Oats, honey. Unsuitable for people who follow\nor need a gluten-free diet.",
+  "Oats, honey. Unsuitable\nfor gluten-free diets.", "Oats, honey. Unsuitable for people following\na gluten-free diet.",
 ])("gluten in %s is named", async (text) => {
   expect(await read("gluten", text)).toEqual([...BLOCKED, ["gluten"]]);
+});
+
+it("reads a long run of joining words over many lines quickly", () => {
+  const started = performance.now();
+  allergenTagsFromIngredients(`Unsuitable for ${"or\non ".repeat(26)}x`);
+  expect(performance.now() - started).toBeLessThan(500);
 });

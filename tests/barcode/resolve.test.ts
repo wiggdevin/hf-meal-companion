@@ -129,9 +129,13 @@ describe("resolveBarcode", () => {
 
     const clean = await ok(cached({
       description: "Onions, raw", category: "Vegetables and Vegetable Products", policy_categories: [],
-      catalog_ingredients: [ing(1, "Onion", [], "Onion, water, salt.")],
+      catalog_ingredients: [ing(1, "Vegetable", [], "Vegetable, water, salt.")],
     }).client);
     expect(clean.match.policy.verdict).toBe("unverified");
+    // The stored categories clear the name. They do not clear an ingredient list that names a banned food.
+    const listed = await ok(cached({ description: "Onions, raw", policy_categories: [],
+      catalog_ingredients: [ing(1, "Onion", [], "Onion, water, salt.")] }).client);
+    expect(listed.match.policy).toMatchObject({ verdict: "blocked", reason: "category:onion_garlic" });
     expect(clean.match.policy.allergens?.map((f) => f.outcome)).toEqual(["unknown", "absent", "unknown"]);
     expect(clean.match.policy.allergens?.[1].text).toBe("No dairy listed on the label");
     expect(clean.match.policy.allergens?.[0].text).toMatch(/^No gluten listed, but labels need not/);
