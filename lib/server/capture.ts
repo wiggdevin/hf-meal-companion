@@ -286,6 +286,13 @@ const unproven = (r: GroundResult): GroundResult => {
     grounded: { ...r.grounded, alternatives: r.grounded.alternatives.map((a) => (a.policy ? { ...a, policy: held(a.policy) } : a)) } };
 };
 
+/** A save takes 30 tags. One the label's own text still shows is judged from that text, so it can be left out; no other can. */
+function savable(food: NonNullable<ProposeResponse["labelFood"]>): NonNullable<ProposeResponse["labelFood"]> {
+  let over = food.allergenTags.length - 30;
+  const shown = (tag: string) => deriveEvidence(tag, { ingredientsText: food.ingredientsText, labelComplete: false }).level === "listed";
+  return { ...food, allergenTags: food.allergenTags.filter((tag) => !(over > 0 && shown(tag) && over--)) };
+}
+
 const rulesVersionOf = (client: SupabaseClient, userId: string): Promise<number | null> =>
   readRulesToken(client, userId).then((token) => token.rulesVersion, () => null);
 
@@ -310,7 +317,7 @@ export async function proposeDraft(
   const claimId = claim.kind === "claimed" ? claim.claimId : null;
   try {
     const { response, rulesVersion } = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead, rules });
-    // A draft kept with no version still guards a second save, and is never shown again.
+    // A draft that never settled says not verified. It keeps the first version read, so a repeat cannot open a second one.
     if (claimId) await storeDraft(admin, key, claimId, response, rulesVersion);
     return response;
   } catch (error) { if (claimId) await releaseClaim(admin, key, claimId); throw error; }
@@ -370,7 +377,7 @@ async function proposeClaimed(
     draftId: path ? (draftIdFromPath(path) ?? randomUUID()) : randomUUID(),
     method: req.method, spend: { usedToday: caps.usedToday, softCap: caps.soft },
     notes: caps.state === "warn" ? ["You’ve logged a lot today. A few more and quick logging pauses until tomorrow; you can still add foods by hand."] : [],
-    timings: { model: modelMs, ground: groundMs }, ...(labelFood ? { labelFood } : {}),
+    timings: { model: modelMs, ground: groundMs }, ...(labelFood ? { labelFood: savable(labelFood) } : {}),
   }, deterministicSanity);
   const advice = await (deps.adviseRoles ?? ((ids) => adviseDraftFoodRoles(client, userId, ids)))(
     draft.items.map((item) => item.foodRefId)).catch(() => new Map<string, MealComponentRoleAdvice>());
@@ -378,5 +385,5 @@ async function proposeClaimed(
     const roleAdvice = item.foodRefId ? advice.get(item.foodRefId) : undefined;
     return roleAdvice ? { ...item, roleAdvice } : item;
   });
-  return { response: { ...draft, items, provenance: byModel(purpose) }, rulesVersion: settled ? rulesVersion : null };
+  return { response: { ...draft, items, provenance: byModel(purpose) }, rulesVersion: settled ? rulesVersion : await c.rules };
 }

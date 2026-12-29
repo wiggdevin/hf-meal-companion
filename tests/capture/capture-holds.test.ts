@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureItem, LabelNutrients } from "@/lib/ai/schemas";
 import { applyEdits, swapEdit } from "@/lib/capture-client";
 import type { ScoredHit } from "@/lib/capture/grounding";
-import { deterministicSanity } from "@/lib/log/sanity-deterministic";
 import type { DraftItem } from "@/lib/capture/types";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { groundItem, labelFoodOf, proposeDraft } from "@/lib/server/capture";
+import { judgeFood, type VerdictProfile } from "@/lib/server/policy-profile";
 import { rowsClient } from "@/tests/server/_ports_helpers";
 import { BASE_HIT as HIT, BASE_REQ as REQ, BASE_RULES as RULES, makeProposeDb, sizedPng, uId } from "./_helpers";
 
@@ -60,15 +60,27 @@ describe("food rules whose version does not settle", () => {
     });
     return { fake: makeProposeDb(opts), wrap };
   };
-  it.each(["unreadable", "moving"] as const)("marks nothing allowed and keeps no rules version: %s", async (kind) => {
+  it.each(["unreadable", "moving"] as const)("marks nothing allowed: %s", async (kind) => {
     const { fake, wrap } = unsettled(kind);
     expect((await run(fake, wrap(CERTAIN))).items[0].policy?.verdict).toBe("unverified");
-    expect(fake.attempts.at(-1)?.row?.draft).toMatchObject({ rulesVersion: null });
+    // The first version read is kept, so a rule change still drops the draft.
+    expect(fake.attempts.at(-1)?.row?.draft).toMatchObject({ rulesVersion: kind === "moving" ? 4 : null });
     const pick = unsettled(kind);
     expect((await run(pick.fake, pick.wrap([HIT]))).items[0].alternatives[0].policy?.verdict).toBe("unverified");
     const scan = unsettled(kind);
     const draft = await labelRun(scan.fake, scan.wrap(CERTAIN));
     expect(draft.items[0].policy?.verdict).toBe("unverified");
+  });
+  it("repeats the draft once the reads recover, so only one meal can be saved", async () => {
+    const opts: Parameters<typeof makeProposeDb>[0] = { ledger: true, constraints: OPEN, rulesRev: 4 };
+    const fake = makeProposeDb(opts), search = searchOf(CERTAIN);
+    const answer = await search();
+    search.mockImplementationOnce(async () => { opts.rulesRev = "error"; return answer; });
+    const first = await run(fake, search);
+    expect(first.items[0].policy?.verdict).toBe("unverified");
+    opts.rulesRev = 4;
+    expect(await run(fake, search)).toEqual(first);
+    expect(capture).toHaveBeenCalledTimes(1);
   });
   it("leaves a block standing", async () => {
     const fake = makeProposeDb({ constraints: { ...RULES, avoid_allergens: ["egg"] }, rulesRev: "error" });
@@ -167,40 +179,33 @@ it("a doubtful match cannot hide a banned group in the person's own words", asyn
   expect((await say("Hummus")).verdict).toBe("unverified");
 });
 
-it("drops a portion size notice once the grams change, and keeps the others", () => {
-  const warning = (kind: string, level: string) => ({ kind, level, itemId: "1", message: "m" });
-  const item = { seq: 1, label: "Rice", foodRefId: "f", grams: 2500, qty: 1, unit: "g", portionId: null, confidence: 0.9,
-    policy: { verdict: "unverified" }, alternatives: [], autoResolved: true,
-    sanity: { status: "warn", warnings: [warning("portion", "implausible"), warning("not_food", "not_food")] } } as unknown as DraftItem;
-  const levels = (grams?: number) => (applyEdits([item], grams === undefined ? {} : { 1: { grams } })[0] as unknown as
-    { sanity: { warnings: { level: string }[] } }).sanity.warnings.map((w) => w.level);
-  expect(levels()).toEqual(["implausible", "not_food"]);
-  expect(levels(150)).toEqual(["not_food"]);
-  expect(levels(2400)).toEqual(["implausible", "not_food"]);
+it("keeps every size notice after an edit or a swap, since nothing judges the new amount", () => {
+  const warnings = ["implausible", "far_too_large", "far_too_small", "tiny"].map((level) => ({ kind: "portion", level, itemId: "1", message: "m" }));
+  const item = { seq: 1, label: "Stew", foodRefId: "f", grams: 600, qty: 1, unit: "g", portionId: null, confidence: 0.9,
+    policy: { verdict: "unverified" }, autoResolved: true, sanity: { status: "warn", warnings },
+    alternatives: [{ foodRefId: "g", label: "Soup", grams: 100 }] } as unknown as DraftItem;
+  for (const patch of [{ grams: 599 }, { grams: 5000 }, swapEdit(item as never, item.alternatives[0])]) {
+    expect((applyEdits([item], { 1: patch })[0] as unknown as { sanity: { warnings: unknown[] } }).sanity.warnings).toEqual(warnings);
+  }
 });
 
-it("keeps a portion size notice that is still true after an edit or a swap", () => {
-  const kcal = deterministicSanity({ itemId: "1", food: { name: "Stew" }, amounts: { gramsPerServing: 500, kcalPerServing: 3500 } }).warnings;
-  const heavy = deterministicSanity({ itemId: "1", food: { name: "Stew" }, amounts: { gramsPerServing: 2500, kcalPerServing: null } }).warnings;
-  const tiny = deterministicSanity({ itemId: "1", food: { name: "Salt" }, amounts: { gramsPerServing: 1, kcalPerServing: null } }).warnings;
-  const base = { seq: 1, label: "Stew", foodRefId: "f", qty: 1, unit: "g", portionId: null, confidence: 0.9,
-    policy: { verdict: "unverified" }, autoResolved: true };
-  const kept = (grams: number, warnings: unknown[], edit: Record<string, unknown>, swapGrams = 100) => {
-    const item = { ...base, grams, sanity: { status: "warn", warnings },
-      alternatives: [{ foodRefId: "g", label: "Soup", grams: swapGrams }] } as unknown as DraftItem;
-    const patch = "swap" in edit ? swapEdit(item as never, item.alternatives[0]) : edit;
-    return (applyEdits([item], { 1: patch })[0] as unknown as { sanity: { warnings: unknown[] } }).sanity.warnings.length;
-  };
-  expect(kept(500, kcal, { grams: 490 })).toBe(1);
-  // Another food of the same mass may hold as many calories, and the draft screen cannot tell.
-  expect(kept(500, kcal, { swap: true })).toBe(1);
-  expect(kept(600, kcal, { swap: true }, 600)).toBe(1);
-  const large = [{ kind: "portion", level: "far_too_large", itemId: "1", message: "m" }];
-  expect(kept(600, large, { swap: true }, 600)).toBe(1);
-  expect(kept(600, large, { swap: true }, 100)).toBe(0);
-  expect(kept(2500, heavy, { swap: true }, 2500)).toBe(1);
-  expect(kept(2500, heavy, { swap: true }, 100)).toBe(0);
-  expect(kept(2500, heavy, { grams: 150 })).toBe(0);
-  expect(kept(1, tiny, { grams: 1.5 })).toBe(1);
-  expect(kept(1, tiny, { grams: 20 })).toBe(0);
+it("a label never sends more tags than a save takes, and the one only search found stays", async () => {
+  const own = Array.from({ length: 30 }, (_, i) => `custom${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`);
+  const rules = { ...RULES, avoid_allergens: [...own, "egg"] };
+  const hit = { ...TOP, score: 0.97, policy: { verdict: "blocked", reason: "allergen:egg",
+    allergens: [{ allergen: "egg", outcome: "present", text: "Contains egg", checkable: false }] } };
+  const ingredientsText = `Rice, ${own.join(", ")}.`;
+  const draft = await run(makeProposeDb({ constraints: rules }), searchOf([hit, { ...NEXT, score: 0.4 }]), {
+    runCapture: async () => ({ name: "Rice crackers", servingGrams: 50, per100g: {}, ingredientsText }),
+    fetchOwnedObject: async () => ({ bytes: sizedPng(10, 10), mimeType: "image/png" }),
+  }, { method: "label", localDate: "2026-09-11", tz: "America/New_York", slot: "meal-1", mediaPath: `media/u1/${uId(2)}.png` });
+  const card = draft.labelFood!;
+  expect(card.allergenTags).toHaveLength(30);
+  expect(card.allergenTags).toContain("egg");
+  expect(card.allergenWarnings).toContainEqual(expect.objectContaining({ allergen: "egg", outcome: "present" }));
+  // The one left out is still in the saved text, so the saved food stays blocked for it.
+  const [left] = own.filter((k) => !card.allergenTags.includes(k));
+  const profile = { ...NONE, avoid_allergens: [left] } as VerdictProfile;
+  expect(judgeFood(profile, { foodRefId: null, foodName: card.name, allergenTags: card.allergenTags, category: null,
+    onEatsList: false, onAvoidList: false, ingredientsText: card.ingredientsText ?? null, packaged: true }).verdict).toBe("blocked");
 });
