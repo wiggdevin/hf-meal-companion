@@ -163,6 +163,13 @@ describe("the slot editor's list of what was had", () => {
     expect(screen.getByText("Not verified")).toBeTruthy();
   });
 
+  it("describes a line only when a note is shown on it", async () => {
+    state.detail = detail({ verdict: "allowed" });
+    add();
+    fireEvent.click(await screen.findByRole("button", { name: "That is what I had" }));
+    expect(screen.getByRole("button", { name: "Change Milk" }).getAttribute("aria-describedby")).toBeNull();
+  });
+
   it("keeps the off-plan words after the grams step", async () => {
     add();
     fireEvent.click(await screen.findByRole("button", { name: "That is what I had" }));

@@ -126,20 +126,21 @@ export default function EditSlotSheet({
           <p className={LABEL}>What you actually had</p>
           {!working.length && <Notice tone="neutral" title="Nothing in this slot." />}
           <div className="flex flex-col gap-2">
-            {working.map((c, i) => (
-              <div key={`${c.name}-${i}`} className="flex items-center gap-2">
+            {working.map((c, i) => {
+              const noted = marks[i] || verdicts[c.name]?.offPlan.length || verdicts[c.name]?.unverified;
+              return <div key={`${c.name}-${i}`} className="flex items-center gap-2">
                 <StepBtn ariaLabel={c.qty > 1 ? `One less ${c.name}` : `Take ${c.name} off`} onClick={() => setWorking((w) => stepComponent(w, i, -1))}>−</StepBtn>
-                <button type="button" aria-label={`Change ${c.name}`} aria-describedby={marks[i] || verdicts[c.name] ? `${markId}-${i}` : undefined}
+                <button type="button" aria-label={`Change ${c.name}`} aria-describedby={noted ? `${markId}-${i}` : undefined}
                   onClick={() => setPicking(i)} className={`tap flex min-w-0 flex-1 flex-col gap-0.5 px-3.5 py-2.5 text-left ${ROW}`}>
                   <span className="truncate text-caption font-normal">{c.name}</span>
                   <span className={`truncate tabular-nums ${META}`}>{fmtQty(c.qty)} {c.unit} · {Math.round(c.macros.kcal)} kcal</span>
-                  {(marks[i] || verdicts[c.name]) && <span id={`${markId}-${i}`} className="flex flex-wrap gap-1.5 pt-1 empty:hidden">
+                  {!!noted && <span id={`${markId}-${i}`} className="flex flex-wrap gap-1.5 pt-1 empty:hidden">
                     <RuleMark mark={marks[i]} />{verdicts[c.name] && <VerdictTags {...verdicts[c.name]} />}
                   </span>}
                 </button>
                 <StepBtn ariaLabel={`One more ${c.name}`} onClick={() => setWorking((w) => stepComponent(w, i, 1))}>+</StepBtn>
-              </div>
-            ))}
+              </div>;
+            })}
           </div>
           <Button className="self-start" onClick={() => setPicking("add")}>Add something</Button>
           <div className="flex items-baseline justify-between pt-1">
