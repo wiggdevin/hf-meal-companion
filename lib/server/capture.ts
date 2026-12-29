@@ -131,6 +131,10 @@ const banned = (categories: readonly string[], p: VerdictProfile) => {
 const hasFoodRule = (p: ConstraintProfile): boolean => [p.avoid_allergens, p.banned_categories, p.avoid_food_ref_ids,
   p.conditions, p.custom_rules, p.profileIds, profileFacets(p)].some((rules) => (rules?.length ?? 0) > 0);
 
+/** With the Avoid list not read in full, nothing says the food is off it. */
+const heldForAvoid = (verdict: PolicyVerdict, avoidUnread: boolean): PolicyVerdict =>
+  avoidUnread && verdict.verdict === "allowed" ? { ...verdict, verdict: "unverified" } : verdict;
+
 /** A certain match is the food that search judged, so a block stays, also when no reference could be made for it. A label may
  *  answer what search left open, but not whether the food is on Avoid. */
 function asStrictAsSearch(judged: PolicyVerdict, searched: PolicyVerdict | undefined, fromLabel: boolean, avoidUnread: boolean): PolicyVerdict {
@@ -143,7 +147,7 @@ function asStrictAsSearch(judged: PolicyVerdict, searched: PolicyVerdict | undef
   }
   if (judged.verdict === "unverified") return judged;
   if (searched?.verdict === "unverified" && !fromLabel) return searched;
-  return avoidUnread ? { ...judged, verdict: "unverified" } : judged;
+  return heldForAvoid(judged, avoidUnread);
 }
 
 export async function groundItem(
@@ -206,7 +210,8 @@ export async function groundItem(
     foodBrand: label?.brand ?? item.brand ?? top?.brand ?? null,
     packaged: label !== null || other || isPackagedCatalogSource(top?.source),
   });
-  const judged = other ? own : asStrictAsSearch(own, top?.policy, label !== null, found.avoidUnread === true);
+  const avoidUnread = found.avoidUnread === true;
+  const judged = other ? heldForAvoid(own, avoidUnread) : asStrictAsSearch(own, top?.policy, label !== null, avoidUnread);
   return {
     grounded: { foodRefId, catalogFoodRevisionId: foodRefId && picked ? picked.hit.revisionId : null,
       grams, portionId, alternatives, autoResolved: picked?.autoResolved ?? false },

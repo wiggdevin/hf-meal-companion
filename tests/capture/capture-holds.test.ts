@@ -1,0 +1,41 @@
+/** Capture drafts: each case here holds or blocks more, or keeps the person's own edit. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CaptureItem, LabelNutrients } from "@/lib/ai/schemas";
+import type { ScoredHit } from "@/lib/capture/grounding";
+import type { ConstraintProfile } from "@/lib/policy/constraints";
+import { groundItem, labelFoodOf, proposeDraft } from "@/lib/server/capture";
+import { rowsClient } from "@/tests/server/_ports_helpers";
+import { BASE_HIT as HIT, BASE_REQ as REQ, BASE_RULES as RULES, makeProposeDb, sizedPng, uId } from "./_helpers";
+
+const ITEM: CaptureItem = { label: "Rice crackers", grams: 40, qty: 1, unit: "whole", confidence: 0.9 };
+const TOP: ScoredHit = { catalogFoodId: 7, revisionId: 70, description: "Rice crackers", brand: null, score: 0.7 };
+const NEXT: ScoredHit = { ...TOP, catalogFoodId: 8, revisionId: 80, description: "Corn crackers", score: 0.69 };
+const LABEL = { name: "Rice crackers", servingGrams: 40, per100g: { energy_kcal: 200 }, ingredientsText: "Rice, salt." } as LabelNutrients;
+const NONE: ConstraintProfile = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [] };
+const db = () => rowsClient({}, async () => ({ data: "ref-1", error: null }));
+const find = (hits: ScoredHit[], extra: object = {}) =>
+  (async () => ({ hits, queryClass: "generic" as const, catalogVersion: "v1", autoResolve: null, ...extra })) as never;
+const ground = (profile: ConstraintProfile, hits: ScoredHit[], label: LabelNutrients | null = LABEL, item = ITEM, extra: object = {}) =>
+  groundItem(db(), "u1", item, label, profile, find(hits, extra));
+
+const capture = vi.fn(async () => ({ items: [{ label: "eggs", grams: 100, qty: 2, unit: "whole", confidence: 0.8 }], notes: [] }));
+const searchOf = (hits: unknown[]) => vi.fn(async () => ({ hits, queryClass: "generic", autoResolve: null, catalogVersion: "v1" }));
+const CERTAIN = [{ ...HIT, score: 0.96 }, { ...HIT, catalogFoodId: 8, revisionId: 80, description: "Egg, white, raw", score: 0.6 }];
+const run = (fake: ReturnType<typeof makeProposeDb>, searchFoods: unknown = searchOf(CERTAIN), deps: object = {}, req: unknown = REQ) =>
+  proposeDraft(fake.client, fake.client, "u1", req as never, { runCapture: capture, searchFoods, ...deps } as never);
+const OPEN = { ...RULES, avoid_allergens: [] };
+const labelRun = (fake: ReturnType<typeof makeProposeDb>, searchFoods: unknown) => run(fake, searchFoods, {
+  runCapture: async () => ({ name: "Eggs", servingGrams: 50, per100g: {}, ingredientsText: "Egg." }),
+  fetchOwnedObject: async () => ({ bytes: sizedPng(10, 10), mimeType: "image/png" }),
+}, { method: "label", localDate: "2026-09-11", tz: "America/New_York", slot: "meal-1", mediaPath: `media/u1/${uId(2)}.png` });
+
+beforeEach(() => {
+  vi.unstubAllEnvs(); vi.stubEnv("CAPTURE_METHODS", "text,label"); capture.mockClear();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+
+it("an uncertain label match says not verified when the Avoid list was not read", async () => {
+  expect((await ground(NONE, [TOP, NEXT])).verdict.verdict).toBe("allowed");
+  expect((await ground(NONE, [TOP, NEXT], LABEL, ITEM, { avoidUnread: true })).verdict.verdict).toBe("unverified");
+});
