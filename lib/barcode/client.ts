@@ -26,7 +26,7 @@ export type ScanRequest = { id: number; data: ImageData };
 export type ScanReply = { id: number; results: { text: string; format: string }[]; error?: true };
 /** `verdictEpoch` moves when any answer of the server names newer rules, also a change made on another phone. */
 export type ScanRulesStamp = { rulesEpoch: number; membershipEpoch: number; verdictEpoch: number };
-export const SCAN_FORMATS = ["EAN-8", "UPC-A", "UPC-E", "EAN-13", "ITF", "Code128"] as const;
+export { SCAN_FORMATS } from "@/lib/barcode/formats";
 
 export class ScanUnavailable extends Error {
   constructor(public gtin14: string, public retryAfterMs?: number) { super("The scan service is unreachable."); this.name = "ScanUnavailable"; }
