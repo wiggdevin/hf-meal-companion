@@ -23,6 +23,7 @@ const CONCENTRATE = /\b(powder|mix|dried|dry|concentrate|instant)\b/i;
 const CONCENTRATE_PORTIONS = 5;
 /** A cup of these is no usual serving, and neither is any other amount: only the person knows. */
 const SWEETENER = /\b(?:sugars?|honey|syrups?)$/;
+const RAW = /\b(?:raw|uncooked)\b/i;
 
 export async function groundNamedFood(
   userId: string, name: string, itemGrams: number | null, profile: ConstraintProfile,
@@ -85,7 +86,9 @@ async function groundItem(
     return { question: `Your saved "${sanitizeText(item.name)}" is missing some nutrition facts — what should I log it as?` };
   }
   const hasPortion = (hit.portionGrams ?? 0) > 0;
-  if (item.grams === undefined && (SWEETENER.test(headOf(hit.name.toLowerCase())) || (!first.portionGrams && CONCENTRATE.test(hit.name)))) {
+  // A raw food beside a portioned row of another preparation: a usual serving of the raw one could be twice what was eaten.
+  const whichWasWeighed = !sized && RAW.test(hit.name) && usable.some((r) => (r.portionGrams ?? 0) > 0 && !samePreparation(first, r));
+  if (item.grams === undefined && (whichWasWeighed || SWEETENER.test(headOf(hit.name.toLowerCase())) || (!first.portionGrams && CONCENTRATE.test(hit.name)))) {
     return { question: `How much ${sanitizeText(hit.name)}?` };
   }
   const itemGrams = item.grams ?? (hasPortion ? hit.portionGrams! : usualServing(hit));

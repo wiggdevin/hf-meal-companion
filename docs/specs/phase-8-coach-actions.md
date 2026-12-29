@@ -26,8 +26,8 @@ In:
    same client write paths (delete the extra / restore the previous override).
 7. A missing quantity — when the model cannot state grams for an item it sends `0`, and the server
    takes the household portion or a usual serving (F-119). The reply names the logged amount. Sugar,
-   honey, syrup, a powder or dried food without its own portion, or an own food without nutrition
-   facts gets ONE question and no action.
+   honey, syrup, a powder or dried food without its own portion, a raw food beside a portioned match of another
+   preparation, or an own food without nutrition facts gets ONE question and no action.
 
 Out: coach writes to targets, constraints, user foods; editing or moving an entry logged days
 ago (Undo covers the entry it just logged); recipes; multi-day batches.

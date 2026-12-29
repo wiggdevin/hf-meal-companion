@@ -230,13 +230,16 @@ describe("groundActions, act-not-ask & shopping", () => {
     const row = (ref: string, name: string, kcal: number, portionGrams: number | null = null) => hit(ref, name, kcal, 1, 1, 1, { prefStatus: null, portionGrams });
     const log = async (hits: FoodHit[]) => g(lm("meal-1", [{ name: "food" }]) as CoachActionInput, () => hits);
     const rice = row("0a", "Rice, white, raw", 360);
-    const [raw] = (await log([rice, row("0b", "Rice, white, cooked", 130, 158)])).actions;
+    // Raw rice alone takes a usual serving. Beside a cooked row with a portion, nobody knows which of the two was weighed.
+    const [raw] = (await log([rice])).actions;
     expect(raw.kind === "log_meal" && raw.items[0]).toMatchObject({ foodRefId: rice.foodRefId, grams: usualServing(rice) });
     for (const [first, other] of [
       [row("0a", "Coffee, instant, powder", 241), row("0b", "Coffee, brewed", 1, 237)],
       [row("0a", "Cocoa mix, powder", 398), row("0b", "Cocoa, prepared with water", 55, 206)],
       [row("0a", "Pasta, dry, enriched", 371), row("0b", "Pasta, cooked", 158, 140)],
       [row("0a", "Milk, dry, nonfat", 362), row("0b", "Milk powder", 360, 120)],
+      [rice, row("0b", "Rice, white, cooked", 130, 158)],
+      [row("0a", "Lentils, raw", 352), row("0b", "Lentils, cooked", 116, 198)],
     ]) expect(await log([first, other])).toEqual({ actions: [], clarifications: [`How much ${first.name}?`] });
   });
 
