@@ -69,10 +69,15 @@ export function dietAsEdited(loaded: Diet, edited: ProfileDietPrefs, saved: Diet
   }
   return next;
 }
-/** The phone's copy of the settings takes the diet that was really saved, not the one the editor started from. */
-async function withSavedDiet(settings: Settings): Promise<Settings> {
-  const dietPrefs = (await mirroredProfile())?.dietPrefs;
-  return dietPrefs ? { ...settings, dietPrefs } : settings;
+/**
+ * The phone's copy of the settings takes the diet that was really saved, not the one the editor started from.
+ * With no readable saved row, the rules already on the phone stay.
+ */
+async function withSavedDiet(settings: Settings, loaded: Diet): Promise<Settings> {
+  const saved = (await mirroredProfile())?.dietPrefs;
+  if (saved) return { ...settings, dietPrefs: saved };
+  const held = loadStore().settings.dietPrefs;
+  return held ? { ...settings, dietPrefs: settings.dietPrefs ? dietAsEdited(loaded, settings.dietPrefs, held) : held } : settings;
 }
 
 export async function saveOnboardingSettings(
@@ -226,14 +231,14 @@ export async function persistCompletedOnboarding(
     deps.saveSynced(...syncArgs),
     conditions.length > 0 ? Promise.resolve({ constraintsSaved: true } as const) : applyFlagConstraints(h, state.flags, deps),
   ]);
-  const savedSettings = await withSavedDiet(revision ? settingsWithTargetRevision(settings, revision) : settings);
+  const savedSettings = await withSavedDiet(revision ? settingsWithTargetRevision(settings, revision) : settings, loadedDiet);
   assertCurrent(h);
   if (deferStamp) {
     deps.saveLocal({ ...savedSettings, onboardedAt: base.onboardedAt ?? null });
     let stamped: Promise<void> | null = null;
     const stamp = () => {
       stamped ??= (async () => {
-        const latest = await withSavedDiet(savedSettings);
+        const latest = await withSavedDiet(savedSettings, loadedDiet);
         assertCurrent(h);
         deps.saveLocal(latest);
         await deps.saveSynced(savedSettings, "skip");
@@ -256,7 +261,7 @@ export async function persistSkippedOnboarding(
   const h = accountHandle();
   const constraints = await applyFlagConstraints(h, [], deps);
   if (!constraints.constraintsSaved) throw new Error(CONSTRAINTS_UNAVAILABLE);
-  const settings = await withSavedDiet(buildSkippedSettings(base, now));
+  const settings = await withSavedDiet(buildSkippedSettings(base, now), base.dietPrefs);
   assertCurrent(h);
   deps.saveLocal(settings);
   await deps.saveSynced(settings, "skip");

@@ -23,6 +23,12 @@ vi.mock("@/lib/constraints-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/constraints-client")>()),
   loadConstraints: async () => ({ profile: EMPTY_PROFILE, rev: 0 }), saveConstraints: async () => ({ status: "ok", profile: EMPTY_PROFILE, rev: 1 }),
 }));
+const mirror = vi.hoisted(() => ({ broken: false }));
+vi.mock("@/lib/sync/idb", async (orig) => {
+  const real = await orig<typeof import("@/lib/sync/idb")>();
+  return { ...real, getRow: ((...args) => mirror.broken && args[1] === "user_settings"
+    ? Promise.reject(new Error("mirror unreadable")) : real.getRow(...args)) as typeof real.getRow };
+});
 vi.mock("@/lib/foods/world-open-client", () => ({ openFoodWorldAtOnboarding: async () => {} }));
 vi.mock("@/lib/sync/food-refs", () => ({ loadAccountFoodSnapshot: async () => ({ foods: [], prefs: [], refs: [] }) }));
 
@@ -43,7 +49,7 @@ const sync = async (server: Server) => { for (let i = 0; i < 2; i += 1) { await 
 const edit = (state: OnboardingState, ...actions: OnboardingAction[]) => [...PROFILE, ...actions].reduce(onboardingReducer, state);
 const open = async () => { const base = await loadOnboardingSettings(); return { base, state: createOnboardingState(base) }; };
 
-beforeEach(async () => { h = await freshSync(); saveStore(defaultStore()); targets.write.mockClear(); });
+beforeEach(async () => { mirror.broken = false; h = await freshSync(); saveStore(defaultStore()); targets.write.mockClear(); });
 
 describe("rules that arrive while the profile editor is open", () => {
   it("stay, with every other diet preference, when only the profile is filled in", async () => {
@@ -151,6 +157,19 @@ describe("rules that arrive while the profile editor is open", () => {
     expect(server.row()?.diet_prefs).toEqual({ ...SAVED, flags: ["vegan", "no_pork"] });
   });
 
+  it.each(["setup", "skip"])("stay on the phone when the account row cannot be read at %s", async (path) => {
+    const server = account(SAVED), { base, state } = await open();
+    await pull(server);
+    mirror.broken = true;
+    if (path === "skip") await persistSkippedOnboarding(base);
+    else {
+      const { stamp } = await persistCompletedOnboarding(base, edit(state, { type: "toggle_flag", flag: "no_eggs" }),
+        undefined, undefined, {}, undefined, null, { deferStamp: true });
+      await stamp!();
+    }
+    expect(loadStore().settings.dietPrefs?.flags).toEqual(path === "skip" ? SAVED.flags : [...SAVED.flags, "no_eggs"]);
+  });
+
   it("belong to one account only", async () => {
     const [a, b] = [account(SAVED), account({ flags: ["no_shellfish"] })];
     h = await resetTestAccount(USER_A);
@@ -165,6 +184,19 @@ describe("rules that arrive while the profile editor is open", () => {
     h = await resetTestAccount(USER_A);
     await sync(a);
     expect([a.row()?.diet_prefs, b.row()?.diet_prefs]).toEqual([SAVED, { flags: ["no_shellfish", "vegan"] }]);
+  });
+
+  it("of one account do not join another account's save when its row cannot be read", async () => {
+    const a = account(SAVED);
+    h = await resetTestAccount(USER_A);
+    await pull(a);
+    h = await resetTestAccount(USER_B);
+    const two = await open();
+    mirror.broken = true;
+    await persistCompletedOnboarding(two.base, edit(two.state, { type: "toggle_flag", flag: "no_eggs" }));
+    const flags = loadStore().settings.dietPrefs?.flags;
+    expect(flags).toContain("no_eggs");
+    for (const rule of SAVED.flags) expect(flags).not.toContain(rule);
   });
 });
 
