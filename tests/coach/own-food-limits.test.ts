@@ -82,3 +82,17 @@ describe("a food whose name holds another food", () => {
       expect(said(text, name, title)).toEqual([text]);
   });
 });
+
+describe("a claim after the confirmation of a log", () => {
+  it("is checked with the food that it points back to", async () => {
+    const milk = { actions: [log("Milk", [{ name: "milk", grams: 250 }])], suggestions: [{ name: "milk", grams: 250 }] };
+    for (const text of ["Logged milk. It is safe for you.", "Logged 250 g milk. It is safe for you.", "Logged 250 g milk. Totally safe.", "That is fine for you. Logged 250 g milk."]) {
+      const got = await answer(text, "Log milk, 250 g", "dairy", milk);
+      expect([text, /safe|fine/i.test(got.content), got.actions]).toEqual([text, false, ["log_meal"]]);
+    }
+    for (const said of ["A photo sizes it better.", "Enjoy your day!", "Done."]) {
+      const got = await answer(`Logged 250 g milk. ${said}`, "Log milk, 250 g", "dairy", milk);
+      expect([got.content.includes(said), got.content.includes("Off-plan: milk.")]).toEqual([true, true]);
+    }
+  });
+});

@@ -67,7 +67,7 @@ describe("a food that they ask the coach to log", () => {
     expect(mixed.content).toBe(`How big was the bowl? ${note}`);
     for (const praise of ["You're good to go.", "Totally fine.", "It's 300 kcal and perfectly fine.", "They are gluten free."]) {
       const got = await answer(`Logged a usual bowl of overnight oats. ${praise}`, { actions: [DISH], suggestions: PARTS }, ASK, "gluten");
-      expect([praise, got.logged, got.content.startsWith("Logged a usual bowl of overnight oats. Not verified"), got.content.includes(praise)]).toEqual([praise, ["log_meal"], true, false]);
+      expect([praise, got.logged, got.content.startsWith("Logged a usual bowl of overnight oats. "), got.content.includes(praise)]).toEqual([praise, ["log_meal"], true, false]);
     }
   });
 

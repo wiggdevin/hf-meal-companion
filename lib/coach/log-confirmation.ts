@@ -1,6 +1,8 @@
 import type { EvidenceByName } from "@/lib/coach/policy";
 import { isFoodOfEntry } from "@/lib/coach/food-evidence";
 import { catalogFoodNames, foodNameKey } from "@/lib/coach/food-names";
+import { saysClaim } from "@/lib/coach/own-food";
+import { plainAnswer } from "@/lib/coach/plain-answer";
 
 export type LoggedConfirmationItem = { name: string; grams: number; foodRefId: string; slot?: string; at?: string; occasion?: string; verdict?: string; title?: string };
 const CLAUSE_WORD = /\b(?:then|try|have|eat|should|could|would|because|but|also|next|later)\b/i;
@@ -30,10 +32,10 @@ function confirmation(sentence: string, items: readonly LoggedConfirmationItem[]
 }
 const PLAIN = new Set(("a an and of the some your usual typical regular small medium large big one half bowl cup glass plate mug jar serving portion with plus made from "
   + "including about around roughly approximately for as at it that in to eaten kcal calories g gram grams homemade so assuming using").split(" "));
-/**
- * "Logged overnight oats with 50 g oats and 150 g milk at 09:00": a dish by its title, or an amount in words. Each other word, amount, time and
 /** A name can lose these and still say the same food: "oats" are "rolled oats", and "milk" is no "oat milk". */
 const PREPARED = new Set("raw cooked roasted grilled fried boiled baked steamed dry dried rolled whole plain fresh".split(" "));
+/**
+ * "Logged overnight oats with 50 g oats and 150 g milk at 09:00": a dish by its title, or an amount in words. Each other word, amount, time and
  * meal has to be that of the log. `title` is there when the title says more than the foods in the log: that is still to be checked.
  */
 function dishConfirmation(sentence: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName): { log: number[]; title?: string } {
@@ -41,7 +43,8 @@ function dishConfirmation(sentence: string, items: readonly LoggedConfirmationIt
   for (const { title, slot, at } of said ? items : []) {
     const log = items.flatMap((item, i) => item.title === title && item.slot === slot && item.at === at ? [i] : []), foods = log.map((i) => items[i]);
     const all = foods.reduce((sum, food) => sum + food.grams, 0), called = wordsOf([title ?? ""]);
-    const wordsIn = (food: LoggedConfirmationItem) => wordsOf([food.name, ...Object.keys(evidence).filter((name) => isFoodOfEntry(evidence[name], food.foodRefId))]), held = new Set(foods.flatMap((food) => [...wordsIn(food)]));
+    const namesOf = (food: LoggedConfirmationItem) => [food.name, ...Object.keys(evidence).filter((name) => isFoodOfEntry(evidence[name], food.foodRefId))];
+    const wordsIn = (food: LoggedConfirmationItem) => wordsOf(namesOf(food)), held = new Set(foods.flatMap((food) => [...wordsIn(food)]));
     // The amount is that of the food that it stands before, or that of the whole dish.
     const amountOf = (grams: number, after: string) => {
       const next = foodNameKey(after).split(" ").filter((word) => word && !PLAIN.has(word)), whole = next.some((word) => called.has(word) && !held.has(word)), these = whole ? [] : foods.filter((food) => next.some((word) => wordsIn(food).has(word)));
@@ -52,14 +55,14 @@ function dishConfirmation(sentence: string, items: readonly LoggedConfirmationIt
       .replace(/\b\d+(?:[.,]\d+)?\s*(?:kcal|calories)\b/gi, " ")
       .replace(/\b(\d+(?:\.\d+)?)\s*(?:g|grams?)\b(?=((?:\s+[a-z'-]+){0,4}))/gi, (_, grams, after) => { same &&= amountOf(Number(grams), after); return " "; });
     const left = foodNameKey(rest).split(" ").filter((word) => word && !PLAIN.has(word)), more = left.filter((word) => !held.has(word));
-    if (same && left.length > 0 && more.every((word) => called.has(word))) return { log, ...(more.length ? { title } : {}) };
-  }
-  return { log: [] };
     const titled = [...called].every((word) => left.includes(word));
     same &&= left.every((word) => !held.has(word) || (titled && called.has(word)) || foods.some((food) => namesOf(food).some((name) => {
       const parts = [...wordsOf([name])];
       return parts.includes(word) && parts.every((part) => left.includes(part) || PLAIN.has(part) || PREPARED.has(part));
     })));
+    if (same && left.length > 0 && more.every((word) => called.has(word))) return { log, ...(more.length ? { title } : {}) };
+  }
+  return { log: [] };
 }
 function warning(sentence: string, item: LoggedConfirmationItem, evidence: EvidenceByName, notices: readonly string[]): boolean {
   if (item.verdict !== "blocked" || !notices.includes(`Off-plan: ${item.name}.`)) return false;
@@ -70,15 +73,21 @@ function warning(sentence: string, item: LoggedConfirmationItem, evidence: Evide
   const allowed = new Set([...words, "and", "or"]), tokens = foodNameKey(match[1]).split(" ");
   return tokens.length > 0 && tokens.every((t) => allowed.has(t));
 }
+const POINTS_BACK = /\b(?:it|that|this|they|them|these|those|good|great|fine|perfect|best|choice|pick)\b/i;
 export function projectLogText(text: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName, notices: readonly string[] = []) {
-  const display: string[] = [], advice: string[] = [], sure: string[] = [], confirmed: LoggedConfirmationItem[] = [];
+  const display: string[] = [], advice: string[] = [], sure: string[] = [], confirmed: LoggedConfirmationItem[] = [], logged = new Set<number>(), other: string[] = [];
   let previous: number[] = [];
   for (const sentence of text.split(/(?<=[.!?])\s+/)) {
     if (previous.length === 1 && warning(sentence, items[previous[0]], evidence, notices)) { previous = []; continue; }
     previous = confirmation(sentence, items, evidence); display.push(sentence);
     const dish = previous.length ? null : dishConfirmation(sentence, items, evidence);
-    if (previous.length || dish?.log.length) sure.push(sentence);
+    if (previous.length || dish?.log.length) { sure.push(sentence); for (const i of dish?.log ?? previous) logged.add(i); } else other.push(sentence);
     if (previous.length) confirmed.push(...previous.map((i) => items[i])); else if (!dish?.log.length) advice.push(sentence); else if (dish.title) advice.push(`${dish.title}.`);
   }
+  // "Logged milk. It is safe for you." says it of the milk: a sentence that judges, or points back, and does not name them has the logged foods checked with it.
+  const names = [...logged].map((i) => items[i].name), judges = (s: string) => !/^(?:great|done|got it|thanks)?[.!]*$/i.test(s)
+    && !names.every((name) => ` ${foodNameKey(s)} `.includes(` ${foodNameKey(name)} `))
+    && (POINTS_BACK.test(s) || foodNameKey(s).split(" ").some(saysClaim)) && !plainAnswer(s, [], names, [], []);
+  if (names.length && other.some((s) => judges(s.trim()))) advice.push(...names.map((name) => `${name}.`));
   return { display: display.join(" "), advice: advice.join(" "), confirmed, /** The sentences that match the log. */ sure };
 }
