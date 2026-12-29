@@ -32,7 +32,11 @@ export async function avoidRefMatches(
 }
 export const knownNamesOf = (error: unknown): string[] => (error as { knownNames?: string[] } | null)?.knownNames ?? [];
 export const avoidRefNames = async (client: SupabaseClient, userId: string, refIds: readonly string[]): Promise<string[]> =>
-  (await avoidRefMatches(client, userId, refIds)).names;
+  avoidRefMatches(client, userId, refIds).then((found) => found.names, (error: unknown) => {
+    const known = (error as { knownNames?: string[] }).knownNames;
+    if (known) return known; // The names were read: only the catalog refs, which a caller of this never asks for, were not.
+    throw error;
+  });
 export async function readAvoidList(client: SupabaseClient, userId: string): Promise<AvoidList> {
   const marked = await readPrefRefIds(client, userId, "avoid");
   const { names, catalogRefIds } = await avoidRefMatches(client, userId, marked);

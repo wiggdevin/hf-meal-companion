@@ -79,10 +79,9 @@ describe("when only the lookup of mapped products fails", () => {
     expect(byRef(found.excluded)["ref-chicken"]).toEqual(["blocked", "is on your Avoid list."]);
     expect(byRef(found.excluded)["ref-bread"]).toEqual(["unknown", EVIDENCE_UNAVAILABLE]);
   });
-  it("still names the avoided food to the shopping list, as an incomplete list", async () => {
+  it("leaves the shopping list its whole Avoid list, which reads names only", async () => {
     const context = await loadShoppingRuleContext(failing(fakeDb(tables(true, true)).client, "mapped"), A, []);
-    expect(context.avoid).toBeNull();
-    expect(context.knownAvoid?.said).toContain("Chicken breast, raw");
+    expect(context.avoid?.said).toContain("Chicken breast, raw");
   });
 });
 

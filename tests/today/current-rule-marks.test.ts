@@ -185,8 +185,8 @@ describe("current rule marks (F1-F3 & review rounds 3-5)", () => {
 
   it("keeps a known block on a saved plan while the diet choices cannot be judged", () => {
     const unjudged = new StampedEligibleSet([], new Map([["pb", allergy]]), UNJUDGED_DIET_FLAGS, foodRulesEpoch());
-    const saved = slot(storeWith(savedSlot([line("Peanut butter"), line("Mystery bar")]), [pb]), unjudged);
-    expect(saved?.componentRuleMarks?.map((mark) => mark?.verdict)).toEqual(["blocked", "unknown"]);
+    const saved = slot(storeWith(savedSlot([line("Peanut butter"), line("Mystery bar"), line("Oat bar")]), [pb, food("oat", "Oat bar")]), unjudged);
+    expect(saved?.componentRuleMarks?.map((mark) => mark?.verdict)).toEqual(["blocked", "unknown", "unknown"]);
     const picked = withAcceptedRecipeSelections(storeWith({}, [pb]), [sel({ ingredientSnapshot: [snapLine("Peanut butter")] })]);
     expect(slot(picked, unjudged)?.ruleMark?.verdict).toBe("blocked");
   });
