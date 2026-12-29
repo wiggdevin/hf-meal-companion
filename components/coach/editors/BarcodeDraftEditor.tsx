@@ -29,7 +29,7 @@ export const gramsFor = (m: BarcodeMatch, pid: number | null, qty: number, g: nu
 export function badgeFor(m: BarcodeMatch): { tone: "alert" | "amber" | "none"; label: string } {
   if (m.policy.verdict === "blocked") return { tone: "alert", label: labelForBlockedReason(m.policy.reason) };
   return m.policy.verdict === "unverified"
-    ? { tone: "amber", label: `${m.ingredientsText ? "Not verified" : "No ingredient list"} — check the pack` } : { tone: "none", label: "" };
+    ? { tone: "amber", label: `${m.offlineNote === "rules_changed" ? "Not verified, your food rules may have changed" : m.ingredientsText || m.offlineNote ? "Not verified" : "No ingredient list"} — check the pack` } : { tone: "none", label: "" };
 }
 function Badge({ match }: { match: BarcodeMatch }) {
   const b = badgeFor(match);

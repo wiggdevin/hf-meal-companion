@@ -125,6 +125,7 @@ afterEach(() => {
 
 describe("LogFoodSheet says what the food rules make of a picked food", () => {
   const CHECK = "Not verified — check the pack", OFF_PLAN = "Off-plan: dairy. Logging it is still the right call.";
+  const BOTH = `${OFF_PLAN} ${CHECK}`;
   const detail = (policy: unknown) => ({ kind: "ok", detail: { catalogFoodId: 7, revisionId: 910, description: "Bread", brand: null, source: "fdc_sr_legacy",
     catalogVersion: "v1", per100g: {}, portions: [], policy } }) as never;
   const cached = (policy: unknown, stamp = scanRulesStamp()) => ({ kind: "cached", revision: { ...BREAD_REVISION, policy,
@@ -133,10 +134,10 @@ describe("LogFoodSheet says what the food rules make of a picked food", () => {
     ["a block that is newer than the search row", "Catalog bread", detail({ verdict: "blocked", reason: "allergen:dairy" }), OFF_PLAN],
     ["a food that is not verified", "Catalog bread", detail({ verdict: "unverified" }), CHECK],
     ["a blocked favourite", "Star bread", detail({ verdict: "blocked", reason: "allergen:dairy" }), OFF_PLAN],
-    ["a favourite that the last scan blocked, without a signal", "Star bread", cached({ verdict: "blocked", reason: "allergen:dairy" }), OFF_PLAN],
+    ["a favourite that the last scan blocked, without a signal", "Star bread", cached({ verdict: "blocked", reason: "allergen:dairy" }), BOTH],
     ["a favourite without a signal", "Star bread", cached({ verdict: "allowed" }), CHECK],
     ["a search row that said not verified, without a signal", "Unverified bread", cached(undefined), CHECK],
-    ["a block in search that the opened food could not repeat", "Blocked bread", detail({ verdict: "unverified" }), OFF_PLAN],
+    ["a block in search that the opened food could not repeat", "Blocked bread", detail({ verdict: "unverified" }), BOTH],
     ["a block in search that the opened food does not name", "Blocked bread", detail({ verdict: "allowed" }), OFF_PLAN],
     ["a search row that said not verified, though the opened food is allowed", "Unverified bread", detail({ verdict: "allowed" }), CHECK],
     ["an allowed search row that the last scan blocked, without a signal", "Catalog bread", cached({ verdict: "blocked", reason: "allergen:dairy" }), OFF_PLAN],
@@ -152,9 +153,9 @@ describe("LogFoodSheet says what the food rules make of a picked food", () => {
     process.env.NEXT_PUBLIC_CATALOG_SEARCH = "1";
     vi.mocked(getFoodDetail).mockResolvedValueOnce(answer);
     await sheet(); click(pick); fireEvent.click(await readyBtn(/^Log it · /));
-    expect([CHECK, OFF_PLAN].filter((text) => qtxt(text))).toEqual(line ? [line] : []);
+    expect([CHECK, OFF_PLAN, BOTH].filter((text) => qtxt(text))).toEqual(line ? [line] : []);
     await waitFor(() => expect(spies.commit).toHaveBeenCalledOnce());
-    expect(commitCall().opts.optimistic.entry.flags ?? []).toEqual(line === OFF_PLAN ? ["dairy"] : []);
+    expect(commitCall().opts.optimistic.entry.flags ?? []).toEqual(line === OFF_PLAN || line === BOTH ? ["dairy"] : []);
   });
 });
 
