@@ -74,13 +74,19 @@ export const PUT = (req: Request): Promise<Response> => jsonRoute(async () => {
   for (const c of confirmations) {
     if (!knownFacets.has(c.facet)) throw new HttpError(400, "unknown_facet", `"${c.facet}" is not one of ${profileId}'s rule items.`);
   }
+  // Only a dated rule takes an end date: one on a permanent rule, such as an allergy, would switch it off later.
+  const dated = new Set(def.templates.filter((t) => t.window === "expiry").map((t) => t.facet));
+  const incoming = confirmations.map(({ expiresAt, ...c }) => (dated.has(c.facet) && expiresAt ? { ...c, expiresAt } : c));
+  if (incoming.some((c) => "expiresAt" in c && Date.parse(c.expiresAt!) <= Date.parse(confirmedAt))) {
+    throw new HttpError(400, "past_end_date", "Choose an end date that has not passed.");
+  }
   const offered = new Map(summary.options.map((o) => [o.id, o.default]));
   for (const id of Object.keys(options)) {
     if (!offered.has(id)) throw new HttpError(400, "unknown_option", `"${id}" is not one of ${profileId}'s options.`);
   }
   const instance = await mergeAccountProfileInstance(client, userId, profileId, (stored) => {
     const built = buildProfileInstance(def, {
-      source: "user_stated", confirmedAt, confirmations: mergedConfirmations(stored, confirmations),
+      source: "user_stated", confirmedAt, confirmations: mergedConfirmations(stored, incoming),
       options: { ...Object.fromEntries(offered), ...stored?.options, ...options },
     });
     return { profileId: built.profileId, source: built.source, confirmedAt: built.confirmedAt, rules: built.rules, options: built.options };
