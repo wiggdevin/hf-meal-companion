@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pill } from "@/components/Sheet";
 import Button from "@/components/ui/Button";
+import HalalKosherNote, { addedProfileIds } from "@/components/HalalKosherNote";
 import Notice from "@/components/ui/Notice";
 import { loadConstraints, saveConstraints } from "@/lib/constraints-client";
 import type { CustomRule } from "@/lib/policy/custom-rules";
@@ -157,6 +158,7 @@ export function DietaryProfilePickerView({
       <h2 className={`m-0 ${LABEL}`}>More dietary profiles</h2>
       <p className={`m-0 ${CAPTION}`}>Search allergies, religious diets, conditions, goals — anything your plan should watch for.</p>
     </div>
+    <HalalKosherNote flags={addedProfileIds(instances, legacyProfileIds)} ask={false} />
     <label className="flex flex-col gap-1">
       <span className="sr-only">Search dietary profiles</span>
       <input id="dietary-profile-search" value={query} onChange={(e) => onQueryChange(e.target.value)}

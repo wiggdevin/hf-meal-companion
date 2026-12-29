@@ -9,6 +9,7 @@ import { ingredientLine, portionLine, suggestionPhoto } from "@/components/recip
 import SuggestionCarousel from "@/components/recipes-hub/SuggestionCarousel";
 import { swapSignalEvents } from "@/components/signals/swap-sheet-signals";
 import Button, { type ButtonStatus } from "@/components/ui/Button";
+import HalalKosherNote from "@/components/HalalKosherNote";
 import Notice from "@/components/ui/Notice";
 import Tag from "@/components/ui/Tag";
 import { CONFIRM_MS, useButtonStatus } from "@/components/ui/useButtonStatus";
@@ -253,6 +254,7 @@ export default function MealSwapSheet({ slot, date, target, foods, currentOverri
       {catalogNotice && <Notice tone="error" title={catalogNotice} action={{ label: "Try again", onClick: retryCatalog }} />}
       {accessError && <Notice tone="error" title="Couldn’t check recipe access right now." action={{ label: "Try again", onClick: () => { recipeAccess.retry(); retryLoad(); } }} />}
       {guidance && <Notice tone="neutral" title={guidance.title}>{guidance.body}{" "}<Link href={guidance.nextStep.href} className="tap font-medium text-charcoal underline">{guidance.nextStep.label}</Link></Notice>}
+      {guidance && <HalalKosherNote />}
       {!slot.eaten && !target && <Notice tone="neutral" title="Meals to swap in are sized to this meal's target, and it has none right now. You can still edit this meal." />}
       {!slot.eaten && sections.filter((s) => s.show).map((s) => <div key={s.label} className="contents">
         {s.heading && <p className="m-0 text-overline text-graphite">{s.heading}</p>}

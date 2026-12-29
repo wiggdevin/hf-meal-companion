@@ -37,7 +37,8 @@ const ideas = (cards: ComposedMeal[] = [meal], extra: Record<string, unknown> = 
 );
 const ideaBody = (i: number) => requestPlanIdeas.mock.calls[i][1];
 const response = (threadId = "thread-new") => coachReply([meal], "Here are some options.", threadId);
-const stubInspire = (body: object) => vi.spyOn(globalThis, "fetch").mockResolvedValue(
+// A new Response per call, as fetch gives: a body can be read once.
+const stubInspire = (body: object) => vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
   new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
 const open = () => {
   const onClose = vi.fn(), onPlaced = vi.fn();
@@ -225,7 +226,8 @@ describe("Today plan sheet", () => {
     cleanup();
     const page = deferred<Response>();
     postTurn.mockClear(); requestPlanIdeas.mockReset().mockResolvedValue(ideas());
-    vi.spyOn(globalThis, "fetch").mockReturnValue(page.promise);
+    vi.spyOn(globalThis, "fetch").mockImplementation((url) => // only the recipe read waits; its body is read once
+      String(url) === "/api/plan/inspire" ? page.promise : Promise.resolve(Response.json({})));
     open(); await fbtn(PUT); typeAndClick(BOX, "https://example.com/tacos", "Send");
     await ftxt("Reading that recipe…"); expect(box(BOX).value).toBe("https://example.com/tacos");
     click("High protein"); click(NOT_THIS); expect(postTurn).not.toHaveBeenCalled();

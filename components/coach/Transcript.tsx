@@ -41,6 +41,8 @@ function useReplyAnnouncement(messages: readonly ChatMessage[]): string {
 /** Coach answers that hold food back say one of these. */
 const HELD_FOOD = [NO_MEAL_FIT_MESSAGE, NO_SNACK_FIT_MESSAGE, LABELS_HIDDEN_MESSAGE,
   "Ask me for something else and I’ll check it first."]; // the end of a food-rule re-ask (lib/coach/reask.ts)
+/** Refusals that name the food: plan, recipe, favor, log and shopping list each word it their own way. */
+const UNCHECKED = /\bnot verified\b|(?:couldn[’']t|could not|cannot|can[’']t)[^\n]{0,80}?(?:check|verify)[^\n]{0,200}?against your food rules/i;
 
 const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
   messages, actions = [], contentVersion, children, hasOlder = false, loadingOlder = false,
@@ -79,7 +81,7 @@ const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
           {renderExtras?.(m)}{actions.filter((e) => e.messageId === m.id).map(card)}
         </Fragment>)}
         {actions.filter((e) => e.server && e.messageId === null).map(card)}{children}
-        {latest?.role === "assistant" && !latest.pending && HELD_FOOD.some((said) => latest.content.includes(said)) && <HalalKosherNote />}
+        {latest?.role === "assistant" && !latest.pending && (UNCHECKED.test(latest.content) || HELD_FOOD.some((said) => latest.content.includes(said))) && <HalalKosherNote />}
       </div>
     </div>
     <p className="sr-only" role="status" aria-live="polite">{announcement}</p>

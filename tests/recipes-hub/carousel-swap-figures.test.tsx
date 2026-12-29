@@ -3,6 +3,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { defaultSettings, loadStore, saveStore } from "@/lib/store";
 import type { ServingMacros } from "@/lib/recipes/swap-contract";
 import { ACCOUNT, click, known, makeIngredient, makeList, makeRecipe } from "./_fixtures";
 
@@ -48,4 +49,13 @@ describe("an open carousel card while swaps apply", () => {
       .toEqual([null, null, null]);
     expect(card().textContent).not.toMatch(/520|38g/);
   });
+});
+
+it("says why a halal or kosher person may see no catalog recipe", async () => {
+  saveStore({ ...loadStore(), settings: { ...defaultSettings(), dietPrefs: { flags: ["halal"] } } });
+  search.mockResolvedValue(makeList());
+  render(<RecipeCarousel remaining={null} date="2026-10-03" />);
+  await screen.findByText("No catalog recipes fit your food rules yet.");
+  expect(screen.getByText(/can’t confirm halal or kosher/)).toBeTruthy();
+  localStorage.clear();
 });
