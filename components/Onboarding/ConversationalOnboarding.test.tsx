@@ -488,4 +488,17 @@ describe("chat setup follow-ups", () => {
     await vi.waitFor(() => expect(tid("facts-recap").textContent).toMatch(/moderately active/));
     expect(qBtn(/Your activity/)).toBeNull();
   });
+
+  it("moves keyboard focus to the sex question after the age answer", async () => {
+    mount(); tap("Lose weight"); await findFill("Age", "34"); btn("Next").focus(); tap("Next");
+    const heading = await screen.findByRole("heading", { name: /male, female/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it("moves keyboard focus to the confirm button after the last answer", async () => {
+    mount(); tap("Lose weight"); await findFill("Age", "34"); tap("Next"); await findTap("Female");
+    await findFill("Height", "5 5"); tap("Next"); fill("Weight", "132"); btn("Next").focus(); tap("Next");
+    const done = await findBtn("That’s me");
+    await vi.waitFor(() => expect(document.activeElement).toBe(done));
+  });
 });
