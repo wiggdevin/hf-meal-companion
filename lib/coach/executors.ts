@@ -24,6 +24,8 @@ export type FoodHit = {
   /** The search itself blocks this food, also by a diet choice from the setup. */
   blocked?: boolean;
   favor?: FavorClearance;
+  /** One of the person's own foods with this name is on Avoid. */
+  nameAvoided?: true;
 };
 export type ExecutorPorts = {
   dayTotals: (userId: string, date: string) => Promise<unknown>;
