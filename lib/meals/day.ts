@@ -21,7 +21,8 @@ const QUICK_FIT_WEIGHT = 1e9;
 const scoreValue: PlateValue = (p, repeat) => p.score * (repeat ? 0.5 : 1);
 const focusValue: PlateValue = (p, repeat) => (p.fits ? 1e6 : 0) + (p.coverage ?? 0) * 1e4 + scoreValue(p, repeat);
 
-function quickFit(quick: QuickRanking): (plate: Plate) => boolean {
+/** Says of a plate whether it fits and is quick to make. */
+export function quickFit(quick: QuickRanking): (plate: Plate) => boolean {
   const seen = new Map<Plate, boolean>();
   return (p) => seen.get(p) ?? (seen.set(p, p.fits && quick.minutesOf(p.rows.map((r) => r.food)) <= quick.maxMinutes), seen.get(p)!);
 }

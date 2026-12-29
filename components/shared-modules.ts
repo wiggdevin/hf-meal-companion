@@ -34,8 +34,12 @@ import "@/components/ProposalCard";
 import "@/lib/health/workouts";
 import { OnboardingSignOutButton } from "@/components/Onboarding/OnboardingSignOut";
 import { isSavableText } from "@/components/custom-rule-text";
+import AgentStage from "@/components/dash/AgentStage";
+import { SocialApiError } from "@/components/social/social-client";
 import { readStashedTribePreference } from "@/components/social/tribe-preference";
 import { remindersRequest } from "@/lib/reminders/request";
+import { petState } from "@/lib/today/pet-mood";
 
 // The bundler drops an import when nothing uses it and the module does nothing by itself, so these are named here.
-Object.freeze([OnboardingSignOutButton, isSavableText, readStashedTribePreference, remindersRequest]);
+Object.freeze([OnboardingSignOutButton, isSavableText, readStashedTribePreference, remindersRequest,
+  AgentStage, SocialApiError, petState]);
