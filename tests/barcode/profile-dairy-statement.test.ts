@@ -1,6 +1,7 @@
 /** A dairy rule held only in the profile reads a label's own milk statement, as catalog search does. */
 import { describe, expect, it } from "vitest";
 import { resolveBarcode } from "@/lib/server/barcode";
+import { mergeScannedAllergenFacts } from "@/lib/server/barcode-policy";
 import { barcodeDraft } from "@/lib/server/coach-attachments";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 import { fakeClient, type TableRows } from "./fake-client";
@@ -42,6 +43,11 @@ describe("a milk statement and a profile-only dairy rule", () => {
     expect(await verdicts(STATED, [])).toEqual(["allowed", "allowed"]);
   });
   it("adds no clearance when the label states no milk", async () => {
+    for (const text of ["Water, sugar, salt. Contains soy egg.", "Water, sugar, salt."]) {
+      // Nothing about dairy reaches the policy: a "not listed" here would clear a diet choice.
+      expect(mergeScannedAllergenFacts({ ...TEST_PROFILE, avoid_allergens: [] }, 34, text, ["soy", "egg"],
+        { checks: new Map(), stored: new Map() }).allergenEvidence, text).toEqual({});
+    }
     expect(await verdicts("Water, sugar, salt. Contains soy egg.", [dairy]))
       .toEqual(await verdicts("Water, sugar, salt.", [dairy]));
   });

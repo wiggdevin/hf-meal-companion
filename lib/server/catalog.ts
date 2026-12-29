@@ -150,17 +150,25 @@ export async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds
   const byFood = new Map<number, string[]>();
   if (catalogFoodIds.length === 0) return { byFood, failed: false };
   const add = (id: number, refId: string) => byFood.set(id, [...(byFood.get(id) ?? []), refId]);
+  // Each page is kept as it arrives, so a failed later page does not drop an Avoid ref already read.
+  const own: { catalog_food_id: number; id: string }[] = [];
+  const mapped: { catalog_food_id: number; food_refs: unknown }[] = [];
+  const keep = <T>(into: T[]) => (res: { data: unknown; error: { message: string } | null }) => {
+    into.push(...((res.data ?? []) as T[]));
+    return { data: res.data as T[] | null, error: res.error };
+  };
   const [catalog, mine] = await Promise.all([
-    settle(fetchAllChunked<number, { id: string; catalog_food_id: number }>(catalogFoodIds, (ids, from, to) =>
-      client.from("food_refs").select("id, catalog_food_id").eq("kind", "catalog").in("catalog_food_id", ids).order("id").range(from, to))),
-    settle(fetchAllChunked<number, { catalog_food_id: number; food_refs: unknown }>(catalogFoodIds, (ids, from, to) =>
+    settle(fetchAllChunked(catalogFoodIds, (ids, from, to) =>
+      client.from("food_refs").select("id, catalog_food_id").eq("kind", "catalog").in("catalog_food_id", ids).order("id").range(from, to)
+        .then(keep(own)))),
+    settle(fetchAllChunked(catalogFoodIds, (ids, from, to) =>
       client.from("user_foods").select("catalog_food_id, food_refs ( id )").is("deleted_at", null).in("catalog_food_id", ids)
-        .order("id").range(from, to))),
+        .order("id").range(from, to).then(keep(mapped)))),
   ]);
   if (!catalog.ok) console.error("food_refs lookup for the policy failed", { error: catalog.error });
-  else for (const r of catalog.value) add(r.catalog_food_id, r.id);
+  for (const r of own) add(r.catalog_food_id, r.id);
   if (!mine.ok) console.error("mapped user_foods lookup for the policy failed", { error: mine.error });
-  else for (const r of mine.value) {
+  for (const r of mapped) {
     for (const refId of refsOfEmbed(r.food_refs)) add(r.catalog_food_id, refId);
   }
   return { byFood, failed: !catalog.ok || !mine.ok };

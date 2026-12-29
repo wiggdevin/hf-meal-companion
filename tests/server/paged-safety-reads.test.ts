@@ -258,7 +258,22 @@ describe("facet warm cache check and Eats-list reads (t18 r5)", () => {
     const all = await refIdsByCatalogFood(fake(), [7]);
     expect([all.failed, all.byFood.get(7)?.length]).toEqual([false, 1501]);
     mute("error"); state.failFrom.user_foods = PAGE_SIZE;
-    expect((await refIdsByCatalogFood(fake(), [7])).failed).toBe(true);
+    const part = await refIdsByCatalogFood(fake(), [7]);
+    // The refs already read still carry their marks; the rest count as unread.
+    expect([part.failed, part.byFood.get(7)?.length, part.byFood.get(7)?.slice(0, 2)])
+      .toEqual([true, PAGE_SIZE + 1, ["cat-ref", "own-00000"]]);
+  });
+
+  it("keeps a pinned item's tags when its food ref cannot be read, so a saved draft still replays", async () => {
+    state.tables.catalog_ingredients = [{ food_revision_id: 70, seq: 1, allergen_tags: ["sesame"] }];
+    const client = makeFakeSupabase(state.tables, { onQuery: (s) => (
+      s.table === "food_refs" ? { data: null, error: { message: "synthetic outage" } } : undefined) });
+    mute("error"); mute("warn");
+    const pinned = { food_ref_id: "cat-ref", food_revision_id: 70 };
+    expect((await evidenceForItems(client, [pinned] as never, null))[0])
+      .toMatchObject({ allergenTags: ["sesame"], onAvoidList: false, avoidUnread: true });
+    // An unpinned item has no tags without its ref, so that failure still stops the read.
+    await expect(evidenceForItems(client, [pinned, { food_ref_id: "other" }] as never, null)).rejects.toThrow();
   });
 
   it("reads Avoid marks on mapped own foods in chunks, and keeps the food evidence when that read fails", async () => {
