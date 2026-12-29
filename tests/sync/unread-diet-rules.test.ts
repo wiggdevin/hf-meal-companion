@@ -369,6 +369,35 @@ describe("a diet list that cannot be read", () => {
   });
 });
 
+describe("clearing every diet preference", () => {
+  const clear = () => editSettings(h, () => ({ diet_prefs: null }));
+
+  it.each([["no rules", [] as string[]], ["another rule", ["no_beef"]]])(
+    "takes off only the rules this phone showed, with %s on it, also offline and after a switch", async (_name, shown) => {
+      const [a, b] = [casServer(withDiet({ flags: shown, text: "x" })), casServer(withDiet(SAVED))];
+      h = await resetTestAccount(USER_A);
+      await sync(a, 1);
+      await clear();
+      await pushOutbox(h, { fetchFn: offline });
+      a.moveTo(withDiet({ flags: [...shown, "no_eggs"], text: "x" }, 5));
+      h = await resetTestAccount(USER_B);
+      await sync(b, 1);
+      expect(diet(b)).toEqual(SAVED);
+      h = await resetTestAccount(USER_A);
+      await later(() => sync(a));
+      expect(diet(a)).toEqual({ flags: ["no_eggs"] });
+    });
+
+  it("takes off the foods to skip that this phone showed, and no others", async () => {
+    const server = casServer(withDiet({ flags: ["no_beef"], taste: { dislikes: ["f:olives"] } }));
+    await sync(server, 1);
+    await clear();
+    server.moveTo(withDiet({ flags: ["no_beef"], taste: { dislikes: ["f:olives", "f:beets"] } }, 5));
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: [], taste: { dislikes: ["f:beets"] } });
+  });
+});
+
 // The old name and the new name are kept as two entries: taking one off never takes off the other.
 describe("the old and the new name of the peanut rule", () => {
   it("keeps the saved rule when two waiting writes switch the old name on and off before the settings were read", async () => {

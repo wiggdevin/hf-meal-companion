@@ -82,7 +82,10 @@ describe("settings intent algebra (W5b-2, W3)", () => {
     const [sub] = f({ diet_prefs: OLD }, [], { diet_prefs: { flags: ["no_gluten"], taste: OLD.taste, widget: { ring: "p" } } });
     expect(sub.sub?.sort()).toEqual(["water", "widget"]);
     expect(p({ diet_prefs: CONF }, [sub]).diet_prefs).toEqual({ flags: ["no_gluten"], taste: CONF.taste, widget: { ring: "p" } });
-    expect(f({ diet_prefs: OLD }, [], { diet_prefs: null })).toEqual([{ key: "diet_prefs", value: null }]);
+    // A cleared diet takes off what this phone showed, and nothing that another phone saved.
+    const cleared = f({ diet_prefs: OLD }, [], { diet_prefs: null });
+    expect(p({ diet_prefs: { flags: ["no_gluten", "halal"], taste: CONF.taste } }, cleared).diet_prefs)
+      .toEqual({ flags: ["halal"], taste: { dislikes: ["t:bitter"] } });
     // The first diet is saved in full, and beside one that another phone saved first.
     const first = f({ diet_prefs: null }, [], { diet_prefs: OLD });
     expect(p({ diet_prefs: null }, first).diet_prefs).toEqual(OLD);
@@ -103,9 +106,10 @@ describe("settings intent algebra (W5b-2, W3)", () => {
     const intents = f(base, [], { cuisines: ["italian", "korean"], diet_prefs: OZ });
     const readd = f({ cuisines: [] }, f(base, [], { cuisines: [] }), { cuisines: ["italian"] });
     const restored = f({ diet_prefs: null }, f(base, [], { diet_prefs: null }), { diet_prefs: OLD });
-    expect([foldQueued(base, intents, p(base, intents)), foldQueued(base, readd, p(base, readd)), restored,
+    expect(p(base, restored).diet_prefs).toEqual(OLD);
+    expect([foldQueued(base, intents, p(base, intents)), foldQueued(base, readd, p(base, readd)),
       foldQueued(base, restored, p(base, restored)), foldQueued(base, [], { cuisines: ["korean"] })])
-      .toEqual([intents, readd, [{ key: "diet_prefs", value: OLD }], [],
+      .toEqual([intents, readd, restored,
         [{ key: "cuisines", value: ["korean"], delta: { add: ["korean"], remove: ["italian"] } }]]);
   });
 });

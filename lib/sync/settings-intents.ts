@@ -57,6 +57,8 @@ const tasteList = (taste: unknown): string[] | null =>
 
 function editIntent(key: string, before: unknown, after: unknown): SettingsIntent {
   if (SET_COLUMNS.has(key) && (before === undefined || isStrArr(before)) && isStrArr(after)) return { key, value: after, delta: deltaOf(before ?? [], after) };
+  // Clearing the whole diet is saved as emptying it here, so it takes off only the rules and foods to skip that this phone showed.
+  if (key === "diet_prefs" && isObj(before) && !after) after = before.taste === undefined ? {} : { taste: { dislikes: [] } };
   if (SUBKEYED.has(key) && (isObj(before) || !before) && isObj(after)) {
     const old = isObj(before) ? before : {};
     // Diet rules are saved as the rules added and removed here, so a rule this phone never showed cannot be cleared by it.
