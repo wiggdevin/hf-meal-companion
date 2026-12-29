@@ -784,6 +784,15 @@ export async function listFeedPosts(
         tailAuthors: items.slice(-2).map((p) => p.author.publicProfileId),}) : null);
   return { items, nextCursor, totalEligible: ranked.totalEligible };
 }
+/** One post with new media links, for a link that has expired. */
+export async function readPost(admin: SupabaseClient, viewerProfileId: string, postId: string): Promise<SocialPostView> {
+  const cache = createOptInCache();
+  const { post } = await readPublishedPostWithCreator(admin, postId, viewerProfileId, cache);
+  const [view] = await hydratePosts(admin, [post], viewerProfileId, { signMedia: true, cache });
+  assertOptIn(cache);
+  if (!view) throw postNotFound();
+  return view;
+}
 export async function listPosts(admin: SupabaseClient, viewerProfileId: string,
   filters: { authorHandle?: string; kind?: PostKind; tribe?: Tribe; limit?: number },
   internal?: { cache?: OptInLookupCache; prehydratedProfiles?: Map<string, SocialProfilePublic>; authorProfileId?: string },

@@ -127,11 +127,9 @@ export const leaveSocialCommunity = () =>
 export const getSocialFeed = (p: {
   filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number; cursor?: string | null; limit?: number;
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
-/** A media link lives for five minutes. Null when the post is not among the author's newest any more. */
-export const getFreshMediaUrl = async (post: SocialPostView): Promise<string | null> => {
-  const url = withQuery("/api/social/posts", { authorHandle: post.author.handle, kind: post.kind, limit: 50 });
-  return (await req<{ items: SocialPostView[] }>(url, "search")).items.find((p) => p.id === post.id)?.mediaUrl ?? null;
-};
+/** A media link lives for five minutes. Fails when the post can no longer be seen. */
+export const getFreshMediaUrl = async (post: SocialPostView): Promise<string | null> =>
+  (await req<{ post: SocialPostView }>(postPath(post.id), "search")).post.mediaUrl;
 export const requestUploadUrl = (input: { mimeType: string; byteLength: number; durationSec?: number }) =>
   req<{ bucket: string; path: string; signedUrl: string; token: string | null }>("/api/social/media/upload-url", "prefs", "POST", input);
 /** The server reads and stores the whole photo or video here, and has it reviewed. */
