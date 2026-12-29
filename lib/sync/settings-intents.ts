@@ -35,9 +35,10 @@ const neverSawRow = (s: SettingsBaseline) => s.rev === null || s.rev === 0;
 const sameValue = (a: unknown, b: unknown) => Object.is(a, b) || (typeof a === "object" && typeof b === "object" && a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
 const unmetIntents = (row: SettingsRow, intents: readonly SettingsIntent[]) => intents.filter((i) => !i.fill || !isFilled(row[i.key]));
 const isIntent = (v: unknown): v is SettingsIntent => typeof v === "object" && v !== null && typeof (v as SettingsIntent).key === "string";
+const listed = (v: unknown) => (isObj(v) ? rules(v.flags) : []);
 const storedIntent = (i: SettingsIntent): SettingsIntent =>
   !((i.sub === undefined || isStrArr(i.sub)) && isDelta(i.delta) && isDelta(i.flags)) ? { key: i.key, value: i.value }
-    : i.flags ? { ...i, flags: { add: rules(i.flags.add), remove: rules(i.flags.remove) } } : i;
+    : i.flags ? { ...i, flags: { add: rules(i.flags.add), remove: rules(i.flags.remove).filter((f) => !listed(i.value).includes(f)) } } : i;
 
 export const isFilled = (v: unknown): boolean => (typeof v === "string" ? v.trim() !== "" : v !== null && v !== undefined);
 export const pendingSettingsOps = (ops: readonly OutboxOp[]): SettingsOp[] =>

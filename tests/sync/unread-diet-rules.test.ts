@@ -313,6 +313,21 @@ describe("a change that the app version before left unsent", () => {
     expect(server.row()).toMatchObject({ cuisines: ["italian"], diet_prefs: { flags: ["no_beef", "no_eggs"] } });
   });
 
+  it.each([["waits", false], ["is on its way", true]])(
+    "keeps a rule that its own list still has under the new name, when the change %s", async (_name, onItsWay) => {
+      const saved = withDiet({ flags: ["no_nuts", "no_peanuts"] }), server = casServer(saved);
+      await sync(server, 1);
+      await setFlags(["no_peanuts", "halal"]);
+      if (onItsWay) await pushOutbox(h, { fetchFn: offline });
+      // The stored form of the version before: the old name reads as taken off, although the list keeps the rule.
+      const old = <T extends Stored>(x: T): T => ({ ...x, intents: x.intents?.map((i) => ({ ...i, flags: { add: ["halal"], remove: ["no_nuts"] } })) });
+      await putMeta(h, BASELINE_KEY, old((await getMeta<SettingsBaseline>(h, BASELINE_KEY))!));
+      for (const queued of await allOps(h)) await putOp(h, old(queued as SettingsOp));
+      server.moveTo({ ...saved, rev: 5, height_cm: 170 });
+      await later(() => sync(server));
+      expect(diet(server)).toEqual({ flags: ["no_peanuts", "halal"] });
+    });
+
   it("takes a rule off that was read while another change was on its way", async () => {
     const server = await read(["no_beef"]);
     await setWater({ goal: "manual" } as WaterPrefs);
