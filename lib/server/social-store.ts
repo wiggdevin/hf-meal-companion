@@ -17,7 +17,7 @@ import { macroKcal } from "@/lib/scaling";
 import { isoDateIn } from "@/lib/server/account-day";
 import { afterResponse } from "@/lib/server/after-response";
 import { HttpError } from "@/lib/server/auth";
-import { readAvoidList } from "@/lib/server/avoid-list";
+import { readAvoidListNames } from "@/lib/server/avoid-list";
 import { candidateFoods, type AdmittedFact } from "@/lib/server/candidate-foods";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
 import { fetchAllChunked, fetchAllRows, fetchByKeyChunks } from "@/lib/server/paged-read";
@@ -1053,14 +1053,14 @@ export async function loadViewerAdmission(client: SupabaseClient, userId: string
   const review = await guardAdmission(() => getRuleReviewStatus(client, userId), "Could not verify your rule review status.");
   if (review.required) throw new HttpError(409, "rule_review_required", "Confirm your dietary rule review first.");
   const RULE_ERR = "Your food rules could not be checked right now.";
-  const [candidates, policy, avoidList, membershipAvoids] = await guardAdmission(() => Promise.all([
-    candidateFoods(client, userId), readPolicyProfile(client, userId, new Date()), readAvoidList(client, userId),
+  const [candidates, policy, avoidNames, membershipAvoids] = await guardAdmission(() => Promise.all([
+    candidateFoods(client, userId), readPolicyProfile(client, userId, new Date()), readAvoidListNames(client, userId),
     fetchAllRows<{ name_norm: string }>((f, t) => client.from("food_membership_revisions").select("name_norm")
       .eq("user_id", userId).eq("status", "avoid").order("name_norm").range(f, t)),
   ]), RULE_ERR);
   const token = parseRulesToken(candidates.token);
   if (!token) throw new HttpError(503, "admission_unavailable", RULE_ERR);
-  const families = avoidFamilies([...avoidList.names, ...membershipAvoids.map((m) => m.name_norm)]);
+  const families = avoidFamilies([...avoidNames, ...membershipAvoids.map((m) => m.name_norm)]);
   const flags = normalizePreferenceFlags(candidates.flags ?? []);
   const admittedRefSet = new Set(candidates.admittedRefIds);
   const rawFacts = (candidates.admittedFacts ?? []).filter((f) => admittedRefSet.has(f.refId));

@@ -15,5 +15,8 @@ export type SuggestionFoodEvidence = {
 export type SuggestionEvidence = {
   status: "ready" | "unavailable"; preferenceFlags: PolicyPreferenceFlag[];
   byIdentity: Record<string, SuggestionFoodEvidence>;
+  /** The list of diet choices is damaged: status is "unavailable", so nothing is cleared, but the flags that can be read
+   *  and the food evidence are here, so that what they block stays blocked. */
+  dietUnreadable?: true;
 };
 export type VerdictItem = { foodRefId: string; catalogFoodRevisionId: number | null; verdict: "allowed" | "blocked" | "unverified" };

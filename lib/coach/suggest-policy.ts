@@ -37,10 +37,10 @@ export async function loadSuggestionEvidence(
   const revisionIds = [...new Set(items.map((i) => i.catalogFoodRevisionId).filter((id): id is number => id !== null))];
   const refIds = [...new Set(items.map((i) => i.foodRefId))];
   try {
-    const [adminMod, catalogMod, keyMod, facetsMod, profileMod, categoryMod, evidenceMod, starterMod, starterEvMod, logEvMod, serverCatalogMod] =
+    const [adminMod, catalogMod, keyMod, facetsMod, dietMod, categoryMod, evidenceMod, starterMod, starterEvMod, logEvMod, serverCatalogMod] =
       await Promise.all([
         import("@/lib/server/admin"), import("@/lib/foods/catalog-ingredients"), import("@/lib/foods/facet-keys"),
-        import("@/lib/foods/facets"), import("@/lib/profile/onboarding-state"), import("@/lib/catalog/category-map"),
+        import("@/lib/foods/facets"), import("@/lib/profile/stored-diet-flags"), import("@/lib/catalog/category-map"),
         import("@/lib/server/allergen-evidence"), import("@/lib/foods/starter-attestation"),
         import("@/lib/foods/starter-evidence"), import("@/lib/server/log-evidence"), import("@/lib/server/catalog"),
       ]);
@@ -65,8 +65,7 @@ export async function loadSuggestionEvidence(
     }));
     const extra = await revisionsById(admin, [...new Set(activeByRef.values())].filter((id) => !revisionIds.includes(id)));
     const revisionFor = (food: (typeof items)[number]) => food.catalogFoodRevisionId ?? activeByRef.get(food.foodRefId) ?? null;
-    const rawFlags = (settings.data as { diet_prefs?: { flags?: unknown } } | null)?.diet_prefs?.flags;
-    const preferenceFlags = profileMod.normalizePreferenceFlags(Array.isArray(rawFlags) ? rawFlags.filter((f): f is string => typeof f === "string") : []);
+    const { flags: preferenceFlags, readable } = dietMod.readDietFlags((settings.data as { diet_prefs?: unknown } | null)?.diet_prefs);
     const neededFacets = [...new Set(["human_food" as const, ...(options.needsNoCook ? ["requires_preparation" as const] : []), ...facetRulesFor(preferenceFlags).map((r) => r.facet), ...(options.facets ?? [])])];
     const prefByRef = new Map(prefRows.map((row) => [row.food_ref_id, row]));
     const catalogPrepared = [...revisionRows, ...extra].map((row) => {
@@ -127,6 +126,7 @@ export async function loadSuggestionEvidence(
       const starter = await starterMod.verifiedStarterForUserFood(userId, item.row);
       byIdentity[suggestionFoodIdentity(matching)] = starter ? starterEvMod.starterSuggestionEvidence(starter, facts) : facts;
     }
+    if (!readable) return { status: "unavailable", preferenceFlags, byIdentity, dietUnreadable: true };
     return { status: "ready", preferenceFlags, byIdentity };
   } catch { return unavailable(); }
 }

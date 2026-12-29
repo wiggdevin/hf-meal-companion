@@ -90,3 +90,12 @@ it("enforces kosher catalog/line/applied evidence, canonical graph order, self-e
     { revisionId: "rev-1", seq: 2, applied: [] }, { readRecipe: async () => base, admit: admit([]) as never, graph: () => null }))
     .rejects.toMatchObject({ status: 409, answer: { candidates: [], token: null, reason: "rules_changed" } });
 });
+
+it("does not offer a food that another line already is, after applied swaps", async () => {
+  const canola = macroLine(3, "Canola oil", 10, [0, 0, 10], { foodRefId: "ref-canola", foodDbId: "canola-oil" });
+  const three = dish([canola]);
+  const offered = names(await ask(three));
+  expect([offered.includes("Canola oil"), offered.includes("Avocado oil")]).toEqual([false, true]);
+  const swapped = names(await ask(three, { applied: [{ seq: 3, foodRefId: "ref-avocado" }] }));
+  expect([swapped.includes("Canola oil"), swapped.includes("Avocado oil")]).toEqual([true, false]);
+});
