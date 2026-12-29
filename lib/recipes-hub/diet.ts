@@ -34,9 +34,13 @@ function allergenFact(recipe: Pick<RecipeCandidate, "ingredients">, key: string)
   return evidence.length && evidence.every((v) => v === "absent") ? "free" : null;
 }
 
+const LATER_CHEESES = /\b(?:provolone|camembert|gruyere|gruyère|emmental|pecorino|gorgonzola|asiago|havarti|manchego|muenster|halloumi)\b/g;
+
 function nameRefutes(name: string, claim: DietClaim): boolean {
   const lower = name.toLowerCase();
-  const flesh = MEAT_WORDS.test(textNames("dairy", lower) ? lower.replace(/\bgoat(?:'s)?\b/g, " ") : lower);
+  // A cheese added to the allergen words later must not turn "goat" from meat into milk.
+  const milk = textNames("dairy", lower.replace(LATER_CHEESES, " "));
+  const flesh = MEAT_WORDS.test(milk ? lower.replace(/\bgoat(?:'s)?\b/g, " ") : lower);
   if (flesh || textNames("fish", lower) || textNames("shellfish", lower)) return true;
   return claim === "vegan" && (textNames("dairy", lower) || textNames("egg", lower) || VEGAN_WORDS.test(lower));
 }
