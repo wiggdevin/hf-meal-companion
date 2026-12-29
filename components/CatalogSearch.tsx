@@ -5,6 +5,7 @@ import Tag, { type TagTone } from "@/components/ui/Tag";
 import KcalText from "@/components/ui/KcalText";
 import Notice from "@/components/ui/Notice";
 import SearchField from "@/components/ui/SearchField";
+import VerdictTags from "@/components/ui/VerdictTags";
 import { PlusIcon } from "@/components/ui/icons";
 import { createSearchController, toRows, type CatalogRow, type SearchResult } from "@/lib/catalog-client";
 import { rowServingLine } from "@/lib/catalog/serving";
@@ -102,8 +103,7 @@ export default function CatalogSearch({ mine, autoFocus, onPick, maxResults }: {
                   {row.brand ? `${row.brand} · ` : ""}
                   <KcalText text={rowServingLine(row, mine) ?? (row.offline ? (row.offlineSource === "mine" ? "Your food" : "Built in") : "per 100 g")} />
                 </span>
-                {row.offPlan.length > 0 && <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-red-wash px-1.5 text-tiny font-medium leading-none text-red-ink">off-plan: {row.offPlan.join(", ")}</span>}
-                {row.unverified && <Tag>Not verified</Tag>}
+                <VerdictTags offPlan={row.offPlan} unverified={row.unverified} />
               </span>
             </span>
             {(row.prefStatus !== null || row.qualityFlags.includes("energy_mismatch")) && <span className="flex shrink-0 items-center gap-1.5">

@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/
 import { ArrowLeftRight, Minus, Plus, X } from "lucide-react";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { portionForName, rememberPortion, servingOf, servingOfDbFood } from "@/lib/catalog/serving";
-import { getFoodDetail, type CatalogRow } from "@/lib/catalog-client";
+import { getFoodDetail, openedVerdict, type CatalogRow } from "@/lib/catalog-client";
 import { CARD_SECTION } from "@/lib/design/meal-type";
 import { FADES, MORPH } from "@/lib/design/motion";
 import { dbFood } from "@/lib/food-db";
@@ -24,6 +24,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import { ChevronIcon, SearchIcon } from "@/components/ui/icons";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
+import VerdictTags from "@/components/ui/VerdictTags";
 
 export type DayTotals = { consumed: Macros; targets: Macros | null; partial?: boolean; loggedSlots?: readonly string[] };
 type IngredientEditor = {
@@ -78,6 +79,7 @@ function Ingredients({ id, components, editor, marked }: {
   const working = editor?.draft ?? components, dirty = !!editor?.draft, saving = editor?.saving ?? false;
   const [searchError, setSearchError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [verdicts, setVerdicts] = useState<Record<string, { offPlan: string[]; unverified?: boolean }>>({});
   const [removed, setRemoved] = useState<{ component: FoodComponent; index: number } | null>(null);
   const shown = dirty ? working : components, marks = marked ? lineRuleMarks(marked, shown) : [];
   const shownRef = useRef(shown);
@@ -102,7 +104,7 @@ function Ingredients({ id, components, editor, marked }: {
   async function add(row: CatalogRow) {
     if (!editor || saving) return;
     setSearchError(null);
-    let next: FoodComponent | null = null;
+    let next: FoodComponent | null = null, verdict: { offPlan: string[]; unverified?: boolean } = row;
     if (row.offline && row.offlineFoodId) {
       if (row.offlineSource === "mine") {
         const food = editor.foods[row.offlineFoodId];
@@ -119,6 +121,7 @@ function Ingredients({ id, components, editor, marked }: {
     } else if (row.catalogFoodId !== null) {
       try {
         const r = await getFoodDetail(row.catalogFoodId, row.revisionId === null ? {} : { revisionId: row.revisionId });
+        if (r.kind === "ok" || r.kind === "cached") verdict = openedVerdict(row, r);
         if (r.kind === "ok") {
           const per100g: Per100g = Object.fromEntries(Object.entries(r.detail.per100g).map(([k, v]) => [k, v.amount]));
           next = pickCatalogComponent(r.detail.description, per100g, r.detail, r.detail.portions);
@@ -127,8 +130,9 @@ function Ingredients({ id, components, editor, marked }: {
         }
       } catch { /* Keep draft on lookup failure. */ }
     }
-    if (next) change(addComponent(shownRef.current, next));
-    else setSearchError("That food could not be read. Try another result.");
+    if (!next) { setSearchError("That food could not be read. Try another result."); return; }
+    setVerdicts((v) => ({ ...v, [next.name]: verdict }));
+    change(addComponent(shownRef.current, next));
   }
   async function save() {
     if (!editor || saving || !dirty) return;
@@ -160,6 +164,7 @@ function Ingredients({ id, components, editor, marked }: {
               </> : <span className="meal-quantity shrink-0">{qtyText(c)}</span>}
             </div>
             <RuleMark mark={marks[i]} className="pb-2" />
+            {verdicts[c.name] && <div className="flex flex-wrap gap-1.5 pb-2 empty:hidden"><VerdictTags {...verdicts[c.name]} /></div>}
           </div>
         </Fragment>)}
         {removed && removed.index >= shown.length && <UndoRow name={removed.component.name} onUndo={undoRemove} />}

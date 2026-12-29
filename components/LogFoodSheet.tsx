@@ -22,10 +22,9 @@ import KcalText from "@/components/ui/KcalText";
 import Notice from "@/components/ui/Notice";
 import SearchField from "@/components/ui/SearchField";
 import WorkingLine from "@/components/WorkingLine";
-import { savedPolicy } from "@/lib/barcode/client";
 import { captureActions } from "@/lib/capture-client";
 import type { CaptureMethod } from "@/lib/capture/flags";
-import { catalogSearchEnabled, getFoodDetail, isUnverified, offPlanFor, toCachedRevision, type CatalogRow } from "@/lib/catalog-client";
+import { catalogSearchEnabled, getFoodDetail, openedVerdict, toCachedRevision, type CatalogRow } from "@/lib/catalog-client";
 import { portionPill, rowServingLine } from "@/lib/catalog/serving";
 import type { CachedPortion, CachedRevision } from "@/lib/db/catalog-cache";
 import { AccountChanged, currentAccountOrNull } from "@/lib/device/account";
@@ -186,7 +185,6 @@ export default function LogFoodSheet({
       : cur);
   }
 
-  /** `judged` is false for a star, which carries no verdict of its own. */
   async function pickCatalogRow(row: CatalogRow, judged = true) {
     const seq = ++pickSeq.current;
     setPicker({ kind: "loading" });
@@ -211,11 +209,8 @@ export default function LogFoodSheet({
     const revision = usablePortions(result.kind === "ok" ? toCachedRevision(result.detail) : result.revision);
     const preferred = revision.portions.find((p) => p.isDefault) ?? revision.portions[0] ?? null;
     const startGrams = preferred ? gramsForPortion({ gramWeight: preferred.gramWeight }, 1) : 100;
-    // The row and the opened food were judged apart, so the stricter one counts. Without a signal the last scan speaks for the food.
-    const opened = result.kind === "ok" ? result.detail : result.revision.policy ? { policy: savedPolicy(result.revision) } : {};
-    const offPlan = offPlanFor(opened), unverified = row.unverified || isUnverified(opened) || (!judged && result.kind === "cached");
     setPicker({
-      kind: "catalog", revision, offPlan: offPlan.length ? offPlan : row.offPlan, unverified, portion: preferred, qty: 1, grams: startGrams,
+      kind: "catalog", revision, ...openedVerdict(row, result, judged), portion: preferred, qty: 1, grams: startGrams,
       gramsText: String(startGrams), typedPer: preferred ? null : 100,
       detail: result.kind === "ok" ? result.detail : null, detailsOpen: false, ref: { status: "pending" },
     });

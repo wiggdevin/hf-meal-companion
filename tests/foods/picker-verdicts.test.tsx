@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+/** Add a Food and the two slot editors show the same food verdict the catalog search shows. */
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { FoodComponent, ResolvedSlot } from "@/lib/types";
+
+const state = vi.hoisted(() => ({ row: {} as Record<string, unknown>, detail: {} as unknown }));
+vi.mock("@/components/Sheet", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+vi.mock("@/components/CatalogSearch", async (orig) => ({
+  ...(await orig<typeof import("@/components/CatalogSearch")>()),
+  default: ({ onPick }: { onPick: (row: unknown) => void }) => (
+    <button type="button" onClick={() => onPick(state.row)}>Result</button>
+  ),
+  useFavoritesFirst: () => (rows: unknown[]) => rows,
+}));
+vi.mock("@/lib/catalog-client", async (orig) => ({
+  ...(await orig<typeof import("@/lib/catalog-client")>()),
+  catalogSearchEnabled: () => true,
+  getFoodDetail: vi.fn(async () => state.detail),
+  toRows: () => [state.row],
+  createSearchController: () => ({ search: async () => ({}), cancel: () => {} }),
+}));
+
+import AddFoodSheet from "@/components/AddFoodSheet";
+import EditSlotSheet from "@/components/EditSlotSheet";
+import { useIngredientDraft, useMealDetail } from "@/components/SlotCardDetail";
+
+const PER = { energy_kcal: { amount: 61 }, protein: { amount: 3 }, carbohydrate: { amount: 5 }, fat_total: { amount: 3 } };
+const ROW = { key: "catalog:50", catalogFoodId: 5, revisionId: 50, description: "Milk", brand: null, sourceTile: "USDA",
+  qualityFlags: [], prefStatus: null, score: 1, offline: false, offPlan: [] as string[], unverified: false };
+const OFFLINE = { ...ROW, key: "offline:db:x", catalogFoodId: null, revisionId: null, offline: true,
+  offlineFoodId: "chicken-breast-roasted", offlineSource: "db", unverified: true };
+const detail = (policy: unknown) => ({ kind: "ok", detail: { description: "Milk", per100g: PER, policy,
+  portions: [{ description: "1 cup", gramWeight: 244, isDefault: true }] } });
+const ESPRESSO: FoodComponent = { name: "Espresso", qty: 1, unit: "oz", role: "free", macros: { kcal: 3, protein: 0, carbs: 1, fat: 0 } };
+
+beforeEach(() => { state.row = ROW; state.detail = detail({ verdict: "blocked", reason: "allergen:dairy" }); });
+afterEach(cleanup);
+
+it("marks Add a Food results", async () => {
+  state.row = { ...ROW, offPlan: ["dairy"], unverified: true };
+  render(<AddFoodSheet existing={{}} onAdd={() => {}} onClose={() => {}} search={{ words: "milk" }} />);
+  expect(await screen.findByText("off-plan: dairy")).toBeTruthy();
+  expect(screen.getByText("Not verified")).toBeTruthy();
+});
+
+const slotSheet = () => {
+  render(<EditSlotSheet open label="Coffee" planned={[ESPRESSO]} override={undefined} target={undefined}
+    foods={{}} onSave={vi.fn()} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Add something/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Result" }));
+};
+
+it("marks the grams step of the slot editor with the opened food's verdict", async () => {
+  slotSheet();
+  expect(await screen.findByText("off-plan: dairy")).toBeTruthy();
+});
+
+it("opens an offline result in the slot editor and says it was not checked", async () => {
+  state.row = OFFLINE;
+  slotSheet();
+  expect(await screen.findByText("Not verified")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "That is what I had" })).toBeTruthy();
+});
+
+function Card() {
+  const { editor } = useIngredientDraft([ESPRESSO], {}, vi.fn());
+  const slot = { label: "Coffee", components: [ESPRESSO], macros: ESPRESSO.macros, eaten: false } as unknown as ResolvedSlot;
+  const meal = useMealDetail(slot, undefined, undefined, undefined, editor);
+  return <>{meal.footer}{meal.detail}</>;
+}
+
+it("marks the card line added from search", async () => {
+  render(<Card />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand Coffee" }));
+  fireEvent.click(screen.getByRole("button", { name: "Result" }));
+  expect(await screen.findByText("off-plan: dairy")).toBeTruthy();
+});

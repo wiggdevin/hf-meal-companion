@@ -1,5 +1,5 @@
 /** Browser side of food catalog search with bundled-DB offline fallback. */
-import { scanRulesStamp } from "@/lib/barcode/client";
+import { savedPolicy, scanRulesStamp } from "@/lib/barcode/client";
 import { getRevision, putRevision, type CachedRevision } from "@/lib/db/catalog-cache";
 import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
@@ -35,6 +35,15 @@ export const offPlanFor = (item: { description?: string; brand?: string | null; 
   return reason ? [reason.replace(/^(?:allergen|category|facet):|^rule:(?:.*:|contains_)?/, "")] : [];
 };
 export const isUnverified = (item: { policy?: { verdict: string } | null }) => item.policy?.verdict === "unverified";
+/** The row and the opened food were judged apart, so the stricter one counts. Without a signal the last scan speaks for the food.
+ *  `judged` is false for a star, which carries no verdict of its own. */
+export function openedVerdict(
+  row: { offPlan: string[]; unverified?: boolean }, result: Extract<DetailResult, { kind: "ok" | "cached" }>, judged = true,
+): { offPlan: string[]; unverified: boolean } {
+  const opened = result.kind === "ok" ? result.detail : result.revision.policy ? { policy: savedPolicy(result.revision) } : {};
+  const now = offPlanFor(opened);
+  return { offPlan: now.length ? now : row.offPlan, unverified: !!row.unverified || isUnverified(opened) || (!judged && result.kind === "cached") };
+}
 const searchUrl = (q: string, opts: SearchOptions): string => {
   const params = new URLSearchParams({ q, limit: String(opts.limit ?? 25) });
   if (opts.brand) params.set("brand", opts.brand);

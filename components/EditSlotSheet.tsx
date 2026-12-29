@@ -9,11 +9,14 @@ import { MacroFigure } from "@/components/nutrition/MacroText";
 import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 import RuleMark from "@/components/ui/RuleMark";
+import VerdictTags from "@/components/ui/VerdictTags";
 import { lineRuleMarks } from "@/components/SlotRuleMarks";
+import { dbFood } from "@/lib/food-db";
 import { componentFor, type Food } from "@/lib/foods";
 import { addComponent, componentsForSlot, replaceComponent, slotDifference, stepComponent, sumComponents } from "@/lib/plan/slot-override";
+import { servingOfDbFood } from "@/lib/catalog/serving";
 import { completeComponentFromCatalog, type Per100g } from "@/lib/plan/catalog-component";
-import { catalogSearchEnabled, getFoodDetail, type CatalogRow } from "@/lib/catalog-client";
+import { catalogSearchEnabled, getFoodDetail, openedVerdict, type CatalogRow } from "@/lib/catalog-client";
 import type { FoodComponent, Macros, RuleMark as RuleMarkValue, SlotOverride } from "@/lib/types";
 
 const ROW = "rounded-2xl border border-hairline bg-surface", META = "text-tiny font-normal text-muted", LABEL = "text-tiny font-normal text-graphite";
@@ -32,7 +35,7 @@ export default function EditSlotSheet({
 }) {
   const [working, setWorking] = useState<FoodComponent[]>(() => componentsForSlot(planned, override));
   const [picking, setPicking] = useState<"add" | number | null>(null);
-  const [pending, setPending] = useState<{ name: string; per100g: Per100g; grams: number } | null>(null);
+  const [pending, setPending] = useState<{ name: string; per100g: Per100g; grams: number; offPlan: string[]; unverified?: boolean } | null>(null);
   const [ui, setUi] = useState({ note: note ?? "", time: time ?? "", wheel: false, lookupFailed: false, saving: false, saveError: null as string | null });
   const timeId = useId(), markId = useId(), dismissed = useRef(false);
   const marks = lineRuleMarks({ components: planned, componentRuleMarks: ruleMarks, eaten: replaced !== undefined }, working);
@@ -55,13 +58,21 @@ export default function EditSlotSheet({
     setPicking(null); setPending(null);
   };
   async function pickFromCatalog(row: CatalogRow) {
-    if (row.catalogFoodId === null) return;
     setUi((u) => ({ ...u, lookupFailed: false }));
+    if (row.offline) {
+      const mine = row.offlineSource === "mine", food = mine ? undefined : dbFood(row.offlineFoodId ?? "");
+      if (mine && foods[row.offlineFoodId ?? ""]) place(componentFor(foods[row.offlineFoodId ?? ""], 1));
+      else if (food) setPending({ name: food.name, per100g: { protein: food.per100g.protein, carbohydrate: food.per100g.carbs, fat_total: food.per100g.fat, energy_kcal: food.per100g.kcal },
+        grams: servingOfDbFood(food).defaultPortion?.grams ?? 100, offPlan: row.offPlan, unverified: row.unverified });
+      else setUi((u) => ({ ...u, lookupFailed: true }));
+      return;
+    }
+    if (row.catalogFoodId === null) return;
     const res = await getFoodDetail(row.catalogFoodId, row.revisionId === null ? {} : { revisionId: row.revisionId });
     if (res.kind !== "ok" && res.kind !== "cached") { setUi((u) => ({ ...u, lookupFailed: true })); return; }
     const portions = res.kind === "ok" ? res.detail.portions : res.revision.portions;
     const per100g: Per100g = res.kind === "cached" ? res.revision.per_100g : Object.fromEntries(Object.entries(res.detail.per100g).map(([k, v]) => [k, v.amount]));
-    setPending({ name: res.kind === "ok" ? res.detail.description : res.revision.description, per100g, grams: (portions.find((p) => p.isDefault) ?? portions[0])?.gramWeight ?? 100 });
+    setPending({ name: res.kind === "ok" ? res.detail.description : res.revision.description, per100g, grams: (portions.find((p) => p.isDefault) ?? portions[0])?.gramWeight ?? 100, ...openedVerdict(row, res) });
   }
 
   return (
@@ -69,6 +80,7 @@ export default function EditSlotSheet({
       <fieldset disabled={ui.saving} className="min-w-0"><div className="flex flex-col gap-3">
         {picking !== null && pending !== null ? <>
           <p className={LABEL}>How much {pending.name.toLowerCase()} did you have?</p>
+          <div className="flex flex-wrap gap-1.5 empty:hidden"><VerdictTags offPlan={pending.offPlan} unverified={pending.unverified} /></div>
           <div className="flex items-center gap-2">
             <input aria-label="Grams" inputMode="numeric" value={String(pending.grams)} className="well tap h-[52px] w-28 rounded-[12px] bg-transparent px-4 text-body-sm font-normal outline-none"
               onChange={(e) => { const g = Number(e.target.value.replace(/[^0-9.]/g, "")); setPending({ ...pending, grams: Number.isFinite(g) ? g : 0 }); }} />
