@@ -10,6 +10,7 @@ import type { LogCommitRequest } from "@/lib/log/contract";
 import { drainDeferredPicks } from "@/lib/log/picked-deferred";
 import { resetFoodRefCache } from "@/lib/log-client";
 import { getDay, loadStore, saveStore } from "@/lib/store";
+import { allOps, getRow, putRow } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { makeFood } from "@/tests/today/_fixtures";
 
@@ -45,4 +46,20 @@ it("sends the zone of the first move after the second move is undone (LOG-14)", 
     return Response.json({ status: "ok", entry_id: req.entry_id, rev: 1, items: req.items.map((i) => ({ ...i, snapshot: {} })), totals: {} });
   }) as unknown as typeof fetch });
   expect(sent.map((r) => [r.tz, Date.parse(r.eaten_at), r.local_date])).toEqual([["Asia/Tokyo", Date.parse(first), DATE]]);
+});
+
+it("takes the zone from the row when a saved meal's record is left over", async () => {
+  const del = IDBObjectStore.prototype.delete;
+  vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function (this: IDBObjectStore, key) {
+    if (key === `deferred_pick:${id}`) throw new DOMException("full", "QuotaExceededError");
+    return del.call(this, key);
+  });
+  await drainDeferredPicks(h, { mint: async () => REF, fetchImpl: (async (_u: unknown, init?: RequestInit) => {
+    const req = JSON.parse(String(init?.body)) as LogCommitRequest;
+    return Response.json({ status: "ok", entry_id: req.entry_id, rev: 1, items: req.items.map((i) => ({ ...i, snapshot: {} })), totals: {} });
+  }) as unknown as typeof fetch });
+  // The zone was changed on another phone since.
+  await putRow(h, "log_entries", id, { ...(await getRow(h, "log_entries", id) as object), tz: "Asia/Tokyo", rev: 2 });
+  await undoMoveEntry(await move("14:00", "America/New_York"));
+  expect((await allOps(h)).at(-1)?.payload.tz).toBe("Asia/Tokyo");
 });
