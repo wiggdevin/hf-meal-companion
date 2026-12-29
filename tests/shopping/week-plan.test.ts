@@ -90,6 +90,13 @@ describe("planning the days of the grocery list", () => {
     expect([overrides(), loadStore().days[date]?.itemOverrides?.[slot]?.title]).toEqual([1, "Mine"]);
   });
 
+  it("leaves a single meal alone on Undo when they had it", async () => {
+    const plan = await proposed(await read()), saved = (await PLAN_PORTS.save(h, plan)).slice(0, 1), { date, slot } = saved[0];
+    await saveEatenSlot(date, slot, `${DATE}T06:00:00.000Z`, `${DATE}T06:00:00.000Z`);
+    await expect(PLAN_PORTS.undo(h, saved)).rejects.toThrow("Undo left them alone");
+    expect(loadStore().days[date]?.itemOverrides?.[slot]?.mutationId).toBe(saved[0].mutationId);
+  });
+
   it("shows no proposal with a food that went on Avoid while it was made", async () => {
     const name = (await proposed(await read())).meals[0].components[0].name, week = await read();
     await expect(week.propose(DAYS, async (problem) => { avoid(name); return searchWeek(problem); })).rejects.toThrow("Your food rules changed just now");

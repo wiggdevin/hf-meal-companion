@@ -33,6 +33,8 @@ export const PLAN_PORTS: PlanPorts = {
     return writeMeals(proposal.meals, { account }, still);
   },
   undo: async (account, dates) => {
+    // Undo itself lets a single date through, also when they had that meal. A meal they had stays what it was.
+    if (!dates.some((d) => stillAhead(d.date, d.slot, {}))) throw new Refused("These days are over, or you had these meals already, so Undo left them alone.");
     try { return (await undoSlot({ kind: "plan_meals", dates }, { account }))?.note ?? null; } catch (cause) {
       // Meals that are still the saved ones can be tried again. When there are none, the rest were changed since, and Undo is done.
       const { days } = loadStore();
