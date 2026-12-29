@@ -44,27 +44,34 @@ async function coachExpenditureStatus(admin: SupabaseClient, userId: string): Pr
 /** A failed read ends the search: a catalog food of the same name must not stand in for a food that could not be checked. */
 const unread = () => new HttpError(500, "search_failed", "Search is unavailable right now.");
 const STRICTEST_FIRST = ["blocked", "unverified", "allowed"] as const, SAME_NAME_LIMIT = 50;
+type OwnFood = { row: UserFoodSearchRow } & Pick<FoodHit, "prefStatus" | "allergenEvidence" | "checkedAllergens" | "nameAvoided"> & { foodRefId: string };
 /** The words do not say which of several own foods with one name is meant, and each later check reads the picked one again
  *  by its id. So the one that the food rules judge most strictly stands for all of them. Between equals, the rules without the
  *  diet decide, then the allergy and profile rules alone, then the oldest. The reply check does not read the diet: when another
- *  food is stricter for it than the picked one, that food comes second. */
+ *  food is stricter for it than the picked one, that food comes second. A menu check reads only the marks, so each says when
+ *  any food of the name is on Avoid. */
 async function strictestFoods(
   admin: SupabaseClient, userId: string, rows: UserFoodSearchRow[], refOf: (row: UserFoodSearchRow) => Promise<string>, profile: ConstraintProfile,
-): Promise<UserFoodSearchRow[]> {
+): Promise<OwnFood[]> {
   const [{ loadSuggestionEvidence, suggestionFoodIdentity }, { suggestionPolicyEvidence }] = await Promise.all([
     import("@/lib/coach/suggest-policy"), import("@/lib/coach/suggest-verdict")]);
   const foods = (await Promise.all(rows.map(refOf))).map((foodRefId) => ({ foodRefId, catalogFoodRevisionId: null }));
   const evidence = await loadSuggestionEvidence(userId, foods, { needsNoCook: false, client: admin });
   if (evidence.status !== "ready") throw unread();
   const judged = foods.map((food, i) => {
-    const facts = evidence.byIdentity[suggestionFoodIdentity(food)], withoutDiet = suggestionPolicyEvidence(food.foodRefId, facts, [], profile);
+    const facts = evidence.byIdentity[suggestionFoodIdentity(food)];
+    if (!facts) throw unread();
+    const withoutDiet = suggestionPolicyEvidence(food.foodRefId, facts, [], profile);
     const rank = (rules: ConstraintProfile, about: typeof withoutDiet) => STRICTEST_FIRST.indexOf(evaluatePolicy(rules, about).verdict);
-    return { row: rows[i], all: rank(profile, { ...withoutDiet, preferenceFlags: evidence.preferenceFlags }), reply: rank(profile, withoutDiet),
+    return { food: { row: rows[i], foodRefId: food.foodRefId, prefStatus: facts.onAvoidList ? "avoid" as const : facts.onEatsList ? "eats" as const : null,
+      allergenEvidence: facts.allergenEvidence, checkedAllergens: facts.checkedAllergens },
+      avoided: facts.onAvoidList || profile.avoid_food_ref_ids.includes(food.foodRefId), all: rank(profile, { ...withoutDiet, preferenceFlags: evidence.preferenceFlags }), reply: rank(profile, withoutDiet),
       hard: rank({ ...profile, avoid_food_ref_ids: [] }, { ...withoutDiet, onAvoidList: false }) };
   });
   const forReply = [...judged].sort((a, b) => a.reply - b.reply)[0];
   const picked = [...judged].sort((a, b) => a.all - b.all || a.reply - b.reply || a.hard - b.hard)[0];
-  return forReply.reply < picked.reply ? [picked.row, forReply.row] : [picked.row];
+  const found = forReply.reply < picked.reply ? [picked.food, forReply.food] : [picked.food];
+  return judged.some((j) => j.avoided) ? found.map((food) => ({ ...food, nameAvoided: true })) : found;
 }
 
 /** Exact account-scoped fallback for custom/label-scan foods the catalog RPC cannot return. The first one stands for the name. */
@@ -85,32 +92,35 @@ export async function searchExactUserFoods(
     if (ref.error || typeof ref.data !== "string") throw unread();
     return ref.data;
   };
-  const found = rows.length === 1 ? rows : await strictestFoods(admin, userId, rows, refOf, await profileOf(userId));
+  const found = rows.length === 1 ? [await readOwnFood(admin, userId, rows[0], refOf)] : await strictestFoods(admin, userId, rows, refOf, await profileOf(userId));
   signal?.throwIfAborted();
-  return Promise.all(found.map(async (row) => ownFoodHit(admin, userId, row, refOf)));
+  return found.map(ownFoodHit);
 }
 
-async function ownFoodHit(
+async function readOwnFood(
   admin: SupabaseClient, userId: string, row: UserFoodSearchRow, refOf: (row: UserFoodSearchRow) => Promise<string>,
-): Promise<FoodHit> {
+): Promise<OwnFood> {
   const foodKey = `user_food:${row.id}:${row.rev}`;
   // Run allergen reads beside the ref->pref chain to avoid a serial round trip.
   const factsRead = Promise.all([readAllergenEvidence(admin, [foodKey]), readAllergenChecks(admin, userId, [foodKey])]);
   factsRead.catch(() => {});
   const foodRefId = await refOf(row);
   const pref = await admin.from("user_food_prefs").select("status").eq("user_id", userId).eq("food_ref_id", foodRefId).maybeSingle();
-  if (pref.error) throw unread();
   const [evidence, checks] = await factsRead;
+  if (pref.error || checks.failed) throw unread();
+  const prefStatus = pref.data?.status === "eats" || pref.data?.status === "avoid" ? pref.data.status : null;
+  return { row, foodRefId, prefStatus, allergenEvidence: evidence.get(foodKey) ?? {}, checkedAllergens: checks.get(foodKey) ?? [] };
+}
+
+function ownFoodHit({ row, ...read }: OwnFood): FoodHit {
   const values = row.per_100g ?? {}, amount = (k: string) => typeof values[k] === "number" ? values[k] : null;
-  const status = pref.data?.status === "eats" || pref.data?.status === "avoid" ? pref.data.status : null;
   const isLabel = row.kind === "label_scan";
   return {
-    foodRefId, name: row.name, brand: row.brand, catalogFoodRevisionId: null,
+    ...read, name: row.name, brand: row.brand, catalogFoodRevisionId: null,
     ...(isFoodKey(`food:${row.id}`) ? { foodKey: `food:${row.id}` } : {}),
     kcalPer100g: amount("energy_kcal") ?? amount("energy_kcal_calc"),
     proteinPer100g: amount("protein"), carbsPer100g: amount("carbohydrate"), fatPer100g: amount("fat_total"),
-    prefStatus: status, allergenTags: row.allergen_tags, allergenEvidence: evidence.get(foodKey) ?? {},
-    checkedAllergens: checks.get(foodKey) ?? [], ingredientsText: row.ingredients_text ?? null,
+    allergenTags: row.allergen_tags, ingredientsText: row.ingredients_text ?? null,
     // Only label scans come from printed labels; custom text may never clear allergens or act as whole food.
     ingredientsTextIsLabel: isLabel, packaged: isLabel, category: null, portionGrams: null, portionLabel: null,
   };
