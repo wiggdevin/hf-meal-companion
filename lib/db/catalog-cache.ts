@@ -14,6 +14,8 @@ export type CachedRevision = {
   /** Absent on rows saved before it was kept; null when the product has no list. */
   ingredients_text?: string | null;
   rules_epoch?: number; membership_epoch?: number; verdict_epoch?: number; cached_at: string;
+  /** When the scan was answered, once later details have moved `cached_at` on. */
+  scanned_at?: string;
 };
 export async function getRevision(id: number, h: AccountHandle = accountHandle()): Promise<CachedRevision | undefined> {
   const row = (await (await openAccountDb(h)).get(CATALOG_STORE, id)) as CachedRevision | undefined;

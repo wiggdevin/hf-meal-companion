@@ -65,6 +65,15 @@ describe("reading details over a saved scan", () => {
     expect((await offline())?.attribution).toBe(BASE_MATCH.attribution);
   });
 
+  it("keeps the details just opened for an old scan when another product is scanned", async () => {
+    const old = Date.now() - 31 * 86_400_000;
+    await putRevision({ ...toCachedRevision(BASE_MATCH, GTIN, old), gtin14: GTIN });
+    await open({ verdict: "allowed" });
+    await rememberScan("00000000000017", toCachedRevision({ ...BASE_MATCH, revisionId: 99 }, "00000000000017"));
+    expect(await getRevision(34)).toBeDefined();
+    expect(await offline()).toBeNull();
+  });
+
   it("keeps one account's scan out of the other account after a switch", async () => {
     await scan();
     unbindAccount(); bindAccount(B);

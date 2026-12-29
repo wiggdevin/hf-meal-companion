@@ -161,7 +161,7 @@ export async function cacheDetail(detail: FoodDetail, now?: number, h: AccountHa
   const next = toCachedRevision(detail, now), policy = detail.policy;
   return updateRevision(detail.revisionId, (old) => {
     const tighter = policy && (!old?.gtin14 || !old.policy || STRICTNESS[policy.verdict] > STRICTNESS[old.policy.verdict]);
-    return { ...old, ...next, ...(old?.gtin14 ? { version_label: old.version_label, cached_at: old.cached_at } : {}),
+    return { ...old, ...next, ...(old?.gtin14 ? { version_label: old.version_label, scanned_at: old.scanned_at ?? old.cached_at } : {}),
       ...(tighter ? { policy, rules_epoch: stamp.rulesEpoch, membership_epoch: stamp.membershipEpoch, verdict_epoch: stamp.verdictEpoch } : {}) };
   }, h);
 }
