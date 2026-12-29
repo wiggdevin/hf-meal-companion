@@ -26,7 +26,7 @@ export class FakeSyncServer {
     const stored = cur?.tapped_at ? Date.parse(String(cur.tapped_at)) : null;
     const later = () => new Date(Math.max(tap!, stored ?? tap!)).toISOString();
     if (tap !== null && cur) {
-      if (op.base_rev !== cur.rev && stored !== null && tap < stored) return { ...conflict(), stale_tap: true } as OpResult;
+      if (stored !== null && tap < stored) return { ...conflict(), stale_tap: true } as OpResult;
       if ((op.kind === "delete") === Boolean(cur.deleted_at)) cur.tapped_at = later();
     }
     let rev: number;

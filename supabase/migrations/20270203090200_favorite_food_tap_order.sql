@@ -5,9 +5,9 @@
 -- The rule lives in apply_sync_op because an unstar or re-star never reaches _sync_upsert (it goes
 -- through _sync_tombstone, which gets no payload). Patched by anchor, the pattern of 20270203090000;
 -- nothing else in it changes, and _sync_upsert is not touched.
--- * Ignored: favorites_foods only, when the op was not made on the current row (base_rev differs)
---   and its tap time is older than the stored one. The answer is a 'conflict' with `stale_tap`,
---   which writes nothing; only a phone that sends `tap_at` can receive it.
+-- * Ignored: a favorites_foods op whose tap time is older than the stored one, whatever its
+--   base_rev. The answer is a 'conflict' with `stale_tap`, which writes nothing; only a phone that
+--   sends `tap_at` can receive it.
 -- * A tap time ahead of the server's clock is taken as now.
 -- * A phone that sends no `tap_at` behaves as before. A write of its own clears the stored time,
 --   which no longer describes the row.
@@ -41,8 +41,7 @@ $a$,
 
   if v_entity = 'favorites_foods' and p_op->'payload'->>'tap_at' is not null then
     v_tap := least((p_op->'payload'->>'tap_at')::timestamptz, now());
-    if v_base is distinct from (v_current->>'rev')::integer
-       and v_tap < (v_current->>'tapped_at')::timestamptz then
+    if v_tap < (v_current->>'tapped_at')::timestamptz then
       return jsonb_build_object('op_id', v_op_id, 'status', 'conflict', 'entity', v_entity,
                                 'current_rev', (v_current->>'rev')::integer, 'current', v_current,
                                 'stale_tap', true);
@@ -60,6 +59,7 @@ $a$,
        set tapped_at = case when v_tap is not null then greatest(v_tap, tapped_at) end
      where user_id = p_user_id and food_ref_id = v_key::uuid
        and tapped_at is distinct from case when v_tap is not null then greatest(v_tap, tapped_at) end;
+    if v_kind <> 'delete' then v_after := _sync_current(p_user_id, v_entity, v_key); end if;
   end if;
 
   v_seq := next_change_seq(p_user_id);
