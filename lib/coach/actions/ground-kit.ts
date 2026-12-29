@@ -38,11 +38,13 @@ export async function groundNamedFood(
     ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
     onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid",
   }, profile);
+  // The search knows blocks that this check cannot see, such as a diet choice from the setup.
+  const judged = hit.blocked ? { verdict: "blocked" as const } : verdict;
   return {
     name, foodRefId: hit.foodRefId, catalogFoodRevisionId: hit.catalogFoodRevisionId ?? null,
     kcalPer100g: hit.kcalPer100g, proteinPer100g: hit.proteinPer100g ?? null,
     carbsPer100g: hit.carbsPer100g ?? null, fatPer100g: hit.fatPer100g ?? null,
-    verdict: verdict.verdict, ...("marks" in verdict ? { marks: verdict.marks } : {}),
+    verdict: judged.verdict, ...("marks" in judged ? { marks: judged.marks } : {}),
   };
 }
 
