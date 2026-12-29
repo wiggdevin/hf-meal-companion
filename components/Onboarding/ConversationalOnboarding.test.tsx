@@ -467,3 +467,38 @@ describe("lane 2: navigation and edits", () => {
     expect(m.reread).toHaveBeenCalled();
   });
 });
+
+describe("chat setup follow-ups", () => {
+  it("stores cuisines that changed after a failed save", async () => {
+    readyPilot(); m.flush.mockResolvedValueOnce(false); await fromDraft(false); await fTid("reward-plate-ready");
+    tap("Use this plan"); await screen.findByRole("alert");
+    fireEvent.click(within(tid("reward-answer-edits")).getByRole("button", { name: "Change cuisines" }));
+    await findTap("Just pick from the list"); tap("Italian"); tap("Next");
+    await fTid("reward-plate-ready"); await findTap(/^(Use this plan|Try again)$/);
+    await vi.waitFor(() => expect(m.replace).toHaveBeenCalledWith("/"));
+    expect(m.complete).toHaveBeenCalledTimes(2);
+    expect((m.complete.mock.calls[1][0] as { cuisines?: string[] }).cuisines).toEqual(["italian"]);
+    const ids = m.savePlan.mock.calls.map(([i]) => (i as { targetRequestId?: string }).targetRequestId);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  it("shows activity in the recap as text, since the week step owns it", async () => {
+    await saveOnboardingDraft({ beat: "facts", settings: { sex: "female", birthYear: 1992, activityLevel: "moderate" } });
+    mount(); tap("Lose weight");
+    await vi.waitFor(() => expect(tid("facts-recap").textContent).toMatch(/moderately active/));
+    expect(qBtn(/Your activity/)).toBeNull();
+  });
+
+  it("moves keyboard focus to the sex question after the age answer", async () => {
+    mount(); tap("Lose weight"); await findFill("Age", "34"); btn("Next").focus(); tap("Next");
+    const heading = await screen.findByRole("heading", { name: /male, female/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it("moves keyboard focus to the confirm button after the last answer", async () => {
+    mount(); tap("Lose weight"); await findFill("Age", "34"); tap("Next"); await findTap("Female");
+    await findFill("Height", "5 5"); tap("Next"); fill("Weight", "132"); btn("Next").focus(); tap("Next");
+    const done = await findBtn("That’s me");
+    await vi.waitFor(() => expect(document.activeElement).toBe(done));
+  });
+});

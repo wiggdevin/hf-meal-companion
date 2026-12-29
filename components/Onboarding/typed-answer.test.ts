@@ -49,3 +49,34 @@ describe("readTypedAnswer", () => {
     expect((await readTypedAnswer("hello there", null, { now: NOW, extract: offline })).status).toBe("unread");
   });
 });
+
+describe("a decimal comma in a height or weight", () => {
+  it("is never read as an age", async () => {
+    for (const text of ["82,5 kg", "70,5", "1,75", "1,75 m"]) {
+      for (const asking of [null, "weightKg"] as const) {
+        const read = await readTypedAnswer(text, asking, { now: NOW, extract: offline });
+        expect(read.status === "ok" ? read.facts.birthYear : undefined, `${text} ${asking}`).toBeUndefined();
+      }
+    }
+  });
+
+  it.each([["30,70 kg", 1996, 70], ["25,80 kg", 2001, 80], ["34,65kg", 1992, 65], ["30,70 kg, 175 cm", 1996, 70]])(
+    "keeps an age and a weight typed without a space: %s", async (text, birthYear, weightKg) => {
+      const read = await readTypedAnswer(text, null, { now: NOW, extract: offline });
+      expect(read.status === "ok" ? read.facts : null).toMatchObject({ birthYear, weightKg });
+    });
+
+  it("keeps real lists as lists", async () => {
+    const extract = (async () => ({ status: "ok", facts: { confidence: {} }, callsUsed: 0 })) as never;
+    const read = async (text: string) => { const r = await readTypedAnswer(text, null, { now: NOW, extract }); return r.status === "ok" ? r.facts : null; };
+    for (const text of ["30, 170 lb", "30,170 lb"]) expect(await read(text), text).toMatchObject({ birthYear: 1996, weightKg: 77.1 });
+    expect(await read("170,5 ft")).toMatchObject({ weightKg: 77.1, heightCm: 152.4 });
+    expect(await read("34,5'10")).toMatchObject({ birthYear: 1992, heightCm: 177.8 });
+    expect(await read("34,5 10")).toMatchObject({ birthYear: 1992, heightCm: 177.8 });
+  });
+
+  it.each(["34,5 FT", "34,5ft10", "34,6′0″", "34,5′10", "34,5-10", "170,5 FT"])("never rewrites a list it could read: %s", async (text) => {
+    const read = await readTypedAnswer(text, null, { now: NOW, extract: offline });
+    expect(read.status === "ok" ? read.facts : null).toMatchObject(readAnswerList(text, NOW)!);
+  });
+});
