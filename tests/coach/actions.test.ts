@@ -240,6 +240,19 @@ describe("groundActions, act-not-ask & shopping", () => {
     ]) expect(await log([first, other])).toEqual({ actions: [], clarifications: [`How much ${first.name}?`] });
   });
 
+  it("asks how much sugar, honey or syrup it was", async () => {
+    for (const [name, kcal, portionGrams] of [["Sugars, granulated", 387, 200], ["Honey", 304, 339], ["Brown sugar", 380, null], ["Syrups, maple", 260, 315]] as const) {
+      const hits = () => [hit("0a", name, kcal, 0, 100, 0, { prefStatus: null, portionGrams })];
+      for (const input of [lm("meal-1", [{ name: "sweet" }]), sm("meal-1", [{ name: "sweet" }], {}, D)]) {
+        expect(await g(input as CoachActionInput, hits)).toEqual({ actions: [], clarifications: [`How much ${name}?`] });
+      }
+      const [said] = (await g(lm("meal-1", [{ name: "sweet", grams: 8 }]) as CoachActionInput, hits)).actions;
+      expect(said.kind === "log_meal" && said.items[0].grams).toBe(8);
+    }
+    const [ham] = (await g(lm("meal-1", [{ name: "ham" }]) as CoachActionInput, () => [hit("0b", "Ham, honey, sliced", 120, 17, 5, 3, { portionGrams: 55 })])).actions;
+    expect(ham.kind === "log_meal" && ham.items[0].grams).toBe(55);
+  });
+
   it("keeps the best match with its own marks when another food has the portion", async () => {
     const pesto = hit("0a", "Pesto, commercial", 400, 5, 6, 40, { prefStatus: null, allergenTags: ["tree_nut"] }), other = hit("0b", "Pesto, home style", 420, 5, 6, 42, { prefStatus: null, allergenTags: [], portionGrams: 60 });
     const salmon = hit("0a", "Salmon", 200, 20, 0, 13, { prefStatus: null }), smoked = hit("0b", "Salmon, smoked", 117, 18, 0, 4, { prefStatus: "avoid", portionGrams: 85 });

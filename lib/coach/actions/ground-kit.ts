@@ -5,7 +5,7 @@ import { checkItemWithMarks, allergenFacts } from "@/lib/coach/policy";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { GroundedActionItem, GroundedNamedFood } from "@/lib/coach/actions/fields";
 import type { GroundActionPorts, GroundKit, GroundOutcome } from "@/lib/coach/actions/spec";
-import { portionBand, sidePartOf } from "@/lib/coach/portion-bands";
+import { headOf, portionBand, sidePartOf } from "@/lib/coach/portion-bands";
 import { catalogNutritionGaps } from "@/lib/plan/catalog-component";
 import { macroKcal } from "@/lib/scaling";
 
@@ -21,6 +21,8 @@ const DISH_MAX_KCAL = 600;
 const DISH_MAX_KCAL_PER_100G = 500;
 const CONCENTRATE = /\b(powder|mix|dried|dry|concentrate|instant)\b/i;
 const CONCENTRATE_PORTIONS = 5;
+/** A cup of these is no usual serving, and neither is any other amount: only the person knows. */
+const SWEETENER = /\b(?:sugars?|honey|syrups?)$/;
 
 export async function groundNamedFood(
   userId: string, name: string, itemGrams: number | null, profile: ConstraintProfile,
@@ -83,7 +85,7 @@ async function groundItem(
     return { question: `Your saved "${sanitizeText(item.name)}" is missing some nutrition facts — what should I log it as?` };
   }
   const hasPortion = (hit.portionGrams ?? 0) > 0;
-  if (item.grams === undefined && !first.portionGrams && CONCENTRATE.test(hit.name)) {
+  if (item.grams === undefined && (SWEETENER.test(headOf(hit.name.toLowerCase())) || (!first.portionGrams && CONCENTRATE.test(hit.name)))) {
     return { question: `How much ${sanitizeText(hit.name)}?` };
   }
   const itemGrams = item.grams ?? (hasPortion ? hit.portionGrams! : usualServing(hit));
