@@ -157,11 +157,12 @@ export async function endLink(admin: SupabaseClient, userId: string, id: string,
   await end("coach_id"); await end("client_id");
 }
 
-async function ownNote(admin: SupabaseClient, coachId: string, id: string): Promise<{ deleted_at: string | null } | null> {
-  const { data, error } = await table(admin, "coach_notes").select("coach_id, deleted_at").eq("id", id).maybeSingle();
+type Posted = Pick<NoteRow, "link_id" | "title" | "words"> & { deleted_at: string | null };
+async function ownNote(admin: SupabaseClient, coachId: string, id: string): Promise<Posted | null> {
+  const { data, error } = await table(admin, "coach_notes").select("coach_id, deleted_at, link_id, title, words").eq("id", id).maybeSingle();
   if (error) fail("coach_notes read", error);
   if (data && (data as { coach_id: string }).coach_id !== coachId) throw recordAgain();
-  return data as { deleted_at: string | null } | null;
+  return data as Posted | null;
 }
 const noListener = () => new HttpError(409, "no_listener", "Nobody can hear this note yet. Your client has to accept your invite first.");
 /** An early answer, before anything is uploaded or checked. `post_coach_note` decides. */
@@ -179,7 +180,12 @@ export async function signNote(admin: SupabaseClient, coachId: string, id: strin
 }
 export async function postNote(admin: SupabaseClient, coachId: string, draft: NoteDraft, now = Date.now()): Promise<void> {
   const existing = await ownNote(admin, coachId, draft.id);
-  if (existing?.deleted_at) throw notFound(); if (existing) return;
+  if (existing?.deleted_at) throw notFound();
+  if (existing) {
+    // A repeat of the same note is fine. A changed one was not sent, and must not be answered as if it were.
+    if (existing.link_id === draft.linkId && existing.title === draft.title && existing.words === draft.words) return;
+    throw new HttpError(409, "already_sent", "An earlier version of this note was already sent. Record it again to send the change.");
+  }
   if (Math.abs(Date.parse(`${draft.day}T00:00:00Z`) - Date.parse(`${iso(now).slice(0, 10)}T00:00:00Z`)) > DAY_MS) {
     throw new HttpError(400, "bad_day", "Check the date on this phone.");
   }

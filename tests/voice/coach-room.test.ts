@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountHandle } from "@/lib/device/account";
 import { chapters, clockText, coachOn, freshNote, inviteToken, type CoachAction, type CoachFeed } from "@/lib/training/coach-notes";
 import { inviteClient, readCoachFeed, sendNote } from "@/lib/training/coach-notes-client";
-import { coachRoom, createCoachRoom, toHear, type CoachRoom } from "@/lib/training/coach-room";
+import { arrived, coachRoom, createCoachRoom, toHear, type CoachRoom } from "@/lib/training/coach-room";
 import { ACCOUNT_B, createFetchStub, ID_A, jsonRes } from "@/tests/health/_body_fixtures";
 import { setOnline, setupDomTest, switchAccountTo, teardownDomTest } from "@/tests/health/_body_harness";
 import { FakeAudio, LINK_1, NOTE_1, NOTE_2, noteOf, speaker, useFakeAudio } from "@/tests/fixtures/jados-health/fake-audio";
@@ -213,5 +213,19 @@ describe("what a note says", () => {
     const code = "A".repeat(43);
     expect([inviteToken(` https://x.test/train?coach=${code}#a `), inviteToken(code), inviteToken("hello"), inviteToken(`https://x.test/?coach=${code}A`)]).toEqual([code, code, null, null]);
     expect([clockText(0), clockText(65.9)]).toEqual(["0:00", "1:05"]);
+  });
+});
+
+describe("a recording whose answer was lost", () => {
+  const take = { id: NOTE_1, linkId: LINK_1, title: "Legs today", words: "Go easy. ", items: [], clip: new Blob(["x"]), seconds: 3 };
+  const listed = (words: string | null) => ({ clients: [], coaches: [], notes: [noteOf({ mine: true, words })] });
+  it("has arrived once it is listed with the words it has now, and not while the list holds earlier ones", () => {
+    expect([arrived({ take, feed: listed("Go easy.") }), arrived({ take: { ...take, words: "" }, feed: listed(null) })]).toEqual([true, true]);
+    expect([arrived({ take, feed: listed("Go.") }), arrived({ take, feed: listed(null) })]).toEqual([false, false]);
+  });
+  it("says in words that an earlier version was sent", async () => {
+    refuse = { post: ["already_sent", 409] };
+    expect(await sendNote(h, { id: NOTE_1, linkId: LINK_1, day: "2026-12-20", title: "Legs", words: null, items: [] }, new Blob(["x"], { type: "audio/mp4" })))
+      .toEqual({ ok: false, code: "already_sent", message: "An earlier version of this note was already sent. Record it again to send the change." });
   });
 });
