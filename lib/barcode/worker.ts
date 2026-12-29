@@ -1,6 +1,7 @@
 /** Off-main-thread barcode decoder serving zxing wasm from `/zxing/` (no CDN). */
 import { prepareZXingModule, readBarcodes, ZXING_WASM_VERSION } from "zxing-wasm/reader";
-import { SCAN_FORMATS, type ScanReply, type ScanRequest } from "@/lib/barcode/client";
+import type { ScanReply, ScanRequest } from "@/lib/barcode/client";
+import { SCAN_FORMATS } from "@/lib/barcode/formats";
 
 // This code only works with the .wasm of its own version, so the path names it (scripts/copy-zxing-wasm.mjs).
 prepareZXingModule({
