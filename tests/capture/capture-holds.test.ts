@@ -6,7 +6,6 @@ import type { ScoredHit } from "@/lib/capture/grounding";
 import type { DraftItem } from "@/lib/capture/types";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { groundItem, labelFoodOf, proposeDraft } from "@/lib/server/capture";
-import { judgeFood, type VerdictProfile } from "@/lib/server/policy-profile";
 import { rowsClient } from "@/tests/server/_ports_helpers";
 import { BASE_HIT as HIT, BASE_REQ as REQ, BASE_RULES as RULES, makeProposeDb, sizedPng, uId } from "./_helpers";
 
@@ -189,23 +188,33 @@ it("keeps every size notice after an edit or a swap, since nothing judges the ne
   }
 });
 
-it("a label never sends more tags than a save takes, and the one only search found stays", async () => {
-  const own = Array.from({ length: 30 }, (_, i) => `custom${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`);
-  const rules = { ...RULES, avoid_allergens: [...own, "egg"] };
-  const hit = { ...TOP, score: 0.97, policy: { verdict: "blocked", reason: "allergen:egg",
-    allergens: [{ allergen: "egg", outcome: "present", text: "Contains egg", checkable: false }] } };
-  const ingredientsText = `Rice, ${own.join(", ")}.`;
-  const draft = await run(makeProposeDb({ constraints: rules }), searchOf([hit, { ...NEXT, score: 0.4 }]), {
-    runCapture: async () => ({ name: "Rice crackers", servingGrams: 50, per100g: {}, ingredientsText }),
-    fetchOwnedObject: async () => ({ bytes: sizedPng(10, 10), mimeType: "image/png" }),
-  }, { method: "label", localDate: "2026-09-11", tz: "America/New_York", slot: "meal-1", mediaPath: `media/u1/${uId(2)}.png` });
-  const card = draft.labelFood!;
-  expect(card.allergenTags).toHaveLength(30);
-  expect(card.allergenTags).toContain("egg");
-  expect(card.allergenWarnings).toContainEqual(expect.objectContaining({ allergen: "egg", outcome: "present" }));
-  // The one left out is still in the saved text, so the saved food stays blocked for it.
-  const [left] = own.filter((k) => !card.allergenTags.includes(k));
-  const profile = { ...NONE, avoid_allergens: [left] } as VerdictProfile;
-  expect(judgeFood(profile, { foodRefId: null, foodName: card.name, allergenTags: card.allergenTags, category: null,
-    onEatsList: false, onAvoidList: false, ingredientsText: card.ingredientsText ?? null, packaged: true }).verdict).toBe("blocked");
+const thirty = Array.from({ length: 30 }, (_, i) => `custom${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`);
+const EGG = { verdict: "blocked" as const, reason: "allergen:egg",
+  allergens: [{ allergen: "egg", outcome: "present" as const, text: "Contains egg", checkable: false }] };
+
+it("a tag only search found never takes the place of one of the label's own", async () => {
+  const hit = { ...TOP, score: 0.97, policy: EGG };
+  const ingredientsText = `Rice, ${thirty.join(", ")}.`;
+  const draft = await run(makeProposeDb({ constraints: { ...RULES, avoid_allergens: [...thirty, "egg"] } }),
+    searchOf([hit, { ...NEXT, score: 0.4 }]), {
+      runCapture: async () => ({ name: "Rice crackers", servingGrams: 50, per100g: {}, ingredientsText }),
+      fetchOwnedObject: async () => ({ bytes: sizedPng(10, 10), mimeType: "image/png" }),
+    }, { method: "label", localDate: "2026-09-11", tz: "America/New_York", slot: "meal-1", mediaPath: `media/u1/${uId(2)}.png` });
+  expect([...draft.labelFood!.allergenTags].sort()).toEqual([...thirty].sort());
+  expect(draft.items[0].policy?.verdict).toBe("blocked");
+  expect(draft.items[0].policy?.allergens).toContainEqual(expect.objectContaining({ allergen: "egg", outcome: "present" }));
+});
+
+it("what search found is added only up to the tags a save takes", async () => {
+  const profile = { ...NONE, avoid_allergens: [...thirty, "egg", "peanut"] };
+  const hit = { ...TOP, score: 0.97, policy: { ...EGG, allergens: [...EGG.allergens, { ...EGG.allergens[0], allergen: "peanut" }] } };
+  for (const held of [30, 29]) {
+    const rows = [{ seq: 1, name: "rice", raw_text: "rice", allergen_tags: thirty.slice(0, held) }];
+    const res = await groundItem(rowsClient({ catalog_ingredients: rows }, async () => ({ data: "ref-1", error: null })), "u1",
+      ITEM, LABEL, profile, find([hit, { ...NEXT, score: 0.4 }]));
+    const card = labelFoodOf(LABEL, profile, res.storedEvidence, res.checkedAllergens, res.allergenTags)!;
+    expect(card.allergenTags).toHaveLength(30);
+    expect(card.allergenTags).toEqual(expect.arrayContaining(thirty.slice(0, held)));
+    expect(res.verdict.verdict).toBe("blocked");
+  }
 });

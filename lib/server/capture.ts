@@ -225,8 +225,10 @@ export async function groundItem(
     onEatsList: false, onAvoidList: false, foodBrand: item.brand ?? null, packaged: true,
   }) : null;
   const judged = words?.verdict === "blocked" ? withNamed(words, words, own) : other ? heldForAvoid(own, avoidUnread) : asStrictAsSearch(own, top?.policy, label !== null, avoidUnread);
-  // The label card reads these tags, so it lists what the verdict found.
-  const present = label ? (judged.allergens ?? []).filter((f) => f.outcome === "present").map((f) => f.allergen) : [];
+  // The label card reads these tags. What only the verdict found is added while a save has room: it takes 30.
+  const listed = labelFoodOf(label, profile, stored, checked, mergedAllergenTags)?.allergenTags ?? [];
+  const present = label ? (judged.allergens ?? []).filter((f) => f.outcome === "present" && !listed.includes(f.allergen))
+    .map((f) => f.allergen).slice(0, Math.max(0, 30 - listed.length)) : [];
   return {
     grounded: { foodRefId, catalogFoodRevisionId: foodRefId && picked ? picked.hit.revisionId : null,
       grams, portionId, alternatives, autoResolved: picked?.autoResolved ?? false },
@@ -285,13 +287,6 @@ const unproven = (r: GroundResult): GroundResult => {
   return { ...r, verdict: held(r.verdict), ingredientsUnread: true,
     grounded: { ...r.grounded, alternatives: r.grounded.alternatives.map((a) => (a.policy ? { ...a, policy: held(a.policy) } : a)) } };
 };
-
-/** A save takes 30 tags. One the label's own text still shows is judged from that text, so it can be left out; no other can. */
-function savable(food: NonNullable<ProposeResponse["labelFood"]>): NonNullable<ProposeResponse["labelFood"]> {
-  let over = food.allergenTags.length - 30;
-  const shown = (tag: string) => deriveEvidence(tag, { ingredientsText: food.ingredientsText, labelComplete: false }).level === "listed";
-  return { ...food, allergenTags: food.allergenTags.filter((tag) => !(over > 0 && shown(tag) && over--)) };
-}
 
 const rulesVersionOf = (client: SupabaseClient, userId: string): Promise<number | null> =>
   readRulesToken(client, userId).then((token) => token.rulesVersion, () => null);
@@ -377,7 +372,7 @@ async function proposeClaimed(
     draftId: path ? (draftIdFromPath(path) ?? randomUUID()) : randomUUID(),
     method: req.method, spend: { usedToday: caps.usedToday, softCap: caps.soft },
     notes: caps.state === "warn" ? ["You’ve logged a lot today. A few more and quick logging pauses until tomorrow; you can still add foods by hand."] : [],
-    timings: { model: modelMs, ground: groundMs }, ...(labelFood ? { labelFood: savable(labelFood) } : {}),
+    timings: { model: modelMs, ground: groundMs }, ...(labelFood ? { labelFood } : {}),
   }, deterministicSanity);
   const advice = await (deps.adviseRoles ?? ((ids) => adviseDraftFoodRoles(client, userId, ids)))(
     draft.items.map((item) => item.foodRefId)).catch(() => new Map<string, MealComponentRoleAdvice>());
