@@ -27,7 +27,7 @@ function store(value: unknown): void {
   for (const [name, v] of parts) document.cookie = `${name}=${v}; Path=/; Secure; SameSite=Lax`;
 }
 /** Each client reads the cookies once more for its first session, so a test ends only after all of them have. */
-let started: Promise<void>[] = [], unanswered: (() => void)[] = [];
+const started: Promise<void>[] = [], unanswered: (() => void)[] = [];
 const client = (net: typeof fetch) => {
   const made = createBrowserClient(URL_, "sb_publishable_test", {
     isSingleton: false, cookieOptions: { secure: true, sameSite: "lax" }, global: { fetch: net },
