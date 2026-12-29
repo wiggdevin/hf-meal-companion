@@ -175,6 +175,14 @@ describe("Undo puts back only the target that its card replaced", () => {
     expect(latest().revision).toBe(3);
   });
 
+  it("does not restore past a newer target that already had this weight", async () => {
+    const newer = elsewhere({ inputs: { ...latest().inputs!, activity: "active", weightKg: 60 } });
+    const weighed = await weigh(60), written = revisions.length;
+    expect(written).toBeGreaterThan(newer.revision);
+    await undoLogWeight(weighed, ctx);
+    expect([lbOf(), revisions.length]).toEqual([undefined, written]);
+  });
+
   it("keeps a target set by hand while the Undo waits on the network", async () => {
     const weighed = await weigh(60);
     let tapped = false;

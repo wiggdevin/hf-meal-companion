@@ -107,7 +107,7 @@ async function postEntry(h: AccountHandle, { basis, body, direct, requestId }: P
       const replaced = expectedActiveId === undefined ? undefined : expectedActiveId ?? sent.predecessor?.id ?? null;
       // A target that already has this weight can be this request's own, when its first answer was lost.
       const own = replaced === sent.revision.id || (!!over && kg !== null && Math.abs(over.inputs.weightKg - kg) < 0.001);
-      return own || replaced === undefined ? sent : { ...sent, replaced };
+      return replaced === undefined ? sent : { ...sent, replaced: own ? null : replaced };
     } catch (e) {
       if (!(e instanceof TargetChangedError) || attempt === 3) throw e;
       if (stored && !(await readPendingTargetRevisions(h)).some((i) => i.requestId === requestId)) throw e;
