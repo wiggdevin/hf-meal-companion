@@ -1,4 +1,5 @@
 /** Label-food validation, repeat-scan deduplication, and placeholder-ref commit swap. */
+import { statedTags } from "@/lib/foods/catalog-ingredients";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { per100gSchema } from "@/lib/ai/schemas";
@@ -15,9 +16,12 @@ export type LabelFoodInput = z.infer<typeof labelFoodSchema>;
 export type StoredLabelFood = { id: string; name: string; brand: string | null;
   per_100g: Record<string, number | null> | null; allergen_tags: string[] | null; ingredients_text?: string | null };
 
-/** Full allergen vocabulary plus legacy "apple"; photographed labels are always packaged. */
+/** The tags a commit reads from a label's own text: full allergen vocabulary plus legacy "apple". */
+export const textTags = (text: string | null | undefined): string[] =>
+  [...namedAllergenHints(text, ["apple"]), ...statedTags({ text: text ?? null, verbatim: true })];
+/** Photographed labels are always packaged. */
 export const labelPolicyEvidence = (label: LabelFoodInput) => ({
-  allergenTags: [...new Set([...label.allergenTags, ...namedAllergenHints(label.ingredientsText, ["apple"])])],
+  allergenTags: [...new Set([...label.allergenTags, ...textTags(label.ingredientsText)])],
   ingredientsText: label.ingredientsText ?? null, ingredientsTextIsLabel: true,
   foodName: label.name, foodBrand: label.brand ?? null, packaged: true,
 });
