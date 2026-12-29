@@ -15,8 +15,10 @@ it.each([
   expect(sameLabelFood(label, labelPolicyEvidence(label).allergenTags, row)).toBe(true);
 });
 
-it("a tag the label text does not give still makes another food", () => {
-  const label = { name: "Synthetic bake", per100g, ingredientsText: "Rice flour, salt.", allergenTags: ["dairy"] };
+it.each([
+  ["Rice flour, salt.", "dairy"], ["Rice flour, mustard, salt.", "mustard"],
+])("a tag the commit does not read from %j still makes another food", (ingredientsText, tag) => {
+  const label = { name: "Synthetic bake", per100g, ingredientsText, allergenTags: [tag] };
   const row = { id: "uf-1", name: label.name, brand: null, per_100g: per100g, ingredients_text: label.ingredientsText, allergen_tags: [] };
   expect(sameLabelFood(label, labelPolicyEvidence(label).allergenTags, row)).toBe(false);
 });

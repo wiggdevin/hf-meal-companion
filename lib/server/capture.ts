@@ -21,6 +21,7 @@ import { stripImageMetadata, UnparseableImage } from "@/lib/media/strip-metadata
 import { validateAudio, validateImage } from "@/lib/media/validate";
 import { isPackagedCatalogSource } from "@/lib/catalog/category-map";
 import { completenessText, statedTags } from "@/lib/foods/catalog-ingredients";
+import { textTags } from "@/lib/server/log-label-food";
 import { allergenRule, deriveEvidence, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import type { ConstraintProfile, PolicyVerdict } from "@/lib/policy/constraints";
@@ -235,7 +236,7 @@ function ungroundable(item: CaptureItem, error: unknown): GroundResult {
 
 /** A commit takes 30 tags and reads the text again, so only tags it will find there may be left out. */
 function withinCommitLimit(tags: string[], text: string | null | undefined): string[] {
-  const again = new Set([...namedAllergenHints(text, ["apple"]), ...statedTags({ text: text ?? null, verbatim: true })]);
+  const again = new Set(textTags(text));
   let over = tags.length - 30;
   return tags.filter((tag) => !(over > 0 && again.has(tag) && over--));
 }
