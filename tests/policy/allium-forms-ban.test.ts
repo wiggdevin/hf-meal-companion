@@ -11,6 +11,7 @@ const verdict = (foodName: string, ingredientsText: string | null = null, catego
 it.each([
   "Garlic powder", "Onion powder", "Garlic salt", "Spices, garlic powder", "Garlic, granulated", "Onion granules",
   "Onion flavoured crisps", "Snacks, corn-based, extruded, onion-flavor", "Crackers with garlic flavouring", "Sea salt and chive crackers",
+  "Unflavored garlic powder", "Unflavoured onion powder", "Garlic Granule Seasoning", "Onion granule blend",
 ])("blocks the food named: %s", (name) => {
   expect(verdict(name)).toBe("blocked");
   expect(verdict(name, null, null)).toBe("blocked");
@@ -19,6 +20,7 @@ it.each([
 it.each([
   "Water, garlic powder.", "Salt, onion powder.", "Granulated onion, salt.", "Spices (dehydrated garlic granules).",
   "Paprika, garlic salt.", "Water, natural garlic flavor.", "Water, onion flavouring.",
+  "Salt, unflavored garlic powder.", "Water, onion granule.",
 ])("blocks the list: %s", (list) => {
   expect(verdict("Synthetic blend", list)).toBe("blocked");
 });
