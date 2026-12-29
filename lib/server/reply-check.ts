@@ -391,8 +391,8 @@ export async function checkReplyLive(input: ReplyCheckInput, scanned: Promise<Re
   const base = checkReply(input);
   if (!scanned) return base;
   const result = await scanned;
-  // `offerEats`: nothing is known against the food, by its name either.
-  const own = result.complete ? result.failing.filter((f) => f.offerEats && input.own?.(f.name)) : [], failing = result.failing.filter((f) => !own.includes(f));
+  // `offerEats`: nothing is known against the food, by its name either. A shopping write gets no such leave.
+  const own = result.complete && !shoppingItemNames(input.actions).length ? result.failing.filter((f) => f.offerEats && input.own?.(f.name)) : [], failing = result.failing.filter((f) => !own.includes(f));
   if (!result.hardRulesActive || (result.complete && !failing.length)) return own.length && !base.replaced ? { ...base, unverified: own.map((f) => f.name) } : base;
   const failures = result.complete ? failing : [...failing, { name: "reply", reason: REPLY_CHECK_INCOMPLETE }];
   const seen = new Set(base.textChecks.map((c) => c.name));
