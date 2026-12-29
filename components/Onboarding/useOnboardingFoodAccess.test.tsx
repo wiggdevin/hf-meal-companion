@@ -235,6 +235,30 @@ describe("useStarterStep", () => {
     expect([result.current.marks[off], result.current.marks[TUNA]]).toEqual(["neutral", "avoid"]);
   });
 
+  it("does not put a kept neutral over a newer Avoid from the text", async () => {
+    const { result, rerender } = renderHook(({ prefsText }) =>
+      useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }), { initialProps: { prefsText: "" } });
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark(TUNA, "eats")); act(() => result.current.mark(TUNA, "neutral"));
+    rerender({ prefsText: "I hate tuna" }); await loaded();
+    expect(result.current.marks[TUNA]).toBe("avoid");
+  });
+
+  it("does not delete a newer saved Avoid because the food was unticked before the list reloaded", async () => {
+    const own = starterFood("peanut-butter", "eats");
+    saveStore({ ...loadStore(), foods: { [own.id]: own } }, { silent: true });
+    const { result } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4), true, { savedText: "" }));
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark("peanut-butter", "neutral"));
+    saveStore({ ...loadStore(), foods: { [own.id]: { ...own, status: "avoid" } } }, { silent: true });
+    act(() => result.current.retry()); await loaded();
+    await act(async () => result.current.saveUnticked());
+    expect([result.current.marks["peanut-butter"], loadStore().foods[own.id].status, membership.mock.calls.length])
+      .toEqual(["avoid", "avoid", 0]);
+  });
+
   it("does not carry the taps of one account to another", async () => {
     const { result, rerender } = renderHook(({ prefsText }) =>
       useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }), { initialProps: { prefsText: "" } });

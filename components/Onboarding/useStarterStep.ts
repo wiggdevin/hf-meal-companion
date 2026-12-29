@@ -72,9 +72,13 @@ export function useStarterStep(
       const next: Record<string, StarterMark> = hasOwn
         ? Object.fromEntries(Object.entries(selection(text)).filter(([id, m]) => mine[id] === m || before[id] !== m))
         : selection(text, preselectDefaults);
-      // Taps outlast a reload. An Eat does not beat a new Avoid, or a rule that now takes the food out.
-      const allowed = new Set(res.choices.map((i) => i.id)); const kept = tappedBy === h.userId ? tapped : {};
-      for (const [id, m] of Object.entries(kept)) if (m !== "eats" || (allowed.has(id) && next[id] !== "avoid")) next[id] = m;
+      // Taps outlast a reload. An Avoid beats a kept Eat or neutral, and a rule that now takes the food out beats an Eat.
+      // A beaten neutral is forgotten, or saveUnticked would delete the newer Avoid.
+      const allowed = new Set(res.choices.map((i) => i.id)); const kept = { ...(tappedBy === h.userId ? tapped : {}) };
+      for (const [id, m] of Object.entries(kept)) {
+        if (m === "neutral" && next[id] === "avoid") delete kept[id];
+        else if (m !== "eats" || (allowed.has(id) && next[id] !== "avoid")) next[id] = m;
+      }
       setOwn(mine); setSettled(hasOwn); setTapped(kept); setTappedBy(h.userId); setMarks(next);
     }).catch(() => { if (live) { setChoices(null); setError(RULES_ERROR); } });
     return () => { live = false; };
