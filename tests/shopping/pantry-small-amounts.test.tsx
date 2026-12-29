@@ -1,0 +1,40 @@
+// @vitest-environment jsdom
+/** An amount under half a gram (saffron, yeast) is still an amount: it is never saved or shown as nothing. */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import PantryLevelChips from "@/components/shopping/PantryLevelChips";
+import { formatLevelSummary, gramsForLevel } from "@/lib/shopping/pantry-levels";
+
+afterEach(cleanup);
+const chips = (over: Partial<Parameters<typeof PantryLevelChips>[0]> = {}) => {
+  const onSelectLevel = vi.fn(), onCustomGrams = vi.fn();
+  render(<PantryLevelChips itemName="Saffron" grams={null} fullGrams={null} onSelectLevel={onSelectLevel}
+    onCustomGrams={onCustomGrams} {...over} />);
+  return { onSelectLevel, onCustomGrams };
+};
+const tap = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const custom = () => screen.getByLabelText("Custom grams for Saffron") as HTMLInputElement;
+
+describe("tiny pantry amounts", () => {
+  it.each([["0.4", 0.4], ["0.04", 0.1], ["2.5", 2.5], ["0", 0]])("saves a typed %s g as %s", (typed, saved) => {
+    const { onCustomGrams } = chips();
+    tap("Custom g"); expect(custom().inputMode).toBe("decimal");
+    fireEvent.change(custom(), { target: { value: typed } }); tap("Save");
+    expect(onCustomGrams).toHaveBeenLastCalledWith(saved);
+  });
+  it("shows a saved tiny amount as it is in the box and the summary", () => {
+    chips({ grams: 0.4 });
+    tap("Custom g");
+    expect([custom().value, formatLevelSummary(0.4, null)]).toEqual(["0.4", "0.4 g"]);
+  });
+  it("keeps a tiny pack and its levels above zero", () => {
+    expect(gramsForLevel(0.4, "quarter")).toBeGreaterThan(0);
+    const { onSelectLevel } = chips();
+    tap("Half");
+    fireEvent.change(screen.getByLabelText("Full pack size? (g)"), { target: { value: "0.4" } }); tap("Apply");
+    expect(onSelectLevel).toHaveBeenLastCalledWith("half", 0.2, 0.4);
+    cleanup();
+    const full = chips({ grams: 0.4 }); tap("Full");
+    expect(full.onSelectLevel).toHaveBeenLastCalledWith("full", 0.4, 0.4);
+  });
+});
