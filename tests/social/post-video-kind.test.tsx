@@ -2,6 +2,7 @@
 // An older tip, recipe or routine can have a video. The card plays it, and does not show it as a picture.
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import Discover from "@/components/jados/Discover";
 import PostMediaCard from "@/components/social/PostMediaCard";
 import { makePost, setupSocialUi } from "./_ui-harness";
 
@@ -17,5 +18,16 @@ describe("a tip with a video", () => {
       onToggleFollow={noop} onBlock={noop} onReport={noop} onWithdraw={noop} />);
     expect((await screen.findByLabelText("Video post by @peer_chef")).getAttribute("src")).toBe(post.mediaUrl);
     expect(container.querySelector("img.media-card-bg")).toBeNull();
+  });
+});
+
+describe("a tip with a video in Discover", () => {
+  it("shows its poster or the drawn tile, never the clip as a picture", () => {
+    const clip = "https://media.example.test/clip.mp4", poster = "https://media.example.test/poster.jpg";
+    const { container } = render(<Discover posts={[
+      makePost({ id: "a", kind: "tip", mediaIsVideo: true, mediaUrl: clip }),
+      makePost({ id: "b", kind: "recipe", mediaIsVideo: true, mediaUrl: clip, posterUrl: poster }),
+    ]} />);
+    expect(Array.from(container.querySelectorAll("img.media-card-bg"), (img) => img.getAttribute("src"))).toEqual([poster]);
   });
 });
