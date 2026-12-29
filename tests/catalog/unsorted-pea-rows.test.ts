@@ -5,7 +5,7 @@ import { policyCategoriesOf } from "@/lib/server/catalog";
 // A never-sorted row that only the pea wording knows stays unsorted: knowing it is a bean says nothing about onions.
 const judge = (foodName: string, banned: string) => evaluatePolicy(
   { avoid_allergens: [], avoid_food_ref_ids: [], conditions: [], banned_categories: [banned] },
-  { foodRefId: null, allergenTags: null, onEatsList: false, foodName, category: policyCategoriesOf(null, { description: foodName, category: null }) },
+  { foodRefId: null, allergenTags: null, onEatsList: false, onAvoidList: false, foodName, category: policyCategoriesOf(null, { description: foodName, category: null }) },
 ).verdict;
 
 it.each(["Peas, dry", "Dried green peas", "Green peas, dried", "Chicken with peas, dried"])(
