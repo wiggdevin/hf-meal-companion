@@ -931,7 +931,7 @@ serves up to ten users before approval, and a Gen3-or-later ring needs an active
 | Voice → items | `gemini-3.8-flash`, audio input, one call | `gemini-3.8-pro` |
 | Label photo → nutrients JSON | `gemini-3.8-flash`, structured output | `gemini-3.8-pro` |
 | Plate photo → items + grams | `gemini-3.8-flash` | `gemini-3.8-pro` on low confidence |
-| Coach | `gemini-3.6-flash`, paid tier | none — health-context turns without the R4 switch return `503 nous_unconfirmed` |
+| Coach | `gemini-3.6-flash`, paid tier | `gemini-3.8-flash`, or the OpenRouter pin when that route is configured and attested, on capacity, stall or key failure (`lib/server/coach-turn/model-loop.ts`). Health-context turns without the R4 switch return `503 nous_unconfirmed` |
 | Weekly review | `gemini-3.6-flash`, paid tier; enum-only model output rendered as application-owned prose | none |
 
 **Pinned in code** in `lib/ai/models.ts` (re-exported from `lib/ai/adapter.ts`, T4): capture uses `gemini-3.8-flash` and Coach/weekly review use `gemini-3.6-flash`; both are stable and support structured output,
