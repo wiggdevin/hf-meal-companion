@@ -17,14 +17,14 @@ type PostResult = { kind: "ok" } | { kind: "refused"; message: string } | { kind
 const zone = (opts: WeighInOptions) => opts.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 const sameDay = (a: PendingWeighIn, b: PendingWeighIn) => a.userId === b.userId && a.request.localDate === b.request.localDate;
 const sameRecord = (a: PendingWeighIn, b: PendingWeighIn) => sameDay(a, b) && a.request.lb === b.request.lb && a.request.tz === b.request.tz;
-const withoutDay = (list: PendingWeighIn[], userId: string, localDate: string) => list.filter((e) => !(e.userId === userId && e.request.localDate === localDate));
 const lastIndexOf = (list: PendingWeighIn[], entry: PendingWeighIn) => {
   for (let i = list.length - 1; i >= 0; i -= 1) if (sameRecord(list[i], entry)) return i;
   return -1;
 };
 const retireThrough = (list: PendingWeighIn[], entry: PendingWeighIn) => {
   const at = lastIndexOf(list, entry);
-  return at < 0 ? withoutDay(list, entry.userId, entry.request.localDate) : list.filter((e, i) => i > at || !sameDay(e, entry));
+  // Gone already: something newer for the day replaced it, so what still waits stays.
+  return at < 0 ? list : list.filter((e, i) => i > at || !sameDay(e, entry));
 };
 const retireOnly = (list: PendingWeighIn[], entry: PendingWeighIn) => {
   const at = lastIndexOf(list, entry);
@@ -97,7 +97,8 @@ export async function saveWeighIn(localDate: string, lb: number, opts: WeighInOp
   if (result.kind === "retry") {
     await updatePending(h, (list) => {
       const at = lastIndexOf(list, entry);
-      return at < 0 ? [...withoutDay(list, h.userId, localDate), entry] : list.filter((e, i) => i >= at || !sameDay(e, entry));
+      if (at >= 0) return list.filter((e, i) => i >= at || !sameDay(e, entry));
+      return list.some((e) => sameDay(e, entry)) ? list : [...list, entry];
     });
     return null;
   }

@@ -88,3 +88,11 @@ describe("a weigh-in the server never hears or with no account bound", () => {
     expect(await readPendingWeighIns(switchAccount(USER_A))).toEqual([]);
   });
 });
+
+describe("a late answer to an earlier weigh-in", () => {
+  it.each([["accepted", () => ok()], ["not answered", () => fail(503)]])("keeps the newer number that still waits, when the earlier one is %s", async (_how, answer) => {
+    const late = vi.fn(async () => { await saveOffline(DATE_SEP, 171); return answer(); });
+    await saveWeighIn(DATE_SEP, 170, { fetchImpl: late, tz: TZ });
+    expect(await readPendingWeighIns(account())).toEqual([rec(DATE_SEP, 171)]);
+  });
+});
