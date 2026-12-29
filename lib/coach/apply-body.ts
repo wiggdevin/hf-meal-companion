@@ -5,7 +5,7 @@ import { syncProfileSettings, targetBasis, targetChoices, targetPredecessorFor }
 import { dateInZone, type ApplyContext, type ApplyResult, type UndoToken } from "@/lib/coach/apply-shared";
 import { replayId } from "@/lib/coach/replay";
 import { leadOn, targetsBefore } from "@/lib/coach/undone-weights";
-import { drainWeighIns, saveWeighIn } from "@/lib/health/weigh-in-client";
+import { drainWeighIns, dropWeighIn, saveWeighIn } from "@/lib/health/weigh-in-client";
 import { LB_PER_KG, lbToKg } from "@/lib/health/units";
 import { isProfileComplete } from "@/lib/profile/energy";
 import { targetDayFor } from "@/lib/targets/revision";
@@ -61,23 +61,50 @@ async function keepLaterWeight(h: AccountHandle, token: WeightToken): Promise<vo
   const later = laterWeight(token);
   if (later === null) return;
   await saveWeighIn(token.date, later, { tz: token.tz, fetchImpl: token.fetchImpl, account: h });
+  if (token.targetRequestId) await cancelPendingTargetRevision(token.targetRequestId, h).catch(() => {});
   throw new Error(WEIGHT_CHANGED);
 }
 const actionDate = (date: string | undefined, ctx?: Pick<ApplyContext, "tz" | "now">) =>
   date || dateInZone(ctx?.now ?? new Date(), ctx?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 const allSent = (h: AccountHandle, token: WeightToken) =>
   drainWeighIns(h, { tz: token.tz, fetchImpl: token.fetchImpl }).then((r) => r.pending === 0, () => false);
-/** The Undo did not get through and the phone keeps its weight, so the server must end on that weight too. */
+const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+/** The server may have done the Undo without saying so, and the phone keeps its weight, so the server must end on that weight too. */
 async function keepPhoneWeight(h: AccountHandle, token: WeightToken): Promise<never> {
   assertCurrent(h);
   const lb = getDay(token.date)?.weightLb;
   if (lb !== undefined) await saveWeighIn(token.date, lb, { tz: token.tz, fetchImpl: token.fetchImpl, account: h }).catch(() => null);
   throw new Error(WEIGHT_UNDO_FAILED);
 }
+/** The sign-in and the rate limit are checked before a write: when every request got such a refusal, the server still has its weight.
+ *  `refusals` counts them, and is 0 when one request got something else. */
+function watchRefusals(token: WeightToken) {
+  let sent = 0, refused = 0;
+  const fetchImpl = (async (...args) => {
+    sent += 1;
+    const res = await (token.fetchImpl ?? fetch)(...args);
+    if (res.status >= 400 && res.status < 500) refused += 1;
+    return res;
+  }) as typeof fetch;
+  return { fetchImpl, refusals: () => (refused === sent ? refused : 0) };
+}
 async function writePreviousWeight(h: AccountHandle, token: WeightToken, previousLb: number): Promise<void> {
-  const refused = await saveWeighIn(token.date, previousLb, { tz: token.tz, fetchImpl: token.fetchImpl, account: h }).catch(() => WEIGHT_UNDO_FAILED);
-  if (refused) throw new Error(WEIGHT_UNDO_FAILED);
-  if (!await allSent(h, token)) await keepPhoneWeight(h, token);
+  const { fetchImpl, refusals } = watchRefusals(token);
+  const failed = await saveWeighIn(token.date, previousLb, { tz: token.tz, fetchImpl, account: h }).catch(() => WEIGHT_UNDO_FAILED);
+  if (!failed) {
+    if (await allSent(h, { ...token, fetchImpl })) return;
+    // With one refusal only, a sync that was already running sent the queue, and its answer can be lost.
+    if (refusals() < 2) await keepPhoneWeight(h, token);
+  }
+  // The refused weight leaves the queue, unless they logged that very weight themselves meanwhile.
+  if (refusals() > 0 && getDay(token.date)?.weightLb !== previousLb) await dropWeighIn(h, token.date, previousLb).catch(() => {});
+  throw new Error(WEIGHT_UNDO_FAILED);
+}
+async function deletePhoneWeight(h: AccountHandle, token: WeightToken): Promise<void> {
+  const { fetchImpl, refusals } = watchRefusals(token);
+  if ((await deleteMorningWeight(token.date, { fetchImpl, account: h })).ok) return;
+  if (refusals() > 0) throw new Error(WEIGHT_UNDO_FAILED);
+  await keepPhoneWeight(h, token);
 }
 
 export async function applyLogWater(action: WaterAction, ctx?: Pick<ApplyContext, "tz" | "now" | "account">): Promise<ApplyResult> {
@@ -119,13 +146,14 @@ export async function undoLogWeight(token: WeightToken, ctx: { now?: Date } = {}
   const { lb, previousTargetRevisionId: before = null } = token;
   // A card that changed no target can still be the last one with the weight that the targets come from.
   const own = lb !== undefined && madeFrom(lb) && token.choices === targetChoices() && withoutWeight(token.targets ?? "[]") === withoutWeight(targetBasis()) ? active : undefined;
-  // Send what waits before anything else: without a connection the Undo stops here and has changed nothing.
-  if (!await allSent(h, token)) throw new Error(WEIGHT_UNDO_FAILED);
+  // Without a connection the Undo stops here. It has sent nothing, so it queues nothing: a queued weight could replace one from another phone.
+  if (isOffline() || !await allSent(h, token)) throw new Error(WEIGHT_UNDO_FAILED);
   assertCurrent(h);
   if (token.previousLb !== null) await writePreviousWeight(h, token, token.previousLb);
-  else if (!(await deleteMorningWeight(token.date, { fetchImpl: token.fetchImpl, account: h })).ok) await keepPhoneWeight(h, token);
+  else await deletePhoneWeight(h, token);
   assertCurrent(h); await keepLaterWeight(h, token);
   updateDay(token.date, { weightLb: token.previousLb ?? undefined });
+  // Not before the server has the Undo: a failed Undo would lose the targets that wait for this weight.
   if (token.targetRequestId) await cancelPendingTargetRevision(token.targetRequestId, h);
   if (before) await leadOn(h, token.made && token.made !== before ? { [token.made]: { before, lb } } : {}, own, { before, lb });
   const lead = (id: string) => targetsBefore(h, id, (kept) => isNewestWeight(kept, today));
