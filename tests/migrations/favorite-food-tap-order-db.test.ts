@@ -1,4 +1,5 @@
-/** `apply_sync_op` ignores a food star or unstar tapped before the one already held (writes rolled back). */
+/** `apply_sync_op` ignores a food star or unstar tapped before the one already held (writes rolled back, except the two-writers case, which commits and then deletes its account). */
+import "../tenancy/local-only";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -25,7 +26,7 @@ describe("favorite food tap order migration (static)", () => {
   });
 });
 
-describe.skipIf(!HAS_DB)("favorite taps through apply_sync_op (rolled back)", () => {
+describe.skipIf(!HAS_DB)("favorite taps through apply_sync_op (local database only)", () => {
   const [a, b] = ["00000000-0000-4000-8000-000000015a01", "00000000-0000-4000-8000-000000015a02"];
   const food = "00000000-0000-4000-8000-000000015f00";
   const at = (minute: number) => `2020-05-01T10:${String(minute).padStart(2, "0")}:00+00:00`;
@@ -67,12 +68,15 @@ describe.skipIf(!HAS_DB)("favorite taps through apply_sync_op (rolled back)", ()
       // The recorded unstar changed no rev; a re-star tapped before it still loses.
       send("older_than_agreed", 11, "restore", 4, at(15)),
       send("future", 12, "restore", 4, "2999-01-01T00:00:00Z"), row("clamped"),
+      // A replay of an applied op stays a duplicate after later taps, whatever tap time it carried.
+      send("late_replay", 3, "delete", 1, at(10)), send("future_replay", 12, "restore", 4, "2999-01-01T00:00:00Z"), row("replayed"),
       row("b_row", b),
     ])).toEqual(["b_star:applied", "star:applied", "starred:on,1,02", "unstar:applied", "unstarred:off,2,10",
       "old_create:conflict,true", "old_restore:conflict,true", "old_again:conflict,true", "still_off:off,2,10",
       "no_log:2", "equal:conflict", "resent:applied", "resent_row:on,3,10", "replay:duplicate",
       "older_same_base:conflict,true", "unstar_again:applied", "unstar_again_row:off,4,12", "agrees:deleted", "agrees_row:off,4,20",
-      "older_than_agreed:conflict,true", "future:applied", "clamped:on,5,now", "b_row:on,1,01"]);
+      "older_than_agreed:conflict,true", "future:applied", "clamped:on,5,now", "late_replay:duplicate", "future_replay:duplicate", "replayed:on,5,now",
+      "b_row:on,1,01"]);
   });
 
   it("treats a phone that sends no tap time as before", () => {
