@@ -82,7 +82,7 @@ it("does not treat a move made after a queued undo as an undo when the pair conf
   const conflict = async (rev: number, hour: number) => {
     const row = { ...(await getRow(h, "log_entries", ID) as object), eaten_at: `${DATE}T${hour}:00:00+00:00`, rev };
     const [op] = await allOps(h);
-    await rebaseLogNote(h, op, { op_id: op.op_id, status: "conflict", current: row, current_rev: rev, at: "2020-01-01T00:00:00.000Z" });
+    await rebaseLogNote(h, op, { op_id: op.op_id, status: "conflict", entity: "log_entries", current: row, current_rev: rev, at: "2020-01-01T00:00:00.000Z" });
   };
   await conflict(3, 18); await conflict(4, 19);
   expect(await sent()).toEqual([mine]);
