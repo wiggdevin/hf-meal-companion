@@ -83,13 +83,6 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
   const held = (await getRow(h, op.entity, op.entity_id)) as Row | undefined;
   const mirror = held ?? {};
   if (op.kind === "create" && FAVORITES.has(op.entity) && server.deleted_at) {
-    // A star stands only when the last tap here is newer than the removal. Otherwise the server's unstar stays.
-    const last = seen.at(-1) ?? op;
-    if (last.kind === "delete" || !(Date.parse(last.client_ts) > Date.parse(server.deleted_at as string))) {
-      await putRow(h, op.entity, op.entity_id, server);
-      for (const o of [op, ...seen]) await deleteOp(h, o.op_id);
-      return null;
-    }
     return { op: restarAsRestore(op, result.current_rev, now()), retire: [], seen, mirror: { ...server, deleted_at: mirror.deleted_at ?? null, rev: result.current_rev } };
   }
   if (op.entity === "gut_log") { const gut = await settleGut(h, op, seen, server, result.current_rev, now()); if (gut !== undefined) return gut; }
