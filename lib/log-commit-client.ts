@@ -62,8 +62,9 @@ async function postCommit(h: AccountHandle, req: LogCommitRequest, opts: CommitO
   try { res = await accountFetch(h, "/api/log/commit", jsonInit("POST", req, { headers: { accept: "application/json" } }), { budget: "commit", fetchImpl: opts.fetchImpl }); }
   catch (e) { rethrowAccountChanged(e); const queued = await safeQueue(h, req, optimistic); queuedClose(); return queued; }
   if (res.status >= 500 || RETRY_STATUSES.has(res.status)) { const queued = await safeQueue(h, req, optimistic); queuedClose(); return queued; }
-  // Past this line the server has answered and is not asking to retry: never re-queue.
   const answer = await readResult(res); assertCurrent(h);
+  if (answer.status === "unread" && res.ok) { const queued = await safeQueue(h, req, optimistic); queuedClose(); return queued; }
+  // Past this line the server has answered and is not asking to retry: never re-queue.
   const unread = answer.status === "unread", result = unread && answer.http === 410 ? { status: "gone" } as LogCommitFailure : answer;
   if (unread && answer.http === 409) await confirmEntry(h, req.entry_id);
   const accepted = isAccepted(result);

@@ -142,8 +142,9 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
   useEffect(() => { if (labelOpen) labelLog.opened(); }, [labelOpen, labelLog]);
   useEffect(() => onAccountGone(() => { dismissToday(); clearAccepted(); setRecipeEating(null); }), [dismissToday, clearAccepted]);
   useEffect(() => { let alive = true;
-    const read = () => { void logEntryStates().then((s) => { if (alive) setEntryStates(s); });
-      if (viewedDate) void savingElsewhere(viewedDate).then((f) => { if (alive) setElsewhere(f); }); };
+    // A read cut off by an account change shows nothing; the next event reads again.
+    const read = () => { void logEntryStates().then((s) => { if (alive) setEntryStates(s); }, () => undefined);
+      if (viewedDate) void savingElsewhere(viewedDate).then((f) => { if (alive) setElsewhere(f); }, () => undefined); };
     const readTargets = () => { const a = currentAccountOrNull();
       if (a) void targetsReadAt(a).then((at) => { if (alive) setTargetsRead(at !== null); }, () => undefined); };
     read(); readTargets();
