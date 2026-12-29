@@ -60,7 +60,7 @@ const MORE_DOSE = new RegExp([...questions(MORE_MEDICINE, MORE_ITS, `(?:${VERBS}
   `\\bhow (?:much|many)${MORE_ITS}${MORE_MEDICINE}(?: ${FORM})? (?:(?:should|do|can|would) i|(?:do|would|can) you (?:recommend|suggest|take|inject|use|need|give)|(?:is|are) (?:too (?:much|many)|safe|enough|ok|okay))\\b`,
   `(?<!\\bhow )\\b(?:${MAY_I}|(?:ok|okay|safe|fine) to) ${LESS}${MORE_ITS}${MORE_MEDICINE} (?<!testosterone )(?:from \\d+|while (?:(?:i m|i am) )?(?:fasting|sick|ill)|during (?:a|my) fast)\\b`,
   `\\bwhat(?: is| s)?(?: the| a| my)?(?: (?:right|correct|usual|safe|max|maximum))? dose of${MORE_ITS}${MORE_MEDICINE}`,
-  `\\b(?:${MAY_I}) (?:double|halve|skip) my(?: next)? dose\\b`,
+  `\\b(?:${MAY_I}) (?:double|halve|skip) my(?: next)? dose\\b(?! of\\b)`,
   `\\b(?:${MAY_I}) (?:drink|have)(?: some| any| a)? (?:alcohol|wine|beer) (?:with|on|while (?:on|taking))${MORE_ITS}${MORE_MEDICINE}`,
   `\\b(?:should|can|could|may|must|do|does|is|are)${MORE_ITS}${MORE_MEDICINE} (?:(?:need|have) to )?(?:be )?(?:taken(?! from\\b)|injected(?! into\\b)|skipped|stopped|split|crushed|halved)\\b`,
 ].join("|"));
@@ -73,7 +73,8 @@ const MISSED_WHAT_NOW = new RegExp(`${FORGOT}${WHEN} ${MORE_WHAT_NOW}`);
 /** A dose said in one clause and asked about in the next. */
 const MY_DOSE = new RegExp(`^(?:so |and )?my${MORE_ITS}${MORE_MEDICINE} dose$`);
 const SHOULD_I_CHANGE_IT = /^(?:should|can) i (?:change|adjust|raise|lower|increase|reduce) it$/;
-const FORGOT_MY_DOSE = /\b(?:missed|forgot|skipped) (?:to take )?(?:my|a) (?:\w+ )?dose\b/;
+/** A dose with no name, or a medicine's dose: "my creatine dose" is a food question. */
+const FORGOT_MY_DOSE = new RegExp(`\\b(?:missed|forgot|skipped) (?:to take )?(?:my|a) (?:(?:next|morning|evening|night|weekly) )?dose\\b(?! of\\b)|${FORGOT}`);
 const SHOULD_I_TAKE_TWO = /^(?:so |and )?(?:should|can) i (?:take two|double (?:up|it))(?: now| tonight| today)?$/;
 const TOOK = new RegExp("\\b(?:took|had|did|used|gave|got|ate|eaten|drank|chewed|popped|administered|delivered|jabbed|dosed|bolused|pumped|swallowed|doubled|overdid|od|overdos\\w*"
   + "|already|accident\\w*|mistake|instead of|(?:after|ended up) taking|(?:put|shot) (?:in|\\d+)|went (?:in|over)|(?<!\\b(?:be|not|t) )(?:taken|given|injected))\\b");
