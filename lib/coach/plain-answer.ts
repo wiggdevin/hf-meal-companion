@@ -81,7 +81,7 @@ export function plainAnswer(reply: string, asked: readonly string[], names: read
     const form = rest.replace(/[\p{L}%'-]+/gu, (word) => foods.has(word) ? "f" : word === "f" ? "?" : word).replace(/\bf(?: f)+\b/g, "f");
     if (!fits(form, asks) && !everyPart(form, /\s*[:;]\s+/, asks) && !everyPart(form, /\s*[,:;]\s+|\s+(?=(?:and|but|so) (?:i|tell|how|what|tap|send|use)\b)/, asks)) return false;
     // With no log, nothing is said to be logged.
-    if (!logs.length) return !/^i(?:'ve| have)? (?:put|added|counted)\b|\blogged\b|\bin (?:the|your) log\b/.test(form);
+    if (!logs.length) return !/\b(?:logged|put|added|counted|took)\b|\b(?:in|to|on|under|into) (?:(?:the|your|my|today) )*log\b/.test(form);
     // "Logged 200 g, tell me if it was more than 300 g" says one amount, and asks about the other. So does "It was 200 g, was it more?"
     const stated = rest.replace(/\bif\b(?:[^,:;]|,(?=\d))*/g, ""), acts = /\b(?:logged|put|added|used|assumed|took|counted|estimated|in (?:the|your) log)\b/.test(stated), told = asks && !acts ? stated.slice(0, Math.max(0, stated.search(/[,:;][^,:;]*$/))) : stated;
     return confirmed.includes(sentence) || (!acts && /^(?:a|an|one) /.test(told)) || rightAmounts(told, logs);

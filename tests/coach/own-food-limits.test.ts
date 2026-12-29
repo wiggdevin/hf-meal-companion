@@ -118,7 +118,8 @@ describe("a claim after the confirmation of a log", () => {
 
 describe("an answer with no log", () => {
   it("never says that the food is logged", async () => {
-    for (const text of ["Overnight oats are logged.", "I've logged your overnight oats.", "Your overnight oats are in the log.", "Great, logged your overnight oats, about 350 kcal."]) {
+    for (const text of ["Overnight oats are logged.", "I've logged your overnight oats.", "Your overnight oats are in the log.", "Great, logged your overnight oats, about 350 kcal.",
+      "Overnight oats are about 350 kcal, and I've added it to your log.", "Your overnight oats are 200 g, i added it under breakfast.", "Send a photo of the overnight oats, I put it under breakfast."]) {
       const got = await answer(text, ASK, "fish");
       expect([text, got.content, got.actions]).toEqual([text, `Tell me the size or the grams, and I’ll log it. ${LEFT_OUT} I couldn’t check overnight oats against your food rules.`, []]);
     }
