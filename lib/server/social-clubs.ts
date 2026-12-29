@@ -100,9 +100,10 @@ async function hydrateClubViews(admin: SupabaseClient, clubs: readonly ClubRow[]
     return [clubView(club, creator, members.length, viewerRow !== null, viewerRow?.role ?? null, challengesByClub.get(club.id) ?? [])];
   });
 }
+/** `nextOffset` is counted before clubs of hidden creators are left out, so a short page is not always the last. */
 export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfileId: string,
   options: { q?: string; focus?: ClubFocus; joinedOnly?: boolean; limit?: number; offset?: number } = {}, seedUserId?: string,
-): Promise<SocialClubView[]> {
+): Promise<{ clubs: SocialClubView[]; nextOffset: number | null }> {
   const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
   const limit = Math.max(1, Math.min(DEFAULT_CLUB_LIMIT, Math.floor(options.limit ?? DEFAULT_CLUB_LIMIT)));
   const offset = Math.max(0, Math.floor(options.offset ?? 0));
@@ -111,7 +112,7 @@ export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfil
     const rows = await socAll<{ club_id: string }>(admin, "club_members",
       (q) => q.select("club_id").eq("profile_id", viewerProfileId).order("club_id"), "Could not load club memberships.");
     joinedIds = rows.map((m) => m.club_id);
-    if (!joinedIds.length) return [];
+    if (!joinedIds.length) return { clubs: [], nextOffset: null };
   }
   const q = options.q?.trim().toLowerCase() ?? "";
   const pushQ = q.length > 0 && !/[(),*"]/.test(q);
@@ -126,13 +127,15 @@ export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfil
     return joinedIds ? fetchByKeyChunks<string, ClubRow>(joinedIds, (batch) => base().in("id", batch))
       : fetchAllRows<ClubRow>((from, to) => base().range(from, to));
   }, "Could not load community clubs.");
-  const filtered = clubs.filter((club) => !blockedIds.has(club.creator_profile_id))
+  const matching = clubs.filter((club) => !blockedIds.has(club.creator_profile_id))
     .filter((c) => !q || pushQ || c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q)
       || c.slug.toLowerCase().includes(q))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)).slice(offset, offset + limit);
-  if (!filtered.length) return [];
-  return hydrateClubViews(admin, filtered, viewerProfileId, blockedIds,
-    createOptInCache(seedUserId ? [seedUserId] : undefined), { joinedOnly: options.joinedOnly });
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+  const page = matching.slice(offset, offset + limit);
+  const nextOffset = offset + limit < matching.length ? offset + limit : null;
+  if (!page.length) return { clubs: [], nextOffset };
+  return { nextOffset, clubs: await hydrateClubViews(admin, page, viewerProfileId, blockedIds,
+    createOptInCache(seedUserId ? [seedUserId] : undefined), { joinedOnly: options.joinedOnly }) };
 }
 async function readVisibleClubOrThrow(admin: SupabaseClient, viewerProfileId: string, clubId: string,
   seedUserId?: string, existingBlocked?: Set<string>, existingCache?: OptInLookupCache,

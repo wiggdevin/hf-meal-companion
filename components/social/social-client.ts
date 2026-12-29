@@ -181,10 +181,10 @@ export async function getMessages(conversationId?: string) {
   const m = await thread(firstId);
   return { conversations, messages: m.messages ?? [], activeConversationId: m.conversationId ?? firstId };
 }
-export async function getClubs(p: { q?: string; focus?: ClubFocus; joinedOnly?: boolean } = {}) {
-  const url = withQuery("/api/social/clubs", { q: p.q, focus: p.focus, joined: p.joinedOnly });
-  const d = await req<{ clubs?: SocialClubView[] }>(url, "search");
-  return { clubs: Array.isArray(d.clubs) ? d.clubs : [] };
+export async function getClubs(p: { q?: string; focus?: ClubFocus; joinedOnly?: boolean; offset?: number } = {}) {
+  const url = withQuery("/api/social/clubs", { q: p.q, focus: p.focus, joined: p.joinedOnly, offset: p.offset });
+  const d = await req<{ clubs?: SocialClubView[]; nextOffset?: number | null }>(url, "search");
+  return { clubs: Array.isArray(d.clubs) ? d.clubs : [], nextOffset: d.nextOffset ?? null };
 }
 export const createSocialClub = (input: { name: string; description?: string; focus: ClubFocus; slug?: string }) =>
   clubCreate<{ club: SocialClubView }>("create_club", input);

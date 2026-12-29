@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import ClubCard from "@/components/social/ClubCard";
 import { createClubChallenge, createSocialClub, getClubs, joinClubChallenge, joinSocialClub, leaveClubChallenge, leaveSocialClub,
   socialErrMsg, type ClubChallengeInput } from "@/components/social/social-client";
@@ -33,6 +33,9 @@ export default function ClubsPanel({
   const [draft, setDraft] = useState({ name: "", desc: "", focus: "hybrid" as ClubFocus });
   const [creating, setCreating] = useState(false);
   const [made, setMade] = useState<string | null>(null);
+  const [next, setNext] = useState<number | null>(null);
+  const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
+  const shownKey = useRef("");
 
   const search = query.trim();
   const requestKey = `${focus}:${search}:${attempt}`;
@@ -40,14 +43,28 @@ export default function ClubsPanel({
   const patchClub = (id: string, fn: (c: SocialClubView) => SocialClubView) =>
     setClubs((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
 
+  const filters = { q: search || undefined, focus: focus === "all" ? undefined : focus };
+
   useEffect(() => {
     let live = true;
+    shownKey.current = requestKey;
     void getClubs({ q: search || undefined, focus: focus === "all" ? undefined : focus })
-      .then((res) => { if (live) { setClubs(res.clubs); setError(null); setLoadError(null); } })
+      .then((res) => { if (live) { setClubs(res.clubs); setNext(res.nextOffset); setMore("idle"); setError(null); setLoadError(null); } })
       .catch((c) => { if (live) setLoadError(socialErrMsg(c, "Could not load clubs.")); })
       .finally(() => { if (live) setSettledKey(requestKey); });
     return () => { live = false; };
   }, [focus, search, requestKey]);
+
+  async function showMore() {
+    if (next === null || more === "loading") return;
+    setMore("loading");
+    try {
+      const res = await getClubs({ ...filters, offset: next });
+      if (shownKey.current !== requestKey) return;
+      setClubs((prev) => [...prev, ...res.clubs.filter((c) => !prev.some((p) => p.id === c.id))]);
+      setNext(res.nextOffset); setMore("idle");
+    } catch { if (shownKey.current === requestKey) setMore("failed"); }
+  }
 
   async function runBusy(id: string, fb: string, fn: () => Promise<void>) {
     if (busyId) return;
@@ -138,7 +155,7 @@ export default function ClubsPanel({
             <div className="h-28 rounded-[16px] bg-fog" role="status" aria-label="Loading clubs" />
           ) : loadError ? (
             <Notice tone="error" title={loadError} action={{ label: "Try again", onClick: reload }} />
-          ) : clubs.length === 0 ? (
+          ) : clubs.length === 0 && next === null ? (
             <p className="m-0 rounded-[16px] bg-fog p-3 text-caption text-muted">
               No clubs match this filter yet. Start the first one above.
             </p>
@@ -153,6 +170,11 @@ export default function ClubsPanel({
                 />
               ))}
             </div>
+          )}
+          {settledKey === requestKey && !loadError && next !== null && (
+            <Button variant="secondary" size="sm" disabled={more === "loading"} onClick={() => { void showMore(); }}>
+              {more === "failed" ? "Could not load more. Try again" : more === "loading" ? "Loading…" : "Show more clubs"}
+            </Button>
           )}
         </div>
       </CardFrame>

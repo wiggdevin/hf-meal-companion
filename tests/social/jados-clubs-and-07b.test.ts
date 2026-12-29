@@ -215,6 +215,25 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
     expect((await clubsRoute.POST(req(CLUBS_URL, "POST", { action: "join_club", clubId: createdClub.id }))).status).toBe(404);
   });
 
+  it("gives the clubs after the first hundred on the next page", async () => {
+    await clubsRoute.POST(req(CLUBS_URL, "POST", { action: "create_club", name: "Tempo Crew", focus: "running" }));
+    const table = state.db!.tables["social.clubs"];
+    const [row] = table;
+    for (let i = 1; i <= 100; i += 1) {
+      table.push({ ...row, id: `88000000-0000-4000-8000-${String(i).padStart(12, "0")}`, slug: `crew-${i}`,
+        created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() });
+    }
+    const page = async (query: string) => (await clubsRoute.GET(req(`${CLUBS_URL}${query}`))).json();
+
+    const first = await page("");
+    expect(first.clubs).toHaveLength(100);
+    expect(first.nextOffset).toBe(100);
+    const rest = await page("?offset=100");
+    expect(rest.clubs.map((c: { slug: string }) => c.slug)).toEqual(["crew-1"]);
+    expect(rest.nextOffset).toBeNull();
+    expect((await page("?offset=-5")).clubs).toHaveLength(100);
+  });
+
   describe("a create that is sent again with the same request id", () => {
     const REQUEST = "77000000-0000-4000-8000-000000000001";
     const post = (body: Record<string, unknown>) => clubsRoute.POST(req(CLUBS_URL, "POST", body));
