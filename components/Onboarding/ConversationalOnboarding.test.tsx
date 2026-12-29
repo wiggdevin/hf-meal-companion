@@ -2,6 +2,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-emergency";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MotionConfig } from "motion/react";
 import { accountFetch, accountJson } from "@/lib/device/account";
@@ -162,6 +163,12 @@ describe("ConversationalOnboarding", () => {
     nextCase(); mount(); typeBox("I have a peanut allergy"); tap("Send");
     await fTid("safety-round"); screen.getByText(/health or allergy detail/);
     tap("No, none of these"); await screen.findByText("How old are you?");
+  });
+
+  it("answers a typed medicine emergency with the fixed words, and stays where it is", async () => {
+    mount(); typeBox("I took too much insulin"); tap("Send");
+    expect((await screen.findByRole("alert")).textContent).toBe(MEDICINE_EMERGENCY_REPLY);
+    expect(screen.queryByTestId("safety-round")).toBeNull();
   });
 
   it("confirms picked goal, renders supplied slot, and handles Skip (direct/confirm/sync-gated)", async () => {

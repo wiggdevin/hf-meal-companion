@@ -1,5 +1,6 @@
 // Local zero-model safety filter for onboarding text; narrow enough to keep ordinary goals readable.
 import { classifyMedical } from "@/lib/coach/deflect";
+import { medicineEmergency } from "@/lib/coach/medicine-emergency";
 import { PROFILE_SYNONYMS } from "@/lib/coach/profile-synonyms.generated";
 
 const MEDICATION_PROFILE_IDS: ReadonlySet<string> = new Set([
@@ -23,6 +24,9 @@ export const US_MEDICINE_NAMES: readonly string[] = [
   "lisinopril", "losartan", "amlodipine", "metoprolol", "atorvastatin", "simvastatin", "synthroid", "birth control", "the pill",
   "antidepressant", "antidepressants", "ssri", "ssris", "steroid", "steroids", "hrt", "testosterone", "trt", "estrogen", "progesterone", "inhaler",
 ];
+
+/** Re-exported beside `asksMedicineDose`. It lives here because this file owns the names and runs on the phone. */
+export const asksMedicineEmergency = medicineEmergency(US_MEDICINE_NAMES);
 
 const TAKING_MEDICINE: readonly RegExp[] = [
   /\b[a-z]{2,}(?:cillin|mycin|micin|cycline|floxacin|sulfa\w*|pril|sartan|olol|dipine|statin|prazole|tidine|azole|conazole|vir|mab|tinib|gliptin|gliflozin|glutide|glinide|formin|parin|xaban|gatran|dronate|olone|sone|thasone|zepam|zolam|azepam|oxetine|aline|triptan|profen|codone|morphone|adol|setron|lukast|tadine|thiazide|semide|tretinoin|thyroxine|thyronine|caine)\b/,
@@ -77,10 +81,11 @@ const SYMPTOM_PATTERNS: readonly RegExp[] = [
   /\bmy (?:kid|kids|son|daughter|child|toddler|niece|nephew|baby)\s+(?:has|is|can'?t|gets)\b/,
 ];
 
-export type OnboardingSafetyVerdict = { blocked: true; reason: "medical" | "allergy_or_condition" | "symptom" } | { blocked: false };
+export type OnboardingSafetyVerdict = { blocked: true; reason: "emergency" | "medical" | "allergy_or_condition" | "symptom" } | { blocked: false };
 
 export function onboardingSafetyCheck(text: string): OnboardingSafetyVerdict {
   const value = typeof text === "string" ? text : "";
+  if (asksMedicineEmergency(value)) return { blocked: true, reason: "emergency" };
   if (classifyMedical(value).deflect || namesMedicine(value)) return { blocked: true, reason: "medical" };
   const normalized = value.toLowerCase().replace(/[\u2018\u2019]/g, "'");
   if (ALLERGY_OR_CONDITION_PATTERNS.some((p) => p.test(normalized))) return { blocked: true, reason: "allergy_or_condition" };

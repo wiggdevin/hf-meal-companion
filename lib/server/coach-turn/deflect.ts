@@ -1,11 +1,12 @@
 /** Zero-cost medical deflection before model or grounding work. */
 import { MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
 import { needsDoctor } from "@/lib/coach/everyday-asks";
-import { asksMedicineDose } from "@/lib/coach/medicine-questions";
+import { asksMedicineDose, asksMedicineEmergency, MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-questions";
 import { asksForReminder, asksToChange } from "@/lib/coach/reminder-ask";
 import { speaksOfReminders } from "@/lib/coach/reminder-change";
 import { namesMedicine, remindsOfMedicine, risksMedicine } from "@/lib/coach/reminder-medicine";
 import { saysWhen } from "@/lib/coach/reminder-time";
+import { questionOnly } from "@/lib/coach/source";
 import { byModel } from "@/lib/provenance";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { ModelState } from "@/lib/server/coach-turn/model-state";
@@ -19,7 +20,11 @@ const TO_THE_DOCTOR: TurnOutcome = { kind: "deflected", content: MEDICAL_DEFLECT
   suggestions: [], actions: [], draft: null, deflected: true, toolsUsed: [],
   model: { provider: "gemini", modelId: "" }, timings: { model: 0, ground: 0 },
 } };
-export const deflect = ({ req: { text } }: Pick<OpenTurn, "req">): TurnOutcome | null => (needsDoctor(text) || asksMedicineDose(text) ? TO_THE_DOCTOR : null);
+const TO_EMERGENCY: TurnOutcome = { ...TO_THE_DOCTOR, content: MEDICINE_EMERGENCY_REPLY };
+/** Somebody already took too much. Read from their own words, and before anything else answers. */
+export const emergency = ({ req: { text } }: Pick<OpenTurn, "req">): TurnOutcome | null => (asksMedicineEmergency(questionOnly(text)) ? TO_EMERGENCY : null);
+export const deflect = (turn: Pick<OpenTurn, "req">): TurnOutcome | null =>
+  emergency(turn) ?? (needsDoctor(turn.req.text) || asksMedicineDose(turn.req.text) ? TO_THE_DOCTOR : null);
 
 /**
  * Who answers. An outcome: our fixed line, and no model runs. `lines`: "remind me to take my medication at 8", or "my medication at 8" after the

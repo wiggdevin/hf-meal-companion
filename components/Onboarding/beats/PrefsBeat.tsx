@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState, type FormEvent } from "react";
 import Button from "@/components/ui/Button";
+import { MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-emergency";
 import { onboardingSafetyCheck } from "@/lib/coach/onboarding-safety";
 import { FIELD_CLASS } from "@/components/Onboarding/facts/FactQuestion";
 import TileGrid, { type Tile } from "@/components/Onboarding/TileGrid";
@@ -18,7 +19,8 @@ export default function PrefsBeat({ question, helper, inputLabel, placeholder, t
   const [picked, setPicked] = useState<string[]>(() => [...(initial ?? [])]);
   const [listOpen, setListOpen] = useState(false); const [capNote, setCapNote] = useState(false);
 
-  const blocked = text.trim() !== "" && onboardingSafetyCheck(text).blocked;
+  const safety = text.trim() === "" ? null : onboardingSafetyCheck(text);
+  const blocked = !!safety?.blocked; const emergency = !!safety?.blocked && safety.reason === "emergency";
   const reading = useMemo(() => (text.trim() === "" || blocked ? null : parse(text)), [text, blocked, parse]);
   const unread = !!reading && reading.ids.length === 0 && !reading.none;
   const chosen = useMemo(() => {
@@ -52,8 +54,8 @@ export default function PrefsBeat({ question, helper, inputLabel, placeholder, t
       </p>
     </div>}
     {blocked && <div role="alert" className="flex flex-col items-start gap-2">
-      <p className="m-0 text-caption text-alert">{onReviewSafety ? HEALTH_NOTE : HEALTH_NOTE_NO_JUMP}</p>
-      {onReviewSafety && <Button type="button" variant="secondary" size="md" className="min-h-11" onClick={onReviewSafety}>Review health &amp; allergies</Button>}
+      <p className="m-0 text-caption text-alert">{emergency ? MEDICINE_EMERGENCY_REPLY : onReviewSafety ? HEALTH_NOTE : HEALTH_NOTE_NO_JUMP}</p>
+      {!emergency && onReviewSafety && <Button type="button" variant="secondary" size="md" className="min-h-11" onClick={onReviewSafety}>Review health &amp; allergies</Button>}
     </div>}
     {leftOut.length > 0 && max !== undefined && <p role="status" className="m-0 text-caption text-graphite">
       {`Up to ${max}, so ${leftOut.map(labelFor).join(" · ")} ${leftOut.length === 1 ? "was" : "were"} left out. Remove one to make room.`}
