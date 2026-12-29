@@ -630,4 +630,109 @@ describe("JF-013: community exit, revocation of consents, and visibility enforce
     const third = await page(second.nextCursor);
     expect([first, second, third].flatMap((b) => b.items.map((p) => p.id)).sort()).toEqual(ids);
   });
+
+  it.each([
+    ["report", "for_you"], ["not_interested", "for_you"],
+  ])("a %s between two pages of the %s feed hides the post and does not skip others", async (action, filter) => {
+    const db = state.db!;
+    for (const k of ["social.posts", "social.post_reactions", "social.comments", "social.feed_events"]) db.tables[k] = [];
+    const authors = seedSyntheticAuthors(db, 45, "61000000-0000-4000-8000", "62000000-0000-4000-8000", "hide45", () => true);
+    const ids = authors.map((author, i) => {
+      const id = `c0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+      seedPost(db, { id, author_profile_id: author, caption: `Post ${i}`, tribe: "sweet", spectrum_score: 99 - i, created_at: "2026-12-12T12:00:00.000Z" });
+      db.tables["social.follows"].push({ follower_profile_id: PROF_B, following_profile_id: author });
+      return id;
+    });
+    state.activeUser = USER_B;
+    const page = async (cursor?: string) =>
+      (await (await feed.GET(req(`${BASE_URL}/feed?limit=20&filter=${filter}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`))).json()) as
+        { items: { id: string }[]; nextCursor: string };
+    const act = async (id: string) => {
+      const res = await interact.POST(req(`${BASE_URL}/posts/${id}/interact`, "POST", { action }), idParam(id));
+      expect(res.status).toBe(200);
+    };
+    const start = Date.now();
+    vi.setSystemTime(start);
+    const first = await page();
+    const served = first.items.map((p) => p.id);
+    expect(served).toHaveLength(20);
+    const unserved = ids.filter((id) => !served.includes(id));
+    vi.setSystemTime(start + 60_000);
+    await act(served[0]!);
+    await act(unserved[0]!);
+    const second = await page(first.nextCursor);
+    const third = await page(second.nextCursor);
+    expect([...second.items, ...third.items].map((p) => p.id).sort()).toEqual(unserved.slice(1).sort());
+    expect(third.nextCursor).toBeNull();
+    // A fresh first page leaves both out.
+    const again = await page();
+    expect(again.items.map((p) => p.id)).not.toContain(served[0]);
+  });
+
+  it.each([
+    ["an author the viewer never followed, in the Following feed", "following", false],
+    ["an author who had already blocked the viewer", "for_you", true],
+  ])("blocking %s between two pages does not repeat or skip posts", async (_who, filter, blockedFirst) => {
+    const db = state.db!;
+    for (const k of ["social.posts", "social.post_reactions", "social.comments", "social.feed_events"]) db.tables[k] = [];
+    const authors = seedSyntheticAuthors(db, 45, "61000000-0000-4000-8000", "62000000-0000-4000-8000", "gone45", () => true);
+    const ids = authors.map((author, i) => {
+      const id = `c0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+      seedPost(db, { id, author_profile_id: author, caption: `Post ${i}`, tribe: "sweet", spectrum_score: 99 - i, created_at: "2026-12-12T12:00:00.000Z" });
+      if (i > 0) db.tables["social.follows"].push({ follower_profile_id: PROF_B, following_profile_id: author });
+      return id;
+    });
+    if (blockedFirst) db.tables["social.blocks"].push({ blocker_profile_id: authors[0], blocked_profile_id: PROF_B, created_at: "2026-12-12T12:00:00.000Z" });
+    state.activeUser = USER_B;
+    const page = async (cursor?: string) =>
+      (await (await feed.GET(req(`${BASE_URL}/feed?limit=20&filter=${filter}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`))).json()) as
+        { items: { id: string }[]; nextCursor: string; totalEligible: number };
+    const start = Date.now();
+    vi.setSystemTime(start);
+    const first = await page();
+    vi.setSystemTime(start + 60_000);
+    expect((await interact.POST(req(`${BASE_URL}/posts/${ids[0]}/interact`, "POST", { action: "block" }), idParam(ids[0]))).status).toBe(200);
+    const second = await page(first.nextCursor);
+    const third = await page(second.nextCursor);
+    const served = [first, second, third].flatMap((b) => b.items.map((p) => p.id)).filter((id) => id !== ids[0]);
+    expect(served.sort()).toEqual(ids.slice(1));
+    // The blocked author's post is not counted either.
+    expect(second.totalEligible).toBe(44);
+  });
+
+  it("blocking any author between two pages hides them, and skips and hides no one else not yet shown", async () => {
+    const db = state.db!;
+    for (const k of ["social.posts", "social.post_reactions", "social.comments", "social.feed_events"]) db.tables[k] = [];
+    const authors = seedSyntheticAuthors(db, 41, "61000000-0000-4000-8000", "62000000-0000-4000-8000", "gone41", () => true);
+    const ids = authors.map((author, i) => {
+      const id = `c0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+      seedPost(db, { id, author_profile_id: author, caption: `Post ${i}`, tribe: "sweet", spectrum_score: 99 - i, created_at: "2026-12-12T12:00:00.000Z" });
+      return id;
+    });
+    state.activeUser = USER_B;
+    const page = async (cursor?: string) =>
+      (await (await feed.GET(req(`${BASE_URL}/feed?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`))).json()) as
+        { items: { id: string }[]; nextCursor: string | null };
+    const start = Date.now();
+    for (let at = 0; at < ids.length; at += 1) {
+      vi.setSystemTime(start);
+      resetRateLimits();
+      db.tables["social.blocks"] = [];
+      db.tables["social.feed_events"] = [];
+      const first = await page();
+      const served = first.items.map((p) => p.id);
+      expect(served).toHaveLength(20);
+      vi.setSystemTime(start + 60_000);
+      expect((await interact.POST(req(`${BASE_URL}/posts/${ids[at]}/interact`, "POST", { action: "block" }), idParam(ids[at]))).status).toBe(200);
+      const second = await page(first.nextCursor!);
+      const third = second.nextCursor ? await page(second.nextCursor) : { items: [] };
+      const later = [...second.items, ...third.items].map((p) => p.id);
+      expect(later).not.toContain(ids[at]);
+      // Blocking someone already shown can still pass over one post, because the cursor counts positions.
+      if (served.includes(ids[at]!)) continue;
+      const rest = ids.filter((id) => !served.includes(id) && id !== ids[at]);
+      expect(second.items, `block at ${at}`).toHaveLength(Math.min(20, rest.length));
+      expect([...later].sort(), `block at ${at}`).toEqual(rest);
+    }
+  });
 });

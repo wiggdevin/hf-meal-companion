@@ -33,7 +33,7 @@ export default function Discover({ posts, onSelectPost }: {
     {!shown.length && <p className="postNotice">No posts in this feed match that filter.</p>}
     <div className="discover-masonry">{[0, 1].map((col) => <div key={col} className="discover-masonry-col">
       {shown.filter((_, i) => i % 2 === col).map((post, idx) => {
-        const image = post.kind === "video" ? post.posterUrl : post.mediaUrl;
+        const image = post.kind === "video" || post.mediaIsVideo ? post.posterUrl : post.mediaUrl;
         const tile = (col + idx) % 2 === 1 ? "discover-masonry-tile-tall" : "discover-masonry-tile-std";
         return <button key={post.id} type="button" className={`discover-masonry-tile ${tile}`} aria-label={postCardLabel(post)}
           onClick={() => onSelectPost ? onSelectPost(post)

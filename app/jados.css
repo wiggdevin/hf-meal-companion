@@ -115,7 +115,6 @@ body:has(.community-top) { padding-bottom: 0 }
 .jados .following { min-height: 50px }
 .jados .socialTop>.row button:first-child { color: white }
 .jados .reel-player { width: 100%; height: 100% }
-.jados .reel-player .transport input { min-width: 0; flex: 1; accent-color: white }
 .jados .story .caption { max-height: 43%; overflow: auto; overflow-wrap: anywhere; scrollbar-width: none }
 .jados .story .caption b { white-space: pre-line }
 .jados .masonry .cat {

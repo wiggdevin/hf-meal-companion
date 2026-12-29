@@ -22,6 +22,8 @@ export type SocialProfilePublic = {
 export type SocialPostView = {
   id: string; author: SocialProfilePublic; kind: PostKind; caption: string;
   mediaUrl: string | null; posterUrl: string | null; mimeType: string | null; durationSec: number | null;
+  /** The stored file is a video. An older post of another kind can have one. */
+  mediaIsVideo?: boolean;
   tribe: Tribe; city: string | null; tags: string[];
   recipePayload: {
     title: string; kcal?: number | null; proteinG?: number | null; carbsG?: number | null; fatG?: number | null;
