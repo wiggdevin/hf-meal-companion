@@ -17,6 +17,7 @@ vi.mock("@/lib/server/constraints", async (orig) => ({ ...(await orig<object>())
   getRuleReviewStatus: vi.fn(async () => ({ required: false })) }));
 const { loadShoppingRuleContext } = await import("@/lib/server/shopping-rule-marks");
 const { eligibleFoods } = await import("@/lib/server/eligible-foods");
+const { storedEntryFlags } = await import("@/lib/server/log");
 
 const DAMAGED: [string, unknown][] = [["an unknown name", ["vegetarian", "vegetariann"]], ["a number", ["vegetarian", 3]]];
 const line = (name: string, foodRefId: string | null, foodDbId: string | null = null): MarkableItem =>
@@ -63,6 +64,17 @@ describe.each(DAMAGED)("a vegetarian list damaged by %s", (_kind, flags) => {
     const card = await markLoggedActions(A, [{ kind: "log_meal", actionId: "a",
       items: [item("ref-chicken", "Chicken breast, roasted"), item("ref-bread", "Bread, whole-wheat")] } as never], EMPTY_PROFILE, { evidence });
     expect((card.actions[0] as never as { items: { verdict: string }[] }).items.map((i) => i.verdict)).toEqual(["blocked", "unverified"]);
+  });
+
+  it("still flags meat when a stored log entry is judged", async () => {
+    const client = use(flags);
+    tables.log_items = ["ref-chicken", "ref-bread"].map((food_ref_id, seq) =>
+      ({ id: `item-${seq}`, entry_id: "entry", seq, food_ref_id, qty: 1, unit: "g", grams: 100 }));
+    const issues = await storedEntryFlags(client, A, "entry");
+    const at = (n: number) => issues.filter((i) => i.path === `items.${n}`).map((i) => i.message);
+    expect(at(0)).toContainEqual(expect.stringMatching(/^blocked:/));
+    expect(at(1).some((m) => m.startsWith("blocked:"))).toBe(false);
+    expect(at(1)).not.toEqual([]);
   });
 
   it("still says blocked in a plan and in the list of eligible foods, and allows nothing", async () => {
