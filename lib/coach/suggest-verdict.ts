@@ -21,7 +21,7 @@ export function suggestionItemsVerdict(
   const unread = { outcome: "unverified" as const, reason: "could not be checked against your food rules right now." };
   if (evidence.status === "unavailable" && !evidence.dietUnreadable) return unread;
   let hasBlocked = false, hasUnverified = false, hasPreparation = false;
-  let blockedReason: string | undefined, humanReason: string | undefined, unverifiedReason: string | undefined;
+  let blockedReason: string | undefined, humanReason: string | undefined, unverifiedReason: string | undefined, allergenReason: string | undefined;
   for (const item of items) {
     if (item.verdict === "blocked") hasBlocked = true;
     if (item.verdict === "unverified") hasUnverified = true;
@@ -37,7 +37,9 @@ export function suggestionItemsVerdict(
     if (policy.verdict === "blocked") { hasBlocked = true; blockedReason ??= policyReasonWords(policy.reason); }
     if (policy.verdict === "unverified") {
       hasUnverified = true;
-      unverifiedReason ??= unknownAllergenFragment(policy.allergens ?? []) ?? "cannot be checked against your food rules.";
+      const named = unknownAllergenFragment(policy.allergens ?? []);
+      allergenReason ??= named ?? undefined;
+      unverifiedReason ??= named ?? "cannot be checked against your food rules.";
     }
     if (needsNoCook) {
       const prep = facts?.noCook === true ? "absent" : facts?.noCook === false ? "present"
@@ -47,7 +49,8 @@ export function suggestionItemsVerdict(
     }
   }
   if (hasBlocked) return { outcome: "blocked", reason: blockedReason ?? humanReason ?? "is excluded by your food rules." };
-  if (evidence.status === "unavailable") return unread;
+  // The diet part is unread. An allergen that could be named is still named.
+  if (evidence.status === "unavailable") return allergenReason ? { outcome: "unverified", reason: allergenReason } : unread;
   if (hasUnverified) return { outcome: "unverified", reason: unverifiedReason ?? "cannot be checked against your food rules." };
   return { outcome: hasPreparation ? "requires_preparation" : "allowed" };
 }

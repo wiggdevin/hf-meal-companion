@@ -79,7 +79,7 @@ export async function candidateFoods(client: SupabaseClient, userId: string, dep
   const refs = admitRefs(refFacts, new Set(eligible.eligibleRefIds), families);
   const universe = world === "open"
     ? admitUniverse(deps.universe ?? universeItems(), { profile: policy.profile, preferenceFlags: flags, avoidFamilies: families,
-        avoidDbIds: new Set(avoidedFoodDbIds(avoided)) })
+        avoidDbIds: new Set(avoidedFoodDbIds([...avoided, ...families])) })
     : { admitted: [], excluded: [] };
   const after = await readRulesToken(client, userId).catch(unavailable);
   if (!sameRulesToken(before, after)) throw new HttpError(409, "rules_changed", "Your food rules just changed. Try again.");

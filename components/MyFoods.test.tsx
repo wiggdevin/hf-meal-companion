@@ -244,6 +244,14 @@ describe("MyFoods rule marks", () => {
     }
   });
 
+  it("keeps a known block while the diet choices cannot be judged", async () => {
+    eligible.load.mockResolvedValue(stamped([], { pb: PEANUT, bar: UNCHECKED }, "unjudged-diet-flags"));
+    render(<EatsFoods />); await waitPb();
+    expect([markAttr("Peanut butter"), markAttr("Mystery bar"), markAttr("Oats"), notice()])
+      .toEqual(["blocked", "unknown", "unknown", EATS_RULES_UNCHECKED]);
+    expect(rowEl("Peanut butter").textContent).toContain(pbReason);
+  });
+
   it("refetches on input change, keeps stale marks on 429, refreshes every 2m, and drops on rule change", async () => {
     const time = clock(); eligible.load.mockResolvedValueOnce(stamped(["oats", "bar"], { pb: PEANUT }));
     render(<EatsFoods />); await waitPb(); synced(); synced(); expect(eligible.load).toHaveBeenCalledTimes(1);

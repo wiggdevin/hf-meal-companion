@@ -50,7 +50,8 @@ const PATHS: [string, (flags: unknown) => Promise<unknown>][] = [
     const fake = fakeDb({ user_settings: [{ user_id: A, diet_prefs: null, rev: 1 }] }); settings(fake.tables, flags);
     return code(loadRecipeDetail(fake.client, A, "stew"));
   }],
-  ["open plan", async (flags) => {
+  // The stored list is read twice here. A list damaged from the start gets the closed answer (known-blocks-stay.test.ts).
+  ["open plan, damaged between its two reads", async (flags) => {
     const base = worldDbV3({ world: "open" }) as unknown as { from: (t: string) => unknown };
     const from = base.from.bind(base);
     const own = fakeDb({ user_settings: [{ user_id: A, diet_prefs: { flags } }] }).client;

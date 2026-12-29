@@ -1,4 +1,4 @@
-/** `GET /api/foods/eligible?v=3`: one-token-window open snapshot (closed returns v2; 503 on rule errors; 409 on token drift; no cohort fields leave). */
+/** `GET /api/foods/eligible?v=3`: one-token-window open snapshot (closed or damaged diet list returns v2; 503 on rule errors; 409 on token drift; no cohort fields leave). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadAccountPrior, loadSubstituteGraph } from "@/lib/foods/universe/artifacts";
 import { deriveItem, type UniverseItem } from "@/lib/foods/universe/derive";
@@ -82,9 +82,11 @@ async function readOpenSettings(client: SupabaseClient, userId: string) {
     dislikes: (tasteFrom(row.diet_prefs?.taste)?.dislikes ?? []) as TasteDislike[], focusUntil: str(row.shopping_focus_until) };
 }
 async function openWorldInputs(client: SupabaseClient, userId: string, now: Date, deps: MealSnapshotV3Deps) {
-  const worldRow = await queryData<{ food_world?: unknown } | null>(
-    client.from("user_settings").select("food_world").eq("user_id", userId).maybeSingle()).catch(unavailable);
+  const worldRow = await queryData<{ food_world?: unknown; diet_prefs?: unknown } | null>(
+    client.from("user_settings").select("food_world,diet_prefs").eq("user_id", userId).maybeSingle()).catch(unavailable);
   if (effectiveFoodWorld(worldRow?.food_world, userId) !== "open") return null;
+  // A damaged diet list admits nothing. The closed answer says so and still carries the blocks that can be read.
+  if (!readDietFlags(worldRow?.diet_prefs).readable) return null;
   const t0 = await readRulesToken(client, userId).catch(unavailable);
   const { parts, candidate, settings } = await (async () => {
     try {

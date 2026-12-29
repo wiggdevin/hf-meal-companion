@@ -8,6 +8,11 @@ import { fakeDb } from "@/tests/helpers/occasion-fake-db";
 import { A, eatsEvidence, worldTables } from "@/tests/helpers/world-fixtures";
 
 vi.mock("server-only", () => ({}));
+const scans = vi.hoisted(() => ({ count: 0 }));
+vi.mock("@/lib/recipe-catalog/avoid-food-db", async (orig) => {
+  const actual = await orig<typeof import("@/lib/recipe-catalog/avoid-food-db")>();
+  return { avoidFoodDbIds: (names: readonly string[]) => { scans.count += 1; return actual.avoidFoodDbIds(names); } };
+});
 vi.mock("@/lib/coach/suggest-policy", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach/suggest-policy")>()), loadSuggestionEvidence: async () => eatsEvidence(),
 }));
@@ -33,4 +38,15 @@ it.each(["Firm tofu", "Firm tofu, cubed"])("a device plan with %s on Avoid drops
   expect(Object.keys(open.foods)).toContain("universe:tofu-firm");
   expect(Object.keys(openWorldInputs(snapshot, mark(name), {}).foods)).not.toContain("universe:tofu-firm");
   expect(Object.keys(livePool(open, mark(name)))).not.toContain("universe:tofu-firm");
+});
+
+it("a device plan reads the bundled foods once for an unchanged Avoid list", () => {
+  const snapshot = overTheWire(openSnapshot());
+  const open = openWorldInputs(snapshot, mark("Silken tofu"), {});
+  scans.count = 0;
+  livePool(open, mark("Silken tofu"));
+  openWorldInputs(snapshot, mark("Silken tofu"), {});
+  expect(scans.count).toBe(0);
+  expect(Object.keys(livePool(open, mark("Firm tofu")))).not.toContain("universe:tofu-firm");
+  expect(scans.count).toBe(1);
 });

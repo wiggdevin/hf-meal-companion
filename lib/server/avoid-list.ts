@@ -22,13 +22,15 @@ export async function avoidRefMatches(
   const [catalog, mappedRefs] = await Promise.all([
     fetchActiveRevisions<{ description: string }>(client, [...new Set([...catalogIds, ...mapped])], "description"),
     fetchAllChunked<number, { id: string }>(mapped, (ids, from, to) =>
-      client.from("food_refs").select("id").eq("kind", "catalog").in("catalog_food_id", ids).order("id").range(from, to)),
+      client.from("food_refs").select("id").eq("kind", "catalog").in("catalog_food_id", ids).order("id").range(from, to))
+      .catch((error: unknown) => ({ error })),
   ]);
-  return {
-    names: [...new Set([...mine.map((r) => r.name), ...catalog.map((r) => r.description)])],
-    catalogRefIds: mappedRefs.map((r) => r.id),
-  };
+  const names = [...new Set([...mine.map((r) => r.name), ...catalog.map((r) => r.description)])];
+  // Still a failed read, but the names are known: a caller that may show blocks can keep using them.
+  if (!Array.isArray(mappedRefs)) throw Object.assign(new Error("mapped products unreadable", { cause: mappedRefs.error }), { knownNames: names });
+  return { names, catalogRefIds: mappedRefs.map((r) => r.id) };
 }
+export const knownNamesOf = (error: unknown): string[] => (error as { knownNames?: string[] } | null)?.knownNames ?? [];
 export const avoidRefNames = async (client: SupabaseClient, userId: string, refIds: readonly string[]): Promise<string[]> =>
   (await avoidRefMatches(client, userId, refIds)).names;
 export async function readAvoidList(client: SupabaseClient, userId: string): Promise<AvoidList> {

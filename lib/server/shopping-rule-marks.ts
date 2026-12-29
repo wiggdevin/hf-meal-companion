@@ -5,7 +5,7 @@ import { loadSuggestionEvidence, type SuggestionFoodEvidence } from "@/lib/coach
 import { baseFoodName } from "@/lib/foods/base-name";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
-import { avoidedFoodDbIds, avoidRefNames, readAvoidMarks } from "@/lib/server/avoid-list";
+import { avoidedFoodDbIds, avoidRefNames, knownNamesOf, readAvoidMarks } from "@/lib/server/avoid-list";
 import { errMsg } from "@/lib/server/plan-shopping-shared";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { cancellableWait, readPrefRefIds } from "@/lib/server/query-helpers";
@@ -89,7 +89,7 @@ async function readAvoid(client: SupabaseClient, userId: string, ruleRefIds: Pro
   const marked = readPrefRefIds(client, userId, "avoid");
   const parts = await Promise.allSettled([marked, ruleRefIds, marked.then((ids) => avoidRefNames(client, userId, ids)), readAvoidMarks(client, userId),
     ruleRefIds.then((ids) => inTime(avoidRefNames(client, userId, ids)))]);
-  const [refIds, ruleIds, ...names] = parts.map((part) => (part.status === "fulfilled" ? part.value : []));
+  const [refIds, ruleIds, ...names] = parts.map((part) => (part.status === "fulfilled" ? part.value : knownNamesOf(part.reason)));
   const failed = parts.find((part) => part.status === "rejected");
   if (failed) logFailure("avoid", failed.reason);
   const said = names.flat();

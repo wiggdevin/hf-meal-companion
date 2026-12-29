@@ -36,10 +36,16 @@ function admittedOwn(food: Food, refs: LocalRefs, snapshot: MealSnapshotV3, admi
 
 /** The device's Avoid names as families, and as the bundled ids that recipes leave out for them. */
 function localAvoid(foods: Readonly<Record<string, Food>> | readonly Food[]) {
-  const names = ((Array.isArray(foods) ? foods : Object.values(foods)) as Food[]).filter((f) => f.status === "avoid").map((f) => f.name);
-  const families = new Set(names.map(baseFoodName).filter(Boolean));
-  return { families, ids: new Set(avoidFoodDbIds([...names, ...families])) };
+  const names = ((Array.isArray(foods) ? foods : Object.values(foods)) as Food[]).filter((f) => f.status === "avoid").map((f) => f.name).sort();
+  const key = JSON.stringify(names);
+  if (lastAvoid?.key !== key) {
+    const families = new Set(names.map(baseFoodName).filter(Boolean));
+    lastAvoid = { key, families, ids: new Set(avoidFoodDbIds([...names, ...families])) };
+  }
+  return lastAvoid;
 }
+/** Reading the bundled foods is too slow to repeat while the Avoid names are the same. */
+let lastAvoid: { key: string; families: ReadonlySet<string>; ids: ReadonlySet<string> } | undefined;
 
 /** The bundled id of a food in the pool. Null for a food of the account. */
 export const bundledIdOf = (poolId: string): string | null => universeIdOf(poolId);

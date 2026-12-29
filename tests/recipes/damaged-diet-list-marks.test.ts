@@ -26,9 +26,10 @@ describe("recipes under a damaged list of diet choices", () => {
   it("keeps the Avoid block and the block of a readable choice, and clears nothing", async () => {
     const found = await server.loadMarkedRecipeCandidates(fake(), "account", { query: "", limit: 10 });
     const marks = Object.fromEntries(found.candidates.map((r) => [r.recipeId, r.ruleMark?.verdict]));
-    expect(marks.tofu ?? "left out").not.toBe("unknown");
-    expect(marks.chicken ?? "left out").not.toBe("unknown");
-    expect(marks.rice ?? "left out").not.toBeNull();
+    // Listed with no mark reads as cleared, which is not the same as left out.
+    const shown = (id: string) => (id in marks ? marks[id] ?? "no mark" : "left out");
+    for (const id of ["tofu", "chicken"]) expect(["left out", "blocked"]).toContain(shown(id));
+    expect(["left out", "unknown"]).toContain(shown("rice"));
     expect([found.rulesFingerprint, found.preferenceFlags]).toEqual([null, undefined]);
     for (const [id, verdict] of [["tofu", "blocked"], ["chicken", "blocked"], ["rice", "unknown"]]) {
       const detail = await server.loadMarkedRecipeDetail(fake(), "account", id);

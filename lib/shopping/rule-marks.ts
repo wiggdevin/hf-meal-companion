@@ -159,6 +159,10 @@ function fallbackMark(item: unknown, context: ShoppingRuleContext): RuleMark | n
 export const withShoppingRuleMarks = <T extends MarkableItem>(items: readonly T[], context: ShoppingRuleContext): (T & { ruleMark: RuleMark | null })[] =>
   items.map((item) => {
     let ruleMark: RuleMark | null;
-    try { ruleMark = shoppingRuleMark(item, context); } catch { ruleMark = fallbackMark(item, context); }
+    try { ruleMark = shoppingRuleMark(item, context); } catch {
+      // Under a damaged diet list the readable choices still block, and no line reads as cleared.
+      const known = context.evidence.status === "unavailable" ? context.evidence.known : undefined;
+      ruleMark = known ? fallbackMark(item, { ...context, evidence: known }) ?? unavailable("This item") : fallbackMark(item, context);
+    }
     try { return { ...item, ruleMark }; } catch { return { ruleMark } as T & { ruleMark: RuleMark | null }; }
   });

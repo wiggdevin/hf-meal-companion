@@ -78,8 +78,10 @@ export async function markLoggedActions(userId: string, actions: readonly CoachA
       const verdict = item.verdict === "blocked" ? "blocked" : policy?.verdict;
       if (verdict === "blocked") { notices.push(`Off-plan: ${item.name}.`); return { ...item, verdict }; }
       if (unavailable || !policy) {
+        const floor = (policy?.marks ?? []).filter((m) => m.source === "floor" && m.outcome === "unknown");
+        if (floor.length > 0) notices.push(unverifiedNotice(item.name, floor, []));
         notices.push(evidence.preferenceFlags.length > 0 ? unverifiedNoticeForFlags(item.name, evidence.preferenceFlags) : `Not verified: ${item.name} (your food rules could not be checked).`);
-        return { ...item, verdict: "unverified" as const };
+        return { ...item, verdict: "unverified" as const, ...(policy?.marks?.length ? { marks: policy.marks } : {}) };
       }
       if (policy.verdict === "unverified" && evidence.preferenceFlags.length > 0) notices.push(unverifiedNotice(item.name, policy.marks ?? [], evidence.preferenceFlags));
       return policy.verdict === "unverified" ? { ...item, verdict: policy.verdict, marks: policy.marks ?? [] } : { ...item, verdict: policy.verdict };
