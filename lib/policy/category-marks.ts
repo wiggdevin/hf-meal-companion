@@ -10,9 +10,18 @@ const OIL_SOURCES = new RegExp(`\\boils?\\s*[([](?:\\s|,|/|and\\b|or\\b|${OIL_OF
 /** Each thing of a list is judged on its own, so that a word beside it cannot hide it: "soybean oil, black beans". */
 const listedThings = (text: string | null | undefined): string[] =>
   (text ?? "").toLowerCase().replace(OIL_SOURCES, " ").split(/[,;:.()[\]\n/&]|\band\b|\bor\b/);
+type Listed = "onion_garlic" | "beans";
+const thingIn = (key: Listed, things: readonly string[]) =>
+  things.some((thing) => policyCategoriesFor({ description: thing, category: null }).includes(key));
 /** The two categories that an ingredient list shows. It can only add one, never clear it. */
-export function listedInCategory(key: "onion_garlic" | "beans", ingredientsText: string | null | undefined): boolean {
-  return listedThings(ingredientsText).some((thing) => policyCategoriesFor({ description: thing, category: null }).includes(key));
+export const listedInCategory = (key: Listed, ingredientsText: string | null | undefined): boolean =>
+  thingIn(key, listedThings(ingredientsText));
+/** Low FODMAP holds the powder, granule and salt forms too, which the category leaves out. A food's name counts when it names one. */
+const POWDER_WORDS = /\b(?:powder(?:s|ed)?|granulated|granules|salt)\b/g;
+const NAMES_POWDER = /\b(?:onion|garlic|shallot|leek|scallion|chive)s?[\s-]*(?:powders?|granules|salt)\b|\b(?:powdered|granulated)\s+(?:onion|garlic)/i;
+export function listedForLowFodmap(key: Listed, e: { foodName?: string | null; ingredientsText?: string | null }): boolean {
+  const name = e.foodName && NAMES_POWDER.test(e.foodName) ? e.foodName : null;
+  return [e.ingredientsText, name].some((text) => thingIn(key, listedThings(text).map((thing) => thing.replace(POWDER_WORDS, " "))));
 }
 export function categoryMarks(
   bannedCategories: readonly string[], e: PolicyEvidence,
