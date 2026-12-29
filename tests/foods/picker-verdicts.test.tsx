@@ -6,8 +6,12 @@ import type { FoodComponent, ResolvedSlot } from "@/lib/types";
 
 const state = vi.hoisted(() => ({ row: {} as Record<string, unknown>, detail: {} as unknown, during: () => {} }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock("@/lib/log-client", async (orig) => ({
+  ...(await orig<typeof import("@/lib/log-client")>()), resolveFoodRef: vi.fn(async () => "ref"),
+}));
 vi.mock("@/components/FavoritesStrip", () => ({ default: () => null }));
-vi.mock("@/components/Sheet", async (orig) => ({ ...(await orig<typeof import("@/components/Sheet")>()), default: ({ children, subtitle }: { children: React.ReactNode; subtitle?: string }) => <div><p>{subtitle}</p>{children}</div> }));
+vi.mock("@/components/Sheet", async (orig) => ({ ...(await orig<typeof import("@/components/Sheet")>()), default: ({ children, footer, subtitle }: { children: React.ReactNode; footer?: React.ReactNode; subtitle?: string }) =>
+    <div><p>{subtitle}</p>{children}{footer}</div> }));
 vi.mock("@/components/CatalogSearch", async (orig) => ({
   ...(await orig<typeof import("@/components/CatalogSearch")>()),
   default: ({ onPick }: { onPick: (row: unknown) => void }) => (
@@ -103,5 +107,26 @@ describe("newer rules arriving while a food is opened", () => {
     fireEvent.click(screen.getByRole("button", { name: "Expand Coffee" }));
     fireEvent.click(screen.getByRole("button", { name: "Result" }));
     expect(await screen.findByText("Not verified")).toBeTruthy();
+  });
+});
+
+describe("the list of a meal being built", () => {
+  const addToMeal = async () => {
+    render(<LogFoodSheet mode="meal" mine={{}} slot="meal-1" onAdd={() => {}} onSomethingElse={() => {}} onClose={() => {}} onCapture={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Add a food to this meal/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Result" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Add to meal/ }));
+  };
+
+  it("keeps the warning of a food that was not checked", async () => {
+    state.row = OFFLINE;
+    await addToMeal();
+    expect(screen.getByText("Not verified — check the pack")).toBeTruthy();
+  });
+
+  it("keeps the off-plan words of a blocked catalog food", async () => {
+    state.row = { ...ROW, offPlan: ["dairy"] };
+    await addToMeal();
+    expect(screen.getByText(/^Off-plan: dairy\./)).toBeTruthy();
   });
 });

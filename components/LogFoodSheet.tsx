@@ -144,6 +144,7 @@ export default function LogFoodSheet({
   useEffect(() => { addedToMeal.current = false; }, [view]);
 
   const items = mealPicks.map((p) => p.card);
+  const [uncheckedIds, setUncheckedIds] = useState<string[]>([]);
   const mealSoFar = mode === "meal" ? sumMacros(items) : null;
   const withMeal = (m: Macros): Macros => mealSoFar
     ? { kcal: m.kcal + mealSoFar.kcal, protein: m.protein + mealSoFar.protein, carbs: m.carbs + mealSoFar.carbs, fat: m.fat + mealSoFar.fat }
@@ -266,10 +267,11 @@ export default function LogFoodSheet({
     } finally { inFlight.current = false; setSubmitting(false); }
   }
 
-  async function commitPick(next: LogPick, entry: LoggedFood) {
+  async function commitPick(next: LogPick, entry: LoggedFood, unverified?: boolean) {
     if (mode === "meal") {
       if (addedToMeal.current) return;
       addedToMeal.current = true;
+      if (unverified) setUncheckedIds((ids) => [...ids, next.card.id]);
       setMealPicks((list) => [...list, next]); setQuery(""); setView("meal");
       return;
     }
@@ -278,7 +280,7 @@ export default function LogFoodSheet({
 
   async function confirmCatalogPortion() {
     if (picker.kind !== "catalog" || picker.ref.status !== "ready" || submitting) return;
-    const { revision, portion, qty, grams, offPlan, ref } = picker;
+    const { revision, portion, qty, grams, offPlan, unverified, ref } = picker;
     const entryId = crypto.randomUUID(), itemId = crypto.randomUUID();
     const entry = catalogCard({
       revision, entryId, itemId, foodRefId: ref.foodRefId, grams, qty, portion, at: at ?? new Date(), flags: offPlan,
@@ -286,13 +288,13 @@ export default function LogFoodSheet({
     await commitPick({
       source: "catalog", card: entry, itemId, foodRefId: ref.foodRefId, revision, grams,
       qty: entry.qty, unit: portion ? "portion" : "g", portionId: portion?.id ?? null,
-    }, entry);
+    }, entry, unverified);
   }
 
   async function confirmPortion() {
     if (picker.kind !== "bundled" || submitting) return;
     const entry = sheetCard(picker.food, picker.portion, picker.qty, { id: newId("f"), at: (at ?? new Date()).toISOString() }, mine);
-    await commitPick(pickForCard(picker.food, entry, mine), entry);
+    await commitPick(pickForCard(picker.food, entry, mine), entry, picker.unverified);
   }
 
   async function saveMeal() {
@@ -346,6 +348,8 @@ export default function LogFoodSheet({
                       <span className={`tabular-nums ${ROW_META_CLASS}`}>
                         {fmt(i.qty)} × {i.portionLabel} · <MacroLine values={i.macros} />
                       </span>
+                      {i.flags?.length ? <span className={ROW_META_CLASS}>{offPlanLine(i.flags)}</span>
+                        : uncheckedIds.includes(i.id) && <span className={ROW_META_CLASS}>{NOT_VERIFIED}</span>}
                     </span>
                     <button type="button" onClick={() => setMealPicks((l) => l.filter((x) => x.card.id !== i.id))}
                       aria-label={`Remove ${i.name}`}
