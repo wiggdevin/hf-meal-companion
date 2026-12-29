@@ -166,6 +166,14 @@ export async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds
   return { byFood, failed: !catalog.ok || !mine.ok };
 }
 
+/** The refs that carry an Avoid mark, read in chunks and pages: one product can map to more own foods than one request holds. */
+export async function avoidMarkedRefs(client: SupabaseClient, refIds: string[], userId?: string): Promise<Set<string>> {
+  const rows = await fetchAllChunked<string, { food_ref_id: string }>(refIds, (ids, from, to) => {
+    const marks = client.from("user_food_prefs").select("food_ref_id").eq("status", "avoid").in("food_ref_id", ids);
+    return (userId ? marks.eq("user_id", userId) : marks).order("food_ref_id").range(from, to);
+  });
+  return new Set(rows.map((row) => row.food_ref_id));
+}
 /**
  * Avoid marks that reach a catalog food other than through its own ref: a mapped own food, or a family-wide mark by name.
  * The caller holds `refIds` against the profile's avoid list, so these reads need not wait for the profile.
@@ -178,10 +186,8 @@ export async function otherAvoidMarks(
       (async () => {
         const refs = await refIdsByCatalogFood(client, [catalogFoodId]);
         const ids = refs.byFood.get(catalogFoodId) ?? [];
-        const prefs = ids.length ? await client.from("user_food_prefs").select("food_ref_id")
-          .eq("user_id", userId).eq("status", "avoid").in("food_ref_id", ids) : null;
-        return { ids, avoid: Boolean(prefs?.data?.length),
-          unread: refs.failed || Boolean(prefs?.error) };
+        const marked = await avoidMarkedRefs(client, ids, userId).catch(() => null);
+        return { ids, avoid: Boolean(marked?.size), unread: refs.failed || marked === null };
       })(),
       (async () => {
         const norm = await client.rpc("food_name_norm", { p_name: description });

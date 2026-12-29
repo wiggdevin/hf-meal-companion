@@ -2,7 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LogItemInput } from "@/lib/log/contract";
 import type { PolicyEvidence } from "@/lib/policy/constraints";
-import { refIdsByCatalogFood } from "@/lib/server/catalog";
+import { avoidMarkedRefs, refIdsByCatalogFood } from "@/lib/server/catalog";
 import { labelPolicyEvidence, LABEL_FOOD_PLACEHOLDER_REF, type LabelFoodInput } from "@/lib/server/log-label-food";
 import { pushMap, queryRows } from "@/lib/server/log-shared";
 import { fetchAllChunked } from "@/lib/server/paged-read";
@@ -49,13 +49,15 @@ export async function evidenceForItems(
     refIdsByCatalogFood(client, catalogIdsOf(refRows)),
   ]);
   const userFoodIds = [...new Set(refRows.filter((r) => r.kind === "user" && r.user_food_id != null).map((r) => r.user_food_id as string))];
-  const prefRefIds = [...new Set([...realRefIds, ...[...mapped.byFood.values()].flat()])];
-  const [tagsByRevision, userRows, prefRows] = await Promise.all([
+  const otherRefIds = [...new Set([...mapped.byFood.values()].flat())].filter((id) => !realRefIds.includes(id));
+  const [tagsByRevision, userRows, prefRows, otherMarks] = await Promise.all([
     allergenTagsByRevision(client, [...new Set([...pinned, ...[...activeByFood.values()].flat()])]),
     userFoodIds.length ? queryRows<UserFoodRow>(client.from("user_foods")
       .select("id, name, brand, kind, ingredients_text, allergen_tags").in("id", userFoodIds)) : Promise.resolve([]),
-    prefRefIds.length ? queryRows<{ food_ref_id: string; status: "eats" | "avoid" }>(
-      client.from("user_food_prefs").select("food_ref_id, status").in("food_ref_id", prefRefIds)) : Promise.resolve([]),
+    realRefIds.length ? queryRows<{ food_ref_id: string; status: "eats" | "avoid" }>(
+      client.from("user_food_prefs").select("food_ref_id, status").in("food_ref_id", realRefIds)) : Promise.resolve([]),
+    // A failure here only leaves the mapped marks unread; the rest of the evidence still counts.
+    avoidMarkedRefs(client, otherRefIds).catch(() => null),
   ]);
   const byUserFood = new Map(userRows.map((r) => [r.id, { allergenTags: r.allergen_tags ?? [], foodName: r.name ?? null,
     ingredientsText: r.ingredients_text ?? null, ingredientsTextIsLabel: r.kind === "label_scan", foodBrand: r.brand ?? null }]));
@@ -72,9 +74,9 @@ export async function evidenceForItems(
     const ref = refs.get(item.food_ref_id);
     const catalogFoodId = ref?.kind === "catalog" ? ref.catalog_food_id : null;
     const onAvoidList = pref === "avoid" || (catalogFoodId != null
-      && (mapped.byFood.get(catalogFoodId) ?? []).some((id) => avoidRefIds.includes(id) || prefs.get(id) === "avoid"));
+      && (mapped.byFood.get(catalogFoodId) ?? []).some((id) => avoidRefIds.includes(id) || prefs.get(id) === "avoid" || otherMarks?.has(id)));
     const base = { foodRefId: item.food_ref_id, category: null, onEatsList: pref === "eats" && !onAvoidList, onAvoidList,
-      ...(mapped.failed && catalogFoodId != null ? { avoidUnread: true as const } : {}) };
+      ...((mapped.failed || !otherMarks) && catalogFoodId != null ? { avoidUnread: true as const } : {}) };
     if (item.food_ref_id === LABEL_FOOD_PLACEHOLDER_REF) return { ...base, ...fromLabel };
     if (item.food_revision_id != null) return { ...base, allergenTags: tagsByRevision.get(item.food_revision_id) ?? null };
     const own = ref?.kind === "user" && ref.user_food_id ? byUserFood.get(ref.user_food_id) : undefined;
