@@ -39,7 +39,7 @@ async function answer(text: string, ask: string, allergen: string, body: Record<
 
 describe("a shopping write beside their own unchecked food", () => {
   it("does not run", async () => {
-    const got = await answer("Your overnight oats are on the list.", "I had overnight oats, add them to my shopping list", "gluten", { actions: [{ kind: "add_to_shopping_list", names: ["overnight oats"] }] });
+    const got = await answer("Your overnight oats. Send a photo.", "I had overnight oats, add them to my shopping list", "gluten", { actions: [{ kind: "add_to_shopping_list", names: ["overnight oats"] }] });
     expect([got.actions, isReask(got.content)]).toEqual([[], true]);
   });
 });
