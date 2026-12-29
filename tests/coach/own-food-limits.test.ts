@@ -113,3 +113,17 @@ describe("a chat that takes no photos", () => {
       expect(plainAnswer(text, [ASK], ["overnight oats"], [], [])).toBe(text);
   });
 });
+describe("the left-out notice", () => {
+  it("keeps the app's own line about a reminder", async () => {
+    const reminder = { kind: "set_reminder", text: "Stretch", time: "17:00", date: "2026-09-11" };
+    const got = await answer("Logged overnight oats. Ok.", `${ASK} And remind me to stretch at 5 pm.`, "fish", { actions: [DISH, reminder], suggestions: PARTS });
+    expect(got).toEqual({ actions: ["log_meal", "set_reminder"], content: expect.stringContaining("I saved your reminder") });
+  });
+
+  it("says so when a sentence of the answer was removed", async () => {
+    const got = await answer("Logged overnight oats. Your dinner is at 19:30.", ASK, "fish", { actions: [DISH], suggestions: PARTS });
+    expect([got.content.includes("19:30"), got.content.includes(LEFT_OUT)]).toEqual([false, true]);
+    const whole = await answer("Logged overnight oats. Send a photo.", ASK, "fish", { actions: [DISH], suggestions: PARTS });
+    expect(whole.content.includes(LEFT_OUT)).toBe(false);
+  });
+});

@@ -63,7 +63,7 @@ describe("a food that they ask the coach to log", () => {
     const note = "I couldn\u2019t check overnight oats against your food rules.";
     for (const claim of ["Overnight oats are gluten free, so how big was the bowl?", "You can absolutely have the overnight oats, 200 g.", "I can't confirm the brand and overnight oats never have wheat in them.", "Enjoy your overnight oats!", "Overnight oats are safe for you.", "Overnight oats fit your food rules."]) {
       const got = await answer(claim, {}, ASK, "gluten");
-      expect([claim, got.content]).toEqual([claim, `Tell me the size or the grams, and I\u2019ll log it. ${note}`]);
+      expect([claim, got.content]).toEqual([claim, `Tell me the size or the grams, and I\u2019ll log it. ${LEFT_OUT} ${note}`]);
     }
     const mixed = await answer("I couldn't check the overnight oats against your food rules. How big was the bowl?");
     expect(mixed.content).toBe(`How big was the bowl? ${note}`);
@@ -151,7 +151,7 @@ describe("whose food it is", () => {
 });
 
 describe("what an answer can say about their own unchecked food", () => {
-  const says = (reply: string, question = ASK) => plainAnswer(reply, [question], [OATS], [], []);
+  const says = (reply: string, logs: LogAction[] = []) => plainAnswer(reply, [ASK], [OATS], logs, []);
 
   it("is not that it is fine, what is in it, or to eat it", () => {
     for (const text of ["It fits your rules.", "It's safe.", "Overnight oats are fine for you, 200 g.", "Has no dairy.", "They are gluten free, 200 g.", "They don't contain gluten.", "Overnight oats, 200 g, are approved for you.",

@@ -57,6 +57,7 @@ import { judgeUnderRules } from "@/lib/server/rules-stamp";
 import type { CoachSuggestion } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 
+const LEFT_OUT = "I left the additional advice out because I could not verify it against your food rules.";
 const EVENTS_HELD = "I made no card for your calendar, because I could not check the foods in it against your food rules.";
 /** What they wrote can bring a card for a new food rule. That one has a Confirm of its own, and is no action. */
 export const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null;
@@ -156,13 +157,18 @@ export async function modelReply(
   let { suggestions, content } = checked;
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.unverified ? withPlainTitles(checked.actions, theirs) : checked.actions;
-  if (checked.unverified) content = text = [plain, text.slice(projected.display.length).trim(), uncheckedNote(checked.unverified, adviceText, logs, logPolicyNotices)].filter(Boolean).join(" ");
+  if (checked.unverified) {
+    // The line about a reminder is ours, so it stays. The coach's own "I could not check it" is said again below.
+    const ours = state.reminderSaid ?? "", cut = (ours ? projected.display.replace(ours, "") : projected.display).split(/(?<=[.!?])\s+/)
+      .some((s) => s.trim() && !plain.includes(s) && !/^i (?:couldn['\u2019]t|could not) check [^,;:]* against your food rules[.!]?$/i.test(s.trim()));
+    content = text = [plain, text.slice(projected.display.length).trim(), cut ? LEFT_OUT : "", ours, uncheckedNote(checked.unverified, adviceText, logs, logPolicyNotices)].filter(Boolean).join(" ");
+  }
   if (checked.replaced && !groundingLate) {
     if (asked.length) {
       actions = asked; suggestions = [];
       const names = asked.flatMap((a) => a.items.map((i) => i.name));
       const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
-      content = [plainly([], asked) || RECORD_READY, "I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
+      content = [plainly([], asked) || RECORD_READY, LEFT_OUT, ...notices].join(" ");
     }
   }
   const retainedRecord = checked.replaced !== undefined && actions.some((a) => a.kind === "log_meal");
