@@ -138,22 +138,23 @@ describe("a food name that several of the person's own foods share", () => {
     expect(await menu({ profile: { ...NUT_FREE, avoid_food_ref_ids: [A] } })).toEqual(["Fruit plate"]);
   });
 
-  it("takes the ingredients and the tags of a food from the facts that judged it, when it changes during the search", async () => {
-    const edited = { ...nutty(B, 2), rev: 2, allergen_tags: ["peanut"] };
-    const [hit] = await searchExactUserFoods(database([plainLabel(A, 1), { ...plainLabel(B, 2), allergen_tags: ["soy"] }], { edited }), USER, "granola", async () => NUT_FREE);
-    expect(hit).toMatchObject({ foodRefId: B, ingredientsText: "Oats, almonds, honey.", allergenTags: ["soy", "peanut"] });
+  it.each<[string, DbRow, DbRow]>([
+    ["is renamed and loses its text", { kind: "label_scan", ingredients_text: "Oats, salt." }, { name: "Almonds", ingredients_text: null }],
+    ["becomes a label scan with a shorter text", { ingredients_text: "Brown rice, mystery seasoning" }, { kind: "label_scan", ingredients_text: "Brown rice" }],
+    ["loses its ingredient text", { ingredients_text: "Rice, almonds." }, { ingredients_text: null }],
+    ["stops being a label scan", { kind: "label_scan" }, { kind: "custom" }],
+    ["gets a brand", {}, { brand: "Synthetic" }],
+  ])("ends the search when a food %s during it", async (_label, listed, later) => {
+    const rows = [food(A, 1), food(B, 2, listed)], edited = { ...rows[1], ...later, rev: 2 };
+    await expect(searchExactUserFoods(database(rows, { edited }), USER, "granola", async () => NUT_FREE))
+      .rejects.toMatchObject({ code: "search_failed" });
   });
 
-  it("keeps a food without tags unchecked when a change during the search adds them", async () => {
-    const edited = { ...nutty(B, 2), rev: 2 };
-    const [hit] = await searchExactUserFoods(database([plainLabel(A, 1), { ...plainLabel(B, 2), allergen_tags: null }], { edited }), USER, "granola", async () => NUT_FREE);
-    expect(hit).toMatchObject({ foodRefId: B, allergenTags: null });
-  });
-
-  it("does not call the text a printed label when the food stops being a label scan during the search", async () => {
-    const edited = { ...plainLabel(B, 2), rev: 2, kind: "custom" };
-    const [hit] = await searchExactUserFoods(database([plainLabel(A, 1), plainLabel(B, 2)], { checked: [A], edited }), USER, "granola", async () => NUT_FREE);
-    expect(hit).toMatchObject({ foodRefId: B, ingredientsTextIsLabel: false, packaged: false });
+  it("keeps the tags of both reads when only the tags change during the search", async () => {
+    const listed = { ...plainLabel(B, 2), allergen_tags: ["soy"] };
+    const edited = { ...listed, rev: 2, allergen_tags: ["peanut"] };
+    const [hit] = await searchExactUserFoods(database([plainLabel(A, 1), listed], { edited }), USER, "granola", async () => ({ ...NO_RULES, avoid_allergens: ["peanut"] }));
+    expect(hit).toMatchObject({ foodRefId: B, allergenTags: ["soy", "peanut"] });
   });
 
   it("reads the diet of the account too", async () => {
