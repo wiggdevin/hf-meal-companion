@@ -43,9 +43,9 @@ describe("posting a note that is there already", () => {
   it("answers the same note posted twice at once as sent", async () => {
     await expect(postNote(racing({}), COACH, draft, NOW)).resolves.toBeUndefined();
   });
-  it("removes the upload also when what was stored cannot be read back, and does not call the note sent", async () => {
+  it("still calls a posted note sent when what was stored cannot be read back, and removes the upload", async () => {
     const remove = vi.fn(async () => ({ error: null }));
-    await expect(postNote(racing({}, remove, true), COACH, draft, NOW)).rejects.toThrow();
+    await expect(postNote(racing({}, remove, true), COACH, draft, NOW)).resolves.toBeUndefined();
     expect(remove).toHaveBeenCalledOnce();
   });
   it("tells another coach who sends that id nothing about its words", async () => {

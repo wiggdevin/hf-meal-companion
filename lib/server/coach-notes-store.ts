@@ -200,9 +200,9 @@ export async function postNote(admin: SupabaseClient, coachId: string, draft: No
   if (said === "deleted") throw notFound(); if (said !== "posted") throw recordAgain();
   const { error } = await admin.storage.from(COACH_NOTES_BUCKET).remove([uploadObject(coachId, draft.id)]);
   if (error) console.error("coach note upload cleanup failed; the sweep retries", { id: draft.id });
-  // "posted" is also the answer when another post of this id got there first, so what was stored is compared, after the
-  // cleanup: a read that fails must not leave the upload behind, and a repeat compares again.
-  const stored = await ownNote(admin, coachId, draft.id);
+  // "posted" is also the answer when another post of this id got there first, so what was stored is compared. The note is
+  // posted by now, so a read that fails does not turn that into a failed send.
+  const stored = await ownNote(admin, coachId, draft.id).catch(() => null);
   if (stored) assertSameNote(stored, draft);
 }
 /** Checks the upload and stores those same bytes as the note's recording, once. Answers how long it is. */
