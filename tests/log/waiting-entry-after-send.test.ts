@@ -12,7 +12,7 @@ import { readPending } from "@/lib/log/pending";
 import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
 import { resetFoodRefCache } from "@/lib/log-client";
 import { getDay, loadStore, saveStore } from "@/lib/store";
-import { allOps } from "@/lib/sync/idb";
+import { allOps, getRow, putRow } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { makeFood } from "@/tests/today/_fixtures";
 
@@ -110,16 +110,53 @@ const counted = () => {
   return { sent, fetchImpl: ((url: string, init?: RequestInit) => { sent.push(url); return ok(url, init); }) as unknown as typeof fetch };
 };
 
-it.each([["", false], [", also when the done mark cannot be written", true]])(
-  "does not send a saved meal again when its waiting record survives%s (LOG-W5)", async (_name, markFails) => {
-    const stuck = recordStays();
-    const full = markFails ? storage((value) => (value as { done?: unknown } | null)?.done !== undefined) : undefined;
-    const { sent, fetchImpl } = counted();
+it("does not send a saved meal again when its waiting record survives (LOG-W5)", async () => {
+  const stuck = recordStays();
+  const { sent, fetchImpl } = counted();
+  await drainDeferredPicks(h, { mint, fetchImpl });
+  expect(sent.length).toBe(1);
+  stuck.mockRestore();
+  await drainDeferredPicks(h, { mint, fetchImpl });
+  expect([sent.length, await readAllDeferred(h), extras().map((e) => e.id)]).toEqual([1, [], [id]]);
+});
+
+it("asks again when the done mark cannot be written either, and keeps one card (LOG-W5)", async () => {
+  const stuck = recordStays();
+  const full = storage((value) => (value as { done?: unknown } | null)?.done !== undefined);
+  const { sent, fetchImpl } = counted();
+  await drainDeferredPicks(h, { mint, fetchImpl });
+  stuck.mockRestore(); full.mockRestore();
+  await drainDeferredPicks(h, { mint, fetchImpl });
+  expect([sent.length, await readAllDeferred(h), await allOps(h), extras().map((e) => e.id)]).toEqual([2, [], [], [id]]);
+});
+
+/** The answer was lost and a pull brought the row: the marks in the answer are still to come. */
+const pulled = async () => {
+  const full = storage(() => true);
+  await drainDeferredPicks(h, { mint, fetchImpl: offline });
+  full.mockRestore();
+  await putRow(h, "log_entries", id, { id, local_date: DATE, eaten_at: new Date(2026, 10, 2, 12, 0).toISOString(), tz: "UTC", slot: "meal-1", method: "search", note: "from the other phone", rev: 2, items: [] });
+};
+const marked = (async (url: unknown, init?: RequestInit) => {
+  const body = await (await replay(url as string, init)).json() as object;
+  return Response.json({ ...body, flagged: [{ path: "items.0", message: "avoid:milk" }] });
+}) as unknown as typeof fetch;
+
+it("puts the server's food-rule mark on a card whose row a pull brought first", async () => {
+  await pulled();
+  const report = await drainDeferredPicks(h, { mint, fetchImpl: marked });
+  expect([extras()[0].flags, await readAllDeferred(h), report.committed.map((c) => c.entryId)]).toEqual([["milk"], [], [id]]);
+  // Asking writes nothing over what the pull brought.
+  expect([(await getRow(h, "log_entries", id) as { note?: string }).note, await allOps(h)]).toEqual(["from the other phone", []]);
+});
+
+it.each([["no answer", offline], ["a busy server", (async () => new Response("", { status: 503 })) as unknown as typeof fetch]])(
+  "keeps the record to ask for the mark again after %s", async (_name, fetchImpl) => {
+    await pulled();
     await drainDeferredPicks(h, { mint, fetchImpl });
-    expect(sent.length).toBe(1);
-    stuck.mockRestore(); full?.mockRestore();
-    await drainDeferredPicks(h, { mint, fetchImpl });
-    expect([sent.length, await readAllDeferred(h), extras().map((e) => e.id)]).toEqual([1, [], [id]]);
+    expect((await readAllDeferred(h)).map((r) => r.entryId)).toEqual([id]);
+    await drainDeferredPicks(h, { mint, fetchImpl: marked });
+    expect([extras()[0].flags, await readAllDeferred(h)]).toEqual([["milk"], []]);
   });
 
 it.each([["", false], [", also when the done mark cannot be written", true]])(

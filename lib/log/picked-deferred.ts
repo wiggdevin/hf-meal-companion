@@ -1,5 +1,8 @@
 /** Persist unresolved picked commits whole in IDB `meta` and drain them once refs resolve. */
-import { assertCurrent, type AccountHandle, currentAccountOrNull, rethrowAccountChanged } from "@/lib/device/account";
+import { jsonInit } from "@/lib/client-http";
+import { accountFetch, assertCurrent, type AccountHandle, currentAccountOrNull, rethrowAccountChanged } from "@/lib/device/account";
+import { markDrainedFlags } from "@/lib/log/drain-flags";
+import { readResult } from "@/lib/log/read-result";
 import { commitLogEntry, type CommitResult } from "@/lib/log-commit-client";
 import { refreshCatalogPicks, type CurrentRevision } from "@/lib/log/deferred-refresh";
 import { inEntryTurn } from "@/lib/log/entry-turn";
@@ -92,6 +95,18 @@ async function dropRecord(h: AccountHandle, entryId: string): Promise<void> {
   catch (e) { rethrowAccountChanged(e); await patchDeferred(h, entryId, (r) => ({ ...r, done: true })).catch(rethrowAccountChanged); }
 }
 
+/** For a row the server already has: only the answer carries its food-rule marks, so it is asked for and nothing else is written. Null: ask later. */
+async function askForMarks(h: AccountHandle, req: LogCommitRequest, fetchImpl?: typeof fetch): Promise<CommitResult | null> {
+  let res: Response;
+  try { res = await accountFetch(h, "/api/log/commit", jsonInit("POST", req, { headers: { accept: "application/json" } }), { budget: "commit", fetchImpl }); }
+  catch (e) { rethrowAccountChanged(e); return null; }
+  if (res.status >= 500 || [401, 408, 429].includes(res.status)) return null;
+  const answer = await readResult(res); assertCurrent(h);
+  if (answer.status === "unread") return res.ok ? null : { status: "refused" };
+  if (answer.status === "ok") markDrainedFlags(h, req.entry_id, undefined, answer.flagged);
+  return answer;
+}
+
 async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: number, opts: DrainOptions, report: DrainReport): Promise<void> {
   const prepared = await preparePickedCommit({ picks: record.picks, slot: record.slot, meal: record.meal, at: new Date(record.at), tz: record.tz, entryId: record.entryId, account: h, ...(opts.mint ? { mint: opts.mint } : {}), ...(opts.catalogRef ? { catalogRef: opts.catalogRef } : {}) });
   if (prepared.status !== "ready") {
@@ -106,7 +121,14 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
     // Only a row that the server answered for carries a revision.
     if (held.done || typeof mirrored?.rev === "number") {
       if (!mirrored?.deleted_at) await queueEdits(h, record.entryId, held.edits, prepared.req);
-      return dropRecord(h, record.entryId);
+      if (held.done || mirrored?.deleted_at) return dropRecord(h, record.entryId);
+      // A pull can bring the row after the first answer was lost.
+      const result = await askForMarks(h, prepared.req, opts.fetchImpl);
+      if (!result) return waitLonger(h, record.entryId, now, report);
+      await dropRecord(h, record.entryId);
+      assertCurrent(h); updateExtra(record.localDate, record.entryId, { notSaved: undefined, localOnly: undefined });
+      report.committed.push({ entryId: record.entryId, result });
+      return;
     }
     const { edits } = held, entry = editedCard(prepared.entry, edits);
     const req = { ...prepared.req, ...noteEdit(edits), ...(edits?.at ? { eaten_at: edits.at, tz: edits.tz ?? prepared.req.tz } : {}) };
