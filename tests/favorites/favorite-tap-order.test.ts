@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listFavorites, setFavorite } from "@/lib/favorites-client";
-import { allOps, putOp } from "@/lib/sync/idb";
+import { allOps, outboxRow, putOp } from "@/lib/sync/idb";
 import { applyResult } from "@/lib/sync/outbox";
 import type { AccountHandle } from "@/lib/device/account";
 import type { SyncOp } from "@/lib/sync/types";
@@ -33,7 +33,7 @@ const otherPhone = (kind: SyncOp["kind"], minute: number) => {
 };
 const reconnect = async () => { vi.setSystemTime(T(60)); await syncPass(h, server, 5); };
 const state = async () => ({
-  account: server.row("favorites_foods", REF)?.deleted_at ? "off" : "on",
+  account: server.row("favorites_foods", REF) && !server.row("favorites_foods", REF)!.deleted_at ? "on" : "off",
   screen: (await listFavorites()).some((r) => r.id === REF) ? "on" : "off",
   queued: (await allOps(h)).length,
 });
@@ -80,6 +80,13 @@ describe("favorite taps made on two phones (LOG-15)", () => {
     await reconnect();
     expect(server.row("favorites_foods", REF)?.tapped_at).toBe(new Date(T(5)).toISOString());
   });
+  it("stamps a star with when it was tapped, not when it was written", async () => {
+    vi.setSystemTime(T(4));
+    await setFavorite("food", REF, true, undefined, h, new Date(T(1)).toISOString());
+    otherPhone("create", 2); otherPhone("delete", 3);
+    await reconnect();
+    expect(await state()).toEqual({ account: "off", screen: "off", queued: 0 });
+  });
   it("sends an op queued without a tap time exactly as before", async () => {
     await tap(true, 1);
     const [op] = await allOps(h);
@@ -104,11 +111,11 @@ describe("favorite taps made on two phones (LOG-15)", () => {
       op_id: crypto.randomUUID(), entity: "user_food_prefs" as const, entity_id: REF, kind: "update" as const,
       base_rev: 1, payload: { food_ref_id: REF, status: "avoid" }, client_ts: at,
     };
-    await putOp(h, { ...op, seq: 1, attempts: 0, next_attempt_at: 0 });
+    await putOp(h, outboxRow(h, op, 1, T(1)));
     const [queued] = await allOps(h);
     await applyResult(h, {
       op_id: op.op_id, status: "conflict", entity: "user_food_prefs", current_rev: 2, stale_tap: true,
-      current: { food_ref_id: REF, status: "neutral", rev: 2, updated_at: new Date(T(0)).toISOString() },
+      current: { food_ref_id: REF, status: "eats", rev: 2, updated_at: new Date(T(0)).toISOString() },
     }, queued);
     expect((await allOps(h)).map((o) => [o.base_rev, o.payload.status])).toEqual([[2, "avoid"]]);
   });

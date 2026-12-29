@@ -132,10 +132,26 @@ describe("useFoodFavorites", () => {
     await waitFor(() => expect(favorites.list).toHaveBeenCalled());
     await act(async () => { await toggling.current.toggle(rice); });
     expect(favorites.set).toHaveBeenLastCalledWith("food", "ref-rice", true,
-      { name: "Rice", catalogFoodId: null }, expect.anything());
+      { name: "Rice", catalogFoodId: null }, expect.anything(), expect.any(String));
     expect(toggling.current.isStarred(rice)).toBe(true);
     await act(async () => { await toggling.current.toggle(rice); });
-    expect(favorites.set).toHaveBeenLastCalledWith("food", "ref-rice", false, expect.anything(), expect.anything());
+    expect(favorites.set).toHaveBeenLastCalledWith("food", "ref-rice", false, expect.anything(), expect.anything(), expect.any(String));
     expect(toggling.current.isStarred(rice)).toBe(false);
+  });
+});
+
+describe("useFoodFavorites tap time", () => {
+  it("passes on when the star was tapped, however long finding the food takes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { result } = renderHook(() => useFoodFavorites());
+      vi.setSystemTime(new Date("2041-05-01T10:01:00.000Z"));
+      await act(async () => {
+        const done = result.current.toggle(rice);
+        vi.setSystemTime(new Date("2041-05-01T10:04:00.000Z"));
+        await done;
+      });
+      expect(favorites.set.mock.calls[0]?.[5]).toBe("2041-05-01T10:01:00.000Z");
+    } finally { vi.useRealTimers(); }
   });
 });

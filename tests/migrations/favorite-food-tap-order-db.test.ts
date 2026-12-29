@@ -104,8 +104,9 @@ describe.skipIf(!HAS_DB)("favorite taps through apply_sync_op (local database on
         "perform set_config('test.bad','accepted',true); exception when invalid_datetime_format then " +
         "perform set_config('test.bad','refused',true); end $t$;",
       "select 'bad:' || current_setting('test.bad');", row("after_bad"),
+      `select 'mark_after:' || status || ',' || rev from user_food_prefs where user_id = '${a}';`,
     ])).toEqual(["avoid:applied", "avoid_stale_base:conflict", "avoid_update:applied", "mark:avoid,2", "star:applied",
-      "fed:02", "bad:refused", "after_bad:on,1,02"]);
+      "fed:02", "bad:refused", "after_bad:on,1,02", "mark_after:avoid,2"]);
   });
 
   it("lets only the later of two writers' taps stand", async () => {

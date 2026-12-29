@@ -20,21 +20,22 @@ export const toggleFavorite = (kind: FavoriteKind, id: string, sort?: number, me
   toggleAs(accountHandle(), kind, id, sort, meta);
 export async function setFavorite(
   kind: FavoriteKind, id: string, on: boolean, meta?: FavoriteMeta, h: AccountHandle = accountHandle(),
+  tappedAt: string = new Date().toISOString(),
 ): Promise<boolean> {
   assertCurrent(h);
   const row = (await getRow(h, ENTITY[kind], id)) as Record<string, unknown> | undefined;
-  if (Boolean(row && !row.deleted_at) !== on) return toggleAs(h, kind, id, undefined, meta);
+  if (Boolean(row && !row.deleted_at) !== on) return toggleAs(h, kind, id, undefined, meta, tappedAt);
   if (on && meta) await writeIndex(h, `${kind}:${id}`, meta);
   return on;
 }
 async function toggleAs(
-  h: AccountHandle, kind: FavoriteKind, id: string, sort?: number, meta?: FavoriteMeta,
+  h: AccountHandle, kind: FavoriteKind, id: string, sort?: number, meta?: FavoriteMeta, tappedAt?: string,
 ): Promise<boolean> {
   const entity = ENTITY[kind];
   const now = new Date().toISOString();
   if (meta) await writeIndex(h, `${kind}:${id}`, meta);
   // When this tap happened. The server ignores a food star or unstar older than one it already holds.
-  const tap: { tap_at?: string } = kind === "food" ? { tap_at: now } : {};
+  const tap: { tap_at?: string } = kind === "food" ? { tap_at: tappedAt ?? now } : {};
   return favoritesTx(h, entity, async (tx) => {
     const row = await tx.get(id);
     if (row) {

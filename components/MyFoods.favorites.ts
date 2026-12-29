@@ -55,6 +55,7 @@ export function useFoodFavorites() {
   async function toggle(food: Food): Promise<void> {
     if (inFlight.current.has(food.id)) return;
     const want = !isStarred(food);
+    const tappedAt = new Date().toISOString(); // before the food is looked up, which can take a while
     let h;
     try { h = accountHandle(); } catch { setError("Sign in to star a food."); return; }
     inFlight.current.add(food.id);
@@ -67,7 +68,7 @@ export function useFoodFavorites() {
       assertCurrent(h);
       key = want ? refs.userRefId : (starredRef(refs) ?? refs.userRefId);
       setResolved((cur) => ({ ...cur, [food.id]: refs }));
-      const now = await setFavorite("food", key, want, { name: food.name, catalogFoodId: food.catalogFoodId ?? null }, h);
+      const now = await setFavorite("food", key, want, { name: food.name, catalogFoodId: food.catalogFoodId ?? null }, h, tappedAt);
       assertCurrent(h);
       if (now !== want) throw new Error("favorite did not change");
       settle(key, want);
