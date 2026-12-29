@@ -23,3 +23,6 @@ it.each(["Water, oats, salt.", "Water, barley, salt.", "Water, rye, salt."])("%j
 it("holds on the label card as well", () => {
   expect(labelFindings(["wheat"], "Water, rice, salt.", undefined, undefined, ["gluten"])[0].outcome).toBe("unknown");
 });
+it("does not let a plain food name clear the tag", () => {
+  expect(verdict(null, "gluten", { foodName: "Rice" })).toBe("unverified");
+});
