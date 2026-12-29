@@ -123,3 +123,17 @@ describe("NutrientBreakdown", () => {
     expect(uHtml).toContain("2 × cup · 1 measured item"); expect(uHtml).toContain("Partly measured");
   });
 });
+
+describe("focus after Clear (LOG-B5)", () => {
+  it("moves to the plan heading below instead of being lost with the card", () => {
+    const plan = document.createElement("div");
+    plan.innerHTML = '<div class="plan-title"><h2>Your suggested meal plan</h2></div>';
+    document.body.appendChild(plan);
+    try {
+      show("2026-09-30", "user-focus");
+      const clear = screen.getByRole("button", { name: CLEAR });
+      clear.focus(); fireEvent.click(clear);
+      expect(document.activeElement).toBe(plan.querySelector("h2"));
+    } finally { plan.remove(); }
+  });
+});
