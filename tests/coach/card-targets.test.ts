@@ -135,6 +135,46 @@ describe("Undo puts back only the target that its card replaced", () => {
     expect(latest().inputs!.weightKg).toBeCloseTo(58, 1);
   });
 
+  it("leaves the targets alone when they cannot be read before the waiting ones were sent", async () => {
+    vi.stubGlobal("fetch", offline);
+    const weighed = await weigh(60);
+    active();
+    const written = revisions.length;
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith("/api/targets") && !init?.body ? Response.json({}, { status: 429 }) : strict(input, init)) as typeof fetch);
+    await undoLogWeight(weighed, ctx);
+    expect([lbOf(), revisions.length]).toEqual([undefined, written]);
+  });
+
+  it("leaves the newer target alone when the waiting weigh-in was refused for good", async () => {
+    vi.stubGlobal("fetch", offline);
+    const weighed = await weigh(60);
+    active();
+    const written = revisions.length;
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith("/api/targets") && init?.body
+        ? Response.json({ error: "below_floor", floor: "fat", dayType: "rest", minimum: 40, message: "Too low." }, { status: 422 })
+        : strict(input, init)) as typeof fetch);
+    await online();
+    vi.stubGlobal("fetch", strict);
+    await undoLogWeight(weighed, ctx);
+    expect([lbOf(), revisions.length]).toEqual([undefined, written]);
+  });
+
+  it("restores nothing when the waiting targets are sent during the Undo, and says so", async () => {
+    vi.stubGlobal("fetch", offline);
+    const weighed = await weigh(60);
+    elsewhere({ inputs: { ...latest().inputs!, weightKg: 65 } });
+    let drained = false;
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "DELETE" && !drained) { drained = true; await drainPendingTargetRevisions(accountHandle()); }
+      return strict(input, init);
+    }) as typeof fetch);
+    await expect(undoLogWeight(weighed, ctx)).rejects.toThrow("Your weight was taken back.");
+    expect([lbOf(), latest().inputs!.weightKg]).not.toEqual([undefined, 58]);
+    expect(latest().revision).toBe(3);
+  });
+
   it("keeps a target set by hand while the Undo waits on the network", async () => {
     const weighed = await weigh(60);
     let tapped = false;
