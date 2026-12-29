@@ -3,11 +3,13 @@ const FACET_PREDICATE: Record<string, string> = {
   meat: "contains meat", pork: "contains pork", beef: "contains beef",
   fish_seafood: "contains fish or seafood", animal_product: "contains animal products",
   alcohol: "contains alcohol", contains_dairy: "contains dairy",
+  high_fodmap_fruit: "contains a high FODMAP fruit",
 };
 const FACET_LABEL: Record<string, string> = {
   meat: "Meat", pork: "Contains pork", beef: "Contains beef",
   fish_seafood: "Fish or seafood", animal_product: "Animal product",
   alcohol: "Contains alcohol", contains_dairy: "Contains dairy",
+  high_fodmap_fruit: "High FODMAP fruit",
 };
 const CUSTOM = "rule:custom_ingredient:";
 const words = (code: string) => code.replace(/_/g, " ");

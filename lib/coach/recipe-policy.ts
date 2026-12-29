@@ -41,6 +41,7 @@ const FACET_COPY: Record<string, string> = {
   onion_garlic: "contains onion or garlic", beans: "contains beans",
   simple_sugars: "contains simple sugars", raw_cruciferous: "is raw cruciferous",
   raw_leafy_greens: "is a raw leafy green",
+  high_fodmap_fruit: "contains a high-FODMAP fruit",
 };
 const loadEvidence = (userId: string, items: readonly ComposedItem[], profile: ConstraintProfile, options: RecipePolicyOptions) =>
   options.evidence ?? (options.evidencePort ?? loadSuggestionEvidence)(userId, items, { needsNoCook: false, facets: profileRuleFacets(profile.profileRules) });
@@ -112,7 +113,7 @@ function explainRefusal(item: ComposedItem, evidence: SuggestionEvidence, profil
   const mark = (policy.marks ?? []).find((m) => m.outcome === (verdict === "blocked" ? "present" : "unknown"));
   const facet = mark?.facet ?? (human !== "present" ? "human_food" : "food_preferences");
   const preference = evidence.preferenceFlags.find((flag) => FACET_RULES[flag].some((r) => r.facet === facet))
-    ?? (facet === "avoid_list" ? "avoid_list" : facet === "human_food" ? "human_food" : "food_preferences");
+    ?? (facet === "high_fodmap_fruit" ? "low_fodmap" : facet === "avoid_list" ? "avoid_list" : facet === "human_food" ? "human_food" : "food_preferences");
   const finding = mark?.source === "floor" ? policy.allergens?.find((c) => c.allergen === mark.facet) : undefined;
   const text = finding ? `${finding.text.charAt(0).toLowerCase()}${finding.text.slice(1)}` : "";
   return {

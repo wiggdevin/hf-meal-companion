@@ -46,7 +46,7 @@ const PULSES = /\b(?:peas?|lentils?|beans?|chick\s?peas?|dal|edamame|soy\w*|onio
 /** How a person eats, but for "vegan" and "vegetarian", which `product-verdict.ts` asks food by food. Meat has to be slaughtered in the right way too, so there not even plain meat is clear. */
 const EATS: Partial<Record<PolicyPreferenceFlag, OtherRule>> = {
   pescatarian: { called: ["meat"], clear: noMeat }, no_beef: { called: ["beef"], clear: noPart }, no_pork: { called: ["pork"], clear: (one) => noPart(one) || one.marks.length > 0 },
-  low_fodmap: { called: ["onion", "garlic", "beans"], clear: noPulses },
+  low_fodmap: { called: ["onion", "garlic", "beans", "high FODMAP fruit"], clear: noPulses },
   halal: { called: ["a halal mark"], clear: (one) => noAlcohol(one) || one.marks.includes("halal") }, kosher: { called: ["a kosher mark"], clear: (one) => (noAlcohol(one) && one.known !== "fish") || one.marks.includes("kosher") },
 };
 /** The rules of a profile that have words here. All others are asked of everything that can be eaten. */

@@ -19,6 +19,7 @@ it.each([
   ["onion_garlic", "Water, garlic, salt."],
   ["onion_garlic", "Seasoning (garlic, salt)."],
   ["onion_garlic", "Water, onion and garlic powder."],
+  ["onion_garlic", "Water, garlic powder."],
   ["onion_garlic", `${"Water, ".repeat(60)}shallots.`],
 ])("blocks a %s ban on: %s", (banned, list) => {
   expect(verdict(banned, list)).toMatchObject({ verdict: "blocked", reason: `category:${banned}` });
@@ -38,8 +39,6 @@ it.each([
   ["beans", "Water, vegetable oil (soybean, canola), salt."],
   ["beans", "Water, soybean and/or canola oil, salt."],
   ["onion_garlic", "Water, salt, natural flavors."],
-  // The category leaves powder out, as it does for a food's name. Low FODMAP holds it.
-  ["onion_garlic", "Water, garlic powder."],
   ["simple_sugars", "Water, honey, salt."],
   ["raw_leafy_greens", "Water, spinach, salt."],
 ])("does not add a %s ban for: %s", (banned, list) => {
