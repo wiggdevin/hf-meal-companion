@@ -126,7 +126,7 @@ export function pickQuote(quotes: readonly PriceBookQuote[], opts: PickOptions):
   const cmp = (a: PriceBookQuote, b: PriceBookQuote) => { const d = mode === "save_money" ? comparableCostOf(a, opts) - comparableCostOf(b, opts) : 0; return Math.abs(d) > 1e-9 ? d : newestFirst(a, b); };
   // A newer price for the same pack at the same store replaces the older one, also when the older one is lower.
   const newestPerPack = (rows: PriceBookQuote[]) => [...new Map([...rows].sort(newestFirst).reverse()
-    .map((q) => [JSON.stringify([q.storeId ?? q.storeName, q.basis, q.quantity, q.unit]), q])).values()];
+    .map((q) => [JSON.stringify([q.storeId || q.storeName || q.id, q.basis, q.quantity, q.unit]), q])).values()];
   const choose = (pool: PriceBookQuote[]) => { const ok = newestPerPack(pool.filter(compat)); const same = opts.storeId ? ok.filter((q) => q.storeId === opts.storeId) : []; return [...(same.length ? same : ok)].sort(cmp)[0] ?? null; };
   const quote = choose(fresh);
   return quote ? { quote, staleOnly: false, incompatible: false } : { quote: null, staleOnly: choose(old) !== null, incompatible: fresh.length > 0 };
