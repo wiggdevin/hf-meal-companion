@@ -411,7 +411,7 @@ export default function OnboardingFlow({
               onCookingEffortChange={(value) => dispatch({ type: "set_cooking_effort", value })}
               onBlur={() => { void classifier.run(currentState.prefsText); }} dietaryHintOffer={dietaryHintOffer}
               onAddRule={jumpToRuleEditor} onRulesChanged={() => { void stored.refresh(); }} />}
-            {step === 4 && !minorStop && <HalalKosherNote flags={currentState.flags} />}
+            {step === 4 && !minorStop && <HalalKosherNote flags={currentState.flags} className="mb-3" />}
             {step === 4 && !minorStop && (optionalFoods
               ? <p className="m-0 text-caption text-graphite">You can discover recipes right away. Save ingredients you love as Favored whenever you like.</p>
               : foodAccess.status === "legacy" && starter.choices
