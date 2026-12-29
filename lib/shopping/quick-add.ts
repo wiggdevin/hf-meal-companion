@@ -19,17 +19,12 @@ export type QuickAddPlan = { items: string[]; rest: string; duplicates: number }
 export type ListAsTextOptions = { stores?: readonly Pick<SavedStore, "placeId" | "name">[]; includeRuleMarks?: boolean };
 export type ExportedListItem = { name: string; checked: boolean; grams: number | null; unit: "g" | null; packs: number | null; packageGrams: number | null; store: string | null };
 
-/** A thousands comma only where an item starts with its amount and unit ("1,000 g rice"). Anywhere else the comma
- * splits: two items read as one ("Vitamin B12,100% juice") would hide the second from the Avoid list. */
-const THOUSANDS = /(?<=(?:^|[,;])\s*\d{1,3}),(?=\d{3}\s*(?:k?g|mg|m?l|grams?|oz|lbs?)\b)/gi;
-const splitList = (text: string, at: RegExp) =>
-  text.replace(THOUSANDS, "\u0000").split(at).map((part) => part.replaceAll("\u0000", ","));
 export function quickAddParts(text: string): { name: string; text: string }[] {
   const tidy = (n: string) => n.trim().replace(/\s+/g, " ").slice(0, 160);
   return text.replace(/[\s,;]*([☐☑])/g, "\n$1").split("\n").flatMap((row) => {
     const copied = ITEM_LINE.exec(row.trim());
     if (copied) { const name = tidy(readItemBody(copied[2]).name); return name ? [{ name, text: `☐ ${name}` }] : []; }
-    return splitList(row, /[,;]+/).map((p) => tidy(withoutWeightNote(p.trim()))).filter(Boolean).map((name) => ({ name, text: name }));
+    return row.split(/[,;]+/).map((p) => tidy(withoutWeightNote(p.trim()))).filter(Boolean).map((name) => ({ name, text: name }));
   });
 }
 export function planQuickAdd(text: string, existing: readonly ShoppingLine[] = []): QuickAddPlan {
@@ -44,7 +39,7 @@ export function planQuickAdd(text: string, existing: readonly ShoppingLine[] = [
 }
 export const parseQuickAdd = (text: string, existing: readonly ShoppingLine[] = []) => planQuickAdd(text, existing).items;
 export const boughtName = (name: string) => {
-  const s = splitList(name, /,/).map((p) => p.trim()).filter(Boolean);
+  const s = name.split(",").map((p) => p.trim()).filter(Boolean);
   return [s[0] ?? "", ...s.slice(1).filter((p) => !DESCRIPTOR.test(p))].join(", ");
 };
 
