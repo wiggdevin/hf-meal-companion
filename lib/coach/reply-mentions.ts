@@ -94,10 +94,15 @@ function sharesLastWord(before: string): boolean {
  */
 function withoutOtherKinds(text: string, names: ReadonlySet<string>): string {
   let rest = text;
-  for (const name of names) {
-    const at = name.lastIndexOf(" "), alone = at > 0 ? namedAllergenHints(name.slice(at + 1)) : [], hints = alone.length ? namedAllergenHints(name) : [];
-    if (alone.length && !alone.some((key) => hints.includes(key))) rest = rest.replace(new RegExp(`(^|[^a-z'-])(${name.slice(0, at)}) ${name.slice(at + 1)}(?![a-z'-])${NAME_ENDS}`, "gi"),
-      (found: string, lead: string, first: string, offset: number, all: string) => sharesLastWord(all.slice(0, offset) + lead) ? found : `${lead}${first} x `);
+  for (const tail of new Set([...names].map((name) => name.slice(name.lastIndexOf(" ") + 1)))) {
+    let next = rest;
+    for (const name of names) {
+      const at = name.lastIndexOf(" "), alone = at > 0 && name.slice(at + 1) === tail ? namedAllergenHints(tail) : [], hints = alone.length ? namedAllergenHints(name) : [];
+      if (alone.length && !alone.some((key) => hints.includes(key))) next = next.replace(new RegExp(`(^|[^a-z'-])(${name.slice(0, at)}) ${tail}(?![a-z'-])${NAME_ENDS}`, "gi"),
+        (found: string, lead: string, first: string, offset: number, all: string) => sharesLastWord(all.slice(0, offset) + lead) ? found : `${lead}${first} x `);
+    }
+    // Where the word also stands by itself it is looked up anyway, and in its first place: a later place can be past the limit.
+    if (!words(next).some((word) => namesAny(word, new Set([tail])))) rest = next;
   }
   return rest;
 }

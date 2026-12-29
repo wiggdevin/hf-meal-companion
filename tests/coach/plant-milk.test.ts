@@ -70,6 +70,11 @@ describe("a food that is named after a dairy food and has none", () => {
       expect(await check(text, [[/^almonds?$/, allowedHit("Almonds", { foodRefId: refId(11) })], ...FOODS])).toEqual({ content: text, held: undefined });
   });
 
+  it("does not push a later milk past the number of words it looks up", async () => {
+    const got = await check("Oat milk is optional. Blend gently. Chill thoroughly. Ingredients: soy, milk.", [[/^soy milk/, allowedHit("Soy milk", { foodRefId: refId(12) })], ...FOODS]);
+    expect(got.held?.map(([name]) => name)).toContain("milk");
+  });
+
   it("leaves the words around it to be looked up", () => {
     const names = new Set(["oat milk", "goat milk"]);
     expect(candidatePhrases("Stir oat milk into skyr", names)).not.toContain("milk");
