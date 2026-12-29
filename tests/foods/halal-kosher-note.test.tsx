@@ -14,6 +14,7 @@ import Transcript from "@/components/coach/Transcript";
 import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
 import { PreferencesStep } from "@/components/Onboarding/OnboardingSteps";
 import { DietaryProfilePickerView } from "@/components/Onboarding/DietaryProfilePicker";
+import HalalKosherNote from "@/components/HalalKosherNote";
 import PlanSheet from "@/components/PlanSheet";
 import RecipeResults from "@/components/RecipeResults";
 import type { CoachAction } from "@/lib/coach/actions";
@@ -22,8 +23,9 @@ import { markLoggedActions } from "@/lib/coach/log-policy";
 import { refusePlanUnverified } from "@/lib/coach/plan-item-policy";
 import { filterRecipeActions } from "@/lib/coach/recipe-policy";
 import { shoppingReport } from "@/lib/coach/shopping-report";
+import { OUT_OF_TIME_GROUNDING } from "@/lib/coach/turn";
 import type { SuggestionEvidence } from "@/lib/coach/suggest-policy";
-import { bindAccount } from "@/lib/device/account";
+import { bindAccount, currentAccountOrNull, markAccountReady } from "@/lib/device/account";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { LABELS_HIDDEN_MESSAGE, NO_MEAL_FIT_MESSAGE, NO_SNACK_FIT_MESSAGE } from "@/lib/coach/suggest-messages";
 import { reaskMessage } from "@/lib/coach/reask";
@@ -37,7 +39,7 @@ const step = (flags: PreferenceFlag[]) => <PreferencesStep state={createOnboardi
 const said = (content: string) => <Transcript contentVersion={1} messages={[{ id: "a", seq: 1, role: "assistant" as const, content }]} />;
 
 beforeEach(async () => {
-  await resetTestAccount();
+  await resetTestAccount(); markAccountReady(currentAccountOrNull()!);
   requestPlanIdeas.mockReset().mockResolvedValue({ cards: [], chip: "choose", serverMs: 1, message: NO_MEAL_FIT_MESSAGE,
     provenance: { ai: false, source: "app" } });
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 503 })));
@@ -94,11 +96,13 @@ it("says nothing under a coach answer that holds no food back", () => {
 });
 
 /** A profile added under "More dietary profiles" is on the server only, so the phone asks for it. */
-const rules = (confirmation: "confirmed" | "unconfirmed") => [{ facet: "pork", confirmation }];
 const profiles = (instances: unknown[], legacyProfileIds: string[] = []) =>
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ instances, legacyProfileIds, catalog: [] })));
-const instance = (profileId: string, confirmation: "confirmed" | "unconfirmed" = "confirmed") =>
-  ({ profileId, source: "user_stated", confirmedAt: "2026-10-01T00:00:00Z", rules: rules(confirmation), options: {} });
+  vi.stubGlobal("fetch", vi.fn(async (url: unknown) => url === "/api/profile/instances"
+    ? Response.json({ instances, legacyProfileIds, catalog: [] }) : new Response(null, { status: 503 })));
+/** The rule in each profile that no food name can clear. "pork" is one that a name can. */
+const HOLDS = { halal: "blood_product", kosher: "mixes_meat_and_dairy", vegan: "animal_product" } as const;
+const instance = (profileId: keyof typeof HOLDS, confirmation: "confirmed" | "unconfirmed" = "confirmed", facet: string = HOLDS[profileId]) =>
+  ({ profileId, source: "user_stated", confirmedAt: "2026-10-01T00:00:00Z", rules: [{ facet, confirmation }], options: {} });
 const answered = () => waitFor(() => expect(fetch).toHaveBeenCalled()).then(() => new Promise((r) => setTimeout(r, 20)));
 
 describe.each(["halal", "kosher"] as const)("the %s profile, with no diet flag", (id) => {
@@ -117,9 +121,9 @@ describe.each(["halal", "kosher"] as const)("the %s profile, with no diet flag",
   });
 });
 
-it("says nothing for a profile with no confirmed rule, one that is a diet flag only, or another profile", async () => {
-  for (const [instances, legacy] of [[[instance("halal", "unconfirmed")], []], [[instance("halal")], ["halal"]], [[instance("vegan")], []]] as const) {
-    profiles([...instances], [...legacy]);
+it("says nothing for a profile with no confirmed rule, only rules a food name can clear, or another profile", async () => {
+  for (const one of [instance("halal", "unconfirmed"), instance("halal", "confirmed", "pork"), instance("vegan")]) {
+    profiles([one]);
     render(said(NO_MEAL_FIT_MESSAGE));
     await answered();
     expect(screen.queryByText(NOTE)).toBeNull();
@@ -127,13 +131,37 @@ it("says nothing for a profile with no confirmed rule, one that is a diet flag o
   }
 });
 
-it("drops one account's halal profile as soon as another account is on the screen", async () => {
+it("takes the server's word for a diet flag this phone has not saved, unless the choices are on the screen", async () => {
+  profiles([instance("halal")], ["halal"]);
+  render(said(NO_MEAL_FIT_MESSAGE));
+  expect(await screen.findByText(NOTE)).toBeTruthy();
+  cleanup();
+  profiles([instance("halal")], ["halal"]);
+  render(<HalalKosherNote flags={[]} />);
+  await answered();
+  expect(screen.queryByText(NOTE)).toBeNull();
+});
+
+it("asks once, and forgets a profile that a later answer no longer has", async () => {
+  profiles([instance("halal")]);
+  const view = render(<HalalKosherNote flags={[]} />);
+  await screen.findByText(NOTE);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  profiles([]);
+  view.rerender(<HalalKosherNote flags={["halal"]} />);
+  view.rerender(<HalalKosherNote flags={[]} />);
+  await waitFor(() => expect(screen.queryByText(NOTE)).toBeNull());
+});
+
+it("drops one account's halal profile, and shows nothing for the next account without one", async () => {
   profiles([instance("halal")]);
   render(said(NO_MEAL_FIT_MESSAGE));
   await screen.findByText(NOTE);
   profiles([]);
-  bindAccount(OTHER_ACCOUNT);
-  await waitFor(() => expect(screen.queryByText(NOTE)).toBeNull());
+  markAccountReady(bindAccount(OTHER_ACCOUNT));
+  await answered();
+  expect(screen.queryByText(NOTE)).toBeNull();
+  expect(new Headers(vi.mocked(fetch).mock.calls[0]?.[1]?.headers).get("x-smc-account")).toBe(OTHER_ACCOUNT);
 });
 
 /** Each coach refusal, built by the code that writes it, so new wording fails here. */
@@ -163,4 +191,26 @@ it("is explained under empty recipe results for the diet flag", () => {
   remember(["kosher"]);
   render(<RecipeResults recipes={[]} />);
   expect(screen.getByText(NOTE)).toBeTruthy();
+});
+
+it("is explained under the other refusals: a dropped list item, a long list, a marked item and a check that ran out of time", () => {
+  remember(["halal"]);
+  const names = Array.from({ length: 30 }, (_, i) => ({ name: `Vegetable soup number ${i}`, reason: null }));
+  const long = shoppingReport({ list: { to_buy: [{ item: "Soup" }] } }, "what do I need to buy", names)!;
+  for (const content of [long, "I did not add soup to your shopping list: I could not confirm it fits your food rules.",
+    "Soup cannot be checked against your current food rules.", "Soup has not been verified against your current food rules.", OUT_OF_TIME_GROUNDING]) {
+    render(said(content));
+    expect(screen.queryByText(NOTE), content).toBeTruthy();
+    cleanup();
+  }
+});
+
+it("says nothing under a block, or under other uses of the words not verified", () => {
+  remember(["halal"]);
+  for (const content of [reaskMessage([{ name: "bacon", verdict: "blocked", reason: "facet:pork" } as never]), "Skipped Treats: not verified as human food.",
+    "That study is not verified yet."]) {
+    render(said(content));
+    expect(screen.queryByText(NOTE), content).toBeNull();
+    cleanup();
+  }
 });

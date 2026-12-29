@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DietStyleCard } from "@/components/AvoidsView";
 import { PreferencesStep } from "@/components/Onboarding/OnboardingSteps";
+import { loadDiet } from "@/lib/foods/diet-client";
 import { createOnboardingState } from "@/lib/profile/onboarding-state";
 import { defaultSettings } from "@/lib/store";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -43,4 +44,12 @@ it("does not carry one account's notice to the next", async () => {
   render(<DietStyleCard />);
   await screen.findByText("Vegan");
   expect(screen.queryByText(UNREAD)).toBeNull();
+});
+
+it("keeps the old no_nuts name as no peanuts, so saving the card again cannot drop it", async () => {
+  await resetTestAccount();
+  serve({ flags: ["no_nuts"] });
+  const state = await loadDiet();
+  expect(state.dietPrefs?.flags).toEqual(["no_peanuts"]);
+  expect(state.unreadable).toBeUndefined();
 });

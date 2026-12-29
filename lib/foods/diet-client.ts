@@ -1,7 +1,7 @@
 "use client";
 
 import { accountFetch, accountHandle, accountJson, assertCurrent, type AccountHandle } from "@/lib/device/account";
-import { PREFERENCE_FLAGS, type PreferenceFlag } from "@/lib/profile/onboarding-state";
+import { normalizePreferenceFlags, type PreferenceFlag } from "@/lib/profile/onboarding-state";
 import { readDietFlags } from "@/lib/profile/stored-diet-flags";
 import { loadStore, saveStore } from "@/lib/store";
 import type { ProfileDietPrefs } from "@/lib/sync/user-settings";
@@ -10,7 +10,9 @@ import { mutateUserSettings, USER_SETTINGS_KEY } from "@/lib/sync/outbox";
 
 /** `unreadable`: the saved list holds something this version does not know, so the server clears no food for it. */
 export type DietState = { dietPrefs: ProfileDietPrefs | null; rev: number; unreadable?: true };
-const validFlags = (value: unknown): PreferenceFlag[] => Array.isArray(value) ? PREFERENCE_FLAGS.filter((f) => value.includes(f)) : [];
+/** Knows the old name "no_nuts" (no peanuts), so a save never drops it. */
+const validFlags = (value: unknown): PreferenceFlag[] =>
+  Array.isArray(value) ? normalizePreferenceFlags(value.filter((f): f is string => typeof f === "string")) : [];
 
 export async function loadDiet(h: AccountHandle = accountHandle()): Promise<DietState> {
   const res = await accountFetch(h, "/api/foods/diet", { cache: "no-store" }, { budget: "prefs" });

@@ -40,9 +40,9 @@ function useReplyAnnouncement(messages: readonly ChatMessage[]): string {
 }
 /** Coach answers that hold food back say one of these. */
 const HELD_FOOD = [NO_MEAL_FIT_MESSAGE, NO_SNACK_FIT_MESSAGE, LABELS_HIDDEN_MESSAGE,
-  "Ask me for something else and I’ll check it first."]; // the end of a food-rule re-ask (lib/coach/reask.ts)
-/** Refusals that name the food: plan, recipe, favor, log and shopping list each word it their own way. */
-const UNCHECKED = /\bnot verified\b|(?:couldn[’']t|could not|cannot|can[’']t)[^\n]{0,80}?(?:check|verify)[^\n]{0,200}?against your food rules/i;
+  "I ran out of time to check those foods"]; // OUT_OF_TIME_GROUNDING; lib/coach/turn.ts is server-sized
+/** Refusals that name the food: plan, recipe, favor, log and shopping each word it their own way. A block says none of these. */
+const UNCHECKED = /marked Not verified|Not verified: |not been verified against your|(?:[Cc]ouldn[’']t|[Cc]ould not|[Cc]annot|[Cc]an[’']t)[^\n]*?(?:check|verify|confirm)[^\n]*?your (?:current )?food rules/;
 
 const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
   messages, actions = [], contentVersion, children, hasOlder = false, loadingOlder = false,
