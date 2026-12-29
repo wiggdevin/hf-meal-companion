@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listFavorites, setFavorite } from "@/lib/favorites-client";
 import { allOps, putOp } from "@/lib/sync/idb";
+import { applyResult } from "@/lib/sync/outbox";
 import type { AccountHandle } from "@/lib/device/account";
 import type { SyncOp } from "@/lib/sync/types";
 import { FakeSyncServer } from "@/tests/helpers/fake-sync-server";
@@ -96,5 +97,19 @@ describe("favorite taps made on two phones (LOG-15)", () => {
     otherPhone("delete", 3); otherPhone("restore", 4);
     await reconnect();
     expect(await state()).toEqual({ account: "off", screen: "off", queued: 0 });
+  });
+  it("never drops an Avoid op, whatever the answer says about tap times", async () => {
+    const at = new Date(T(1)).toISOString();
+    const op = {
+      op_id: crypto.randomUUID(), entity: "user_food_prefs" as const, entity_id: REF, kind: "update" as const,
+      base_rev: 1, payload: { food_ref_id: REF, status: "avoid" }, client_ts: at,
+    };
+    await putOp(h, { ...op, seq: 1, attempts: 0, next_attempt_at: 0 });
+    const [queued] = await allOps(h);
+    await applyResult(h, {
+      op_id: op.op_id, status: "conflict", entity: "user_food_prefs", current_rev: 2, stale_tap: true,
+      current: { food_ref_id: REF, status: "neutral", rev: 2, updated_at: at },
+    }, queued);
+    expect((await allOps(h)).map((o) => [o.base_rev, o.payload.status])).toEqual([[2, "avoid"]]);
   });
 });

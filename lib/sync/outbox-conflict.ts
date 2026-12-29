@@ -91,7 +91,8 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
     await settleUserSettings(h, op, { status: "conflict", row: server, rev: result.current_rev }, now());
     return null;
   }
-  if (result.stale_tap) return dropStaleTaps(h, op, server);
+  // Only a food star can be answered as a stale tap. No other op, an Avoid mark above all, is ever dropped here.
+  if (result.stale_tap && op.entity === "favorites_foods") return dropStaleTaps(h, op, server);
   const seen = await opsAfter(h, op);
   const held = (await getRow(h, op.entity, op.entity_id)) as Row | undefined;
   const mirror = held ?? {};
