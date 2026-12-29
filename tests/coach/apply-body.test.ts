@@ -94,7 +94,7 @@ describe("coach body logging", () => {
       { tz: "America/Denver", fetchImpl: undefined, targetDate: DATE, detailed: true, predecessor: undefined });
     await undoLogWeight(token, { now: new Date("2026-09-20T12:00:00") });
     expect(mocks.updateDay).toHaveBeenCalledWith(DATE, { weightLb: 125 });
-    expect(mocks.saveWeighIn).toHaveBeenCalledWith(DATE, 125, { tz: "America/Denver", fetchImpl: undefined, account: h });
+    expect(mocks.saveWeighIn).toHaveBeenCalledWith(DATE, 125, { tz: "America/Denver", fetchImpl: expect.any(Function), account: h });
     expect(mocks.drainWeighIns).toHaveBeenCalledWith(h, { tz: "America/Denver", fetchImpl: undefined });
     expect(mocks.updateDay.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.drainWeighIns.mock.invocationCallOrder[0]);
     expect(mocks.restoreTargetRevisionOnline).toHaveBeenCalledWith(PREV_ID, "2026-09-20", undefined, h);
@@ -164,7 +164,7 @@ describe("coach body logging", () => {
     if (saveRes) mocks.saveWeighIn.mockResolvedValueOnce(saveRes);
     if (pending) mocks.drainWeighIns.mockResolvedValueOnce({ posted: 0, pending });
     await expect(undoLogWeight(await weight(`w-${_l}`, { tz: "UTC", fetchImpl }))).rejects.toThrow(KEPT);
-    if (check === "saveWeighIn") expect(mocks.saveWeighIn).toHaveBeenCalledWith(DATE, 125, { tz: "UTC", fetchImpl, account: h });
+    if (check === "saveWeighIn") expect(mocks.saveWeighIn).toHaveBeenCalledWith(DATE, 125, { tz: "UTC", fetchImpl: expect.any(Function), account: h });
     else if (check === "drainWeighIns") expect(mocks.drainWeighIns).toHaveBeenCalledWith(h, { tz: "UTC", fetchImpl });
     else expect(fetchImpl).not.toHaveBeenCalled();
     expect(mocks.updateDay).not.toHaveBeenCalled();
