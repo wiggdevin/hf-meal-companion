@@ -127,7 +127,9 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
       const result = await askForMarks(h, prepared.req, opts.fetchImpl);
       if (!result) return waitLonger(h, record.entryId, now, report);
       await dropRecord(h, record.entryId);
-      assertCurrent(h); updateExtra(record.localDate, record.entryId, { notSaved: undefined, localOnly: undefined });
+      assertCurrent(h);
+      if (result.status === "gone" || result.status === "deleted") removeExtra(record.localDate, record.entryId);
+      else updateExtra(record.localDate, record.entryId, { notSaved: undefined, localOnly: undefined });
       report.committed.push({ entryId: record.entryId, result });
       return;
     }

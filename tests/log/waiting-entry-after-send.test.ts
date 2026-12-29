@@ -151,6 +151,23 @@ it("puts the server's food-rule mark on a card whose row a pull brought first", 
   expect([(await getRow(h, "log_entries", id) as { note?: string }).note, await allOps(h)]).toEqual(["from the other phone", []]);
 });
 
+it("marks nothing for another account when the phone switches while it asks", async () => {
+  await pulled();
+  let other: AccountHandle | undefined;
+  await drainDeferredPicks(h, { mint, fetchImpl: (async (url: unknown, init?: RequestInit) => {
+    other = await resetTestAccount("99999999-9999-4999-8999-999999999999");
+    saveStore({ ...loadStore(), days: {} });
+    return marked(url as string, init);
+  }) as unknown as typeof fetch }).catch(() => {});
+  expect([extras(), await allOps(other!), await readAllDeferred(other!)]).toEqual([[], [], []]);
+});
+
+it("takes the card down when the server says the pulled meal was removed", async () => {
+  await pulled();
+  await drainDeferredPicks(h, { mint, fetchImpl: (async () => Response.json({ status: "deleted", deleted_at: "2026-11-02T21:00:00.000Z" }, { status: 410 })) as unknown as typeof fetch });
+  expect([extras(), await readAllDeferred(h)]).toEqual([[], []]);
+});
+
 it.each([["no answer", offline], ["a busy server", (async () => new Response("", { status: 503 })) as unknown as typeof fetch]])(
   "keeps the record to ask for the mark again after %s", async (_name, fetchImpl) => {
     await pulled();
