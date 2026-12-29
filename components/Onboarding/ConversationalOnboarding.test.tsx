@@ -469,7 +469,7 @@ describe("lane 2: navigation and edits", () => {
 });
 
 describe("chat setup follow-ups", () => {
-  it("stores cuisines and foods to skip that changed after a failed save", async () => {
+  it("stores cuisines that changed after a failed save", async () => {
     readyPilot(); m.flush.mockResolvedValueOnce(false); await fromDraft(false); await fTid("reward-plate-ready");
     tap("Use this plan"); await screen.findByRole("alert");
     fireEvent.click(within(tid("reward-answer-edits")).getByRole("button", { name: "Change cuisines" }));
