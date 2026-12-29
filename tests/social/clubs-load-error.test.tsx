@@ -52,4 +52,16 @@ describe("Clubs that could not be loaded", () => {
     await screen.findByRole("heading", { name: "Tempo Crew" });
     expect(screen.getAllByRole("heading", { name: "Lift Crew" })).toHaveLength(1);
   });
+
+  it("names the club that was created while the list still cannot load", async () => {
+    mockSocialFetch({ clubsGet: down, clubsPost: () => Response.json({ club: club("Lift Crew") }, { status: 201 }) });
+    render(<ClubsPanel viewerHandle="me" />);
+    await screen.findByRole("button", { name: "Try again" });
+    fireEvent.click(screen.getByRole("button", { name: "New club" }));
+    fireEvent.change(screen.getByLabelText("Club name"), { target: { value: "Lift Crew" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create club" }));
+    await screen.findByText("Created Lift Crew.");
+    await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText("Created Lift Crew.")).toBeTruthy();
+  });
 });
