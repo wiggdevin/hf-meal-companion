@@ -3,8 +3,9 @@ import { isFoodKey } from "@/lib/meals/food-key";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";
+import { allergenFacts } from "@/lib/coach/policy";
 import { getProfile, getRuleReviewStatus, type StoredProfile } from "@/lib/server/constraints";
-import { readPolicyProfile, readVerdictProfile } from "@/lib/server/policy-profile";
+import { judgeFood, readPolicyProfile, readVerdictProfile, type VerdictProfile } from "@/lib/server/policy-profile";
 import { latestEstimate } from "@/lib/server/expenditure";
 import { activeTargets } from "@/lib/server/targets";
 import { addIsoDays, isoDateIn, resolveAccountDay } from "@/lib/server/account-day";
@@ -126,6 +127,14 @@ function ownFoodHit({ row, ...read }: OwnFood): FoodHit {
   };
 }
 
+/** A catalog hit comes with its verdict. An own food gets one here, under the same rules and diet choices. */
+function withSearchVerdict(profile: VerdictProfile, hit: FoodHit): FoodHit {
+  const { verdict } = judgeFood(profile, { foodRefId: hit.foodRefId, foodName: hit.name, allergenTags: hit.allergenTags ?? null,
+    ...allergenFacts(hit), category: hit.category ?? null, rowRead: hit.rowRead,
+    onEatsList: hit.prefStatus === "eats", onAvoidList: hit.prefStatus === "avoid" });
+  return verdict === "blocked" ? { ...hit, blocked: true } : hit;
+}
+
 function remainingMealShare(day: DayContext): NonNullable<DayContext["remaining"]> {
   if (!day.remaining) throw new Error("Profile setup is required before sizing a meal.");
   const pending = Math.max(1, day.slots.filter((r) => (r.state === "pending" || r.state === "empty") && isMealSlot(r.slot)).length);
@@ -231,7 +240,7 @@ export function defaultPorts(
         return mapCatalogFoodHit(hit, detail, typeof data === "string" ? data : null);
       }));
       // A second own food takes no place from the catalog: a lookup and a usual portion still need the catalog foods.
-      const hits = [...own, ...catalog].slice(0, limit > 1 ? limit + Math.max(0, own.length - 1) : limit);
+      const hits = [...own.map((hit) => withSearchVerdict(profile, hit)), ...catalog].slice(0, limit > 1 ? limit + Math.max(0, own.length - 1) : limit);
       opts.signal?.throwIfAborted();
       opts.onFoodHits?.(userId, hits);
       return hits;

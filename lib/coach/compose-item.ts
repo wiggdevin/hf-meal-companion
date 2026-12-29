@@ -29,6 +29,7 @@ export function sumMacros(items: readonly { macros: MealMacros }[]): MealMacros 
 }
 
 export function hitVerdict(hit: FoodHit, profile: ConstraintProfile, grams: number | null): Verdict["verdict"] {
+  if (hit.blocked) return "blocked";
   return checkItem({
     foodRefId: hit.foodRefId, name: hit.name, grams,
     allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), category: hit.category ?? null,
