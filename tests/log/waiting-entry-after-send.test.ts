@@ -6,7 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { logLabelFood } from "@/components/LogFoodSheet.picks";
 import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
-import { editDeferred } from "@/lib/log/deferred-store";
+import { deferredKey, editDeferred } from "@/lib/log/deferred-store";
+import { forgetLoggedEntry } from "@/lib/log/delete-entry";
+import { readPending } from "@/lib/log/pending";
 import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
 import { resetFoodRefCache } from "@/lib/log-client";
 import { getDay, loadStore, saveStore } from "@/lib/store";
@@ -86,4 +88,22 @@ it("takes \"Not saved\" off the card when a later send succeeds (LOG-W2)", async
   full.mockRestore();
   await drainDeferredPicks(h, { mint, fetchImpl: answer(200) });
   expect([extras().map((e) => [e.id, e.notSaved, e.localOnly]), await readAllDeferred(h)]).toEqual([[[id, undefined, undefined]], []]);
+});
+
+it("removes a meal for good when no request ever left the phone (LOG-W4)", async () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  // No room for the queued write or the pending record; the waiting record can still be changed.
+  const full = storage((_value, key) => key !== deferredKey(id));
+  await drainDeferredPicks(h, { mint, fetchImpl: offline });
+  full.mockRestore();
+  expect((await readAllDeferred(h)).map((r) => r.sending)).toEqual([undefined]);
+  expect(await forgetLoggedEntry(DATE, id, h)).toBe("done");
+  expect([(await readPending(h)).map((r) => r.state), extras(), await readAllDeferred(h)]).toEqual([[], [], []]);
+});
+
+it("keeps the delete waiting when a request may have left the phone (LOG-W4)", async () => {
+  const full = storage((_value, key) => key !== deferredKey(id));
+  await drainDeferredPicks(h, { mint, fetchImpl: offline });
+  full.mockRestore();
+  expect((await readAllDeferred(h)).map((r) => r.sending)).toEqual([true]);
 });

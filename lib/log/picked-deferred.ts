@@ -30,9 +30,10 @@ export const refusalReason = (r: CommitResult) =>
   r.status === "stale_revision" ? "Not saved: a food in it changed in the catalog. Log it again to save it."
     : r.status === "invalid" ? "Not saved: the server could not accept it as sent." : "Not saved: the server would not take it. Try again.";
 
-async function waitLonger(h: AccountHandle, entryId: string, now: number, report: DrainReport): Promise<void> {
+/** `unsent` takes the sending mark off: only for a try that could not have reached the server, after no earlier one. */
+async function waitLonger(h: AccountHandle, entryId: string, now: number, report: DrainReport, unsent = false): Promise<void> {
   report.waiting.push(entryId);
-  await patchDeferred(h, entryId, (r) => ({ ...r, attempts: r.attempts + 1, nextAttemptAt: now + nextGap(r.attempts + 1) })).catch(rethrowAccountChanged);
+  await patchDeferred(h, entryId, (r) => ({ ...r, attempts: r.attempts + 1, nextAttemptAt: now + nextGap(r.attempts + 1), ...(unsent ? { sending: undefined } : {}) })).catch(rethrowAccountChanged);
 }
 
 export async function deferPickedCommit(input: PickedCommitInput, notSent: NotSent): Promise<Deferred | NotSent> {
@@ -92,12 +93,13 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
   await inEntryTurn(h, record.entryId, async () => {
     const held = await takeDeferred(h, record.entryId);
     if (!held) return;
+    const offline = () => globalThis.navigator?.onLine === false, offlineBefore = offline();
     const { edits } = held, entry = editedCard(prepared.entry, edits);
     const req = { ...prepared.req, ...noteEdit(edits), ...(edits?.at ? { eaten_at: edits.at, tz: edits.tz ?? prepared.req.tz } : {}) };
     const result = await commitLogEntry(req, { optimistic: { date: prepared.date, entry }, account: h, automatic: true, fetchImpl: opts.fetchImpl });
     if (result.status === "owned_elsewhere") { report.waiting.push(record.entryId); return; }
     // Neither the outbox nor the pending records took it, so this record is the last copy.
-    if ((result.status === "unqueued" || result.status === "unsettled") && await unsavedRequest(h, record.entryId) === null) return waitLonger(h, record.entryId, now, report);
+    if ((result.status === "unqueued" || result.status === "unsettled") && await unsavedRequest(h, record.entryId) === null) return waitLonger(h, record.entryId, now, report, !held.sending && offlineBefore && offline());
     if (isRefusal(result)) {
       const reason = refusalReason(result), refused = { status: result.status, reason, at: new Date().toISOString() };
       // The commit took the card down. It goes back unless the person removed the entry, also when the refusal cannot be saved.
