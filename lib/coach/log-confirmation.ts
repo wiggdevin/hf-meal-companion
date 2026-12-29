@@ -56,7 +56,7 @@ function dishConfirmation(sentence: string, items: readonly LoggedConfirmationIt
       .replace(/\b(\d+(?:\.\d+)?)\s*(?:g|grams?)\b(?=((?:\s+[a-z'-]+){0,4}))/gi, (_, grams, after) => { same &&= amountOf(Number(grams), after); return " "; });
     const left = foodNameKey(rest).split(" ").filter((word) => word && !PLAIN.has(word)), more = left.filter((word) => !held.has(word));
     const titled = [...called].every((word) => left.includes(word));
-    same &&= left.every((word) => !held.has(word) || (titled && called.has(word)) || foods.some((food) => namesOf(food).some((name) => {
+    same &&= left.every((word) => !held.has(word) || (titled && called.has(word) && [...called].some((own) => !held.has(own))) || foods.some((food) => namesOf(food).some((name) => {
       const parts = [...wordsOf([name])];
       return parts.includes(word) && parts.every((part) => left.includes(part) || PLAIN.has(part) || PREPARED.has(part));
     })));

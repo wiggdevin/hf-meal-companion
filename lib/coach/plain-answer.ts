@@ -1,7 +1,7 @@
 // What an answer can still say about a food of theirs that the food rules could not check: how much it was, how many calories it has, that it is
 // logged, and that a photo helps. A sentence has to have one of the forms below from its first word to its last. So no wording can call the food
 // fine, say what is not in it, or tell them to eat it: such a sentence has no form here, and is left out.
-import { foodNameKey } from "@/lib/coach/food-names";
+import { catalogFoodNames, foodNameKey } from "@/lib/coach/food-names";
 import { type LogAction, saysClaim, statedIn } from "@/lib/coach/own-food";
 import { lexiconSpans } from "@/lib/coach/reply-mentions";
 
@@ -42,6 +42,9 @@ const ASKS = forms([
 /** "Yes" and "sure" could answer "is it allowed?", so they stand only before a log or a photo. */
 const NEUTRAL = /^(?:(?:good question|got it|thanks|done|great)[,!:.]* )+/, YES = /^(?:(?:yes|yep|sure|okay|ok|of course)[,!:.]* )+/, ABOUT_LOG = /\b(?:log|logged|photo|picture|pic)\b/;
 
+/** A name can lose these and still say the same food: "oats" are "rolled oats", and "milk" is no "oat milk". */
+export const PREPARED = new Set("raw cooked roasted grilled fried boiled baked steamed dry dried rolled whole plain fresh".split(" "));
+
 /** A longer sentence says more than a size. */
 const LONGEST = 260;
 const fits = (part: string, asks: boolean) => SAYS.test(part) || (asks && ASKS.test(part));
@@ -66,6 +69,13 @@ function rightAmounts(sentence: string, logs: readonly LogAction[]): boolean {
   });
 }
 
+/** A sentence that says a food is logged names it in full: "milk" is not the "oat milk" that the log holds. */
+function wholeNames(sentence: string, logs: readonly LogAction[]): boolean {
+  const said = wordsOf([sentence]), foods = logs.flatMap((log) => log.items.map((item) => ({ words: wordsOf([item.name]),
+    full: catalogFoodNames(item.name).some((form) => wordsOf([form]).every((word) => said.includes(word) || PREPARED.has(word))) })));
+  return said.every((word) => KNOWN.test(word) || !foods.some((food) => food.words.includes(word)) || foods.some((food) => food.full && food.words.includes(word)));
+}
+
 /**
  * The sentences of `reply` that have such a form. `names` are the unchecked foods; without them, only the foods in `logs` can be named, because
  * another food of the reply was held back. `confirmed` holds the sentences that match the log word by word, amounts too.
@@ -84,6 +94,6 @@ export function plainAnswer(reply: string, asked: readonly string[], names: read
     if (!logs.length) return !/\b(?:logged|put|added|counted|took)\b|\b(?:in|to|on|under|into) (?:(?:the|your|my|today) )*log\b/.test(form);
     // "Logged 200 g, tell me if it was more than 300 g" says one amount, and asks about the other. So does "It was 200 g, was it more?"
     const stated = rest.replace(/\bif\b(?:[^,:;]|,(?=\d))*/g, ""), acts = /\b(?:logged|put|added|used|assumed|took|counted|estimated|in (?:the|your) log)\b/.test(stated), told = asks && !acts ? stated.slice(0, Math.max(0, stated.search(/[,:;][^,:;]*$/))) : stated;
-    return confirmed.includes(sentence) || (!acts && /^(?:a|an|one) /.test(told)) || rightAmounts(told, logs);
+    return confirmed.includes(sentence) || (!acts || wholeNames(rest, logs)) && ((!acts && /^(?:a|an|one) /.test(told)) || rightAmounts(told, logs));
   }).join(" ");
 }
