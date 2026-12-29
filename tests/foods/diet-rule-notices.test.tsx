@@ -25,7 +25,7 @@ it.each([
     serve(dietPrefs);
     const { container } = render(view);
     expect(await screen.findByText(UNREAD)).toBeTruthy();
-    expect(container.textContent).toContain("stay “not verified” until the app is updated");
+    expect(container.textContent).toContain("stay “not verified” for now. Updating the app may fix it.");
     expect(container.textContent).not.toContain("no_sesame_v9");
     expect(screen.queryByText("No diet style selected.")).toBeNull();
     expect(screen.queryByRole("button", { name: /remove|dismiss/i })).toBeNull();
