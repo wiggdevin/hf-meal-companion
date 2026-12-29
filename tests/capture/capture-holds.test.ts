@@ -81,3 +81,9 @@ describe("food rules whose version does not settle", () => {
     expect(capture).toHaveBeenCalledTimes(1);
   });
 });
+
+it("a label's other suggestion keeps a block, and only a block", async () => {
+  const blocked = { ...HIT, catalogFoodId: 8, revisionId: 80, score: 0.89, policy: { verdict: "blocked", reason: "allergen:egg" } };
+  const [item] = (await labelRun(makeProposeDb({ constraints: OPEN }), searchOf([HIT, blocked]))).items;
+  expect(item.alternatives.map((a) => a.policy?.verdict)).toEqual([undefined, "blocked"]);
+});

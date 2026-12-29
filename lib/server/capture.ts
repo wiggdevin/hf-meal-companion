@@ -192,7 +192,8 @@ export async function groundItem(
     altHits.forEach((h, i) => {
       if (altRefs[i]) alternatives.push({
         foodRefId: altRefs[i]!, catalogFoodRevisionId: h.revisionId, label: h.description,
-        score: h.score, grams: sized(altPortions[i]), ...(h.policy && !label ? { policy: h.policy } : {}),
+        score: h.score, grams: sized(altPortions[i]), // A label clears nothing about another food, but a block on it stays with the pick.
+        ...(h.policy && (!label || h.policy.verdict === "blocked") ? { policy: h.policy } : {}),
       });
     });
   }
