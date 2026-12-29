@@ -50,4 +50,17 @@ describe("a pack size with a decimal", () => {
       removing={new Set()} onUpdateGrams={async () => {}} error={null} />);
     expect(screen.getByRole("button", { name: "Saffron · Full · 3 g. Change amount left" })).toBeTruthy();
   });
+  const panel = (pack: number, confirmedGrams: number) => {
+    markAccountReady(bindAccount("synthetic-pantry"));
+    setFullGrams(currentAccountOrNull()!, "saffron", pack);
+    render(<PantryPanel pantry={[{ id: "saffron", name: "Saffron", confirmedGrams, ruleMark: null } as PantryItem]}
+      removing={new Set()} onUpdateGrams={async () => {}} error={null} />);
+    return screen.getByRole("button", { name: /Change amount left/ }).getAttribute("aria-label");
+  };
+  it("is still Full after Full, also when whole grams would read as three quarters", () => {
+    expect(panel(1.2, gramsForLevel(1.2, "full"))).toBe("Saffron · Full · 1 g. Change amount left");
+  });
+  it("is asked for again when more is in stock than it holds", () => {
+    expect(panel(0.4, 0.8)).toBe("Saffron · 1 g. Change amount left");
+  });
 });

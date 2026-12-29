@@ -16,7 +16,7 @@ export const levelOption = (key: PantryLevelKey) => PANTRY_LEVELS.find((i) => i.
 export const keepGrams = (grams: number) => grams > 0 ? Math.round(grams * 10) / 10 || 0.1 : 0;
 const wholeGrams = (grams: number) => Math.round(grams) || keepGrams(grams);
 export const gramsForLevel = (fullGrams: number, level: PantryLevelKey) =>
-  positiveNum(fullGrams) ? wholeGrams(fullGrams * levelOption(level).fraction) : 0;
+  positiveNum(fullGrams) ? keepGrams(fullGrams * levelOption(level).fraction) : 0;
 
 export function nearestLevel(confirmedGrams: number | null, fullGrams: number | null): PantryLevelKey | null {
   if (confirmedGrams === null || !Number.isFinite(confirmedGrams) || !positiveNum(fullGrams)) return null;
