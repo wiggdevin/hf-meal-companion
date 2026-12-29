@@ -481,4 +481,11 @@ describe("chat setup follow-ups", () => {
     const ids = m.savePlan.mock.calls.map(([i]) => (i as { targetRequestId?: string }).targetRequestId);
     expect(ids[1]).toBe(ids[0]);
   });
+
+  it("shows activity in the recap as text, since the week step owns it", async () => {
+    await saveOnboardingDraft({ beat: "facts", settings: { sex: "female", birthYear: 1992, activityLevel: "moderate" } });
+    mount(); tap("Lose weight");
+    await vi.waitFor(() => expect(tid("facts-recap").textContent).toMatch(/moderately active/));
+    expect(qBtn(/Your activity/)).toBeNull();
+  });
 });
