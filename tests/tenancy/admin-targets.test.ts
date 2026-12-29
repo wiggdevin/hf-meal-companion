@@ -25,6 +25,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("target writes (service role) stay with 
       ["write_target_revision_checked", { p_user_id: c.a.id, p_row: {} }],
       ["write_target_revision_if_active_checked",
         { p_user_id: c.a.id, p_row: {}, p_expected_id: null, p_expected_settings_rev: null }],
+      ["write_target_revision_over_checked", { p_user_id: c.a.id, p_row: {}, p_expected_id: null }],
       ["account_floor", { p_user_id: c.a.id, p_weight_kg: 70 }],
       ["account_body_mass_kg", { p_user_id: c.a.id, p_effective_date: DATE }],
     ] as const) expect((await c.asA.rpc(name, args as Record<string, unknown>)).error?.code, name).toBe("42501");

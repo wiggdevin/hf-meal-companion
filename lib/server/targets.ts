@@ -11,7 +11,7 @@ import { readTargetEligibility } from "@/lib/server/target-eligibility";
 import { floorProfileOf } from "@/lib/server/target-floor-profile";
 import { AdultOnlyError, paceAllowed, type TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { RATE_PRESETS_BP, validateRate } from "@/lib/profile/rate-goal";
-import { rpcWriteTargetRevisionChecked, rpcWriteTargetRevisionIfActiveChecked } from "@/lib/server/target-writes";
+import { rpcWriteTargetRevisionChecked, rpcWriteTargetRevisionIfActiveChecked, rpcWriteTargetRevisionOverChecked } from "@/lib/server/target-writes";
 import { invalidMacrosError, mapTargetWriteError } from "@/lib/server/target-write-errors";
 
 export { targetRevisionFromProfile } from "@/lib/targets/revision";
@@ -99,38 +99,43 @@ export async function writeDerivedTargetsIfActive(
   return (data as { conflict?: unknown } | null)?.conflict === true ? null : requireRevision(data as TargetProfile);
 }
 
-/** A row of the person's own that cannot be read cannot be sent back, so the write over it is refused. */
-function refuseUnreadableOwn(row: TargetProfile | null, read: TargetRevision | null): void {
-  if (read || (row?.target_source !== "manual" && row?.target_source !== "proposal")) return;
-  throw new HttpError(409, "own_target", "Your own target was kept. You can change it in Settings, under Body & targets.");
-}
+type WrittenSet = { revision: TargetRevision; predecessor?: TargetRevision };
 
 /**
  * Writes over `expectedId` only. With another target in force on that day, or the person's own (`isOwnTarget`), it writes
- * nothing and returns that one as `newer`.
+ * nothing and returns that one as `newer`. The write lands only while the row judged here is still in force, checked in
+ * one transaction under the account's target lock. A target dated later, or one that cannot be read, does not hold it back.
  */
 export async function writeTargetRevisionOver(
   client: SupabaseClient, userId: string, write: TargetRevisionWrite, expectedId: string | null, predecessor?: TargetRevisionWrite,
-): Promise<{ revision: TargetRevision; predecessor?: TargetRevision; newer?: undefined } | { revision?: undefined; newer: TargetRevision }> {
-  const before = await activeProfile(client, userId, write.input.today), held = before && targetRevisionFromProfile(before);
-  if (held && isOwnTarget(held)) return { newer: held };
-  refuseUnreadableOwn(before, held);
-  // The database has no conditional write for a pair, so a pair is only checked just before it is written.
-  const revision = predecessor ? null
-    : await writeDerivedTargetsIfActive(client, userId, { ...write.input, source: undefined }, expectedId, null, write.requestId);
-  if (revision) return { revision };
-  const active = await activeProfile(client, userId, write.input.today);
-  const newer = active && active.id !== expectedId ? targetRevisionFromProfile(active) : null;
-  // It can have been saved since the first read.
-  if (active && active.id !== expectedId) refuseUnreadableOwn(active, newer);
-  // A target dated later, or one that cannot be read, does not hold this write back.
-  return newer ? { newer } : writeTargetRevisionSet(client, userId, write, predecessor);
+): Promise<(WrittenSet & { newer?: undefined }) | { revision?: undefined; newer: TargetRevision }> {
+  // Again only when another write landed between the read and the write.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const active = await activeProfile(client, userId, write.input.today), held = active && targetRevisionFromProfile(active);
+    if (held && (active.id !== expectedId || isOwnTarget(held))) return { newer: held };
+    // A row of the person's own that cannot be read cannot be sent back, so the write is refused.
+    if (!held && (active?.target_source === "manual" || active?.target_source === "proposal")) throw new HttpError(409, "own_target", "Your own target was kept. You can change it in Settings, under Body & targets.");
+    const written = await writeTargetRevisionSet(client, userId, write, predecessor, { id: active?.id ?? null });
+    if (written) return written;
+  }
+  throw new HttpError(503, "target_busy", "Your target changed while it was being saved. Try again.");
 }
 
-/** Writes the new revision and optional Undo predecessor in one transaction, checking eligibility per date. */
+/**
+ * Writes the new revision and optional Undo predecessor in one transaction, checking eligibility per date.
+ * With `over`, writes only while `over.id` is the target in force (null: none yet) and returns null otherwise.
+ */
 export async function writeTargetRevisionSet(
   client: SupabaseClient, userId: string, current: TargetRevisionWrite, predecessor?: TargetRevisionWrite,
-): Promise<{ revision: TargetRevision; predecessor?: TargetRevision }> {
+): Promise<WrittenSet>;
+export async function writeTargetRevisionSet(
+  client: SupabaseClient, userId: string, current: TargetRevisionWrite, predecessor: TargetRevisionWrite | undefined,
+  over: { id: string | null },
+): Promise<WrittenSet | null>;
+export async function writeTargetRevisionSet(
+  client: SupabaseClient, userId: string, current: TargetRevisionWrite, predecessor?: TargetRevisionWrite,
+  over?: { id: string | null },
+): Promise<WrittenSet | null> {
   const cache = new Map<string, ReturnType<typeof readTargetEligibility>>();
   const eligOn = (d: string) => cache.get(d) ?? cache.set(d, readTargetEligibility(client, userId, d)).get(d)!;
   const [curElig, prevElig] = await Promise.all([
@@ -138,15 +143,19 @@ export async function writeTargetRevisionSet(
     predecessor ? predecessor.input.eligibility ?? eligOn(predecessor.input.today) : null,
   ]);
   const withElig = (w: TargetRevisionWrite, eligibility = curElig) => ({ ...w.input, eligibility });
-  if (!predecessor) return { revision: await writeDerivedTargets(client, userId, withElig(current), current.requestId) };
+  if (!predecessor && !over) return { revision: await writeDerivedTargets(client, userId, withElig(current), current.requestId) };
   const [prior, next] = await Promise.all([
-    deriveForWrite(client, userId, withElig(predecessor, prevElig ?? curElig)),
+    predecessor ? deriveForWrite(client, userId, withElig(predecessor, prevElig ?? curElig)) : null,
     deriveForWrite(client, userId, withElig(current)),
   ]);
-  const { data, error } = await rpcWriteTargetRevisionChecked(userId,
-    revisionPayload(next.revision, undefined, current.requestId, next.settings),
-    revisionPayload(prior.revision, undefined, predecessor.requestId, prior.settings));
+  const row = revisionPayload(next.revision, undefined, current.requestId, next.settings);
+  const priorRow = prior ? revisionPayload(prior.revision, undefined, predecessor!.requestId, prior.settings) : undefined;
+  const { data, error } = over
+    ? await rpcWriteTargetRevisionOverChecked(userId, row, over.id, priorRow)
+    : await rpcWriteTargetRevisionChecked(userId, row, priorRow);
   if (error) throw mapTargetWriteError(error);
+  if ((data as { conflict?: unknown } | null)?.conflict === true) return null;
+  if (!prior) return { revision: requireRevision(data as TargetProfile) };
   const rows = data as { predecessor?: TargetProfile; revision?: TargetProfile };
   const msg = "Target authority returned an incomplete revision set";
   return { predecessor: requireRevision(rows.predecessor, msg), revision: requireRevision(rows.revision, msg) };
