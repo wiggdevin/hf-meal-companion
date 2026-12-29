@@ -350,8 +350,8 @@ export default function LogFoodSheet({
                       <span className={`tabular-nums ${ROW_META_CLASS}`}>
                         {fmt(i.qty)} × {i.portionLabel} · <MacroLine values={i.macros} />
                       </span>
-                      {i.flags?.length ? <span className={ROW_META_CLASS}>{offPlanLine(i.flags)}</span>
-                        : uncheckedIds.includes(i.id) && <span className={ROW_META_CLASS}>{NOT_VERIFIED}</span>}
+                      {!!i.flags?.length && <span className={ROW_META_CLASS}>{offPlanLine(i.flags)}</span>}
+                      {uncheckedIds.includes(i.id) && <span className={ROW_META_CLASS}>{NOT_VERIFIED}</span>}
                     </span>
                     <button type="button" onClick={() => setMealPicks((l) => l.filter((x) => x.card.id !== i.id))}
                       aria-label={`Remove ${i.name}`}
@@ -382,7 +382,7 @@ export default function LogFoodSheet({
     const foodRefId = picker.ref.status === "ready" ? picker.ref.foodRefId : null;
     return (
       <LogFoodPortion revision={picker.revision}
-        subtitle={picker.offPlan.length ? offPlanLine(picker.offPlan) : picker.unverified ? NOT_VERIFIED : undefined}
+        subtitle={[picker.offPlan.length && offPlanLine(picker.offPlan), picker.unverified && NOT_VERIFIED].filter(Boolean).join(" ") || undefined}
         portion={picker.portion} qty={picker.qty} grams={picker.grams} gramsText={picker.gramsText}
         mode={mode} projection={projection} mealSoFar={mealSoFar}
         canCommit={canConfirmPortion(picker.grams, foodRefId, submitting)} saving={submitting}

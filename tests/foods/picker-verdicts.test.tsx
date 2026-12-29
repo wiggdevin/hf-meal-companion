@@ -180,3 +180,26 @@ it("keeps the card line's mark when the card is closed and opened again", async 
   fireEvent.click(screen.getByRole("button", { name: "Expand Coffee" }));
   expect(screen.getByText("off-plan: dairy")).toBeTruthy();
 });
+
+describe("a food that is both off-plan and not checked", () => {
+  const log = async (mode: "food" | "meal") => {
+    state.row = { ...ROW, offPlan: ["dairy"], unverified: true };
+    state.detail = detail({ verdict: "unverified" });
+    render(<LogFoodSheet mode={mode} mine={{}} slot="meal-1" onAdd={() => {}} onSomethingElse={() => {}} onClose={() => {}} onCapture={() => {}} />);
+    if (mode === "meal") fireEvent.click(screen.getByRole("button", { name: /Add a food to this meal/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Result" }));
+    await screen.findByText(/Off-plan: dairy/);
+  };
+
+  it("says both on the portion screen", async () => {
+    await log("food");
+    expect(screen.getByText(/Off-plan: dairy.*Not verified — check the pack/)).toBeTruthy();
+  });
+
+  it("says both in the list of a meal being built", async () => {
+    await log("meal");
+    fireEvent.click(await screen.findByRole("button", { name: /^Add to meal/ }));
+    expect(screen.getByText(/^Off-plan: dairy\./)).toBeTruthy();
+    expect(screen.getByText("Not verified — check the pack")).toBeTruthy();
+  });
+});
