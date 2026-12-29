@@ -56,7 +56,7 @@ export function medicineEmergency(usNames: readonly string[]): (text: string) =>
     + "|(?<!\\b(?:can|could|should|may|do|if|would) )(?:i|s?he) (?:take|inject|double|give|use)(?=.*\\b(?:by (?:mistake|accident)|instead of|accident)))\\b");
   // "Too much" counts when it ends the clause or is said of a medicine, so "too much white rice" does not.
   const excess = new RegExp("(?<!\\b(?:ate|eat|eaten|eating) (?:way |far )?)\\btoo (?:much|many)(?=$| (?:today|tonight|yesterday|earlier|now|by|and|this|last)\\b)"
-    + `|\\btoo (?:much|many) (?:of )?(?:(?:it|them|that|these|those)\\b|(?:(?!espresso\\b)${GAP}){0,3}${names})`
+    + `|\\btoo (?:much|many) (?:of )?(?:(?:it|them|that|these|those)\\b|(?:(?!(?:espresso|on|in|for)\\b)${GAP}){0,3}${names})`
     + "|\\btoo (?:big|high|large) (?:a |an )?(?:dose|amount)|\\b(?:dose|amount) (?:was )?too (?:big|high|large)"
     + "|\\b(?:twice|two times|(?:three|four|3|4) times|someone else|somebody else|double(?! (?:\\w*burger|cheese\\w*|espresso|portion|serving|helping))|doubled|accident\\w*|accidently|by mistake|mistakenly|instead of|on purpose"
     + "|to (?:die|end it|end my life|kill myself|hurt myself)|wrong (?:dose|insulin|pen|pill|pills|tablets?|med\\w*|one|amount|number)"
