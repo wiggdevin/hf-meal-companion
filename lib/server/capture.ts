@@ -20,7 +20,8 @@ import type { DraftItem, ProposeRequest, ProposeResponse } from "@/lib/capture/t
 import { stripImageMetadata, UnparseableImage } from "@/lib/media/strip-metadata";
 import { validateAudio, validateImage } from "@/lib/media/validate";
 import { isPackagedCatalogSource } from "@/lib/catalog/category-map";
-import { completenessText } from "@/lib/foods/catalog-ingredients";
+import { completenessText, statedTags } from "@/lib/foods/catalog-ingredients";
+import { textTags } from "@/lib/server/log-label-food";
 import { allergenRule, deriveEvidence, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import type { ConstraintProfile, PolicyVerdict } from "@/lib/policy/constraints";
@@ -97,7 +98,7 @@ async function allergenTagsFor(client: SupabaseClient, revisionId: number) {
   if (rows.length === 0) return { tags: null, ingredientsText: null, verbatim: true, names: [] as string[] };
   const ingredientRows = rows.filter((r) => r.seq >= 1);
   const list = completenessText(ingredientRows);
-  return { tags: rows.flatMap((r) => r.allergen_tags ?? []), ingredientsText: list.text,
+  return { tags: [...rows.flatMap((r) => r.allergen_tags ?? []), ...statedTags(list)], ingredientsText: list.text,
     verbatim: list.verbatim, names: ingredientRows.map((r) => r.name).filter(Boolean) };
 }
 
@@ -254,6 +255,13 @@ function ungroundable(item: CaptureItem, error: unknown): GroundResult {
     verdict: { verdict: "unverified" }, storedEvidence: {}, checkedAllergens: [], allergenTags: null };
 }
 
+/** A commit takes 30 tags and reads the text again, so only tags it will find there may be left out. */
+function withinCommitLimit(tags: string[], text: string | null | undefined): string[] {
+  const again = new Set(textTags(text));
+  let over = tags.length - 30;
+  return tags.filter((tag) => !(over > 0 && again.has(tag) && over--));
+}
+
 export function labelFoodOf(
   label: LabelNutrients | null, profile: ConstraintProfile,
   revisionEvidence?: Readonly<Record<string, StoredAllergenEvidence>>,
@@ -274,7 +282,7 @@ export function labelFoodOf(
   return {
     name: label.name, ...(label.brand ? { brand: label.brand } : {}), per100g: label.per100g,
     ...(label.ingredientsText ? { ingredientsText: label.ingredientsText } : {}),
-    allergenTags: combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), present) ?? [],
+    allergenTags: withinCommitLimit(combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), present) ?? [], label.ingredientsText),
     ...(allWarnings.length > 0 ? { allergenWarnings: allWarnings } : {}),
   };
 }
