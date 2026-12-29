@@ -259,6 +259,30 @@ describe("useStarterStep", () => {
       .toEqual(["avoid", "avoid", 0]);
   });
 
+  it("forgets an untick when another phone has saved the food since, so the newer Eat is not deleted", async () => {
+    const { result } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4), true, { savedText: "" }));
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    const id = Object.keys(result.current.marks).find((key) => result.current.marks[key] === "eats")!;
+    act(() => result.current.mark(id, "neutral"));
+    const food = starterFood(id, "eats");
+    saveStore({ ...loadStore(), foods: { [food.id]: food } }, { silent: true });
+    act(() => result.current.retry()); await loaded();
+    await act(async () => result.current.saveUnticked());
+    expect([result.current.marks[id], loadStore().foods[food.id].status, membership.mock.calls.length]).toEqual(["eats", "eats", 0]);
+  });
+
+  it("drops the row of a tapped Eat that a newer rule takes out", async () => {
+    saveStore({ ...loadStore(), foods: {} }, { silent: true });
+    const { result } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4)));
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark("tofu-firm", "eats"));
+    reads.constraints.mockResolvedValue({ profile: { ...EMPTY_RULES, avoid_allergens: ["soy"] }, rev: 1 });
+    act(() => result.current.retry()); await loaded();
+    expect([result.current.marks["tofu-firm"] ?? "neutral", result.current.listed]).toEqual(["neutral", []]);
+  });
+
   it("does not carry the taps of one account to another", async () => {
     const { result, rerender } = renderHook(({ prefsText }) =>
       useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }), { initialProps: { prefsText: "" } });
