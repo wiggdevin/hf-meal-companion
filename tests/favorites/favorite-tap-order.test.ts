@@ -108,7 +108,7 @@ describe("favorite taps made on two phones (LOG-15)", () => {
     const [queued] = await allOps(h);
     await applyResult(h, {
       op_id: op.op_id, status: "conflict", entity: "user_food_prefs", current_rev: 2, stale_tap: true,
-      current: { food_ref_id: REF, status: "neutral", rev: 2, updated_at: at },
+      current: { food_ref_id: REF, status: "neutral", rev: 2, updated_at: new Date(T(0)).toISOString() },
     }, queued);
     expect((await allOps(h)).map((o) => [o.base_rev, o.payload.status])).toEqual([[2, "avoid"]]);
   });
