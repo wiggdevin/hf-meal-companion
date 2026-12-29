@@ -171,7 +171,10 @@ and the look-alikes (coffee bean, cocoa bean, vanilla bean, jelly beans). Split 
 allowed — that is the spec's rule, not the panel's, and it costs recall only.
 
 Matches bean, lentil, chickpea, garbanzo, pulse, edamame, soybean, cowpea, fava, lima, and the
-named pulse peas: split, black-eyed, pigeon, field, crowder, dried. **Bare `pea` is deliberately
+named pulse peas: split, black-eyed, pigeon, field, crowder, dried. Split and dried peas count with
+the pea named first or last ("Peas, green, split", "Dried green peas"); dried snow or snap peas do not, and "split"
+before another food ("green peas, split cherry tomatoes") is not the pea's. A rule matches the name as written or reworded, so the pea wording only adds. A never-sorted row that only this pea
+wording knows is read as unsorted: a ban on beans blocks it by name and the other bans stay "not verified". **Bare `pea` is deliberately
 absent.** All four of round 1's false positives were green peas ("Green peas, raw", "Green peas,
 cooked, from restaurant", …), and every pulse pea names itself, so dropping the bare noun removes
 the whole class.
@@ -192,8 +195,8 @@ tolerates edamame the way she tolerates a green bean, the two rows move to the e
 Rejected: tofu, tempeh, hummus, refried, bean sprouts, sprouted, vanilla, coffee, cocoa, cacao,
 jelly / jellybeans, pea protein, immature, edible-podded, snap, snow peas, green beans,
 "beans, green",
-string beans, wax beans, haricots verts, green peas, "peas, green", and bean or soybean oil and
-lecithin.
+string beans, wax beans, haricots verts, green peas and "peas, green" (unless split or dried), and bean or
+soybean oil and lecithin.
 
 ### `simple_sugars`
 
@@ -274,11 +277,17 @@ Every rule change goes back through the panel's labelled sample. Re-run
 
 ```
 pnpm exec tsx scripts/annotate-policy-categories.ts --out <dir>          # dry run, counts + samples
-pnpm exec tsx scripts/annotate-policy-categories.ts --commit             # write
+pnpm exec tsx scripts/annotate-policy-categories.ts --commit --categories-only   # only add keys to sorted rows
 ```
 
+`--categories-only` leaves a row as it is when it was never sorted or would lose a key, since either write clears it
+for bans. Each write applies only if the row's name, category and keys are still the ones read; the others are
+counted as skipped, so run it again. Without `--categories-only`, `--commit` writes every difference and also starts the facet pass, which asks a paid model about every food without stored
+answers (about 41M tokens in the dry run of 2026-10-17).
+
 The script is idempotent: it computes the keys for every active revision, reports the count per key
-and the number of rows that differ from what is stored, and writes only the rows that changed. The
+and the number of rows that differ from what is stored, lists the first 50 of them, and writes only the
+rows that changed (under `--categories-only`, only the rows above). The
 `--out` samples are taken in revision-id order, so two runs over the same catalog produce the same
 30 rows per key and a rule change reads as a diff.
 
