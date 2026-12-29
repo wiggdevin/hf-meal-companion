@@ -25,8 +25,12 @@ export function textNames(name: string, text: string | null | undefined): boolea
 export const namedAllergenHints = (text: string | null | undefined, extraKeys: readonly string[] = []): string[] =>
   [...new Set([...EVIDENCE_KEYS, ...extraKeys.map(allergenKey)])].filter((k) => textNames(k, text));
 const CRUSTACEAN_CLASS_TAGS = new Set(["crustacean", "crustaceans", "shellfish"]);
-const tagCovers = (tag: string, key: string): boolean => allergenKey(tag) === key
-  || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(tag.toLowerCase().trim().replace(/^en:/, "")));
+/** A tag may name the group or one food in it, "en:cheddar". "soy-milk" stays a plant milk, and "egg-free" names what is absent. */
+const tagCovers = (tag: string, key: string): boolean => {
+  const bare = tag.toLowerCase().trim().replace(/^[a-z]{2}:/, "");
+  return allergenKey(bare) === key || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(bare))
+    || (!bare.endsWith("free") && textNames(key, bare.replace(/[-_]/g, " ")));
+};
 const OTHER_GRAIN = "(?:barley|rye|oats?|malt)", NOT_JOINED = "(?!(?:and|or|with)\\b)", DENIED = "(?:(?!contain|with\\b|may\\b|but\\b)[a-z, ])";
 /** Gluten that a label says is absent, or ties to a grain other than wheat: "no gluten", "corn gluten", "rye flour (gluten)", "gluten (oats, barley)". */
 const EXPLAINED_GLUTEN = [
