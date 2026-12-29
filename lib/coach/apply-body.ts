@@ -7,7 +7,7 @@ import { replayId } from "@/lib/coach/replay";
 import { leadOn, targetsBefore } from "@/lib/coach/undone-weights";
 import { drainWeighIns, dropWeighIn, saveWeighIn } from "@/lib/health/weigh-in-client";
 import { LB_PER_KG, lbToKg } from "@/lib/health/units";
-import { TARGET_FORMULA_NAME } from "@/lib/profile/derive";
+import { isOwnTarget, TARGET_FORMULA_NAME } from "@/lib/profile/derive";
 import { isProfileComplete } from "@/lib/profile/energy";
 import { targetDayFor } from "@/lib/targets/revision";
 import { getDay, loadStore, saveStore, updateDay } from "@/lib/store";
@@ -20,7 +20,7 @@ import { addCupsWithRev, undoAddedCups } from "@/lib/water-client";
 type WaterAction = Extract<CoachAction, { kind: "log_water" }>;
 type WeightAction = Extract<CoachAction, { kind: "log_weight" }>;
 type WaterToken = Extract<UndoToken, { kind: "log_water" }>;
-type WeightToken = Extract<UndoToken, { kind: "log_weight" }> & { fetchImpl?: typeof fetch; previousTargetRevisionId?: string | null; targetRequestId?: string };
+type WeightToken = Extract<UndoToken, { kind: "log_weight" }> & { fetchImpl?: typeof fetch; previousTargetRevisionId?: string | null; targetRequestId?: string; kept?: true };
 type PartialTargetApplyResult = { status: "applied"; ok: true; partial: "targets"; message: string; token: WeightToken };
 const WEIGHT_UNDO_FAILED = "Weight kept — log the right weight to replace it";
 const WEIGHT_CHANGED = "Your weight has changed since, so Undo left it alone.";
@@ -159,6 +159,7 @@ export async function applyLogWeight(action: WeightAction, ctx: Pick<ApplyContex
     kind: "log_weight", date, previousLb, lb, choices: targetChoices(), targets, made: "partial" in saved ? undefined : loadStore().settings.activeTargetProfile?.id, tz: ctx.tz, fetchImpl: ctx.fetchImpl,
     previousTargetRevisionId: saved.previousTargetRevisionId,
     ...("partial" in saved && saved.targetRequestId ? { targetRequestId: saved.targetRequestId } : {}),
+    ...("partial" in saved && saved.kept ? { kept: true as const } : {}),
   };
   return "partial" in saved ? { status: "applied", ok: true, partial: "targets", message: saved.message, token, notices: [saved.message] } : { status: "applied", token };
 }
@@ -187,7 +188,11 @@ export async function undoLogWeight(token: WeightToken, ctx: { now?: Date } = {}
   // Not before the server has the Undo: a failed Undo would lose the targets that wait for this weight.
   if (token.targetRequestId) await cancelPendingTargetRevision(token.targetRequestId, h);
   // Sent while this Undo ran: the targets may now rest on the weight that is gone.
-  if (unknown && token.targetRequestId && await replacedBy(h, token.targetRequestId) !== undefined) throw new Error(TARGETS_KEPT);
+  const sentSince = unknown && token.targetRequestId ? await replacedBy(h, token.targetRequestId) : undefined;
+  if (sentSince !== undefined && !(token.kept && sentSince === null)) throw new Error(TARGETS_KEPT);
+  // The card wrote no target, so no link from an earlier Undo may lead away from the person's own.
+  const inForce = loadStore().settings.activeTargetProfile;
+  if (!before && (token.kept || (inForce && isOwnTarget(inForce)))) return;
   if (before) await leadOn(h, token.made && token.made !== before ? { [token.made]: { before, lb } } : {}, own, { before, lb });
   const lead = (id: string) => targetsBefore(h, id, (kept) => isNewestWeight(kept, today));
   /** Where the list leads from targets that this card did not replace; nothing when they may stay. */

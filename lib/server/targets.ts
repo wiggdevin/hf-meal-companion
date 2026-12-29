@@ -1,7 +1,7 @@
 /** Target reads and the single server-checked write path; all writes go through target-writes.ts RPCs. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
-import { deriveTargetRevision, targetSourceFor, type DeriveTargetRevisionInput } from "@/lib/profile/derive";
+import { deriveTargetRevision, isOwnTarget, targetSourceFor, type DeriveTargetRevisionInput } from "@/lib/profile/derive";
 import type { Goal, TargetRevision, TargetSeed } from "@/lib/types";
 import { authoredDays, percentToGrams, resolveProfileMacros, validatePercentProfile, type MacroFloors } from "@/lib/targets/percent";
 import type { TargetProfile, TargetsRequest, TargetsResponse } from "@/lib/api-types";
@@ -99,10 +99,17 @@ export async function writeDerivedTargetsIfActive(
   return (data as { conflict?: unknown } | null)?.conflict === true ? null : requireRevision(data as TargetProfile);
 }
 
-/** Writes over `expectedId` only. With another target in force on that day it writes nothing and returns that one as `newer`. */
+/**
+ * Writes over `expectedId` only. With another target in force on that day, or the person's own (`isOwnTarget`), it writes
+ * nothing and returns that one as `newer`.
+ */
 export async function writeTargetRevisionOver(
   client: SupabaseClient, userId: string, write: TargetRevisionWrite, expectedId: string | null, predecessor?: TargetRevisionWrite,
 ): Promise<{ revision: TargetRevision; predecessor?: TargetRevision; newer?: undefined } | { revision?: undefined; newer: TargetRevision }> {
+  const before = await activeProfile(client, userId, write.input.today), held = before && targetRevisionFromProfile(before);
+  if (held && isOwnTarget(held)) return { newer: held };
+  // A row of the person's own that cannot be read cannot be sent back, so the write is refused.
+  if (!held && (before?.target_source === "manual" || before?.target_source === "proposal")) throw new HttpError(409, "own_target", "Your own target was kept. You can change it in Settings, under Body & targets.");
   // The database has no conditional write for a pair, so a pair is only checked just before it is written.
   const revision = predecessor ? null
     : await writeDerivedTargetsIfActive(client, userId, { ...write.input, source: undefined }, expectedId, null, write.requestId);

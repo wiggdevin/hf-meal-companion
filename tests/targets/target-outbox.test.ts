@@ -82,11 +82,11 @@ describe("target revision retry outbox and account switching", () => {
     expect(weights(dr)).toEqual([61]);
     if (mode === "queued") expect(await readQ(a)).toEqual([]);
   });
-  it("keeps a newer target's pins and days when a waiting weigh-in is sent", async () => {
+  it("keeps a newer formula target's days and activity when a waiting weigh-in is sent", async () => {
     const apply = (revision: unknown, trainingWeekdays: number[], today = "2026-09-19") => saveStore({ ...loadStore(),
       settings: settingsWithTargetRevision({ ...loadStore().settings, trainingWeekdays }, revision as TargetRevision, today) }, { silent: true });
-    const other = (id: string, revision: number, trainingKcal: number, trainingWeekdays: number[], effectiveFrom: string) => sampleRevision({
-      id, revision, source: "manual", effectiveFrom, pins: { trainingKcal, restKcal: null, proteinG: null }, inputs: { ...REV.inputs, trainingWeekdays } });
+    const other = (id: string, revision: number, activity: "light" | "active", trainingWeekdays: number[], effectiveFrom: string) => sampleRevision({
+      id, revision, effectiveFrom, inputs: { ...REV.inputs, activity, trainingWeekdays } });
     const sent = (f: ReturnType<typeof jRes>) => JSON.parse(String(f.mock.calls[0][1]?.body));
     apply(REV, WEEKDAYS); await q60();
     const [queued] = await readQ(h);
@@ -97,20 +97,20 @@ describe("target revision retry outbox and account switching", () => {
     // Another account's target, opened in between, changes nothing.
     unbindAccount(); bindAccount(UID_B);
     saveStore({ ...defaultStore(), settings: completeSettings({ trainingWeekdays: [0] }) }, { silent: true });
-    apply(other(REV_1, 9, 3000, [0], "2026-09-19"), [0]);
+    apply(other(REV_1, 9, "active", [0], "2026-09-19"), [0]);
     const a = backToA();
     saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true });
     apply(REV, WEEKDAYS);
     // Another phone changed the target on the next day only: the weigh-in's own day keeps its target.
-    apply(other(REV_1, 4, 2600, [0], "2026-09-20"), [0], "2026-09-20");
+    apply(other(REV_1, 4, "active", [0], "2026-09-20"), [0], "2026-09-20");
     const nextDay = down(); await drain(a, { fetchImpl: nextDay });
     expect(sent(nextDay)).toEqual({ ...queued.body, expectedActiveId: REV.id });
-    // It also set a pin and other days on the weigh-in's own day.
-    apply(other(REV_2, 3, 2300, [1, 2, 3], "2026-09-19"), [0], "2026-09-20");
+    // It also set another activity and other days on the weigh-in's own day.
+    apply(other(REV_2, 3, "light", [1, 2, 3], "2026-09-19"), [0], "2026-09-20");
     const retry = jRes({ revision: sampleRevision({ id: UUID, revision: 4 }) });
     await expect(drain(a, { fetchImpl: retry })).resolves.toEqual({ posted: 1, pending: 0 });
     expect(sent(retry)).toMatchObject({ requestId: queued.requestId, effectiveFrom: "2026-09-19", latestWeighInKg: 60,
-      source: "manual", trainingWeekdays: [1, 2, 3], settings: { trainingKcal: 2300, restKcal: null } });
+      source: "derived", trainingWeekdays: [1, 2, 3], settings: { activityLevel: "light" } });
   });
   it("retires queued write on direct success, never queues restore, keeps queued write on direct failure", async () => {
     await q60();
@@ -128,13 +128,13 @@ describe("target revision retry outbox and account switching", () => {
 describe("a weigh-in and a target that was changed elsewhere", () => {
   const apply = (revision: unknown, today = "2026-09-19") => saveStore({ ...loadStore(),
     settings: settingsWithTargetRevision(loadStore().settings, revision as TargetRevision, today) }, { silent: true });
-  // Set on another phone: a protein pin, other days, another goal and another activity.
-  const NEWER = sampleRevision({ id: REV_1, revision: 5, source: "manual", pins: { trainingKcal: null, restKcal: null, proteinG: 130.1 },
+  // Set on another phone: other days, another goal and another activity.
+  const NEWER = sampleRevision({ id: REV_1, revision: 5,
     inputs: { ...REV.inputs, weightKg: 64, trainingWeekdays: [1, 2], activity: "light", goal: "lose_fat", goalRateBpWeek: -25 } });
   const APPROVED = sampleRevision({ id: REV_1, revision: 5, source: "proposal", inputs: { ...REV.inputs, formulaName: "adaptive-tdee-v1" } });
   const OWN_GRAMS = sampleRevision({ id: REV_1, revision: 5, source: "manual", inputs: { ...REV.inputs, formulaName: "manual-macro-v1" } });
-  const JOINED = { source: "manual", latestWeighInKg: 60, effectiveFrom: "2026-09-19", trainingWeekdays: [1, 2], expectedActiveId: REV_1,
-    settings: expect.objectContaining({ activityLevel: "light", goal: "lose_fat", goalRateBpWeek: -25, trainingKcal: null, restKcal: null, proteinG: 130.1 }) };
+  const JOINED = { source: "derived", latestWeighInKg: 60, effectiveFrom: "2026-09-19", trainingWeekdays: [1, 2], expectedActiveId: REV_1,
+    settings: expect.objectContaining({ activityLevel: "light", goal: "lose_fat", goalRateBpWeek: -25, trainingKcal: null, restKcal: null, proteinG: null }) };
   /** Answers as the route does: it writes only over the target the phone names. */
   const server = (active: { id: string }) => vi.fn<typeof fetch>(async (_url, init) => {
     const body = JSON.parse(String(init?.body)) as { expectedActiveId?: string | null };
@@ -172,6 +172,30 @@ describe("a weigh-in and a target that was changed elsewhere", () => {
     await expect(drain(h, { fetchImpl: retry })).resolves.toEqual({ posted: 1, pending: 0 });
     expect(bodies(retry)).toEqual([expect.objectContaining(JOINED)]);
   });
+  it("keeps an own target at the same weight when the app version that queued the weigh-in stored no basis", async () => {
+    const own = sampleRevision({ id: REV_1, revision: 5, source: "proposal", inputs: { ...REV.inputs, weightKg: 60, formulaName: "adaptive-tdee-v1" } });
+    await q60();
+    const [{ ownerId, requestId, body }] = await readQ(h);
+    await putMeta(h, "pending_target_revisions", [{ ownerId, requestId, body }]);
+    apply(own);
+    unbindAccount();
+    const none = server(own);
+    await expect(drain(bindAccount(UID_B), { fetchImpl: none })).resolves.toEqual({ posted: 0, pending: 0 });
+    expect(none).not.toHaveBeenCalled();
+    const a = backToA();
+    saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true }); apply(own);
+    const sent = server(own);
+    await expect(drain(a, { fetchImpl: sent })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(bodies(sent)).toEqual([{ ...body, expectedActiveId: null }]);
+    expect(loadStore().settings.activeTargetProfile).toMatchObject({ id: REV_1 });
+  });
+  it("ends a waiting weigh-in, and leaves the phone's target, when the server refuses without sending one", async () => {
+    await q60();
+    const before = loadStore().settings;
+    const refused = jRes({ error: "own_target", message: "Kept." }, 409);
+    await expect(drain(h, { fetchImpl: refused })).resolves.toEqual({ posted: 0, pending: 0 });
+    expect([refused.mock.calls.length, loadStore().settings]).toEqual([1, before]);
+  });
   it("joins the newer target, with no first target to undo to, when it was made with none in force", async () => {
     const first = async () => {
       saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true });
@@ -197,7 +221,7 @@ describe("a weigh-in and a target that was changed elsewhere", () => {
     saveStore(defaultStore(), { silent: true }); apply(NEWER);
     const sent = server(NEWER);
     await expect(drain(h, { fetchImpl: sent })).resolves.toEqual({ posted: 1, pending: 0 });
-    expect(bodies(sent)).toEqual([expect.objectContaining({ ...JOINED, settings: expect.objectContaining({ goal: "lose_fat", proteinG: 130.1, heightCm: 165 }) })]);
+    expect(bodies(sent)).toEqual([expect.objectContaining({ ...JOINED, settings: expect.objectContaining({ goal: "lose_fat", proteinG: null, heightCm: 165 }) })]);
   });
   it("sends the person's own change of the target as it was made, also when the app closed before the answer", async () => {
     const own = { ...inp(60), settings: completeSettings({ goal: "gain_muscle", proteinG: 140 }) };
@@ -226,7 +250,8 @@ describe("a weigh-in and a target that was changed elsewhere", () => {
     await expect(drain(h, { fetchImpl: sent })).resolves.toEqual({ posted: 1, pending: 0 });
     expect(bodies(sent)).toEqual([{ ...queued.body, expectedActiveId: REV.id }]);
   });
-  it.each([["an approved target", APPROVED], ["own grams", OWN_GRAMS]])("keeps %s", async (_name, kept) => {
+  const PINNED = sampleRevision({ id: REV_1, revision: 5, source: "manual", pins: { trainingKcal: 2300, restKcal: null, proteinG: null } });
+  it.each([["an approved target", APPROVED], ["own grams", OWN_GRAMS], ["a training-day pin", PINNED]])("keeps %s", async (_name, kept) => {
     await q60();
     const told = server(kept);
     await expect(drain(h, { fetchImpl: told })).resolves.toEqual({ posted: 1, pending: 0 });
