@@ -77,7 +77,9 @@ export function turnStepCandidate(
       const parsed = actionSchema.safeParse(action);
       if (parsed.success) {
         kept.push(parsed.data);
-        const planned = parsed.data.kind === "plan_meals" ? parsed.data.meals.flatMap((m) => m.items) : parsed.data.kind === "set_slot_meal" ? parsed.data.items : [];
+        const { data } = parsed;
+        const planned = data.kind === "plan_meals" ? data.meals.flatMap((m) => m.items) : data.kind === "set_slot_meal" ? data.items
+          : data.kind === "log_meal" ? data.items.filter((item) => item.grams === undefined) : [];
         for (const item of planned) mealItemNames.add(nameKey(item.name));
       } else if (!placeholderAction(action)) {
         return { ok: false, reason: `action_${index}_${action.kind}_unsupported` };

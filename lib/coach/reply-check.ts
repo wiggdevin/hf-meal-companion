@@ -28,6 +28,8 @@ export type ReplyCheckResult = {
 export type LoggedIdentities = {
   names: Set<string>; refs: Set<string>; items?: LoggedConfirmationItem[];
   notices?: readonly string[]; listMarks?: { kind: string; name: string }[]; mealTitles?: string[];
+  /** Writes the logged amounts into the reply, as the person will read it. */
+  amounts?: (text: string) => string;
 };
 
 export function loggedFoodIdentities(actions: readonly CoachAction[]): LoggedIdentities {
