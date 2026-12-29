@@ -25,7 +25,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import { ChevronIcon, SearchIcon } from "@/components/ui/icons";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
-import VerdictTags from "@/components/ui/VerdictTags";
+import VerdictTags, { addVerdict, type Verdict } from "@/components/ui/VerdictTags";
 
 export type DayTotals = { consumed: Macros; targets: Macros | null; partial?: boolean; loggedSlots?: readonly string[] };
 type IngredientEditor = {
@@ -80,7 +80,7 @@ function Ingredients({ id, components, editor, marked }: {
   const working = editor?.draft ?? components, dirty = !!editor?.draft, saving = editor?.saving ?? false;
   const [searchError, setSearchError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [verdicts, setVerdicts] = useState<Record<string, { offPlan: string[]; unverified?: boolean }>>({});
+  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [removed, setRemoved] = useState<{ component: FoodComponent; index: number } | null>(null);
   const shown = dirty ? working : components, marks = marked ? lineRuleMarks(marked, shown) : [];
   const shownRef = useRef(shown);
@@ -105,7 +105,7 @@ function Ingredients({ id, components, editor, marked }: {
   async function add(row: CatalogRow) {
     if (!editor || saving) return;
     setSearchError(null);
-    let next: FoodComponent | null = null, verdict: { offPlan: string[]; unverified?: boolean } = row;
+    let next: FoodComponent | null = null, verdict: Verdict = row;
     if (row.offline && row.offlineFoodId) {
       if (row.offlineSource === "mine") {
         const food = editor.foods[row.offlineFoodId];
@@ -133,7 +133,7 @@ function Ingredients({ id, components, editor, marked }: {
       } catch { /* Keep draft on lookup failure. */ }
     }
     if (!next) { setSearchError("That food could not be read. Try another result."); return; }
-    setVerdicts((v) => ({ ...v, [next.name]: verdict }));
+    setVerdicts((v) => addVerdict(v, next.name, verdict));
     change(addComponent(shownRef.current, next));
   }
   async function save() {

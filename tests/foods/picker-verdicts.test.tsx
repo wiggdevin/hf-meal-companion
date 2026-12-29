@@ -130,3 +130,18 @@ describe("the list of a meal being built", () => {
     expect(screen.getByText(/^Off-plan: dairy\./)).toBeTruthy();
   });
 });
+
+const openCard = () => {
+  render(<Card />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand Coffee" }));
+};
+
+it("keeps the stricter verdict when a later pick has the same name", async () => {
+  openCard();
+  fireEvent.click(screen.getByRole("button", { name: "Result" }));
+  await screen.findAllByText("off-plan: dairy");
+  state.detail = detail({ verdict: "unverified" });
+  fireEvent.click(screen.getByRole("button", { name: "Result" }));
+  await screen.findAllByText("Not verified");
+  expect(screen.getAllByText("off-plan: dairy").length).toBeGreaterThan(0);
+});
