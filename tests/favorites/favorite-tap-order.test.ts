@@ -58,6 +58,7 @@ describe("favorite taps made on two phones (LOG-15)", () => {
     otherPhone("create", 3);
     await reconnect();
     expect(await state()).toEqual({ account: "on", screen: "on", queued: 0 });
+    expect(server.received).toHaveLength(1); // the queued unstar was dropped on the phone, never sent
   });
   it("keeps a tap newer than the other phone's, queued behind a stale one", async () => {
     await tap(true, 1); await tap(false, 2);
