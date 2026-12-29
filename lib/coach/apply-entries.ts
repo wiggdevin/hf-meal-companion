@@ -128,14 +128,17 @@ const entryHere = (date: string, entryId: string): LoggedFood => {
   if (!entry) throw new Error("That entry is not on this phone.");
   return entry;
 };
-async function queueMove(h: AccountHandle, entryId: string, date: string, patch: Record<string, unknown>, atIso: string) {
+const MOVED_SINCE = "That meal has another time since, so Undo left it alone.";
+/** `undo` marks an Undo of a coach move; `from` is the time that move set, when the receipt says it. */
+async function queueMove(h: AccountHandle, entryId: string, date: string, patch: Record<string, unknown>, atIso: string, undo?: { from?: string }) {
   await inEntryTurn(h, entryId, () => retryStaleRead(async () => {
     const { row, unchanged } = await completeRow(h, entryId, entryHere(date, entryId), { at: atIso, ...(typeof patch.tz === "string" ? { tz: patch.tz } : {}) });
     if (!row) return;
+    if (undo?.from && typeof row.eaten_at === "string" && Date.parse(row.eaten_at) !== Date.parse(undo.from)) throw new Error(MOVED_SINCE);
     const rev = row.rev as number, payload = { ...serverFields(row), id: entryId, ...patch };
     await enqueueWithRow(h, { ...payload, rev: rev + 1 }, {
       op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entryId,
-      kind: "update", base_rev: rev, payload, client_ts: new Date().toISOString(),
+      kind: "update", base_rev: rev, payload, client_ts: new Date().toISOString(), ...(undo ? { undo: true as const } : {}),
       note_base: typeof row.note === "string" && row.note.trim() ? row.note.trim() : null,
       base_fields: Object.fromEntries(["eaten_at", "local_date", "tz"].map((f) => [f, row[f] ?? null])),
     }, Date.now(), unchanged);
@@ -158,7 +161,7 @@ export async function applyMoveEntry(action: Extract<CoachAction, { kind: "move_
 export async function undoMoveEntry(token: Extract<UndoToken, { kind: "move_entry" }>): Promise<void> {
   // An older receipt does not say which time the coach set.
   if (token.movedTo && Date.parse(entryHere(token.date, token.entryId).at) !== Date.parse(token.movedTo)) {
-    throw new Error("That meal has another time since, so Undo left it alone.");
+    throw new Error(MOVED_SINCE);
   }
-  await queueMove(accountHandle(), token.entryId, token.date, { eaten_at: token.previousAt }, new Date(token.previousAt).toISOString());
+  await queueMove(accountHandle(), token.entryId, token.date, { eaten_at: token.previousAt }, new Date(token.previousAt).toISOString(), { from: token.movedTo });
 }

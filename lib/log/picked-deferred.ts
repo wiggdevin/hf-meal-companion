@@ -15,7 +15,7 @@ export { deferredEntryIds, forgetDeferred, readAllDeferred, readDeferred, refuse
 export const [DEFERRED_FREE_ATTEMPTS, DEFERRED_BACKOFF_MS, DEFERRED_MAX_GAP_MS] = [5, 60_000, 6 * 60 * 60_000] as const;
 
 export type Deferred = { status: "deferred"; date: string; entry: LoggedFood };
-export type DrainOptions = { mint?: RefMinter; catalogRef?: CatalogRefResolver; fetchImpl?: typeof fetch; now?: number };
+export type DrainOptions = { mint?: RefMinter; catalogRef?: CatalogRefResolver; fetchImpl?: typeof fetch; now?: number; all?: boolean };
 export type DrainReport = { committed: { entryId: string; result: CommitResult }[]; refused: { entryId: string; result: CommitResult; reason: string }[]; waiting: string[] };
 export type RetryResult = { status: "waiting"; repinned: boolean } | { status: "gone" | "offline"; reason: string } | { status: "none" };
 
@@ -58,7 +58,7 @@ export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = 
   const report: DrainReport = { committed: [], refused: [], waiting: [] };
   for (const record of await readAllDeferred(h)) {
     if (record.refused) continue;
-    if (record.nextAttemptAt > now) { report.waiting.push(record.entryId); continue; }
+    if (!opts.all && record.nextAttemptAt > now) { report.waiting.push(record.entryId); continue; }
     // An entry another tab holds waits for the next pass; the ones after it still go.
     try { await drainOne(h, record, now, opts, report); }
     catch (e) { rethrowAccountChanged(e); report.waiting.push(record.entryId); }
@@ -82,7 +82,9 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
     if (result.status === "owned_elsewhere") { report.waiting.push(record.entryId); return; }
     // Neither the outbox nor the pending records took it, so this record is the last copy.
     if ((result.status === "unqueued" || result.status === "unsettled") && await unsavedRequest(h, record.entryId) === null) return waitLonger(h, record.entryId, now, report);
-    if (isRefusal(result)) {
+    // Only a send that arrived can have been removed: it goes, and no card comes back for it.
+    const removed = result.status === "gone" || result.status === "deleted";
+    if (!removed && isRefusal(result)) {
       const reason = refusalReason(result), refused = { status: result.status, reason, at: new Date().toISOString() };
       // The commit took the card down. It goes back unless the person removed the entry, also when the refusal cannot be saved.
       if (await patchDeferred(h, record.entryId, (r) => ({ ...r, sending: undefined, refused })).catch((e) => { rethrowAccountChanged(e); return true; })) {
@@ -92,6 +94,10 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
       return;
     }
     try { await deleteMeta(h, keyFor(record.entryId)); } catch (e) { rethrowAccountChanged(e); }
+    assertCurrent(h);
+    if (removed) removeExtra(record.localDate, record.entryId);
+    // A refusal that could not be saved leaves its words on the card, and the card merge keeps them.
+    else updateExtra(record.localDate, record.entryId, { notSaved: undefined, localOnly: undefined });
     report.committed.push({ entryId: record.entryId, result });
   });
 }

@@ -378,7 +378,8 @@ describe("verdict agreement between settle and the sheet", () => {
   it("handles gone, unreadable 200/HTML 422, empty 409, 200 invalid, and 429 consistently", async () => {
     expect(outcomeFor({ status: "gone" }).keep).toBe(false);
     const txt200 = vi.fn(async () => new Response("not json", { status: 200, headers: { "content-type": "text/plain" } })) as never;
-    expect((await commitLogEntry(REQ, { fetchImpl: txt200, optimistic })).status).toBe("accepted");
+    // A page that is not the server's answer keeps the request for another try (LOG-W3).
+    expect((await commitLogEntry(REQ, { fetchImpl: txt200, optimistic })).status).toBe("queued");
     expectExtras(1);
     const html422 = vi.fn(async () => new Response("<html>err</html>", {
       status: 422, headers: { "content-type": "text/html" },
