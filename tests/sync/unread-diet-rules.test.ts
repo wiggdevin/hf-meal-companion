@@ -398,6 +398,27 @@ describe("clearing every diet preference", () => {
   });
 });
 
+describe("a list changed before the saved settings were read", () => {
+  const stored = { ...withDiet(SAVED), cuisines: ["italian"], companions_hidden: ["dragon"] };
+
+  it.each<[string, Record<string, string[]>[], string[], string[]]>([
+    ["adds a pick", [{ cuisines: ["thai"], companions_hidden: ["sprout"] }], ["italian", "thai"], ["dragon", "sprout"]],
+    ["keeps the saved picks for an empty list", [{ cuisines: [], companions_hidden: [] }], ["italian"], ["dragon"]],
+    ["takes back its own pick", [{ cuisines: ["thai", "greek"] }, { cuisines: ["greek"] }], ["italian", "greek"], ["dragon"]],
+  ])("%s, sent when the phone is back online, for each account", async (_name, edits, cuisines, hidden) => {
+    const [a, b] = [casServer(stored), casServer(stored)];
+    h = await resetTestAccount(USER_A);
+    for (const edit of edits) await editSettings(h, () => edit);
+    await expect(pullChanges(h, undefined, { fetchFn: offline })).rejects.toThrow();
+    h = await resetTestAccount(USER_B);
+    await sync(b, 1);
+    expect(b.row()).toMatchObject({ cuisines: ["italian"], companions_hidden: ["dragon"] });
+    h = await resetTestAccount(USER_A);
+    await sync(a);
+    expect(a.row()).toMatchObject({ cuisines, companions_hidden: hidden });
+  });
+});
+
 // The old name and the new name are kept as two entries: taking one off never takes off the other.
 describe("the old and the new name of the peanut rule", () => {
   it("keeps the saved rule when two waiting writes switch the old name on and off before the settings were read", async () => {
