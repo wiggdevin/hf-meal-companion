@@ -1,7 +1,7 @@
 import { requestIp } from "@/lib/server/request-ip";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isPackagedCatalogSource, policyCategoriesFor, type CategorizableRevision } from "@/lib/catalog/category-map";
-import { completenessText, type CatalogIngredientRow } from "@/lib/foods/catalog-ingredients";
+import { completenessText, statedTags, type CatalogIngredientRow } from "@/lib/foods/catalog-ingredients";
 import { buildPortions, type Portion, type RealPortionInput } from "@/lib/foods/portions";
 import type { QualityClass } from "@/lib/search/features";
 import { classifyQuery, parseQuery, type PrepState } from "@/lib/search/query";
@@ -58,7 +58,8 @@ export function withRetryAfter(res: Response, seconds: number): Response {
   headers.set("retry-after", String(seconds));
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
-/** NULL = un-annotated (derive; empty stays null/undetermined), '{}' or non-empty = trust stored. */
+/** NULL = un-annotated (derive; empty stays null/undetermined), '{}' or non-empty = trust stored. A row that only the
+ * pea wording knows stays null: its name still blocks a beans ban, and it says nothing about the other bans. */
 export const policyCategoriesOf = (stored: string[] | null | undefined, row: CategorizableRevision): string[] | null =>
   stored ?? (policyCategoriesFor(row).length > 0 ? policyCategoriesFor(row) : null);
 const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
@@ -109,6 +110,7 @@ export async function allergenTagsByRevision(client: SupabaseClient, revisionIds
   }, () => { throw new HttpError(500, "policy_failed", "Ingredients could not be read."); });
   for (const [revId, rows] of rowsByRev) {
     const list = completenessText(rows);
+    tags.set(revId, [...(tags.get(revId) ?? []), ...statedTags(list)]);
     if (list.text) { ingredientsText.set(revId, list.text); ingredientsVerbatim.set(revId, list.verbatim); }
   }
   return { tags, ingredientsText, ingredientsVerbatim, names };
@@ -349,7 +351,7 @@ export async function getFoodDetail(
     score: 0, prefStatus, allergenEvidence, checkedAllergens, heldAllergens: heldAllergenKeys(allergenEvidence),
     policy: judgeCatalogFood(profile, refs.byFood.get(row.catalog_food_id) ?? [],
       refs.failed && profile.avoid_food_ref_ids.length > 0, ingredients.length > 0,
-      ingredients.flatMap((i) => i.allergenTags), nameHints, allergenEvidence, checkedAllergens,
+      [...ingredients.flatMap((i) => i.allergenTags), ...statedTags(list)], nameHints, allergenEvidence, checkedAllergens,
       list.text, list.verbatim, { description: row.description, brand: row.brand, source, policyCategories, prefStatus }),
     ingredientsText: list.text, ingredientsTextIsLabel: list.verbatim, nameOnlyAllergenHints: nameHints,
     category: row.category, policyCategories, catalogVersion: version.value,

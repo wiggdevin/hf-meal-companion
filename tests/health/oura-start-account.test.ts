@@ -1,6 +1,7 @@
 /** Phase 9 slice 1, audit r3 #4: Oura connect binds OAuth state to the account that tapped. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountChanged, bindAccount, unbindAccount } from "@/lib/device/account";
+import { readAppCapabilities } from "@/lib/capabilities";
 import { connectOura } from "@/lib/health-client";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { postReq, UUID_A, UUID_B } from "./_oura_harness";
@@ -35,5 +36,14 @@ describe("Oura start account binding", () => {
     const init = (fetchOk.mock.calls[0] as unknown as [string, RequestInit])[1];
     expect([init.method, new Headers(init.headers).get("x-smc-account")]).toEqual(["POST", UUID_A]);
     expect(assign).toHaveBeenCalledWith("https://cloud.ouraring.com/x");
+  });
+});
+
+describe("the switch values behind the Connect Oura button", () => {
+  it.each(["1", "true", "on", "yes", "0", "false", "", undefined])("offers it for %j exactly when the start route starts", async (flag) => {
+    vi.stubEnv("HEALTH_INGEST_ENABLED", flag);
+    const offered = readAppCapabilities({ HEALTH_INGEST_ENABLED: flag, OURA_CLIENT_ID: "id",
+      OURA_CLIENT_SECRET: "secret", OURA_REDIRECT_URI: "https://app.test/callback" }).device?.ouraConfigured;
+    expect(offered).toBe((await post(UUID_B)).status === 200);
   });
 });

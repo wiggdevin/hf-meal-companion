@@ -26,9 +26,15 @@ function store(value: unknown): void {
   const parts = text.length > 3000 ? (text.match(/.{1,3000}/g) as string[]).map((v, i) => [`${KEY}.${i}`, v]) : [[KEY, text]];
   for (const [name, v] of parts) document.cookie = `${name}=${v}; Path=/; Secure; SameSite=Lax`;
 }
-const client = (net: typeof fetch) => createBrowserClient(URL_, "sb_publishable_test", {
-  isSingleton: false, cookieOptions: { secure: true, sameSite: "lax" }, global: { fetch: net },
-  auth: { autoRefreshToken: false, detectSessionInUrl: false } });
+/** Each client reads the cookies once more for its first session, so a test ends only after all of them have. */
+const started: Promise<void>[] = [], unanswered: (() => void)[] = [];
+const client = (net: typeof fetch) => {
+  const made = createBrowserClient(URL_, "sb_publishable_test", {
+    isSingleton: false, cookieOptions: { secure: true, sameSite: "lax" }, global: { fetch: net },
+    auth: { autoRefreshToken: false, detectSessionInUrl: false } });
+  started.push(new Promise((done) => made.auth.onAuthStateChange((event) => { if (event === "INITIAL_SESSION") done(); })));
+  return made;
+};
 const offline = vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
 /** Back online, the server still honours the refresh token of whoever is stored. */
 const online = (async (_url: unknown, init?: RequestInit) => {
@@ -48,7 +54,12 @@ describe("signing out clears the sign-in this phone stores", () => {
     __resetDeparture(); __resetBoot(); unbindAccount(); reload.mockClear();
     __setDepartureDeps({ reload, quietMs: 0, settleMs: 50_000 }); bindAccount(A);
   });
-  afterEach(() => { __resetDeparture(); __resetBoot(); unbindAccount(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+  afterEach(async () => {
+    // A request still open is refused now, so its client can finish. The waits stay short until all have.
+    for (const answer of unanswered.splice(0)) answer();
+    await Promise.all(started.splice(0));
+    __resetDeparture(); __resetBoot(); unbindAccount(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks();
+  });
 
   it.each([["one cookie", 0], ["several cookies", 6000]])("offline with an expired session in %s", async (_n, pad) => {
     store(session(A, -60, pad)); expect(names()).toHaveLength(pad ? 3 : 1);
@@ -89,7 +100,7 @@ describe("signing out clears the sign-in this phone stores", () => {
 
   it.each([["expired", -60], ["valid", 3600]])("a server that never answers does not hold up an %s sign-out", async (_n, expiresIn) => {
     store(session(A, expiresIn));
-    const silent = (() => new Promise(() => {})) as unknown as typeof fetch;
+    const silent = (() => new Promise((resolve) => unanswered.push(() => resolve(new Response("{}", { status: 400 }))))) as typeof fetch;
     expect(await signOutHere(client(silent).auth, A)).toBe("leaving");
     expect([names(), await nextUser()]).toEqual([[], null]);
   });

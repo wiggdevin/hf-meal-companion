@@ -57,6 +57,38 @@ beforeEach(() => {
 });
 
 describe("/api/profile/instances", () => {
+  it("keeps the end date of a dated rule, also when the next rule is confirmed, and never brings it earlier", async () => {
+    vi.stubEnv("CONDITION_PACKS_ENABLED", "1");
+    const until = "2026-10-01T23:59:59.999Z", put = (facet: string, expiresAt?: string) => putReq({
+      profileId: "disulfiram", confirmations: [{ facet, confirmed: true, ...(expiresAt ? { expiresAt } : {}) }] });
+    const alcohol = () => built.at(-1)!.input.rules.find((r) => r.facet === "alcohol");
+    await put("alcohol", until);
+    expect(alcohol()).toMatchObject({ confirmation: "confirmed", expiresAt: until });
+    stored.value = built[0].input;
+    await put("contains_ingredient:vinegar", "2026-09-30T23:59:59.999Z");
+    expect(alcohol()).toMatchObject({ confirmation: "confirmed", expiresAt: until });
+    await put("alcohol", "2026-09-25T23:59:59.999Z");
+    expect(alcohol()).toMatchObject({ expiresAt: until });
+    await put("alcohol");
+    expect(alcohol()).toMatchObject({ confirmation: "confirmed", expiresAt: until });
+    await put("alcohol", "2026-10-09T23:59:59.999Z");
+    expect(alcohol()).toMatchObject({ expiresAt: "2026-10-09T23:59:59.999Z" });
+  });
+
+  it("stores no end date for a permanent rule, and refuses a past end date for a dated one", async () => {
+    vi.stubEnv("CONDITION_PACKS_ENABLED", "1");
+    const put = async (profileId: string, facet: string, expiresAt: string) =>
+      (await putReq({ profileId, confirmations: [{ facet, confirmed: true, expiresAt }] })).status;
+    for (const expiresAt of ["2000-01-01T00:00:00.000Z", "2026-10-01T23:59:59.999Z"]) {
+      expect(await put("allergy_peanut", "contains_peanut", expiresAt)).toBe(200);
+      expect(built.at(-1)!.input.rules.find((r) => r.facet === "contains_peanut"))
+        .toMatchObject({ confirmation: "confirmed", expiresAt: null });
+    }
+    const writes = built.length;
+    expect(await put("disulfiram", "alcohol", "2026-09-23T23:59:59.999Z")).toBe(400);
+    expect(built.length).toBe(writes);
+  });
+
   it("enforces auth, validates flags/body/options/facets, merges confirmations/variants, and handles food/delete/holds", async () => {
     const putSt = async (b: unknown) => (await putReq(b)).status;
     const delSt = async (id?: string) => (await delReq(id)).status;

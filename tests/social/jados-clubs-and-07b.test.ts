@@ -215,6 +215,26 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
     expect((await clubsRoute.POST(req(CLUBS_URL, "POST", { action: "join_club", clubId: createdClub.id }))).status).toBe(404);
   });
 
+  it("gives the clubs after the first hundred on the next page", async () => {
+    await clubsRoute.POST(req(CLUBS_URL, "POST", { action: "create_club", name: "Tempo Crew", focus: "running" }));
+    const table = state.db!.tables["social.clubs"];
+    const [row] = table;
+    for (let i = 1; i <= 100; i += 1) {
+      table.push({ ...row, id: `88000000-0000-4000-8000-${String(i).padStart(12, "0")}`, slug: `crew-${i}`,
+        created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() });
+    }
+    const page = async (query: string) => (await clubsRoute.GET(req(`${CLUBS_URL}${query}`))).json();
+
+    const first = await page("");
+    expect(first.clubs).toHaveLength(100);
+    expect(first.next).toEqual(expect.any(String));
+    table.find((c) => c.slug === "crew-100")!.is_active = false;
+    const rest = await page(`?after=${encodeURIComponent(first.next)}`);
+    expect(rest.clubs.map((c: { slug: string }) => c.slug)).toEqual(["crew-1"]);
+    expect(rest.next).toBeNull();
+    expect((await page("?after=nonsense")).clubs).toHaveLength(100);
+  });
+
   describe("a create that is sent again with the same request id", () => {
     const REQUEST = "77000000-0000-4000-8000-000000000001";
     const post = (body: Record<string, unknown>) => clubsRoute.POST(req(CLUBS_URL, "POST", body));
@@ -242,6 +262,15 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
       const { clubs } = await (await clubsRoute.GET(req(CLUBS_URL))).json();
       expect(clubs).toMatchObject([{ name: "Tempo Crew", memberCount: 1, viewerRole: "owner" }]);
     });
+
+    it.each(["admin:select:social.challenges", "admin:select:social.club_members", "admin:select:social.blocks"])(
+      "still answers a repeated create when %s fails", async (read) => {
+        const first = (await (await createClub()).json()).club;
+        state.db!.failOps.add(read);
+        const again = await createClub();
+        expect(again.status).toBe(201);
+        expect((await again.json()).club).toEqual(first);
+      });
 
     it("makes one club and one challenge when the second request comes during the safety check of the first", async () => {
       const twice = async (send: () => Promise<Response>) => {
@@ -508,5 +537,21 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
     const autoRace = await clubsRoute.POST(req(CLUBS_URL, "POST", { action: "create_club", name: "Race Auto Club", focus: "hybrid" }));
     expect(autoRace.status).toBe(201);
     expect((await autoRace.json()).club.slug).toMatch(/^race-auto-club-[a-f0-9]{6}$/);
+  });
+
+  it("answers a repeated Create with the club as it is now, not as it was at the start", async () => {
+    const create = () => clubsRoute.POST(req(CLUBS_URL, "POST",
+      { action: "create_club", name: "Tempo Crew", focus: "running", requestId: "77000000-0000-4000-8000-000000000707" }));
+    const post = (body: unknown) => clubsRoute.POST(req(CLUBS_URL, "POST", body));
+    const { club } = await (await create()).json();
+    expect(club.memberCount).toBe(1);
+    state.activeUser = USER_B;
+    expect((await post({ action: "join_club", clubId: club.id })).status).toBe(200);
+    state.activeUser = USER_A;
+    expect((await post({ action: "create_challenge", clubId: club.id, title: "Ten runs", metricKind: "sessions",
+      startsOn: "2026-12-12", endsOn: "2026-12-26" })).status).toBe(201);
+    const again = (await (await create()).json()).club;
+    expect(again).toMatchObject({ id: club.id, memberCount: 2, viewerRole: "owner", joined: true });
+    expect(again.challenges.map((c: { title: string }) => c.title)).toEqual(["Ten runs"]);
   });
 });

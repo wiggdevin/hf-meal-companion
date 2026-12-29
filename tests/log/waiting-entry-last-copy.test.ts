@@ -14,6 +14,7 @@ import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
 import { pendingEntryIds } from "@/lib/log-commit-client";
 import { resetFoodRefCache } from "@/lib/log-client";
 import { getDay, loadStore, saveStore } from "@/lib/store";
+import { allOps } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { makeFood } from "@/tests/today/_fixtures";
 
@@ -77,6 +78,12 @@ it("keeps waiting when the phone has no space for it and something in front of t
   const { sent, fetchImpl } = server();
   await drainDeferredPicks(h, { mint, fetchImpl });
   expect([sent.map((r) => r.entry_id), await readAllDeferred(h)]).toEqual([[id], []]);
+});
+
+it("keeps the request when a sign-in page answers 200 instead of the server (LOG-W3)", async () => {
+  const portal = (async () => new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } })) as unknown as typeof fetch;
+  expect((await drainDeferredPicks(h, { mint, fetchImpl: portal })).committed.map((c) => c.result.status)).toEqual(["queued"]);
+  expect((await allOps(h)).map((op) => [op.entity_id, op.kind])).toEqual([[id, "create"]]);
 });
 
 it("still sends it when the phone has no space and the server answers", async () => {

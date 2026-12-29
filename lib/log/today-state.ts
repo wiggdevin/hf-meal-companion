@@ -1,6 +1,6 @@
 /** Derive Today's pending/stale/unsaved/lost entry sets from records, outbox, and deferred picks. */
 import { accountHandle, type AccountHandle } from "@/lib/device/account";
-import { deferredEntryIds } from "@/lib/log/deferred-store";
+import { deferredEntryIds, readAllDeferred } from "@/lib/log/deferred-store";
 import { readPending } from "@/lib/log/pending";
 import { allOps, queuedEntityIds } from "@/lib/sync/idb";
 
@@ -49,6 +49,7 @@ export async function savingElsewhere(
   };
   const mine = (await readPending(h)).filter((r) => r.state !== "deleted" && (r.userId === h.userId || r.userId === null));
   for (const r of mine) add(r.localDate, r.entryId);
+  for (const r of await readAllDeferred(h)) if (!r.refused) add(r.localDate, r.entryId);
   const owned = new Set(mine.map((r) => r.entryId));
   for (const op of await allOps(h)) {
     if (op.entity === "log_entries" && op.kind === "create" && owned.has(op.entity_id)) {

@@ -22,6 +22,7 @@ it.each([
   ["finished", { ...invited, onboarded_at: NOW.toISOString() }, false],
   ["cancelled", invited, true],
   ["closed while the account cannot be read", undefined, true],
+  ["closed while the account row is not there to read", null, true],
 ] as const)("after set-up is %s", async (_, row, stays) => {
   account.row.mockResolvedValueOnce(invited).mockResolvedValueOnce(row);
   render(<OnboardingInvite now={NOW} />);

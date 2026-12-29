@@ -26,7 +26,8 @@ const nextConfig: NextConfig = {
       "@supabase/storage-js": { browser: "./lib/supabase/not-in-browser.ts" },
       // These development-only pages return notFound() before render. Keep their fixture
       // data and old animation galleries out of the client chunks in a production build.
-      ...(process.env.NODE_ENV === "production" ? { "@/app/design/*Gallery": "./app/design/unavailable.ts" } : {}),
+      ...(process.env.NODE_ENV === "production" ? { "@/app/design/*Gallery": "./app/design/unavailable.ts",
+        "@/components/Onboarding/OnboardingGallery": "./app/design/unavailable.ts" } : {}),
     },
   },
   // Snapshot v3 (Phase 18 W8) reads the W1b artifacts and the NCHS ruling from disk at run time

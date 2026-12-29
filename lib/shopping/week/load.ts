@@ -7,7 +7,7 @@ import type { Food, FoodUnit } from "@/lib/foods";
 import { sameBaseName } from "@/lib/foods/base-name";
 import { loadEligibleLocalFoodIds, type StampedEligibleSet } from "@/lib/foods/eligible-client";
 import { readPrefRefCache } from "@/lib/foods/prefs-client";
-import { avoidMark, componentRuleMark, currentEligibleView, foodRulesKey, openWorldOf } from "@/lib/foods/rule-marks";
+import { avoidMark, componentRuleMark, currentEligibleView, foodRulesKey, knownBlocks, openWorldOf } from "@/lib/foods/rule-marks";
 import { recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { loadTaste } from "@/lib/foods/taste-client";
 import { accountUnitGrams } from "@/lib/foods/unit-grams";
@@ -129,7 +129,7 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
     const rows = records.get(weekKey(name)) ?? [];
     return (rows.find((r) => r.name === name && r.marked) ?? rows.find((r) => r.name === name) ?? rows.find((r) => r.marked) ?? rows[0])?.identity;
   };
-  const avoids = localAvoids(foods), markOf = (name: string) => componentRuleMark({ name }, foods, view, admitted);
+  const avoids = localAvoids(foods), markOf = (name: string) => componentRuleMark({ name }, foods, view ?? knownBlocks(eligible), admitted);
   const roleOf = (name: string) => all.find((f) => f.status !== "avoid" && sameBaseName(f.name, name))?.role ?? null;
   // The rule check clears a whole family. Here the food itself must be the checked one: "Milk, oat" says nothing of "Milk, whole".
   const checked = new Set([...all.filter((f) => view?.ids.has(f.id)), ...(admitted ?? [])].map((f) => weekKey(f.name)));

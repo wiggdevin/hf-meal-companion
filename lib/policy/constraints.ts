@@ -2,11 +2,11 @@
 import type { FoodFacetJudgments } from "@/lib/foods/facets";
 import type { NutrientCode } from "@/lib/nutrients/codes";
 import { ingredientRuleMatches, isCustomRule, normalizeRuleText, parseCustomRules, type CustomRule } from "@/lib/policy/custom-rules";
-import { allergenFinding, allergenKey, looksLikeCompleteList, mergeEvidence, textNames, withCrustaceanAllowance,
+import { allergenFinding, allergenKey, leavesWheatOpen, looksLikeCompleteList, mergeEvidence, textNames, withCrustaceanAllowance,
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { scanAllergens, splitIngredients } from "@/lib/catalog/off-map";
 import { isDeterministicListed } from "@/lib/policy/allergen-holds";
-import { isBuiltInAllergen } from "@/lib/policy/allergen-rules";
+import { isBuiltInAllergen, LATER_WORDS } from "@/lib/policy/allergen-rules";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
 import { coveredNames, withFirstNames } from "@/lib/policy/rule-names";
 import type { FacetOutcome, FacetPolicyAction, PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
@@ -40,7 +40,9 @@ const COLLECTIVE_WORDS = ["spice", "seasoning", "flavor", "flavour", "flavoring"
 function ingredientRuleCleared(rule: CustomRule, text: string | null | undefined, isLabelText: boolean | undefined): boolean {
   if (isLabelText !== true || !looksLikeCompleteList(text)) return false;
   const words = ` ${normalizeRuleText(text ?? "")} `, sameWords = withFirstNames(words);
-  return ![rule.text, ...coveredNames(rule.text), ...COLLECTIVE_WORDS].some((name) => words.includes(` ${name} `)
+  const covered = [rule.text, ...coveredNames(rule.text)];
+  if (covered.some((name) => /\bwheat\b/i.test(name)) && leavesWheatOpen(text ?? "")) return false;
+  return ![...covered, ...COLLECTIVE_WORDS].some((name) => words.includes(` ${name} `)
     || sameWords.includes(withFirstNames(` ${name} `))
     || (isBuiltInAllergen(allergenKey(name)) && textNames(name, text)));
 }
@@ -54,7 +56,7 @@ function declaredElsewhere(e: PolicyEvidence): string[] {
   const text = (e.ingredientsText ?? "").replace(STATEMENT, " "), read = new Set(splitIngredients(text).flatMap(scanAllergens));
   const unexplained = (key: string) => key !== "" && !read.has(key) && !textNames(key, text);
   const tags = (e.allergenTags ?? []).map((tag) => allergenKey(tag.trim().replace(/^(?:en:)?(?:sulphur-dioxide-and-)?/i, "")));
-  const stored = Object.entries(e.allergenEvidence ?? {}).filter(([key, found]) => isDeterministicListed(found) && !textNames(key, e.foodName));
+  const stored = Object.entries(e.allergenEvidence ?? {}).filter(([key, found]) => isDeterministicListed(found) && !textNames(key, e.foodName?.replace(LATER_WORDS, " ")));
   return [...new Set([...tags, ...stored.map(([key]) => allergenKey(key))])].filter(unexplained);
 }
 /** Oats carry a gluten tag of their own, so beside oats that tag speaks for gluten and not for wheat, barley or rye. */

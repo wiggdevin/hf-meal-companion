@@ -3,7 +3,7 @@
 /** A coach's invite that a brand-new person opens is kept while they set up the account. Synthetic accounts and codes only. */
 import "fake-indexeddb/auto";
 import { inspect } from "node:util";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => { const replace = vi.fn(); return { pathname: "/train", replace, router: { replace } }; });
@@ -17,6 +17,8 @@ vi.mock("@/lib/sync/settings", () => ({ captureTimeZone: vi.fn(async () => true)
 vi.mock("@/lib/device/legacy-adoption", () => ({ adoptLegacyDevice: vi.fn(async () => ({ copied: 0, heldOps: 0 })) }));
 
 import AuthGate from "@/components/AuthGate";
+import FirstRun from "@/components/jados/FirstRun";
+import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
 import { currentAccountOrNull } from "@/lib/device/account";
 import { __setDepartureDeps, beginDeparture } from "@/lib/device/departure";
 import { eraseDeletedAccountHere } from "@/lib/device/erase";
@@ -31,9 +33,9 @@ const signedIn = (id: string | null) => {
   document.cookie = `sb-meal-auth-token=${id === null ? "; Max-Age=0" : `base64-${btoa(JSON.stringify({ user: { id } }))}`}; Path=/; Secure`;
 };
 /** Opens this address with this account signed in, as a page that was just loaded. */
-const open = async (address: string, user = "user-a") => {
+const open = async (address: string, user = "user-a", page = <main>The page</main>) => {
   cleanup(); auth.user = user; signedIn(user); nav.replace.mockClear(); window.history.replaceState(null, "", address); nav.pathname = window.location.pathname;
-  render(<AuthGate><main>The page</main></AuthGate>); await act(async () => { await new Promise((go) => setTimeout(go, 20)); });
+  render(<AuthGate>{page}</AuthGate>); await act(async () => { await new Promise((go) => setTimeout(go, 20)); });
 };
 const here = () => currentAccountOrNull()!;
 const port = { signOut: async () => ({ error: null }), getSession: async () => ({ data: { session: null } }) };
@@ -67,6 +69,17 @@ describe("a link opened before the account is set up", () => {
     for (const use of ["setItem", "getItem", "removeItem", "key"] as const) vi.spyOn(Storage.prototype, use).mockImplementation(blocked);
     await nextPage(); await open(`/train?coach=${TOKEN}`); expect([nav.replace.mock.calls, heldInvite(here())]).toEqual([[["/onboarding"]], null]);
   });
+  it("can get past the first setup screens when the storage is blocked", async () => {
+    const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+    for (const use of ["setItem", "getItem", "removeItem", "key"] as const) vi.spyOn(Storage.prototype, use).mockImplementation(blocked);
+    await nextPage(); await open("/onboarding", "user-a", <FirstRun><OnboardingFlow /></FirstRun>);
+    for (const name of [/Get started/, /Set my goal/]) await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+    // The real setup form is up, and takes an answer.
+    expect(await screen.findByRole("heading", { name: "Body" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Centimetres" }));
+    expect(screen.getByRole("button", { name: "Centimetres" }).getAttribute("aria-pressed")).toBe("true");
+    expect((screen.getByRole("button", { name: "Skip for now" }) as HTMLButtonElement).disabled).toBe(false);
+  });
   it("is left to the page when the account is set up already", async () => {
     auth.onboarded = "2026-12-24T10:30:00.000Z"; await open(`/train?coach=${TOKEN}`);
     expect(await screen.findByText("The page")).toBeTruthy(); expect(nav.replace).not.toHaveBeenCalled(); expect(stored()).not.toContain(TOKEN);
@@ -84,6 +97,10 @@ describe("the kept code", () => {
   it("is never read or dropped by another account on this phone, and is gone once that one is signed in", async () => {
     const other = (await newPage("user-b"))!; expect(heldInvite(other)).toBeNull(); dropInvite(other, TOKEN); expect(stored()).toContain(TOKEN);
     signedIn("user-b"); await nextPage(); expect(stored()).not.toContain(TOKEN);
+  });
+  it("is still there when the stored session cannot be read for a moment", async () => {
+    document.cookie = "sb-meal-auth-token=base64-eyJ1c2Vy; Path=/; Secure"; // Another tab is rewriting it.
+    await nextPage(); expect(stored()).toContain(TOKEN);
   });
   it("is gone once the person signs out", async () => {
     expect(await signOutHere(port, "user-a")).toBe("leaving"); await nextPage(); expect(stored()).not.toContain(TOKEN);
@@ -108,7 +125,7 @@ describe("what is kept", () => {
     holdInvite(h, OTHER); holdInvite(h, TOKEN); dropInvite(h, OTHER); expect(heldInvite(h)).toBe(TOKEN);
     dropInvite(h, TOKEN); expect(stored()).not.toContain(TOKEN);
   });
-  it.each(["{", "7", "null", "{}", `{"token":"${TOKEN}"}`, `{"token":7,"at":1}`])("is nothing when the storage holds %s", async (value) => {
-    const h = (await newPage("user-a"))!; localStorage.setItem("smc:u:user-a:coach-invite", value); expect(heldInvite(h)).toBeNull();
+  it.each(["{", "7", "null", "{}", `{"token":"${TOKEN}"}`, `{"token":7,"at":1}`, `{"token":["${TOKEN}"],"at":NOW}`, `{"token":"${TOKEN}","at":"NOW"}`])("is nothing when the storage holds %s", async (value) => {
+    const h = (await newPage("user-a"))!; localStorage.setItem("smc:u:user-a:coach-invite", value.replace("NOW", String(Date.now()))); expect(heldInvite(h)).toBeNull();
   });
 });

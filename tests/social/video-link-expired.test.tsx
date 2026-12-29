@@ -11,8 +11,8 @@ const post = makePost({ id: "clip", kind: "video", mimeType: "video/mp4", mediaU
 const video = () => screen.getByLabelText<HTMLVideoElement>("Video post by @peer_chef");
 const LOST = "This video could not load.";
 
-/** Each request for the author's posts signs a new link, as the server does. */
-function serverSigns(answer: (n: number) => Response = (n) => Response.json({ items: [makePost({ id: "other" }), { ...post, mediaUrl: link(n) }] })) {
+/** Each request for the post signs a new link, as the server does. */
+function serverSigns(answer: (n: number) => Response = (n) => Response.json({ post: { ...post, mediaUrl: link(n) } })) {
   let n = 1;
   const spy = vi.fn(async (_input: RequestInfo | URL) => answer(++n));
   vi.stubGlobal("fetch", spy);
@@ -30,7 +30,7 @@ describe("a video whose link has expired", () => {
     render(<FeedVideoPlayer post={post} active />);
     fireEvent.error(video());
     await waitFor(() => expect(video().getAttribute("src")).toBe(link(2)));
-    expect(String(spy.mock.calls[0][0])).toBe("/api/social/posts?authorHandle=peer_chef&kind=video&limit=50");
+    expect(String(spy.mock.calls[0][0])).toBe("/api/social/posts/clip");
     expect(screen.queryByText(LOST)).toBeNull();
 
     fireEvent.loadedData(video());
@@ -82,7 +82,7 @@ describe("a video whose link has expired", () => {
 
   it.each([
     ["the server does not answer", () => Response.json({ error: "social_unavailable" }, { status: 503 })],
-    ["the post is gone", () => Response.json({ items: [] })],
+    ["the post is gone", () => Response.json({ error: "post_not_found" }, { status: 404 })],
   ])("says so when %s", async (_why, answer) => {
     serverSigns(answer);
     render(<FeedVideoPlayer post={post} active />);

@@ -17,6 +17,8 @@ export async function readResult(
   const named = (body as { status?: unknown } | null)?.status;
   const status = typeof named === "string" ? named : null;
   if (res.ok) {
+    // A sign-in page in front of the server answers 200 too: it says nothing about the entry.
+    if (!read) return { status: "unread", http: res.status };
     if (status === "ok") return body as LogCommitResponse;
     console.warn(`The commit was accepted (${res.status}) but its answer was not usable.`);
     return { status: "accepted" };

@@ -30,7 +30,7 @@ function unverifiedNotice(name: string, marks: readonly PolicyMark[], accountFla
   return whole.length > 0 ? unverifiedNoticeForFlags(name, whole) : `Not verified: ${name} (allergen details missing).`;
 }
 function itemPolicy(profile: ConstraintProfile, evidence: SuggestionEvidence, facts: SuggestionEvidence["byIdentity"][string] | undefined, base: PolicyEvidence) {
-  const ready = evidence.status === "ready";
+  const ready = evidence.status === "ready" || evidence.dietUnreadable === true;
   return evaluatePolicy(profile, {
     ...base, allergenTags: facts?.allergenTags ?? base.allergenTags, allergenEvidence: facts?.allergenEvidence ?? base.allergenEvidence,
     checkedAllergens: facts?.checkedAllergens ?? base.checkedAllergens, ingredientsText: facts?.ingredientsText ?? base.ingredientsText,
@@ -71,19 +71,20 @@ export async function markLoggedActions(userId: string, actions: readonly CoachA
   const marked = actions.map((action): CoachAction => {
     if (action.kind !== "log_meal") return action;
     const nextItems = action.items.map((item) => {
-      if (unavailable) {
-        if (item.verdict === "blocked") { notices.push(`Off-plan: ${item.name}.`); return item; }
-        notices.push(evidence.preferenceFlags.length > 0 ? unverifiedNoticeForFlags(item.name, evidence.preferenceFlags) : `Not verified: ${item.name} (your food rules could not be checked).`);
-        return { ...item, verdict: "unverified" as const };
-      }
-      const policy = itemPolicy(profile, evidence, evidence.byIdentity[suggestionFoodIdentity(item)], {
+      const policy = unavailable && !evidence.dietUnreadable ? null : itemPolicy(profile, evidence, evidence.byIdentity[suggestionFoodIdentity(item)], {
         foodRefId: item.foodRefId, allergenTags: null, allergenEvidence: {}, checkedAllergens: [],
         ingredientsText: null, foodName: item.name, foodBrand: null, category: null, onEatsList: false, onAvoidList: false,
       });
-      const verdict = item.verdict === "blocked" ? "blocked" : policy.verdict;
-      if (verdict === "blocked") notices.push(`Off-plan: ${item.name}.`);
-      if (verdict === "unverified" && evidence.preferenceFlags.length > 0) notices.push(unverifiedNotice(item.name, policy.marks ?? [], evidence.preferenceFlags));
-      return verdict === "unverified" ? { ...item, verdict, marks: policy.marks ?? [] } : { ...item, verdict };
+      const verdict = item.verdict === "blocked" ? "blocked" : policy?.verdict;
+      if (verdict === "blocked") { notices.push(`Off-plan: ${item.name}.`); return { ...item, verdict }; }
+      if (unavailable || !policy) {
+        const floor = (policy?.marks ?? []).filter((m) => m.source === "floor" && m.outcome === "unknown");
+        if (floor.length > 0) notices.push(unverifiedNotice(item.name, floor, []));
+        notices.push(evidence.preferenceFlags.length > 0 ? unverifiedNoticeForFlags(item.name, evidence.preferenceFlags) : `Not verified: ${item.name} (your food rules could not be checked).`);
+        return { ...item, verdict: "unverified" as const, ...(policy?.marks?.length ? { marks: policy.marks } : {}) };
+      }
+      if (policy.verdict === "unverified" && evidence.preferenceFlags.length > 0) notices.push(unverifiedNotice(item.name, policy.marks ?? [], evidence.preferenceFlags));
+      return policy.verdict === "unverified" ? { ...item, verdict: policy.verdict, marks: policy.marks ?? [] } : { ...item, verdict: policy.verdict };
     });
     return { ...action, items: nextItems, flagged: nextItems.filter((i) => i.verdict === "blocked").map((i) => i.name) };
   });

@@ -25,7 +25,10 @@ const page = extract((state) => {
     avoided: facts?.avoided ?? "", broken: (/\b(NaN|undefined|Infinity)\b|\[object Object\]/.exec(text) ?? [""])[0],
     leaked: (facts?.otherAccount ?? []).filter((mark) => text.includes(mark)), failed: facts?.failed ?? [],
     avoidedInPlan: Boolean(facts?.avoided && plan?.innerText.toLowerCase().includes(facts.avoided)),
-    sideways: doc.documentElement.scrollWidth - doc.documentElement.clientWidth,
+    // html and body clip sideways, so the document never grows: body and the page scrollers still measure it.
+    sideways: Math.max(doc.documentElement.scrollWidth - doc.documentElement.clientWidth,
+      (doc.body?.scrollWidth ?? 0) - doc.documentElement.clientWidth,
+      ...[...doc.querySelectorAll("main, .sheet-body")].filter(shown).map((el) => el.scrollWidth - el.clientWidth)),
     nameless: [...doc.querySelectorAll("button, a[href]")].filter((n) => shown(n) && !name(n)).map((n) => n.outerHTML.slice(0, 120)),
   };
 });

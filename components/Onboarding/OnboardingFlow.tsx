@@ -13,7 +13,7 @@ import { createOnboardingState, missingProfileFields, normalizePreferenceFlags, 
 import { AdultOnlyError, paceAllowed, safetyConditionEntries } from "@/lib/profile/rate-eligibility";
 import { TargetSaveRefusedError } from "@/lib/targets/client";
 import { todayIso } from "@/lib/settings/date";
-import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING, planWeighInKg } from "@/lib/profile/onboarding-client";
+import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING, planWeighInKg, starterRules } from "@/lib/profile/onboarding-client";
 import { classifyDietaryPreferences, createPreferenceClassifier, type PreferenceClassifier, type PrefsResponse } from "@/lib/profile/prefs-client";
 import type { DietaryTextOffer } from "@/components/ui/DietaryTextHint";
 import { parseCookingEffort, type CookingEffort } from "@/lib/sync/user-settings";
@@ -80,7 +80,9 @@ export function readLegacyDraft(handle: AccountHandle, fresh: OnboardingState, n
     const saved = draft as Partial<OnboardingState>;
     const body = saved.body && typeof saved.body === "object" && !Array.isArray(saved.body) ? { ...fresh.body, ...saved.body } : fresh.body;
     const step = typeof saved.step === "number" && Number.isInteger(saved.step) ? Math.max(0, Math.min(2, saved.step)) : fresh.step;
-    return { ...fresh, ...saved, ...draftRules(saved, fresh.savedFlags ?? []), savedFlags: fresh.savedFlags, body, step };
+    const prefsText = (saved.prefsText ?? "") === (saved.savedText ?? "") ? fresh.prefsText : saved.prefsText ?? "";
+    return { ...fresh, ...saved, ...draftRules(saved, fresh.savedFlags ?? []), savedFlags: fresh.savedFlags,
+      savedText: fresh.savedText, prefsText, body, step };
   } catch { return null; }
 }
 const writeLegacyDraft = (handle: AccountHandle, state: OnboardingState) => {
@@ -191,6 +193,12 @@ export default function OnboardingFlow({
     if (swapped.current) footerRef.current?.querySelector<HTMLElement>("[data-skip-swap]")?.focus();
     swapped.current = false;
   }, [confirmSkipAt]);
+  // A skip that fails has taken its button away for a moment, and focus with it.
+  const skipped = useRef(false);
+  useEffect(() => {
+    if (saving || !skipped.current) return;
+    skipped.current = false; footerRef.current?.querySelector<HTMLElement>("[data-skip-swap]")?.focus();
+  }, [saving]);
   const shownStep = useRef<string | null>(null);
   useEffect(() => {
     if (stepKey === null) return;
@@ -231,20 +239,22 @@ export default function OnboardingFlow({
     if (currentState.step === 3 && !cuisine.at) await classifier.run(currentState.prefsText);
     if (!cuisine.forward()) dispatch({ type: "step", value: currentState.step + 1 });
   }
+  // Back is off once the plan is written, so a changed rule puts the person on Foods itself.
+  const ruleChanged = () => { dispatch({ type: "step", value: 4 }); return new Blocked(STARTER_RULE_CHANGED_ERROR); };
   async function preflightFoods(): Promise<{ marks: Record<string, StarterMark>; choices: Starter[] }> {
     const fresh = await starter.reread();
     if (!fresh) throw new Blocked("Couldn’t verify your food rules. Go back to Foods and retry.");
     const allowed = new Set(fresh.map((i) => i.id));
     const picked = Object.entries(settled ? starter.changes : starter.marks);
-    if (picked.some(([id, m]) => m === "eats" && !allowed.has(id))) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
+    if (picked.some(([id, m]) => m === "eats" && !allowed.has(id))) throw ruleChanged();
     const marks = Object.fromEntries(picked.filter(([, m]) => m === "eats" || m === "avoid"));
     // The two-per-group minimum is for a first set of foods, so an addition is checked on its own.
     if (settled) return { marks, choices: fresh.filter((i) => marks[i.id] === "eats") };
-    if (!starterReadiness(marks, fresh, plannedCount).ready) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
+    if (!starterReadiness(marks, fresh, plannedCount).ready) throw ruleChanged();
     return { marks, choices: fresh };
   }
   async function writeFoods(foods: { marks: Record<string, StarterMark>; choices: Starter[] }) {
-    if (Object.keys(foods.marks).length > 0) await persistStarterSelection(foods.marks, foods.choices, undefined, "reviewed", currentState.flags);
+    if (Object.keys(foods.marks).length > 0) await persistStarterSelection(foods.marks, foods.choices, undefined, "reviewed", starterRules(currentState));
     await starter.saveUnticked();
     persistence.markFoodsSaved();
   }
@@ -258,11 +268,13 @@ export default function OnboardingFlow({
       const access = await foodAccess.revalidate();
       if (access === "review" || access === "unavailable" || access === "checking") throw new Blocked("Couldn’t verify your food rules. Go back to Foods and retry.");
       if (access === "legacy" && !starterSelectionReady) throw new Blocked("Go back to Foods and choose foods for your plan.");
+      const rules = starterRules(currentState);
       const foods = access === "legacy" && !foodsSatisfied ? await preflightFoods() : null;
       let result: Awaited<ReturnType<typeof persistence.persistCompleted>>;
       try {
         result = await persistence.persistCompleted(null, cuisine.withCuisines(currentBase), currentState,
-          undefined, undefined, safetyAnswersFrom(safetyRound), undefined, planEligibility, { deferStamp: true });
+          undefined, undefined, safetyAnswersFrom(safetyRound), undefined, planEligibility,
+          { deferStamp: true, ...(currentBase.onboardedAt ? { opened: currentBase } : {}) });
       } catch (error) {
         if (!isAdultOnly(error)) throw error;
         setServerMinor(true); throw new Blocked(new AdultOnlyError().message);
@@ -271,7 +283,8 @@ export default function OnboardingFlow({
       if (tribe) void persistTribeBestEffort(tribe);
       if (access === "pilot") { foodsSatisfied = true; persistence.markFoodsSaved(); }
       if (!result.constraintsSaved) throw new Blocked(LEGACY_CONSTRAINT_WARNING);
-      if (foods) { await writeFoods(foods); foodsSatisfied = true; }
+      // A rule that arrived while the plan was saving: the foods are checked against it before they are written.
+      if (foods) { await writeFoods(starterRules(currentState).some((r) => !rules.includes(r)) ? await preflightFoods() : foods); foodsSatisfied = true; }
     } else if (!persistence.constraintsSaved && !await persistence.retryConstraints(currentState.flags)) {
       throw new Blocked(LEGACY_CONSTRAINT_WARNING);
     }
@@ -291,7 +304,7 @@ export default function OnboardingFlow({
     if (offerDevice && activeDeviceCapability?.enabled) setShowDevice(true); else finish();
   }
   async function skip() {
-    setConfirmSkipAt(null); persistence.markSkipTried();
+    setConfirmSkipAt(null); persistence.markSkipTried(); skipped.current = true;
     const outcome = await feedback.run(async () => {
       await persistence.persistSkip(currentBase);
       if (!await persistence.drainAndMirror()) throw new Blocked(ONBOARDING_SYNC_WARNING);

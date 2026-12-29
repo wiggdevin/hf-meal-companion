@@ -34,7 +34,11 @@ export default function DayNutrients({ day, accountId = null }: { day: ResolvedD
   const totals = dayNutrientTotals(day);
   if (!totals.size || dismissedHere.has(cardKey) || (accountId !== null && readDismissed(cardKey))) return null;
   const revealed = revealedKey === cardKey, rest = revealed ? -SWIPE_REVEAL_PX : 0, offset = dragX ?? rest;
-  const dismiss = () => { if (accountId !== null) writeDismissed(cardKey); setDismissedHere((k) => new Set(k).add(cardKey)); setRevealedKey(null); setDragX(null); };
+  const dismiss = () => { if (accountId !== null) writeDismissed(cardKey); setDismissedHere((k) => new Set(k).add(cardKey)); setRevealedKey(null); setDragX(null);
+    // The card leaves with the button that had focus: the plan heading below it takes focus.
+    const next = document.querySelector<HTMLElement>(".plan-title h2");
+    if (next) { next.tabIndex = -1; next.focus({ preventScroll: true }); }
+  };
   const fiber = totals.get(MACRO_CODES.fiber), fiberG = fiber && fiber.itemsWithValue > 0 ? fiber.amount : null;
   const band = fiberBandState(fiberG), coverage = microCoverage(totals, TRACKED_MICROS), partial = dayHasPartialNutrition(day);
 

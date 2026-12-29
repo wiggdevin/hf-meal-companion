@@ -52,7 +52,7 @@ vi.mock("@/lib/server/policy-profile", () => ({
   })),
 }));
 vi.mock("@/lib/server/rules-clock", () => ({ readRulesToken: vi.fn(async () => ({ rulesVersion: 1, evidenceVersion: 1 })) }));
-vi.mock("@/lib/server/avoid-list", () => ({ readAvoidList: vi.fn(async () => ({ refIds: [], names: ctx.avoidNames })) }));
+vi.mock("@/lib/server/avoid-list", () => ({ readAvoidListNames: vi.fn(async () => ctx.avoidNames) }));
 vi.mock("@/lib/server/candidate-foods", () => ({
   candidateFoods: vi.fn(async () => ({
     world: "closed" as const, token: { rulesVersion: 1, evidenceVersion: 1 },

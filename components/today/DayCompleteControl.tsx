@@ -53,6 +53,8 @@ export default function DayCompleteControl({ date, today, readDay = getDay,
   const nudgeRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { if (asked) nudgeRef.current?.querySelector<HTMLButtonElement>("button")?.focus(); }, [asked]);
   const control = feedback.controlPropsFor(key);
+  // The notices below leave with their own buttons, so focus goes back to the checkbox first.
+  const boxRef = useRef<HTMLButtonElement | null>(null), back = () => boxRef.current?.focus();
 
   async function toggle(skipNudge = false) {
     if (control.disabled) return;
@@ -70,7 +72,7 @@ export default function DayCompleteControl({ date, today, readDay = getDay,
 
   return <AnimatePresence initial={false}>{visible && <Fold key="day-complete" className="-mx-4 -my-3">
     <div className="flex flex-col gap-2 px-4 py-3">
-      <button type="button" role="checkbox" aria-checked={complete} aria-labelledby={labelId} aria-describedby={hintId}
+      <button ref={boxRef} type="button" role="checkbox" aria-checked={complete} aria-labelledby={labelId} aria-describedby={hintId}
         onClick={() => void toggle()} aria-disabled={control.disabled || undefined} aria-busy={control["aria-busy"]}
         data-feedback-state={control["data-feedback-state"]}
         className={`tap flex min-h-11 w-full items-center gap-3 rounded-2xl px-1 py-2 text-left ${control.className}`}>
@@ -89,12 +91,12 @@ export default function DayCompleteControl({ date, today, readDay = getDay,
       </button>
       <AnimatePresence initial={false}>
         {asked && !complete && <Fold key="nudge"><div ref={nudgeRef}>
-          <Notice tone="info" title={DAY_NUDGE_TITLE} onDismiss={() => setAsking(null)}
-            action={{ label: "Mark anyway", onClick: () => void toggle(true) }}>{DAY_NUDGE_BODY}</Notice>
+          <Notice tone="info" title={DAY_NUDGE_TITLE} onDismiss={() => { back(); setAsking(null); }}
+            action={{ label: "Mark anyway", onClick: () => { back(); void toggle(true); } }}>{DAY_NUDGE_BODY}</Notice>
         </div></Fold>}
         {failure && <Fold key="failure">
-          <Notice tone="error" title={failure.message} onDismiss={feedback.dismiss}
-            action={{ label: "Try again", onClick: () => void toggle(true) }} />
+          <Notice tone="error" title={failure.message} onDismiss={() => { back(); feedback.dismiss(); }}
+            action={{ label: "Try again", onClick: () => { back(); void toggle(true); } }} />
         </Fold>}
       </AnimatePresence>
     </div>

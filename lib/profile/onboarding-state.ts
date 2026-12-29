@@ -45,6 +45,8 @@ export type OnboardingState = {
   goalRateBpWeek: number | null; prefsText: string; flags: PreferenceFlag[];
   /** The rules the account already had: reading the text can add a rule, and only a tap removes one of these. */
   savedFlags?: PreferenceFlag[];
+  /** The text the account already had, so a restored draft can tell whether it was edited. */
+  savedText?: string;
   cookingEffort: CookingEffort | null; userOverrides: Partial<Record<PreferenceFlag, boolean>>;
   planEdits: Partial<Record<PlanField, number | null>>; mealsPerDay: number | null;
   firstMealTime?: string | null; countryCode?: string | null; birthDate?: string | null;
@@ -156,7 +158,7 @@ export function createOnboardingState(settings: Settings, initial = 0): Onboardi
     activityLevel: settings.activityLevel ?? null,
     trainingWeekdays: settings.trainingWeekdays ? [...settings.trainingWeekdays] : [],
     goal: settings.goal ?? null, goalRateBpWeek: confirmedRate(settings.goal, settings.goalRateBpWeek),
-    prefsText: settings.dietPrefs?.text ?? "", flags: savedFlags, ...(savedFlags.length > 0 ? { savedFlags } : {}),
+    prefsText: settings.dietPrefs?.text ?? "", flags: savedFlags, ...(settings.dietPrefs?.text ? { savedText: settings.dietPrefs.text } : {}), ...(savedFlags.length > 0 ? { savedFlags } : {}),
     cookingEffort: cookingEffortFromDietPrefs(settings.dietPrefs), userOverrides: {}, planEdits: {},
     mealsPerDay: settings.mealsPerDay ?? null,
   };

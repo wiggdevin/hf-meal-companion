@@ -67,6 +67,8 @@ describe("facts components", () => {
     const chip = btn(/Your weight: 165 lb\? Tap to confirm/);
     expect([chip.getAttribute("data-chip-kind"), chip.className.includes("min-h-11")]).toEqual(["ghost", true]);
     tap(/Your weight: 165 lb\? Tap to confirm/); expect(onGhost).toHaveBeenCalledWith("weightKg"); cleanup();
+    render(<PlaybackSentence facts={{ activity: "moderate", confidence: { activity: 0.6 } }} today={TODAY_07} onEdit={vi.fn()} />);
+    expect(tid("facts-recap").textContent).toBe("You’re moderately active?."); cleanup();
     expect([firstUnconfirmedField(emptyFacts()), firstUnconfirmedField({ birthYear: 1992, confidence: { birthYear: 0.6 } }),
       firstUnconfirmedField({ ...FULL, confidence: { ...FULL.confidence, weightKg: 0.6 } }), firstUnconfirmedField(FULL),
       firstMissingField({ birthYear: 1992, confidence: { birthYear: 0.6 } })])

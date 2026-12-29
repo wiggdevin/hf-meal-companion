@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Phase 13 slice 4 DietaryProfilePickerView + UI audit 2026-10-18 §10 (errors, lanes, reward card, draft clamp).
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DietaryProfilePicker, { DietaryProfilePickerView } from "@/components/Onboarding/DietaryProfilePicker";
 import { laneCount, pickLane } from "@/components/Onboarding/FallingFoodPile";
@@ -118,6 +118,49 @@ describe("DietaryProfilePickerView", () => {
   });
 });
 
+describe("the number of search results", () => {
+  it("is read out from a region that stays on the page", () => {
+    const at = (query: string, catalogReady = true) => <DietaryProfilePickerView catalog={CATALOG} instances={[]} query={query}
+      catalogReady={catalogReady} busyId={null} onQueryChange={() => {}} onConfirm={() => {}} onRemove={() => {}} />;
+    const { rerender, container } = render(at(""));
+    const region = container.querySelector("[aria-live=polite]:not([role])")!;
+    const said = (query: string, ready?: boolean) => { rerender(at(query, ready)); return region.textContent; };
+    expect([said(""), said("vegan"), said("an"), said("zzz"), said("z"), said("vegan", false)])
+      .toEqual(["", "1 result", "2 results", "No results", "", ""]);
+    expect(region.isConnected).toBe(true);
+  });
+});
+
+describe("a rule that needs an end date", () => {
+  const catalog: ProfileSummary[] = [{ id: "disulfiram", label: "Disulfiram", category: "medication_interaction",
+    synonyms: ["disulfiram"], do: [], dont: [], hardBasis: "user_confirmed_safety", requiresUserConfirmation: true, options: [],
+    items: [{ facet: "alcohol", strength: "never", hardBasis: "user_confirmed_safety" }] }];
+  const rule = (expiresAt: string) => ({ ...inst("disulfiram"),
+    rules: [{ facet: "alcohol", confirmation: "confirmed", expiresAt } as never] });
+
+  it("asks until when, takes no past day, and sends the end of that day", () => {
+    const confirm = vi.fn();
+    view({ catalog, query: "disulfiram", onConfirm: confirm });
+    const button = screen.getByRole("button", { name: "Confirm alcohol" }) as HTMLButtonElement;
+    const field = screen.getByLabelText("Until when? alcohol");
+    expect(button.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "2000-01-01" } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "2999-03-04" } });
+    fireEvent.click(button);
+    expect(confirm).toHaveBeenCalledWith("disulfiram",
+      [{ facet: "alcohol", confirmed: true, expiresAt: new Date(2999, 2, 4, 23, 59, 59, 999).toISOString() }]);
+  });
+
+  it("asks again once the date has passed, and not before", () => {
+    const r = view({ catalog, query: "disulfiram", instances: [rule("2999-01-01T00:00:00.000Z")] });
+    expect(screen.queryByLabelText("Until when? alcohol")).toBeNull(); r.unmount();
+    view({ catalog, query: "disulfiram", instances: [rule("2000-01-01T00:00:00.000Z")] });
+    expect(screen.getByLabelText("Until when? alcohol")).toBeTruthy();
+    expect(screen.queryByText("Confirmed")).toBeNull();
+  });
+});
+
 describe("DietaryProfilePicker after a save", () => {
   it("says what was saved and keeps focus in the group whose button went away", async () => {
     await resetTestAccount();
@@ -157,6 +200,26 @@ describe("DietaryProfilePicker after a save", () => {
     api.remove.mockRejectedValueOnce(new Error("offline")); clickBtn("Remove");
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Couldn’t remove this rule"));
     expect(status.textContent).toBe("");
+  });
+});
+
+describe("two rules saving at once", () => {
+  it("keeps each row, and the whole picker, pending until its own save is done", async () => {
+    await resetTestAccount();
+    api.fetch.mockResolvedValue({ catalog: CATALOG, instances: [], legacyProfileIds: [] });
+    api.load.mockResolvedValue({ profile: { custom_rules: [] }, rev: 1 });
+    const done: Record<string, () => void> = {};
+    api.confirm.mockImplementation((_h: unknown, id: string) => new Promise((r) => { done[id] = () => r(inst(id)); }));
+    const writes = vi.fn();
+    render(<DietaryProfilePicker onWriteState={writes} />);
+    fireEvent.change(screen.getByLabelText("Search dietary profiles"), { target: { value: "an" } });
+    const [vegan, pescatarian] = await screen.findAllByRole("button", { name: "Add to my profile" }) as HTMLButtonElement[];
+    fireEvent.click(vegan); fireEvent.click(pescatarian);
+    expect([vegan.disabled, pescatarian.disabled]).toEqual([true, true]);
+    await act(async () => done.vegan());
+    expect([pescatarian.disabled, writes.mock.lastCall?.[0].pending]).toEqual([true, true]);
+    await act(async () => done.pescatarian());
+    expect(writes.mock.lastCall?.[0].pending).toBe(false);
   });
 });
 
@@ -260,5 +323,16 @@ describe("falling food lanes, reward card times, and legacy draft clamp", () => 
     // Picked in the draft, also under the old name for peanuts.
     expect(restore({ flags: ["no_nuts", "vegan"], userOverrides: { no_nuts: true } }, ["halal"]))
       .toEqual([["vegan", "no_peanuts", "halal"], { no_peanuts: true }]);
+
+    // Text that was not typed in the draft gives way to text saved since; text typed or cleared there stays.
+    const withText = (text: string) => createOnboardingState({ ...defaultSettings(), dietPrefs: { flags: [], text } as never });
+    const textAfter = (drafted: object, saved: string) => {
+      window.localStorage.setItem(accountKey(handle, "onboarding-legacy-draft"), JSON.stringify({ savedAt: Date.now(), state: drafted }));
+      return readLegacyDraft(handle, withText(saved))!.prefsText;
+    };
+    expect(textAfter(fresh, "I love fish")).toBe("I love fish");
+    expect(textAfter(withText("no olives"), "I love fish")).toBe("I love fish");
+    expect(textAfter({ ...withText("no olives"), prefsText: "" }, "no olives")).toBe("");
+    expect(textAfter({ ...fresh, prefsText: "no mushrooms" }, "I love fish")).toBe("no mushrooms");
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { flagWords } from "@/lib/policy/reason-words";
 import { X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -22,10 +23,10 @@ import KcalText from "@/components/ui/KcalText";
 import Notice from "@/components/ui/Notice";
 import SearchField from "@/components/ui/SearchField";
 import WorkingLine from "@/components/WorkingLine";
-import { savedPolicy } from "@/lib/barcode/client";
 import { captureActions } from "@/lib/capture-client";
 import type { CaptureMethod } from "@/lib/capture/flags";
-import { catalogSearchEnabled, getFoodDetail, isUnverified, offPlanFor, toCachedRevision, type CatalogRow } from "@/lib/catalog-client";
+import { catalogSearchEnabled, getFoodDetail, openedVerdict, toCachedRevision, type CatalogRow } from "@/lib/catalog-client";
+import { scanRulesStamp } from "@/lib/barcode/client";
 import { portionPill, rowServingLine } from "@/lib/catalog/serving";
 import type { CachedPortion, CachedRevision } from "@/lib/db/catalog-cache";
 import { AccountChanged, currentAccountOrNull } from "@/lib/device/account";
@@ -48,6 +49,7 @@ import { beginRun } from "@/lib/timing";
 import type { LoggedFood, Macros, SlotId, StoredDay } from "@/lib/types";
 
 const WRAP_CHIP = "h-auto max-w-full shrink-0 flex-col items-start whitespace-normal py-1.5 text-left";
+const NOT_VERIFIED = "Not verified — check the pack";
 const LOG_ERROR = "That did not log. Try again.";
 
 export const canConfirmPortion = (grams: number, foodRefId: string | null, submitting: boolean): boolean =>
@@ -63,7 +65,7 @@ type CatalogRef =
 type PickerState =
   | { kind: "idle"; blocked?: string | null; favoriteNote?: string | null }
   | { kind: "loading" }
-  | { kind: "bundled"; food: DbFood; portion: DbPortion; qty: number }
+  | { kind: "bundled"; food: DbFood; portion: DbPortion; qty: number; unverified?: boolean }
   | {
       kind: "catalog"; revision: CachedRevision; offPlan: string[]; unverified?: boolean; portion: CachedPortion | null;
       qty: number; grams: number; gramsText: string; typedPer: number | null;
@@ -71,7 +73,7 @@ type PickerState =
     };
 
 const offPlanLine = (flags: string[]) =>
-  `Off-plan: ${flags.join(", ")}. Logging it is still the right call.`;
+  `Off-plan: ${flagWords(flags)}. Logging it is still the right call.`;
 const newId = (tag: string) =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${tag}`;
 const stepQty = (q: number) => Math.max(0.25, Math.round(q * 4) / 4);
@@ -143,6 +145,7 @@ export default function LogFoodSheet({
   useEffect(() => { addedToMeal.current = false; }, [view]);
 
   const items = mealPicks.map((p) => p.card);
+  const [uncheckedIds, setUncheckedIds] = useState<string[]>([]);
   const mealSoFar = mode === "meal" ? sumMacros(items) : null;
   const withMeal = (m: Macros): Macros => mealSoFar
     ? { kcal: m.kcal + mealSoFar.kcal, protein: m.protein + mealSoFar.protein, carbs: m.carbs + mealSoFar.carbs, fat: m.fat + mealSoFar.fat }
@@ -169,10 +172,10 @@ export default function LogFoodSheet({
   const favoriteNote = picker.kind === "idle" ? picker.favoriteNote ?? null : null;
 
   const backToSearch = () => { pickSeq.current += 1; setPicker({ kind: "idle" }); setView("search"); };
-  function pick(id: string, source: "db" | "mine") {
+  function pick(id: string, source: "db" | "mine", unverified?: boolean) {
     const food = source === "mine" ? mineAsDb(mine[id]) : dbFood(id);
     if (!food) return;
-    setPicker({ kind: "bundled", food, portion: logPortionsFor(food)[0], qty: 1 });
+    setPicker({ kind: "bundled", food, portion: logPortionsFor(food)[0], qty: 1, unverified });
     setView("portion");
   }
 
@@ -186,7 +189,6 @@ export default function LogFoodSheet({
       : cur);
   }
 
-  /** `judged` is false for a star, which carries no verdict of its own. */
   async function pickCatalogRow(row: CatalogRow, judged = true) {
     const seq = ++pickSeq.current;
     setPicker({ kind: "loading" });
@@ -195,9 +197,10 @@ export default function LogFoodSheet({
         setPicker({ kind: "idle", blocked: "That result cannot be opened. Try another." });
         return;
       }
-      pick(row.offlineFoodId, row.offlineSource ?? "db");
+      pick(row.offlineFoodId, row.offlineSource ?? "db", row.unverified);
       return;
     }
+    const stamp = scanRulesStamp();
     const result = await getFoodDetail(row.catalogFoodId, { revisionId: row.revisionId ?? undefined });
     if (seq !== pickSeq.current) return;
     if (result.kind !== "ok" && result.kind !== "cached") {
@@ -211,11 +214,8 @@ export default function LogFoodSheet({
     const revision = usablePortions(result.kind === "ok" ? toCachedRevision(result.detail) : result.revision);
     const preferred = revision.portions.find((p) => p.isDefault) ?? revision.portions[0] ?? null;
     const startGrams = preferred ? gramsForPortion({ gramWeight: preferred.gramWeight }, 1) : 100;
-    // The row and the opened food were judged apart, so the stricter one counts. Without a signal the last scan speaks for the food.
-    const opened = result.kind === "ok" ? result.detail : result.revision.policy ? { policy: savedPolicy(result.revision) } : {};
-    const offPlan = offPlanFor(opened), unverified = row.unverified || isUnverified(opened) || (!judged && result.kind === "cached");
     setPicker({
-      kind: "catalog", revision, offPlan: offPlan.length ? offPlan : row.offPlan, unverified, portion: preferred, qty: 1, grams: startGrams,
+      kind: "catalog", revision, ...openedVerdict(row, result, stamp, judged), portion: preferred, qty: 1, grams: startGrams,
       gramsText: String(startGrams), typedPer: preferred ? null : 100,
       detail: result.kind === "ok" ? result.detail : null, detailsOpen: false, ref: { status: "pending" },
     });
@@ -268,10 +268,11 @@ export default function LogFoodSheet({
     } finally { inFlight.current = false; setSubmitting(false); }
   }
 
-  async function commitPick(next: LogPick, entry: LoggedFood) {
+  async function commitPick(next: LogPick, entry: LoggedFood, unverified?: boolean) {
     if (mode === "meal") {
       if (addedToMeal.current) return;
       addedToMeal.current = true;
+      if (unverified) setUncheckedIds((ids) => [...ids, next.card.id]);
       setMealPicks((list) => [...list, next]); setQuery(""); setView("meal");
       return;
     }
@@ -280,7 +281,7 @@ export default function LogFoodSheet({
 
   async function confirmCatalogPortion() {
     if (picker.kind !== "catalog" || picker.ref.status !== "ready" || submitting) return;
-    const { revision, portion, qty, grams, offPlan, ref } = picker;
+    const { revision, portion, qty, grams, offPlan, unverified, ref } = picker;
     const entryId = crypto.randomUUID(), itemId = crypto.randomUUID();
     const entry = catalogCard({
       revision, entryId, itemId, foodRefId: ref.foodRefId, grams, qty, portion, at: at ?? new Date(), flags: offPlan,
@@ -288,13 +289,13 @@ export default function LogFoodSheet({
     await commitPick({
       source: "catalog", card: entry, itemId, foodRefId: ref.foodRefId, revision, grams,
       qty: entry.qty, unit: portion ? "portion" : "g", portionId: portion?.id ?? null,
-    }, entry);
+    }, entry, unverified);
   }
 
   async function confirmPortion() {
     if (picker.kind !== "bundled" || submitting) return;
     const entry = sheetCard(picker.food, picker.portion, picker.qty, { id: newId("f"), at: (at ?? new Date()).toISOString() }, mine);
-    await commitPick(pickForCard(picker.food, entry, mine), entry);
+    await commitPick(pickForCard(picker.food, entry, mine), entry, picker.unverified);
   }
 
   async function saveMeal() {
@@ -348,6 +349,8 @@ export default function LogFoodSheet({
                       <span className={`tabular-nums ${ROW_META_CLASS}`}>
                         {fmt(i.qty)} × {i.portionLabel} · <MacroLine values={i.macros} />
                       </span>
+                      {!!i.flags?.length && <span className={ROW_META_CLASS}>{offPlanLine(i.flags)}</span>}
+                      {uncheckedIds.includes(i.id) && <span className={ROW_META_CLASS}>{NOT_VERIFIED}</span>}
                     </span>
                     <button type="button" onClick={() => setMealPicks((l) => l.filter((x) => x.card.id !== i.id))}
                       aria-label={`Remove ${i.name}`}
@@ -378,7 +381,7 @@ export default function LogFoodSheet({
     const foodRefId = picker.ref.status === "ready" ? picker.ref.foodRefId : null;
     return (
       <LogFoodPortion revision={picker.revision}
-        subtitle={picker.offPlan.length ? offPlanLine(picker.offPlan) : picker.unverified ? "Not verified — check the pack" : undefined}
+        subtitle={[picker.offPlan.length && offPlanLine(picker.offPlan), picker.unverified && NOT_VERIFIED].filter(Boolean).join(" ") || undefined}
         portion={picker.portion} qty={picker.qty} grams={picker.grams} gramsText={picker.gramsText}
         mode={mode} projection={projection} mealSoFar={mealSoFar}
         canCommit={canConfirmPortion(picker.grams, foodRefId, submitting)} saving={submitting}
@@ -414,7 +417,7 @@ export default function LogFoodSheet({
       </button>
     );
     return (
-      <Sheet title={picker.food.name} onClose={onClose}
+      <Sheet title={picker.food.name} subtitle={picker.unverified ? NOT_VERIFIED : undefined} onClose={onClose}
         footer={
           <div className="flex flex-col gap-2.5">
             <Button variant="primary" size="lg" block disabled={submitting} onClick={confirmPortion}>

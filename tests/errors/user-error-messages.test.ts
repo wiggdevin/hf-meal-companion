@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MotionConfig } from "motion/react";
+import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import { bindAccount, unbindAccount } from "@/lib/device/account"; import { TEST_USER } from "@/tests/helpers/account";
 import {
   extractRetrySeconds, formatRetryDuration, formatUnknownError, formatUserError,
@@ -17,6 +18,8 @@ const LEAK_PATTERN = new RegExp("\\b(?:401|403|408|409|413|429|500|502|503|504|r
   + "social_unavailable|rate_limit_unavailable|http_\\d+|mcp_http|supabase|openrouter|postgres|vercel|failed to fetch|"
   + "networkerror|server answered)\\b|\\b\\d+\\s*s\\b", "i");
 const CALM_429 = "Apple Health synced several times recently — try again in about 47 minutes.";
+// The sheet offers Connect Oura only when the server says it has an Oura client.
+const WITH_OURA = { coach: false, scan: false, captureMethods: [], device: { enabled: true, ouraConfigured: true } };
 const healthMocks = vi.hoisted(() => ({ connect: vi.fn() }));
 vi.mock("@/lib/health-client", async (load) => ({ ...(await load<typeof import("@/lib/health-client")>()),
   connectOura: healthMocks.connect, disconnectOura: vi.fn(), issueToken: vi.fn(), revokeToken: vi.fn() }));
@@ -78,8 +81,8 @@ it("NativeAppleHealthCard and HealthSourcesSheet rewrite 429/503 without leaking
   healthMocks.connect
     .mockRejectedValueOnce(new HealthRequestError(429, "rate_limited", "Too many requests. Try again in 2837 s.", 2837))
     .mockRejectedValueOnce(new HealthRequestError(503, "rate_limit_unavailable", null));
-  render(createElement(MotionConfig, { reducedMotion: "always" },
-    createElement(HealthSourcesSheet, { onClose: () => {}, onChanged: () => {}, sources: [] })));
+  render(createElement(CapabilitiesProvider, { value: WITH_OURA } as never, createElement(MotionConfig, { reducedMotion: "always" },
+    createElement(HealthSourcesSheet, { onClose: () => {}, onChanged: () => {}, sources: [] }))));
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect Oura" })); });
   expectCalm(screen.getByRole("alert").textContent ?? "", true);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect Oura" })); });

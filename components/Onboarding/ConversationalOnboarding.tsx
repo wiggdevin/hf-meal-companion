@@ -160,7 +160,7 @@ function mergeTypedFacts(cur: FactsLike, found: FastPathFacts): FactsLike {
   return next;
 }
 const Placeholder = ({ label }: { label: string }) => <p role="status" className="text-center text-caption text-muted">{label}</p>;
-function BeatLayer({ reduce, arrived, onArrive, children }: { reduce: boolean; arrived: boolean; onArrive?: () => void; children: ReactNode }) {
+function BeatLayer({ reduce, arrived, step, onArrive, children }: { reduce: boolean; arrived: boolean; step: string | null; onArrive?: () => void; children: ReactNode }) {
   const present = useIsPresent();
   const self = useRef<HTMLDivElement | null>(null);
   useEffect(() => { if (!present && self.current?.contains(document.activeElement)) (document.activeElement as HTMLElement)?.blur(); }, [present]);
@@ -174,6 +174,17 @@ function BeatLayer({ reduce, arrived, onArrive, children }: { reduce: boolean; a
     target.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // The next fact question replaces the last one in the same layer. Focus lost with the old one moves on.
+  const asked = useRef(step);
+  useEffect(() => {
+    if (asked.current === step) return;
+    asked.current = step;
+    const target = document.activeElement === document.body
+      ? self.current?.querySelector<HTMLElement>("h2, [data-testid=facts-recap] ~ button") : null;
+    if (!target) return;
+    if (target.tagName === "H2") target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+  }, [step]);
   return <motion.div ref={self} inert={!present} aria-hidden={present ? undefined : true}
     className="flex w-full flex-col items-center gap-4 outline-none"
     initial={reduce ? false : { opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}
@@ -458,7 +469,9 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       storedEligibility: serverHeldEligibility(mergeEligibility(stored), serverHeld),
       starter: writesFoods ? { status: foodAccess.status as "legacy" | "pilot", marks: starter.marks, plannedCount } : null,
     }, {
-      persistPlan: (s, st, now, deps, safety, reqId, held, opts) => persistCompleted(requestKey, s, st, now, deps, safety, reqId, held,
+      // Cuisines and foods to skip are no part of the target request, but a change to them still has to be saved.
+      persistPlan: (s, st, now, deps, safety, reqId, held, opts) => persistCompleted(
+        JSON.stringify([requestKey, settings.cuisines, settings.dietPrefs]), s, st, now, deps, safety, reqId, held,
         { ...opts, loadedDiet: base?.dietPrefs ?? null }),
       retryConstraints,
     });
@@ -590,7 +603,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         {COMPANION_UI_ENABLED && <motion.div layout="position" transition={reduce ? INSTANT : CONTAINER_ENTER} className={styles.guide}>
           <SproutGuide pose={guidePose} line={guidePose === "listening" ? "Sprout is listening to you." : meta.line} size={meta.size ?? 96} />
         </motion.div>}
-        <AnimatePresence mode="wait" initial={false}><BeatLayer key={beat} reduce={reduce} arrived={beatMoved} onArrive={scrollToTop}>{renderStream()}</BeatLayer></AnimatePresence>
+        <AnimatePresence mode="wait" initial={false}><BeatLayer key={beat} reduce={reduce} arrived={beatMoved} step={askingField} onArrive={scrollToTop}>{renderStream()}</BeatLayer></AnimatePresence>
       </div>
     </motion.div>
     {leaveError && <p role="alert" className="relative z-[1] px-4 text-center text-caption text-alert">{leaveError}</p>}

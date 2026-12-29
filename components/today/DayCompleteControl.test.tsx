@@ -98,3 +98,28 @@ describe("DayCompleteControl", () => {
     }
   });
 });
+
+describe("focus after the nudge and the failure notice (LOG-B5)", () => {
+  const nudged = async (fail = false) => {
+    const h = harness(LOGGED, fail);
+    render(<DayCompleteControl date={TODAY} today={TODAY} readDay={h.readDay} save={h.save}
+      checkNudge={vi.fn().mockResolvedValue(true)} nudgeSettleMs={0} />);
+    await settle(); fireEvent.click(box()); await screen.findByText(QUESTION);
+    return h;
+  };
+  it("returns to the checkbox after Mark anyway, Try again and both dismiss buttons", async () => {
+    const h = await nudged(true);
+    btn("Mark anyway").focus(); fireEvent.click(btn("Mark anyway"));
+    expect(document.activeElement).toBe(box());
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1)); await h.settle(); await screen.findByRole("alert");
+    btn("Try again").focus(); fireEvent.click(btn("Try again"));
+    expect(document.activeElement).toBe(box());
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2)); await h.settle(); await screen.findByRole("alert");
+    btn("Dismiss").focus(); fireEvent.click(btn("Dismiss"));
+    expect(document.activeElement).toBe(box()); cleanup();
+
+    await nudged();
+    btn("Dismiss").focus(); fireEvent.click(btn("Dismiss"));
+    expect(document.activeElement).toBe(box());
+  });
+});

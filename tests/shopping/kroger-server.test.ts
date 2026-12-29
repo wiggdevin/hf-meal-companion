@@ -241,7 +241,7 @@ describe("the sign-in", () => {
     const { url, setCookie } = await begin();
     expect([url.origin + url.pathname, url.searchParams.get("scope"), url.searchParams.get("redirect_uri")])
       .toEqual(["https://api.kroger.com/v1/connect/oauth2/authorize", "cart.basic:write", "https://app.test/api/shopping/kroger/callback"]);
-    expect(setCookie).toMatch(/HttpOnly; SameSite=Lax; Secure$/); expect(setCookie + String(url)).not.toMatch(/0000000000011|test-secret/); expect(calls).toEqual([]);
+    expect(setCookie).toMatch(/HttpOnly; SameSite=Lax; Secure$/); expect(setCookie, "gone when the browser closes").not.toMatch(/max-age|expires/i); expect(setCookie + String(url)).not.toMatch(/0000000000011|test-secret/); expect(calls).toEqual([]);
   });
   it("adds the products once, with the person's own token, and says how many", async () => {
     const { state, cookie } = await begin();
