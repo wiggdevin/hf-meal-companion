@@ -458,7 +458,9 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       storedEligibility: serverHeldEligibility(mergeEligibility(stored), serverHeld),
       starter: writesFoods ? { status: foodAccess.status as "legacy" | "pilot", marks: starter.marks, plannedCount } : null,
     }, {
-      persistPlan: (s, st, now, deps, safety, reqId, held, opts) => persistCompleted(requestKey, s, st, now, deps, safety, reqId, held,
+      // Cuisines and foods to skip are no part of the target request, but a change to them still has to be saved.
+      persistPlan: (s, st, now, deps, safety, reqId, held, opts) => persistCompleted(
+        JSON.stringify([requestKey, settings.cuisines, settings.dietPrefs]), s, st, now, deps, safety, reqId, held,
         { ...opts, loadedDiet: base?.dietPrefs ?? null }),
       retryConstraints,
     });

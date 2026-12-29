@@ -467,3 +467,18 @@ describe("lane 2: navigation and edits", () => {
     expect(m.reread).toHaveBeenCalled();
   });
 });
+
+describe("chat setup follow-ups", () => {
+  it("stores cuisines and foods to skip that changed after a failed save", async () => {
+    readyPilot(); m.flush.mockResolvedValueOnce(false); await fromDraft(false); await fTid("reward-plate-ready");
+    tap("Use this plan"); await screen.findByRole("alert");
+    fireEvent.click(within(tid("reward-answer-edits")).getByRole("button", { name: "Change cuisines" }));
+    await findTap("Just pick from the list"); tap("Italian"); tap("Next");
+    await fTid("reward-plate-ready"); await findTap(/^(Use this plan|Try again)$/);
+    await vi.waitFor(() => expect(m.replace).toHaveBeenCalledWith("/"));
+    expect(m.complete).toHaveBeenCalledTimes(2);
+    expect((m.complete.mock.calls[1][0] as { cuisines?: string[] }).cuisines).toEqual(["italian"]);
+    const ids = m.savePlan.mock.calls.map(([i]) => (i as { targetRequestId?: string }).targetRequestId);
+    expect(ids[1]).toBe(ids[0]);
+  });
+});
