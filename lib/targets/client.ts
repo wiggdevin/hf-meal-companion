@@ -160,7 +160,9 @@ async function sendRevision(
   } catch (error) {
     if (error instanceof AccountChanged || !isCurrent(h)) throw error;
     if (isFinalRefusal(error)) {
-      if (written) await restorePendingForOwner(h, h.userId, opts.requestId, previous);
+      // An earlier waiting entry would get the same adults-only answer, so none is put back.
+      if (written && error.code === "adult_only") await cancelPendingTargetRevision(opts.requestId, h);
+      else if (written) await restorePendingForOwner(h, h.userId, opts.requestId, previous);
       throw error;
     }
     if (opts.queue) {

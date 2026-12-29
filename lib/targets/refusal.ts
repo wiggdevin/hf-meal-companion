@@ -25,6 +25,14 @@ export class TargetMacroError extends TargetSaveRefusedError {
     this.name = "TargetMacroError";
   }
 }
+/** The server's own words for an account under 18. */
+export class TargetAdultError extends TargetSaveRefusedError {
+  constructor(message: string) {
+    super(422, "adult_only");
+    this.message = message;
+    this.name = "TargetAdultError";
+  }
+}
 /** A weigh-in met a target that this phone did not know yet. Not final: it can join that target. */
 export class TargetChangedError extends TargetSaveRefusedError {
   constructor(readonly revision: TargetRevision) {
@@ -33,8 +41,8 @@ export class TargetChangedError extends TargetSaveRefusedError {
   }
 }
 /** Final refusals never succeed on retry, so callers never queue them. */
-export const isFinalRefusal = (error: unknown): error is TargetFloorError | TargetMacroError =>
-  error instanceof TargetFloorError || error instanceof TargetMacroError;
+export const isFinalRefusal = (error: unknown): error is TargetSaveRefusedError =>
+  error instanceof TargetFloorError || error instanceof TargetMacroError || error instanceof TargetAdultError;
 const FLOORS: readonly string[] = ["kcal", "fat", "protein"];
 const DAY_TYPES: readonly string[] = ["training", "rest"];
 function floorErrorFrom(body: Record<string, unknown>): TargetFloorError | null {
@@ -63,6 +71,7 @@ export async function targetRefusal(h: AccountHandle, response: Response): Promi
     return new TargetMacroError(code, body.message);
   }
   if (code === "target_changed" && body?.revision && typeof body.revision === "object") return new TargetChangedError(body.revision as TargetRevision);
+  if (code === "adult_only" && typeof body?.message === "string" && body.message) return new TargetAdultError(body.message);
   return new TargetSaveRefusedError(response.status, code);
 }
 export const refusalMessage = (error: unknown, fallback: string): string =>
