@@ -57,7 +57,12 @@ export default function ShopView({ kroger = false }: { kroger?: boolean }) {
   useEffect(() => {
     if (!menuOpen) return;
     const onDoc = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // The menu's buttons go with it, so a keyboard inside it goes back to More.
+      if (menuRef.current?.contains(document.activeElement)) menuRef.current.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus({ preventScroll: true });
+      setMenuOpen(false);
+    };
     document.addEventListener("mousedown", onDoc); document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onKey); };
   }, [menuOpen]);

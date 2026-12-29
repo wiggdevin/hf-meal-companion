@@ -126,4 +126,10 @@ describe("Shop", () => {
     render(<ShopView />); fireEvent.click(more()); const kitchen = screen.getByRole("button", { name: "Your kitchen" });
     kitchen.focus(); fireEvent.click(kitchen); expect([openSheet(), document.activeElement === more()]).toEqual(["kitchen", true]);
   });
+
+  it("gives the keyboard back to More when Escape closes its menu", () => {
+    render(<ShopView />); fireEvent.click(more()); const kitchen = screen.getByRole("button", { name: "Your kitchen" });
+    kitchen.focus(); fireEvent.keyDown(kitchen, { key: "Escape" });
+    expect([more().getAttribute("aria-expanded"), document.activeElement === more()]).toEqual(["false", true]);
+  });
 });
