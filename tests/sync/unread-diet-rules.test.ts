@@ -179,13 +179,13 @@ describe("settings saved by another phone in the meantime", () => {
       expect(diet(server)).toEqual(saved ?? { flags: [] });
     });
 
-  it.each([["none", [], ["italian", "thai"]], ["another one", ["greek"], ["greek", "italian", "thai"]]])(
+  it.each([["none", [], ["italian", "southeast_asian"]], ["another one", ["mediterranean"], ["mediterranean", "italian", "southeast_asian"]]])(
     "keeps cuisines picked before the first save arrived, with %s saved elsewhere", async (_name, saved, cuisines) => {
       const server = casServer(null);
       await editSettings(h, () => ({ cuisines: ["italian"] }));
       await firstPull(server);
       await pushOutbox(h, { fetchFn: offline });
-      await editSettings(h, () => ({ cuisines: ["italian", "thai"] }));
+      await editSettings(h, () => ({ cuisines: ["italian", "southeast_asian"] }));
       server.moveTo({ ...FRESH_SETTINGS, rev: 1, cuisines: saved });
       await pullChanges(h, 0, { fetchFn: serverFetch(server) });
       await later(() => sync(server));
@@ -342,11 +342,11 @@ describe("a change that the app version before left unsent", () => {
 describe("a diet list that cannot be read", () => {
   const damaged = { flags: "vegan", text: "No animal foods" };
 
-  it.each<[string, () => Promise<unknown>]>([
-    ["the water unit", () => setWater({ unit: "ml" })],
-    ["the body profile", () => saveBodyProfile({ height_cm: 165 })],
-    ["a save that lists no rules", () => setFlags([])],
-  ])("stays as it is after %s, sent when the phone is back online, for each account", async (_name, edit) => {
+  it.each<[string, () => Promise<unknown>, Record<string, unknown>]>([
+    ["the water unit", () => setWater({ unit: "ml" }), { diet_prefs: { water: { unit: "ml" } } }],
+    ["the body profile", () => saveBodyProfile({ height_cm: 165 }), { height_cm: 165 }],
+    ["a save that lists no rules", () => setFlags([]), {}],
+  ])("stays as it is after %s, sent when the phone is back online, for each account", async (_name, edit, saved) => {
     const [a, b] = [casServer(withDiet(damaged)), casServer(withDiet(SAVED))];
     h = await resetTestAccount(USER_A);
     await sync(a, 1);
@@ -358,6 +358,7 @@ describe("a diet list that cannot be read", () => {
     h = await resetTestAccount(USER_A);
     await later(() => sync(a));
     expect(diet(a)).toMatchObject(damaged);
+    expect(a.row()).toMatchObject(saved);
   });
 
   it("is replaced when the person picks a rule", async () => {
@@ -399,12 +400,12 @@ describe("clearing every diet preference", () => {
 });
 
 describe("a list changed before the saved settings were read", () => {
-  const stored = { ...withDiet(SAVED), cuisines: ["italian"], companions_hidden: ["dragon"] };
+  const stored = { ...withDiet(SAVED), cuisines: ["italian"], companions_hidden: ["blueberry"] };
 
   it.each<[string, Record<string, string[]>[], string[], string[]]>([
-    ["adds a pick", [{ cuisines: ["thai"], companions_hidden: ["sprout"] }], ["italian", "thai"], ["dragon", "sprout"]],
-    ["keeps the saved picks for an empty list", [{ cuisines: [], companions_hidden: [] }], ["italian"], ["dragon"]],
-    ["takes back its own pick", [{ cuisines: ["thai", "greek"] }, { cuisines: ["greek"] }], ["italian", "greek"], ["dragon"]],
+    ["adds a pick", [{ cuisines: ["southeast_asian"], companions_hidden: ["sprout"] }], ["italian", "southeast_asian"], ["blueberry", "sprout"]],
+    ["keeps the saved picks for an empty list", [{ cuisines: [], companions_hidden: [] }], ["italian"], ["blueberry"]],
+    ["takes back its own pick", [{ cuisines: ["southeast_asian", "mediterranean"] }, { cuisines: ["mediterranean"] }], ["italian", "mediterranean"], ["blueberry"]],
   ])("%s, sent when the phone is back online, for each account", async (_name, edits, cuisines, hidden) => {
     const [a, b] = [casServer(stored), casServer(stored)];
     h = await resetTestAccount(USER_A);
@@ -412,10 +413,22 @@ describe("a list changed before the saved settings were read", () => {
     await expect(pullChanges(h, undefined, { fetchFn: offline })).rejects.toThrow();
     h = await resetTestAccount(USER_B);
     await sync(b, 1);
-    expect(b.row()).toMatchObject({ cuisines: ["italian"], companions_hidden: ["dragon"] });
+    expect(b.row()).toMatchObject({ cuisines: ["italian"], companions_hidden: ["blueberry"] });
     h = await resetTestAccount(USER_A);
     await sync(a);
     expect(a.row()).toMatchObject({ cuisines, companions_hidden: hidden });
+  });
+
+  it.each<[string, number, string[], string[], string[]]>([
+    ["keeps the saved pick when a pick is added and then every one is cleared", 4, ["italian", "korean"], [], ["italian"]],
+    ["takes back a pick that was added and taken off again", 4, ["southeast_asian", "mediterranean"], ["mediterranean"], ["italian", "mediterranean"]],
+    ["takes back a pick made on the row this phone had read", 5, ["italian", "korean"], ["italian"], ["italian"]],
+  ])("with two changes waiting, %s", async (_name, rev, first, second, cuisines) => {
+    const server = casServer({ ...stored, rev: 5 });
+    await setCursor(h, 1);
+    for (const picks of [first, second]) await enqueueLegacy(h, { ...stored, cuisines: picks }, { base_rev: rev });
+    await sync(server);
+    expect(server.row()?.cuisines).toEqual(cuisines);
   });
 });
 

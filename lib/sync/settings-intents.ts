@@ -212,7 +212,7 @@ export const settingsMirror = (state: SettingsBaseline | null, sent: SettingsOp 
 export function looseRecovery(row: SettingsRow, queued: readonly SettingsOp[]): SettingsIntent[] {
   let intents: SettingsIntent[] = [];
   // Without a baseline a queued diet or list is compared with the write before it. Only a write on this very row can be compared
-  // with the row; else a list adds to the saved one, and an empty list changes nothing.
+  // with the row; else the newest list adds to the saved one, and an empty list changes nothing.
   const onRow = queued[0]?.base_rev === row.rev, now: SettingsRow = { ...row };
   const shown: SettingsRow = onRow ? { ...row } : {};
   for (const op of queued) {
@@ -221,8 +221,9 @@ export function looseRecovery(row: SettingsRow, queued: readonly SettingsOp[]): 
       const diet = key === "diet_prefs";
       if (!has(payload, key) || (diet && !isObj(row.diet_prefs))) continue;
       const sent = payload[key] ?? (diet ? {} : []);
-      payload[key] = now[key] = applyIntent(now[key], editIntent(key, shown[key], sent));
-      shown[key] = sent;
+      const onlyAdds = !diet && !onRow;
+      payload[key] = applyIntent(onlyAdds ? row[key] : now[key], editIntent(key, shown[key], sent));
+      if (!onlyAdds) [now[key], shown[key]] = [payload[key], sent];
     }
     intents = foldQueued(row, intents, payload, (op.intents ?? []).filter((i) => isIntent(i) && i.fill));
   }
