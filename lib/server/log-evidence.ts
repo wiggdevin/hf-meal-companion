@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LogItemInput } from "@/lib/log/contract";
 import type { PolicyEvidence } from "@/lib/policy/constraints";
+import { avoidMarkedRefs, refIdsByCatalogFood } from "@/lib/server/catalog";
 import { labelPolicyEvidence, LABEL_FOOD_PLACEHOLDER_REF, type LabelFoodInput } from "@/lib/server/log-label-food";
 import { pushMap, queryRows } from "@/lib/server/log-shared";
 import { fetchAllChunked } from "@/lib/server/paged-read";
@@ -30,25 +31,38 @@ export async function activeRevisionsByFood(client: SupabaseClient, catalogFoodI
   return byFood;
 }
 export async function evidenceForItems(
-  client: SupabaseClient, items: LogItemInput[], label: LabelFoodInput | null,
-): Promise<PolicyEvidence[]> {
+  client: SupabaseClient, items: LogItemInput[], label: LabelFoodInput | null, avoidRefIds: readonly string[] = [],
+): Promise<(PolicyEvidence & { avoidUnread?: true })[]> {
   const real = items.filter((i) => i.food_ref_id !== LABEL_FOOD_PLACEHOLDER_REF);
   const pinned = [...new Set(real.filter((i) => i.food_revision_id != null).map((i) => i.food_revision_id as number))];
-  const unpinnedRefs = [...new Set(real.filter((i) => i.food_revision_id == null).map((i) => i.food_ref_id))];
-  const refs = new Map(unpinnedRefs.length
-    ? (await queryRows<{ id: string } & RefRow>(client.from("food_refs").select("id, kind, user_food_id, catalog_food_id").in("id", unpinnedRefs)))
-      .map((r) => [r.id, { kind: r.kind, user_food_id: r.user_food_id, catalog_food_id: r.catalog_food_id }]) : []);
-  const refRows = [...refs.values()];
-  const activeByFood = await activeRevisionsByFood(client, [...new Set(
-    refRows.filter((r) => r.kind === "catalog" && r.catalog_food_id != null).map((r) => r.catalog_food_id as number))]);
-  const userFoodIds = [...new Set(refRows.filter((r) => r.kind === "user" && r.user_food_id != null).map((r) => r.user_food_id as string))];
   const realRefIds = [...new Set(real.map((i) => i.food_ref_id))];
-  const [tagsByRevision, userRows, prefRows] = await Promise.all([
+  const unpinnedIds = new Set(real.filter((i) => i.food_revision_id == null).map((i) => i.food_ref_id));
+  const pinnedOnly = new Set(realRefIds.filter((id) => !unpinnedIds.has(id)));
+  const readRefs = async (ids: Set<string>) => ids.size
+    ? queryRows<{ id: string } & RefRow>(client.from("food_refs").select("id, kind, user_food_id, catalog_food_id").in("id", [...ids])) : [];
+  // A pinned item has its tags without its ref. A failed read there only leaves the mapped marks unread, so a saved draft still replays.
+  const [unpinnedRows, pinnedRows] = await Promise.all([readRefs(unpinnedIds), readRefs(pinnedOnly).catch(() => null)]);
+  const refs = new Map([...unpinnedRows, ...(pinnedRows ?? [])]
+    .map((r) => [r.id, { kind: r.kind, user_food_id: r.user_food_id, catalog_food_id: r.catalog_food_id }]));
+  const refRows = [...refs.values()];
+  const catalogIdsOf = (rows: (RefRow | undefined)[]) => [...new Set(
+    rows.flatMap((r) => r?.kind === "catalog" && r.catalog_food_id != null ? [r.catalog_food_id] : []))];
+  const unpinnedRefs = [...unpinnedIds].map((id) => refs.get(id));
+  const [activeByFood, mapped] = await Promise.all([
+    activeRevisionsByFood(client, catalogIdsOf(unpinnedRefs)),
+    // An Avoid mark on an own food mapped to the same catalog food counts for the catalog item too.
+    refIdsByCatalogFood(client, catalogIdsOf(refRows)),
+  ]);
+  const userFoodIds = [...new Set(unpinnedRefs.flatMap((r) => r?.kind === "user" && r.user_food_id != null ? [r.user_food_id] : []))];
+  const otherRefIds = [...new Set([...mapped.byFood.values()].flat())].filter((id) => !realRefIds.includes(id));
+  const [tagsByRevision, userRows, prefRows, otherMarks] = await Promise.all([
     allergenTagsByRevision(client, [...new Set([...pinned, ...[...activeByFood.values()].flat()])]),
     userFoodIds.length ? queryRows<UserFoodRow>(client.from("user_foods")
       .select("id, name, brand, kind, ingredients_text, allergen_tags").in("id", userFoodIds)) : Promise.resolve([]),
     realRefIds.length ? queryRows<{ food_ref_id: string; status: "eats" | "avoid" }>(
       client.from("user_food_prefs").select("food_ref_id, status").in("food_ref_id", realRefIds)) : Promise.resolve([]),
+    // A failure here only leaves the mapped marks unread; the rest of the evidence still counts.
+    avoidMarkedRefs(client, otherRefIds).catch(() => null),
   ]);
   const byUserFood = new Map(userRows.map((r) => [r.id, { allergenTags: r.allergen_tags ?? [], foodName: r.name ?? null,
     ingredientsText: r.ingredients_text ?? null, ingredientsTextIsLabel: r.kind === "label_scan", foodBrand: r.brand ?? null }]));
@@ -62,10 +76,15 @@ export async function evidenceForItems(
   };
   return items.map((item) => {
     const pref = prefs.get(item.food_ref_id) ?? null;
-    const base = { foodRefId: item.food_ref_id, category: null, onEatsList: pref === "eats", onAvoidList: pref === "avoid" };
+    const ref = refs.get(item.food_ref_id);
+    const catalogFoodId = ref?.kind === "catalog" ? ref.catalog_food_id : null;
+    const onAvoidList = pref === "avoid" || (catalogFoodId != null
+      && (mapped.byFood.get(catalogFoodId) ?? []).some((id) => avoidRefIds.includes(id) || prefs.get(id) === "avoid" || otherMarks?.has(id)));
+    const base = { foodRefId: item.food_ref_id, category: null, onEatsList: pref === "eats" && !onAvoidList, onAvoidList,
+      ...((pinnedRows === null && pinnedOnly.has(item.food_ref_id)) || ((mapped.failed || !otherMarks) && catalogFoodId != null)
+        ? { avoidUnread: true as const } : {}) };
     if (item.food_ref_id === LABEL_FOOD_PLACEHOLDER_REF) return { ...base, ...fromLabel };
     if (item.food_revision_id != null) return { ...base, allergenTags: tagsByRevision.get(item.food_revision_id) ?? null };
-    const ref = refs.get(item.food_ref_id);
     const own = ref?.kind === "user" && ref.user_food_id ? byUserFood.get(ref.user_food_id) : undefined;
     // Packaged follows label_scan status regardless of whether brand is blank.
     return { ...base, allergenTags: tagsForRef(ref), ...(own ? { ...own, packaged: own.ingredientsTextIsLabel } : {}) };
