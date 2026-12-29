@@ -89,7 +89,7 @@ import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
 import { buildCompletedSettings, createOnboardingState, onboardingReducer } from "@/lib/profile/onboarding-state";
 import { todayIso } from "@/lib/settings/date";
-import { defaultSettings, updateDay } from "@/lib/store";
+import { defaultSettings, loadStore, saveStore, updateDay } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 import { allEatsMarks, answeredProfile } from "./_helpers";
 
@@ -236,6 +236,21 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     }
     await waitNav(); expect(h.persist.done).toHaveBeenCalledTimes(1);
     if (mode !== "rules") expect(h.sync.flushOutboxNow).toHaveBeenCalledTimes(2);
+  });
+
+  it("chooses the foods again when a rule reaches the phone while the plan is saving", async () => {
+    const before = loadStore();
+    h.starter.marks = Object.fromEntries(h.starter.choices.map((c) => [c.id, "eats"]));
+    h.starter.reread.mockImplementation(async () =>
+      h.starter.choices.filter((c) => c.id !== "p1" || !loadStore().settings.dietPrefs?.flags.includes("no_eggs")));
+    h.persist.done.mockImplementationOnce(async () => {
+      const settings = { ...before.settings, dietPrefs: { text: "", flags: ["no_eggs"] } };
+      saveStore({ ...before, settings });
+      return { settings, constraintsSaved: true };
+    });
+    openFlow(); click("Use this plan"); await waitAlert("A rule just changed");
+    expect(h.starter.persistSel).not.toHaveBeenCalled();
+    saveStore(before); h.starter.marks = {};
   });
 
   it("does not finish before the marks that were taken off are saved, and saves the plan once", async () => {

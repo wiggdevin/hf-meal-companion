@@ -13,7 +13,7 @@ import { createOnboardingState, missingProfileFields, normalizePreferenceFlags, 
 import { AdultOnlyError, paceAllowed, safetyConditionEntries } from "@/lib/profile/rate-eligibility";
 import { TargetSaveRefusedError } from "@/lib/targets/client";
 import { todayIso } from "@/lib/settings/date";
-import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING, planWeighInKg } from "@/lib/profile/onboarding-client";
+import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING, planWeighInKg, starterRules } from "@/lib/profile/onboarding-client";
 import { classifyDietaryPreferences, createPreferenceClassifier, type PreferenceClassifier, type PrefsResponse } from "@/lib/profile/prefs-client";
 import type { DietaryTextOffer } from "@/components/ui/DietaryTextHint";
 import { parseCookingEffort, type CookingEffort } from "@/lib/sync/user-settings";
@@ -244,7 +244,7 @@ export default function OnboardingFlow({
     return { marks, choices: fresh };
   }
   async function writeFoods(foods: { marks: Record<string, StarterMark>; choices: Starter[] }) {
-    if (Object.keys(foods.marks).length > 0) await persistStarterSelection(foods.marks, foods.choices, undefined, "reviewed", currentState.flags);
+    if (Object.keys(foods.marks).length > 0) await persistStarterSelection(foods.marks, foods.choices, undefined, "reviewed", starterRules(currentState));
     await starter.saveUnticked();
     persistence.markFoodsSaved();
   }
@@ -258,6 +258,7 @@ export default function OnboardingFlow({
       const access = await foodAccess.revalidate();
       if (access === "review" || access === "unavailable" || access === "checking") throw new Blocked("Couldn’t verify your food rules. Go back to Foods and retry.");
       if (access === "legacy" && !starterSelectionReady) throw new Blocked("Go back to Foods and choose foods for your plan.");
+      const rules = starterRules(currentState).length;
       const foods = access === "legacy" && !foodsSatisfied ? await preflightFoods() : null;
       let result: Awaited<ReturnType<typeof persistence.persistCompleted>>;
       try {
@@ -271,7 +272,8 @@ export default function OnboardingFlow({
       if (tribe) void persistTribeBestEffort(tribe);
       if (access === "pilot") { foodsSatisfied = true; persistence.markFoodsSaved(); }
       if (!result.constraintsSaved) throw new Blocked(LEGACY_CONSTRAINT_WARNING);
-      if (foods) { await writeFoods(foods); foodsSatisfied = true; }
+      // A rule that arrived while the plan was saving: the foods are checked against it before they are written.
+      if (foods) { await writeFoods(starterRules(currentState).length > rules ? await preflightFoods() : foods); foodsSatisfied = true; }
     } else if (!persistence.constraintsSaved && !await persistence.retryConstraints(currentState.flags)) {
       throw new Blocked(LEGACY_CONSTRAINT_WARNING);
     }

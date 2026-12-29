@@ -8,6 +8,7 @@ import { loadRuleReview } from "@/lib/rule-review-client";
 import { fetchProfileInstances } from "@/lib/profile/instances-client";
 import { initialStarterSelection, starterChoices, starterForName, type Starter, type StarterMark } from "@/lib/foods/starter";
 import { setFoodMembership } from "@/lib/foods/prefs-client";
+import { starterRules } from "@/lib/profile/onboarding-client";
 import { projectedConstraintProfile, type OnboardingState, type PreferenceFlag } from "@/lib/profile/onboarding-state";
 
 const RULES_ERROR = "Couldn’t verify your food rules. Retry when you’re online.";
@@ -51,7 +52,7 @@ export function useStarterStep(
   const [tapped, setTapped] = useState<Record<string, StarterMark>>({});
   const [error, setError] = useState<string | null>(null); const [revision, setRevision] = useState(0);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
-  const step = state?.step; const flags = state?.flags.join("|") ?? ""; const text = state?.prefsText ?? "";
+  const step = state?.step; const flags = state ? starterRules(state).join("|") : ""; const text = state?.prefsText ?? "";
   const makeKey = (userId: string, rev: number, pKey = pendingKey) => `${userId}\0${flags}\0${text}\0${pKey}\0${rev}`;
 
   useEffect(() => {
@@ -83,7 +84,7 @@ export function useStarterStep(
     const h = currentAccountOrNull();
     if (!h) return null;
     let res: Awaited<ReturnType<typeof fetchStarterData>> | null;
-    try { res = await fetchStarterData(h, flags ? flags.split("|") : [], pendingOverride ?? (pendingKey ? pendingKey.split("\u0001") : [])); }
+    try { res = await fetchStarterData(h, state ? starterRules(state) : [], pendingOverride ?? (pendingKey ? pendingKey.split("\u0001") : [])); }
     catch { res = null; }
     if (currentAccountOrNull()?.userId !== h.userId) return null;
     if (!res?.ok) { setError(RULES_ERROR); setChoices(null); return null; }

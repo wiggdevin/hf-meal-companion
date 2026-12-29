@@ -22,6 +22,12 @@ import { eligibilityFromSafetyAnswers, RATE_HOLDS, safetyConditionEntries, type 
 import { buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags, normalizePreferenceFlags, type OnboardingState,
   PREFERENCE_FLAGS, type PlanField, type PreferenceFlag, parsedWeightKg, weightLbFor } from "./onboarding-state";
 
+/** The rules setup shows, and any that reached this phone since it opened and were not switched off here. */
+export function starterRules(state: Pick<OnboardingState, "flags" | "savedFlags" | "userOverrides">): PreferenceFlag[] {
+  const late = normalizePreferenceFlags(loadStore().settings.dietPrefs?.flags)
+    .filter((f) => !state.savedFlags?.includes(f) && state.userOverrides[f] !== false);
+  return [...new Set([...state.flags, ...late])];
+}
 export type OnboardingSaveMode = "complete" | "skip";
 export const CONSTRAINTS_UNAVAILABLE = "constraints_unavailable" as const;
 export const CONSTRAINT_SAVE_WARNING = "Your allergy rules didn’t save. Try again.";

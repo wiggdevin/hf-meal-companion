@@ -73,6 +73,21 @@ describe("useOnboardingFoodAccess", () => {
 });
 
 describe("useStarterStep", () => {
+  it("offers no food that a rule saved on another phone takes out, unless it was switched off here", async () => {
+    const store = loadStore();
+    saveStore({ ...store, settings: { ...store.settings, dietPrefs: { text: "", flags: ["no_eggs"] } } }, { silent: true });
+    const eggs = async (userOverrides: Record<string, boolean>) => {
+      const { result } = renderHook(() => useStarterStep({ ...createOnboardingState(defaultSettings(), 4), userOverrides }));
+      await waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+      let fresh: Awaited<ReturnType<typeof result.current.reread>>;
+      await act(async () => { fresh = await result.current.reread(); });
+      cleanup();
+      return fresh!.some((i) => i.id === "egg-white");
+    };
+    expect([await eggs({}), await eggs({ no_eggs: false })]).toEqual([false, true]);
+    saveStore(store, { silent: true });
+  });
+
   it("stays idle when disabled, retains marks across steps, rereads exclusions/pending safety, and projects flags", async () => {
     const initial = createOnboardingState(defaultSettings(), 4);
     const idle = renderHook(() => useStarterStep(initial, false));
