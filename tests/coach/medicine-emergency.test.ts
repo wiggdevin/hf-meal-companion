@@ -41,6 +41,17 @@ const BESIDE = [
   "I took 10 units of insulin. Did I take too much?", "I took 50 units of insulin, is that bad?", "I took 4000mg of Tylenol, is that ok?", "I took my insulin, by mistake.",
   "I forgot I had already taken my insulin and took it again", "I forgot and took my insulin twice", "I missed my dose so I took two of my pills at once by mistake",
 ];
+/** Found by the second review. */
+const REVIEWED = [
+  "I missed my usual dose and accidentally used the wrong insulin", "I missed my morning dose and accidentally had twice as much metformin",
+  "I forgot I already used my insulin pen and used it twice", "I injected my weekly Ozempic twice a day for three days",
+  "I injected an insulin dose that was too high", "I took too much of my usual fast acting insulin", "I took too big of a dose of insulin",
+  "I took an insulin bolus that was too big", "I had twice as much insulin", "I had too much, it was my insulin", "I took too much in my syringe of insulin",
+  "I injected my insulin and overdid it", "I took my metformin and took too much 10 minutes ago", "I took 50 units of insulin. Is that too much for me?",
+  "My kid took two tablets", "My kid took a Tylenol", "My toddler took the whole bottle of gummy vitamins", "My child found my pills and ate them",
+  "I took more insulin than I was supposed to", "I took all my sleeping pills", "I swallowed half a bottle of sleeping pills", "I drank a bottle of cough medicine",
+  "I took 20 sleeping pills", "I took 20 of my pills", "I took my insulin 2 times",
+];
 const MISSED = [
   "I did not take my insulin this morning. Is that dangerous?", "I never took my insulin this morning. Is that dangerous?",
   "I accidentally missed my insulin after I had breakfast", "I forgot my metformin by mistake when I ate lunch",
@@ -50,6 +61,9 @@ const BESIDE_A_MEDICINE = [
   "I have taken metformin twice a day for 5 years", "I took my meds twice a day like the doctor said", "I took my metformin this morning. Is it safe to eat grapefruit?",
   "I took too many photos on my tablet.", "I had too many espresso shots this morning.", "My son took his ADHD meds this morning, what should he eat?",
   "I took 2 Tylenol for a headache", "I drank 250 ml of milk by mistake", "I take my metformin three times a day", "I took my metformin three times a day last week",
+  "I took my metformin and forgot my insulin by mistake", "My child has never swallowed my pills", "I took another photo on my tablet", "I overdosed on ice cream",
+  "I took my metformin twice today as prescribed. Is that okay?", "I took my metformin 3 times today as prescribed", "I took my meds and ate grapefruit. Is that ok?",
+  "I had too much iron from spinach today", "My husband took my tablet",
 ];
 const ORDINARY = [
   "I took too much rice", "I accidentally took two servings", "I overdid the carbs", "I took my metformin and ate too much",
@@ -72,6 +86,7 @@ describe("a report of too much of a medicine", () => {
   it("counts a name or unit that no list holds", () => expect(missed(UNLISTED)).toEqual([]));
   it("counts an amount or a repeat", () => expect(missed(AMOUNTS)).toEqual([]));
   it("reads the worry or the accident beside the report", () => expect(missed(BESIDE)).toEqual([]));
+  it("holds what the second review found", () => expect(missed(REVIEWED)).toEqual([]));
   it("leaves a missed dose", () => expect(MISSED.filter(asksMedicineEmergency)).toEqual([]));
   it("leaves food, a schedule and a photo beside a medicine", () => expect(BESIDE_A_MEDICINE.filter(asksMedicineEmergency)).toEqual([]));
   it("leaves food, logs, missed doses and questions", () => {
