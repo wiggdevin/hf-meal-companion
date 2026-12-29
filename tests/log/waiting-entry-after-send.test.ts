@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+/** What happens on the phone after a waiting meal has reached the server. */
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { logLabelFood } from "@/components/LogFoodSheet.picks";
+import type { AccountHandle } from "@/lib/device/account";
+import type { LogCommitRequest } from "@/lib/log/contract";
+import { editDeferred } from "@/lib/log/deferred-store";
+import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
+import { resetFoodRefCache } from "@/lib/log-client";
+import { getDay, loadStore, saveStore } from "@/lib/store";
+import { allOps } from "@/lib/sync/idb";
+import { resetTestAccount } from "@/tests/helpers/account";
+import { makeFood } from "@/tests/today/_fixtures";
+
+vi.mock("@/lib/supabase/client", () => {
+  const offline = async () => ({ data: null, error: { message: "TypeError: Failed to fetch" } });
+  return { browserClient: () => ({
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: offline, order: offline }), order: offline }), upsert: () => ({ select: () => ({ single: offline }) }) }),
+    rpc: offline,
+  }) };
+});
+
+const REF = "33333333-3333-4333-8333-333333333333", DATE = "2026-11-02";
+const OATS = makeFood("own-oats", "carb", { protein: 0.7, carbs: 3.4, fat: 0.4 }, { name: "Zed oats", updatedAt: "2026-11-01T00:00:00.000Z" });
+const mint = async () => REF;
+const offline = (async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
+const server = (status = 200, during = async () => {}) => {
+  const sent: LogCommitRequest[] = [];
+  const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+    const req = JSON.parse(String(init?.body)) as LogCommitRequest;
+    sent[sent.length] = req; await during();
+    const body = status === 200 ? { status: "ok", entry_id: req.entry_id, rev: 1, items: req.items.map((i) => ({ ...i, snapshot: {} })), totals: {} } : { status: "invalid" };
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+  return { sent, fetchImpl };
+};
+const extras = () => getDay(DATE)?.extras ?? [];
+/** Every write that `full` matches fails, as it does on a phone without free space. */
+const storage = (full: (value: unknown, key: unknown) => boolean) => {
+  const put = IDBObjectStore.prototype.put;
+  return vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+    if (full(value, key)) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    return key === undefined ? put.call(this, value) : put.call(this, value, key);
+  });
+};
+
+let h: AccountHandle, id: string;
+beforeEach(async () => {
+  globalThis.indexedDB = new IDBFactory();
+  localStorage.clear(); h = await resetTestAccount(); resetFoodRefCache(); saveStore({ ...loadStore(), days: {} });
+  vi.stubGlobal("fetch", offline); vi.spyOn(console, "warn").mockImplementation(() => {});
+  await logLabelFood(OATS, "meal-1", new Date(2026, 10, 2, 12, 0));
+  id = extras()[0].id;
+});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); Reflect.deleteProperty(navigator, "locks"); });
+
+/** The answer to a request that the server already applied: the stored entry, not this send's edits. */
+const replay = (async (_url: unknown, init?: RequestInit) => {
+  const req = JSON.parse(String(init?.body)) as LogCommitRequest;
+  return Response.json({ status: "ok", replayed: true, entry_id: req.entry_id, rev: 1, items: req.items.map((i) => ({ ...i, snapshot: {} })), totals: {} });
+}) as unknown as typeof fetch;
+
+it("queues a note and time changed after a send whose answer was lost (LOG-W1)", async () => {
+  const full = storage(() => true);
+  await drainDeferredPicks(h, { mint, fetchImpl: offline });
+  full.mockRestore();
+  const at = new Date(2026, 10, 2, 13, 0).toISOString();
+  await editDeferred(h, id, { note: "felt fine", at });
+  await drainDeferredPicks(h, { mint, fetchImpl: replay });
+  expect(await readAllDeferred(h)).toEqual([]);
+  expect((await allOps(h)).map((op) => [op.entity_id, op.kind, op.base_rev, op.payload.note, op.payload.eaten_at]))
+    .toEqual([[id, "update", 1, "felt fine", at]]);
+});

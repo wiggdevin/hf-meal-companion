@@ -8,7 +8,10 @@ import { announceLog, unsavedRequest } from "@/lib/log/pending";
 import { localOnlyCard, preparePickedCommit, provisionalPickedEntry, type CatalogRefResolver, type NotSent, type PickedCommit, type PickedCommitInput, type RefMinter } from "@/lib/log/picked-commit";
 import { deferredKey as keyFor, patchDeferred, readAllDeferred, readDeferred, takeDeferred, type DeferredEdits, type DeferredPickedCommit } from "@/lib/log/deferred-store";
 import { removeExtra, updateExtra, upsertExtra } from "@/lib/store";
-import { deleteMeta, putMeta } from "@/lib/sync/idb";
+import { deleteMeta, getRow, putMeta } from "@/lib/sync/idb";
+import { enqueueWithRow } from "@/lib/sync/outbox";
+import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
+import type { LogCommitRequest } from "@/lib/log/contract";
 import type { LoggedFood } from "@/lib/types";
 
 export { deferredEntryIds, forgetDeferred, readAllDeferred, readDeferred, refusedDeferred, type DeferredPickedCommit } from "@/lib/log/deferred-store";
@@ -53,6 +56,19 @@ export async function commitOrDeferPickedFoods(input: PickedCommitInput & { fetc
   return { status: "sent", date: prepared.date, entry: prepared.entry, result };
 }
 
+/** The server already holds this entry as `sent`, so what was edited since goes as its own update. */
+async function queueEdits(h: AccountHandle, entryId: string, edits: DeferredEdits | undefined, sent: LogCommitRequest): Promise<void> {
+  if (!edits || (edits.note === undefined && !edits.at)) return;
+  const row = await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined;
+  if (!row || !isCompleteEntryRow(row)) throw new Error("The entry is not ready for editing.");
+  const payload = { ...serverFields(row), id: entryId, ...(edits.note === undefined ? {} : { note: edits.note || null }), ...(edits.at ? { eaten_at: edits.at, tz: edits.tz ?? sent.tz } : {}) };
+  // Based on the entry as it was first stored, so a change made elsewhere since is merged and not replaced.
+  await enqueueWithRow(h, { ...payload, rev: 2 }, {
+    op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entryId, kind: "update", base_rev: 1, payload, client_ts: new Date().toISOString(),
+    note_base: sent.note?.trim() || null, base_fields: { eaten_at: sent.eaten_at, local_date: sent.local_date, tz: sent.tz },
+  });
+}
+
 export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = {}): Promise<DrainReport> {
   const now = opts.now ?? Date.now();
   const report: DrainReport = { committed: [], refused: [], waiting: [] };
@@ -91,6 +107,7 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
       }
       return;
     }
+    if (result.status === "ok" && result.replayed) await queueEdits(h, record.entryId, edits, prepared.req);
     try { await deleteMeta(h, keyFor(record.entryId)); } catch (e) { rethrowAccountChanged(e); }
     report.committed.push({ entryId: record.entryId, result });
   });
