@@ -9,6 +9,7 @@ import type { DraftItem, ProposeRequest, ProposeResponse, SignRequest, SignRespo
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry, type CommitResult } from "@/lib/log-commit-client";
 import type { LogCommitRequest } from "@/lib/log/contract";
+import type { SanityAnnotation } from "@/lib/log/sanity-types";
 import type { SlotId } from "@/lib/types";
 import { draftCard } from "@/lib/capture/draft-card";
 import { LABEL_FOOD_PLACEHOLDER_REF, labelFoodBody, labelItemSeq } from "@/lib/capture/label-food";
@@ -111,8 +112,13 @@ export const applyEdits = (items: DraftItem[], edits: DraftEdits): EditedItem[] 
   const chosen = swapped ? item.alternatives.find((alt) => alt.foodRefId === edit.foodRefId) : undefined;
   const swapGrams = edit.grams === undefined ? chosen?.grams : undefined;
   const grams = edit.grams ?? swapGrams ?? item.grams, changed = grams !== item.grams || swapped;
+  const { sanity } = item as DraftItem & { sanity?: SanityAnnotation };
+  // A size notice goes only when the grams alone show it no longer holds. No kcal is known here, so a kcal one stays.
+  const stale = changed && sanity ? { sanity: { ...sanity, warnings: sanity.warnings.filter((w) => w.kind !== "portion"
+    || (w.level === "tiny" ? grams < 2 : w.level === "implausible" ? grams >= 2000 || w.message.includes("kcal")
+      : w.level.endsWith("large") ? grams >= Math.min(item.grams, 2000) : grams <= item.grams)) } } : {};
   return {
-    ...item, label: edit.label ?? item.label, foodRefId: edit.foodRefId ?? item.foodRefId,
+    ...item, ...stale, label: edit.label ?? item.label, foodRefId: edit.foodRefId ?? item.foodRefId,
     catalogFoodRevisionId: swapped ? (edit.catalogFoodRevisionId ?? null) : (edit.catalogFoodRevisionId ?? item.catalogFoodRevisionId),
     grams, qty: swapGrams !== undefined ? grams : edit.qty ?? (changed ? grams : item.qty),
     unit: edit.unit ?? (changed ? "g" : item.unit),
