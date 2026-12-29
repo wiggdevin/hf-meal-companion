@@ -44,7 +44,7 @@ const allergenFindingSchema = z.object({ allergen: str(80), outcome: z.enum(["pr
 const policyVerdictSchema = z.object({
   verdict: z.enum(["allowed", "blocked", "unverified"]), reason: optStr(200),
   marks: z.array(policyMarkSchema).max(40).optional(),
-  allergens: z.array(allergenFindingSchema.extend({ checkable: z.boolean() })).max(20).optional(),
+  allergens: z.array(allergenFindingSchema.extend({ checkable: z.boolean() })).max(64).optional(),
 });
 const portionSchema = z.object({ id: z.number().int(), description: str(160), gramWeight: z.number().positive(), isDefault: z.boolean() });
 const barcodeMatchSchema = z.object({
@@ -82,7 +82,7 @@ export const proposeDraftSchema = z.object({
   draftId: idStr, method: z.enum(["text", "voice", "label", "photo"]), items: z.array(draftItemSchema).max(20),
   labelFood: z.object({
     name: str(160), brand: optStr(120), per100g: per100gRec, ingredientsText: optStr(4000),
-    allergenTags: z.array(z.string().max(80)), allergenWarnings: z.array(allergenFindingSchema).max(20).optional(),
+    allergenTags: z.array(z.string().max(80)), allergenWarnings: z.array(allergenFindingSchema).max(64).optional(),
   }).optional(),
   notes: z.array(z.string().max(200)).max(10), spend: z.object({ usedToday: nonNegInt, softCap: nonNegInt }),
   timings: z.object({ model: z.number().min(0), ground: z.number().min(0) }).optional(), provenance: provenanceSchema.optional(),
