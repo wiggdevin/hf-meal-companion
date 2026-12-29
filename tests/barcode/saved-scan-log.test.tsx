@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** A scanned food can be logged offline with the food reference saved by its scan. */
+/** The reference a scan saved does not pin the revision the server will compute from, so it does not log a food offline. */
 import "fake-indexeddb/auto";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import LogFoodSheet from "@/components/LogFoodSheet";
 import { toCachedRevision } from "@/lib/barcode/client";
 import { rememberScan } from "@/lib/barcode/scan-cache";
 import { currentAccountOrNull } from "@/lib/device/account";
+import { resolveFoodRef } from "@/lib/log-client";
 import { allOps } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { BASE_MATCH, GTIN } from "./_helpers";
@@ -35,16 +36,16 @@ beforeEach(async () => {
 });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-it("logs a saved scan once, with the food reference the scan saved", async () => {
+it("holds Log for a saved scan when the server cannot give its food reference", async () => {
   const onAdd = vi.fn();
   await rememberScan(GTIN, toCachedRevision(BASE_MATCH, GTIN));
   render(<LogFoodSheet mode="food" mine={{}} slot="meal-1" onAdd={onAdd} onSomethingElse={() => {}} onClose={() => {}} onCapture={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: "Result" }));
   const log = await screen.findByRole("button", { name: /^Log it/ });
-  await waitFor(() => expect((log as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(vi.mocked(resolveFoodRef)).toHaveBeenCalled());
+  await new Promise((r) => setTimeout(r, 0));
+  expect((log as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(log);
-  await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
-  const ops = await allOps(currentAccountOrNull()!);
-  expect(ops).toHaveLength(1);
-  expect(JSON.stringify(ops[0])).toContain(BASE_MATCH.foodRefId);
+  expect(onAdd).not.toHaveBeenCalled();
+  expect(await allOps(currentAccountOrNull()!)).toEqual([]);
 });
