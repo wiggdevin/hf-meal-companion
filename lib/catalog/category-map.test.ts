@@ -54,7 +54,7 @@ const RULES: readonly (readonly [string, string, boolean, string | null, readonl
   ["beans", "peas that are not a pulse", false, V, ["Rice with peas, dried parsley", "Rice with peas dried parsley", "Salad, peas, dried fruit",
     "Snow peas, dried", "Dried sugar snap peas", "Sugar peas, dried", "Sugarsnap peas, dried", "Butterfly pea, dried", "Dried green pea shoots",
     "Dried blue pea flowers", "Freeze-dried green peas", "Freeze dry green peas", "Peas, green, freeze-dried", "Peas, freeze dried", "Green peas, dry-roasted", "Peas, dry roasted", "Peas, dry, roasted",
-    "Salad with green peas, split cherry tomatoes", "Freeze  dried green peas", "Freeze\u2010dried green peas", "Peas, dry\u2010roasted"]],
+    "Salad with green peas, split cherry tomatoes", "Dried green pea-shoots", "Dried green pea-protein powder", "Freeze  dried green peas", "Freeze\u2010dried green peas", "Peas, dry\u2010roasted"]],
   ["beans", "pea protein", false, L, ["Pea protein", "Yellow split pea protein", "Dried pea protein", "Pea protein, dry"]],
   ["beans", "green peas", false, V, ["Green peas, raw", "Green peas, cooked, from restaurant",
     "Green peas, fresh, cooked, no added fat", "Green peas, frozen, cooked, no added fat", "Peas, green, raw",

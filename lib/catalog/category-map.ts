@@ -19,7 +19,7 @@ const PEAS_THEN_DRY = new RegExp(`(?:\\bgreen\\s+)?(?<!\\b(?:butterfly|sugar|sug
   + `(?:(?:${PEA_KIND}|mature(?:\\s+seeds?)?|cooked|from|dr(?:ied|y))[\\s,(–-]+)*`
   + "(?:split\\b(?=\\s*(?:[^\\s\\p{L}]|$|(?:peas?|mature|raw|cooked|boiled|dried|dry|whole)\\b))"
   + "|dr(?:ied|y)\\b(?!\\p{Pd}\\p{L}|[\\s,(\\p{Pd}]*(?:roasted|freeze))(?=\\s*(?:[^\\s\\p{L}]|$|whole\\b|(?:yellow|green|and\\s+cooked)\\s*$)))", "gu");
-const DRY_THEN_PEAS = new RegExp(`\\b(?:split[\\s\\p{Pd}]+|(?<!freeze[\\s\\p{Pd}]*)dr(?:ied|y)\\s+)(?:(?:${PEA_KIND})\\s+)*(peas?)\\b(?!\\s+(?:shoot|sprout|tendril|flower|pod)s?\\b)(?:\\s*[,(]\\s*(?:green|yellow)\\b)?`, "gu");
+const DRY_THEN_PEAS = new RegExp(`\\b(?:split[\\s\\p{Pd}]+|(?<!freeze[\\s\\p{Pd}]*)dr(?:ied|y)\\s+)(?:(?:${PEA_KIND})\\s+)*(peas?)\\b(?!(?:\\s+|\\p{Pd})(?:shoot|sprout|tendril|flower|pod|protein)s?\\b)(?:\\s*[,(]\\s*(?:green|yellow)\\b)?`, "gu");
 const dryPeas = (text: string) => text.replace(PEAS_THEN_DRY, "peas, split").replace(DRY_THEN_PEAS, "split $1");
 
 function headOf(text: string): string {
