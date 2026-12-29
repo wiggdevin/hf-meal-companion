@@ -120,7 +120,7 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
 
 export type DeleteMorningWeightResult = { ok: true } | { ok: false; reason: string };
 export async function deleteMorningWeight(viewedDate: string, opts: Pick<WeighInOptions, "fetchImpl" | "account"> = {}): Promise<DeleteMorningWeightResult> {
-  const reason = "Weight kept — edit it in Settings";
+  const reason = "Weight kept — log the right weight to replace it";
   try {
     const res = await accountFetch(opts.account ?? accountHandle(), `/api/health/weigh-in?date=${encodeURIComponent(viewedDate)}`, { method: "DELETE" }, { budget: "commit", fetchImpl: opts.fetchImpl });
     return res.ok || res.status === 404 ? { ok: true } : { ok: false, reason };

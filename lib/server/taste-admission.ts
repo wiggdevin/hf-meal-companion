@@ -73,7 +73,7 @@ export async function tasteJudge(
   client: SupabaseClient, userId: string, history: TasteHistory, refIds: string[], now: Date, ports: TastePorts,
 ): Promise<TasteJudge> {
   if (await ports.reviewRequired(client, userId)) {
-    throw new HttpError(409, "rule_review_required", "Review your existing food rules in Settings before getting meal suggestions.");
+    throw new HttpError(409, "rule_review_required", "Review your existing food rules in Foods › Avoids before getting meal suggestions.");
   }
   const [{ profile, rev }, avoid] = await Promise.all([ports.policy(client, userId, now), ports.avoid(client, userId)]);
   const families = avoidFamilies(avoid.names), avoidRefs = new Set(avoid.refIds);

@@ -36,7 +36,7 @@ export type LiquidDynamicResult = {
   version: string; date: string; status: LiquidStatus; mode: LiquidMode; baseline: Macros | null;
   dynamic: Macros | null; delta: Macros | null; band: { low: number; high: number } | null;
   preview: LiquidAdjustment | null; recoveryState: RecoveryState; dominantModality: WorkoutModality | null;
-  exercise: { sessions: number; minutes: number; addedKcal: number; loadKcal: number; expectedKcal: number | null };
+  exercise: { sessions: number; minutes: number; addedKcal: number; loadKcal: number | null; expectedKcal: number | null };
   week: { days: LiquidWeekDay[]; rollKcal: number; loggedDays: number };
   drivers: LiquidDriver[]; summary: string;
 };

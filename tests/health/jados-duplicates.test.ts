@@ -175,7 +175,7 @@ describe("unknowns, corrections, vendor deletes & protein stability (JE-008..JE-
       .toEqual([[0, 0, 88], [null, null, null]]);
     expect([liq({ todayWorkouts: [fixtureHealthKitWorkout({ activeKcal: 0 })], todayActiveEnergy: noEnergy }).exercise.addedKcal,
       liq({ todayWorkouts: [fixtureHealthKitWorkout({ activeKcal: null })], todayActiveEnergy: noEnergy }).exercise.addedKcal,
-      liq({ todayActiveEnergy: noEnergy }).exercise.loadKcal]).toEqual([0, 300, 0]);
+      liq({ todayActiveEnergy: noEnergy }).exercise.loadKcal]).toEqual([0, 300, null]);
     expect([sum(mkWorkout({ activeKcal: 220 }), mkWorkout({ id: "w-2", activeKcal: null })).kcal,
       sum(mkWorkout({ activeKcal: null })).kcal, sum().kcal, sum(mkWorkout({ activeKcal: 0 })).kcal])
       .toEqual([220, null, null, 0]);
@@ -186,8 +186,12 @@ describe("unknowns, corrections, vendor deletes & protein stability (JE-008..JE-
       .exercise.addedKcal).toBe(0);
   });
 
-  it.fails("JE-010 Liquid reports an unknown active-energy load as unknown, not 0", () => {
+  it("JE-010 Liquid reports an unknown active-energy load as unknown, not 0", () => {
     expect(liq({ todayActiveEnergy: noEnergy }).exercise.loadKcal).toBeNull();
+    expect(liq({ baseline: null }).exercise.loadKcal).toBeNull();
+    // A measured zero is a figure, and so is a load made of the logged sessions.
+    expect([liq({ todayActiveEnergy: { ...noEnergy, kcal: 0 } }).exercise.loadKcal,
+      liq({ todayWorkouts: [fixtureHealthKitWorkout({ activeKcal: 0 })], todayActiveEnergy: noEnergy }).exercise.loadKcal]).toEqual([0, 0]);
   });
 
   it("reconciles corrections, totals late samples, clears deleted days, and checks static SQL", async () => {
