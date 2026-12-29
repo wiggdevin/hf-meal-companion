@@ -95,6 +95,12 @@ describe("runTurn", () => {
     expect([replyOf(res), res.messages.at(-1)!.provenance])
       .toEqual([MEDICAL_DEFLECTION, { ai: false, source: "app" }]);
   });
+  it("does not title a new chat with a medical question it refused", async () => {
+    const { writes } = await run("Should I stop my mesalamine?", vi.fn());
+    expect(writes.filter((w) => w.table === "coach_threads").flatMap((w) => (w.row as Row).title ?? [])).toEqual(["Untitled chat"]);
+    const fine = await run("what should I eat", modelSteps(finalStep("eat rice")));
+    expect(fine.writes.filter((w) => w.table === "coach_threads").map((w) => (w.row as Row).title)).toContain("what should I eat");
+  });
   it("does not show the model a medical question it refused earlier, nor the fixed reply", async () => {
     const generate = modelSteps(finalStep("eat rice")), question = "Should I stop my mesalamine?";
     const first = await run(question, vi.fn());
