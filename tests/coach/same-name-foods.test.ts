@@ -35,7 +35,7 @@ const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222", C = "33333333-3333-4333-8333-333333333333";
 const NO_RULES: ConstraintProfile = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [] };
 const NUT_FREE: ConstraintProfile = { ...NO_RULES, avoid_allergens: ["tree_nut"] };
-type Account = { profile?: ConstraintProfile; checked?: string[]; avoid?: string[]; flags?: string[]; failing?: string; unlisted?: string };
+type Account = { profile?: ConstraintProfile; checked?: string[]; avoid?: string[]; flags?: string[]; failing?: string; unlisted?: string; edited?: DbRow };
 
 /** `day` sets the age of the food. Each food's ref has the food's own id. */
 const food = (id: string, day: number, over: DbRow = {}): DbRow => ({ id, user_id: USER, name: "Granola", brand: null, kind: "custom",
@@ -44,9 +44,10 @@ const nutty = (id: string, day: number) => food(id, day, { kind: "label_scan", i
 const eggy = (id: string, day: number) => food(id, day, { kind: "label_scan", ingredients_text: "Oats, egg whites, honey." });
 const plainLabel = (id: string, day: number) => food(id, day, { kind: "label_scan", ingredients_text: "Oats, honey, salt." });
 
-function database(foods: DbRow[], { checked = [], avoid = [], flags = [], failing, unlisted }: Account) {
+/** `edited` is a change saved after the name search: only the later read of the facts sees it. */
+function database(foods: DbRow[], { checked = [], avoid = [], flags = [], failing, unlisted, edited }: Account) {
   return makeFakeSupabase({
-    food_refs: foods.filter((f) => f.id !== unlisted).map((f) => ({ id: f.id, kind: "user", user_food_id: f.id, catalog_food_id: null, user_foods: f })),
+    food_refs: foods.filter((f) => f.id !== unlisted).map((f) => ({ id: f.id, kind: "user", user_food_id: f.id, catalog_food_id: null, user_foods: f.id === edited?.id ? edited : f })),
     user_food_prefs: avoid.map((id) => ({ user_id: USER, food_ref_id: id, status: "avoid", role: null, no_cook: null })),
     user_settings: [{ user_id: USER, diet_prefs: { flags } }],
     user_allergen_checks: checked.map((id) => ({ user_id: USER, food_key: `user_food:${id}:1`, allergen: "tree_nut" })),
@@ -135,6 +136,24 @@ describe("a food name that several of the person's own foods share", () => {
     expect(await menu({})).toEqual(["Morning bowl", "Fruit plate"]);
     expect(await menu({ avoid: [A] })).toEqual(["Fruit plate"]);
     expect(await menu({ profile: { ...NUT_FREE, avoid_food_ref_ids: [A] } })).toEqual(["Fruit plate"]);
+  });
+
+  it("takes the ingredients and the tags of a food from the facts that judged it, when it changes during the search", async () => {
+    const edited = { ...nutty(B, 2), rev: 2, allergen_tags: ["peanut"] };
+    const [hit] = await searchExactUserFoods(database([plainLabel(A, 1), { ...plainLabel(B, 2), allergen_tags: ["soy"] }], { edited }), USER, "granola", async () => NUT_FREE);
+    expect(hit).toMatchObject({ foodRefId: B, ingredientsText: "Oats, almonds, honey.", allergenTags: ["soy", "peanut"] });
+  });
+
+  it("keeps a food without tags unchecked when a change during the search adds them", async () => {
+    const edited = { ...nutty(B, 2), rev: 2 };
+    const [hit] = await searchExactUserFoods(database([plainLabel(A, 1), { ...plainLabel(B, 2), allergen_tags: null }], { edited }), USER, "granola", async () => NUT_FREE);
+    expect(hit).toMatchObject({ foodRefId: B, allergenTags: null });
+  });
+
+  it("does not call the text a printed label when the food stops being a label scan during the search", async () => {
+    const edited = { ...plainLabel(B, 2), rev: 2, kind: "custom" };
+    const [hit] = await searchExactUserFoods(database([plainLabel(A, 1), plainLabel(B, 2)], { checked: [A], edited }), USER, "granola", async () => NUT_FREE);
+    expect(hit).toMatchObject({ foodRefId: B, ingredientsTextIsLabel: false, packaged: false });
   });
 
   it("reads the diet of the account too", async () => {
