@@ -42,7 +42,10 @@ export function evaluateNewFacet(facet: NewFacet, input: NewFacetInput): FacetOu
     if (protein === undefined || kcal === undefined || !Number.isFinite(protein) || !Number.isFinite(kcal) || kcal <= 0) return "unknown";
     return thresholdOutcome((protein / kcal) * 100, rule.highAt, rule.lowAt);
   }
-  const text = (rule.strip ?? []).reduce((cur, p) => cur.replaceAll(p, " "), input.text.toLowerCase());
+  let text = (rule.strip ?? []).reduce((cur, p) => cur.replaceAll(p, " "), input.text.toLowerCase());
+  // "yellowfin" excludes the tuna; the sole must not do that for a tuna named beside it.
+  const besideSole = facet === "high_mercury_fish" ? text.replaceAll("yellowfin sole", " ") : text;
+  if (hasWord(besideSole, "tuna")) text = besideSole;
   const hits = (words: readonly string[] | undefined) => (words ?? []).some((w) => hasWord(text, w));
   // Check named `present` species before broad exclusions so lower-risk words cannot clear them.
   if (hits(rule.present)) return rule.defaultPresentUnlessCooked && input.statedFullyCooked ? "absent" : "present";
