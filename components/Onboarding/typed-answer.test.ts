@@ -74,4 +74,9 @@ describe("a decimal comma in a height or weight", () => {
     expect(await read("34,5'10")).toMatchObject({ birthYear: 1992, heightCm: 177.8 });
     expect(await read("34,5 10")).toMatchObject({ birthYear: 1992, heightCm: 177.8 });
   });
+
+  it.each(["34,5 FT", "34,5ft10", "34,6′0″", "34,5′10", "34,5-10", "170,5 FT"])("never rewrites a list it could read: %s", async (text) => {
+    const read = await readTypedAnswer(text, null, { now: NOW, extract: offline });
+    expect(read.status === "ok" ? read.facts : null).toMatchObject(readAnswerList(text, NOW)!);
+  });
 });

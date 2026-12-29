@@ -18,9 +18,10 @@ function contextual(text: string, asking: OnboardingFactKey | null, now: Date): 
   return null;
 }
 
-/** "82,5 kg" and "1,75" are one number. "30,70 kg", "34,5 10" and "170,5 ft" stay lists. */
+/** "82,5 kg" and "1,75" are one number. Any other "N,N" stays as typed, so "30,70 kg" and "34,5 FT" remain lists. */
 const decimalPoints = (text: string) =>
-  text.replace(/(?:(?<!\d)[12],\d\d|\d,\d)(?!\d|\s*(?:\d|['’"″]|ft\b|feet\b|foot\b|in))/g, (n) => n.replace(",", "."));
+  text.replace(/(?<!\d)[12],\d\d(?!\d)|\d,\d(?=\s*(?:(?:kgs?|kilos?|kilograms?|lbs?|pounds?|cm|m|met(?:er|re)s?)(?![a-z\d])|[.!?]*\s*$))/gi,
+    (n) => n.replace(",", "."));
 
 export function readAnswerList(text: string, now = new Date()): FastPathFacts | null {
   const pieces = text.split(/[,;\n]+/).map((p) => p.trim()).filter(Boolean);
