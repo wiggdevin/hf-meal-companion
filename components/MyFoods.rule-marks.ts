@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Food } from "@/lib/foods";
 import { loadEligibleLocalFoodIds, type StampedEligibleSet } from "@/lib/foods/eligible-client";
 import { readPrefRefCache } from "@/lib/foods/prefs-client";
-import { currentEligibleView, foodRulesKey, type EligibleView } from "@/lib/foods/rule-marks";
+import { currentEligibleView, foodRulesKey, UNJUDGED_DIET_FLAGS, type EligibleView } from "@/lib/foods/rule-marks";
 import { foodRulesEpoch } from "@/lib/foods/rules-epoch";
 import { currentAccountOrNull, isAccountClosing, onAccountGone } from "@/lib/device/account";
 import { loadStore } from "@/lib/store";
@@ -106,8 +106,10 @@ function eatsMarksFrom(foods: Record<string, Food> | null, { set, failed, pendin
   const unchecked = { tone: "attention" as const, title: EATS_RULES_UNCHECKED };
   const checking = { tone: "neutral" as const, title: EATS_RULES_CHECKING };
   if (current) {
-    const unknowns = { marks: new Map([...current.marks].filter(([, m]) => m.verdict === "unknown")), ids: new Set<string>() };
-    return { markFor: (food) => eatsRuleMark(food, unknowns, current.sentences), notice: pending ? checking : unchecked };
+    // Judged without the diet choices: its blocks still stand, and everything else reads as not checked.
+    const unjudged = current.rulesKey === UNJUDGED_DIET_FLAGS;
+    const kept = { marks: new Map([...current.marks].filter(([, m]) => unjudged || m.verdict === "unknown")), ids: new Set<string>() };
+    return { markFor: (food) => eatsRuleMark(food, kept, current.sentences), notice: pending ? checking : unchecked };
   }
   if (set) return { markFor: () => null, notice: failed && !pending ? unchecked : checking };
   return { markFor: () => null, notice: failed ? unchecked : { tone: "neutral", title: EATS_RULES_FIRST_CHECK } };

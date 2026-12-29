@@ -7,7 +7,7 @@ import { acceptRecipePlan, previewRecipePlan, RecipeRulesUncheckedError } from "
 import { RECIPE_WIRE_UNCHECKED, recipeRuleMarkFromWire, rulesUncheckedMark } from "@/lib/recipes/rule-mark-wire";
 import type { RuleMark } from "@/lib/types";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
-import { judgedRulesKey, UNJUDGED_RECIPE_RULES } from "@/lib/recipes/recipe-freshness";
+import { judgedRulesKey, RECIPE_RECHECK_MARK, shownRecipeRuleMark, UNJUDGED_RECIPE_RULES } from "@/lib/recipes/recipe-freshness";
 
 const mocked = vi.hoisted(() => ({ allOps: vi.fn(), syncOnce: vi.fn() }));
 vi.mock("@/lib/sync/idb", async (orig) => ({ ...(await orig<typeof import("@/lib/sync/idb")>()), allOps: mocked.allOps }));
@@ -91,5 +91,15 @@ it("flushes queued edits for the target day before previewing (JA-012)", async (
     mocked.syncOnce.mockReset().mockImplementation(pass); send.mockClear(); mocked.allOps.mockResolvedValue([dayOp]);
     await expect(prev(DATE, "meal-3")).rejects.toThrow(/last change to this day hasn’t saved yet/i);
     expect([mocked.syncOnce.mock.calls.length, send.mock.calls.length]).toEqual([passes, 0]);
+  }
+});
+
+it("shows a block the server gave although it could not judge the diet choices", () => {
+  const blocked = { verdict: "blocked" as const, reason: "has dairy, which your rules exclude." };
+  const recipe = { ruleMark: blocked, ruleMarkRulesKey: UNJUDGED_RECIPE_RULES };
+  expect(shownRecipeRuleMark(recipe, false, "phone-key")).toEqual(blocked);
+  expect(shownRecipeRuleMark(recipe, true, "phone-key")).toEqual(blocked);
+  for (const ruleMark of [null, { verdict: "unknown" as const, reason: "x" }]) {
+    expect(shownRecipeRuleMark({ ...recipe, ruleMark }, false, "phone-key")).toBe(RECIPE_RECHECK_MARK);
   }
 });

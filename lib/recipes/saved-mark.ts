@@ -19,7 +19,8 @@ export function useSavedPlanMark(saved: SavedPlan | null, lines: readonly AvoidL
   const [answer, setAnswer] = useState<{ to: SavedPlan; ruleMark: RuleMark | null; inputs: string } | null>(null);
   const { reader } = useRecipeReader<Row>({
     apply: (row, inputs) => {
-      if (saved && judgedNow(row)) {
+      // A block shows whatever key it came with. The reader still asks again until the answer is judged.
+      if (saved && (judgedNow(row) || row?.ruleMark?.verdict === "blocked")) {
         setAnswer({ to: saved, inputs, ruleMark: row?.ruleMark === undefined ? { verdict: "unknown", reason: RECIPE_UNCHECKED } : row.ruleMark });
       }
     },

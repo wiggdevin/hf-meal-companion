@@ -66,7 +66,7 @@ vi.mock("@/lib/server/policy-profile", () => ({
     },
   })),
 }));
-vi.mock("@/lib/server/avoid-list", () => ({ readAvoidList: vi.fn(async () => ({ refIds: [], names: state.avoidNames })) }));
+vi.mock("@/lib/server/avoid-list", () => ({ readAvoidListNames: vi.fn(async () => state.avoidNames) }));
 vi.mock("@/lib/server/candidate-foods", () => ({
   candidateFoods: vi.fn(async () => ({
     world: "closed" as const, token: { rulesVersion: state.rulesVersion, evidenceVersion: state.evidenceVersion },

@@ -8,7 +8,9 @@ import { macroKcal } from "@/lib/scaling";
 import { evaluatePolicy, type ConstraintProfile, type PolicyVerdict } from "@/lib/policy/constraints";
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 
-export type AdmissionRules = Readonly<{ profile: ConstraintProfile; preferenceFlags: readonly PolicyPreferenceFlag[]; avoidFamilies: ReadonlySet<string> }>;
+export type AdmissionRules = Readonly<{ profile: ConstraintProfile; preferenceFlags: readonly PolicyPreferenceFlag[]; avoidFamilies: ReadonlySet<string>;
+  /** Bundled ids that recipes leave out for the same Avoid names. */
+  avoidDbIds?: ReadonlySet<string> }>;
 export type ExcludedCandidate = Readonly<{ id: string; verdict: "blocked" | "unverified"; reason: string }>;
 export type UniverseAdmission = { admitted: string[]; excluded: ExcludedCandidate[] };
 export type RefFacts = Readonly<{ refId: string; name: string | null; nutrition: Readonly<{ protein: number; carbs: number; fat: number }> | null }>;
@@ -31,7 +33,7 @@ const EVIDENCE = new WeakMap<UniverseItem, ReturnType<typeof universePolicyEvide
 const evidenceOf = (item: UniverseItem) => EVIDENCE.get(item) ?? (EVIDENCE.set(item, admissionEvidence(item)), EVIDENCE.get(item)!);
 
 export function universeVerdict(rules: AdmissionRules, item: UniverseItem): { verdict: PolicyVerdict["verdict"]; reason?: string } {
-  if (inAvoidFamily(universeAvoidNames(item.row), rules.avoidFamilies)) return { verdict: "blocked", reason: "avoid_family" };
+  if (rules.avoidDbIds?.has(item.entry.id) || inAvoidFamily(universeAvoidNames(item.row), rules.avoidFamilies)) return { verdict: "blocked", reason: "avoid_family" };
   const v = evaluatePolicy(rules.profile, { ...evidenceOf(item), preferenceFlags: rules.preferenceFlags, profileRules: rules.profile.profileRules });
   return { verdict: v.verdict, ...(v.reason ? { reason: v.reason } : {}) };
 }

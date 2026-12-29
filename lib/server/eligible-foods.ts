@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadSuggestionEvidence, suggestionItemsVerdict } from "@/lib/coach/suggest-policy";
+import { avoidFamilies, inAvoidFamily } from "@/lib/foods/world/admission";
 import { namedRuleMark } from "@/lib/foods/rule-reason";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
 import { HttpError } from "@/lib/server/auth";
+import { avoidRefNames, readAvoidListNames, readAvoidMarks } from "@/lib/server/avoid-list";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { fetchByKeyChunks } from "@/lib/server/paged-read";
@@ -50,11 +52,18 @@ export async function eligibleFoods(client: SupabaseClient, userId: string): Pro
   const evidence = await loadSuggestionEvidence(userId, candidates.map(({ item }) => item), {
     needsNoCook: false, facets: profileRuleFacets(policy.profile.profileRules),
   });
-  if (evidence.status !== "ready") {
-    return { eligibleRefIds: [], eligibleFoodIds: [], eligibleCatalogFoodIds: [], rulesRevision, excluded: unchecked(refIds, EVIDENCE_UNAVAILABLE) };
-  }
+  const avoidReads = await Promise.allSettled([
+    readAvoidListNames(client, userId), readAvoidMarks(client, userId),
+    avoidRefNames(client, userId, policy.profile.avoid_food_ref_ids),
+  ]);
+  // A part that cannot be read admits nothing, and hides no block that could be read.
+  const avoidWhole = avoidReads.every((read) => read.status === "fulfilled");
+  const families = avoidFamilies(avoidReads.flatMap((read) => (read.status === "fulfilled" ? read.value : [])));
   const judged = candidates.map((c) => {
-    const verdict = suggestionItemsVerdict([c.item], evidence, policy.profile, false);
+    const rules = suggestionItemsVerdict([c.item], evidence, policy.profile, false);
+    const verdict = rules.outcome === "blocked" ? rules
+      : inAvoidFamily([names.get(c.ref.id)], families) ? { outcome: "blocked" as const, reason: "is on your Avoid list." }
+      : avoidWhole ? rules : { outcome: "unverified" as const, reason: EVIDENCE_UNAVAILABLE };
     return { ...c, verdict, ok: verdict.outcome === "allowed" && evidence.byIdentity[`ref:${c.item.foodRefId}`]?.onEatsList === true };
   });
   const allowed = judged.filter(({ ok }) => ok);
@@ -63,7 +72,8 @@ export async function eligibleFoods(client: SupabaseClient, userId: string): Pro
       verdict.outcome === "blocked"
         ? excludedRef(ref.id, "blocked", verdict.reason ?? "is excluded by your food rules.", names.get(ref.id))
         : excludedRef(ref.id, "unknown", verdict.reason ?? "has not been verified against your food rules.", names.get(ref.id)))],
-    rulesRevision, preferenceFlags: [...evidence.preferenceFlags],
+    // No flags: every reader of this answer then holds what it has not seen blocked.
+    rulesRevision, ...(evidence.status === "ready" && avoidWhole ? { preferenceFlags: [...evidence.preferenceFlags] } : {}),
     eligibleRefIds: allowed.map(({ ref }) => ref.id),
     eligibleFoodIds: [...new Set(allowed.flatMap(({ ref }) => { const id = ownFoodRow(ref, userId)?.id; return id ? [id] : []; }))],
     eligibleCatalogFoodIds: [...new Set(allowed.flatMap(({ ref }) => (ref.catalog_food_id !== null ? [ref.catalog_food_id] : [])))],
