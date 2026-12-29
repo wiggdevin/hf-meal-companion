@@ -89,7 +89,7 @@ import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
 import { buildCompletedSettings, createOnboardingState, onboardingReducer } from "@/lib/profile/onboarding-state";
 import { todayIso } from "@/lib/settings/date";
-import { defaultSettings, updateDay } from "@/lib/store";
+import { defaultSettings, loadStore, saveStore, updateDay } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 import { allEatsMarks, answeredProfile } from "./_helpers";
 
@@ -147,6 +147,16 @@ beforeEach(async () => {
   h.realPicker = true;
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+describe("saving a finished profile", () => {
+  it("tells the save what the editor opened with, so only changes are written", async () => {
+    const opened = { ...answeredProfile(), onboardedAt: "2026-01-02T00:00:00.000Z" };
+    render(<OnboardingFlow initial={5} initialSettings={opened} returnTo="/settings" offerDevice={false} />);
+    click("Use this plan");
+    await waitFor(() => expect(h.persist.done).toHaveBeenCalled());
+    expect(h.persist.done.mock.lastCall?.[7]).toMatchObject({ opened });
+  });
+});
 
 describe("completion drain, zero-food pilot, and device offer", () => {
   it("finishes zero-food pilot plan and retries drain without rereading access", async () => {
@@ -238,6 +248,27 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     if (mode !== "rules") expect(h.sync.flushOutboxNow).toHaveBeenCalledTimes(2);
   });
 
+  it.each([["a new rule", []], ["one rule in place of another", ["no_pork"]]])("chooses the foods again when %s reaches the phone while the plan is saving", async (_name, early) => {
+    const before = loadStore();
+    saveStore({ ...before, settings: { ...before.settings, dietPrefs: { text: "", flags: early } } });
+    h.starter.marks = Object.fromEntries(h.starter.choices.map((c) => [c.id, "eats"]));
+    h.starter.reread.mockImplementation(async () =>
+      h.starter.choices.filter((c) => c.id !== "p1" || !loadStore().settings.dietPrefs?.flags.includes("no_eggs")));
+    h.persist.done.mockImplementationOnce(async () => {
+      const settings = { ...before.settings, dietPrefs: { text: "", flags: ["no_eggs"] } };
+      saveStore({ ...before, settings });
+      return { settings, constraintsSaved: true };
+    });
+    openFlow(); const planHeading = heading(); click("Use this plan"); await waitAlert("A rule just changed");
+    expect(h.starter.persistSel).not.toHaveBeenCalled();
+    // The plan is written, so Back is off: the person is put on Foods to take the food out, and can then finish.
+    expect(heading()).not.toBe(planHeading);
+    h.starter.marks = Object.fromEntries(Object.entries(h.starter.marks).filter(([id]) => id !== "p1"));
+    await next(); click("Continue"); await waitNav();
+    expect([h.starter.persistSel.mock.calls.length, h.persist.done.mock.calls.length]).toEqual([1, 1]);
+    saveStore(before); h.starter.marks = {};
+  });
+
   it("does not finish before the marks that were taken off are saved, and saves the plan once", async () => {
     h.starter.saveUnticked.mockRejectedValueOnce(new Error("offline"));
     openFlow(); click("Use this plan");
@@ -245,6 +276,13 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     expect([h.starter.saveUnticked.mock.calls.length, h.nav.replace.mock.calls.length, h.sync.flushOutboxNow.mock.calls.length]).toEqual([1, 0, 0]);
     click("Continue"); await waitNav();
     expect([h.starter.saveUnticked.mock.calls.length, h.persist.done.mock.calls.length]).toEqual([2, 1]);
+  });
+
+  it("puts focus back on Skip for now when skipping fails", async () => {
+    h.sync.flushOutboxNow.mockResolvedValue(false);
+    openFlow(); click("Skip for now"); btn("Skip setup").focus(); click("Skip setup");
+    await waitAlert(ONBOARDING_SYNC_WARNING);
+    await waitFor(() => expect(document.activeElement).toBe(btn("Skip for now")));
   });
 
   it("drains before navigating/skipping, confirms Skip setup, and retries drain without re-writing skip", async () => {
