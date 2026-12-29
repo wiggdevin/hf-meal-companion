@@ -131,8 +131,18 @@ export function evidenceFromInputs(input: {
 const STATEMENT = /\bcontains?\b(?:\([^()]*\)|\[[^[\]]*\]|[^.()[\]])*/gi;
 /** A plant milk stays one name with its own ingredients in brackets, "oat milk (water, oats)", or first in brackets behind an item, "almonds (almond milk)". */
 const PLAIN_MILK = /(?<!\bcontains?\s?)(?<=[a-z]\s?)[([]\s?[a-z]+ milk\s?[)\],]|\bcoconut milk powder\b|\bmilk\b(?!\s?[([](?!\s?(?:may )?contains?\b))/gi;
-const statesMilk = (label: string) => textNames("dairy", label.replace(STATEMENT, (said) =>
+const readsMilk = (label: string) => textNames("dairy", label.replace(STATEMENT, (said) =>
   said.replace(PLAIN_MILK, (name) => /^milk$/i.test(name) ? `, ${name}` : name)));
+/** A bracket that qualifies ("skim", "almonds (ground)") rather than lists a plant milk's ingredients, which include water. */
+const QUALIFIER = / ?[([](?![^()[\]]*\b(?:water|contains?)\b)[^()[\]]*[)\]]/gi;
+/** The label without what hides a word: line breaks, double spaces, footnote digits and qualifiers, innermost first. */
+function plainer(label: string): string {
+  let text = label.replace(/\s+/g, " ").replace(/(?<=[a-z])\d+\b/gi, ""), before = "";
+  while (text !== before) { before = text; text = text.replace(QUALIFIER, ""); }
+  return text;
+}
+/** Either reading may find milk, so the plainer one only adds. */
+const statesMilk = (label: string) => readsMilk(label) || readsMilk(plainer(label));
 /** For the text of a label itself, from a photo or a barcode. A stored list that joins several rows is no label. */
 export function labelEvidence(
   avoided: readonly string[], text: string | null | undefined, tags?: readonly string[] | null,
