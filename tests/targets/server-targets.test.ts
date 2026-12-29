@@ -228,11 +228,69 @@ describe("a weigh-in writes over the target it was made on", () => {
     const first = { operation: "derive" as const, input: DERIVE, requestId: "r1" };
     const none = cw(null, {}, () => ({ data: { predecessor: baseProfile({ id: "p1" }), revision: baseProfile({ id: "p2" }) } }));
     await expect(writeOver(none.client, "u1", first, null, before)).resolves.toMatchObject({ predecessor: { id: "p1" }, revision: { id: "p2" } });
-    expect(none.rpc.mock.calls).toEqual([["write_target_revision_checked", expect.objectContaining({
-      p_row: expect.objectContaining({ request_id: "r1" }), p_predecessor: expect.objectContaining({ request_id: "r0" }) })]]);
+    expect(none.rpc.mock.calls).toEqual([["write_target_revision_over_checked", expect.objectContaining({
+      p_expected_id: null, p_row: expect.objectContaining({ request_id: "r1" }), p_predecessor: expect.objectContaining({ request_id: "r0" }) })]]);
     const other = cw(baseProfile({ id: "t2" }));
     await expect(writeOver(other.client, "u1", first, null, before)).resolves.toEqual({ newer: expect.objectContaining({ id: "t2" }) });
     expect(other.rpc).not.toHaveBeenCalled();
+  });
+  describe("another phone writes between the check and the write (ACC-15)", () => {
+    const before = { operation: "derive" as const, input: { ...DERIVE, latestWeighInKg: null }, requestId: "r0" };
+    const first = { operation: "derive" as const, input: DERIVE, requestId: "r1" };
+    const theirs = baseProfile({ id: "t9", rev: 9, pin_protein_g: 130 });
+    const later = baseProfile({ id: "t3", rev: 3, effective_from: "2026-09-20" });
+    const unreadable = baseProfile({ id: "t1", rev: 1, input_weight_kg: null, input_weight_source: null });
+    const raced = (targets: TargetProfile[], arriving: TargetProfile) => {
+      const fake = fakeClient(null, [...targets]);
+      fake.beforeWrite = (attempt) => { if (attempt === 1) fake.targets.push(arriving); };
+      return fake;
+    };
+    it.each([
+      ["a first weigh-in with the target before it", [], null, before],
+      ["a pair over a target that cannot be read", [unreadable], "t1", before],
+      ["a first target with only a later one there", [later], null, undefined],
+      ["a write under a later target", [baseProfile({ id: "t1", rev: 1 }), later], "t1", before],
+    ])("%s writes nothing over it", async (_name, targets, expected, predecessor) => {
+      const fake = raced(targets, theirs);
+      await expect(writeOver(fake.client, UID_A, first, expected, predecessor))
+        .resolves.toEqual({ newer: expect.objectContaining({ id: "t9" }) });
+      expect(fake.writes).toEqual([]);
+    });
+    it("keeps the person's own target that arrives in between", async () => {
+      const fake = raced([], baseProfile({ id: "t9", rev: 9, target_source: "manual" }));
+      await expect(writeOver(fake.client, UID_A, first, null, before))
+        .resolves.toEqual({ newer: expect.objectContaining({ id: "t9", source: "manual" }) });
+      expect(fake.writes).toEqual([]);
+    });
+    it("refuses over an own target that arrives in a form that cannot be read", async () => {
+      const fake = raced([], { ...unreadable, id: "t9", target_source: "proposal" });
+      await expect(writeOver(fake.client, UID_A, first, null, before)).rejects.toMatchObject({ status: 409, code: "own_target" });
+      expect(fake.writes).toEqual([]);
+    });
+    it("still writes both halves over a row that cannot be read and arrives in between", async () => {
+      const fake = raced([], unreadable);
+      await expect(writeOver(fake.client, UID_A, first, null, before))
+        .resolves.toMatchObject({ predecessor: { id: "tp" }, revision: { source: "derived" } });
+      expect(fake.writes).toHaveLength(1);
+    });
+    it("keeps a target approved before rows carried a source", async () => {
+      const legacy = { ...unreadable, target_source: null, authored_by: "engine_proposal" as const };
+      const fake = fakeClient(null, [legacy]);
+      await expect(writeOver(fake.client, UID_A, first, "t1", before)).rejects.toMatchObject({ status: 409, code: "own_target" });
+      expect(fake.writes).toEqual([]);
+    });
+    it("matches the expected id whatever its letter case, as the database does", async () => {
+      const fake = fakeClient(null, [baseProfile({ id: "3f1b1a2c-0000-4000-8000-0000000000a1", rev: 1 })]);
+      await expect(writeOver(fake.client, UID_A, first, "3F1B1A2C-0000-4000-8000-0000000000A1"))
+        .resolves.toMatchObject({ revision: { source: "derived" } });
+      expect(fake.writes).toHaveLength(1);
+    });
+    it("gives up with a retryable answer when the target never stops changing", async () => {
+      const fake = fakeClient(null, []);
+      fake.beforeWrite = (n) => { fake.targets.push({ ...unreadable, id: `u${n}`, rev: 10 + n }); };
+      await expect(writeOver(fake.client, UID_A, first, null, before)).rejects.toMatchObject({ status: 503 });
+      expect(fake.writes).toEqual([]);
+    });
   });
   it("sends whole calories for a protein goal with a decimal", async () => {
     const { writes: [row] } = await over([baseProfile({ id: "t1" })], "t1", completeSettings({ proteinG: 130.1 }));

@@ -105,8 +105,9 @@ export function fakeClient(
   const from = queryFrom((t) => t === "user_settings" ? (fake.settings.row ? [fake.settings.row] : [])
     : t === "target_profiles" ? fake.targets as unknown as Row[] : t === "weigh_ins" ? weighIns : tables[t] ?? []);
   const rpc = async (name: string, args: { p_user_id: string; p_row: Row;
-    p_expected_id: string | null; p_expected_settings_rev: number | null }) => {
-    if (name !== "write_target_revision_if_active_checked" && name !== "write_target_revision_checked") {
+    p_expected_id: string | null; p_expected_settings_rev: number | null; p_predecessor?: Row | null }) => {
+    const over = name === "write_target_revision_over_checked";
+    if (!over && name !== "write_target_revision_if_active_checked" && name !== "write_target_revision_checked") {
       throw new Error(`unexpected rpc ${name}`);
     }
     fake.beforeWrite?.(++attempts);
@@ -119,6 +120,16 @@ export function fakeClient(
       fake.conflicts += 1;
       return { data: { conflict: true, active_id: active?.id ?? null }, error: null };
     }
+    if (over && ((active?.id ?? null) !== args.p_expected_id
+      || active?.target_source === "manual" || active?.target_source === "proposal" || active?.authored_by === "engine_proposal")) {
+      fake.conflicts += 1;
+      return { data: { conflict: true, active_id: active?.id ?? null }, error: null };
+    }
+    // The predecessor is history: it takes the earlier rev and is returned beside the revision.
+    const predecessor = args.p_predecessor
+      ? { ...args.p_predecessor, id: "tp", user_id: USER, rev: Math.max(0, ...fake.targets.map((t) => t.rev)) + 1,
+        kcal_min: 1200, protein_g_min: 100, fat_g_min: 40, carb_g_min: 0 } as unknown as TargetProfile : null;
+    if (predecessor) fake.targets.push(predecessor);
     fake.writes.push(p);
     const rev = Math.max(0, ...fake.targets.map((t) => t.rev)) + 1;
     const written = { ...p, id: `t${rev}`, user_id: USER, rev, authored_by: "user", mode: "grams",
@@ -128,7 +139,7 @@ export function fakeClient(
       goal_rate_bp_week: p.goal_rate_bp_week ?? 0 } as unknown as TargetProfile;
     fake.targets.push(written);
     fake.afterWrite?.(fake.writes.length);
-    return { data: written, error: null };
+    return { data: predecessor ? { predecessor, revision: written } : written, error: null };
   };
   fake.client = { from, rpc } as unknown as SupabaseClient;
   adminFake.client = fake.client;
