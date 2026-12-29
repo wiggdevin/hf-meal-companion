@@ -20,6 +20,15 @@ export class FakeSyncServer {
     const [id, cur] = [`${op.entity}:${op.entity_id}`, this.rows.get(`${op.entity}:${op.entity_id}`)];
     const conflict = (): OpResult =>
       ({ op_id: op.op_id, status: "conflict", entity: op.entity, current_rev: Number(cur!.rev), current: { ...cur } });
+    // favorites_foods tap order (20270203090200): `tap_at` is the phone's tap time, `tapped_at` the stored one.
+    const tap = op.entity === "favorites_foods" && typeof op.payload.tap_at === "string"
+      ? Math.min(Date.parse(op.payload.tap_at), Date.now()) : null;
+    const stored = cur?.tapped_at ? Date.parse(String(cur.tapped_at)) : null;
+    const later = () => new Date(Math.max(tap!, stored ?? tap!)).toISOString();
+    if (tap !== null && cur) {
+      if (op.base_rev !== cur.rev && stored !== null && tap < stored) return { ...conflict(), stale_tap: true } as OpResult;
+      if ((op.kind === "delete") === Boolean(cur.deleted_at)) cur.tapped_at = later();
+    }
     let rev: number;
     if (op.kind === "create") { if (cur) return conflict(); rev = 1; } else {
       if (!cur) return { op_id: op.op_id, status: "gone" };
@@ -35,6 +44,7 @@ export class FakeSyncServer {
     const at = this.tick();
     const after: Row = op.kind === "delete" ? { ...cur, deleted_at: at, rev, updated_at: at }
       : op.kind === "restore" ? { ...cur, deleted_at: null, rev, updated_at: at } : { ...(cur ?? {}), ...op.payload, rev, updated_at: at };
+    if (op.entity === "favorites_foods") { delete after.tap_at; after.tapped_at = tap === null ? null : later(); }
     this.rows.set(id, after); this.seen.add(op.op_id);
     return { op_id: op.op_id, status: "applied", rev, seq: this.append(op.entity, op.entity_id, rev, op.kind,
       op.kind === "delete" ? null : after) };

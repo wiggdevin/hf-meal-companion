@@ -1,0 +1,90 @@
+// LOG-15: a star or unstar tapped offline must not undo a later tap made on another phone.
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listFavorites, setFavorite } from "@/lib/favorites-client";
+import { allOps, putOp } from "@/lib/sync/idb";
+import type { AccountHandle } from "@/lib/device/account";
+import type { SyncOp } from "@/lib/sync/types";
+import { FakeSyncServer } from "@/tests/helpers/fake-sync-server";
+import { device, onDevice } from "@/tests/helpers/sync-devices";
+import { freshSync, syncPass } from "@/tests/sync/_harness";
+
+const REF = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const T = (minute: number) => Date.parse("2041-05-01T10:00:00.000Z") + minute * 60_000;
+let server: FakeSyncServer; let h: AccountHandle;
+
+beforeEach(async () => {
+  h = await freshSync({ fakeDate: true }); vi.setSystemTime(T(0));
+  server = new FakeSyncServer(); await onDevice(device());
+});
+afterEach(() => { vi.useRealTimers(); });
+
+const tap = async (on: boolean, minute: number) => { vi.setSystemTime(T(minute)); await setFavorite("food", REF, on, undefined, h); };
+/** Another phone's tap, already on the server. */
+const otherPhone = (kind: SyncOp["kind"], minute: number) => {
+  vi.setSystemTime(T(minute));
+  const at = new Date(T(minute)).toISOString(), row = server.row("favorites_foods", REF);
+  expect(server.apply({
+    op_id: crypto.randomUUID(), entity: "favorites_foods", entity_id: REF, kind, client_ts: at,
+    base_rev: row ? Number(row.rev) : null,
+    payload: kind === "create" ? { food_ref_id: REF, sort: 1, tap_at: at } : { tap_at: at },
+  }).status).toBe("applied");
+};
+const reconnect = async () => { vi.setSystemTime(T(60)); await syncPass(h, server, 5); };
+const state = async () => ({
+  account: server.row("favorites_foods", REF)?.deleted_at ? "off" : "on",
+  screen: (await listFavorites()).some((r) => r.id === REF) ? "on" : "off",
+  queued: (await allOps(h)).length,
+});
+const starredEverywhere = async () => { await tap(true, 1); await syncPass(h, server, 2); };
+
+describe("favorite taps made on two phones (LOG-15)", () => {
+  it("drops an offline star older than another phone's unstar", async () => {
+    await tap(true, 1);
+    otherPhone("create", 2); otherPhone("delete", 3);
+    await reconnect();
+    expect(await state()).toEqual({ account: "off", screen: "off", queued: 0 });
+  });
+  it("drops an offline unstar older than another phone's re-star", async () => {
+    await starredEverywhere();
+    await tap(false, 2);
+    otherPhone("delete", 3); otherPhone("restore", 4);
+    await reconnect();
+    expect(await state()).toEqual({ account: "on", screen: "on", queued: 0 });
+  });
+  it("drops every older tap queued behind a stale one, even when its rev happens to match", async () => {
+    await tap(true, 1); await tap(false, 2);
+    otherPhone("create", 3);
+    await reconnect();
+    expect(await state()).toEqual({ account: "on", screen: "on", queued: 0 });
+  });
+  it("keeps a tap newer than the other phone's, queued behind a stale one", async () => {
+    await tap(true, 1); await tap(false, 2);
+    otherPhone("create", 3); otherPhone("delete", 4);
+    await tap(true, 5);
+    await reconnect();
+    expect(await state()).toEqual({ account: "on", screen: "on", queued: 0 });
+  });
+  it("applies a star tapped after the other phone's unstar, through the rebase that re-sends it", async () => {
+    otherPhone("create", 1); otherPhone("delete", 2);
+    await tap(true, 3);
+    await reconnect();
+    expect(await state()).toEqual({ account: "on", screen: "on", queued: 0 });
+    expect(server.row("favorites_foods", REF)?.tapped_at).toBe(new Date(T(3)).toISOString());
+  });
+  it("records an unstar tapped on a star another phone already removed, so an older star stays off", async () => {
+    await starredEverywhere();
+    otherPhone("delete", 2);
+    await tap(false, 5);
+    await reconnect();
+    expect(server.row("favorites_foods", REF)?.tapped_at).toBe(new Date(T(5)).toISOString());
+  });
+  it("sends an op queued without a tap time exactly as before", async () => {
+    await tap(true, 1);
+    const [op] = await allOps(h);
+    await putOp(h, { ...op, payload: { food_ref_id: REF, sort: 1 } });
+    otherPhone("create", 2); otherPhone("delete", 3);
+    await reconnect();
+    expect(await state()).toEqual({ account: "on", screen: "on", queued: 0 });
+  });
+});

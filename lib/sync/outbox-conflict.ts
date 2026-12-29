@@ -1,5 +1,6 @@
 /** Conflict rebase logic split out of `./outbox.ts`. */
 import { deleteOp, getRow, opsAfter, putRow, wireOp, type AccountHandle, type OutboxOp, type QueuedSyncOp } from "./idb";
+import { replaceQueued } from "./row-queue";
 import { carriedPlanDayStamps, mergeEntity, mergePlanDayFields, NEVER_MERGED, planDayStamps, rebaseOp, type Row } from "./merge";
 import { hasStoredRole, isRoleDelta } from "./role-delta";
 import { settleUserSettings } from "./settings";
@@ -10,9 +11,23 @@ export type Rebase = { op: QueuedSyncOp; retire: string[]; mirror: Row; seen: Ou
 
 const SERVER_OWNED = ["user_id", "rev", "seq", "created_at", "updated_at"] as const;
 const FAVORITES: ReadonlySet<string> = new Set(["favorites_foods", "favorites_recipes", "favorites_meals"]);
+/** `tap_at` is when the person tapped; a re-sent op keeps it, unlike `client_ts`. */
+const tapOf = (op: OutboxOp): Row => (typeof op.payload.tap_at === "string" ? { tap_at: op.payload.tap_at } : {});
 const restarAsRestore = (op: OutboxOp, currentRev: number, now: number): SyncOp => ({
-  op_id: crypto.randomUUID(), entity: op.entity, entity_id: op.entity_id, kind: "restore", base_rev: currentRev, payload: {}, client_ts: new Date(now).toISOString(),
+  op_id: crypto.randomUUID(), entity: op.entity, entity_id: op.entity_id, kind: "restore", base_rev: currentRev, payload: tapOf(op), client_ts: new Date(now).toISOString(),
 });
+
+/** The server holds a later tap than this one: take its row and drop this op and any queued tap as old. */
+async function dropStaleTaps(h: AccountHandle, op: OutboxOp, server: Row): Promise<null> {
+  const seen = await opsAfter(h, op);
+  const mirror = ((await getRow(h, op.entity, op.entity_id)) ?? {}) as Row;
+  const older = (o: OutboxOp) => Date.parse(String(o.payload.tap_at)) < Date.parse(String(server.tapped_at));
+  const stale = seen.filter(older);
+  // A later tap still queued stands, so the screen keeps what the last tap left there.
+  const row = stale.length < seen.length ? { ...server, deleted_at: mirror.deleted_at ?? null } : server;
+  await replaceQueued(h, op, null, stale.map((o) => o.op_id), row, seen);
+  return null;
+}
 
 export function serverTimestampOf(row: unknown, fallback: string, at?: unknown): string {
   if (typeof at === "string" && !Number.isNaN(Date.parse(at))) return at;
@@ -76,6 +91,7 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
     await settleUserSettings(h, op, { status: "conflict", row: server, rev: result.current_rev }, now());
     return null;
   }
+  if (result.stale_tap) return dropStaleTaps(h, op, server);
   const seen = await opsAfter(h, op);
   const held = (await getRow(h, op.entity, op.entity_id)) as Row | undefined;
   const mirror = held ?? {};
@@ -97,6 +113,8 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
   // A queued restore of a star still stands, so the screen keeps what the last tap left there. A phone without the row takes the server's.
   if (op.kind === "restore" && held && FAVORITES.has(op.entity)) merged.deleted_at = mirror.deleted_at ?? null;
   for (const col of SERVER_OWNED) delete clean[col];
+  // The merged row may carry an older tap time than the last tap folded into this op.
+  if (op.entity === "favorites_foods") Object.assign(clean, tapOf(folded.at(-1) ?? op));
   // Water's next tap takes its base from the mirror, so it must queue behind this op, not beside it.
   const rev = result.current_rev + (op.entity === "water_log" ? 1 : 0);
   return { op: rebaseOp(wireOp(op), clean, result.current_rev), retire: folded.map((o) => o.op_id), mirror: { ...merged, rev }, seen };
