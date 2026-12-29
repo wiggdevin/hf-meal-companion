@@ -2,7 +2,7 @@ import { policyCategoriesFor } from "@/lib/catalog/category-map";
 import type { SuggestionFoodEvidence } from "@/lib/coach/suggest-policy";
 import { suggestionPolicyEvidence } from "@/lib/coach/suggest-verdict";
 import { FOOD_DB } from "@/lib/food-db";
-import { isHousehold } from "@/lib/foods/aisle";
+import { isOnlyHousehold } from "@/lib/foods/aisle";
 import { baseFoodName } from "@/lib/foods/base-name";
 import { STARTERS } from "@/lib/foods/starter";
 import { starterSuggestionEvidence } from "@/lib/foods/starter-evidence";
@@ -122,7 +122,7 @@ function readMark(item: MarkableItem, context: ShoppingRuleContext): RuleMark | 
   const onAvoid = candidates.some((c) => matchesAvoidName(c, avoid)) || (foodDbId !== null && avoid.foodDbIds.has(foodDbId)) || (foodRefId !== null && avoid.refIds.has(foodRefId));
   const byText = () => textMark(name, candidates, foodDbId, onAvoid, profile, avoid, flags);
   if (foodRefId === null) return byText() ?? (isOfferedLine(item) ? offeredMark(item, name, candidates, context, profile, avoid)
-    : context.profile === null || context.avoid === null || (context.evidence.status !== "ready" && !isHousehold(name)) ? unavailable(name) : null);
+    : context.profile === null || context.avoid === null || (context.evidence.status !== "ready" && !isOnlyHousehold(name)) ? unavailable(name) : null);
   if (context.profile === null || context.avoid === null || context.evidence.status !== "ready") return byText() ?? unavailable(name);
   if (!hasActiveRules(profile, avoid, flags)) return null;
   const facts = context.evidence.facts.get(evidenceKey(foodRefId, item.identity?.catalogFoodRevisionId));

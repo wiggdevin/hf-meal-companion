@@ -51,6 +51,13 @@ describe("an offered food without an account record", () => {
     expect([verdict("Salmon", typed, noEvidence), verdict("Broccoli", typed, noEvidence)]).toEqual(["unknown", "unknown"]);
     expect(verdict("Peanut butter", typed, noEvidence)).toBe("blocked");
   });
+  it("leaves only a name that is a household item as a whole unmarked", () => {
+    const noEvidence = ruleCtx({ avoid_allergens: ["peanut"] }, { evidenceStatus: "unavailable" });
+    const mixed = ["Razor clams", "Cheese straws", "Salmon in foil", "Chicken snack bag"];
+    expect(mixed.map((name) => verdict(name, typed, noEvidence))).toEqual(mixed.map(() => "unknown"));
+    const household = ["Soap", "Paper towels", "Hand soap", " Cat  food "];
+    expect(household.map((name) => verdict(name, typed, noEvidence))).toEqual(household.map(() => null));
+  });
 });
 
 describe("an offered food from the bundled list", () => {
