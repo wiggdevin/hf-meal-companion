@@ -1,6 +1,6 @@
 /** The backup timer's plist is a template: launchd expands no `~`, so the installer fills in this Mac's paths. */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -25,5 +25,16 @@ describe("backup timer plist", () => {
     expect(out).toContain("<string>/tmp/a&amp;b|c/Library/Logs/smc-backup.log</string>");
     expect(out).toContain(`<string>${ROOT}/scripts/run-backup-job.sh</string>`);
     expect(out).not.toMatch(/__[A-Z]+__/);
+  });
+  it("refuses to install from a linked worktree, which may be removed later", () => {
+    const tree = join(bin, "linked"), home = join(bin, "home");
+    mkdirSync(join(tree, "scripts"), { recursive: true }); mkdirSync(join(tree, "launchd")); mkdirSync(home);
+    cpSync(SCRIPT, join(tree, "scripts/install-backup-timer.sh"));
+    cpSync(join(ROOT, "launchd/com.zs.smc-backup.plist"), join(tree, "launchd/com.zs.smc-backup.plist"));
+    writeFileSync(join(tree, ".git"), "gitdir: /nowhere/.git/worktrees/linked\n");
+    // HOME is empty, so no version of the script gets past its ZS Vault check to launchd.
+    const run = () => execFileSync("bash", [join(tree, "scripts/install-backup-timer.sh")],
+      { encoding: "utf8", stdio: "pipe", env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, NODE_ENV: "test" } });
+    expect(run).toThrow(/linked worktree/);
   });
 });

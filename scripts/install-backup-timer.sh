@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install/reinstall the launchd timer running scripts/backup.sh nightly.
-#   scripts/install-backup-timer.sh          install
+#   scripts/install-backup-timer.sh          install (from the primary checkout; a linked worktree is refused)
 #   scripts/install-backup-timer.sh render   print the plist for $HOME and this checkout (touches nothing)
 set -euo pipefail
 LABEL="com.zs.smc-backup"
@@ -23,6 +23,8 @@ check_plist() {
   done
 }
 if [ "${1:-}" = "render" ]; then render_plist; exit 0; fi
+# The timer points at this checkout for good, and a linked worktree (.git is a file there) gets removed.
+[ ! -f "${REPO}/.git" ] || { echo "refusing to install from a linked worktree; run this from the primary checkout" >&2; exit 1; }
 
 umask 077
 [ -x /opt/homebrew/opt/postgresql@17/bin/pg_dump ] || { echo "PostgreSQL 17 tools are required" >&2; exit 1; }
