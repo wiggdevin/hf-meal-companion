@@ -67,7 +67,7 @@ describe("a food that is named after a dairy food and has none", () => {
   });
 
   it("still passes two such names, or two plants that share the word", async () => {
-    for (const text of ["Swap it for oat milk and peanut butter.", "Have berries, oat milk and peanut butter.", "Use almond or oat milk."])
+    for (const text of ["Swap it for oat milk and peanut butter.", "Add 1/2 cup oat milk.", "Have berries, oat milk and peanut butter.", "Use almond or oat milk."])
       expect(await check(text, [[/^almonds?$/, allowedHit("Almonds", { foodRefId: refId(11) })], ...FOODS])).toEqual({ content: text, held: undefined });
   });
 

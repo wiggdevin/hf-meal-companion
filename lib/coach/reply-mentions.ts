@@ -78,7 +78,7 @@ export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
 /** What can stand behind the name of a food. In "peanut butter fudge" the name goes on, and it is another food. */
 const NAME_ENDS = "(?![^\\S\\n]+(?!(?:a|an|the|and|or|but|is|are|was|has|have|with|in|into|on|onto|for|from|to|as|at|it|if|so|too|then|than|instead|goes|works|fits|by|you|your|now|also|well|here|there|gives|adds|makes|would|can|will|that)\\b)[a-z])";
 /** "Cow or oat milk" offers cow milk: there the last word belongs to what stands before "or" too. */
-const JOINED = /(?:(?:\bor\b|[&/])\s*(?:[\w%'-]+\s+){0,2}|\band\s+)$/i;
+const JOINED = /(?:(?:\bor\b|&|(?<!\d)\/)\s*(?:[\w%'-]+\s+){0,2}|\band\s+)$/i;
 const PLANT = /\b(?:almond|cashew|coconut|hemp|oat|peanut|rice|soy|sunflower)\s*$/i;
 /** The other way round, "oat milk or regular" leaves the last word out behind "or". */
 const SAID_AFTER = "(?!\\s*(?:or|and/or|/)\\s*(?:regular|dairy|cow'?s?|goat'?s?|whole|skim|real|normal|salted|unsalted)(?![a-z'-]))";
