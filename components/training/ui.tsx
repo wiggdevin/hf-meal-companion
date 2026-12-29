@@ -138,8 +138,6 @@ export function useProgramCommit(handleProp?: AccountHandle | null) {
   const [error, setError] = useState<string | null>(null);
   const [undoSaved, setUndoSaved] = useState<ProgramUndo | null>(null);
   const [undoNotice, setUndoNotice] = useState<string | null>(null);
-  const [halfway, setHalfway] = useState<ProgramUndo | null>(null); // What a save that stopped halfway can take back.
-  const [takingBack, setTakingBack] = useState(false); // Adding meanwhile would be reverted by it.
   const commit = async (doc: ProgramDoc, onCommitted?: (saved: ProgramDoc, undoSaved: ProgramUndo) => void) => {
     const owner = handleProp ?? currentAccountOrNull();
     if (!owner) { setError("Sign in to add a program to your week."); return false; }
@@ -147,9 +145,8 @@ export function useProgramCommit(handleProp?: AccountHandle | null) {
     // Its own time marks this commit: the same program added twice on one day is two weeks to Undo.
     const res = await commitProgram(owner, { ...doc, createdAt: new Date().toISOString() }); setCommitting(false);
     if (res.state === "committed") {
-      const back = undoLater(owner, res.receipt); setUndoSaved(() => back); setHalfway(null); onCommitted?.(res.doc, back); return true;
+      const back = undoLater(owner, res.receipt); setUndoSaved(() => back); onCommitted?.(res.doc, back); return true;
     }
-    if (res.receipt) { const back = undoLater(owner, res.receipt); setHalfway(() => back); }
     setError(res.message); return false;
   };
   const undo = async (onUndone: () => void) => {
@@ -157,11 +154,7 @@ export function useProgramCommit(handleProp?: AccountHandle | null) {
     const { undid, message } = await undoSaved(); setUndoNotice(message);
     if (undid !== "none") { setUndoSaved(null); onUndone(); }
   };
-  const busy = committing || takingBack;
-  const takeBack = halfway && !busy ? { label: "Undo", onClick: () => { setTakingBack(true); void halfway().then(({ undid, message }) => {
-    setUndoNotice(message); if (undid !== "none") { setHalfway(null); setError(null); }
-  }).finally(() => setTakingBack(false)); } } : undefined;
-  return { committing, busy, error, undoNotice, takeBack, commit, undo };
+  return { committing, error, undoNotice, commit, undo };
 }
 export function useFocusSwap(
   active: boolean, enterRef: RefObject<HTMLElement | null>, returnTarget?: RefObject<HTMLElement | null> | (() => HTMLElement | null),
