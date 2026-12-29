@@ -1,5 +1,5 @@
 "use client";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import CompanionFace from "@/components/dash/DashFace";
 import { tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
@@ -13,7 +13,7 @@ import { buildProgram, contextChecklist, prefillAnswers, setProgramDayCount, tog
 import { guideSummary, type ProgramGoal, type ProgramLevel } from "@/lib/training/program-library";
 import { parseSchedule, storedSchedule, type ScheduleCount } from "@/lib/training/schedule";
 import { readProgram, type Equipment } from "@/lib/training/strength-program";
-import { BtnRow, equipLabel, OptionPills, ProgramResult, SheetDialog, Stack, useProgramCommit, WeekdayStrip, type ProgramUndo } from "./ui";
+import { BtnRow, equipLabel, OptionPills, ProgramResult, SheetDialog, Stack, useFocusOnStep, useProgramCommit, WeekdayStrip, type ProgramUndo } from "./ui";
 
 export interface ProgramBuilderProps {
   variant: "sheet" | "page"; source?: { title?: string }; onDone?: (undo: ProgramUndo) => void; onClose?: () => void;
@@ -61,6 +61,8 @@ export default function ProgramBuilder({
   const [phase, setPhase] = useState<Phase>(1);
   const [draftDoc, setDraftDoc] = useState<ProgramDoc | null>(null);
   const { committing, error, undoNotice, takeBack, commit, undo } = useProgramCommit(handleProp);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useFocusOnStep(phase, () => heading.current);
   const meta = headerFor(phase, Boolean(source?.title), committing);
   const update = (p: Partial<BuilderAnswers>) => setAnswers((prev) => ({ ...prev, ...p }));
   // A change made in the review counts as an answer, so "Adjust answers" does not undo it.
@@ -78,7 +80,7 @@ export default function ProgramBuilder({
         <div className="flex items-center gap-2.5">
           <CompanionFace state={meta.expression} size={32} />
           <div className="flex flex-col"><span className="train-mono-overline">DASH · PROGRAM BUILDER</span>
-            <h2 id={titleId} className="m-0 text-body-md font-semibold text-charcoal">{meta.title}</h2></div></div></div>
+            <h2 ref={heading} tabIndex={-1} id={titleId} className="m-0 text-body-md font-semibold text-charcoal outline-none">{meta.title}</h2></div></div></div>
       {source?.title && <div className="flex items-center gap-2">
         <span className="glass-pill glass-pill-compact">{`Viewing · ${source.title}`}</span></div>}
       {undoNotice && <Notice tone="info" title={undoNotice} />}

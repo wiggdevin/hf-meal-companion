@@ -9,7 +9,7 @@ import { buildProgramFromTemplate, setProgramDayCount, toggleProgramWeekday, WEE
   type ProgramDoc } from "@/lib/training/program-builder";
 import { guideSummary, type ProgramTemplate } from "@/lib/training/program-library";
 import type { Equipment } from "@/lib/training/strength-program";
-import { Aside, equipLabel, MovementArt, OptionPills, ProgramResult, SheetDialog, useProgramCommit, WeekdayStrip } from "./ui";
+import { Aside, equipLabel, MovementArt, OptionPills, ProgramResult, SheetDialog, useFocusOnStep, useProgramCommit, WeekdayStrip } from "./ui";
 
 export type ProgramSheetProps = {
   h: AccountHandle; template: ProgramTemplate; /** The program as it was offered. */ start: ProgramDoc; onClose: () => void;
@@ -21,6 +21,7 @@ export default function ProgramSheet({ h, template, start, onClose, onCommitted,
   const [doc, setDoc] = useState<ProgramDoc>(start);
   const [phase, setPhase] = useState<"overview" | "partial" | "committed">("overview");
   const { committing, error, undoNotice, takeBack, commit, undo } = useProgramCommit(h);
+  useFocusOnStep(phase === "committed", () => document.getElementById(titleId));
   const changeEquipment = (next: Equipment) => {
     setEquipment(next);
     setDoc(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count, weekdays: doc.schedule.weekdays, level: doc.level, lengthMinutes: doc.minutesPerSession, held: doc }));

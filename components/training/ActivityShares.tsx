@@ -68,7 +68,7 @@ function SharesPanel({ h }: { h: AccountHandle }) {
   useEffect(() => () => { job.current?.ctrl.abort(); job.current = null; }, []);
   // The same function on every render: a new one would pull the focus, and the page with it, back to the preview after each sync.
   const afterPreview = useCallback(() => formH.current ?? cardsH.current, []);
-  useFocusSwap(ready !== null, previewH, afterPreview);
+  useFocusSwap(ready !== null, previewH, afterPreview, true);
   const pressed = useRef<{ at: HTMLElement; place: HTMLElement | null } | null>(null);
   useEffect(() => { // A button waits disabled, which takes the keyboard off it, and may be gone or stay disabled once the answer is in.
     const was = pressed.current; if (busy !== null || !was) return;
