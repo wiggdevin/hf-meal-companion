@@ -39,7 +39,45 @@ import { SocialApiError } from "@/components/social/social-client";
 import { readStashedTribePreference } from "@/components/social/tribe-preference";
 import { remindersRequest } from "@/lib/reminders/request";
 import { petState } from "@/lib/today/pet-mood";
+import { canCorrect } from "@/lib/log/correct-portion";
+import { parseAmount } from "@/lib/capture/quantity";
+import { PAPERS } from "@/lib/chefs/types";
+import { FIELDS } from "@/lib/chefs/form";
+import { useMascot } from "@/components/today/island/well-pet";
+import { useHiddenCompanions } from "@/lib/today/companion-visibility";
+import PhotoCapture from "@/components/PhotoCapture";
+import RuleReviewCard from "@/components/RuleReviewCard";
+import FirstRun from "@/components/jados/FirstRun";
+import { recentMeals } from "@/lib/log/recent-meals";
+import ErrorScreen from "@/components/ErrorScreen";
+import { SignInCodeForm } from "@/components/SignInCodeForm";
+import FoodWorldSection from "@/components/settings/FoodWorldSection";
+import { fetchSleep } from "@/lib/health/workouts-client";
+import { useTodayBody } from "@/lib/health/today-card";
+import { chartDays } from "@/lib/body-window";
+import { useNights } from "@/components/training/useNights";
+import { planHere } from "@/lib/training/other-plan";
+import { useOnline } from "@/lib/use-online";
+import PhotoPrivacyNotice from "@/components/ui/PhotoPrivacyNotice";
+import SettingsSection from "@/components/settings/Section";
+import Card from "@/components/settings/Card";
+import NoticeTurn from "@/components/settings/NoticeTurn";
+import { useReminders } from "@/components/settings/use-reminders";
+import { persistProfilePatch } from "@/components/settings/profile-write";
+import { nextMealKey } from "@/lib/today/board";
+import { useAcceptedRecipes } from "@/components/today/useAcceptedRecipes";
+import { rateLabel } from "@/components/goal-rate-copy";
+import TourLayer from "@/components/tour/TourLayer";
+import { signInAuth } from "@/lib/sign-in-client";
+import { readBodyCapability } from "@/lib/health/capability";
+import { useCalendar } from "@/components/training/useCalendar";
+import { loadTaste } from "@/lib/foods/taste-client";
+import { MotionConfig } from "motion/react";
 
 // The bundler drops an import when nothing uses it and the module does nothing by itself, so these are named here.
 Object.freeze([OnboardingSignOutButton, isSavableText, readStashedTribePreference, remindersRequest,
-  AgentStage, SocialApiError, petState]);
+  AgentStage, SocialApiError, petState,
+  canCorrect, parseAmount, PAPERS, FIELDS, useMascot, useHiddenCompanions, PhotoCapture, RuleReviewCard, FirstRun, recentMeals, ErrorScreen,
+  SignInCodeForm, FoodWorldSection, fetchSleep, useTodayBody, chartDays, useNights, planHere, useOnline, PhotoPrivacyNotice, SettingsSection, MotionConfig,
+  Card, NoticeTurn, useReminders, persistProfilePatch, nextMealKey, useAcceptedRecipes, rateLabel, TourLayer, signInAuth, readBodyCapability,
+  useCalendar, loadTaste]);
