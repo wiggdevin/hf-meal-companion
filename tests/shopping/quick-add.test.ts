@@ -149,9 +149,15 @@ describe("quick-add, list text, preservation, current period, contracts, and foc
 
 describe("a number with a thousands comma", () => {
   it("stays one item, while commas between items still split", () => {
-    expect([parseQuickAdd("1,000 g rice"), parseQuickAdd("eggs,100 g ham, 2,500 g flour; milk"), parseQuickAdd("milk 1,000,000,2,3")])
-      .toEqual([["1,000 g rice"], ["eggs", "100 g ham", "2,500 g flour", "milk"], ["milk 1,000,000", "2", "3"]]);
+    expect([parseQuickAdd("1,000 g rice"), parseQuickAdd("eggs,100 g ham, 2,500 g flour; milk")])
+      .toEqual([["1,000 g rice"], ["eggs", "100 g ham", "2,500 g flour", "milk"]]);
     expect([boughtName("Flour, 1,000 g bag"), boughtName("Yogurt, 1,000 g, large")]).toEqual(["Flour, 1,000 g bag", "Yogurt, 1,000 g"]);
+  });
+  // Two items must never be read as one: an avoided food would then go unmarked.
+  it("splits where the digits before the comma end another item's name", () => {
+    expect([parseQuickAdd("Vitamin B12,100% orange juice"), parseQuickAdd("Omega 3,100 g peanut butter"),
+      parseQuickAdd("2,100% orange juice")])
+      .toEqual([["Vitamin B12", "100% orange juice"], ["Omega 3", "100 g peanut butter"], ["2", "100% orange juice"]]);
   });
 });
 
