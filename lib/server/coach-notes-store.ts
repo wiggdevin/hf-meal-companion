@@ -178,14 +178,15 @@ export async function signNote(admin: SupabaseClient, coachId: string, id: strin
   if (error || !data) throw new HttpError(503, "storage_unavailable", "Could not prepare the upload. Try again.", { cause: error });
   return { uploadUrl: data.signedUrl };
 }
+/** A repeat of the same note is fine. A changed one was not sent, and must not be answered as if it were. */
+function assertSameNote(stored: Posted, draft: NoteDraft): void {
+  if (stored.link_id === draft.linkId && stored.title === draft.title && stored.words === draft.words) return;
+  throw new HttpError(409, "already_sent", "An earlier version of this note was already sent. Record it again to send the change.");
+}
 export async function postNote(admin: SupabaseClient, coachId: string, draft: NoteDraft, now = Date.now()): Promise<void> {
   const existing = await ownNote(admin, coachId, draft.id);
   if (existing?.deleted_at) throw notFound();
-  if (existing) {
-    // A repeat of the same note is fine. A changed one was not sent, and must not be answered as if it were.
-    if (existing.link_id === draft.linkId && existing.title === draft.title && existing.words === draft.words) return;
-    throw new HttpError(409, "already_sent", "An earlier version of this note was already sent. Record it again to send the change.");
-  }
+  if (existing) return assertSameNote(existing, draft);
   if (Math.abs(Date.parse(`${draft.day}T00:00:00Z`) - Date.parse(`${iso(now).slice(0, 10)}T00:00:00Z`)) > DAY_MS) {
     throw new HttpError(400, "bad_day", "Check the date on this phone.");
   }
@@ -197,6 +198,9 @@ export async function postNote(admin: SupabaseClient, coachId: string, draft: No
   if (said === "no_listener") throw noListener();
   if (said === "too_many") throw new HttpError(429, "too_many_notes", `You can send up to ${MAX_NOTES_A_DAY} notes a day.`);
   if (said === "deleted") throw notFound(); if (said !== "posted") throw recordAgain();
+  // "posted" is also the answer when another post of this id got there first, so what was stored is compared.
+  const stored = await ownNote(admin, coachId, draft.id);
+  if (stored) assertSameNote(stored, draft);
   const { error } = await admin.storage.from(COACH_NOTES_BUCKET).remove([uploadObject(coachId, draft.id)]);
   if (error) console.error("coach note upload cleanup failed; the sweep retries", { id: draft.id });
 }
