@@ -100,7 +100,12 @@ export default function GlassSelect({ value, onChange, options, id, name, disabl
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node; if (!trigger.current?.contains(t) && !list.current?.contains(t)) setOpen(false);
     };
-    document.addEventListener("pointerdown", onDown); return () => document.removeEventListener("pointerdown", onDown);
+    // On the button itself: a sheet listens on its own element, which hears Escape before React's handlers do.
+    const button = trigger.current, onEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+    };
+    document.addEventListener("pointerdown", onDown); button?.addEventListener("keydown", onEscape);
+    return () => { document.removeEventListener("pointerdown", onDown); button?.removeEventListener("keydown", onEscape); };
   }, [open]);
   const openMenu = (from: HTMLElement) => {
     setActive(selected >= 0 && !options[selected].disabled ? selected : enabled[0] ?? 0);
@@ -114,7 +119,6 @@ export default function GlassSelect({ value, onChange, options, id, name, disabl
   };
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled || !enabled.length) return;
-    if (e.key === "Escape") { if (open) e.stopPropagation(); setOpen(false); return; }
     if (e.key === "Tab") { setOpen(false); return; }
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (open) choose(active); else openMenu(e.currentTarget); return; }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;

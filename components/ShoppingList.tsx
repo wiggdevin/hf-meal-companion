@@ -8,7 +8,7 @@ import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import { formatUnknownError } from "@/lib/errors/user-message";
-import { aisleOf, groupByAisle, type Aisle } from "@/lib/foods/aisle";
+import { aisleLabel, aisleOf, groupByAisle, type Aisle } from "@/lib/foods/aisle";
 import type { ShoppingLinePatch } from "@/lib/shopping/contracts";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import type { ShoppingLine } from "@/lib/shopping/types";
@@ -51,6 +51,7 @@ export default function ShoppingList({
   const tickSeq = useRef(0), flights = useRef(new Map<string, Promise<void>>());
   const inFlight = useRef(new Map<string, { queued: boolean | null }>()), latest = useRef(new Map<string, ShopRow>());
   const rootRef = useRef<HTMLElement>(null), leaving = useRef<{ from: string; to: string[] } | null>(null), tapped = useRef(false);
+  const moved = useRef<{ id: string; to: Aisle } | null>(null);
   const [said, setSaid] = useState("");
   // A row ticked or removed with the keyboard takes the focus with it: go on in the next row, else the one before, else where the row went.
   useLayoutEffect(() => {
@@ -124,10 +125,21 @@ export default function ShoppingList({
   }
   const aisleOfLine = (l: ShoppingLine, ov?: ReadonlyMap<string, Aisle>) => aisleOf({ name: l.name, bundledId: l.identity?.foodDbId ?? null }, ov);
   const aisleFor = (l: ShoppingLine) => aisleOfLine(l, overrides);
+  // The row is built again in its new section, shut: the focus goes to the button that opens it.
+  useLayoutEffect(() => {
+    const root = rootRef.current, to = moved.current, line = to && lines.find((l) => l.id === to.id);
+    if (!root || !to || !line || aisleFor(line) !== to.to) return;
+    moved.current = null;
+    if (document.activeElement === document.body) [...root.querySelectorAll<HTMLElement>("[data-line-id]")]
+      .find((el) => el.dataset.lineId === to.id)?.querySelector<HTMLElement>("[aria-controls]")?.focus({ preventScroll: true });
+  });
   async function move(line: ShoppingLine, section: Aisle) {
-    setError(null);
-    try { await onMoveSection!(line, section === aisleOfLine(line) ? null : section); }
-    catch (cause) { setError(formatUnknownError(cause, { subject: "Shopping", fallback: `${line.name} did not move. Try again.` })); }
+    setError(null); moved.current = { id: line.id, to: section };
+    try {
+      await onMoveSection!(line, section === aisleOfLine(line) ? null : section);
+      setSaid(`${line.name}, moved to ${aisleLabel(section)}`);
+    }
+    catch (cause) { moved.current = null; setError(formatUnknownError(cause, { subject: "Shopping", fallback: `${line.name} did not move. Try again.` })); }
   }
   const row = (line: ShopRow) => <ShoppingRow key={line.id} line={line} metric={metric} checked={isDone(line)} onToggle={() => void toggle(line)}
     onRemove={line.origin === "manual" ? () => void remove([line]) : undefined} onPatch={actions.patchLine}

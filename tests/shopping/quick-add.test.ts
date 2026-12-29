@@ -146,3 +146,19 @@ describe("quick-add, list text, preservation, current period, contracts, and foc
     expect(focusRankingOn(state, "2026-10-08", now, "UTC")?.id).not.toBe(focusRankingOn(state, "2026-10-09", now, "UTC")?.id);
   });
 });
+
+// Two items must never be read as one: an avoided food would then go unmarked. "8,100 g tofu" can be two items.
+describe("a comma between digits", () => {
+  it("always splits", () => {
+    expect([parseQuickAdd("8,100 g tofu"), parseQuickAdd("eggs,100 g ham; milk")])
+      .toEqual([["8", "100 g tofu"], ["eggs", "100 g ham", "milk"]]);
+  });
+});
+
+describe("a focus started after the open list's last day", () => {
+  it("lasts until the end of today where the person is, not until a time already gone", () => {
+    const now = new Date("2026-12-28T02:00:00.000Z"); // The 28th, 11:00 in Tokyo.
+    expect(defaultFocusEnd(now, "2026-12-27", "Asia/Tokyo")).toBe("2026-12-28T14:59:59.999Z");
+    expect(defaultFocusEnd(now, "2026-12-27", "America/Los_Angeles")).toBe("2026-12-28T07:59:59.999Z");
+  });
+});

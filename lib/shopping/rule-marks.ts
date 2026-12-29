@@ -2,6 +2,7 @@ import { policyCategoriesFor } from "@/lib/catalog/category-map";
 import type { SuggestionFoodEvidence } from "@/lib/coach/suggest-policy";
 import { suggestionPolicyEvidence } from "@/lib/coach/suggest-verdict";
 import { FOOD_DB } from "@/lib/food-db";
+import { isOnlyHousehold } from "@/lib/foods/aisle";
 import { baseFoodName } from "@/lib/foods/base-name";
 import { STARTERS } from "@/lib/foods/starter";
 import { starterSuggestionEvidence } from "@/lib/foods/starter-evidence";
@@ -20,13 +21,15 @@ export type ShoppingAvoid = { refIds: ReadonlySet<string>; names: ReadonlySet<st
 type ReadEvidence = { status: "ready"; preferenceFlags: readonly PolicyPreferenceFlag[]; facts: ReadonlyMap<string, SuggestionFoodEvidence> };
 /** `known` is there when only the list of diet choices is damaged: what it still blocks stays blocked. */
 export type ShoppingEvidence = { status: "unavailable"; known?: ReadEvidence } | ReadEvidence;
-export type ShoppingRuleContext = { profile: ConstraintProfile | null; avoid: ShoppingAvoid | null; evidence: ShoppingEvidence };
+/** `avoid` is null when a part of the Avoid list could not be read; `knownAvoid` then holds the parts that were. */
+export type ShoppingRuleContext = { profile: ConstraintProfile | null; avoid: ShoppingAvoid | null; knownAvoid?: ShoppingAvoid; evidence: ShoppingEvidence };
 export const UNAVAILABLE_CONTEXT: ShoppingRuleContext = { profile: null, avoid: null, evidence: { status: "unavailable" } };
 export type MarkableSource = { ingredientName?: string | null; [key: string]: unknown };
 export type MarkableItem = { name: string; identity: IngredientIdentity | null; sources?: readonly MarkableSource[] | null }
   & Partial<Pick<ShoppingLine, "origin" | "purchaseConversionStatus">>;
 /** A food the app put forward for the list, ticked by the app or by the person. The app answers for it, so what cannot be checked is said.
- * What the person typed has no identity: it is theirs, and only a name the rules block is marked. */
+ * What the person typed has no identity: it is theirs, and once the rules were read only a name they block is marked.
+ * When the diet settings were not read, every typed food says so; soap and paper towels are not foods. */
 export const isOfferedLine = (item: Pick<MarkableItem, "origin" | "purchaseConversionStatus" | "identity">) =>
   item.origin === "manual" && (item.identity !== null || item.purchaseConversionStatus === "estimated");
 
@@ -105,6 +108,14 @@ function offeredMark(item: MarkableItem, name: string, texts: readonly string[],
 }
 
 export function shoppingRuleMark(item: MarkableItem, context: ShoppingRuleContext): RuleMark | null {
+  const mark = readMark(item, context);
+  // A part of the Avoid list could not be read: the parts that were still hold a food back.
+  if (context.avoid !== null || !context.knownAvoid) return mark;
+  const known = readMark(item, { ...context, avoid: context.knownAvoid });
+  return known?.verdict === "blocked" ? known : mark;
+}
+
+function readMark(item: MarkableItem, context: ShoppingRuleContext): RuleMark | null {
   const name = displayName(item.name);
   if (context.evidence.status === "unavailable" && context.evidence.known) {
     const held = shoppingRuleMark(item, { ...context, evidence: context.evidence.known });
@@ -117,7 +128,7 @@ export function shoppingRuleMark(item: MarkableItem, context: ShoppingRuleContex
   const onAvoid = candidates.some((c) => matchesAvoidName(c, avoid)) || (foodDbId !== null && avoid.foodDbIds.has(foodDbId)) || (foodRefId !== null && avoid.refIds.has(foodRefId));
   const byText = () => textMark(name, candidates, foodDbId, onAvoid, profile, avoid, flags);
   if (foodRefId === null) return byText() ?? (isOfferedLine(item) ? offeredMark(item, name, candidates, context, profile, avoid)
-    : context.profile === null || context.avoid === null ? unavailable(name) : null);
+    : context.profile === null || context.avoid === null || (context.evidence.status !== "ready" && !isOnlyHousehold(name)) ? unavailable(name) : null);
   if (context.profile === null || context.avoid === null || context.evidence.status !== "ready") return byText() ?? unavailable(name);
   if (!hasActiveRules(profile, avoid, flags)) return null;
   const facts = context.evidence.facts.get(evidenceKey(foodRefId, item.identity?.catalogFoodRevisionId));
@@ -149,7 +160,7 @@ function fallbackMark(item: unknown, context: ShoppingRuleContext): RuleMark | n
   try {
     const raw = item as MarkableItem;
     if (typeof raw.name !== "string") return null;
-    const avoid = context.avoid ?? NO_AVOID;
+    const avoid = context.avoid ?? context.knownAvoid ?? NO_AVOID;
     const flags = context.evidence.status === "ready" ? context.evidence.preferenceFlags : [];
     const names = candidateNamesOf(raw);
     return textMark(displayName(raw.name), names, null, names.some((c) => matchesAvoidName(c, avoid)), context.profile ?? EMPTY_PROFILE, avoid, flags);

@@ -355,3 +355,19 @@ describe("pantrySavings, pantryNearExpiry, pantryNeedsReconfirm, lineValue & pac
       .toMatchObject({ pricedLines: 1, estimatedCheckoutAmount: 1.05 });
   });
 });
+
+describe("two prices for the same pack at the same store", () => {
+  it("uses the newer one in every mode, and still the cheaper of two packs or stores", () => {
+    const old = quote({ id: "old", storeId: "s1", amount: 2, observedAt: "2026-12-01" });
+    const now = quote({ id: "now", storeId: "s1", amount: 4 });
+    const big = quote({ id: "big", storeId: "s1", quantity: 1000, gramsPerUnit: 1000, amount: 6, observedAt: "2026-12-01" });
+    const other = quote({ id: "other", storeId: "s2", amount: 3, observedAt: "2026-12-01" });
+    const pick = (rows: PriceBookQuote[]) => pickQuote(rows, opts({ priceMode: "save_money", netGrams: 500 })).quote?.id;
+    expect([pick([old, now]), pick([old, now, big]), pick([old, now, other])]).toEqual(["now", "now", "other"]);
+  });
+  it.each([null, "Costco"])("keeps both of two quotes whose store location is not known (name %s)", (storeName) => {
+    const rows = [quote({ id: "low", storeId: null, storeName, amount: 2, observedAt: "2026-12-01" }),
+      quote({ id: "high", storeId: null, storeName, amount: 4 })];
+    expect(pickQuote(rows, opts({ priceMode: "save_money", netGrams: 500 })).quote?.id).toBe("low");
+  });
+});

@@ -32,12 +32,21 @@ export default function KitchenSheet({ pantry, today, recalls, focusId = null, o
     finally { setRemoving((cur) => { const next = new Set(cur); next.delete(item.id); return next; }); }
   }
   async function confirm(item: PantryItem) {
-    setAsking(item.id); setError(null);
+    setAsking(item.id); setError(null); asked.current = item.id;
     try { await onReconfirm(item); } catch (c) { setError(errMsg(c, `${item.name} was not confirmed. Try again.`)); }
     finally { setAsking(null); }
   }
   // The pressed button is gone after the swap: the focus goes to what took its place.
-  const body = useRef<HTMLDivElement>(null), was = useRef(snapping);
+  const body = useRef<HTMLDivElement>(null), was = useRef(snapping), asked = useRef<string | null>(null);
+  // An answered question leaves too, or was switched off while it saved: on to the same one, else the next, else the sheet.
+  useEffect(() => {
+    const root = body.current, id = asked.current;
+    if (asking !== null || !id || !root) return;
+    asked.current = null;
+    if (document.activeElement !== document.body) return;
+    const left = [...root.querySelectorAll<HTMLElement>("[data-pantry-reconfirm]")];
+    (left.find((el) => el.dataset.pantryReconfirm === id) ?? left[0] ?? root).focus({ preventScroll: true });
+  }, [asking]);
   useEffect(() => { if (was.current !== snapping) { was.current = snapping; body.current?.focus({ preventScroll: true }); } }, [snapping]);
   if (snapping) return <Sheet title="Snap your kitchen" subtitle="Review every item and amount before anything is saved." onClose={onClose}>
     <div ref={body} role="group" aria-label="Snap your kitchen" tabIndex={-1} className="outline-none">
