@@ -42,7 +42,7 @@ const fake = () => makeFakeSupabase(state.tables, { cap: 1000, onQuery: (s) => {
 } });
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => fake() }));
 
-const { fetchAllRows, PAGE_SIZE } = await import("@/lib/server/paged-read");
+const { fetchAllRows, IN_CHUNK_SIZE, PAGE_SIZE } = await import("@/lib/server/paged-read");
 const { avoidedFoodDbIds, readAvoidList, readAvoidMarks } = await import("@/lib/server/avoid-list");
 const { readAllergenChecks, readAllergenEvidence } = await import("@/lib/server/allergen-evidence");
 const { loadShoppingRuleContext } = await import("@/lib/server/shopping-rule-marks");
@@ -51,6 +51,7 @@ const { acceptPreview } = await import("@/lib/server/recipe-plan");
 const { getPinnedRecipeRevisions, searchCatalog } = await import("@/lib/recipe-catalog/repository");
 const { pilotRecipes } = await import("@/lib/recipe-catalog/pilot");
 const { evidenceForItems } = await import("@/lib/server/log-evidence");
+const { refIdsByCatalogFood, otherAvoidMarks } = await import("@/lib/server/catalog");
 const { groundItem, labelFoodOf } = await import("@/lib/server/capture");
 const { ensureFacets } = await import("@/lib/foods/facet-warm");
 const { FACETS, facetRubricVersion } = await import("@/lib/foods/facets");
@@ -249,4 +250,54 @@ describe("facet warm cache check and Eats-list reads (t18 r5)", () => {
     await expect(eatsForSuggestions(fake(), USER)).rejects.toThrow();
     await expect(eligibleFoods(fake(), USER)).rejects.toThrow();
   }, 20_000);
+
+  it("reads every own food mapped to a catalog product, and says so when a page fails", async () => {
+    state.tables.user_foods = seq(1500, (i) => (
+      { id: `uf-${pad(i)}`, catalog_food_id: 7, deleted_at: null, food_refs: { id: `own-${pad(i)}` } }));
+    state.tables.food_refs = [{ id: "cat-ref", kind: "catalog", catalog_food_id: 7 }];
+    const all = await refIdsByCatalogFood(fake(), [7]);
+    expect([all.failed, all.byFood.get(7)?.length]).toEqual([false, 1501]);
+    mute("error"); state.failFrom.user_foods = PAGE_SIZE;
+    const part = await refIdsByCatalogFood(fake(), [7]);
+    // The refs already read still carry their marks; the rest count as unread.
+    expect([part.failed, part.byFood.get(7)?.length, part.byFood.get(7)?.slice(0, 2)])
+      .toEqual([true, PAGE_SIZE + 1, ["cat-ref", "own-00000"]]);
+  });
+
+  it("keeps a pinned item's tags when its food ref cannot be read, so a saved draft still replays", async () => {
+    state.tables.catalog_ingredients = [{ food_revision_id: 70, seq: 1, allergen_tags: ["sesame"] }];
+    const client = makeFakeSupabase(state.tables, { onQuery: (s) => (
+      s.table === "food_refs" ? { data: null, error: { message: "synthetic outage" } } : undefined) });
+    mute("error"); mute("warn");
+    const pinned = { food_ref_id: "cat-ref", food_revision_id: 70 };
+    expect((await evidenceForItems(client, [pinned] as never, null))[0])
+      .toMatchObject({ allergenTags: ["sesame"], onAvoidList: false, avoidUnread: true });
+    // An unpinned item has no tags without its ref, so that failure still stops the read.
+    await expect(evidenceForItems(client, [pinned, { food_ref_id: "other" }] as never, null)).rejects.toThrow();
+  });
+
+  it("reads Avoid marks on mapped own foods in chunks, and keeps the food evidence when that read fails", async () => {
+    state.tables.user_foods = seq(1500, (i) => (
+      { id: `uf-${pad(i)}`, catalog_food_id: 7, deleted_at: null, food_refs: { id: `own-${pad(i)}` } }));
+    state.tables.food_refs = [{ id: "cat-ref", kind: "catalog", catalog_food_id: 7 }];
+    state.tables.catalog_food_revisions = [{ id: 70, catalog_food_id: 7, is_active: true }];
+    state.tables.catalog_ingredients = [{ food_revision_id: 70, seq: 1, allergen_tags: ["sesame"] }];
+    state.tables.user_food_prefs = [{ user_id: USER, food_ref_id: "own-01499", status: "avoid" }];
+    let down = false;
+    // A long id list does not fit one request address.
+    const client = makeFakeSupabase(state.tables, { cap: 1000, onQuery: (s) => {
+      const ids = s.table === "user_food_prefs" ? s.filters.find((f) => f.op === "in")?.val as string[] | undefined : undefined;
+      if (ids && (ids.length > IN_CHUNK_SIZE || (down && ids.includes("own-01499")))) {
+        return { data: null, error: { message: "synthetic outage" } };
+      }
+      return undefined;
+    }, rpc: async () => ({ data: "stew", error: null }) });
+    const items = [{ food_ref_id: "cat-ref" }] as never;
+    expect((await evidenceForItems(client, items, null))[0]).toMatchObject({ onAvoidList: true, allergenTags: ["sesame"] });
+    expect(await otherAvoidMarks(client, USER, 7, "Stew")).toMatchObject({ avoid: true, unread: false });
+    down = true;
+    expect((await evidenceForItems(client, items, null))[0])
+      .toMatchObject({ onAvoidList: false, avoidUnread: true, allergenTags: ["sesame"] });
+    expect(await otherAvoidMarks(client, USER, 7, "Stew")).toMatchObject({ unread: true });
+  });
 });

@@ -12,6 +12,7 @@ import { namedAllergenHints, type StoredAllergenEvidence } from "@/lib/policy/al
 import { heldAllergenKeys } from "@/lib/policy/held-allergens";
 import type { PolicyVerdict } from "@/lib/policy/constraints";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
+import { fetchAllChunked } from "@/lib/server/paged-read";
 import { judgeFood, readVerdictProfile, type VerdictProfile } from "@/lib/server/policy-profile";
 import { readKeysetPages, sortBySeq } from "@/lib/server/query-helpers";
 
@@ -61,6 +62,7 @@ export function withRetryAfter(res: Response, seconds: number): Response {
  * pea wording knows stays null: its name still blocks a beans ban, and it says nothing about the other bans. */
 export const policyCategoriesOf = (stored: string[] | null | undefined, row: CategorizableRevision): string[] | null =>
   stored ?? (policyCategoriesFor(row, false).length > 0 ? policyCategoriesFor(row) : null);
+const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
 export function refsOfEmbed(embed: unknown): string[] {
   return (Array.isArray(embed) ? embed : embed ? [embed] : [])
     .map((r) => (r as { id?: string }).id).filter((id): id is string => !!id);
@@ -146,24 +148,72 @@ async function portionsAndNutrientsByRevision(client: SupabaseClient, revisionId
   return out;
 }
 
-async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds: number[]): Promise<{ byFood: Map<number, string[]>; failed: boolean }> {
+export async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds: number[]): Promise<{ byFood: Map<number, string[]>; failed: boolean }> {
   const byFood = new Map<number, string[]>();
   if (catalogFoodIds.length === 0) return { byFood, failed: false };
   const add = (id: number, refId: string) => byFood.set(id, [...(byFood.get(id) ?? []), refId]);
+  // Each page is kept as it arrives, so a failed later page does not drop an Avoid ref already read.
+  const own: { catalog_food_id: number; id: string }[] = [];
+  const mapped: { catalog_food_id: number; food_refs: unknown }[] = [];
+  const keep = <T>(into: T[]) => (res: { data: unknown; error: { message: string } | null }) => {
+    into.push(...((res.data ?? []) as T[]));
+    return { data: res.data as T[] | null, error: res.error };
+  };
   const [catalog, mine] = await Promise.all([
-    client.from("food_refs").select("id, catalog_food_id").eq("kind", "catalog").in("catalog_food_id", catalogFoodIds),
-    client.from("user_foods").select("catalog_food_id, food_refs ( id )").is("deleted_at", null).in("catalog_food_id", catalogFoodIds),
+    settle(fetchAllChunked(catalogFoodIds, (ids, from, to) =>
+      client.from("food_refs").select("id, catalog_food_id").eq("kind", "catalog").in("catalog_food_id", ids).order("id").range(from, to)
+        .then(keep(own)))),
+    settle(fetchAllChunked(catalogFoodIds, (ids, from, to) =>
+      client.from("user_foods").select("catalog_food_id, food_refs ( id )").is("deleted_at", null).in("catalog_food_id", ids)
+        .order("id").range(from, to).then(keep(mapped)))),
   ]);
-  if (catalog.error) console.error("food_refs lookup for the policy failed", { error: catalog.error });
-  else for (const r of (catalog.data ?? []) as { id: string; catalog_food_id: number }[]) add(r.catalog_food_id, r.id);
-  if (mine.error) console.error("mapped user_foods lookup for the policy failed", { error: mine.error });
-  else for (const r of (mine.data ?? []) as { catalog_food_id: number; food_refs: unknown }[]) {
+  if (!catalog.ok) console.error("food_refs lookup for the policy failed", { error: catalog.error });
+  for (const r of own) add(r.catalog_food_id, r.id);
+  if (!mine.ok) console.error("mapped user_foods lookup for the policy failed", { error: mine.error });
+  for (const r of mapped) {
     for (const refId of refsOfEmbed(r.food_refs)) add(r.catalog_food_id, refId);
   }
-  return { byFood, failed: Boolean(catalog.error || mine.error) };
+  return { byFood, failed: !catalog.ok || !mine.ok };
 }
 
-const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
+/** The refs that carry an Avoid mark, read in chunks and pages: one product can map to more own foods than one request holds. */
+export async function avoidMarkedRefs(client: SupabaseClient, refIds: string[], userId?: string): Promise<Set<string>> {
+  const rows = await fetchAllChunked<string, { food_ref_id: string }>(refIds, (ids, from, to) => {
+    const marks = client.from("user_food_prefs").select("food_ref_id").eq("status", "avoid").in("food_ref_id", ids);
+    return (userId ? marks.eq("user_id", userId) : marks).order("food_ref_id").range(from, to);
+  });
+  return new Set(rows.map((row) => row.food_ref_id));
+}
+/**
+ * Avoid marks that reach a catalog food other than through its own ref: a mapped own food, or a family-wide mark by name.
+ * The caller holds `refIds` against the profile's avoid list, so these reads need not wait for the profile.
+ */
+export async function otherAvoidMarks(
+  client: SupabaseClient, userId: string, catalogFoodId: number, description: string,
+): Promise<{ refIds: string[]; avoid: boolean; unread: boolean }> {
+  try {
+    const [mapped, family] = await Promise.all([
+      (async () => {
+        const refs = await refIdsByCatalogFood(client, [catalogFoodId]);
+        const ids = refs.byFood.get(catalogFoodId) ?? [];
+        const marked = await avoidMarkedRefs(client, ids, userId).catch(() => null);
+        return { ids, avoid: Boolean(marked?.size), unread: refs.failed || marked === null };
+      })(),
+      (async () => {
+        const norm = await client.rpc("food_name_norm", { p_name: description });
+        if (norm.error || typeof norm.data !== "string" || !norm.data) return { avoid: false, unread: Boolean(norm.error) };
+        const mark = await client.from("food_membership_revisions").select("status")
+          .eq("user_id", userId).eq("name_norm", norm.data).maybeSingle();
+        return { avoid: (mark.data as { status?: string } | null)?.status === "avoid", unread: Boolean(mark.error) };
+      })(),
+    ]);
+    return { refIds: mapped.ids, avoid: mapped.avoid || family.avoid, unread: mapped.unread || family.unread };
+  } catch (error) {
+    console.error("avoid mark lookup failed", { error });
+    return { refIds: [], avoid: false, unread: true };
+  }
+}
+
 export async function activeVersionLabel(client: SupabaseClient): Promise<string> {
   const { data, error } = await client.from("catalog_versions").select("version_label")
     .eq("is_active", true).order("imported_at", { ascending: false }).limit(1).maybeSingle();

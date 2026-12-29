@@ -88,3 +88,47 @@ describe("applyLogEntry — duplicate-fingerprint recording (finding #47)", () =
     expect(db.inserted).toContainEqual({ table: "duplicate_group_members", row: { group_id: "existing-group", entry_id: OTHER } });
   });
 });
+
+describe("applyLogEntry — a rescanned label of an own food", () => {
+  const label = { name: "Crackers", per100g: PER_100G, ingredientsText: "rice flour, oil, salt", allergenTags: [] };
+  const tables = (userId: string): Record<string, Row[]> => ({
+    food_refs: [{ id: "own-ref", kind: "user", user_food_id: "uf-1" }],
+    user_foods: [{ id: "uf-1", user_id: userId, kind: "label_scan", name: "Crackers", brand: null, per_100g: PER_100G,
+      ingredients_text: "rice flour, oil, salt", allergen_tags: [] }],
+    constraint_profiles: [{ ...RULES, avoid_allergens: [], avoid_food_ref_ids: ["own-ref"] },
+      { ...RULES, user_id: "u2", avoid_allergens: [], avoid_food_ref_ids: [] }],
+  });
+  const item = { id: ITEM_ID, seq: 0, food_ref_id: LABEL_FOOD_PLACEHOLDER_REF, qty: 1, unit: "whole", grams: 40 };
+  const body = req([item], { method: "label", draft_id: DRAFT_ID, save_label_as_food: true });
+  const rescan = async (userId: string) => {
+    const db = fakeClient({ tables: tables(userId),
+      rpc: { apply_sync_op: { status: "applied", rev: 1 }, get_or_create_food_ref: "own-ref" } });
+    return { db, out: await applyLogEntry(db.client, userId, body, { labelFood: label }) };
+  };
+
+  it("marks the Avoid food in the first response, and only for the account that avoids it", async () => {
+    const mine = await rescan("u1");
+    expect(mine.db.inserted.some((i) => i.table === "user_foods")).toBe(false);
+    expect(flg(mine.out)).toContainEqual({ path: "items.0", message: blk("avoid_list") });
+    const other = await rescan("u2");
+    expect(other.out).toMatchObject({ status: "ok" });
+    expect(JSON.stringify(flg(other.out) ?? [])).not.toContain("avoid_list");
+  });
+
+  it("marks a newly saved food whose name the account avoids, and adds no other mark", async () => {
+    const first = async (userId: string) => {
+      const seeded = { ...tables(userId), food_refs: [{ id: "new-ref", kind: "user", user_food_id: "user_foods-new" }], user_foods: [] };
+      const db = fakeClient({ tables: seeded, rpc: { apply_sync_op: { status: "applied", rev: 1 },
+        // The database backfills a family-wide Avoid mark onto the ref it creates.
+        get_or_create_food_ref: () => {
+          if (userId === "u1") (seeded as Record<string, Row[]>).user_food_prefs = [{ food_ref_id: "new-ref", status: "avoid" }];
+          return "new-ref";
+        } } });
+      return applyLogEntry(db.client, userId, body, { labelFood: label });
+    };
+    const mine = await first("u1");
+    expect(mine).toMatchObject({ status: "ok", user_food_id: expect.any(String) });
+    expect(flg(mine)).toContainEqual({ path: "items.0", message: blk("avoid_list") });
+    expect(JSON.stringify(flg(await first("u2")) ?? [])).not.toContain("avoid_list");
+  });
+});

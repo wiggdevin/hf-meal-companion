@@ -4,6 +4,7 @@ import { toMessageView } from "@/lib/coach/message-view";
 import { seqCeiling } from "@/lib/coach/thread-paging";
 import { HttpError, requireUser } from "@/lib/server/auth";
 import { deleteChatThread, renameChatThread } from "@/lib/server/coach-threads";
+import { withCurrentVerdicts } from "@/lib/server/stale-drafts";
 import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { requestIp } from "@/lib/server/request-ip";
@@ -49,7 +50,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     if (messages.error) throw new HttpError(500, "internal", "Could not read the transcript.");
     return Response.json({
       thread: threadView,
-      messages: (messages.data ?? []).slice().reverse().map(toMessageView),
+      messages: (await withCurrentVerdicts(client, userId, (messages.data ?? []).slice().reverse())).map(toMessageView),
       cleared,
     });
   });

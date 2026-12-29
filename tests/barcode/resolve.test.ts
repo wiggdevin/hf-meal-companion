@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { CustomRule } from "@/lib/policy/custom-rules";
 import { HttpError } from "@/lib/server/auth";
 import { refreshBarcode, resolveBarcode } from "@/lib/server/barcode";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
@@ -212,5 +213,48 @@ describe("refreshBarcode", () => {
     await expect(refreshBarcode(fail, "user-a", GTIN, {
       now: () => NOW, fetchOff: vi.fn().mockRejectedValue(new Error("hang")), fetchFdc: vi.fn().mockRejectedValue(new Error("hang")),
     })).resolves.toBeUndefined();
+  });
+});
+
+describe("resolveBarcode under a rule change", () => {
+  it("judges a scanned product by the rules in force after the lookup, not by those read before it", async () => {
+    const tables = { ...emptyBarcodeTables(), constraint_profiles: profileWith(["sesame"]) };
+    const { client } = fakeClient(tables, {
+      catalog_write_provider_revision: () => {
+        tables.catalog_food_revisions.push(rev(34, 12, {
+          description: "Pouch", catalog_versions: { version_label: "fdc_branded-2026-09-19", imported_at: NOW_ISO },
+        }));
+        return { catalog_food_id: 12, revision_id: 34, version_label: "fdc_branded-2026-09-19" };
+      },
+      get_or_create_food_ref: REF_ID,
+    });
+    // The rule is saved on another screen while the providers are still answering.
+    const fetchOff = vi.fn(async () => { tables.constraint_profiles = profileWith(["apple"]); return { status: 404 } as const; });
+    const res = await ok(client, { fetchOff, fetchFdc: stub(FDC_POUCH) });
+    expect(res.match.policy).toMatchObject({ verdict: "blocked", reason: "allergen:apple" });
+  });
+});
+
+describe("resolveBarcode with only a custom ingredient rule", () => {
+  const list = "Rice flour, sunflower oil, sugar, salt.";
+  const judged = async (extra: Record<string, unknown[]> = {}) => (await ok(cached({
+    description: "Snack bar", brand: "Acme", catalog_ingredients: [ing(1, "Rice flour", [], list)],
+  }, [], [{ user_id: "user-a", avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [],
+    custom_rules: [{ id: "11111111-1111-4111-8111-111111111111", kind: "ingredient", text: "sesame" }] }], extra).client)).match.policy.verdict;
+
+  it("holds a product whose stored evidence lists the ingredient that its label does not", async () => {
+    expect(await judged()).toBe("allowed");
+    expect(await judged({
+      food_allergen_evidence: [{ food_key: "catalog_revision:34", allergen: "sesame", level: "listed", label_complete: true }],
+    })).toBe("unverified");
+  });
+  it("does not let an unrelated custom rule clear a diet choice from stored evidence when the revision has no list", async () => {
+    const held = async (custom_rules: CustomRule[]) => (await ok(cached({ description: "Snack bar", brand: "Acme", catalog_ingredients: [] },
+      [], [{ user_id: "user-a", avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], custom_rules }], {
+        user_settings: [{ user_id: "user-a", diet_prefs: { flags: ["no_peanuts"] } }],
+        food_allergen_evidence: [{ food_key: "catalog_revision:34", allergen: "peanut", level: "not_listed", label_complete: true }],
+      }).client)).match.policy.verdict;
+    expect(await held([])).toBe("unverified");
+    expect(await held([{ id: "11111111-1111-4111-8111-111111111111", kind: "guidance", text: "light meals" }])).toBe("unverified");
   });
 });

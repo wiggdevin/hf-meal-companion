@@ -30,8 +30,17 @@ export function mergeScannedAllergenFacts(
 ) {
   const key = `catalog_revision:${revisionId}`;
   const live = labelEvidence(withCrustaceanAllowance(profile.avoid_allergens), ingredientsText, tags, { verbatim });
+  // A dairy rule may be held only in the profile, so a label's own milk statement is read for every account.
+  const milk = labelEvidence(["dairy"], ingredientsText, tags, { verbatim }).dairy;
+  const stored = sources.stored.get(key) ?? {};
+  // A custom rule is no allergy, so `live` holds none of its keys: keep what is stored as listed for it to read.
+  // A stored "not listed" clears a diet choice, so it is never passed through.
+  const listed = profile.custom_rules?.length ? Object.entries(stored).filter(([, found]) => found.level === "listed") : [];
+  const allergenEvidence = { ...Object.fromEntries(listed),
+    ...(milk?.level === "listed" ? { dairy: milk } : {}), // never as "not listed", which would clear a diet choice
+    ...mergeStoredEvidence(live, stored) };
   return {
-    allergenEvidence: mergeStoredEvidence(live, sources.stored.get(key) ?? {}),
+    allergenEvidence,
     checkedAllergens: sources.checks.get(key) ?? [], ingredientsText, ingredientsTextIsLabel: verbatim,
   };
 }
