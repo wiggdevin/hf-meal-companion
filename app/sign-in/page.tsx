@@ -51,9 +51,9 @@ export default function SignInPage() {
     const address = email.trim();
     if (!address) return;
     setStage("sending");
-    const id = ++sendId.current;
+    const id = ++sendId.current, from = window.location.href;
     const { error } = await signInAuth().signInWithOtp({ email: address, create: creating, next: goesTo() });
-    if (!error) tidyAddress();
+    if (!error && window.location.href === from) tidyAddress(); // A slow answer leaves a later page alone.
     if (id !== sendId.current) return;
     const failure = sendErrorMessage(error);
     setStage(failure ? "error" : "sent");
