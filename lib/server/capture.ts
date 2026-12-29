@@ -136,16 +136,19 @@ const hasFoodRule = (p: ConstraintProfile): boolean => [p.avoid_allergens, p.ban
 const heldForAvoid = (verdict: PolicyVerdict, avoidUnread: boolean): PolicyVerdict =>
   avoidUnread && verdict.verdict === "allowed" ? { ...verdict, verdict: "unverified" } : verdict;
 
+/** What `named` calls present joins the findings; its word that something is absent does not. */
+function withNamed(verdict: PolicyVerdict, named: PolicyVerdict | undefined, rest: PolicyVerdict = verdict): PolicyVerdict {
+  const present = (named?.allergens ?? []).filter((f) => f.outcome === "present");
+  const allergens = [...present, ...(rest.allergens ?? []).filter((f) => !present.some((p) => p.allergen === f.allergen))];
+  return { ...verdict, allergens: allergens.length > 0 ? allergens : undefined };
+}
+
 /** A certain match is the food that search judged, so a block stays, also when no reference could be made for it. A label may
  *  answer what search left open, but not whether the food is on Avoid. */
 function asStrictAsSearch(judged: PolicyVerdict, searched: PolicyVerdict | undefined, fromLabel: boolean, avoidUnread: boolean): PolicyVerdict {
-  if (judged.verdict === "blocked") return judged;
-  if (searched?.verdict === "blocked") {
-    // The block of search and what it found, but never its word that something is absent: the label may not say so.
-    const named = (searched.allergens ?? []).filter((f) => f.outcome === "present");
-    const allergens = [...named, ...(judged.allergens ?? []).filter((f) => !named.some((n) => n.allergen === f.allergen))];
-    return { ...searched, allergens: allergens.length > 0 ? allergens : undefined };
-  }
+  if (judged.verdict === "blocked") return withNamed(judged, searched);
+  // The block of search and what it found, but never its word that something is absent: the label may not say so.
+  if (searched?.verdict === "blocked") return withNamed(searched, searched, judged);
   if (judged.verdict === "unverified") return judged;
   if (searched?.verdict === "unverified" && !fromLabel) return searched;
   return heldForAvoid(judged, avoidUnread);
@@ -216,11 +219,14 @@ export async function groundItem(
   });
   const avoidUnread = found.avoidUnread === true;
   const judged = other ? heldForAvoid(own, avoidUnread) : asStrictAsSearch(own, top?.policy, label !== null, avoidUnread);
+  // The label card reads these tags, so it lists what the verdict found.
+  const present = label ? (judged.allergens ?? []).filter((f) => f.outcome === "present").map((f) => f.allergen) : [];
   return {
     grounded: { foodRefId, catalogFoodRevisionId: foodRefId && picked ? picked.hit.revisionId : null,
       grams, portionId, alternatives, autoResolved: picked?.autoResolved ?? false },
     verdict: ingredientsUnread || (other && ruled && !label && judged.verdict === "allowed") ? withUnreadIngredients(judged, checked) : judged,
-    storedEvidence: stored, checkedAllergens: checked, allergenTags: mergedAllergenTags,
+    storedEvidence: stored, checkedAllergens: checked,
+    allergenTags: present.length > 0 ? combineAllergenTags(mergedAllergenTags, present) : mergedAllergenTags,
     ...(ingredientsUnread ? { ingredientsUnread: true } : {}),
   };
 }

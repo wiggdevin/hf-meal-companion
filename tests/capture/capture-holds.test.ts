@@ -157,3 +157,16 @@ describe("the same words after the meal they were saved as", () => {
     expect(capture).not.toHaveBeenCalled();
   });
 });
+
+it("a label card lists what search's block found", async () => {
+  const profile = { ...NONE, avoid_allergens: ["egg", "peanut"] };
+  const hit = { ...TOP, score: 0.97, policy: { verdict: "blocked" as const, reason: "allergen:egg",
+    allergens: [{ allergen: "egg", outcome: "present" as const, text: "Contains egg", checkable: false }] } };
+  for (const ingredientsText of ["Rice, salt.", "Rice, peanuts."]) {
+    const label = { ...LABEL, ingredientsText };
+    const res = await ground(profile, [hit, { ...NEXT, score: 0.4 }], label);
+    const card = labelFoodOf(label, profile, res.storedEvidence, res.checkedAllergens, res.allergenTags);
+    expect(res.verdict.allergens).toContainEqual(expect.objectContaining({ allergen: "egg", outcome: "present" }));
+    expect(card?.allergenWarnings).toContainEqual({ allergen: "egg", outcome: "present", text: "Contains egg" });
+  }
+});
