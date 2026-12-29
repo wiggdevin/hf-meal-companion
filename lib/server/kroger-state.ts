@@ -38,9 +38,10 @@ export function rememberFor(until: number): number {
   return [86_400, 82_739, 79_078, 75_417].find((window) => at(until, window) === at(until - CART_TTL_S * 1000, window)) ?? 86_400;
 }
 /** `Lax`: Kroger sends the person back with a plain link, and that must carry the cookie. */
-const cookie = (value: string, age: number, secure: boolean) =>
-  `${CART_COOKIE}=${value}; Path=${PATH}; Max-Age=${age}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
-export const cartCookie = (value: string, secure: boolean) => cookie(value, CART_TTL_S, secure);
-export const clearCartCookie = (secure: boolean) => cookie("", 0, secure);
+const cookie = (value: string, age: string, secure: boolean) =>
+  `${CART_COOKIE}=${value}; Path=${PATH}; ${age}HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+/** No age: Kroger's rules want a cart gone when the browser closes. The ten minutes are sealed inside, as `until`. */
+export const cartCookie = (value: string, secure: boolean) => cookie(value, "", secure);
+export const clearCartCookie = (secure: boolean) => cookie("", "Max-Age=0; ", secure);
 export const readCartCookie = (req: Request) =>
   (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(`${CART_COOKIE}=`))?.slice(CART_COOKIE.length + 1) || null;
