@@ -32,6 +32,7 @@ export default function ClubsPanel({
   const [createOpen, setCreateOpen] = useState(false);
   const [draft, setDraft] = useState({ name: "", desc: "", focus: "hybrid" as ClubFocus });
   const [creating, setCreating] = useState(false);
+  const [made, setMade] = useState<string | null>(null);
 
   const search = query.trim();
   const requestKey = `${focus}:${search}:${attempt}`;
@@ -57,11 +58,11 @@ export default function ClubsPanel({
   async function handleCreateClub(e: FormEvent) {
     e.preventDefault();
     if (creating || draft.name.trim().length < 2) return;
-    setCreating(true); setError(null);
+    setCreating(true); setError(null); setMade(null);
     try {
       const res = await createSocialClub({ name: draft.name.trim(), description: draft.desc.trim() || undefined, focus: draft.focus });
       setClubs((prev) => [res.club, ...prev.filter((c) => c.id !== res.club.id)]);
-      setDraft({ name: "", desc: "", focus: "hybrid" }); setCreateOpen(false);
+      setDraft({ name: "", desc: "", focus: "hybrid" }); setCreateOpen(false); setMade(res.club.name);
       if (loadError) reload();
     } catch (c) { setError(socialErrMsg(c, "Could not create club.")); } finally { setCreating(false); }
   }
@@ -108,6 +109,7 @@ export default function ClubsPanel({
           {error && (
             <Notice tone="error" title={error} onDismiss={() => setError(null)} />
           )}
+          {made && <Notice tone="success" title={`Created ${made}.`} onDismiss={() => setMade(null)} />}
           {createOpen && (
             <form onSubmit={(e) => { void handleCreateClub(e); }} className="flex flex-col gap-2.5 rounded-[16px] bg-fog p-3">
               <Field id="club-name" label="Club name" value={draft.name}
