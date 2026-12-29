@@ -58,7 +58,7 @@ export async function runTurn(
 ): Promise<CoachTurnResponse> {
   if (!coachEnabled()) throw new HttpError(404, "not_found", "No such route.");
   const turn = startTurn(client, admin, userId, req, deps), model = coachModel(turn, deps);
-  if (req.attachment) return runAttachment(turn, req.attachment);
+  if (req.attachment && !emergency(turn)) return runAttachment(turn, req.attachment);
   const opened = await openTurn(turn);
   if (opened.kind === "replay") return opened.response;
   const { turn: open, started } = opened;

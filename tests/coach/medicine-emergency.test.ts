@@ -27,7 +27,8 @@ const ORDINARY = [
   "I missed my metformin this morning", "I accidentally skipped my insulin", "I forgot to take my pills twice this week", "I haven't taken my insulin by mistake",
   "I took 8 units of insulin and ate 150 grams of rice for breakfast", "I already took insulin for this meal, log chicken and rice",
   "I took my meds. Is that ok with grapefruit?", "I had two shots of espresso again", "I had rice again with my insulin", "I had another egg with my metformin", "I took extra strength tylenol",
-  "I had too many units of wine", "My son ate breakfast while I took my meds", "My son ate the rice before my shot",
+  "I had too many units of wine", "I ate too much and took my metformin", "I had a double cheeseburger and took my insulin", "I ate twice today and took my metformin",
+  "I had 3000 mg of sodium today, is that too much?", "I had 400 mg of caffeine, was that too much?", "I overdid it at dinner and took my insulin", "My son ate breakfast while I took my meds", "My son ate the rice before my shot",
   "Should I take my pills twice a day?", "Can I double up on my metformin?", "How do I avoid an insulin overdose?", "Can you overdose on protein?", "I overdosed on pasta",
 ];
 const answer = (text: string) => deflect({ req: { text } } as OpenTurn);
@@ -64,6 +65,16 @@ describe("an emergency turn", () => {
     expect(replyOf(result)).toBe(MEDICINE_EMERGENCY_REPLY);
     expect(reserveTurn).not.toHaveBeenCalled();
     expect(generate).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+  it("answers a photo that comes with such words, and does not read the photo", async () => {
+    vi.stubEnv("COACH_ENABLED", "1");
+    vi.mocked(reserveTurn).mockRejectedValue(new Error("quota used up"));
+    const { client } = makeDb({}, { spend: true });
+    const result = await runTurn(client, client, "u1", { threadId: null, messageId: TEST_ID, text: "I took too much insulin", tz: "UTC",
+      attachment: { kind: "barcode", barcode: "0123456789012" } } as never, { ports: emptyPorts() as never });
+    expect(replyOf(result)).toBe(MEDICINE_EMERGENCY_REPLY);
+    expect(reserveTurn).not.toHaveBeenCalled();
     vi.unstubAllEnvs();
   });
 });
