@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import ClubsPanel from "@/components/social/ClubsPanel";
 import type { SocialClubView } from "@/lib/social/types";
@@ -16,9 +16,9 @@ describe("A clubs list with more than one page", () => {
   it("adds the next page, keeps the list when that fails, and shows no club twice", async () => {
     let fail = true;
     mockSocialFetch({ clubsGet: (url) => {
-      if (!url.includes("offset=100")) return Response.json({ clubs: [club("Tempo Crew")], nextOffset: 100 });
+      if (!url.includes("after=x")) return Response.json({ clubs: [club("Tempo Crew")], next: "x" });
       if (fail) return Response.json({ error: "social_unavailable" }, { status: 503 });
-      return Response.json({ clubs: [club("Tempo Crew"), club("Lift Crew")], nextOffset: null });
+      return Response.json({ clubs: [club("Tempo Crew"), club("Lift Crew")], next: null });
     } });
     render(<ClubsPanel viewerHandle="me" />);
     fireEvent.click(await screen.findByRole("button", { name: "Show more clubs" }));
@@ -29,5 +29,20 @@ describe("A clubs list with more than one page", () => {
     await screen.findByRole("heading", { name: "Lift Crew" });
     expect(screen.getAllByRole("heading", { name: "Tempo Crew" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
+  });
+
+  it("drops a next page asked for before the filter was left and picked again", async () => {
+    let answer: (r: Response) => void = () => {};
+    mockSocialFetch({ clubsGet: (url) => {
+      if (url.includes("after=x")) return new Promise<Response>((resolve) => { answer = resolve; });
+      return Response.json({ clubs: [club("Tempo Crew")], next: "x" });
+    } });
+    render(<ClubsPanel viewerHandle="me" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show more clubs" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Running" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "All" })); });
+    await act(async () => answer(Response.json({ clubs: [club("Lift Crew")], next: null })));
+    expect(screen.queryByRole("heading", { name: "Lift Crew" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show more clubs" })).toBeTruthy();
   });
 });

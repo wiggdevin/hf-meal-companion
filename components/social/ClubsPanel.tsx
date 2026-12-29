@@ -33,9 +33,10 @@ export default function ClubsPanel({
   const [draft, setDraft] = useState({ name: "", desc: "", focus: "hybrid" as ClubFocus });
   const [creating, setCreating] = useState(false);
   const [made, setMade] = useState<string | null>(null);
-  const [next, setNext] = useState<number | null>(null);
+  const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
-  const shownKey = useRef("");
+  // Counts the first pages that have landed. A next page asked for before the latest one is dropped.
+  const loads = useRef(0);
 
   const search = query.trim();
   const requestKey = `${focus}:${search}:${attempt}`;
@@ -47,9 +48,12 @@ export default function ClubsPanel({
 
   useEffect(() => {
     let live = true;
-    shownKey.current = requestKey;
     void getClubs({ q: search || undefined, focus: focus === "all" ? undefined : focus })
-      .then((res) => { if (live) { setClubs(res.clubs); setNext(res.nextOffset); setMore("idle"); setError(null); setLoadError(null); } })
+      .then((res) => {
+        if (!live) return;
+        loads.current += 1;
+        setClubs(res.clubs); setNext(res.next); setMore("idle"); setError(null); setLoadError(null);
+      })
       .catch((c) => { if (live) setLoadError(socialErrMsg(c, "Could not load clubs.")); })
       .finally(() => { if (live) setSettledKey(requestKey); });
     return () => { live = false; };
@@ -58,12 +62,13 @@ export default function ClubsPanel({
   async function showMore() {
     if (next === null || more === "loading") return;
     setMore("loading");
+    const load = loads.current;
     try {
-      const res = await getClubs({ ...filters, offset: next });
-      if (shownKey.current !== requestKey) return;
+      const res = await getClubs({ ...filters, after: next });
+      if (loads.current !== load) return;
       setClubs((prev) => [...prev, ...res.clubs.filter((c) => !prev.some((p) => p.id === c.id))]);
-      setNext(res.nextOffset); setMore("idle");
-    } catch { if (shownKey.current === requestKey) setMore("failed"); }
+      setNext(res.next); setMore("idle");
+    } catch { if (loads.current === load) setMore("failed"); }
   }
 
   async function runBusy(id: string, fb: string, fn: () => Promise<void>) {

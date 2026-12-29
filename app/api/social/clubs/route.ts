@@ -39,9 +39,7 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   const sp = new URL(req.url).searchParams;
   const rawFocus = sp.get("focus")?.trim() || undefined;
   const focus = FOCUSES.includes(rawFocus as ClubFocus) ? (rawFocus as ClubFocus) : undefined;
-  const rawOffset = sp.get("offset") ?? "";
-  const offset = /^\d{1,7}$/.test(rawOffset) ? Number(rawOffset) : 0;
-  const opts = { q: sp.get("q")?.trim() || undefined, focus, joinedOnly: sp.get("joined") === "1", offset };
+  const opts = { q: sp.get("q")?.trim() || undefined, focus, joinedOnly: sp.get("joined") === "1", after: sp.get("after") ?? undefined };
   return listClubsAndChallenges(social.admin, social.publicProfileId, opts, social.userId);
 });
 

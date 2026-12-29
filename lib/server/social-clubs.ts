@@ -100,19 +100,23 @@ async function hydrateClubViews(admin: SupabaseClient, clubs: readonly ClubRow[]
     return [clubView(club, creator, members.length, viewerRow !== null, viewerRow?.role ?? null, challengesByClub.get(club.id) ?? [])];
   });
 }
-/** `nextOffset` is counted before clubs of hidden creators are left out, so a short page is not always the last. */
+/** Newest first, then by id. */
+const byNewest = (a: Pick<ClubRow, "created_at" | "id">, b: Pick<ClubRow, "created_at" | "id">) =>
+  b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
+/** `next` names the last club of this page, so a club that leaves the list does not shift the next page. It is taken
+ *  before clubs of hidden creators are left out, so a short page is not always the last. */
 export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfileId: string,
-  options: { q?: string; focus?: ClubFocus; joinedOnly?: boolean; limit?: number; offset?: number } = {}, seedUserId?: string,
-): Promise<{ clubs: SocialClubView[]; nextOffset: number | null }> {
+  options: { q?: string; focus?: ClubFocus; joinedOnly?: boolean; limit?: number; after?: string } = {}, seedUserId?: string,
+): Promise<{ clubs: SocialClubView[]; next: string | null }> {
   const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
   const limit = Math.max(1, Math.min(DEFAULT_CLUB_LIMIT, Math.floor(options.limit ?? DEFAULT_CLUB_LIMIT)));
-  const offset = Math.max(0, Math.floor(options.offset ?? 0));
+  const [afterAt, afterId] = options.after?.split("|") ?? [];
   let joinedIds: string[] | null = null;
   if (options.joinedOnly) {
     const rows = await socAll<{ club_id: string }>(admin, "club_members",
       (q) => q.select("club_id").eq("profile_id", viewerProfileId).order("club_id"), "Could not load club memberships.");
     joinedIds = rows.map((m) => m.club_id);
-    if (!joinedIds.length) return { clubs: [], nextOffset: null };
+    if (!joinedIds.length) return { clubs: [], next: null };
   }
   const q = options.q?.trim().toLowerCase() ?? "";
   const pushQ = q.length > 0 && !/[(),*"]/.test(q);
@@ -130,11 +134,12 @@ export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfil
   const matching = clubs.filter((club) => !blockedIds.has(club.creator_profile_id))
     .filter((c) => !q || pushQ || c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q)
       || c.slug.toLowerCase().includes(q))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
-  const page = matching.slice(offset, offset + limit);
-  const nextOffset = offset + limit < matching.length ? offset + limit : null;
-  if (!page.length) return { clubs: [], nextOffset };
-  return { nextOffset, clubs: await hydrateClubViews(admin, page, viewerProfileId, blockedIds,
+    .filter((c) => !afterId || byNewest(c, { created_at: afterAt, id: afterId }) > 0)
+    .sort(byNewest);
+  const page = matching.slice(0, limit), last = page.at(-1);
+  const next = last && matching.length > limit ? `${last.created_at}|${last.id}` : null;
+  if (!page.length) return { clubs: [], next };
+  return { next, clubs: await hydrateClubViews(admin, page, viewerProfileId, blockedIds,
     createOptInCache(seedUserId ? [seedUserId] : undefined), { joinedOnly: options.joinedOnly }) };
 }
 async function readVisibleClubOrThrow(admin: SupabaseClient, viewerProfileId: string, clubId: string,

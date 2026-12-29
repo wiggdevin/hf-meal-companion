@@ -227,11 +227,12 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
 
     const first = await page("");
     expect(first.clubs).toHaveLength(100);
-    expect(first.nextOffset).toBe(100);
-    const rest = await page("?offset=100");
+    expect(first.next).toEqual(expect.any(String));
+    table.find((c) => c.slug === "crew-100")!.is_active = false;
+    const rest = await page(`?after=${encodeURIComponent(first.next)}`);
     expect(rest.clubs.map((c: { slug: string }) => c.slug)).toEqual(["crew-1"]);
-    expect(rest.nextOffset).toBeNull();
-    expect((await page("?offset=-5")).clubs).toHaveLength(100);
+    expect(rest.next).toBeNull();
+    expect((await page("?after=nonsense")).clubs).toHaveLength(100);
   });
 
   describe("a create that is sent again with the same request id", () => {
