@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // "Following (N)" is the server's number, read again after each follow, unfollow and block, refused or not.
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { makeAuthor, makeMe, makePost, mockSocialFetch, setupSocialUi, UI_USER_1, UI_USER_2 } from "./_ui-harness";
@@ -61,6 +61,33 @@ describe("the Following number", () => {
     held.count = 4;
     await block();
     await count(4);
+  });
+
+  it("stays when a block is refused", async () => {
+    mockSocialFetch({ interactPost: refused }, { me: makeMe(), posts: [followed] });
+    render(<CommunityWorkspace />);
+    await count(5);
+    await block();
+    await screen.findByRole("alert");
+    await count(5);
+  });
+
+  it("keeps the newest read when an older one answers after it", async () => {
+    const reads: ((r: Response) => void)[] = [];
+    let held = false;
+    const said = (followingCount: number) => Response.json(makeMe({ profile: { ...makeMe().profile!, followingCount } }));
+    mockSocialFetch({ profileGet: () => held ? new Promise<Response>((resolve) => reads.push(resolve)) : said(5) },
+      { posts: [makePost()] });
+    render(<CommunityWorkspace />);
+    await screen.findByRole("button", { name: "Follow" });
+    held = true;
+    await tap("Follow");
+    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    await tap("Following");
+    await vi.waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => reads[1]!(said(5)));
+    await act(async () => reads[0]!(said(6)));
+    await count(5);
   });
 
   it("is right when a follow is refused after the same person was blocked", async () => {
