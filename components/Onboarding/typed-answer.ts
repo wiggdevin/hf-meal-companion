@@ -18,6 +18,11 @@ function contextual(text: string, asking: OnboardingFactKey | null, now: Date): 
   return null;
 }
 
+/** "82,5 kg" is one number, and so is "1,75" or "1,75 m" typed on its own. Any other "N,NN" stays as typed, so "5 ft 2,34" keeps the age. */
+const decimalPoints = (text: string) =>
+  text.replace(/^\s*[12],\d\d(?=\s*(?:m|met(?:er|re)s?)?[.!?]*\s*$)|\d,\d(?=\s*(?:(?:kgs?|kilos?|kilograms?|lbs?|pounds?|cm|m|met(?:er|re)s?)(?![a-z\d])|[.!?]*\s*$))/gi,
+    (n) => n.replace(",", "."));
+
 export function readAnswerList(text: string, now = new Date()): FastPathFacts | null {
   const pieces = text.split(/[,;\n]+/).map((p) => p.trim()).filter(Boolean);
   if (pieces.length < 2) return null;
@@ -46,10 +51,11 @@ export async function readTypedAnswer(
   const callsUsed = opts.callsUsed ?? 0;
   const verdict = onboardingSafetyCheck(text);
   if (verdict.blocked) return { status: "blocked", reason: verdict.reason, callsUsed };
-  const direct = contextual(text, asking, now);
+  const said = decimalPoints(text);
+  const direct = contextual(said, asking, now);
   if (direct) return { status: "ok", facts: direct, callsUsed };
-  const listed = readAnswerList(text, now);
-  const result = await (opts.extract ?? extractOnboardingFacts)(text, { callsUsed, now });
+  const listed = readAnswerList(said, now);
+  const result = await (opts.extract ?? extractOnboardingFacts)(said, { callsUsed, now });
   if (result.status === "blocked") return { status: "blocked", reason: result.blockedReason ?? "allergy_or_condition", callsUsed: result.callsUsed };
   const facts = (listed ? { ...result.facts, ...listed, confidence: { ...result.facts.confidence, ...listed.confidence } } : result.facts) as FastPathFacts;
   return Object.keys(facts).some((k) => k !== "confidence")
