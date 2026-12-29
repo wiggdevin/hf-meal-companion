@@ -23,7 +23,7 @@ const SHOP = /In Shop, a product whose name says so/;
 const settings = (flags: PreferenceFlag[]) => ({ ...defaultSettings(), dietPrefs: { flags } });
 const remember = (flags: PreferenceFlag[]) => saveStore({ ...loadStore(), settings: settings(flags) });
 const step = (flags: PreferenceFlag[]) => <PreferencesStep state={createOnboardingState(settings(flags))} dispatch={() => {}} onBlur={() => {}} classifying={false} />;
-const said = (content: string) => <Transcript contentVersion={1} messages={[{ id: "a", role: "assistant" as const, content }]} />;
+const said = (content: string) => <Transcript contentVersion={1} messages={[{ id: "a", seq: 1, role: "assistant" as const, content }]} />;
 
 beforeEach(async () => {
   await resetTestAccount();
