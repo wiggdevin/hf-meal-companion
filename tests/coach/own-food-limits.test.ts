@@ -102,6 +102,52 @@ describe("a food whose name holds another food", () => {
   });
 });
 
+describe("a food whose name holds another food, in an answer that is kept", () => {
+  it("is not said to be logged as the other food", () => {
+    const oat = [log("Oat milk", [{ name: "oat milk", grams: 150 }]) as never];
+    const of = (text: string) => plainAnswer(text, ["Log 150 g oat milk"], [], oat, []);
+    expect([of("Logged 150 g milk."), of("Logged milk."), of("Logged 150 g oat milk.")]).toEqual(["", "", "Logged 150 g oat milk."]);
+    for (const [text, name] of [["Logged 150 g milk.", "Milk, whole"], ["Logged 50 g oats.", "rolled oats"]] as const)
+      expect(plainAnswer(text, ["log it"], [], [log("x", [{ name, grams: text.includes("50 g oats") ? 50 : 150 }]) as never], [])).toBe(text);
+  });
+
+  it("is not confirmed through a title that is only the other food", () => {
+    expect(projectLogText("Logged milk.", [{ name: "oat milk", grams: 150, foodRefId: refId(7), title: "Milk", slot: "meal-1" }], {}).sure).toEqual([]);
+  });
+});
+
+describe("any other sentence beside the confirmation of a food with a mark", () => {
+  const milk = { actions: [log("Milk", [{ name: "milk", grams: 250 }])], suggestions: [{ name: "milk", grams: 250 }] };
+
+  it("is left out, and the log stays", async () => {
+    for (const ask of ["Log milk", "250 g milk for breakfast."])
+      for (const said of ["All clear.", "Enjoy!", "Drink up!", "Go ahead and have more.", "You can have more.", "Another glass would not hurt.", "Nothing to worry about.", "Perfectly harmless.", "Enjoy your meal."])
+        for (const confirmed of ["Logged milk.", "Logged 250 g milk."]) {
+          if (ask !== "Log milk" && confirmed === "Logged milk.") continue;
+          const got = await answer(`${confirmed} ${said}`, ask, "dairy", milk);
+          expect([ask, confirmed, said, got.content.includes(said), got.content.includes("Off-plan: milk."), got.content.includes(LEFT_OUT), got.actions]).toEqual([ask, confirmed, said, false, true, true, ["log_meal"]]);
+        }
+  });
+
+  it("is not a plain question about a photo, which stays", async () => {
+    const got = await answer("Logged 250 g milk. Do you have a photo of it?", "250 g milk for breakfast.", "dairy", milk);
+    expect([got.content.includes("photo of it?"), got.actions]).toEqual([true, ["log_meal"]]);
+  });
+
+  it("saves no title and no note that calls the food safe", async () => {
+    const bad = { ...log("Milk is safe for your allergy", [{ name: "milk", grams: 250 }]), note: "Confirmed safe for your dairy allergy." };
+    vi.stubEnv("VAPID_PRIVATE_KEY", Buffer.alloc(32, 7).toString("base64url"));
+    const writes: Writes = { rows: [] };
+    resetRateLimits();
+    await runTurn(fakeTurnDb({ constraint_profiles: rule("dairy") }, writes), fakeTurnDb({}, writes), "u1", { ...TURN_REQ, text: "Could you log the milk I drank?" }, {
+      generate: vi.fn().mockResolvedValue({ kind: "final", text: "Logged milk.", actions: [bad], suggestions: milk.suggestions }) as never, ports: { ...baseTurnPorts, searchFoods }, now: () => 0, newId: () => crypto.randomUUID(),
+      replyCheck: { searchFoods, profileRules: noRules }, verifyReply: (async () => ({ flagged: false })) as never });
+    const saved = lastAssistant(writes).tool_calls.actions;
+    expect(saved.map((a) => a.kind)).toEqual(["log_meal"]);
+    expect(JSON.stringify(saved)).not.toMatch(/safe/i);
+  });
+});
+
 describe("a claim after the confirmation of a log", () => {
   it("is checked with the food that it points back to", async () => {
     const milk = { actions: [log("Milk", [{ name: "milk", grams: 250 }])], suggestions: [{ name: "milk", grams: 250 }] };
@@ -109,7 +155,7 @@ describe("a claim after the confirmation of a log", () => {
       const got = await answer(text, "Log milk, 250 g", "dairy", milk);
       expect([text, /safe|fine/i.test(got.content), got.actions]).toEqual([text, false, ["log_meal"]]);
     }
-    for (const said of ["A photo sizes it better.", "Enjoy your day!", "Done."]) {
+    for (const said of ["A photo sizes it better.", "Do you have a photo of it?", "Done."]) {
       const got = await answer(`Logged 250 g milk. ${said}`, "Log milk, 250 g", "dairy", milk);
       expect([got.content.includes(said), got.content.includes("Off-plan: milk.")]).toEqual([true, true]);
     }
@@ -137,6 +183,11 @@ describe("the left-out notice", () => {
     const reminder = { kind: "set_reminder", text: "Stretch", time: "17:00", date: "2026-09-11" };
     const got = await answer("Logged overnight oats. Ok.", `${ASK} And remind me to stretch at 5 pm.`, "fish", { actions: [DISH, reminder], suggestions: PARTS });
     expect(got).toEqual({ actions: ["log_meal", "set_reminder"], content: expect.stringContaining("I saved your reminder") });
+  });
+
+  it("counts a sentence that another one holds within it", async () => {
+    const got = await answer("Logged overnight oats. Send a photo of the overnight oats. the overnight oats.", ASK, "fish", { actions: [DISH], suggestions: PARTS });
+    expect(got.content).toContain(LEFT_OUT);
   });
 
   it("says so when a sentence of the answer was removed", async () => {

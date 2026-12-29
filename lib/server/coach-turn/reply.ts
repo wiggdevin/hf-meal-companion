@@ -7,8 +7,8 @@ import { claimsAction, type CoachAction } from "@/lib/coach/actions";
 import { waitingText } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
-import { projectLogText } from "@/lib/coach/log-confirmation";
-import { type LogAction, ownFood, uncheckedNote, wantsLog, withPlainTitles } from "@/lib/coach/own-food";
+import { marked, projectLogText } from "@/lib/coach/log-confirmation";
+import { type LogAction, ownFood, saysClaim, uncheckedNote, wantsLog, withPlainTitles } from "@/lib/coach/own-food";
 import { ASK_SIZE, plainAnswer, RECORD_READY } from "@/lib/coach/plain-answer";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { catalogReviewIntent } from "@/lib/coach/catalog-review";
@@ -140,7 +140,7 @@ export async function modelReply(
 
   const scan = scanText === null ? null : replyScan?.text === scanText ? replyScan.scan : scanReply(turn, kit, state, scanText, named).scan;
   const logItems = logItemsOf(actions, env.context);
-  const projected = projectLogText(scanText ?? "", logItems, evidence, logPolicyNotices);
+  const projected = projectLogText(scanText ?? "", logItems, evidence, logPolicyNotices, `${state.reminderSaid ?? ""} ${state.reminderRefused ?? ""}`);
   if (scanText && text.startsWith(scanText)) text = projected.display + text.slice(scanText.length);
   const planReads = state.planReads.length ? planReadsForRequest(state.planReads, turn.question, turn.clock.date) : [];
   let planExempt = false;
@@ -160,17 +160,18 @@ export async function modelReply(
   if (checked.unverified) {
     // The line about a reminder is ours, so it stays. The coach's own "I could not check it" is said again below.
     const ours = state.reminderSaid ?? "", cut = (ours ? projected.display.replace(ours, "") : projected.display).split(/(?<=[.!?])\s+/)
-      .some((s) => s.trim() && !plain.includes(s) && !/^i (?:couldn['\u2019]t|could not) check [^,;:]* against your food rules[.!]?$/i.test(s.trim()));
-    content = text = [plain, text.slice(projected.display.length).trim(), cut ? LEFT_OUT : "", ours, uncheckedNote(checked.unverified, adviceText, logs, logPolicyNotices)].filter(Boolean).join(" ");
-  }
+      .some((s) => s.trim() && !plain.split(/(?<=[.!?])\s+/).includes(s) && !/^i (?:couldn['\u2019]t|could not) check [^,;:]* against your food rules[.!]?$/i.test(s.trim()));
+    content = text = [plain, text.slice(projected.display.length).trim(), cut || projected.held ? LEFT_OUT : "", ours, uncheckedNote(checked.unverified, adviceText, logs, logPolicyNotices)].filter(Boolean).join(" ");
+  } else if (projected.held && !checked.replaced) content = text = `${content} ${LEFT_OUT}`;
   if (checked.replaced && !groundingLate) {
     if (asked.length) {
       actions = asked; suggestions = [];
       const names = asked.flatMap((a) => a.items.map((i) => i.name));
-      const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
-      content = [plainly([], asked) || RECORD_READY, LEFT_OUT, ...notices].join(" ");
+      content = [plainly([], asked) || RECORD_READY, LEFT_OUT, ...marked(names, logPolicyNotices)].join(" ");
     }
   }
+  // A log of a food with a mark is saved with no title or note that calls it fine.
+  if (logPolicyNotices.length) actions = withPlainTitles(actions, theirs).map((a) => a.kind === "log_meal" && a.note && !turn.question.includes(a.note) && a.note.toLowerCase().split(/[^\p{L}-]+/u).some(saysClaim) ? { ...a, note: undefined } : a);
   const retainedRecord = checked.replaced !== undefined && actions.some((a) => a.kind === "log_meal");
   const report = !checked.replaced || retainedRecord || groundingLate ? null
     : shoppingReport(state.shopping, turn.question, checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })));

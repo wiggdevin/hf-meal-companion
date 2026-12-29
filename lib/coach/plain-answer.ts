@@ -14,7 +14,7 @@ const AMOUNT = `${ABOUT}${N} ?(?:kcal|calories|g|grams?|ml|oz)(?: (?:of )?(?:pro
 const THING = `f|a|an|the|your|my|this|that|of|with|and|plus|or|usual|typical|normal|regular|medium|big|small|large|half|quarter|whole|full|few|couple|one|two|three|four|five|six|about|around|roughly|bowls?|cups?|plates?|glass|glasses|mug|jar|pot|slices?|pieces?|servings?|portions?|grams?|g|ml|oz|${N}(?:g|ml|oz)?`;
 // No word stands twice in a list, and one comma at most between two: so a sentence can be read in one way only, and quickly.
 const list = (words: string) => `(?:${words})(?:,? (?:${words}))*`;
-const THINGS = list(THING), MEAL = "breakfast|brunch|lunch|dinner|supper|snack|meal[- ]?\\d", PHOTO = "(?:a|the|that|your|one) (?:photo|picture|pic)", OF = `(?: of ${THINGS})?`;
+const THINGS = list(THING), MEAL = "breakfast|brunch|lunch|dinner|supper|snack|meal[- ]?\\d", PHOTO = "(?:a|the|that|your|one) (?:photo|picture|pic)", OF = `(?: of (?:it|${THINGS}))?`;
 const TAIL = `(?:[,:]? (?:${THING}|it|[0-2]?\\d:[0-5]\\d|for you|for|as|at|to|in|on|under|${MEAL}|today|tonight|now|already|including|assuming|using|made|homemade|eaten|from|log|kcal|calories|protein|carbs|fat|${N}kcal))*`;
 const OFF = "(?:this|that|mine|the first)(?: one| entry)? (?:off|out)", CHANGE = "(?:change|correct|update|adjust|edit|size)", MORE = "(?:more|less|bigger|smaller|different|larger)";
 const IF = `if (?:it|that|yours|you|${THINGS}) (?:was|were|is|are|had|looks?|looked) (?:a |a lot |much )?(?:${MORE}(?: or ${MORE})?(?: than (?:that|this|${AMOUNT}))?|${THINGS})`;

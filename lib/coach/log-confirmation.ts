@@ -1,8 +1,8 @@
 import type { EvidenceByName } from "@/lib/coach/policy";
 import { isFoodOfEntry } from "@/lib/coach/food-evidence";
 import { catalogFoodNames, foodNameKey } from "@/lib/coach/food-names";
-import { saysClaim } from "@/lib/coach/own-food";
-import { plainAnswer } from "@/lib/coach/plain-answer";
+import type { LogAction } from "@/lib/coach/own-food";
+import { plainAnswer, PREPARED } from "@/lib/coach/plain-answer";
 
 export type LoggedConfirmationItem = { name: string; grams: number; foodRefId: string; slot?: string; at?: string; occasion?: string; verdict?: string; title?: string };
 const CLAUSE_WORD = /\b(?:then|try|have|eat|should|could|would|because|but|also|next|later)\b/i;
@@ -32,8 +32,6 @@ function confirmation(sentence: string, items: readonly LoggedConfirmationItem[]
 }
 const PLAIN = new Set(("a an and of the some your usual typical regular small medium large big one half bowl cup glass plate mug jar serving portion with plus made from "
   + "including about around roughly approximately for as at it that in to eaten kcal calories g gram grams homemade so assuming using").split(" "));
-/** A name can lose these and still say the same food: "oats" are "rolled oats", and "milk" is no "oat milk". */
-const PREPARED = new Set("raw cooked roasted grilled fried boiled baked steamed dry dried rolled whole plain fresh".split(" "));
 /**
  * "Logged overnight oats with 50 g oats and 150 g milk at 09:00": a dish by its title, or an amount in words. Each other word, amount, time and
  * meal has to be that of the log. `title` is there when the title says more than the foods in the log: that is still to be checked.
@@ -73,8 +71,11 @@ function warning(sentence: string, item: LoggedConfirmationItem, evidence: Evide
   const allowed = new Set([...words, "and", "or"]), tokens = foodNameKey(match[1]).split(" ");
   return tokens.length > 0 && tokens.every((t) => allowed.has(t));
 }
-const POINTS_BACK = /\b(?:it|that|this|they|them|these|those|good|great|fine|perfect|best|choice|pick)\b/i;
-export function projectLogText(text: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName, notices: readonly string[] = []) {
+/** A food has a mark of the food rules when its log brought a line that says so. */
+export const marked = (names: readonly string[], notices: readonly string[]) =>
+  notices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
+/** `ours` holds the app's own lines: they stay as they are. */
+export function projectLogText(text: string, items: readonly LoggedConfirmationItem[], evidence: EvidenceByName, notices: readonly string[] = [], ours = "") {
   const display: string[] = [], advice: string[] = [], sure: string[] = [], confirmed: LoggedConfirmationItem[] = [], logged = new Set<number>(), other: string[] = [];
   let previous: number[] = [];
   for (const sentence of text.split(/(?<=[.!?])\s+/)) {
@@ -84,10 +85,11 @@ export function projectLogText(text: string, items: readonly LoggedConfirmationI
     if (previous.length || dish?.log.length) { sure.push(sentence); for (const i of dish?.log ?? previous) logged.add(i); } else other.push(sentence);
     if (previous.length) confirmed.push(...previous.map((i) => items[i])); else if (!dish?.log.length) advice.push(sentence); else if (dish.title) advice.push(`${dish.title}.`);
   }
-  // "Logged milk. It is safe for you." says it of the milk: a sentence that judges, or points back, and does not name them has the logged foods checked with it.
-  const names = [...logged].map((i) => items[i].name), judges = (s: string) => !/^(?:great|done|got it|thanks)?[.!]*$/i.test(s)
-    && !names.every((name) => ` ${foodNameKey(s)} `.includes(` ${foodNameKey(name)} `))
-    && (POINTS_BACK.test(s) || foodNameKey(s).split(" ").some(saysClaim)) && !plainAnswer(s, [], names, [], []);
-  if (names.length && other.some((s) => judges(s.trim()))) advice.push(...names.map((name) => `${name}.`));
-  return { display: display.join(" "), advice: advice.join(" "), confirmed, /** The sentences that match the log. */ sure };
+  // "Logged milk. All clear." says it of the milk. So each sentence beside a confirmation that is not filler, has no plain form and does not name
+  // the logged foods is judged. When a food has a mark, the sentence is left out and the log stays. Else the names are checked with it.
+  const of = [...logged].map((i) => items[i]), names = of.map((item) => item.name), judges = (s: string) => !/^(?:great|done|got it|thanks)?[.!]*$/i.test(s) && !ours.includes(s)
+    && !names.every((name) => ` ${foodNameKey(s)} `.includes(` ${foodNameKey(name)} `)) && !plainAnswer(s, [], names, [{ items: of } as unknown as LogAction], []);
+  const judged = names.length ? other.filter((s) => judges(s.trim())) : [], held = judged.length > 0 && marked(names, notices).length > 0;
+  if (judged.length && !held) advice.push(...names.map((name) => `${name}.`));
+  return { display: display.filter((s) => !held || !judged.includes(s)).join(" "), advice: advice.join(" "), confirmed, /** The sentences that match the log. */ sure, /** A sentence was left out of `display`. */ held };
 }
