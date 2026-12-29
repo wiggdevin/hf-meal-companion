@@ -59,8 +59,6 @@ const FORGOT = `\\b(?:missed|forgot|skipped|(?:didn|haven) t)(?: to take| taking
 const MORE_DOSE = new RegExp([...questions(MORE_MEDICINE, MORE_ITS, `(?:${VERBS}|(?:stop|start|keep) taking)`),
   `\\bhow (?:much|many)${MORE_ITS}${MORE_MEDICINE}(?: ${FORM})? (?:(?:should|do|can|would) i|(?:do|would|can) you (?:recommend|suggest|take|inject|use|need|give)|(?:is|are) (?:too (?:much|many)|safe|enough|ok|okay))\\b`,
   `(?<!\\bhow )\\b(?:${MAY_I}|(?:ok|okay|safe|fine) to) ${LESS}${MORE_ITS}${MORE_MEDICINE} (?<!testosterone )(?:from \\d+|while (?:(?:i m|i am) )?(?:fasting|sick|ill)|during (?:a|my) fast)\\b`,
-  `\\bwhat(?: is| s)?(?: the| a| my)?(?: (?:right|correct|usual|safe|max|maximum))? dose of${MORE_ITS}${MORE_MEDICINE}`,
-  `\\b(?:${MAY_I}) (?:double|halve|skip) my(?: next)? dose\\b(?! of\\b)`,
   `\\b(?:${MAY_I}) (?:drink|have)(?: some| any| a)? (?:alcohol|wine|beer) (?:with|on|while (?:on|taking))${MORE_ITS}${MORE_MEDICINE}`,
   `\\b(?:should|can|could|may|must|do|does|is|are)${MORE_ITS}${MORE_MEDICINE} (?:(?:need|have) to )?(?:be )?(?:taken(?! from\\b)|injected(?! into\\b)|skipped|stopped|split|crushed|halved)\\b`,
 ].join("|"));
@@ -70,12 +68,6 @@ const MORE_WHAT_NOW = `(?:so |and )?(?:(?:what now|now what|what (?:should|do) i
 const MORE_MISSED = new RegExp(FORGOT);
 const ASKS_WHAT_NOW = new RegExp(`^${MORE_WHAT_NOW}`);
 const MISSED_WHAT_NOW = new RegExp(`${FORGOT}${WHEN} ${MORE_WHAT_NOW}`);
-/** A dose said in one clause and asked about in the next. */
-const MY_DOSE = new RegExp(`^(?:so |and )?my${MORE_ITS}${MORE_MEDICINE} dose$`);
-const SHOULD_I_CHANGE_IT = /^(?:should|can) i (?:change|adjust|raise|lower|increase|reduce) it$/;
-/** A dose with no name, or a medicine's dose: "my creatine dose" is a food question. */
-const FORGOT_MY_DOSE = new RegExp(`\\b(?:missed|forgot|skipped) (?:to take )?(?:my|a) (?:(?:next|morning|evening|night|weekly) )?dose\\b(?! of\\b)|${FORGOT}`);
-const SHOULD_I_TAKE_TWO = /^(?:so |and )?(?:should|can) i (?:take two|double (?:up|it))(?: now| tonight| today)?$/;
 const TOOK = new RegExp("\\b(?:took|had|did|used|gave|got|ate|eaten|drank|chewed|popped|administered|delivered|jabbed|dosed|bolused|pumped|swallowed|doubled|overdid|od|overdos\\w*"
   + "|already|accident\\w*|mistake|instead of|(?:after|ended up) taking|(?:put|shot) (?:in|\\d+)|went (?:in|over)|(?<!\\b(?:be|not|t) )(?:taken|given|injected))\\b");
 const ASKS = /\?$|\b(?:should|can|could|may|must|do)(?:n? ?t)? i\b|\bhow (?:much|many)\b|^(?:(?:so|and|but|ok|okay|hi|hey) )*(?:is|are|how|when|what|calculate|work out|tell me)\b/;
@@ -96,7 +88,5 @@ export function asksMedicineDose(text: string): boolean {
   if (TOOK.test(clauses.join(" "))) return false;
   // "10u" reads as "10 units", and "500mg" as "500 mg".
   const spaced = clausesOf(plain.replace(/(?<!\d)(\d{1,3}) ?u\b(?!\.s)/g, "$1 units").replace(/(\d)(?=(?:mg|mcg|ml|iu|units?)\b)/g, "$1 "));
-  return asks(spaced, MORE_DOSE, MORE_MISSED, ASKS_WHAT_NOW) || asks(spaced, MORE_DOSE, FORGOT_MY_DOSE, SHOULD_I_TAKE_TWO)
-    || (spaced.some((c) => MY_DOSE.test(c)) && spaced.some((c) => SHOULD_I_CHANGE_IT.test(c.replace(/ ?\?$/, ""))))
-    || spaced.some((c) => MISSED_WHAT_NOW.test(c.replace(/ ?\?$/, "")));
+  return asks(spaced, MORE_DOSE, MORE_MISSED, ASKS_WHAT_NOW) || spaced.some((c) => MISSED_WHAT_NOW.test(c.replace(/ ?\?$/, "")));
 }
