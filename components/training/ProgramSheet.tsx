@@ -20,7 +20,7 @@ export default function ProgramSheet({ h, template, start, onClose, onCommitted,
   const [equipment, setEquipment] = useState<Equipment>(start.equipment);
   const [doc, setDoc] = useState<ProgramDoc>(start);
   const [phase, setPhase] = useState<"overview" | "partial" | "committed">("overview");
-  const { committing, error, undoNotice, commit, undo } = useProgramCommit(h);
+  const { committing, error, undoNotice, takeBack, commit, undo } = useProgramCommit(h);
   const changeEquipment = (next: Equipment) => {
     setEquipment(next);
     setDoc(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count, weekdays: doc.schedule.weekdays, level: doc.level, lengthMinutes: doc.minutesPerSession, held: doc }));
@@ -48,7 +48,7 @@ export default function ProgramSheet({ h, template, start, onClose, onCommitted,
           <span className="train-mono-meta">{guideSummary(day.guide)}</span></div>
         <Aside>{day.exercises.join(" · ")}</Aside></li>)}</ol>
       <Aside>Program guide figures are starting ranges only — never locked targets.</Aside>
-      {phase === "partial" && error && <Notice tone="error" title={error}>
+      {phase === "partial" && error && <Notice tone="error" title={error} action={takeBack}>
         Retrying reuses the same routine IDs so nothing duplicates.</Notice>}
       <Button variant="primary" size="lg" block status={committing ? "pending" : "idle"}
         onClick={() => { void (async () => setPhase(await commit(doc, onCommitted) ? "committed" : "partial"))(); }}>

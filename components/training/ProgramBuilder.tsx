@@ -60,7 +60,7 @@ export default function ProgramBuilder({
   const [answers, setAnswers] = useState<BuilderAnswers>(() => prefillAnswers(context, source?.title));
   const [phase, setPhase] = useState<Phase>(1);
   const [draftDoc, setDraftDoc] = useState<ProgramDoc | null>(null);
-  const { committing, error, undoNotice, commit, undo } = useProgramCommit(handleProp);
+  const { committing, error, undoNotice, takeBack, commit, undo } = useProgramCommit(handleProp);
   const meta = headerFor(phase, Boolean(source?.title), committing);
   const update = (p: Partial<BuilderAnswers>) => setAnswers((prev) => ({ ...prev, ...p }));
   // A change made in the review counts as an answer, so "Adjust answers" does not undo it.
@@ -102,7 +102,7 @@ export default function ProgramBuilder({
             <Button variant="primary" size="lg" block onClick={next}>Review plan</Button></div>
         </Stack>}
       </Stack>}
-      {phase === "review" && draftDoc && <ReviewView doc={draftDoc} checklist={checklist} committing={committing} error={error}
+      {phase === "review" && draftDoc && <ReviewView doc={draftDoc} checklist={checklist} committing={committing} error={error} takeBack={takeBack}
         onChangeDays={(count) => edit(setProgramDayCount(draftDoc, count))}
         onToggleWeekday={(wd) => edit(toggleProgramWeekday(draftDoc, wd))}
         onCommit={() => { void (async () => { if (await commit(draftDoc, (_saved, undoSaved) => onDone?.(undoSaved))) setPhase("result"); })(); }} onBack={back} />}
@@ -129,8 +129,8 @@ const TileStep = <T extends string>({ title, tiles, value, onPick, onBack, onNex
 const LabeledPills = <T extends string | number>(props: {
   label: string; options: readonly { value: T; label: string }[]; value: T; onChange: (v: T) => void;
 }) => <Stack gap={2}><span className="text-caption font-semibold text-muted">{props.label}</span><OptionPills {...props} /></Stack>;
-function ReviewView({ doc, checklist, committing, error, onChangeDays, onToggleWeekday, onCommit, onBack }: {
-  doc: ProgramDoc; checklist: readonly string[]; committing: boolean; error: string | null;
+function ReviewView({ doc, checklist, committing, error, takeBack, onChangeDays, onToggleWeekday, onCommit, onBack }: {
+  doc: ProgramDoc; checklist: readonly string[]; committing: boolean; error: string | null; takeBack?: { label: string; onClick: () => void };
   onChangeDays: (c: ScheduleCount) => void; onToggleWeekday: (wd: number) => void; onCommit: () => void; onBack: () => void;
 }) {
   const equip = equipLabel(doc.equipment);
@@ -156,7 +156,7 @@ function ReviewView({ doc, checklist, committing, error, onChangeDays, onToggleW
     <p className="m-0 text-caption text-muted">
       I&apos;ll fit this to your week. I can&apos;t promise results: sleep, recovery and time differ.
       Program guide ranges are starting points — nothing is written to a session until you lift.</p>
-    {error && <Notice tone="error" title={error}>Your completed days are safe — tap retry to finish saving without duplicates.</Notice>}
+    {error && <Notice tone="error" title={error} action={takeBack}>Your completed days are safe — tap retry to finish saving without duplicates.</Notice>}
     <BtnRow>
       <Button variant="tertiary" onClick={onBack} disabled={committing}>Adjust answers</Button>
       <Button variant="primary" size="lg" block status={committing ? "pending" : "idle"} onClick={onCommit}>

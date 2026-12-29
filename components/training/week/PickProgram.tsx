@@ -34,7 +34,7 @@ export default function PickProgram({ h, today, main, mainRef, over, sessionsLas
   onChange: (template: ProgramTemplate, doc: ProgramDoc) => void;
 }) {
   const [id, setId] = useState<ProgramTemplateId>((PROGRAM_LIBRARY.find((t) => t.id === over?.templateId) ?? PROGRAM_LIBRARY[0]).id);
-  const { committing, error, commit } = useProgramCommit(h);
+  const { committing, error, undoNotice, takeBack, commit } = useProgramCommit(h);
   const template = PROGRAM_LIBRARY.find((t) => t.id === id) ?? PROGRAM_LIBRARY[0], doc = useMemo(() => fittedProgram(h, id, today, sessionsLast28Days, over), [h, id, today, sessionsLast28Days, over]);
   const week = useMemo(() => {
     const c = { today, program: doc, slots: planSlots(doc, []), schedule: null, endurance: [], runs: [], trained: [], knownFrom: null, distanceUnit: "km" as const };
@@ -49,7 +49,8 @@ export default function PickProgram({ h, today, main, mainRef, over, sessionsLas
         <div className="week-card-words"><h3 className="week-card-title">{template.name}</h3>
           <p className="m-0 text-body">{template.tagline}</p><p className="m-0 text-caption">{`${doc.schedule.count} days a week, ${doc.minutesPerSession} min each`}</p></div>
         <Button ref={mainRef} variant={main ? "primary" : "secondary"} size="lg" block status={committing ? "pending" : "idle"} onClick={() => { void commit(doc, onAdded); }}>{over?.templateId === id ? "Go again" : "Start this program"}</Button></div></article>
-    {error && <Notice tone="error" title={error}>Tap the button again to finish. Nothing is added twice.</Notice>}
+    {undoNotice && <Notice tone="info" title={undoNotice} />}
+    {error && <Notice tone="error" title={error} action={takeBack}>Tap the button again to finish. Nothing is added twice.</Notice>}
     <div className="flex flex-col gap-2"><div className="flex items-center justify-between gap-3"><h3 className="m-0 text-body font-semibold text-charcoal">Your first week</h3>
       <Button variant="ghost" size="sm" onClick={() => onChange(template, doc)}>Change days</Button></div><WeekStrip days={week} today={today} /></div>
   </>;

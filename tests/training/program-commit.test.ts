@@ -172,4 +172,60 @@ describe("commitProgram", () => {
       expect(receipt.createdRoutineIds).toEqual([ids[1], ids[2]]);
     });
   });
+
+  describe("a save given up halfway", () => {
+    const doc = buildProgramFromTemplate("strength-foundation", { today: TODAY, days: 3 }), ids = doc.days.map((d) => d.routineId!);
+    const mine: Routine = { id: ids[0], rev: 2, name: "Mine", exercises: ["Squat", "Push-up"] };
+    /** The modules as the next page load has them. */
+    const reload = async () => {
+      vi.resetModules();
+      const [account, client] = [await import("@/lib/device/account"), await import("@/lib/training/program-client")];
+      return { bind: account.bindAccount, unbind: account.unbindAccount, ...client };
+    };
+
+    it("answers with what to take back", async () => {
+      const h = bindAccount(USER_A), server = fakeServer([mine]);
+      server.failNextCall(2);
+      const res = await commitProgram(h, doc, server);
+      if (res.state !== "partial" || !res.receipt) throw new Error(`no receipt: ${res.state}`);
+      server.clearFailure();
+      expect(await undoProgramCommit(h, res.receipt, server)).toMatchObject({ ok: true });
+      expect(server.store.get(mine.id)).toEqual({ ...mine, rev: 4 });
+    });
+
+    it("still knows what it replaced after a reload, and only for its own account", async () => {
+      const server = fakeServer([mine]);
+      server.failNextCall(2, "offline");
+      expect((await commitProgram(bindAccount(USER_A), doc, server)).state).toBe("partial");
+      server.clearFailure();
+      const other = await reload(), theirs = fakeServer([{ ...mine, rev: 3, name: "Theirs" }]);
+      const b = await other.commitProgram(other.bind(USER_B), doc, theirs);
+      if (b.state !== "committed") throw new Error(b.state);
+      expect(b.receipt.replacedRoutines.map((r) => r.before.name)).toEqual(["Theirs"]);
+      const page = await reload(), h = page.bind(USER_A), done = await page.commitProgram(h, doc, server);
+      if (done.state !== "committed") throw new Error(done.state);
+      expect(done.receipt.replacedRoutines.map((r) => r.before)).toEqual([mine]);
+      await page.undoProgramCommit(h, done.receipt, server);
+      expect(server.store.get(mine.id)).toEqual({ ...mine, rev: 4 });
+    });
+
+    it("says that the week is half saved when it can't be put back, and still knows the earlier one on the next try", async () => {
+      const h = bindAccount(USER_A), week = JSON.stringify({ start: "2027-03-01", count: 2, name: "Prior plan" });
+      writeAccountItem(h, SCHEDULE_KEY, week);
+      const write = Storage.prototype.setItem;
+      const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
+        if (name.endsWith(`:${PROGRAM_DOC_KEY}`) || value === week) throw new DOMException("full", "QuotaExceededError");
+        write.call(this, name, value);
+      });
+      const res = await commitProgram(h, doc, fakeServer());
+      expect(res).toMatchObject({ state: "partial", failedReason: "storage",
+        message: "Only half of your week is saved on this phone. Free some space, then retry." });
+      if (res.state !== "partial" || !res.receipt) throw new Error("no receipt");
+      expect(res.receipt.previousScheduleRaw).toBe(week);
+      full.mockRestore();
+      const page = await reload(), again = page.bind(USER_A), done = await page.commitProgram(again, doc, fakeServer());
+      if (done.state !== "committed") throw new Error(done.state);
+      expect(done.receipt.previousScheduleRaw).toBe(week);
+    });
+  });
 });
