@@ -70,7 +70,7 @@ export const requeueInPlace = (
 ) => replaceQueued(h, refused, outboxRow(h, next, refused.seq, now), retire, mirror, seen);
 
 export async function replaceQueued(
-  h: AccountHandle, refused: OutboxOp, row: OutboxOp, retire: readonly string[],
+  h: AccountHandle, refused: OutboxOp, row: OutboxOp | null, retire: readonly string[],
   mirror: Record<string, unknown> | null, seen: readonly OutboxOp[],
 ): Promise<void> {
   await inRowTx(h, refused.entity, async (tx) => {
@@ -80,7 +80,7 @@ export async function replaceQueued(
     if (now.length !== seen.length || now.some((op, i) => !sameOp(op, seen[i]))) throw new StaleQueueRead();
     for (const id of [refused.op_id, ...retire]) await outbox.delete(id);
     if (mirror) await tx.objectStore(refused.entity).put(mirror, refused.entity_id);
-    await outbox.put(row);
+    if (row) await outbox.put(row);
   });
   if (mirror) entityWritten(h, refused.entity);
 }

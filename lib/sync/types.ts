@@ -25,7 +25,7 @@ export type SyncOp = {
 type LogFlags = { flagged?: { path: string; message: string }[] };
 export type OpResult =
   | ({ op_id: string; status: "applied"; rev: number; seq: number } & LogFlags)
-  | { op_id: string; status: "conflict"; entity: Entity; current_rev: number; current: unknown; at?: string }
+  | { op_id: string; status: "conflict"; entity: Entity; current_rev: number; current: unknown; at?: string; stale_tap?: true }
   | { op_id: string; status: "deleted"; entity: Entity; deleted_at: string }
   | ({ op_id: string; status: "gone" | "duplicate" | "unsupported" } & LogFlags)
   | { op_id: string; status: "error"; message: string; retryable?: boolean };

@@ -67,7 +67,7 @@ describe("Foods lists and Avoids UI", () => {
     m.favList.mockResolvedValue([{ kind: "food", id: "ref-chicken", name: "Chicken", sort: 1 }]);
     fireEvent.click(star); expect(star.getAttribute("aria-pressed")).toBe("true");
     await waitFor(() => expect(m.favSet).toHaveBeenCalledWith("food", "ref-chicken", true,
-      { name: "Chicken breast, cooked", catalogFoodId: null }, expect.objectContaining({ userId: TEST_USER })));
+      { name: "Chicken breast, cooked", catalogFoodId: null }, expect.objectContaining({ userId: TEST_USER }), expect.any(String)));
     await act(async () => pending.resolve(true)); await waitFor(() => expect(changed).toHaveBeenCalled());
     expect(star.querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
     window.removeEventListener("favorites-changed", changed);
@@ -82,7 +82,7 @@ describe("Foods lists and Avoids UI", () => {
     const starred = await findBtn("Star Chicken breast, cooked");
     await waitFor(() => expect(starred.getAttribute("aria-pressed")).toBe("true"));
     m.favList.mockResolvedValue([]); fireEvent.click(starred);
-    await waitFor(() => expect(m.favSet).toHaveBeenCalledWith("food", "ref-chicken", false, expect.anything(), expect.anything()));
+    await waitFor(() => expect(m.favSet).toHaveBeenCalledWith("food", "ref-chicken", false, expect.anything(), expect.anything(), expect.any(String)));
     await waitFor(() => expect(starred.getAttribute("aria-pressed")).toBe("false"));
     seed(makeFood({ status: "avoid" })); draw(<AvoidFoods />); await findBtn("Edit Chicken breast, cooked");
     expect(screen.queryByRole("button", { name: /^Favorite / })).toBeNull();
