@@ -81,4 +81,7 @@ describe("water core, goals, units, and prefs", () => {
     expect([waterUnitFor({ unit: "cups" }, "en-GB"), waterUnitFor({}, "en-US"), waterUnitFor(undefined, "de-DE")])
       .toEqual(["cups", "oz", "oz"]);
   });
+  it.each<unknown>(["vegan", ["no_dairy", 7], null, {}])("leaves a damaged list of diet rules (%j) as it is stored", (flags) => {
+    expect(dietPrefsWithWater({ flags }, { unit: "ml" })).toEqual({ flags, water: { unit: "ml" } });
+  });
 });

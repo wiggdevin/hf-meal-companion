@@ -17,8 +17,8 @@ export function waterPrefsOfDietPrefs(dietPrefs: unknown): WaterPrefs {
 }
 export function dietPrefsWithWater(dietPrefs: unknown, patch: WaterPrefs): Record<string, unknown> {
   const base = isRecord(dietPrefs) ? dietPrefs : {};
-  const flags = Array.isArray(base.flags) ? base.flags.filter((flag) => typeof flag === "string") : [];
-  return { ...base, flags, water: { ...waterPrefsFrom(base.water), ...waterPrefsFrom(patch) } };
+  // A damaged list of diet rules stays as stored: the food rules hold back while it cannot be read.
+  return { flags: [], ...base, water: { ...waterPrefsFrom(base.water), ...waterPrefsFrom(patch) } };
 }
 export function waterUnitFor(prefs: WaterPrefs | undefined, locale: string | null = browserLocale()): WaterUnit {
   return prefs?.unit ?? defaultWaterUnit(locale);

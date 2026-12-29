@@ -339,6 +339,36 @@ describe("a change that the app version before left unsent", () => {
   });
 });
 
+describe("a diet list that cannot be read", () => {
+  const damaged = { flags: "vegan", text: "No animal foods" };
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["the water unit", () => setWater({ unit: "ml" })],
+    ["the body profile", () => saveBodyProfile({ height_cm: 165 })],
+    ["a save that lists no rules", () => setFlags([])],
+  ])("stays as it is after %s, sent when the phone is back online, for each account", async (_name, edit) => {
+    const [a, b] = [casServer(withDiet(damaged)), casServer(withDiet(SAVED))];
+    h = await resetTestAccount(USER_A);
+    await sync(a, 1);
+    await edit();
+    await pushOutbox(h, { fetchFn: offline });
+    h = await resetTestAccount(USER_B);
+    await sync(b, 1);
+    expect(diet(b)).toEqual(SAVED);
+    h = await resetTestAccount(USER_A);
+    await later(() => sync(a));
+    expect(diet(a)).toMatchObject(damaged);
+  });
+
+  it("is replaced when the person picks a rule", async () => {
+    const server = casServer(withDiet(damaged));
+    await sync(server, 1);
+    await setFlags(["vegetarian"]);
+    await sync(server);
+    expect(diet(server)).toEqual({ ...damaged, flags: ["vegetarian"] });
+  });
+});
+
 // The old name and the new name are kept as two entries: taking one off never takes off the other.
 describe("the old and the new name of the peanut rule", () => {
   it("keeps the saved rule when two waiting writes switch the old name on and off before the settings were read", async () => {
