@@ -26,6 +26,8 @@ overrides:
   #   ws >=8.0.0 <8.23.0 (via @google/genai) — GHSA-37g9-w4hg-h9qr (High)
   #   cross-spawn >=7.0.0 <7.1.1 (via @google/genai>@modelcontextprotocol/sdk, eslint, execa) — GHSA-ghv9-86vm-4v8m (Critical), GHSA-m6qr-m48x-3xhh (High), GHSA-w3gc-668g-rf8f (High)
   #   body-parser >=2.0.0 <2.4.0 (via @google/genai>@modelcontextprotocol/sdk>express) — GHSA-27r3-jxmh-p828 (High)
+  # minimatch 10 (lint tools only) has its two Moderate fixes only in 11. Lint passes with 11.
+  'minimatch@10': '>=11.0.8 <12'
   'ws@8': '>=8.23.0 <9'
   'cross-spawn@7': '>=7.1.1 <8'
   'body-parser@2': '>=2.4.0 <3'
@@ -38,7 +40,7 @@ overrides:
   'zod@4': '>=4.6.7 <5'
   'undici@7': '>=7.30.1 <8'
   'systeminformation@5': '>=5.33.16 <6'
-  #   Batch 3 (same-major Moderate/Low transitive deps; minimatch@10 -> 11 intentionally deferred as breaking dev-only major):
+  #   Batch 3 (same-major Moderate/Low transitive deps):
   #   hono <4.13.16, @hono/node-server <2.1.6, qs <=6.16.0, ip-address <=10.7.3, fast-uri <3.1.9 (via @google/genai>@modelcontextprotocol/sdk, shadcn)
   #   semver@6 <6.3.2, semver@7 <7.8.6 (via next>styled-jsx>@babel/core, next>sharp, eslint-config-next, shadcn)
   'hono@4': '>=4.13.16 <5'
