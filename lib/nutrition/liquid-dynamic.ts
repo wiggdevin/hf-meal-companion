@@ -185,7 +185,7 @@ function compute(input: LiquidDynamicInput, baseline: LiquidBaseline, { recovery
   else if (recovery === "primed") drivers.push({ kind: "sleep", label: "Well rested", deltaKcal: 0, detail: "Sleep and readiness look good." });
   if (roll !== 0) drivers.push({ kind: "weekly_roll", label: "Evening out the week", deltaKcal: Math.round(roll), detail: `${signedKcal(roll)} spread from the last ${WEEKLY_ROLL_DAYS} logged days.` });
   const summary = delta.kcal > 0 ? `Room for about ${delta.kcal} more kcal today, mostly from carbs.` : delta.kcal < 0 ? `About ${-delta.kcal} kcal lighter today, from carbs first. Protein stays the same.` : COPY.steady;
-  return { adjustment, drivers, dominant, summary, exercise: { sessions: sessions.length, minutes: totalMin, addedKcal: Math.round(added), loadKcal: Math.round(load), expectedKcal: expected === null ? null : Math.round(expected) } };
+  return { adjustment, drivers, dominant, summary, exercise: { sessions: sessions.length, minutes: totalMin, addedKcal: Math.round(added), loadKcal: activeMeasured || sessions.length > 0 ? Math.round(load) : null, expectedKcal: expected === null ? null : Math.round(expected) } };
 }
 
 export function computeLiquidDynamicNutrition(input: LiquidDynamicInput): LiquidDynamicResult {
@@ -195,7 +195,7 @@ export function computeLiquidDynamicNutrition(input: LiquidDynamicInput): Liquid
     version: LIQUID_DYNAMIC_VERSION, date: input.date, status: "needs_profile", mode: input.preferences.mode,
     baseline: input.baseline?.macros ?? null, dynamic: null, delta: null, band: null, preview: null,
     recoveryState: rest.recovery, dominantModality: null,
-    exercise: { sessions: 0, minutes: 0, addedKcal: 0, loadKcal: 0, expectedKcal: null },
+    exercise: { sessions: 0, minutes: 0, addedKcal: 0, loadKcal: null, expectedKcal: null },
     week: { days: week.days, rollKcal: 0, loggedDays: week.logged }, drivers: [], summary: COPY.needsProfile,
   };
   if (!input.baseline) return shell;

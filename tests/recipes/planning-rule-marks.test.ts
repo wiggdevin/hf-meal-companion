@@ -86,7 +86,7 @@ it("marks candidates, accepted selections, broken snapshots, rule outages, and r
   expect(f.noResultReasons[0]).toMatch(/could not be checked/);
   m.policyErr = null; m.review = true;
   expect((await loadMarkedRecipeCandidates(client, "account", q)).candidates[0].ruleMark)
-    .toEqual({ verdict: "unknown", reason: "Review your food rules in Settings to check this recipe." });
+    .toEqual({ verdict: "unknown", reason: "Review your food rules in Foods › Avoids to check this recipe." });
   m.review = false; m.policyErr = new Error("down"); m.recipes = [{ ...pinned, steps: [] }];
   const inc = await loadMarkedRecipeDetail(client, "account", pinned.recipeId);
   expect(inc?.recipe.eligibility.reasons.map((r) => r.code))

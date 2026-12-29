@@ -14,4 +14,4 @@ export const NO_TARGET_SUGGEST_MESSAGE =
   "Your targets aren't set yet. Finish your profile and I'll size options to your target.";
 export const LABELS_HIDDEN_MESSAGE = "Some foods are hidden until their labels are checked";
 export const RULE_REVIEW_SUGGEST_MESSAGE =
-  "Review your existing food rules in Settings, then I can suggest meals.";
+  "Review your existing food rules in Foods › Avoids, then I can suggest meals.";

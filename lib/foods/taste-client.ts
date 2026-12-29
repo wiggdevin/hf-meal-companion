@@ -24,7 +24,7 @@ export type TasteRead =
   | { status: "unavailable" };
 
 export const TASTE_RULE_REVIEW_COPY =
-  "Review your existing food rules in Settings before getting meal suggestions.";
+  "Review your existing food rules in Foods › Avoids before getting meal suggestions.";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);

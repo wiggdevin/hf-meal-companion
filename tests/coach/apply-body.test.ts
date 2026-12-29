@@ -32,7 +32,7 @@ import { applyLogWater, applyLogWeight, undoLogWater, undoLogWeight } from "@/li
 
 const DATE = "2026-09-19";
 const PREV_ID = "00000000-0000-4000-8000-000000000001";
-const KEPT = "Weight kept — edit it in Settings";
+const KEPT = "Weight kept — log the right weight to replace it";
 const RESTORED = {
   id: "00000000-0000-4000-8000-000000000002", revision: 3, source: "derived" as const, effectiveFrom: DATE,
   training: { kcal: 2100, protein: 120, carbs: 228, fat: 80 }, rest: { kcal: 1800, protein: 120, carbs: 153, fat: 80 },
