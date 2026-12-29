@@ -41,7 +41,7 @@ const EXPLAINED_GLUTEN = [
   new RegExp(`\\bgluten\\s?(?:[([:]|from\\s)(?:[\\s,]|(?:${OTHER_GRAIN}|corn|maize|rice|malted|extract|flour|and|or)\\b)+(?=[)\\].;]|$)`, "g"),
 ];
 /** A label that says "gluten" and not from which grain cannot rule wheat out: the dietary map's wheat entry falls back to contains_gluten. */
-const leavesWheatOpen = (text: string): boolean => /\bgluten\b/.test(EXPLAINED_GLUTEN.reduce((cur, said) => cur.replace(said, " "),
+export const leavesWheatOpen = (text: string): boolean => /\bgluten\b/.test(EXPLAINED_GLUTEN.reduce((cur, said) => cur.replace(said, " "),
   text.toLowerCase().replace(/[_*\d]+/g, " ").replace(/[\r\u2028\u2029]/g, "\n").replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n").trim()));
 /** A "gluten" tag may mean wheat, unless the label names the other grain it stands for. */
 const taggedGlutenLeavesWheatOpen = (key: string, tags: readonly string[] | null | undefined, text: string): boolean =>
