@@ -140,7 +140,7 @@ describe("water line, morning weight, scrub, and input guards", () => {
       await expect(deleteMorningWeight("2026-09-17", { fetchImpl: f })).resolves.toEqual({ ok: true });
       expect(f).toHaveBeenCalledWith("/api/health/weigh-in?date=2026-09-17", expect.objectContaining({ method: "DELETE" }));
     }
-    const reason = "Weight kept — edit it in Settings";
+    const reason = "Weight kept — log the right weight to replace it";
     await expect(deleteMorningWeight("2026-09-17", { fetchImpl: async () => jsonRes({ error: "unavailable" }, 503) })).resolves.toEqual({ ok: false, reason });
     await expect(deleteMorningWeight("2026-09-17", { fetchImpl: async () => { throw new TypeError("offline"); } })).resolves.toEqual({ ok: false, reason });
     expect([headerPillLb("2026-09-17", undefined), headerPillLb("2026-09-17", 170)]).toEqual([null, 170]);

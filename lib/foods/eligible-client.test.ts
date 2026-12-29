@@ -51,7 +51,7 @@ describe("eligible-client", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(
       { error: "rule_review_required", message: "Review your existing food rules." }, { status: 409 })));
     await expect(loadEligibleLocalFoodIds(acct, {}))
-      .rejects.toThrow("Review your existing food rules in Settings before swapping meals.");
+      .rejects.toThrow("Review your existing food rules in Foods › Avoids before swapping meals.");
   });
 });
 describe("ruleMarkFromWire and hide-client", () => {

@@ -22,7 +22,7 @@ vi.mock("@/lib/targets/client", async (load) => {
 
 const DATE = "2026-09-19";
 const OTHER_USER = "22222222-2222-4222-8222-222222222222";
-const LEFT_ALONE = "Your weight has changed since, so Undo left it alone.", KEPT = "Weight kept — edit it in Settings";
+const LEFT_ALONE = "Your weight has changed since, so Undo left it alone.", KEPT = "Weight kept — log the right weight to replace it";
 const WRONG_KG = 85, RIGHT_KG = 58.1;
 const server = { online: true, answers: true, refuses: 0, refusesOnce: false, weights: new Map<string, number>(), deletes: 0, beforeWrite: null as null | (() => Promise<void>) };
 const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {

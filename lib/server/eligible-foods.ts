@@ -25,7 +25,7 @@ const excludedRef = (refId: string, verdict: RuleMark["verdict"], reason: string
 };
 export async function eligibleFoods(client: SupabaseClient, userId: string): Promise<EligibleFoods> {
   if ((await getRuleReviewStatus(client, userId)).required) {
-    throw new HttpError(409, "rule_review_required", "Review your existing food rules in Settings before getting meal suggestions.");
+    throw new HttpError(409, "rule_review_required", "Review your existing food rules in Foods › Avoids before getting meal suggestions.");
   }
   const [refIds, policy] = await Promise.all([readPrefRefIds(client, userId, "eats"), readPolicyProfile(client, userId, new Date())]);
   const rulesRevision = policy.rev;

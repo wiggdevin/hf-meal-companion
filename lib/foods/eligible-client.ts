@@ -231,7 +231,7 @@ async function readEligibleOnce(account: AccountHandle, foods: Record<string, Fo
     return { set: await offlineEligible(account, foods, startedAt), state: "skipped" };
   }
   if (response.status === 409 && (await accountJson<{ error?: string }>(account, response))?.error === "rule_review_required") {
-    throw new Error("Review your existing food rules in Settings before swapping meals.");
+    throw new Error("Review your existing food rules in Foods › Avoids before swapping meals.");
   }
   if (!response.ok) throw new Error(CHECK_RULES_ERR);
   const raw = await accountJson<unknown>(account, response), open = parseMealSnapshotV3(raw);

@@ -30,7 +30,7 @@ const FOOD_BY_ID = new Map(FOOD_DB.map((food) => [food.id, food]));
 const NOT_A_RULE = new Set(["not_published", "rights", "incomplete_recipe", "incomplete_ingredient"]);
 const RULE_BLOCKS = new Set(["avoid_list", "policy_block", "custom_cuisine"]);
 const UNCHECKED = "This recipe could not be checked against your current food rules.";
-const REVIEW_RULES = "Review your food rules in Settings to check this recipe.";
+const REVIEW_RULES = "Review your food rules in Foods › Avoids to check this recipe.";
 const SUBSTITUTED = "A substituted ingredient has not been checked against your current food rules.";
 const POLICY_UNAVAILABLE = "Your food rules could not be checked. Try again shortly.";
 export type SelectionRuleMarks = Map<string, RuleMark | null> & {
