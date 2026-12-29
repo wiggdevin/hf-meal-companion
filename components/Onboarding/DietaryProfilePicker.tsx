@@ -158,12 +158,12 @@ export function DietaryProfilePickerView({
       <h2 className={`m-0 ${LABEL}`}>More dietary profiles</h2>
       <p className={`m-0 ${CAPTION}`}>Search allergies, religious diets, conditions, goals — anything your plan should watch for.</p>
     </div>
-    <HalalKosherNote flags={addedProfileIds(instances, legacyProfileIds)} ask={false} />
     <label className="flex flex-col gap-1">
       <span className="sr-only">Search dietary profiles</span>
       <input id="dietary-profile-search" value={query} onChange={(e) => onQueryChange(e.target.value)}
         placeholder="e.g. halal, peanut allergy, Crohn's" className="well min-h-11 px-3 py-2 outline-none text-body" />
     </label>
+    <HalalKosherNote flags={addedProfileIds(instances, legacyProfileIds)} ask={false} />
     {catalogError && <Notice tone="error" title="Couldn’t load the dietary profiles."
       action={onRetryCatalog ? { label: "Try again", onClick: onRetryCatalog } : undefined}>Check your connection and try again.</Notice>}
     <p role="status" className="sr-only">{saved}</p>
