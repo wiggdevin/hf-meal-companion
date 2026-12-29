@@ -200,6 +200,59 @@ describe("rules that arrive while the profile editor is open", () => {
   });
 });
 
+describe("a profile changed on another phone while the editor is open", () => {
+  const MINE = { height_cm: 165, sex: "female", birth_year: 1996, weight_kg: 60, weight_unit: "kg",
+    activity_level: "moderate", goal: "maintain", goal_rate_bp_week: 0, cuisines: ["italian"] };
+  const THEIRS = { height_cm: 170, activity_level: "active", goal: "lose_fat", goal_rate_bp_week: -50, cuisines: ["japanese"] };
+  const finished = (extra: object) => {
+    const server = account(SAVED);
+    server.moveTo({ ...server.row()!, ...extra });
+    return server;
+  };
+  const openSynced = async (server: Server) => { await pull(server); return open(); };
+  const save = (base: Awaited<ReturnType<typeof open>>["base"], state: OnboardingState, planned = base) =>
+    persistCompletedOnboarding(planned, state, undefined, undefined, {}, undefined, null, { opened: base });
+
+  it("keeps what was not changed here, and works out the target from it", async () => {
+    const server = finished(MINE), { base, state } = await openSynced(server);
+    server.moveTo({ ...server.row()!, ...THEIRS, rev: 5 });
+    await pull(server);
+    await save(base, onboardingReducer(state, { type: "edit_body", key: "birthYear", value: "1990" }));
+    expect(targets.write.mock.lastCall).toEqual([expect.objectContaining({
+      settings: expect.objectContaining({ heightCm: 170, activityLevel: "active", goal: "lose_fat", birthYear: 1990 }) })]);
+    await sync(server);
+    expect(server.row()).toMatchObject({ ...THEIRS, birth_year: 1990, weight_kg: 60 });
+  });
+
+  it("still saves what was changed here", async () => {
+    const server = finished(MINE), { base, state } = await openSynced(server);
+    server.moveTo({ ...server.row()!, ...THEIRS, rev: 5 });
+    await pull(server);
+    await save(base, onboardingReducer(state, { type: "edit_body", key: "heightCm", value: "160" }),
+      { ...base, cuisines: ["korean"] });
+    await sync(server);
+    expect(server.row()).toMatchObject({ ...THEIRS, height_cm: 160, cuisines: ["korean"] });
+  });
+
+  it("keeps a change that this phone has not seen yet when the save is sent later", async () => {
+    const server = finished(MINE), { base, state } = await openSynced(server);
+    server.moveTo({ ...server.row()!, ...THEIRS, rev: 5 });
+    await save(base, onboardingReducer(state, { type: "edit_body", key: "heightCm", value: "160" }));
+    await sync(server);
+    expect(server.row()).toMatchObject({ ...THEIRS, height_cm: 160 });
+  });
+
+  it("takes nothing from another account", async () => {
+    h = await resetTestAccount(USER_A);
+    await pull(finished(THEIRS));
+    h = await resetTestAccount(USER_B);
+    const server = finished(MINE), { base, state } = await openSynced(server);
+    await save(base, state);
+    await sync(server);
+    expect(server.row()).toMatchObject(MINE);
+  });
+});
+
 describe("dietAsEdited", () => {
   it("reads an older name of a rule as that rule, and keeps a rule it does not know", () => {
     const old = { flags: ["no_nuts", "a_newer_rule"] };

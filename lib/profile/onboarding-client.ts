@@ -19,7 +19,8 @@ import { latestWeighInKg, saveMorningWeight } from "@/lib/today/water-and-weight
 import type { Settings, TargetRevision } from "@/lib/types";
 import { eligibilityFromSafetyAnswers, RATE_HOLDS, safetyConditionEntries, type SafetyAnswers,
   type TargetEligibility } from "@/lib/profile/rate-eligibility";
-import { buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags, normalizePreferenceFlags, type OnboardingState,
+import { buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags, createOnboardingState,
+  normalizePreferenceFlags, onboardingReducer, type OnboardingState,
   PREFERENCE_FLAGS, type PlanField, type PreferenceFlag, parsedWeightKg, weightLbFor } from "./onboarding-state";
 
 /** The rules setup shows, and any that reached this phone since it opened and were not switched off here. */
@@ -199,8 +200,40 @@ export type CompletedOnboardingResult = {
   /** What the editor showed when it saved. A rule that arrived meanwhile is in `settings` only. */
   shownDiet?: ProfileDietPrefs | null;
 };
-/** `loadedDiet` is the diet the editor started from, when `base` already holds edits. */
-export type CompletedOnboardingOptions = { deferStamp?: boolean; loadedDiet?: ProfileDietPrefs | null };
+/**
+ * `loadedDiet` is the diet the editor started from, when `base` already holds edits.
+ * `opened` is all the settings an editor of a finished profile started from.
+ */
+export type CompletedOnboardingOptions = { deferStamp?: boolean; loadedDiet?: ProfileDietPrefs | null; opened?: Settings };
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const SAVED_TOGETHER = [["heightUnit"], ["activityLevel"], ["trainingWeekdays"], ["goal", "goalRateBpWeek"], ["mealsPerDay"]] as const;
+/** What the editor did not change is taken from the saved row, so another phone's change stays and the target follows it. */
+function onSavedProfile(base: Settings, state: OnboardingState, opened: Settings, saved: ProfileSettings) {
+  const was = createOnboardingState(opened), now = createOnboardingState({ ...opened, ...saved, dietPrefs: opened.dietPrefs });
+  const next: OnboardingState = { ...state, body: { ...state.body } };
+  for (const key of ["heightCm", "birthYear", "sex"] as const) {
+    if (state.body[key] === was.body[key]) Object.assign(next.body, { [key]: now.body[key] });
+  }
+  for (const keys of SAVED_TOGETHER) {
+    if (keys.every((k) => same(state[k], was[k]))) for (const k of keys) Object.assign(next, { [k]: now[k] });
+  }
+  if (state.body.bodyFatPct === was.body.bodyFatPct && state.bodyFatSource === was.bodyFatSource
+    && state.bodyFatMeasuredOn === was.bodyFatMeasuredOn) {
+    next.body.bodyFatPct = now.body.bodyFatPct;
+    next.bodyFatSource = now.bodyFatSource; next.bodyFatMeasuredOn = now.bodyFatMeasuredOn;
+  }
+  if (sameWeightKg(parsedWeightKg(state), parsedWeightKg(was))) {
+    const { weight, weightUnit, weightSeed } = onboardingReducer(now,
+      { type: "set_weight_unit", value: state.weightUnit === was.weightUnit ? now.weightUnit : state.weightUnit });
+    Object.assign(next, { weight, weightUnit, weightSeed });
+  }
+  const merged: Settings = { ...base, ...saved, dietPrefs: base.dietPrefs };
+  for (const key of ["cuisines", "countryCode"] as const) {
+    if (!same(base[key], opened[key])) Object.assign(merged, { [key]: base[key] });
+  }
+  return { base: merged, state: next };
+}
 
 export async function persistCompletedOnboarding(
   base: Settings, state: OnboardingState, now = new Date(), deps: OnboardingPersistence = persistence,
@@ -208,6 +241,8 @@ export async function persistCompletedOnboarding(
   storedEligibility?: TargetEligibility | null, options: CompletedOnboardingOptions = {},
 ): Promise<CompletedOnboardingResult> {
   const h = accountHandle();
+  const saved = options.opened && await mirroredProfile();
+  if (options.opened && saved) ({ base, state } = onSavedProfile(base, state, options.opened, saved));
   const deferStamp = options.deferStamp === true;
   const conditions = safetyConditionEntries(safety);
   const round = eligibilityFromSafetyAnswers(safety);

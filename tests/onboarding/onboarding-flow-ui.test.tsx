@@ -148,6 +148,16 @@ beforeEach(async () => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+describe("saving a finished profile", () => {
+  it("tells the save what the editor opened with, so only changes are written", async () => {
+    const opened = { ...answeredProfile(), onboardedAt: "2026-01-02T00:00:00.000Z" };
+    render(<OnboardingFlow initial={5} initialSettings={opened} returnTo="/settings" offerDevice={false} />);
+    click("Use this plan");
+    await waitFor(() => expect(h.persist.done).toHaveBeenCalled());
+    expect(h.persist.done.mock.lastCall?.[7]).toMatchObject({ opened });
+  });
+});
+
 describe("completion drain, zero-food pilot, and device offer", () => {
   it("finishes zero-food pilot plan and retries drain without rereading access", async () => {
     h.access.status = "pilot"; h.starter.marks = {};

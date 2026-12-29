@@ -263,7 +263,8 @@ export default function OnboardingFlow({
       let result: Awaited<ReturnType<typeof persistence.persistCompleted>>;
       try {
         result = await persistence.persistCompleted(null, cuisine.withCuisines(currentBase), currentState,
-          undefined, undefined, safetyAnswersFrom(safetyRound), undefined, planEligibility, { deferStamp: true });
+          undefined, undefined, safetyAnswersFrom(safetyRound), undefined, planEligibility,
+          { deferStamp: true, ...(currentBase.onboardedAt ? { opened: currentBase } : {}) });
       } catch (error) {
         if (!isAdultOnly(error)) throw error;
         setServerMinor(true); throw new Blocked(new AdultOnlyError().message);
