@@ -1,7 +1,9 @@
 /** Capture drafts: each case here holds or blocks more, or keeps the person's own edit. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureItem, LabelNutrients } from "@/lib/ai/schemas";
+import { applyEdits } from "@/lib/capture-client";
 import type { ScoredHit } from "@/lib/capture/grounding";
+import type { DraftItem } from "@/lib/capture/types";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { groundItem, labelFoodOf, proposeDraft } from "@/lib/server/capture";
 import { rowsClient } from "@/tests/server/_ports_helpers";
@@ -177,4 +179,16 @@ it("a doubtful match cannot hide a banned group in the person's own words", asyn
   const say = async (label: string) => (await ground(profile, hummus, null, { ...ITEM, label })).verdict;
   expect(await say("Black beans")).toMatchObject({ verdict: "blocked", reason: "category:beans" });
   expect((await say("Hummus")).verdict).toBe("unverified");
+});
+
+it("drops a portion size notice once the grams change, and keeps the others", () => {
+  const warning = (kind: string, level: string) => ({ kind, level, itemId: "1", message: "m" });
+  const item = { seq: 1, label: "Rice", foodRefId: "f", grams: 2500, qty: 1, unit: "g", portionId: null, confidence: 0.9,
+    policy: { verdict: "unverified" }, alternatives: [], autoResolved: true,
+    sanity: { status: "warn", warnings: [warning("portion", "implausible"), warning("not_food", "not_food")] } } as unknown as DraftItem;
+  const levels = (grams?: number) => (applyEdits([item], grams === undefined ? {} : { 1: { grams } })[0] as unknown as
+    { sanity: { warnings: { level: string }[] } }).sanity.warnings.map((w) => w.level);
+  expect(levels()).toEqual(["implausible", "not_food"]);
+  expect(levels(150)).toEqual(["not_food"]);
+  expect(levels(2400)).toEqual(["implausible", "not_food"]);
 });
