@@ -57,9 +57,10 @@ export function withRetryAfter(res: Response, seconds: number): Response {
   headers.set("retry-after", String(seconds));
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
-/** NULL = un-annotated (derive; empty stays null/undetermined), '{}' or non-empty = trust stored. */
+/** NULL = un-annotated (derive; empty stays null/undetermined), '{}' or non-empty = trust stored. A row that only the
+ * pea wording knows stays null: its name still blocks a beans ban, and it says nothing about the other bans. */
 export const policyCategoriesOf = (stored: string[] | null | undefined, row: CategorizableRevision): string[] | null =>
-  stored ?? (policyCategoriesFor(row).length > 0 ? policyCategoriesFor(row) : null);
+  stored ?? (policyCategoriesFor(row, false).length > 0 ? policyCategoriesFor(row) : null);
 export function refsOfEmbed(embed: unknown): string[] {
   return (Array.isArray(embed) ? embed : embed ? [embed] : [])
     .map((r) => (r as { id?: string }).id).filter((id): id is string => !!id);
