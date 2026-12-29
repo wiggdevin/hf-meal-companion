@@ -258,8 +258,13 @@ describe("completion drain, zero-food pilot, and device offer", () => {
       saveStore({ ...before, settings });
       return { settings, constraintsSaved: true };
     });
-    openFlow(); click("Use this plan"); await waitAlert("A rule just changed");
+    openFlow(); const planHeading = heading(); click("Use this plan"); await waitAlert("A rule just changed");
     expect(h.starter.persistSel).not.toHaveBeenCalled();
+    // The plan is written, so Back is off: the person is put on Foods to take the food out, and can then finish.
+    expect(heading()).not.toBe(planHeading);
+    h.starter.marks = Object.fromEntries(Object.entries(h.starter.marks).filter(([id]) => id !== "p1"));
+    await next(); click("Continue"); await waitNav();
+    expect([h.starter.persistSel.mock.calls.length, h.persist.done.mock.calls.length]).toEqual([1, 1]);
     saveStore(before); h.starter.marks = {};
   });
 

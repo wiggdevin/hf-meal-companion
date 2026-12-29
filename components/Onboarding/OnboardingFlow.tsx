@@ -239,16 +239,18 @@ export default function OnboardingFlow({
     if (currentState.step === 3 && !cuisine.at) await classifier.run(currentState.prefsText);
     if (!cuisine.forward()) dispatch({ type: "step", value: currentState.step + 1 });
   }
+  // Back is off once the plan is written, so a changed rule puts the person on Foods itself.
+  const ruleChanged = () => { dispatch({ type: "step", value: 4 }); return new Blocked(STARTER_RULE_CHANGED_ERROR); };
   async function preflightFoods(): Promise<{ marks: Record<string, StarterMark>; choices: Starter[] }> {
     const fresh = await starter.reread();
     if (!fresh) throw new Blocked("Couldn’t verify your food rules. Go back to Foods and retry.");
     const allowed = new Set(fresh.map((i) => i.id));
     const picked = Object.entries(settled ? starter.changes : starter.marks);
-    if (picked.some(([id, m]) => m === "eats" && !allowed.has(id))) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
+    if (picked.some(([id, m]) => m === "eats" && !allowed.has(id))) throw ruleChanged();
     const marks = Object.fromEntries(picked.filter(([, m]) => m === "eats" || m === "avoid"));
     // The two-per-group minimum is for a first set of foods, so an addition is checked on its own.
     if (settled) return { marks, choices: fresh.filter((i) => marks[i.id] === "eats") };
-    if (!starterReadiness(marks, fresh, plannedCount).ready) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
+    if (!starterReadiness(marks, fresh, plannedCount).ready) throw ruleChanged();
     return { marks, choices: fresh };
   }
   async function writeFoods(foods: { marks: Record<string, StarterMark>; choices: Starter[] }) {
