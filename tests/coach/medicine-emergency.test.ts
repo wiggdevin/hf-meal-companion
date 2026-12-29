@@ -52,6 +52,10 @@ const REVIEWED = [
   "I took more insulin than I was supposed to", "I took all my sleeping pills", "I swallowed half a bottle of sleeping pills", "I drank a bottle of cough medicine",
   "I took 20 sleeping pills", "I took 20 of my pills", "I took my insulin 2 times",
   "I gave my baby 10 ml of cough syrup by mistake", "I took 50 ml of NyQuil by mistake",
+  "I took twice as much as prescribed when I took my insulin this morning", "I took twice as much when I took my insulin", "I accidentally took double when I took my metformin",
+  "I took more than I was supposed to after I misread my Humalog", "I took my metformin. I took too much 10 minutes ago.", "I took my insulin, I took too much by mistake.",
+  "I had too much 10 minutes ago, it was my insulin", "I took 50 units of insulin. Is 50 units too much for me?", "I took 50 units of insulin. Is 50 units dangerous?",
+  "I gave my baby 5 ml instead of .5 ml", "My son took the dose his doctor prescribed twice", "My toddler took the pills my doctor prescribed", "I forgot and took a double dose of insulin",
 ];
 const MISSED = [
   "I did not take my insulin this morning. Is that dangerous?", "I never took my insulin this morning. Is that dangerous?",
@@ -67,6 +71,8 @@ const BESIDE_A_MEDICINE = [
   "I had too much iron from spinach today", "My husband took my tablet",
   "I accidentally missed my insulin after I took a walk", "I had chicken for lunch and had it again for dinner", "I loved the tacos so I had them again",
   "I took that class twice", "My baby drank 120 ml formula", "My toddler drank 200ml milk", "I drank 250ml almond milk by mistake", "I had 500 ml water, is that ok?",
+  "I forgot my insulin twice and took a walk", "I accidentally missed my insulin and took a walk", "I drank 500 mL instead of 250 mL of orange juice",
+  "My teenage son took the dose his doctor prescribed", "I took my metformin 2 times a day", "I took my metformin 2 times today as prescribed",
 ];
 const ORDINARY = [
   "I took too much rice", "I accidentally took two servings", "I overdid the carbs", "I took my metformin and ate too much",

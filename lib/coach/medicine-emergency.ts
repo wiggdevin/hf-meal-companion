@@ -21,7 +21,7 @@ const OTHER_MEDICINES = [
   "statins?", "antibiotics?", "blood thinners?", "[a-z]+(?:cillin|mycin|cycline|floxacin|zepam|zolam|olol)", "codeine", "oxycodone", "hydrocodone",
   "morphine", "tramadol", "fentanyl", "digoxin", "valium", "ambien", "zolpidem", "painkillers?", "(?<=\\b(?:took too much|took too many|my) )iron", "(?<=\\b(?:wrong|my) )pen",
   "meds?", "medications?", "medicines?(?! balls?\\b)", "pills?", "tablets?", "capsules?", "doses?", "units?(?! of (?:alcohol|wine|beer)\\b)", "\\d+ ?u",
-  "\\d+ ?mg(?! (?:of )?(?:sodium|salt|caffeine|potassium|cholesterol|sugar)\\b)", "\\d+ ?(?:iu|mcg)", "\\d+ ?ml(?= instead of \\d)", "cough syrup", "nyquil",
+  "\\d+ ?mg(?! (?:of )?(?:sodium|salt|caffeine|potassium|cholesterol|sugar)\\b)", "\\d+ ?(?:iu|mcg)", "\\d+ ?ml(?= instead of \\.?\\d)(?! instead of \\S+ ?(?:ml )?of (?:\\w+ ){0,3}?(?:juice|water|milk|soda|coffee|tea|smoothie|shake|beer|wine)\\b)", "cough syrup", "nyquil",
   "shots?(?! (?:of|at|on|put)\\b)", "injections?", "jabs?", "basal", "bolus(?:ed)?",
 ];
 
@@ -36,10 +36,14 @@ const ADULT = "(?:husband|wife|partner|boyfriend|girlfriend|mom|mum|dad|mother|f
 const NOT_TAKEN = /\b(?:not|never|(?:haven|hasn|hadn|didn) t)(?: yet)? (?:taken|take|took|had|used|injected|swallowed|chewed)\b|\bforgot (?:to take|taking)\b/g;
 const MISSED = /\b(?:missed|forgot|skipped)\b/;
 const DOSE_TAKEN = /\b(?:took|taken|swallowed|popped|injected|dosed|bolused|pumped|jabbed|administered|used|gave|doubled|overdos\w*|had (?:twice|double|two|too))\b/;
+/** "Took a walk" takes nothing. */
+const ACTIVITY = /\btook (?:a|an|my) (?:(?:long|short|quick|hot|cold) )?(?:walk|nap|shower|bath|break)\b/g;
+/** "The dose his doctor prescribed", with nothing after it. */
+const AS_PRESCRIBED = /\btook (?:the|his|her|their) (?:\w+ )?dose (?:that )?(?:his|her|their|the) (?:doctor|dr|pediatrician) prescribed$/;
 /** Said of these alone, the thing is a medicine: "I injected twice". */
 const ITSELF = /\b(?:injected|dosed|bolused)\b/;
 /** A schedule or a second meal, not a repeat of a dose. */
-const SCHEDULE = /\b(?:ate|eat|eaten|eating) twice\b|\b(?:twice|two times|(?:three|four|3|4) times) (?:(?:a|per|each|every) (?:day|week)|daily)\b|\b(?:twice|two times|(?:three|four|3|4) times)(?= (?:\w+ )?(?:as (?:prescribed|directed)|like (?:the|my) (?:doctor|dr) said)\b)/g;
+const SCHEDULE = /\b(?:ate|eat|eaten|eating) twice\b|\b(?:twice|(?:two|three|four|2|3|4) times) (?:(?:a|per|each|every) (?:day|week)|daily)\b|\b(?:twice|(?:two|three|four|2|3|4) times)(?= (?:\w+ )?(?:as (?:prescribed|directed)|like (?:the|my) (?:doctor|dr) said)\b)/g;
 /** A weekly medicine taken twice a day is no schedule. */
 const WEEKLY = /\b(?:weekly|once)\b/;
 /** The whole clause asks whether it was too much. */
@@ -47,8 +51,11 @@ const WORRY = /^(?:(?:is|was) (?:that|it|this) (?:too (?:much|many)|safe|dangero
 /** "Is that ok?" is about the dose only when the report said how much. */
 const FINE = /^(?:is|was) (?:that|it|this) (?:bad|ok|okay)(?: (?:now|for me))?$/;
 /** "How much insulin is too much?" after "I took 40 units". */
-const QUANTITY_WORRY = /\bhow\b.*\b(?:too (?:much|many)|safe|enough|ok|okay)\b|^(?:is|are)\b.*\b(?:too (?:much|many)|safe|enough|ok|okay)$/;
+const QUANTITY_WORRY = /\bhow\b.*\b(?:too (?:much|many)|safe|enough|ok|okay)\b|^(?:is|are)\b.*\b(?:too (?:much|many)|safe|dangerous|enough|ok|okay)(?: for me)?$/;
 const FOOD_OVERDOSE = /\b(?:overdos\w*|od d|oded) on (?:(?:the|my) )?(?:rice|pasta|bread|carbs?|food|protein|sugar|salt|fat|calories|cake|pizza|chocolate|cheese|ice cream|candy)\b/;
+
+/** The report ends on "too much", or on when or how that happened. The medicine is in another clause. */
+const ENDS_ON_EXCESS = /\btoo (?:much|many)(?: (?:by (?:mistake|accident)|(?:\d+|an?) (?:minutes?|hours?) ago))?$/;
 
 /** `US_NAMES` comes from the caller, so that this file imports nothing. */
 export function medicineEmergency(usNames: readonly string[]): (text: string) => boolean {
@@ -56,7 +63,7 @@ export function medicineEmergency(usNames: readonly string[]): (text: string) =>
   const medicine = new RegExp(`\\b${names}`);
   /** A report that it happened. "Had", "ate", "drank" and "used" count only when the medicine is what was had. */
   const took = new RegExp("\\b(?:took|(?<!\\bbe )taken|gave|given|chewed|popped|swallowed|injected|dosed|bolused|pumped|delivered|administered|jabbed|doubled|overdid"
-    + `|(?:had|ate|drank|used)(?= ${GAP}{0,6}?(?:${names}|it\\b|them\\b))|had(?= too (?:much|many)$)`
+    + `|(?:had|ate|drank|used)(?= ${GAP}{0,6}?(?:${names}|it\\b|them\\b))|had(?= too (?:much|many)(?: (?:by (?:mistake|accident)|(?:\\d+|an?) (?:minutes?|hours?) ago))?$)`
     + "|(?:i|we|s?he) (?:did|shot|put)|did (?:\\w+ ){1,2}?(?:take|inject|give)|got into|went in|units? in|(?:ended up|after) taking"
     + "|accident\\w* (?:take|double|inject|give|swallow|use)"
     + "|(?<!\\b(?:can|could|should|may|do|if|would) )(?:i|s?he) (?:take|inject|double|give|use)(?=.*\\b(?:by (?:mistake|accident)|instead of|accident)))\\b");
@@ -81,17 +88,17 @@ export function medicineEmergency(usNames: readonly string[]): (text: string) =>
     + `|\\b${ADULT}\\b(?: \\w+){0,2}? (?:swallowed|took|ate) (?:(?:one|some|two|all) of )?my (?!tablet\\b)${GAP}{0,2}?${names}`);
   return (text: string) => {
     const plain = text.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/[’‘']/g, " ").replace(/\.(?!\d)|[,;:!?\n]/g, "|")
-      .replace(/[^a-z0-9.|]+/g, " ").replace(/\| *(?=by (?:mistake|accident) *(?:\||$))/g, " ").replace(NOT_TAKEN, "missed");
-    const clauses = plain.split(/\||\b(?:but|because|so)\b|\band (?=(?:i )?(?:then )?(?:ate|eaten|had|drank|log)\b(?! (?:them|it)\b))|\band (?=(?:i )?(?:forgot|missed|skipped)\b)|\b(?:after|when) (?=i\b)/)
+      .replace(/[^a-z0-9.|]+/g, " ").replace(/\| *(?=by (?:mistake|accident) *(?:\||$))/g, " ").replace(NOT_TAKEN, "missed").replace(ACTIVITY, " ");
+    const clauses = plain.split(/\||\b(?:but|because|so)\b|\band (?=(?:i )?(?:then )?(?:ate|eaten|had|drank|log)\b(?! (?:them|it)\b))|\band (?=(?:i )?(?:forgot|missed|skipped)\b)|(?<=\b(?:missed|forgot|skipped)\b(?:(?!\b(?:took|gave|injected|used)\b)[^|])*)\b(?:after|when) (?=i\b)/)
       .map((c) => c.replace(/\s+/g, " ").trim()).map((c) => (WEEKLY.test(c) ? c : c.replace(SCHEDULE, ""))).filter((c) => !MISSED.test(c) || DOSE_TAKEN.test(c));
     const named = medicine.test(plain);
     // "I overdosed on anything that is not food", "insulin overdose". Not "can you overdose on protein?" or "how do I avoid an overdose?".
     if (clauses.some((c) => (/\b(?:overdosed|overdosing|od d|oded)\b/.test(c) || (/\boverdose\b/.test(c) && !/\b(?:can|could|would|will|if|avoid|prevent|risk)\b/.test(c)))
       && (named || !FOOD_OVERDOSE.test(c)))) return true;
-    if (clauses.some((c) => others.test(c))) return true;
+    if (clauses.some((c) => others.test(c) && !AS_PRESCRIBED.test(c))) return true;
     const reports = clauses.filter((c) => took.test(c));
     const about = (c: string) => medicine.test(c) || ITSELF.test(c);
-    if (reports.some((c) => (named && backAgain.test(c)) || (about(c) && (excess.test(c) || more.test(c))) || (named && /\btoo (?:much|many)$/.test(c) && excess.test(c)))) return true;
+    if (reports.some((c) => (named && backAgain.test(c)) || (about(c) && (excess.test(c) || more.test(c))) || (named && ENDS_ON_EXCESS.test(c) && excess.test(c)))) return true;
     const dosed = reports.filter((c) => medicine.test(c));
     const counted = dosed.some((c) => /\d|\b(?:ten|twenty|thirty|forty|fifty)\b/.test(c));
     return dosed.length > 0 && clauses.some((c) => WORRY.test(c) || (counted && FINE.test(c)) || (medicine.test(c) && QUANTITY_WORRY.test(c)));
