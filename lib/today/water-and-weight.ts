@@ -76,7 +76,7 @@ export function latestWeighInKg(effectiveDate: string, settings: Settings = load
 
 type MorningWeightOptions = WeighInOptions & { writeTargets?: typeof persistDerivedTargetRevisionSet; targetDate?: string; skipTargets?: boolean; predecessor?: TargetPredecessor };
 export type MorningWeightResult = { ok: false; reason: string } | { ok: true; previousTargetRevisionId: string | null }
-  | { ok: true; partial: "targets"; message: string; previousTargetRevisionId: string | null; targetRequestId?: string };
+  | { ok: true; partial: "targets"; message: string; previousTargetRevisionId: string | null; targetRequestId?: string; kept?: true };
 
 export function saveMorningWeight(viewedDate: string, lb: number, onStored: () => void, opts: MorningWeightOptions & { detailed: true }): Promise<MorningWeightResult>;
 export function saveMorningWeight(viewedDate: string, lb: number, onStored: () => void, opts?: MorningWeightOptions): Promise<string | null>;
@@ -101,7 +101,7 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
   }
   const inForce = targetRevisionOn(store.settings, targetDate), own = !!inForce && isOwnTarget(inForce);
   const kept = (targetRequestId?: string): MorningWeightResult | string => (opts.detailed
-    ? { ok: true, partial: "targets", message: TARGETS_KEPT_MESSAGE, previousTargetRevisionId: null, ...(targetRequestId ? { targetRequestId } : {}) }
+    ? { ok: true, partial: "targets", message: TARGETS_KEPT_MESSAGE, previousTargetRevisionId: null, kept: true, ...(targetRequestId ? { targetRequestId } : {}) }
     : TARGETS_KEPT_MESSAGE);
   try {
     const result: TargetRevisionSet & { replaced?: string | null; kept?: true } = await (opts.writeTargets ?? persistDerivedTargetRevisionSet)(

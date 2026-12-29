@@ -36,7 +36,7 @@ const targetsDown = vi.fn<typeof fetch>(async (url) => {
   return Response.json({ kg: 77.111, sampleId: "s" });
 });
 const weigh = (fetchImpl: typeof fetch) => saveMorningWeight(DATE, 170, () => {}, { fetchImpl, targetDate: DATE, detailed: true });
-const kept = { ok: true, partial: "targets", message: KEPT, previousTargetRevisionId: null };
+const kept = { ok: true, partial: "targets", message: KEPT, previousTargetRevisionId: null, kept: true };
 
 beforeEach(async () => {
   await resetTestAccount(); globalThis.indexedDB = new IDBFactory();

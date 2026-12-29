@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyLogWeight, undoLogWeight } from "@/lib/coach/apply-body";
 import { applySetTargets, applyUpdateProfile, undoSettingsAction } from "@/lib/coach/apply-profile";
 import type { ApplyResult } from "@/lib/coach/apply-shared";
+import { leadOn } from "@/lib/coach/undone-weights";
 import { accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
 import { __resetWeighInDrain, drainWeighIns } from "@/lib/health/weigh-in-client";
 import { deriveTargetRevision } from "@/lib/profile/derive";
@@ -102,6 +103,21 @@ describe("Undo puts back only the target that its card replaced", () => {
     await online();
     await undoLogWeight(weighed, ctx);
     expect([lbOf(), revisions.length, latest().id, loadStore().settings.activeTargetProfile?.id]).toEqual([undefined, written, own.id, own.id]);
+  });
+
+  it.each(["sent at once", "waited"] as const)("restores nothing over a hand-set target that an earlier Undo left a link for (%s)", async (when) => {
+    const first = latest();
+    const own = elsewhere({ source: "manual", inputs: { ...first.inputs!, weightKg: 60, weightSource: "weigh-in" } });
+    pull(own);
+    await leadOn(accountHandle(), { [own.id]: { before: first.id, lb: 1 } });
+    await weigh(61);
+    if (when === "waited") vi.stubGlobal("fetch", offline);
+    const second = await weigh(60), written = revisions.length;
+    vi.stubGlobal("fetch", strict);
+    await undoLogWeight(second, ctx);
+    await online();
+    expect([revisions.length, latest().id, loadStore().settings.activeTargetProfile?.id]).toEqual([written, own.id, own.id]);
+    expect(await readPendingTargetRevisions(accountHandle())).toEqual([]);
   });
 
   it("takes back the weight alone when the card wrote no target", async () => {
