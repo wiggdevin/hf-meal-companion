@@ -59,7 +59,7 @@ const DISLIKE_ALIASES: Readonly<Record<string, string>> = {
   "brussels sprout": "brussels sprouts", sprouts: "brussels sprouts", peppers: "bell pepper",
   "bell peppers": "bell pepper", beet: "beets", avocados: "avocado", sardine: "sardines",
 };
-const DISLIKE_LEAD = /^(?:i\s+)?(?:really\s+)?(?:hate|dislike|can'?t stand|don'?t like|do not like|not a fan of|nothing with|no|not|avoid|skip|without)\s+/;
+const DISLIKE_LEAD = /^(?:i\s+)?(?:really\s+)?(?:hate|dislike|can'?t stand|don'?t like|do not like|not a fan of|nothing with|never|no|not|avoid|skip|without)\s+/;
 // "mushrooms olives": known foods typed with nothing between them.
 const KNOWN_FOOD = [...DISLIKE_FAMILIES, ...Object.keys(DISLIKE_ALIASES)].sort((a, b) => b.length - a.length).join("|");
 const FOOD_RUN = new RegExp(`^(?:(?:${KNOWN_FOOD})(?: |$)){2,}$`);
@@ -73,17 +73,23 @@ function dislikesFor(item: string): TasteDislike[] {
     return key ? [key] : [];
   });
 }
-/** Where one thought ends: a sentence or contrast break, or a new "I …", "no …" or "love …". ", like shrimp" gives an example. */
-const CLAUSE_BREAK = /[.!?;\n]+|\b(?:but|however|though|although|except)\b|(?:,|\band\b)\s*(?=(?:i|no|not|hate|dislike|avoid|skip|without|don'?t|love|enjoy)\b)|\band\s+(?=like\b)/i;
+/** Where one thought ends: a sentence or contrast break ("everything but X" stays whole), or a new like or dislike. ", like shrimp" gives an example. */
+const CLAUSE_BREAK = /[.!?;\n]+|\b(?:however|though|although)\b|(?<!\b(?:everything|anything)\s)\b(?:but|except)\b|(?:,|&|\band\b|\bor\b)\s*(?=(?:(?:really|also|just|actually|absolutely|totally|do)\s+)*(?:i|no|not|never|nothing|hate|dislike|avoid|skip|without|don'?t|can'?t|cannot|love|enjoy|everything else|anything else|(?:the )?rest)\b)|\band\s+(?=like\b)/i;
 /** A clause about foods the member likes, so nothing in it is one to skip. */
 const LIKED = /^(?:(?:and|also)\s+)?(?:i\s+)?(?:(?:really|do|also|actually|absolutely|just|totally)\s+)*(?:(?:love|like|enjoy|adore)\b(?!\s+(?:to (?:skip|avoid|not)|no|not|less|fewer)\b)|(?:don'?t|do not) mind\b)|\b(?:is|are) (?:fine|ok|okay|good|great|my favou?rites?)$/;
+
+/** A liked clause that also says this is read whole, so no skipped food is lost with it. */
+const AGAINST = /\b(?:hate|dislike|can'?t|cannot|(?:don'?t|do not)(?! mind)|never|not|nothing|avoid|skip|leave out|gross|yuck)\b/;
 
 export function parseDislikes(text: string): { dislikes: TasteDislike[]; none: boolean } {
   const norm = normalize(text);
   if (NONE_ANSWER.test(norm)) return { dislikes: [], none: true };
   const keys = text.replace(/[’‘`´]/g, "'").split(CLAUSE_BREAK)
     // "I like it with no onions": a liked clause still keeps what it rules out.
-    .map((clause) => (LIKED.test(normalize(clause)) ? (/\b(?:no|without)\b.*/i.exec(clause)?.[0] ?? "") : clause))
+    .map((clause) => {
+      const said = normalize(clause);
+      return LIKED.test(said) && !AGAINST.test(said) ? (/\b(?:no|without)\b.*|(?<=\b(?:everything|anything) (?:but|except) ).*/i.exec(clause)?.[0] ?? "") : clause;
+    })
     .flatMap((clause) => clause.split(/[,/]+|\band\b|\bor\b|&/i)).map((i) => i.trim()).filter(Boolean).flatMap(dislikesFor);
   return { dislikes: [...new Set(keys)], none: false };
 }

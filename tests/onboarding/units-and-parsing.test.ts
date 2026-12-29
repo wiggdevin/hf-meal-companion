@@ -89,6 +89,23 @@ describe("typed lists keep every item and never save the opposite", () => {
     ["I like my food without onion", ["f:onion"]],
   ])("foods to skip: %s", (text, dislikes) => { expect(parseDislikes(text).dislikes).toEqual(dislikes); });
 
+  // A liked food beside a skipped one must not take the skipped one with it.
+  it.each([
+    ["I love mushrooms, can't stand olives", ["f:olives"]],
+    ["I like tofu and really hate beets", ["f:beets"]],
+    ["I love rice and do not like peas", ["f:peas"]],
+    ["I love rice, never olives", ["f:olives"]],
+    ["love pasta & hate olives", ["f:olives"]],
+    ["I hate olives, everything else is fine", ["f:olives"]],
+    ["I can't stand cilantro and the rest is ok", ["f:cilantro"]],
+    ["I hate celery. I love rice, can't stand olives", ["f:celery", "f:olives"]],
+    ["I like to leave out onions", ["f:i like to leave out onions"]],
+  ])("keeps what is skipped: %s", (text, dislikes) => { expect(parseDislikes(text).dislikes).toEqual(dislikes); });
+
+  it.each(["I hate everything except olives", "I hate everything but olives"])("never skips the excepted food: %s", (text) => {
+    expect(parseDislikes(text).dislikes).not.toContain("f:olives");
+  });
+
   it.each([
     ["nothing with pork or beef", ["no_pork", "no_beef"]],
     ["no beef or pork", ["no_pork", "no_beef"]],
