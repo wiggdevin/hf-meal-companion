@@ -104,6 +104,17 @@ const LOCAL_FLAGS: readonly [string, string[], (string | null)?][] = [
 ];
 
 describe("prefs-client local safety and flag suggester", () => {
+  it.each([
+    ["do not eat meat", ["vegetarian"]], ["I do not eat meat", ["vegetarian"]],
+    ["no soybeans", ["no_soy"]], ["no soy beans please", ["no_soy"]],
+    ["allergies to peanuts and eggs", ["no_eggs", "no_peanuts"]], ["I have allergies to shellfish", ["no_shellfish"]],
+    ["no allergies to peanuts", []], ["no known allergies to eggs", []], ["I do not have allergies to peanuts", []],
+    ["I have no known food allergies to peanuts", []], ["I don't have any known food allergies to eggs", []],
+    ["I do not eat meat except fish", ["pescatarian"]],
+  ])("reads %j", (text, flags) => {
+    expect(Object.keys(localDietSuggestion(text, "rules").flags).sort()).toEqual(flags);
+  });
+
   it("keeps corpus local, posts plain { taste }, flags >= 49 local entries, and skips medical text", async () => {
     for (const c of [...ACCEPTANCE_LOCAL, ...HEALTH_CORPUS]) {
       expect(await suggestTasteChips(c.text)).toEqual({

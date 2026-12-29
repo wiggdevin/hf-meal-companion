@@ -40,7 +40,9 @@ export default function OnboardingInvite({ now }: { localState?: LocalOnboarding
   useEffect(() => {
     let live = true;
     const client = browserClient() as unknown as AccountOnboardingClient;
-    void readAccountOnboardingRow(client).then((row) => { if (live) setDisposition((known) => inviteDisposition(row) ?? known); });
+    // No row after a close says nothing new, so the invite that was shown stays.
+    void readAccountOnboardingRow(client).then((row) => { if (live) setDisposition((known) =>
+      (row === null && known === "invite" ? known : inviteDisposition(row) ?? known)); });
     return () => { live = false; };
     // Closing the flow can mean finished or cancelled: only the account's row says which.
   }, [closed]);

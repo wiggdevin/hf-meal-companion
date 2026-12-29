@@ -48,9 +48,14 @@ export default function DeleteAccountCard() {
     void readRunningMembership(account).then((now) => { if (live) setRunning(now); }, () => {});
     return () => { live = false; };
   }, [account, membership, explaining]);
-  // The button and the form take each other's place, and focus goes with them.
-  const open = stage !== "idle", wasOpen = useRef(false), start = useRef<HTMLButtonElement>(null), title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (wasOpen.current !== open) { wasOpen.current = open; (open ? title : start).current?.focus(); } }, [open]);
+  // The button and the form take each other's place, and focus goes with them. A later stage that drops it gives it to the title.
+  const was = useRef(stage), start = useRef<HTMLButtonElement>(null), title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const before = was.current, active = document.activeElement; was.current = stage;
+    if (before === stage || stage === "confirm") return;
+    if (stage === "idle") start.current?.focus();
+    else if (before === "idle" || !active || active === document.body || active.matches(":disabled")) title.current?.focus();
+  }, [stage]);
   if (!enabled || !account) return null;
 
   const busy = stage === "deleting" || stage === "leaving";
