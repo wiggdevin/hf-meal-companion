@@ -41,14 +41,14 @@ describe("toCachedRevision, offlineMatch & SCAN_FORMATS", () => {
     expect(CACHED).toEqual({
       revision_id: 34, catalog_food_id: 12, description: "Apple & blueberry pouch",
       brand: "Ella's Kitchen", source: "off", version_label: "Data from Open Food Facts (ODbL)",
-      per_100g: { energy_kcal: 60, iron: null },
+      per_100g: { energy_kcal: 60, iron: null }, ingredients_text: "Apple juice concentrate",
       portions: [{ id: 5, description: "1 pouch (90 g)", gramWeight: 90, isDefault: true }],
       gtin14: GTIN, food_ref_id: REF_ID, allergen_tags: ["apple"],
       policy: { verdict: "blocked", reason: "allergen:apple" },
       rules_epoch: foodRulesEpoch(), membership_epoch: foodMembershipEpoch(), verdict_epoch: recipeVerdictEpoch(), cached_at: NOW_ISO,
     });
     expect(CACHED.per_100g.iron).toBeNull();
-    expect(offlineMatch(CACHED)).toEqual({ ...BASE_MATCH, ingredientsText: null });
+    expect(offlineMatch(CACHED)).toEqual(BASE_MATCH);
     expect(offlineMatch(CACHED)?.per100g.iron).toBeNull();
   });
 
