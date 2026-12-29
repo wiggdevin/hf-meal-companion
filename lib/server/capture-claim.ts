@@ -33,9 +33,28 @@ export async function claimCapture(admin: SupabaseClient, key: ClaimKey): Promis
 }
 /** The deployed commit: a newer build may judge the same food more strictly. Unset outside a deployment. */
 const thisBuild = (): string | undefined => process.env.VERCEL_GIT_COMMIT_SHA;
+/** True when the meal this input was saved as has since been removed, and its claim is dropped. A failed read keeps it. */
+async function dropRemoved(client: SupabaseClient, admin: SupabaseClient, key: ClaimKey): Promise<boolean> {
+  const saved = { user_id: key.userId, purpose: key.purpose, input_hash: key.inputHash, state: "saved" };
+  try {
+    const claim = await admin.from("capture_attempts").select("entry_id").match(saved).maybeSingle();
+    if (claim.error) throw claim.error;
+    const entryId = (claim.data as { entry_id?: unknown } | null)?.entry_id;
+    if (typeof entryId !== "string") return false;
+    const entry = await client.from("log_entries").select("deleted_at").eq("id", entryId).eq("user_id", key.userId).maybeSingle();
+    if (entry.error) throw entry.error;
+    if (entry.data && entry.data.deleted_at === null) return false;
+    const { error } = await admin.from("capture_attempts").delete().match({ ...saved, entry_id: entryId });
+    if (error) throw error;
+    return true;
+  } catch (error) { console.error("capture removed lookup failed", { user_id: key.userId, error }); return false; }
+}
 /** Claims the input again when its kept draft was judged under other food rules or by another build: that verdict is never shown again. */
-export async function claimUnderRules(admin: SupabaseClient, key: ClaimKey, rules: Promise<number | null>): Promise<Claim> {
-  const [first, rulesVersion] = await Promise.all([claimCapture(admin, key), rules]);
+export async function claimUnderRules(
+  client: SupabaseClient, admin: SupabaseClient, key: ClaimKey, rules: Promise<number | null>,
+): Promise<Claim> {
+  const [found, rulesVersion] = await Promise.all([claimCapture(admin, key), rules]);
+  const first = found.kind === "saved" && await dropRemoved(client, admin, key) ? await claimCapture(admin, key) : found;
   const old = (claim: Claim) => claim.kind === "ready"
     && (rulesVersion === null || claim.rulesVersion !== rulesVersion || claim.build !== thisBuild());
   if (first.kind !== "ready" || !old(first)) return first;

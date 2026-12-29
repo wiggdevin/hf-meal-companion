@@ -292,7 +292,7 @@ export async function proposeDraft(
   const key: ClaimKey = { userId, purpose, inputHash };
   // Read before the rules themselves, so a change in between makes the kept draft old.
   const rules = rulesVersionOf(client, userId);
-  const claim = await claimUnderRules(admin, key, rules);
+  const claim = await claimUnderRules(client, admin, key, rules);
   if (claim.kind === "ready") return claim.draft;
   if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
   const claimId = claim.kind === "claimed" ? claim.claimId : null;

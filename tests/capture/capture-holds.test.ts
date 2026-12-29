@@ -101,3 +101,59 @@ it("never repeats a kept draft that another build judged", async () => {
   await run(fake);
   expect(capture).toHaveBeenCalledTimes(3);
 });
+
+describe("the same words after the meal they were saved as", () => {
+  type Row = Record<string, unknown>;
+  const ENTRY = "99999999-9999-4999-8999-999999999999";
+  /** Two accounts each hold a saved claim for the same input; entries and claims honour their filters. */
+  function fakes(userId: string, claims: Set<string>, entries: Row[], readFails = false) {
+    const base = makeProposeDb({ constraints: OPEN });
+    const inner = base.client as unknown as { from: (t: string) => Row; rpc: (n: string, a?: Row) => Promise<unknown> };
+    const chain = (answer: (filters: Row) => unknown) => {
+      const filters: Row = {}, c: Row = {};
+      c.select = () => c; c.delete = () => c;
+      c.eq = (k: string, v: unknown) => { filters[k] = v; return c; };
+      c.match = (m: Row) => { Object.assign(filters, m); return c; };
+      c.maybeSingle = async () => answer(filters);
+      c.then = (resolve: (v: unknown) => void) => resolve(answer(filters));
+      return c;
+    };
+    const claimRows = (): Row => {
+      let removing = false;
+      const c = chain((f) => {
+        const held = claims.has(String(f.user_id));
+        if (removing && held) claims.delete(String(f.user_id));
+        return { data: held ? { entry_id: ENTRY } : null, error: null };
+      });
+      c.delete = () => { removing = true; return c; };
+      c.update = () => chain(() => ({ error: null }));
+      return c;
+    };
+    const client = {
+      ...inner,
+      from: (t: string) => t === "capture_attempts" ? claimRows() : t === "log_entries"
+        ? chain((f) => (readFails ? { data: null, error: { message: "down" } }
+          : { data: entries.find((e) => e.id === f.id && e.user_id === f.user_id) ?? null, error: null }))
+        : inner.from(t),
+      rpc: (n: string, a: Row = {}) => n === "capture_attempt_claim" && claims.has(String(a.p_user_id))
+        ? Promise.resolve({ data: [{ claimed: false, state: "saved", draft: null }], error: null }) : inner.rpc(n, a),
+    } as never;
+    return proposeDraft(client, client, userId, REQ as never, { runCapture: capture, searchFoods: searchOf(CERTAIN) } as never);
+  }
+  const live = (user_id: string, deleted_at: string | null = null) => ({ id: ENTRY, user_id, deleted_at });
+
+  it("captures again once that meal is removed, for this account only", async () => {
+    const claims = new Set(["u1", "u2"]);
+    // Removed on the phone but not yet synced: the server still holds the meal.
+    await expect(fakes("u1", claims, [live("u1")])).rejects.toMatchObject({ code: "duplicate_request" });
+    // The queued removal has replayed.
+    const entries = [live("u1", "2026-09-11T12:00:00.000Z"), live("u2")];
+    expect((await fakes("u1", claims, entries)).items).toHaveLength(1);
+    expect([...claims]).toEqual(["u2"]);
+    await expect(fakes("u2", claims, entries)).rejects.toMatchObject({ code: "duplicate_request" });
+  });
+  it("still refuses when the meal cannot be read", async () => {
+    await expect(fakes("u1", new Set(["u1"]), [], true)).rejects.toMatchObject({ code: "duplicate_request" });
+    expect(capture).not.toHaveBeenCalled();
+  });
+});
