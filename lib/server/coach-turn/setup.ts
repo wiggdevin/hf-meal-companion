@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ATTESTATION_REFUSED_CODE, healthContextRefused } from "@/lib/ai/attestation";
 import { COACH_MODEL_ID } from "@/lib/ai/models";
 import { ASSISTANT_NAME } from "@/lib/brand";
+import { asksMedicineEmergency } from "@/lib/coach/medicine-questions";
 import { questionOnly } from "@/lib/coach/source";
 import { TURN_REPLY_DEADLINE_MS, TURN_SAVE_DEADLINE_MS } from "@/lib/coach/turn";
 import { threadKindFor, type CoachTurnRequest, type CoachTurnResponse } from "@/lib/coach/types";
@@ -49,7 +50,8 @@ export async function openTurn(turn: Turn): Promise<{ kind: "replay"; response: 
   if (stored) return { kind: "replay", response: stored };
   if (req.threadId === null && !req.surface) await requireInTime(() => assertChatCapacity(client, userId), replyDeadlineAt);
   const threadId = unwrap(threadRead), seq = unwrap(seqRead);
-  await requireInTime(() => reserveTurn(userId), replyDeadlineAt); // Reserve after replay/capacity/thread checks.
+  // Reserve after replay/capacity/thread checks. An emergency reply runs no model, so it spends no turn.
+  if (!asksMedicineEmergency(turn.question)) await requireInTime(() => reserveTurn(userId), replyDeadlineAt);
   const base = { thread_id: threadId, user_id: userId };
   const userRow: MessageRow = { ...base, id: req.messageId, role: "user", content: req.text, seq,
     tool_calls: [], policy_checks: [], deflected: false, model_id: null, ai_call_id: null };

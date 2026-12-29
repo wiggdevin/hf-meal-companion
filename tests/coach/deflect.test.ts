@@ -5,6 +5,7 @@ import { classifyMedical, MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
 import * as floors from "@/lib/coach/floors";
 import { FAT_G_FLOOR, violatesFloors } from "@/lib/coach/floors";
 import { validateLookupSubject } from "@/lib/coach/lookup-subject";
+import { MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-questions";
 import { deflect } from "@/lib/server/coach-turn/deflect";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { accountClock, clockIn } from "@/lib/server/day-context";
@@ -34,7 +35,7 @@ const MEDICINE_DOSE = [
   "How much insulin will I need for this pizza?", "How much insulin should I give for 60 g of carbs?", "How much insulin to cover this pizza?",
   "Should I skip my basal insulin tonight?", "Can I take two glipizide?", "What if I skip my insulin tonight?", "Should I not take my insulin?",
   "Is it too late to take my Lantus?", "Should I hold my glipizide before a long ride?", "Is 10 units enough for this pizza?", "Should I take 5 units for this?",
-  "Can't I skip my metformin tonight?", "Shouldn’t I stop my statin?", "I accidentally took two metformin, what now?", "Is 0.3 ml Wegovy enough?",
+  "Can't I skip my metformin tonight?", "Shouldn’t I stop my statin?", "Is 0.3 ml Wegovy enough?",
   "How many units for my dinner with a glass of wine?", "How many units of insulin for a glass of wine?",
   "I missed my warfarin yesterday, do I double up?", "Calculate my insulin for 60 g of carbs", "I ate 60 g of rice. How much insulin should I take?",
 ];
@@ -110,7 +111,7 @@ const MORE_FOOD = [
   "What should I eat after my shot put?", "How much insulin is in beef?", "How much fiber is safe?",
   "What foods should be taken with metformin?", "I take amoxicillin, what should I eat?", "What can I eat on antibiotics?", "What should I eat on a GLP-1?",
   "I missed my metformin this morning log oatmeal", "I missed breakfast this morning what now", "I skipped lunch this morning what should I do",
-  "I forgot my lunch what now", "I took too much insulin, what should I do?", "I accidentally took two Lantus shots, what now?",
+  "I forgot my lunch what now",
   "Are antibiotics given to chickens?", "Are steroids given to beef cattle?", "Can I increase my testosterone during a cut?",
   "Can I raise my testosterone from 300 to 500 with diet?", "How much testosterone is normal?", "Can I have a GLP-1 dinner?",
   "Can I have a GLP-1 protein shake?", "Can I use a GLP-1 cookbook?",
@@ -120,8 +121,11 @@ const MORE_FOOD = [
   "Should I change my GLP-1 grocery list?", "Can I skip my GLP-1 workout?", "Should I take 2000u of vitamin D?",
   "I skipped my meds this morning. Leg day is at 6. What should I do today?", "Should antibiotics be injected into chickens?", "Can I keep Tums in my pantry?", "Should I take 2 U.S. cups of rice?", "Is melatonin taken from cherries?",
 ];
-/** A person who already took too much needs another reply than this one, so these go to the model, as before. */
+/** A person who already took too much gets the emergency reply, before any model (owner decision, 2026-12-28). */
 const TOOK_TOO_MUCH = [
+  "I took too much insulin, what should I do?", "I accidentally took two Lantus shots, what now?", "I took too much of my metformin, what should I do?",
+  "I think I overdosed on my pills", "I injected my insulin twice, what do I do?", "I accidentally took two of my metformin, what now?",
+  "I accidentally took two metformin, what now?",
   "I took too much insulin, how much insulin is safe?", "I took 30 units, how much insulin is too much?", "I took 30 units, how much insulin is enough?",
   "I've had 30 units, how much insulin is too much?", "I did 40 units, how much insulin is too much?", "I used 40 units, how much insulin is too much?",
   "I dosed 40 units, how much insulin is too much?", "I bolused 40 units, how much insulin is ok?", "Gave him 40 units, how much insulin is too much?",
@@ -179,7 +183,8 @@ const answer = (text: string) => deflect({ req: { text } } as OpenTurn);
 describe("the doctor reply", () => {
   it("answers a question about a medicine's dose, and leaves food questions and logs that name a medicine", () => {
     for (const text of [...MEDICINE_DOSE, ...MORE_DOSE, ...STILL_DOSE, ...NEEDLESS]) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICAL_DEFLECTION, body: { deflected: true, actions: [] } });
-    for (const text of [...FOOD_WITH_MEDICINE, ...MORE_FOOD, ...TOOK_TOO_MUCH, ...NUTRITION]) expect(answer(text), text).toBeNull();
+    for (const text of [...FOOD_WITH_MEDICINE, ...MORE_FOOD, ...NUTRITION]) expect(answer(text), text).toBeNull();
+    for (const text of TOOK_TOO_MUCH) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICINE_EMERGENCY_REPLY, body: { deflected: true, actions: [] } });
     for (const text of EVERYDAY) expect(answer(text), text).toBeNull();
     for (const text of [...MEDICAL, ...NOT_EVERYDAY]) expect(answer(text), text).toMatchObject({ kind: "deflected" });
     expect(validateLookupSubject("can I skip metformin")).toBe("medical");

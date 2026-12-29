@@ -29,7 +29,7 @@ export type ExtractOptions = {
   fetchImpl?: typeof fetch;
 };
 const MODEL_FIELDS: readonly OnboardingFactKey[] = ["goal", "activity", "cookingEffort"];
-const BLOCKED_REASONS: readonly OnboardingBlockedReason[] = ["medical", "allergy_or_condition", "symptom"];
+const BLOCKED_REASONS: readonly OnboardingBlockedReason[] = ["emergency", "medical", "allergy_or_condition", "symptom"];
 function routeAnswer(value: unknown):
   | { status: "ok"; facts: OnboardingFacts }
   | { status: "blocked"; reason: OnboardingBlockedReason }

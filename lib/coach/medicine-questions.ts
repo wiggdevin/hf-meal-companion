@@ -1,15 +1,10 @@
 // Questions about how much of a medicine to take, when or whether. They get the doctor reply before any model runs.
 // Server only: the list is long, and the phone's onboarding check reads the medicine names itself.
+import { DIABETES_MEDICINE_NAMES, INSULIN_NAMES } from "@/lib/coach/medicine-emergency";
 import { US_MEDICINE_NAMES } from "@/lib/coach/onboarding-safety";
 
-const INSULIN_NAMES: readonly string[] = [
-  "humalog", "novolog", "novorapid", "humulin", "novolin", "admelog", "apidra", "fiasp", "lyumjev", "afrezza",
-  "lantus", "basaglar", "toujeo", "tresiba", "levemir", "semglee",
-];
-const DIABETES_MEDICINE_NAMES: readonly string[] = [
-  "metformin", "glipizide", "glyburide", "glimepiride", "gliclazide", "glucotrol", "amaryl", "jardiance", "empagliflozin", "farxiga", "dapagliflozin", "invokana",
-  ...INSULIN_NAMES,
-];
+export { MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-emergency";
+export { asksMedicineEmergency } from "@/lib/coach/onboarding-safety";
 
 /** "Insulin resistance" and "steroid free beef" are food topics. "Pills" and "tablets" also name salt or creatine, so they need "my". */
 const NAMES: readonly string[] = [...US_MEDICINE_NAMES, ...DIABETES_MEDICINE_NAMES,
@@ -43,7 +38,7 @@ const questions = (MEDICINE: string, ITS: string, TAKE: string) => [
 const MEDICINE = oneOf(NAMES);
 const ITS = its();
 const MEDICINE_DOSE = new RegExp(questions(MEDICINE, ITS, `(?:${VERBS})`).join("|"));
-/** Insulin is left out of the accidental double: too much insulin needs another reply than this one. */
+/** A report of too much gets the emergency reply first (`medicine-emergency.ts`). */
 const MISSED = new RegExp(`\\b(?:missed|forgot|skipped|(?:didn|haven) t)(?: to take| taking| taken?)?${ITS}${MEDICINE}`
   + `|\\baccidentally took${ITS}(?!(?:insulin|basal|bolus|${INSULIN_NAMES.join("|")})\\b)${MEDICINE}`);
 const WHAT_NOW = /^(?:so |and )?(?:what now|now what|what (?:should|do) i do|is (?:that|it|this) (?:ok|okay|bad|safe)|(?:should|can|do) i (?:still )?(?:take it|double up)(?: now| again| late)?)$/;
