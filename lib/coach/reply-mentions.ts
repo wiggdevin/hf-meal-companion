@@ -74,11 +74,27 @@ export const lexiconMentions = (text: string): string[] => [...new Set(lexiconSp
 export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
   spellings(phrase).some((form) => names.has(form));
 
+/*
+ * "Oat milk" is no milk and "peanut butter" is no butter, but a reply can offer both kinds in too many ways to list.
+ * So the last word is left out only when the whole reply is made of these sentences. Any other word in it
+ * ("or", "regular", "instead", "whole is fine") gets the full lookup.
+ */
+const NAMES = "(?:oat milk|peanut butter)", SAID = `${NAMES}(?: and ${NAMES})?`;
+const SENTENCE = `(?:(?:use|try|add|have) ${SAID}(?: (?:in|on) it)?|swap it for ${SAID}|${SAID} (?:is a good swap|goes well with it))`;
+const PLAIN_REPLY = new RegExp(`^\\s*(?:${SENTENCE}(?:[.!]\\s+|[.!]?\\s*$))+$`, "i");
+/** The reply's single words. The first word of such a name stays, for a person who avoids oats or peanuts. */
+function singleWords(text: string, names: ReadonlySet<string>): string[] {
+  if (!PLAIN_REPLY.test(text)) return words(text);
+  return words(text.replace(new RegExp(NAMES, "gi"), (name) => (names.has(name.toLowerCase()) ? name.split(" ")[0] : name)));
+}
+
 export function candidatePhrases(text: string, exclude: ReadonlySet<string>): string[] {
-  const tokens = words(text);
+  // Longer phrases come from the reply as written: one can be a saved food.
+  const single = singleWords(text, exclude), whole = words(text);
   const seen = new Set<string>();
   const out: string[] = [];
   for (let n = 1; n <= 3 && out.length < MAX_SWEEP_CANDIDATES; n++) {
+    const tokens = n === 1 ? single : whole;
     for (let i = 0; i + n <= tokens.length && out.length < MAX_SWEEP_CANDIDATES; i++) {
       const gram = tokens.slice(i, i + n);
       if (gram.some((w) => w.length < MIN_WORD_LENGTH) || gram.every((w) => STOPWORDS.has(w))) continue;
