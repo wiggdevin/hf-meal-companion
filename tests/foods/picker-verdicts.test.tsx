@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 /** Add a Food and the two slot editors show the same food verdict the catalog search shows. */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FoodComponent, ResolvedSlot } from "@/lib/types";
 
-const state = vi.hoisted(() => ({ row: {} as Record<string, unknown>, detail: {} as unknown }));
-vi.mock("@/components/Sheet", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+const state = vi.hoisted(() => ({ row: {} as Record<string, unknown>, detail: {} as unknown, during: () => {} }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock("@/components/FavoritesStrip", () => ({ default: () => null }));
+vi.mock("@/components/Sheet", async (orig) => ({ ...(await orig<typeof import("@/components/Sheet")>()), default: ({ children, subtitle }: { children: React.ReactNode; subtitle?: string }) => <div><p>{subtitle}</p>{children}</div> }));
 vi.mock("@/components/CatalogSearch", async (orig) => ({
   ...(await orig<typeof import("@/components/CatalogSearch")>()),
   default: ({ onPick }: { onPick: (row: unknown) => void }) => (
@@ -16,14 +18,16 @@ vi.mock("@/components/CatalogSearch", async (orig) => ({
 vi.mock("@/lib/catalog-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/catalog-client")>()),
   catalogSearchEnabled: () => true,
-  getFoodDetail: vi.fn(async () => state.detail),
+  getFoodDetail: vi.fn(async () => { state.during(); return state.detail; }),
   toRows: () => [state.row],
   createSearchController: () => ({ search: async () => ({}), cancel: () => {} }),
 }));
 
 import AddFoodSheet from "@/components/AddFoodSheet";
 import EditSlotSheet from "@/components/EditSlotSheet";
+import LogFoodSheet from "@/components/LogFoodSheet";
 import { useIngredientDraft, useMealDetail } from "@/components/SlotCardDetail";
+import { noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
 
 const PER = { energy_kcal: { amount: 61 }, protein: { amount: 3 }, carbohydrate: { amount: 5 }, fat_total: { amount: 3 } };
 const ROW = { key: "catalog:50", catalogFoodId: 5, revisionId: 50, description: "Milk", brand: null, sourceTile: "USDA",
@@ -34,7 +38,7 @@ const detail = (policy: unknown) => ({ kind: "ok", detail: { description: "Milk"
   portions: [{ description: "1 cup", gramWeight: 244, isDefault: true }] } });
 const ESPRESSO: FoodComponent = { name: "Espresso", qty: 1, unit: "oz", role: "free", macros: { kcal: 3, protein: 0, carbs: 1, fat: 0 } };
 
-beforeEach(() => { state.row = ROW; state.detail = detail({ verdict: "blocked", reason: "allergen:dairy" }); });
+beforeEach(() => { state.row = ROW; state.during = () => {}; state.detail = detail({ verdict: "blocked", reason: "allergen:dairy" }); });
 afterEach(cleanup);
 
 it("marks Add a Food results", async () => {
@@ -75,4 +79,29 @@ it("marks the card line added from search", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Expand Coffee" }));
   fireEvent.click(screen.getByRole("button", { name: "Result" }));
   expect(await screen.findByText("off-plan: dairy")).toBeTruthy();
+});
+
+describe("newer rules arriving while a food is opened", () => {
+  beforeEach(() => {
+    state.detail = detail({ verdict: "allowed" });
+    state.during = () => noteFoodRulesChanged();
+  });
+
+  it("is said in the Log sheet", async () => {
+    render(<LogFoodSheet mode="food" mine={{}} slot="meal-1" onAdd={() => {}} onSomethingElse={() => {}} onClose={() => {}} onCapture={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Result" }));
+    expect(await screen.findByText(/Not verified/)).toBeTruthy();
+  });
+
+  it("is said in the slot editor", async () => {
+    slotSheet();
+    expect(await screen.findByText("Not verified")).toBeTruthy();
+  });
+
+  it("is said on the card line", async () => {
+    render(<Card />);
+    fireEvent.click(screen.getByRole("button", { name: "Expand Coffee" }));
+    fireEvent.click(screen.getByRole("button", { name: "Result" }));
+    expect(await screen.findByText("Not verified")).toBeTruthy();
+  });
 });

@@ -17,6 +17,7 @@ import { addComponent, componentsForSlot, replaceComponent, slotDifference, step
 import { servingOfDbFood } from "@/lib/catalog/serving";
 import { completeComponentFromCatalog, type Per100g } from "@/lib/plan/catalog-component";
 import { catalogSearchEnabled, getFoodDetail, openedVerdict, type CatalogRow } from "@/lib/catalog-client";
+import { scanRulesStamp } from "@/lib/barcode/client";
 import type { FoodComponent, Macros, RuleMark as RuleMarkValue, SlotOverride } from "@/lib/types";
 
 const ROW = "rounded-2xl border border-hairline bg-surface", META = "text-tiny font-normal text-muted", LABEL = "text-tiny font-normal text-graphite";
@@ -68,11 +69,12 @@ export default function EditSlotSheet({
       return;
     }
     if (row.catalogFoodId === null) return;
+    const stamp = scanRulesStamp();
     const res = await getFoodDetail(row.catalogFoodId, row.revisionId === null ? {} : { revisionId: row.revisionId });
     if (res.kind !== "ok" && res.kind !== "cached") { setUi((u) => ({ ...u, lookupFailed: true })); return; }
     const portions = res.kind === "ok" ? res.detail.portions : res.revision.portions;
     const per100g: Per100g = res.kind === "cached" ? res.revision.per_100g : Object.fromEntries(Object.entries(res.detail.per100g).map(([k, v]) => [k, v.amount]));
-    setPending({ name: res.kind === "ok" ? res.detail.description : res.revision.description, per100g, grams: (portions.find((p) => p.isDefault) ?? portions[0])?.gramWeight ?? 100, ...openedVerdict(row, res) });
+    setPending({ name: res.kind === "ok" ? res.detail.description : res.revision.description, per100g, grams: (portions.find((p) => p.isDefault) ?? portions[0])?.gramWeight ?? 100, ...openedVerdict(row, res, stamp) });
   }
 
   return (

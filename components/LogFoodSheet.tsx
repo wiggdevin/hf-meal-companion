@@ -25,6 +25,7 @@ import WorkingLine from "@/components/WorkingLine";
 import { captureActions } from "@/lib/capture-client";
 import type { CaptureMethod } from "@/lib/capture/flags";
 import { catalogSearchEnabled, getFoodDetail, openedVerdict, toCachedRevision, type CatalogRow } from "@/lib/catalog-client";
+import { scanRulesStamp } from "@/lib/barcode/client";
 import { portionPill, rowServingLine } from "@/lib/catalog/serving";
 import type { CachedPortion, CachedRevision } from "@/lib/db/catalog-cache";
 import { AccountChanged, currentAccountOrNull } from "@/lib/device/account";
@@ -197,6 +198,7 @@ export default function LogFoodSheet({
       pick(row.offlineFoodId, row.offlineSource ?? "db", row.unverified);
       return;
     }
+    const stamp = scanRulesStamp();
     const result = await getFoodDetail(row.catalogFoodId, { revisionId: row.revisionId ?? undefined });
     if (seq !== pickSeq.current) return;
     if (result.kind !== "ok" && result.kind !== "cached") {
@@ -211,7 +213,7 @@ export default function LogFoodSheet({
     const preferred = revision.portions.find((p) => p.isDefault) ?? revision.portions[0] ?? null;
     const startGrams = preferred ? gramsForPortion({ gramWeight: preferred.gramWeight }, 1) : 100;
     setPicker({
-      kind: "catalog", revision, ...openedVerdict(row, result, judged), portion: preferred, qty: 1, grams: startGrams,
+      kind: "catalog", revision, ...openedVerdict(row, result, stamp, judged), portion: preferred, qty: 1, grams: startGrams,
       gramsText: String(startGrams), typedPer: preferred ? null : 100,
       detail: result.kind === "ok" ? result.detail : null, detailsOpen: false, ref: { status: "pending" },
     });
