@@ -65,6 +65,24 @@ describe("a log that stays when other advice is held", () => {
     for (const ask of ["Log my eggs, I'm not sure how many calories", "Log my eggs, don't forget", "I had eggs, no idea how big. Log it"]) expect([ask, kept(ask, eggs)]).toEqual([ask, 1]);
   });
 
+  it("holds nothing when their words take a food back, in any order", () => {
+    const eggs = [{ name: "eggs", grams: 150, foodRefId: refId(6) }];
+    for (const ask of ["I had rice. Leave the eggs out. Log it", "Log rice. I passed on the eggs", "Log rice, forget the eggs", "I had rice. The eggs I did not eat. Log it", "I had rice. Eggs? Didnt have any. Log it"])
+      expect([ask, kept(ask, eggs, undefined, [])]).toEqual([ask, 0]);
+    const oats = [{ name: "overnight oats", grams: 200, foodRefId: refId(1) }];
+    for (const no of ["Don't add it to my log", "No need to log it", "I don't want you to log it", "Don't include them", "Leave it out of the log"])
+      expect([no, kept(`I had overnight oats. ${no}.`, oats)]).toEqual([no, 0]);
+  });
+
+  it("reads each way of writing an amount, also from the message before", () => {
+    expect(kept("Log 150gr rice and 50gr eggs", items(50, 150))).toBe(0);
+    expect(kept("Log 150gr rice and 50gr eggs", items(150, 50))).toBe(1);
+    expect(kept("yes, log it", items(50, 150), undefined, ["I had 150 g rice and 50 g eggs"])).toBe(0);
+    expect(kept("yes, log it", items(150, 50), undefined, ["I had 150 g rice and 50 g eggs"])).toBe(1);
+    expect(kept("Log 1,200 g rice", [{ name: "rice", grams: 200, foodRefId: refId(5) }])).toBe(0);
+    expect(kept("Log 1,200 g rice", [{ name: "rice", grams: 1200, foodRefId: refId(5) }])).toBe(1);
+  });
+
   it("is not made when they say not to add it", () => {
     const oats = [{ name: "overnight oats", grams: 200, foodRefId: refId(1) }];
     for (const no of ["Don't add the overnight oats to my log", "don't put down the overnight oats", "Do not enter the overnight oats in my log", "Never save the overnight oats to today"])
