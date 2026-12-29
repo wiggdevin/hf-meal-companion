@@ -674,11 +674,11 @@ export async function listFeedPosts(
   const snapshotNowMs = decoded ? Date.parse(decoded.asOf) : Date.now();
   const [asOfIso, beforeId] = [decoded?.asOf ?? null, decoded?.beforeId ?? null];
   const asOfMs = asOfIso ? Date.parse(asOfIso) : null;
-  const reactionIds = (kinds: string[], msg: string, until?: string) => socAll<{ post_id: string }>(admin, "post_reactions", (q) => {
-    const own = q.select("post_id").eq("viewer_profile_id", viewerId).in("kind", kinds);
+  const reactionIds = (kinds: string[], msg: string, until?: string) => socAll<{ post_id: string; created_at?: string }>(admin, "post_reactions", (q) => {
+    const own = q.select("post_id,created_at").eq("viewer_profile_id", viewerId).in("kind", kinds);
     return (until ? own.lte("created_at", until) : own).order("post_id").order("kind");
   }, msg);
-  const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow] = await Promise.all([
+  const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow, newBlockRows] = await Promise.all([
     getMutualBlockedIds(admin, viewerId), getViewerFollowedIds(admin, viewerId),
     socAll<{ circle_id: string }>(admin, "circle_members", (q) =>
       q.select("circle_id").eq("public_profile_id", viewerId).order("circle_id"), "Could not load circle memberships."),
@@ -686,7 +686,16 @@ export async function listFeedPosts(
     // Likes raise posts with the same tags, so every page counts the same ones: those given before the first page.
     reactionIds(["like", "save_recipe"], "Could not load viewer reactions.", asOfIso ?? new Date(snapshotNowMs).toISOString()),
     socAll<CircleRow>(admin, "circles", (q) => q.select(CIRCLE_COLS).order("id"), "Could not load circles."),
-    fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),]);
+    fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),
+    asOfIso === null ? [] : socAll<{ blocked_profile_id: string }>(admin, "blocks", (q) => q.select("blocked_profile_id")
+      .eq("blocker_profile_id", viewerId).gt("created_at", asOfIso).order("blocked_profile_id"), "Could not load blocks."),]);
+  // What the viewer blocked, reported or hid since the first page stays in the ranking, so the cursor's offset still
+  // counts the same posts. It is left out of the page below.
+  const newBlockIds = new Set(newBlockRows.map((r) => r.blocked_profile_id));
+  const rankBlockedIds = new Set([...blockedIds].filter((id) => !newBlockIds.has(id)));
+  const hiddenIds = new Set(hiddenRows.map((r) => r.post_id));
+  const rankHiddenIds = new Set(hiddenRows.filter((r) => asOfMs === null || !(Date.parse(r.created_at ?? "") > asOfMs))
+    .map((r) => r.post_id));
   const hasMoreUnscanned = rawWindow.length >= MAX_FEED_CANDIDATE_SCAN;
   const oldestScanned = rawWindow.at(-1) ?? null;
   const circleById = new Map(allCircles.map((c) => [c.id, c]));
@@ -694,7 +703,7 @@ export async function listFeedPosts(
   let effectiveCityFilter = query.city;
   let inCityCircle = (_row: SocialPostDbRow, _authorCity: string | null): boolean => true;
   let candidateRows = rawWindow.filter((row) => {
-    if (blockedIds.has(row.author_profile_id)) return false;
+    if (rankBlockedIds.has(row.author_profile_id)) return false;
     if (query.maxCostCents !== undefined && (row.meal_cost_cents ?? Infinity) > query.maxCostCents) return false;
     if (asOfMs !== null && Number.isFinite(asOfMs)) {
       const createdMs = Date.parse(row.created_at);
@@ -762,16 +771,19 @@ export async function listFeedPosts(
       authorQualityPrior: clamp(score / 100, 0, 1), coEngagementScore: 0,};
   });
   const ranked = rankSocialFeed({viewer: {publicProfileId: viewerId, tribe: ctx.profile.tribe, city: ctx.profile.city, joinedCircleCities,
-      followedIds, blockedIds, hiddenPostIds: new Set(hiddenRows.map((r) => r.post_id)), seenPostIds: new Set(), preferredTags,},
+      // A block also ends the follow, and the Following feed must keep that author's place in the ranking.
+      followedIds: new Set([...followedIds, ...newBlockIds]), blockedIds: rankBlockedIds, hiddenPostIds: rankHiddenIds,
+      seenPostIds: new Set(), preferredTags,},
     candidates, nowMs: snapshotNowMs, tribeFilter: query.filter, cityFilter: effectiveCityFilter,
     tagFilter: query.tag, cursor: query.cursor, limit,});
   let items: SocialPostView[] = [];
-  if (ranked.items.length) {
-    const retAuthors = uniq(ranked.items.map((p) => p.author.publicProfileId));
-    const { profiles: authors, counts } = await resolveAuthorsAndEngagement(admin, ranked.items.map((p) => p.id), retAuthors, viewerId, {
+  const shown = ranked.items.filter((p) => !blockedIds.has(p.author.publicProfileId) && !hiddenIds.has(p.id));
+  if (shown.length) {
+    const retAuthors = uniq(shown.map((p) => p.author.publicProfileId));
+    const { profiles: authors, counts } = await resolveAuthorsAndEngagement(admin, shown.map((p) => p.id), retAuthors, viewerId, {
         cache: optInCache, preloadedRows: retAuthors.map((id) => authorRowById.get(id)).filter((r): r is ProfileRow => Boolean(r)),});
     assertOptIn(optInCache);
-    const page = ranked.items.flatMap((post) => {
+    const page = shown.flatMap((post) => {
       const author = authors.get(post.author.publicProfileId);
       return author ? [{ ...post, author, ...countsFor(counts, post.id) }] : [];
     });
