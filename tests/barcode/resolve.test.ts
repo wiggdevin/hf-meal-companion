@@ -214,3 +214,22 @@ describe("refreshBarcode", () => {
     })).resolves.toBeUndefined();
   });
 });
+
+describe("resolveBarcode under a rule change", () => {
+  it("judges a scanned product by the rules in force after the lookup, not by those read before it", async () => {
+    const tables = { ...emptyBarcodeTables(), constraint_profiles: profileWith(["sesame"]) };
+    const { client } = fakeClient(tables, {
+      catalog_write_provider_revision: () => {
+        tables.catalog_food_revisions.push(rev(34, 12, {
+          description: "Pouch", catalog_versions: { version_label: "fdc_branded-2026-09-19", imported_at: NOW_ISO },
+        }));
+        return { catalog_food_id: 12, revision_id: 34, version_label: "fdc_branded-2026-09-19" };
+      },
+      get_or_create_food_ref: REF_ID,
+    });
+    // The rule is saved on another screen while the providers are still answering.
+    const fetchOff = vi.fn(async () => { tables.constraint_profiles = profileWith(["apple"]); return { status: 404 } as const; });
+    const res = await ok(client, { fetchOff, fetchFdc: stub(FDC_POUCH) });
+    expect(res.match.policy).toMatchObject({ verdict: "blocked", reason: "allergen:apple" });
+  });
+});

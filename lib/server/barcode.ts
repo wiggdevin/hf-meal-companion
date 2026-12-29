@@ -172,9 +172,11 @@ export async function resolveBarcode(
   }
   const written = await writeProviderRevision(admin, fetched.source, gtin14, fetched.draft, userId);
   await recordLookup(admin, gtin14, prior, "hit", fetched.source, 200, now);
+  // The providers can take seconds: a rule saved meanwhile must judge what they answered.
+  const current = await readVerdictProfile(client, userId, now);
   const { data } = await client.from("catalog_food_revisions").select(REVISION_SELECT).eq("id", written.revisionId).maybeSingle();
-  const match = data ? await toMatch(client, userId, profile, data as unknown as RevisionRow, fetched.source)
-    : await assembleMatch(client, userId, profile, {
+  const match = data ? await toMatch(client, userId, current, data as unknown as RevisionRow, fetched.source)
+    : await assembleMatch(client, userId, current, {
       catalogFoodId: written.catalogFoodId, revisionId: written.revisionId, description: fetched.draft.description,
       brand: fetched.draft.brand ?? null, source: fetched.source, category: fetched.draft.category,
       policyCategories: fetched.draft.policyCategories, qualityClass: fetched.draft.qualityClass,
