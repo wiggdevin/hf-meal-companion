@@ -122,8 +122,9 @@ export function useSyncStatus(): { state: SyncStatusState; onSync: () => void; s
       await retryParked(h).catch(() => undefined);
       const { push } = await syncOnce(h);
       // A waiting meal goes now, whatever its next try was set to.
-      await (await import("@/lib/log/picked-deferred")).drainDeferredPicks(h, { all: true });
-      if (push.failed) throw new Error("some changes could not be sent");
+      const meals = await (await import("@/lib/log/picked-deferred")).drainDeferredPicks(h, { all: true });
+      const unsent = meals.waiting.length + meals.refused.length + meals.committed.filter((m) => ["queued", "unqueued", "unsettled"].includes(m.result.status)).length;
+      if (push.failed || unsent) throw new Error("some changes could not be sent");
     });
     setState((s) => ({ ...s, syncing: false }));
     await refresh();

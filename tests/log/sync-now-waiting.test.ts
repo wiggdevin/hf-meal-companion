@@ -9,7 +9,7 @@ import { loadSyncStatus, statusLine, useSyncStatus } from "@/components/SyncStat
 import type { AccountHandle } from "@/lib/device/account";
 import { deferredKey } from "@/lib/log/deferred-store";
 import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
-import { resetFoodRefCache } from "@/lib/log-client";
+import { rememberFoodRef, resetFoodRefCache } from "@/lib/log-client";
 import { getDay, loadStore, saveStore } from "@/lib/store";
 import { getMeta, putMeta } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -56,4 +56,20 @@ it("sends a waiting meal on Sync now even before its next try is due (LOG-W6)", 
   await waitFor(() => expect(result.current.state.loaded).toBe(true));
   await act(async () => { result.current.onSync(); });
   await waitFor(async () => expect((await readAllDeferred(h))[0]?.attempts ?? 0).not.toBe(9));
+});
+
+it("does not say Synced while the meal's food cannot be resolved", async () => {
+  const { result } = renderHook(() => useSyncStatus());
+  await waitFor(() => expect(result.current.state.loaded).toBe(true));
+  await act(async () => { result.current.onSync(); });
+  await waitFor(() => expect(result.current.syncStatus).toBe("error"));
+});
+
+it.each([["refused", 422], ["kept for later", 503]])("does not say Synced when the waiting meal is %s", async (_name, status) => {
+  rememberFoodRef(`user-food:${OATS.id}`, "33333333-3333-4333-8333-333333333333", h);
+  vi.stubGlobal("fetch", async () => Response.json({ status: "invalid" }, { status }));
+  const { result } = renderHook(() => useSyncStatus());
+  await waitFor(() => expect(result.current.state.loaded).toBe(true));
+  await act(async () => { result.current.onSync(); });
+  await waitFor(() => expect(result.current.syncStatus).toBe("error"));
 });
