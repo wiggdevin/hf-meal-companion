@@ -67,7 +67,7 @@ export async function POST(req: Request): Promise<Response> {
     await enforceRateLimit(`coach:pre:ip:${requestIp(req)}`, 120, 60);
     rejectDeclaredOversize(req);
     if (req.headers.has("authorization")) {
-      return await withTokenUser(req, "read", async ({ userId, tokenId, scopes }, admin) => {
+      return await withTokenUser(req, async () => ["read", "log:write"], async ({ userId, tokenId, scopes }, admin) => {
         await enforceRateLimit(`mcp:${tokenId}`, 60, 60);
         const ctx = { admin, userId };
         return answer(req, startedAt, ctx, tokenCoachReads(ctx), portsFor(scopes), true);

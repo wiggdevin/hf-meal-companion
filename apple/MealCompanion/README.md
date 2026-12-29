@@ -69,7 +69,7 @@ stored in the Keychain, per account, and never shown again.
 - **Session:** the `Cookie` header value of a signed-in web session. The server reads sessions from
   the Supabase cookie and has no bearer path for the app yet.
 - **Health ingest token:** a `health_sources` token for `POST /api/health/ingest`.
-- **MCP token:** a bearer token for `/api/mcp`.
+- **MCP token:** a bearer token for `/api/mcp`. Asking the coach with it (`/api/ag-ui`) needs `read` and `log:write`.
 
 ## Agent CLI and MCP
 

@@ -1442,13 +1442,13 @@
       "entryPoints": {
         "ui": "lib/coach-client.ts:321 -> POST /api/coach",
         "dash": "app/api/coach/route.ts:61; app/api/ag-ui/route.ts:24",
-        "mcp": "none (prohibited in lib/mcp/coach-tools.ts:4; GAP: app/api/ag-ui/route.ts:31 accepts read-scoped MCP PAT to run and persist turns)",
+        "mcp": "none (prohibited in lib/mcp/coach-tools.ts:4; a token turn through app/api/ag-ui/route.ts needs read and log:write)",
         "native": "apple/MealCompanion/Sources/MealAPI/MealAPIClient.swift:552 (POST /api/ag-ui)"
       },
       "dashActionKinds": [],
       "dashInteractiveBlocks": [],
       "mcpTools": [],
-      "accountScopeAndAuth": "requireUser (app/api/coach/route.ts:73); requireUser OR authenticateConnector('read') (app/api/ag-ui/route.ts:31-38)",
+      "accountScopeAndAuth": "requireUser (app/api/coach/route.ts:73); requireUser OR a token with read and log:write (app/api/ag-ui/route.ts)",
       "requiredInputs": "text, requestId (UUID), tz, optional threadId/attachment/surface",
       "preview": "none",
       "confirmation": "none",
