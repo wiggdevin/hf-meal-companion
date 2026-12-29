@@ -91,6 +91,8 @@ const freshRefs = () => ({
   createRequest: null as { key: string; id: string } | null, pendingCreate: null as Promise<ShoppingPeriod> | null,
   startedPeriod: null as ShoppingPeriod | null, itemRequests: new Map<string, string>(),
   savedPeriods: new Map<string, ShoppingPeriod>(),
+  /** By line id: the row that the last write of this screen saved, once it is in. */
+  lineWrites: new Map<string, Promise<ShoppingLine | null>>(),
 });
 
 /** What the person reads when they come back from Kroger. Foods in a cart are not ordered, and the words never say so. */
@@ -408,12 +410,22 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
   async function recheckList(account: AccountHandle): Promise<boolean> {
     try { return (await refresh(account) || await refresh(account)) && !s.current.partial; } catch { return false; }
   }
+  /** Writes to one line go one at a time, and a waiting one takes the row the write before it saved.
+   * Only a write of this screen moves the revision on: a change from another device is still refused. */
+  function inTurn<T extends ShoppingLine | void>(line: ShoppingLine, account: AccountHandle, send: (line: ShoppingLine) => Promise<T>): Promise<T> {
+    const writes = s.current.lineWrites, before = writes.get(line.id);
+    const sent = before
+      ? before.then((own) => { assertCurrent(account); return send(own && own.revision > line.revision ? own : line); })
+      : send(line);
+    writes.set(line.id, sent.then((saved: ShoppingLine | void) => saved ?? null, () => before ?? null));
+    return sent;
+  }
   const setStoreForLines = (account: AccountHandle, lines: ShoppingLine[], placeId: string) => runLineBatch(
-    lines, (line) => patchShoppingLine(line, { storePlaceId: placeId }, account),
+    lines, (line) => inTurn(line, account, (row) => patchShoppingLine(row, { storePlaceId: placeId }, account)),
     (ok, cur) => { const byId = new Map(ok.map((r) => [r.id, r])); return cur.map((r) => byId.get(r.id) ?? r); }, "Store saved");
   const actions: ShoppingViewActions = {
     patchLine: (line, patch) => runMutation(
-      () => patchShoppingLine(line, patch), (saved) => setLines((cur) => replaceById(cur, saved), line.periodId), stale("Item saved")),
+      () => inTurn(line, accountHandle(), (row) => patchShoppingLine(row, patch)), (saved) => setLines((cur) => replaceById(cur, saved), line.periodId), stale("Item saved")),
     patchWindow: (win, checked) => runMutation(() => patchShoppingPurchaseWindow(win, { checked }), (saved) => setSnapshot((cur) =>
       cur.period?.id === win.periodId ? { ...cur, purchaseWindows: replaceById(cur.purchaseWindows ?? [], saved) } : cur),
     stale("Week item saved")),
@@ -447,10 +459,10 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
       if (failed) throw new Error(failed === results.length ? "Those items did not save. Try again." : `${failed} of ${results.length} items did not save. Try again.`);
     },
     removeLine: async (line: ShoppingLine) => {
-      await runMutation(() => deleteLine(line), () => setLines((cur) => withoutId(cur, line.id)), stale("Item removed"));
+      await runMutation(() => inTurn(line, accountHandle(), deleteLine), () => setLines((cur) => withoutId(cur, line.id)), stale("Item removed"));
     },
     removeLines: (lines: ShoppingLine[]) => runLineBatch(
-      lines, (line) => deleteLine(line).then(() => line.id),
+      lines, (line) => inTurn(line, accountHandle(), deleteLine).then(() => line.id),
       (ok, cur) => { const gone = new Set(ok); return cur.filter((r) => !gone.has(r.id)); }, "Items removed"),
   };
   const kitchen = {
