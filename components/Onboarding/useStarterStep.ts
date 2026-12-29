@@ -8,6 +8,7 @@ import { loadRuleReview } from "@/lib/rule-review-client";
 import { fetchProfileInstances } from "@/lib/profile/instances-client";
 import { initialStarterSelection, starterChoices, starterForName, type Starter, type StarterMark } from "@/lib/foods/starter";
 import { setFoodMembership } from "@/lib/foods/prefs-client";
+import { starterRules } from "@/lib/profile/onboarding-client";
 import { projectedConstraintProfile, type OnboardingState, type PreferenceFlag } from "@/lib/profile/onboarding-state";
 
 const RULES_ERROR = "Couldn’t verify your food rules. Retry when you’re online.";
@@ -48,7 +49,7 @@ export function useStarterStep(
   const preselectDefaults = options.preselectDefaults ?? true; const savedText = options.savedText; const pendingKey = (options.pendingConditions ?? []).join("\u0001");
   const [choices, setChoices] = useState<Starter[] | null>(null); const [marks, setMarks] = useState<Record<string, StarterMark>>({});
   const [own, setOwn] = useState<Record<string, StarterMark>>({}); const [settled, setSettled] = useState(false);
-  const [tapped, setTapped] = useState<Record<string, StarterMark>>({});
+  const [tapped, setTapped] = useState<Record<string, StarterMark>>({}); const [tappedBy, setTappedBy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null); const [revision, setRevision] = useState(0);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const step = state?.step; const flags = state?.flags.join("|") ?? ""; const text = state?.prefsText ?? "";
@@ -58,7 +59,8 @@ export function useStarterStep(
     if (!enabled || (step !== 4 && step !== 5)) return;
     let live = true; const h = currentAccountOrNull(); if (!h) return;
     const key = makeKey(h.userId, revision); if (loadedFor === key) return;
-    const activeFlags = flags ? flags.split("|") : []; const pending = pendingKey ? pendingKey.split("\u0001") : [];
+    // A rule from another phone counts at each load, but does not start one: a reload drops taps.
+    const activeFlags = state ? starterRules(state) : []; const pending = pendingKey ? pendingKey.split("\u0001") : [];
     void fetchStarterData(h, activeFlags, pending).then((res) => {
       if (!live) return;
       if (!res.ok) { setError(res.error); setChoices(null); return; }
@@ -68,9 +70,11 @@ export function useStarterStep(
         activeFlags, res.profile, said, res.instances, foods, { preselectDefaults: defaults });
       const mine = selection(""); const hasOwn = savedText !== undefined && foods.some((f) => f.status === "eats");
       const before = hasOwn ? selection(savedText) : {};
-      setOwn(mine); setSettled(hasOwn); setTapped({});
-      setMarks(hasOwn ? Object.fromEntries(Object.entries(selection(text)).filter(([id, m]) => mine[id] === m || before[id] !== m))
-        : selection(text, preselectDefaults));
+      // Only a tapped Avoid outlasts a reload, because it can only block more. A dropped tap writes and removes nothing.
+      const kept = Object.fromEntries(Object.entries(tappedBy === h.userId ? tapped : {}).filter(([, m]) => m === "avoid"));
+      setOwn(mine); setSettled(hasOwn); setTapped(kept); setTappedBy(h.userId);
+      setMarks({ ...(hasOwn ? Object.fromEntries(Object.entries(selection(text)).filter(([id, m]) => mine[id] === m || before[id] !== m))
+        : selection(text, preselectDefaults)), ...kept });
     }).catch(() => { if (live) { setChoices(null); setError(RULES_ERROR); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -83,7 +87,7 @@ export function useStarterStep(
     const h = currentAccountOrNull();
     if (!h) return null;
     let res: Awaited<ReturnType<typeof fetchStarterData>> | null;
-    try { res = await fetchStarterData(h, flags ? flags.split("|") : [], pendingOverride ?? (pendingKey ? pendingKey.split("\u0001") : [])); }
+    try { res = await fetchStarterData(h, state ? starterRules(state) : [], pendingOverride ?? (pendingKey ? pendingKey.split("\u0001") : [])); }
     catch { res = null; }
     if (currentAccountOrNull()?.userId !== h.userId) return null;
     if (!res?.ok) { setError(RULES_ERROR); setChoices(null); return null; }

@@ -81,6 +81,13 @@ describe("DeleteAccountCard", () => {
     typeAndSubmit(); fireEvent.click(await findBtn("Delete forever"));
     await waitFor(() => expect(calls.erase).toHaveBeenCalledTimes(1));
   });
+  it.each([["is running", () => new Promise<string>(() => {})], ["needs a new sign-in", async () => "reauth_required"]])(
+    "keeps keyboard focus in the panel while the deletion %s", async (_, answer) => {
+      calls.request.mockImplementation(answer); await open();
+      screen.getByRole("textbox").focus(); typeAndSubmit();
+      const last = await findBtn("Delete forever"); last.focus(); fireEvent.click(last); await settle();
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Delete account" }));
+    });
   it("reads the membership again after a deletion that failed", async () => {
     calls.enabled.mockResolvedValue({ enabled: true, membership: true }); calls.request.mockResolvedValue("failed"); await open();
     calls.running.mockResolvedValue(false);

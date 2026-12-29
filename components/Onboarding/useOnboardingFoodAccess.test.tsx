@@ -73,6 +73,21 @@ describe("useOnboardingFoodAccess", () => {
 });
 
 describe("useStarterStep", () => {
+  it("offers no food that a rule saved on another phone takes out, unless it was switched off here", async () => {
+    const store = loadStore();
+    saveStore({ ...store, settings: { ...store.settings, dietPrefs: { text: "", flags: ["no_eggs"] } } }, { silent: true });
+    const eggs = async (userOverrides: Record<string, boolean>) => {
+      const { result } = renderHook(() => useStarterStep({ ...createOnboardingState(defaultSettings(), 4), userOverrides }));
+      await waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+      let fresh: Awaited<ReturnType<typeof result.current.reread>>;
+      await act(async () => { fresh = await result.current.reread(); });
+      cleanup();
+      return fresh!.some((i) => i.id === "egg-white");
+    };
+    expect([await eggs({}), await eggs({ no_eggs: false })]).toEqual([false, true]);
+    saveStore(store, { silent: true });
+  });
+
   it("stays idle when disabled, retains marks across steps, rereads exclusions/pending safety, and projects flags", async () => {
     const initial = createOnboardingState(defaultSettings(), 4);
     const idle = renderHook(() => useStarterStep(initial, false));
@@ -205,5 +220,119 @@ describe("useStarterStep", () => {
     await expect(save()).rejects.toBeInstanceOf(AccountChanged);
     expect(membership.mock.calls.map((call) => (call[2] as { account?: { userId: string } }).account?.userId)).toEqual([ACCOUNT_A]);
     expect(loadStore().foods).toEqual(foods);
+  });
+
+  it("keeps only a tapped Avoid through a reload: a tapped Eat and an untick are dropped", async () => {
+    const { result, rerender } = renderHook(({ prefsText }) =>
+      useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }), { initialProps: { prefsText: "" } });
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    const [off, avoided] = Object.keys(result.current.marks).filter((id) => result.current.marks[id] === "eats" && id !== TUNA);
+    act(() => { result.current.mark(off, "neutral"); result.current.mark(avoided, "avoid"); result.current.mark(TUNA, "eats"); });
+    rerender({ prefsText: "quick dinners" }); await loaded();
+    expect([result.current.marks[off], result.current.marks[avoided], result.current.marks[TUNA], result.current.listed])
+      .toEqual(["eats", "avoid", "eats", [avoided]]);
+    rerender({ prefsText: "I hate tuna" }); await loaded();
+    expect([result.current.marks[avoided], result.current.marks[TUNA]]).toEqual(["avoid", "avoid"]);
+  });
+
+  it("does not let a tapped Eat hide an Avoid that the new text says, over a saved tuna with no mark", async () => {
+    const tuna = { ...starterFood(TUNA, "eats"), status: "neutral" as const };
+    saveStore({ ...loadStore(), foods: { [tuna.id]: tuna } }, { silent: true });
+    const { result, rerender } = renderHook(({ prefsText }) =>
+      useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }), { initialProps: { prefsText: "" } });
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark(TUNA, "eats"));
+    rerender({ prefsText: "I hate tuna" }); await loaded();
+    expect(result.current.marks[TUNA]).not.toBe("eats");
+    saveStore({ ...loadStore(), foods: {} }, { silent: true });
+  });
+
+  it("does not put a kept neutral over a newer Avoid from the text", async () => {
+    const { result, rerender } = renderHook(({ prefsText }) =>
+      useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }), { initialProps: { prefsText: "" } });
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark(TUNA, "eats")); act(() => result.current.mark(TUNA, "neutral"));
+    rerender({ prefsText: "I hate tuna" }); await loaded();
+    expect(result.current.marks[TUNA]).toBe("avoid");
+  });
+
+  it("does not delete a newer saved Avoid because the food was unticked before the list reloaded", async () => {
+    const own = starterFood("peanut-butter", "eats");
+    saveStore({ ...loadStore(), foods: { [own.id]: own } }, { silent: true });
+    const { result } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4), true, { savedText: "" }));
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark("peanut-butter", "neutral"));
+    saveStore({ ...loadStore(), foods: { [own.id]: { ...own, status: "avoid" } } }, { silent: true });
+    act(() => result.current.retry()); await loaded();
+    await act(async () => result.current.saveUnticked());
+    expect([result.current.marks["peanut-butter"], loadStore().foods[own.id].status, membership.mock.calls.length])
+      .toEqual(["avoid", "avoid", 0]);
+  });
+
+  it("forgets an untick when another phone has saved the food since, so the newer Eat is not deleted", async () => {
+    const { result } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4), true, { savedText: "" }));
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    const id = Object.keys(result.current.marks).find((key) => result.current.marks[key] === "eats")!;
+    act(() => result.current.mark(id, "neutral"));
+    const food = starterFood(id, "eats");
+    saveStore({ ...loadStore(), foods: { [food.id]: food } }, { silent: true });
+    act(() => result.current.retry()); await loaded();
+    await act(async () => result.current.saveUnticked());
+    expect([result.current.marks[id], loadStore().foods[food.id].status, membership.mock.calls.length]).toEqual(["eats", "eats", 0]);
+  });
+
+  it("drops the row of a tapped Eat that a newer rule takes out", async () => {
+    saveStore({ ...loadStore(), foods: {} }, { silent: true });
+    const { result } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4)));
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => { result.current.mark("tofu-firm", "eats"); result.current.mark("peanut-butter", "eats"); });
+    act(() => result.current.mark("peanut-butter", "neutral"));
+    reads.constraints.mockResolvedValue({ profile: { ...EMPTY_RULES, avoid_allergens: ["soy", "peanut"] }, rev: 1 });
+    act(() => result.current.retry()); await loaded();
+    expect([result.current.marks["tofu-firm"] ?? "neutral", result.current.listed]).toEqual(["neutral", []]);
+  });
+
+  it("drops an untick at a reload, so an Eat that another phone saved again is not deleted", async () => {
+    const own = [starterFood("egg-whole-large", "eats")];
+    saveStore({ ...loadStore(), foods: Object.fromEntries(own.map((f) => [f.id, f])) }, { silent: true });
+    const { result } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4), true, { savedText: "" }));
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark("egg-whole-large", "neutral"));
+    // Removed and added again elsewhere: the mark reads the same here.
+    act(() => result.current.retry()); await loaded();
+    await act(async () => result.current.saveUnticked());
+    expect([result.current.marks["egg-whole-large"], membership.mock.calls.length]).toEqual(["eats", 0]);
+  });
+
+  it("keeps an untick when a rule from another phone arrives, because that does not reload the list", async () => {
+    const own = starterFood("egg-whole-large", "eats");
+    const store = { ...loadStore(), foods: { [own.id]: own } };
+    saveStore(store, { silent: true });
+    const { result, rerender } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4), true, { savedText: "" }));
+    await waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    act(() => result.current.mark("egg-whole-large", "neutral"));
+    saveStore({ ...store, settings: { ...store.settings, dietPrefs: { text: "", flags: ["no_shellfish"] } } }, { silent: true });
+    rerender();
+    await waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await act(async () => result.current.saveUnticked());
+    expect(loadStore().foods[own.id].status).toBe("neutral");
+    saveStore({ ...loadStore(), settings: store.settings }, { silent: true });
+  });
+
+  it("does not carry the taps of one account to another", async () => {
+    const { result, rerender } = renderHook(({ prefsText }) =>
+      useStarterStep({ ...createOnboardingState(defaultSettings(), 4), prefsText }), { initialProps: { prefsText: "" } });
+    const loaded = () => waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    await loaded();
+    act(() => result.current.mark(TUNA, "avoid"));
+    bindAccount(ACCOUNT_B); rerender({ prefsText: "quick dinners" }); await loaded();
+    expect([result.current.marks[TUNA] === "avoid", result.current.listed]).toEqual([false, []]);
   });
 });
