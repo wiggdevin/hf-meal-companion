@@ -22,6 +22,9 @@ export const PRACTICE_LABELS: Readonly<Record<PracticeId, string>> = {
   vegetarian: "Vegetarian", vegan: "Vegan", pescatarian: "Pescatarian", halal: "Halal",
   kosher: "Kosher", no_pork: "No pork", no_beef: "No beef",
 };
+// A meat said in a list, as in "no pork or beef" or "nothing with beef". "No beef, pork is fine" names beef only.
+const AVOIDING = "\\b(?:no|nothing with|without|avoid|(?:don'?t|do not|never) eat)\\s+(?:any\\s+)?(?:(?:pork|beef|chicken|turkey|lamb|fish|shellfish)\\s+(?:(?:or|and|nor)\\s+)?){0,4}";
+const listed = (meat: string) => new RegExp(`${AVOIDING}${meat}\\b(?!\\s+(?:is|are)\\b)`);
 const PRACTICE_WORDS: readonly [RegExp, readonly PracticeId[]][] = [
   [/\bvegans?\b|\bplant[ -]based\b|\bno animal products?\b/, ["vegan"]],
   [/\bvegetarians?\b|\bveggie\b|\bmeatless\b|\bno meat\b|\bdon'?t eat meat\b/, ["vegetarian"]],
@@ -31,6 +34,8 @@ const PRACTICE_WORDS: readonly [RegExp, readonly PracticeId[]][] = [
   [/\bno pork\b|\bpork[ -]free\b|\bdon'?t eat pork\b|\bdon'?t eat beef (?:or|and|nor) pork\b|\bnot pork\b|\bno bacon\b|\bno ham\b/, ["no_pork"]],
   [/\bno beef\b|\bbeef[ -]free\b|\bdon'?t eat beef\b|\bdon'?t eat pork (?:or|and|nor) beef\b|\bnot beef\b/, ["no_beef"]],
   [/\bno red meat\b|\bdon'?t eat red meat\b/, ["no_beef", "no_pork"]],
+  [listed("pork"), ["no_pork"]],
+  [listed("beef"), ["no_beef"]],
 ];
 const NONE_TAIL = "(?:\\s+(?:thanks|thank you|thx|ty|really|please|right now|for now|at the moment|at all|currently|today|i'?m good|im good|i'?m ok|i'?m fine|that i can think of))*";
 const NONE_ANSWER = new RegExp(
@@ -54,19 +59,32 @@ const DISLIKE_ALIASES: Readonly<Record<string, string>> = {
   "brussels sprout": "brussels sprouts", sprouts: "brussels sprouts", peppers: "bell pepper",
   "bell peppers": "bell pepper", beet: "beets", avocados: "avocado", sardine: "sardines",
 };
-const DISLIKE_LEAD = /^(?:i\s+)?(?:really\s+)?(?:hate|dislike|can'?t stand|don'?t like|do not like|not a fan of|no|not|avoid|skip|without)\s+/;
-function dislikeFor(item: string): TasteDislike | null {
-  let word = normalize(item).replace(DISLIKE_LEAD, "").replace(/^(?:the|any|all)\s+/, "").replace(/\s+(?:please|thanks|thank you|thx)$/, "").trim();
-  if (FILLER.has(word) || NONE_ANSWER.test(word)) return null;
-  word = DISLIKE_ALIASES[word] ?? word;
-  return /^[a-z][a-z '-]{1,39}$/.test(word) ? tasteDislike(`f:${baseFoodName(word)}`) : null;
+const DISLIKE_LEAD = /^(?:i\s+)?(?:really\s+)?(?:hate|dislike|can'?t stand|don'?t like|do not like|not a fan of|nothing with|no|not|avoid|skip|without)\s+/;
+// "mushrooms olives": known foods typed with nothing between them.
+const KNOWN_FOOD = [...DISLIKE_FAMILIES, ...Object.keys(DISLIKE_ALIASES)].sort((a, b) => b.length - a.length).join("|");
+const FOOD_RUN = new RegExp(`^(?:(?:${KNOWN_FOOD})(?: |$)){2,}$`);
+const FOODS_IN_RUN = new RegExp(`(?:${KNOWN_FOOD})(?= |$)`, "g");
+function dislikesFor(item: string): TasteDislike[] {
+  const word = normalize(item).replace(DISLIKE_LEAD, "").replace(/^(?:the|any|all)\s+/, "").replace(/\s+(?:please|thanks|thank you|thx)$/, "").trim();
+  if (FILLER.has(word) || NONE_ANSWER.test(word)) return [];
+  return ((FOOD_RUN.test(word) && word.match(FOODS_IN_RUN)) || [word]).flatMap((one) => {
+    const food = DISLIKE_ALIASES[one] ?? one;
+    const key = /^[a-z][a-z '-]{1,39}$/.test(food) ? tasteDislike(`f:${baseFoodName(food)}`) : null;
+    return key ? [key] : [];
+  });
 }
+/** Where one thought ends: a sentence or contrast break, or a new "I …", "no …" or "love …". ", like shrimp" gives an example. */
+const CLAUSE_BREAK = /[.!?;\n]+|\b(?:but|however|though|although|except)\b|(?:,|\band\b)\s*(?=(?:i|no|not|hate|dislike|avoid|skip|without|don'?t|love|enjoy)\b)|\band\s+(?=like\b)/i;
+/** A clause about foods the member likes, so nothing in it is one to skip. */
+const LIKED = /^(?:(?:and|also)\s+)?(?:i\s+)?(?:(?:really|do|also|actually|absolutely|just|totally)\s+)*(?:(?:love|like|enjoy|adore)\b(?!\s+(?:to (?:skip|avoid|not)|no|not|less|fewer)\b)|(?:don'?t|do not) mind\b)|\b(?:is|are) (?:fine|ok|okay|good|great|my favou?rites?)$/;
 
 export function parseDislikes(text: string): { dislikes: TasteDislike[]; none: boolean } {
   const norm = normalize(text);
   if (NONE_ANSWER.test(norm)) return { dislikes: [], none: true };
-  const keys = text.split(/[,;\n/]+|\band\b|\bor\b|&/i).map((i) => i.trim()).filter(Boolean)
-    .map(dislikeFor).filter((k): k is TasteDislike => k !== null);
+  const keys = text.replace(/[’‘`´]/g, "'").split(CLAUSE_BREAK)
+    // "I like it with no onions": a liked clause still keeps what it rules out.
+    .map((clause) => (LIKED.test(normalize(clause)) ? (/\b(?:no|without)\b.*/i.exec(clause)?.[0] ?? "") : clause))
+    .flatMap((clause) => clause.split(/[,/]+|\band\b|\bor\b|&/i)).map((i) => i.trim()).filter(Boolean).flatMap(dislikesFor);
   return { dislikes: [...new Set(keys)], none: false };
 }
 export const dislikeLabel = (key: TasteDislike): string => key.slice(2).charAt(0).toUpperCase() + key.slice(3);

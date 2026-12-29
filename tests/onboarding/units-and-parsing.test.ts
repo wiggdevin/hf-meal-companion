@@ -73,3 +73,28 @@ describe("natural negative answers and cuisines past the cap", () => {
     expect(parseCuisinesText(eight).cuisines).toEqual(parseAllCuisinesText(eight).cuisines.slice(0, 6));
   });
 });
+
+describe("typed lists keep every item and never save the opposite", () => {
+  it.each([
+    ["I love mushrooms", []],
+    ["no mushrooms but I like olives", ["f:mushrooms"]],
+    ["I hate olives and love mushrooms", ["f:olives"]],
+    ["I like everything except olives", ["f:olives"]],
+    ["mushrooms are fine. no celery", ["f:celery"]],
+    ["I love tofu, no beets", ["f:beets"]],
+    ["mushrooms olives", ["f:mushrooms", "f:olives"]],
+    ["blue cheese brussel sprouts", ["f:blue cheese", "f:brussels sprouts"]],
+    ["I don't like mushrooms but I do like olives", ["f:mushrooms"]],
+    ["nothing with celery", ["f:celery"]],
+    ["I like my food without onion", ["f:onion"]],
+  ])("foods to skip: %s", (text, dislikes) => { expect(parseDislikes(text).dislikes).toEqual(dislikes); });
+
+  it.each([
+    ["nothing with pork or beef", ["no_pork", "no_beef"]],
+    ["no beef or pork", ["no_pork", "no_beef"]],
+    ["without pork", ["no_pork"]],
+    ["no chicken or beef", ["no_beef"]],
+    ["I avoid pork and beef", ["no_pork", "no_beef"]],
+    ["no nuts, beef is fine", []],
+  ])("food rules: %s", (text, practices) => { expect(parsePractices(text).practices).toEqual(practices); });
+});
