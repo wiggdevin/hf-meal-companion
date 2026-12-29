@@ -43,6 +43,10 @@ const EXPLAINED_GLUTEN = [
 /** A label that says "gluten" and not from which grain cannot rule wheat out: the dietary map's wheat entry falls back to contains_gluten. */
 const leavesWheatOpen = (text: string): boolean => /\bgluten\b/.test(EXPLAINED_GLUTEN.reduce((cur, said) => cur.replace(said, " "),
   text.toLowerCase().replace(/[_*\d]+/g, " ").replace(/[\r\u2028\u2029]/g, "\n").replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n").trim()));
+/** A "gluten" tag may mean wheat, unless the label names the other grain it stands for. */
+const taggedGlutenLeavesWheatOpen = (key: string, tags: readonly string[] | null | undefined, text: string): boolean =>
+  key === "wheat" && !new RegExp(`\\b${OTHER_GRAIN}\\b`, "i").test(text) && (tags ?? []).some((tag) => tagCovers(tag, "gluten")
+    && tag.toLowerCase().trim().replace(/^[a-z]{2}:/, "") === "gluten");
 export function deriveEvidence(name: string, input: {
   ingredientsText: string | null | undefined; labelComplete: boolean;
   tags?: readonly string[] | null; foodName?: string | null;
@@ -53,7 +57,7 @@ export function deriveEvidence(name: string, input: {
   if (tagged || textNames(key, text) || textNames(key, nameForScan(input.foodName))) {
     return { level: "listed", labelComplete };
   }
-  const clears = labelComplete && !(key === "wheat" && leavesWheatOpen(text));
+  const clears = labelComplete && !(key === "wheat" && leavesWheatOpen(text)) && !taggedGlutenLeavesWheatOpen(key, input.tags, text);
   return { level: clears ? "not_listed" : "no_evidence", labelComplete: clears };
 }
 /** Monotonic merge: deterministic listed > held > not_listed > no_evidence. */
@@ -92,7 +96,8 @@ export function allergenFinding(name: string, input: {
     tags: input.tags, foodName: input.foodName,
   });
   // Drop stale stored not_listed if the current ingredient text no longer parses as complete.
-  const recheck = input.stored?.level === "not_listed" && live.level !== "not_listed" && (input.ingredientsText ?? "").trim() !== "";
+  const tagOpen = taggedGlutenLeavesWheatOpen(key, input.tags, input.ingredientsText ?? "");
+  const recheck = input.stored?.level === "not_listed" && live.level !== "not_listed" && ((input.ingredientsText ?? "").trim() !== "" || tagOpen);
   const evidence = mergeEvidence(recheck ? undefined : input.stored, live) ?? { level: "no_evidence", labelComplete: false };
   if (evidence.level === "listed" && evidence.held) {
     return { allergen: key, outcome: "unknown", text: HELD_ALLERGEN_TEXT, checkable: false };
@@ -108,7 +113,7 @@ export function allergenFinding(name: string, input: {
       text: `No ${rule.label} listed, but labels need not declare it. Check with the maker and mark this product checked`,
     };
   }
-  const wholeFood = classifyWholeFood({
+  const wholeFood = tagOpen ? null : classifyWholeFood({
     foodName: clearanceNameOf(input), brand: input.brand, ingredientsText: input.ingredientsText, packaged: input.packaged,
   });
   if (wholeFood && wholeFoodLacks(wholeFood, key, clearanceNameOf(input) ?? "")) {
@@ -164,5 +169,5 @@ export function labelFindings(
   const evidence = revisionEvidence ? mergeStoredEvidence(live, revisionEvidence) : live;
   const checked = new Set((checkedAllergens ?? []).map(allergenKey));
   return Object.entries(evidence).map(([k, stored]) =>
-    allergenFinding(k, { stored, ingredientsText: text, userChecked: checked.has(k) }));
+    allergenFinding(k, { stored, tags, ingredientsText: text, userChecked: checked.has(k) }));
 }
