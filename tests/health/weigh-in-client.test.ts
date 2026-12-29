@@ -95,4 +95,10 @@ describe("a late answer to an earlier weigh-in", () => {
     await saveWeighIn(DATE_SEP, 170, { fetchImpl: late, tz: TZ });
     expect(await readPendingWeighIns(account())).toEqual([rec(DATE_SEP, 171)]);
   });
+
+  it("does not queue the earlier number again once a later one was accepted", async () => {
+    const late = vi.fn(async () => { await saveWeighIn(DATE_SEP, 171, { fetchImpl: async () => ok(), tz: TZ }); return fail(503); });
+    await saveWeighIn(DATE_SEP, 170, { fetchImpl: late, tz: TZ });
+    expect(await readPendingWeighIns(account())).toEqual([]);
+  });
 });

@@ -91,14 +91,19 @@ export async function saveWeighIn(localDate: string, lb: number, opts: WeighInOp
   const request: WeighInRequest = { localDate, lb, tz: zone(opts) };
   const h = opts.account ?? accountHandle();
   const entry: PendingWeighIn = { userId: h.userId, request };
-  await updatePending(h, (list) => [...list, entry]); // write-ahead so lost answers keep newest intent
+  // Write-ahead so lost answers keep newest intent. `stored` is false when the phone could not keep it.
+  const stored = await withPendingLock(async () => {
+    await writePendingWeighIns(h, [...await readPendingWeighIns(h), entry]);
+    return lastIndexOf(await readPendingWeighIns(h), entry) >= 0;
+  });
   assertCurrent(h);
   const result = await post(h, request, opts);
   if (result.kind === "retry") {
     await updatePending(h, (list) => {
       const at = lastIndexOf(list, entry);
       if (at >= 0) return list.filter((e, i) => i >= at || !sameDay(e, entry));
-      return list.some((e) => sameDay(e, entry)) ? list : [...list, entry];
+      // Stored and gone: a later answer for the day retired it.
+      return stored || list.some((e) => sameDay(e, entry)) ? list : [...list, entry];
     });
     return null;
   }
