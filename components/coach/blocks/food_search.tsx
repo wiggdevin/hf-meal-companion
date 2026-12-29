@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { CoachBlockContext, FoodBlockRef } from "@/components/coach/blocks/context";
 import type { CoachAction } from "@/lib/coach/actions";
 import { favorRefusedLine } from "@/lib/coach/actions/confirm";
-import { FavorNeedsConfirm } from "@/lib/coach/avoid-now";
+import { FavorNeedsConfirm, onAvoidHere } from "@/lib/coach/avoid-now";
 import type { FoodSearchBlockV1 } from "@/lib/coach/ui-blocks";
 import KcalText from "@/components/ui/KcalText";
 import Tag from "@/components/ui/Tag";
@@ -24,7 +24,7 @@ function favorHold(r: Row): FavorHold | null {
   if (!r.favor || (r.blocked && r.favor !== "avoid")) {
     return { tone: "error", title: `Search for ${r.name} again to check it against your food rules.` };
   }
-  return r.favor === "allowed" ? null : askToFavor(r, r.favor === "avoid" ? "blocked" : "unverified");
+  return r.favor === "allowed" ? null : askToFavor(r, r.favor === "avoid" || onAvoidHere(r.name) ? "blocked" : "unverified");
 }
 const refOf = (r: Row): FoodBlockRef => ({
   foodRefId: r.foodRefId, revisionId: r.revisionId, name: r.name, blocked: r.blocked === true || r.status === "avoid",
