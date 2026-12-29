@@ -113,9 +113,10 @@ export const applyEdits = (items: DraftItem[], edits: DraftEdits): EditedItem[] 
   const swapGrams = edit.grams === undefined ? chosen?.grams : undefined;
   const grams = edit.grams ?? swapGrams ?? item.grams, changed = grams !== item.grams || swapped;
   const { sanity } = item as DraftItem & { sanity?: SanityAnnotation };
-  // A size notice belongs to the grams it was made for: it stays only while the new ones are at least as far out.
-  const stale = changed && sanity ? { sanity: { ...sanity, warnings: sanity.warnings.filter((w) => w.kind !== "portion" || (!swapped
-    && (/large|implausible/.test(w.level) ? grams >= Math.min(item.grams, 2000) : grams <= item.grams))) } } : {};
+  // A size notice stays only while it still holds. No kcal is known here, so a kcal one stays on any grams edit.
+  const stale = changed && sanity ? { sanity: { ...sanity, warnings: sanity.warnings.filter((w) => w.kind !== "portion"
+    || (w.level === "tiny" ? grams < 2 : w.level === "implausible" ? grams >= 2000 || (!swapped && w.message.includes("kcal"))
+      : !swapped && (w.level.endsWith("large") ? grams >= Math.min(item.grams, 2000) : grams <= item.grams))) } } : {};
   return {
     ...item, ...stale, label: edit.label ?? item.label, foodRefId: edit.foodRefId ?? item.foodRefId,
     catalogFoodRevisionId: swapped ? (edit.catalogFoodRevisionId ?? null) : (edit.catalogFoodRevisionId ?? item.catalogFoodRevisionId),

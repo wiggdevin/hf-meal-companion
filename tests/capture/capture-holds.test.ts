@@ -1,8 +1,9 @@
 /** Capture drafts: each case here holds or blocks more, or keeps the person's own edit. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureItem, LabelNutrients } from "@/lib/ai/schemas";
-import { applyEdits } from "@/lib/capture-client";
+import { applyEdits, swapEdit } from "@/lib/capture-client";
 import type { ScoredHit } from "@/lib/capture/grounding";
+import { deterministicSanity } from "@/lib/log/sanity-deterministic";
 import type { DraftItem } from "@/lib/capture/types";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { groundItem, labelFoodOf, proposeDraft } from "@/lib/server/capture";
@@ -191,4 +192,25 @@ it("drops a portion size notice once the grams change, and keeps the others", ()
   expect(levels()).toEqual(["implausible", "not_food"]);
   expect(levels(150)).toEqual(["not_food"]);
   expect(levels(2400)).toEqual(["implausible", "not_food"]);
+});
+
+it("keeps a portion size notice that is still true after an edit or a swap", () => {
+  const kcal = deterministicSanity({ itemId: "1", food: { name: "Stew" }, amounts: { gramsPerServing: 500, kcalPerServing: 3500 } }).warnings;
+  const heavy = deterministicSanity({ itemId: "1", food: { name: "Stew" }, amounts: { gramsPerServing: 2500, kcalPerServing: null } }).warnings;
+  const tiny = deterministicSanity({ itemId: "1", food: { name: "Salt" }, amounts: { gramsPerServing: 1, kcalPerServing: null } }).warnings;
+  const base = { seq: 1, label: "Stew", foodRefId: "f", qty: 1, unit: "g", portionId: null, confidence: 0.9,
+    policy: { verdict: "unverified" }, autoResolved: true };
+  const kept = (grams: number, warnings: unknown[], edit: Record<string, unknown>, swapGrams = 100) => {
+    const item = { ...base, grams, sanity: { status: "warn", warnings },
+      alternatives: [{ foodRefId: "g", label: "Soup", grams: swapGrams }] } as unknown as DraftItem;
+    const patch = "swap" in edit ? swapEdit(item as never, item.alternatives[0]) : edit;
+    return (applyEdits([item], { 1: patch })[0] as unknown as { sanity: { warnings: unknown[] } }).sanity.warnings.length;
+  };
+  expect(kept(500, kcal, { grams: 490 })).toBe(1);
+  expect(kept(500, kcal, { swap: true })).toBe(0);
+  expect(kept(2500, heavy, { swap: true }, 2500)).toBe(1);
+  expect(kept(2500, heavy, { swap: true }, 100)).toBe(0);
+  expect(kept(2500, heavy, { grams: 150 })).toBe(0);
+  expect(kept(1, tiny, { grams: 1.5 })).toBe(1);
+  expect(kept(1, tiny, { grams: 20 })).toBe(0);
 });
