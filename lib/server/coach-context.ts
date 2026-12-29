@@ -1,5 +1,6 @@
 /** Read-only day/list/recipe context injected into every coach turn as fenced data. */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readDietFlags } from "@/lib/profile/stored-diet-flags";
 import { renderDataBlock } from "@/lib/coach/envelope";
 import { estimateTokens } from "@/lib/coach/tokens";
 import type { Intent } from "@/lib/coach/intent";
@@ -60,9 +61,10 @@ export function profileLine(row: ProfileRow | null): string | null {
   if (row.goal) parts.push(`goal ${humanize(row.goal)}`);
   const flags = Array.isArray(row.diet_prefs?.flags)
     ? row.diet_prefs.flags.filter((f): f is string => typeof f === "string" && f.length > 0).map(humanize) : [];
-  if (!parts.length && !flags.length) return null;
-  const profile = parts.join(", ");
-  return `Profile: ${profile}${flags.length ? `${profile ? "; " : ""}prefers: ${flags.join(", ")}` : ""}`;
+  const said = [flags.length ? `prefers: ${flags.join(", ")}` : "", readDietFlags(row.diet_prefs).readable ? ""
+    : "some diet choices could not be read, so do not assume there are no others"].filter(Boolean).join("; ");
+  if (!parts.length && !said) return null;
+  return `Profile: ${[parts.join(", "), said].filter(Boolean).join("; ")}`;
 }
 
 export const needsProfileContext = (value: CoachContextIntent): boolean =>

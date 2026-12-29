@@ -18,13 +18,15 @@ export type PlanPolicyOptions = { evidence?: SuggestionEvidence; evidencePort?: 
 
 export function judgePlanFood(food: PlanFood, evidence: SuggestionEvidence, profile: ConstraintProfile): PlanFoodJudgement {
   if (food.verdict === "blocked") return { verdict: "blocked" };
-  if (evidence.status !== "ready") return { verdict: "unverified", marks: food.marks ?? [] };
+  const unread = evidence.status !== "ready";
+  if (unread && !evidence.dietUnreadable) return { verdict: "unverified", marks: food.marks ?? [] };
   const facts = evidence.byIdentity[suggestionFoodIdentity(food)];
   const policy = evaluatePolicy(profile, suggestionPolicyEvidence(food.foodRefId, facts, evidence.preferenceFlags, profile));
   if (policy.verdict === "blocked") return { verdict: "blocked", reason: policy.reason };
   const human = facetOutcome("human_food", facts?.facets.human_food?.p, "exclude");
   if (human === "absent") return { verdict: "blocked", reason: "not_human_food" };
   if (policy.verdict === "unverified") return { verdict: "unverified", marks: policy.marks ?? [] };
+  if (unread) return { verdict: "unverified", marks: food.marks ?? [] };
   if (food.verdict === "unverified") return { verdict: "unverified", marks: food.marks ?? [] };
   // Non-whole foods require an explicit human-food judgment before entering a plan.
   if (human === "unknown" && !plainWholeFood(facts)) return { verdict: "unverified", marks: policy.marks ?? [] };

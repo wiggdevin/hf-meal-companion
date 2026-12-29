@@ -119,7 +119,7 @@ describe("taste parser and diet_prefs inventory", () => {
     "components/Onboarding/ConversationalOnboarding.tsx", "components/Onboarding/OnboardingFlow.tsx", "lib/profile/prefs-client.ts", "lib/profile/taste-safety.ts",
     "lib/profile/taste-confirm.ts", "lib/profile/taste-dislike-remove.ts", "lib/sync/settings-intents.ts", "lib/profile/onboarding-client.ts",
     "scripts/audit/data-integrity.ts", "lib/profile/taste.ts", "lib/types.ts", "lib/store.ts", "lib/today/widget-prefs.ts",
-    "lib/server/dietary-profiles.ts", "lib/server/recipe-plan.ts", "lib/server/export.ts", "lib/server/log.ts",
+    "lib/profile/stored-diet-flags.ts", "lib/server/dietary-profiles.ts", "lib/server/recipe-plan.ts", "lib/server/export.ts", "lib/server/log.ts",
     "lib/server/export-water.ts", "lib/server/candidate-foods.ts", "lib/server/meal-snapshot-v3.ts",
     "lib/server/recipe-candidates.ts", "lib/server/plan-menu.ts", "lib/server/coach-context.ts",
     "lib/coach/suggest-policy.ts", "lib/recipes/recipe-freshness.ts", "lib/recipes/accepted-client.ts",
