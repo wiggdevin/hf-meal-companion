@@ -109,7 +109,7 @@ describe("Undo puts back only the target that its card replaced", () => {
     const first = latest();
     const own = elsewhere({ source: "manual", inputs: { ...first.inputs!, weightKg: 60, weightSource: "weigh-in" } });
     pull(own);
-    await leadOn(accountHandle(), { [own.id]: { before: first.id, lb: 1 } });
+    await leadOn(accountHandle(), { [own.id!]: { before: first.id!, lb: 1 } });
     await weigh(61);
     if (when === "waited") vi.stubGlobal("fetch", offline);
     const second = await weigh(60), written = revisions.length;
