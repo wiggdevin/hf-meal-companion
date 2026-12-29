@@ -121,6 +121,25 @@ describe("owner-scoped full-history recall", () => {
     expect(sources.map((s) => s.content)).toContain(question);
   });
 
+  it("leaves out a refused medical question and its fixed reply, in a chosen chat and in this one", async () => {
+    const said = ["I like tofu", "Noted, tofu.", "Should I stop my ibuprofen if tofu hurts?", "That is a question for your doctor.", "Is tofu cheap?", "Tofu is cheap."];
+    const db = (over: Parameters<typeof fakeDb>[0] = {}) => fakeDb({ filterAll: true, tables: {
+      coach_threads: [{ id: FOREIGN, user_id: "u1", title: "Food ideas", kind: "chat" }],
+      coach_messages: said.map((content, i) => ({ id: `m${i + 1}`, thread_id: FOREIGN, user_id: "u1", seq: i + 1, role: i % 2 ? "assistant" : "user",
+        content, deflected: i === 3, created_at: "2026-09-25T14:00:00Z" })) }, ...over });
+    const seqs = async (question: string, includeNeighbors: boolean) =>
+      (await recallSavedMessages(db().client, "u1", FOREIGN, question, { includeNeighbors })).sources.map((s) => s.seq);
+    expect(await seqs("What did we discuss last time?", false)).toEqual([6, 5, 2, 1]);
+    expect(await seqs("What did I say about tofu?", false)).toEqual([6, 5, 2, 1]);
+    expect(await seqs("What did I say about ibuprofen?", false)).toEqual([]);
+    expect(await seqs("What did I say?", true)).toEqual([6, 5, 2, 1]);
+    expect(await seqs("What did I say about ibuprofen?", true)).toEqual([]);
+    expect(await seqs("What did I say about cheap things?", true)).toEqual([6, 5]);
+    let reads = 0;
+    await expect(recallSavedMessages(db({ fail: (table) => table === "coach_messages" && ++reads === 2 }).client, "u1", FOREIGN, "tofu"))
+      .rejects.toMatchObject({ status: 503, code: "history_unavailable" });
+  });
+
   it("only accepts bounded syntheses with valid citations", () => {
     const sources = [{ id: "m1", threadId: FOREIGN, seq: 1, role: "user" as const,
       content: "I like tofu for breakfast", createdAt: "2026-09-25T14:00:00Z" }];
