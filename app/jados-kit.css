@@ -81,16 +81,14 @@
 .jados .story .scene { --scale: .94; --ty: 1% }
 .jados .story:after, .jados .recipeArt:after { content: ''; position: absolute; inset: 0; pointer-events: none }
 .jados .story:after { background: linear-gradient(#000d,transparent 33%,transparent 53%,#000d 81%,#000e) }
-.jados .caption, .jados .transport {
+.jados .caption {
   position: absolute; z-index: 1; left: 12px; right: 12px; display: flex; align-items: center; justify-content: space-between
 }
 .jados .caption span, .jados .mealList small, .jados .pill small { display: block }
 .jados .caption { bottom: 49px; display: block; left: 15px }
 .jados .caption b { font-size: 19px; line-height: 1.16; letter-spacing: -.04em }
 .jados .caption span { font-size: 13px; margin-top: 3px }
-.jados .story .caption, .jados .story .transport { text-shadow: 0 1px 4px #000 }
-.jados .transport { bottom: 1px; left: 2px; right: 1px; gap: 5px }
-.jados .transport time { font: 500 12px var(--mono) }
+.jados .story .caption { text-shadow: 0 1px 4px #000 }
 .jados input[type=range] { appearance: none; flex: 1; min-width: 44px; height: 44px; margin: 0 6px; cursor: pointer; background: transparent }
 .jados input[type=range]::-webkit-slider-runnable-track { background: #fff6; height: 4px; border-radius: 4px }
 .jados input[type=range]::-webkit-slider-thumb {

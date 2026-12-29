@@ -267,9 +267,10 @@ export async function signSocialMediaUrl(admin: SupabaseClient, path: string | n
 const MIME_BY_ENDING: ReadonlyMap<string, string> = new Map([
   ["jpg", "image/jpeg"], ["png", "image/png"], ["webp", "image/webp"], ["mp4", "video/mp4"], ["mov", "video/quicktime"], ["webm", "video/webm"],
 ]);
+const mimeOfPath = (path: string) => MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg";
 /** Whether the stored file is a video, going by its own ending. Refuses a stated type or kind that says otherwise. */
 function storedVideo(path: string, kind: CreatePostInput["kind"], stated: string | null | undefined): boolean {
-  const type = MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg", isVideo = type.startsWith("video/");
+  const type = mimeOfPath(path), isVideo = type.startsWith("video/");
   if ((stated ?? "image/jpeg").startsWith("video/") !== isVideo || (stated && isVideo && stated !== type)
     || (kind === "video") !== isVideo) {
     throw new HttpError(400, "media_kind_mismatch", kind === "video" ? "A video post needs a video file." : "Choose Video to post a video, or add a photo.");
@@ -592,6 +593,7 @@ export async function hydrateProfiles(
 }
 const buildPostShell = (row: SocialPostDbRow, author: SocialProfilePublic, counts: PostCounts): SocialPostView => ({
   id: row.id, author, kind: row.kind, caption: row.caption, mediaUrl: null, posterUrl: null,
+  ...(mimeOfPath(row.media_path ?? "").startsWith("video/") ? { mediaIsVideo: true } : {}),
   mimeType: row.mime_type, durationSec: row.duration_sec, tribe: row.tribe, city: row.city,
   tags: Array.isArray(row.tags) ? row.tags : [], recipePayload: row.recipe_payload ?? null,
   mealCostCents: row.meal_cost_cents, spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
@@ -672,11 +674,11 @@ export async function listFeedPosts(
   const snapshotNowMs = decoded ? Date.parse(decoded.asOf) : Date.now();
   const [asOfIso, beforeId] = [decoded?.asOf ?? null, decoded?.beforeId ?? null];
   const asOfMs = asOfIso ? Date.parse(asOfIso) : null;
-  const reactionIds = (kinds: string[], msg: string, until?: string) => socAll<{ post_id: string }>(admin, "post_reactions", (q) => {
-    const own = q.select("post_id").eq("viewer_profile_id", viewerId).in("kind", kinds);
+  const reactionIds = (kinds: string[], msg: string, until?: string) => socAll<{ post_id: string; created_at?: string }>(admin, "post_reactions", (q) => {
+    const own = q.select("post_id,created_at").eq("viewer_profile_id", viewerId).in("kind", kinds);
     return (until ? own.lte("created_at", until) : own).order("post_id").order("kind");
   }, msg);
-  const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow] = await Promise.all([
+  const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow, newBlockRows, blockerRows] = await Promise.all([
     getMutualBlockedIds(admin, viewerId), getViewerFollowedIds(admin, viewerId),
     socAll<{ circle_id: string }>(admin, "circle_members", (q) =>
       q.select("circle_id").eq("public_profile_id", viewerId).order("circle_id"), "Could not load circle memberships."),
@@ -684,7 +686,19 @@ export async function listFeedPosts(
     // Likes raise posts with the same tags, so every page counts the same ones: those given before the first page.
     reactionIds(["like", "save_recipe"], "Could not load viewer reactions.", asOfIso ?? new Date(snapshotNowMs).toISOString()),
     socAll<CircleRow>(admin, "circles", (q) => q.select(CIRCLE_COLS).order("id"), "Could not load circles."),
-    fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),]);
+    fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),
+    asOfIso === null ? [] : socAll<{ blocked_profile_id: string }>(admin, "blocks", (q) => q.select("blocked_profile_id")
+      .eq("blocker_profile_id", viewerId).gt("created_at", asOfIso).order("blocked_profile_id"), "Could not load blocks."),
+    asOfIso === null ? [] : socAll<{ blocker_profile_id: string }>(admin, "blocks", (q) => q.select("blocker_profile_id")
+      .eq("blocked_profile_id", viewerId).order("blocker_profile_id"), "Could not load blocks."),]);
+  // What the viewer blocked, reported or hid since the first page stays in the ranking, so the cursor's offset still
+  // counts the same posts. It is left out of the page below. Someone who has blocked the viewer is never ranked.
+  const blockerIds = new Set(blockerRows.map((r) => r.blocker_profile_id));
+  const newBlockIds = new Set(newBlockRows.map((r) => r.blocked_profile_id).filter((id) => !blockerIds.has(id)));
+  const rankBlockedIds = new Set([...blockedIds].filter((id) => !newBlockIds.has(id)));
+  const hiddenIds = new Set(hiddenRows.map((r) => r.post_id));
+  const rankHiddenIds = new Set(hiddenRows.filter((r) => asOfMs === null || !(Date.parse(r.created_at ?? "") > asOfMs))
+    .map((r) => r.post_id));
   const hasMoreUnscanned = rawWindow.length >= MAX_FEED_CANDIDATE_SCAN;
   const oldestScanned = rawWindow.at(-1) ?? null;
   const circleById = new Map(allCircles.map((c) => [c.id, c]));
@@ -692,7 +706,7 @@ export async function listFeedPosts(
   let effectiveCityFilter = query.city;
   let inCityCircle = (_row: SocialPostDbRow, _authorCity: string | null): boolean => true;
   let candidateRows = rawWindow.filter((row) => {
-    if (blockedIds.has(row.author_profile_id)) return false;
+    if (rankBlockedIds.has(row.author_profile_id)) return false;
     if (query.maxCostCents !== undefined && (row.meal_cost_cents ?? Infinity) > query.maxCostCents) return false;
     if (asOfMs !== null && Number.isFinite(asOfMs)) {
       const createdMs = Date.parse(row.created_at);
@@ -760,16 +774,18 @@ export async function listFeedPosts(
       authorQualityPrior: clamp(score / 100, 0, 1), coEngagementScore: 0,};
   });
   const ranked = rankSocialFeed({viewer: {publicProfileId: viewerId, tribe: ctx.profile.tribe, city: ctx.profile.city, joinedCircleCities,
-      followedIds, blockedIds, hiddenPostIds: new Set(hiddenRows.map((r) => r.post_id)), seenPostIds: new Set(), preferredTags,},
+      followedIds, blockedIds: rankBlockedIds, hiddenPostIds: rankHiddenIds,
+      seenPostIds: new Set(), preferredTags,},
     candidates, nowMs: snapshotNowMs, tribeFilter: query.filter, cityFilter: effectiveCityFilter,
     tagFilter: query.tag, cursor: query.cursor, limit,});
   let items: SocialPostView[] = [];
-  if (ranked.items.length) {
-    const retAuthors = uniq(ranked.items.map((p) => p.author.publicProfileId));
-    const { profiles: authors, counts } = await resolveAuthorsAndEngagement(admin, ranked.items.map((p) => p.id), retAuthors, viewerId, {
+  const shown = ranked.items.filter((p) => !blockedIds.has(p.author.publicProfileId) && !hiddenIds.has(p.id));
+  if (shown.length) {
+    const retAuthors = uniq(shown.map((p) => p.author.publicProfileId));
+    const { profiles: authors, counts } = await resolveAuthorsAndEngagement(admin, shown.map((p) => p.id), retAuthors, viewerId, {
         cache: optInCache, preloadedRows: retAuthors.map((id) => authorRowById.get(id)).filter((r): r is ProfileRow => Boolean(r)),});
     assertOptIn(optInCache);
-    const page = ranked.items.flatMap((post) => {
+    const page = shown.flatMap((post) => {
       const author = authors.get(post.author.publicProfileId);
       return author ? [{ ...post, author, ...countsFor(counts, post.id) }] : [];
     });
@@ -783,6 +799,15 @@ export async function listFeedPosts(
         v: 1, offset: 0, asOf: oldestScanned.created_at, beforeId: oldestScanned.id,
         tailAuthors: items.slice(-2).map((p) => p.author.publicProfileId),}) : null);
   return { items, nextCursor, totalEligible: ranked.totalEligible };
+}
+/** One post with new media links, for a link that has expired. */
+export async function readPost(admin: SupabaseClient, viewerProfileId: string, postId: string): Promise<SocialPostView> {
+  const cache = createOptInCache();
+  const { post } = await readPublishedPostWithCreator(admin, postId, viewerProfileId, cache);
+  const [view] = await hydratePosts(admin, [post], viewerProfileId, { signMedia: true, cache });
+  assertOptIn(cache);
+  if (!view) throw postNotFound();
+  return view;
 }
 export async function listPosts(admin: SupabaseClient, viewerProfileId: string,
   filters: { authorHandle?: string; kind?: PostKind; tribe?: Tribe; limit?: number },
