@@ -373,6 +373,21 @@ describe("a diet list that cannot be read", () => {
 describe("clearing every diet preference", () => {
   const clear = () => editSettings(h, () => ({ diet_prefs: null }));
 
+  it("removes nothing when it was made before any settings existed, also offline and after a switch", async () => {
+    const [a, b] = [casServer(null), casServer(withDiet(SAVED))];
+    h = await resetTestAccount(USER_A);
+    await clear();
+    await pullChanges(h, undefined, { fetchFn: serverFetch(a) });
+    await pushOutbox(h, { fetchFn: offline });
+    a.moveTo(withDiet(SAVED, 1));
+    h = await resetTestAccount(USER_B);
+    await sync(b, 1);
+    expect(diet(b)).toEqual(SAVED);
+    h = await resetTestAccount(USER_A);
+    await later(() => sync(a));
+    expect(diet(a)).toEqual(SAVED);
+  });
+
   it.each([["no rules", [] as string[]], ["another rule", ["no_beef"]]])(
     "takes off only the rules this phone showed, with %s on it, also offline and after a switch", async (_name, shown) => {
       const [a, b] = [casServer(withDiet({ flags: shown, text: "x" })), casServer(withDiet(SAVED))];

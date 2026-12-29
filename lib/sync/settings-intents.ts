@@ -75,6 +75,8 @@ function editIntent(key: string, before: unknown, after: unknown): SettingsInten
 
 function applyIntent(current: unknown, intent: SettingsIntent): unknown {
   if (intent.fill && isFilled(current)) return current;
+  // A clear made before any settings were shown takes nothing off a diet that was saved elsewhere.
+  if (intent.key === "diet_prefs" && !intent.value && isObj(current)) return current;
   const cap = SET_COLUMNS.get(intent.key);
   if (cap !== undefined && intent.delta) return applyDelta(current, intent.delta, cap);
   if (!intent.sub || !isObj(intent.value)) return intent.value;
