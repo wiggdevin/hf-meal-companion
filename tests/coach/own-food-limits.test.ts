@@ -1,6 +1,7 @@
 // What the own-food answer and log must not do: each case here let a wrong word, log or write through.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isReask } from "@/lib/coach/reask";
+import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import type { FoodHit } from "@/lib/coach/executors";
 import { baseTurnPorts, fakeTurnDb, foodHit, lastAssistant, noRules, refId, TURN_REQ, type Writes } from "./_w4c3_reply_harness";
@@ -38,5 +39,33 @@ describe("a shopping write beside their own unchecked food", () => {
   it("does not run", async () => {
     const got = await answer("Your overnight oats are on the list.", "I had overnight oats, add them to my shopping list", "gluten", { actions: [{ kind: "add_to_shopping_list", names: ["overnight oats"] }] });
     expect([got.actions, isReask(got.content)]).toEqual([[], true]);
+  });
+});
+
+describe("a log that stays when other advice is held", () => {
+  const items = (rice: number, eggs: number) => [{ name: "rice", grams: rice, foodRefId: refId(5) }, { name: "eggs", grams: eggs, foodRefId: refId(6) }];
+  const kept = (ask: string, of: { name: string; grams: number; foodRefId: string }[], title?: string, earlier?: string[]) =>
+    retainRequestedLogs(ask, [{ kind: "log_meal", date: "2026-09-11", slot: "meal-1", ...(title ? { title } : {}), items: of } as never],
+      of.map((item) => ({ ...item, slot: "meal-1", title })), {}, earlier).length;
+
+  it("has each amount behind the food that they gave it for", () => {
+    for (const ask of ["Log 150 g rice and 50 g eggs", "Log rice 150 g, eggs 50 g", "Log rice (150 g) and eggs (50 g)", "I had 150 g of rice with 50 g eggs", "Log 150 g rice for lunch and 50 g eggs"])
+      expect([ask, kept(ask, items(150, 50)), kept(ask, items(50, 150))]).toEqual([ask, 1, 0]);
+  });
+
+  it("holds no food that they said they did not have", () => {
+    const eggs = [{ name: "eggs", grams: 150, foodRefId: refId(6) }];
+    for (const ask of ["I had rice, not eggs.", "I had rice with no eggs. Log it", "Log rice instead of eggs", "I had rice without any eggs"])
+      expect([ask, kept(ask, eggs)]).toEqual([ask, 0]);
+    expect(kept("Log overnight oats without eggs.", eggs, "Overnight oats")).toBe(0);
+    expect(kept("yes, log it", eggs, "Overnight oats", ["I had overnight oats without eggs"])).toBe(0);
+    expect(kept("Log overnight oats", eggs, "Overnight oats")).toBe(1);
+    for (const ask of ["Log my eggs, I'm not sure how many calories", "Log my eggs, don't forget", "I had eggs, no idea how big. Log it"]) expect([ask, kept(ask, eggs)]).toEqual([ask, 1]);
+  });
+
+  it("is not made when they say not to add it", () => {
+    const oats = [{ name: "overnight oats", grams: 200, foodRefId: refId(1) }];
+    for (const no of ["Don't add the overnight oats to my log", "don't put down the overnight oats", "Do not enter the overnight oats in my log", "Never save the overnight oats to today"])
+      expect([no, kept(`I had overnight oats. ${no}.`, oats), kept(no, oats)]).toEqual([no, 0, 0]);
   });
 });

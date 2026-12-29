@@ -16,7 +16,7 @@ const ASKS_LOG = any([`(?:${START}|\\b(?:please|and|then|so|ok|okay|hey|hi|just|
 const ATE = any([`(?:\\b(?:i|we)(?:'ve| have)? |${START})${HAD}(?:ate|had(?! to\\b)|drank|eaten|finished (?:my|the|an?|some|eating))\\b`, `${START}(?:my |today's )?${MEAL}(?: today)?(?: was| were|:)`]);
 const EATING = any([`(?:\\b(?:i'm|i am|we're|we are) |${START})${HAD}(?:having|eating|drinking|(?:about|going) to (?:have|eat|drink)|gonna (?:have|eat|drink))\\b`]);
 const ASKS_AMOUNT = any(["\\bhow (?:many|much) (?:calories|kcal|protein|carbs?|fat|fib(?:re|er)|sugar)\\b", "\\b(?:calories|kcal|macros|protein|carbs) (?:in|of|for)\\b"]);
-const NOT_LOG = any([`(?:\\b(?:not|never|without|stop)|n't) (?:\\w+ )?${LOG}\\b`]), SUPPOSED = /\b(?:if|unless|in case) (?:i|we) (?:had|have|ate|eat|drink|drank|log|were)\b|\bwish\b/i;
+const NOT_LOG = any([`(?:\\b(?:not|never|without|stop)|n't) (?:\\w+ )?(?:${LOG}|add|put|enter|save|note|mark|write|jot)\\b`]), SUPPOSED = /\b(?:if|unless|in case) (?:i|we) (?:had|have|ate|eat|drink|drank|log|were)\b|\bwish\b/i;
 const NEARLY = /\b(?:almost|nearly) (?:ate|had|finished)\b/i, NOT_EATEN = /\b(?:no|not|nothing|none|never|except|skip\w*|planned|wanted|hoped|thought|instead of|dream\w*|craving|fight|enough)\b|n't\b/i, UNSURE = /\b(?:not|n't) (?:sure|certain|know)\b|\bdon't know\b|\bno idea\b|\bwith(?:out| no) \w+/gi;
 /** "Dinner: pizza or salad?" */
 const CHOICE = /\b(?:or|should|can|could)\b[^?]*\?\s*$|:[^?]*\?\s*$/i;
