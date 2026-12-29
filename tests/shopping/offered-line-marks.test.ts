@@ -47,7 +47,9 @@ describe("an offered food without an account record", () => {
     for (const context of [UNAVAILABLE_CONTEXT, noEvidence, { ...peanut, avoid: null }, { ...peanut, profile: null }]) {
       expect([verdict("Broccoli", suggested(), context), verdict("Broccoli", suggested(row("broccoli-raw")), context)]).toEqual(["unknown", "unknown"]);
     }
-    expect(verdict("Broccoli", typed, noEvidence)).toBeNull();
+    // Diet settings that could not be read can hide a rule ("vegetarian" and a typed "salmon"), so a typed line says so too.
+    expect([verdict("Salmon", typed, noEvidence), verdict("Broccoli", typed, noEvidence)]).toEqual(["unknown", "unknown"]);
+    expect(verdict("Peanut butter", typed, noEvidence)).toBe("blocked");
   });
 });
 
