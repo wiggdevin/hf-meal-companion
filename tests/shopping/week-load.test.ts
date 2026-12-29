@@ -164,8 +164,8 @@ describe("readWeek", () => {
     const moving = (times: number) => { let left = times; const { store: s, eligible } = { store: holdStore([F.chicken, F.rice]), eligible: mocks.eligible.getMockImplementation()! }; void s;
       mocks.pantry.mockImplementation(async () => { if (left-- > 0) noteFoodRulesChanged(); return []; }); mocks.eligible.mockImplementation(async () => { const set = await eligible(); await Promise.resolve(); return set; }); };
     moving(1); expect((await (await readWeek(account, TODAY)).parts(3)).length).toBeGreaterThan(0);
-    moving(9); await expect(readWeek(account, TODAY).then((w) => w.parts(3))).rejects.toThrow("read again");
-    await expect(week.parts(3)).rejects.toThrow("read again");
+    moving(9); await expect(readWeek(account, TODAY).then((w) => w.parts(3))).rejects.toThrow("rules changed just now");
+    await expect(week.parts(3)).rejects.toThrow("rules changed just now");
   });
   it("marks a starred food that was not checked itself, also when another food of its family was", async () => {
     const oat = food("oat", "Milk, oat", "carb", [1, 7, 2]), bar = food("bar", "Granola bar", "carb", [3, 20, 6]);
