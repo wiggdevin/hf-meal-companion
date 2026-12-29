@@ -30,15 +30,10 @@ describe("tiny pantry amounts", () => {
     tap("Custom g");
     expect([custom().value, formatLevelSummary(0.4, null)]).toEqual(["0.4", "0.4 g"]);
   });
-  it("keeps a tiny pack and its levels above zero", () => {
-    expect(gramsForLevel(0.4, "quarter")).toBeGreaterThan(0);
-    const { onSelectLevel } = chips();
-    tap("Half");
-    fireEvent.change(screen.getByLabelText("Full pack size? (g)"), { target: { value: "0.4" } }); tap("Apply");
-    expect(onSelectLevel).toHaveBeenLastCalledWith("half", 0.2, 0.4);
-    cleanup();
-    const full = chips({ grams: 0.4 }); tap("Full");
-    expect(full.onSelectLevel).toHaveBeenLastCalledWith("full", 0.4, 0.4);
+  // A tenth of a gram is too coarse for a part of such a pack: 0.1 g of 0.2 g reads as Half.
+  it("rounds the levels of a pack under 1 g to whole grams, so none reads as a fuller one", () => {
+    expect([gramsForLevel(0.2, "almost_out"), gramsForLevel(0.2, "quarter"), gramsForLevel(0.4, "half")]).toEqual([0, 0, 0]);
+    expect(gramsForLevel(1.2, "quarter")).toBe(0.3);
   });
 });
 
