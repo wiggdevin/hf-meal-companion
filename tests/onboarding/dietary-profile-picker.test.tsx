@@ -118,6 +118,36 @@ describe("DietaryProfilePickerView", () => {
   });
 });
 
+describe("a rule that needs an end date", () => {
+  const catalog: ProfileSummary[] = [{ id: "disulfiram", label: "Disulfiram", category: "medication_interaction",
+    synonyms: ["disulfiram"], do: [], dont: [], hardBasis: "user_confirmed_safety", requiresUserConfirmation: true, options: [],
+    items: [{ facet: "alcohol", strength: "never", hardBasis: "user_confirmed_safety" }] }];
+  const rule = (expiresAt: string) => ({ ...inst("disulfiram"),
+    rules: [{ facet: "alcohol", confirmation: "confirmed", expiresAt } as never] });
+
+  it("asks until when, takes no past day, and sends the end of that day", () => {
+    const confirm = vi.fn();
+    view({ catalog, query: "disulfiram", onConfirm: confirm });
+    const button = screen.getByRole("button", { name: "Confirm alcohol" }) as HTMLButtonElement;
+    const field = screen.getByLabelText("Until when? alcohol");
+    expect(button.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "2000-01-01" } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "2999-03-04" } });
+    fireEvent.click(button);
+    expect(confirm).toHaveBeenCalledWith("disulfiram",
+      [{ facet: "alcohol", confirmed: true, expiresAt: new Date(2999, 2, 4, 23, 59, 59, 999).toISOString() }]);
+  });
+
+  it("asks again once the date has passed, and not before", () => {
+    const r = view({ catalog, query: "disulfiram", instances: [rule("2999-01-01T00:00:00.000Z")] });
+    expect(screen.queryByLabelText("Until when? alcohol")).toBeNull(); r.unmount();
+    view({ catalog, query: "disulfiram", instances: [rule("2000-01-01T00:00:00.000Z")] });
+    expect(screen.getByLabelText("Until when? alcohol")).toBeTruthy();
+    expect(screen.queryByText("Confirmed")).toBeNull();
+  });
+});
+
 describe("DietaryProfilePicker after a save", () => {
   it("says what was saved and keeps focus in the group whose button went away", async () => {
     await resetTestAccount();

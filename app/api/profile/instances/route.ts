@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 const putBodySchema = z.union([
   z.object({
     profileId: z.string().min(1).max(160),
-    confirmations: z.array(z.object({ facet: z.string().min(1).max(160), confirmed: z.boolean() })).max(60),
+    confirmations: z.array(z.object({ facet: z.string().min(1).max(160), confirmed: z.boolean(), expiresAt: z.string().datetime().optional() })).max(60),
     options: z.record(z.string().min(1).max(80), z.boolean()).optional(),
   }).strict(),
   z.object({
@@ -28,9 +28,17 @@ const putBodySchema = z.union([
 function mergedConfirmations(stored: ProfileInstance | null, incoming: readonly RuleItemConfirmation[]): RuleItemConfirmation[] {
   const byFacet = new Map<string, RuleItemConfirmation>();
   for (const r of stored?.rules ?? []) {
-    if (r.confirmation !== "unconfirmed") byFacet.set(r.facet, { facet: r.facet, confirmed: r.confirmation === "confirmed" });
+    if (r.confirmation === "unconfirmed") continue;
+    const confirmed = r.confirmation === "confirmed";
+    byFacet.set(r.facet, { facet: r.facet, confirmed, ...(confirmed && r.expiresAt !== undefined ? { expiresAt: r.expiresAt } : {}) });
   }
-  for (const c of incoming) byFacet.set(c.facet, c);
+  for (const c of incoming) {
+    const held = byFacet.get(c.facet), end = held?.expiresAt;
+    // A rule that is on never ends sooner than it did: `null` is no end.
+    const keep = held?.confirmed && c.confirmed && end !== undefined
+      && (end === null || !c.expiresAt || Date.parse(c.expiresAt) < Date.parse(end));
+    byFacet.set(c.facet, keep ? { ...c, expiresAt: end } : c);
+  }
   return [...byFacet.values()];
 }
 

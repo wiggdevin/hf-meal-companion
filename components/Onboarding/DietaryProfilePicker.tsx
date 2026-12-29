@@ -10,7 +10,10 @@ import { LITERAL_NAME_MESSAGE, MAX_RULE_LENGTH, isLiteralName, isSavableText } f
 import { currentAccountOrNull, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { confirmProfileInstance, fetchProfileInstances, removeProfileInstance, type FacetConfirmation }
   from "@/lib/profile/instances-client";
-import { isMedicalItem, itemLabel, needsOwnConfirmation, type ProfileSummary } from "@/lib/policy/profiles/confirm-item";
+import { isMedicalItem, itemLabel, needsOwnConfirmation, type ProfileSummary, type ProfileSummaryItem }
+  from "@/lib/policy/profiles/confirm-item";
+import { PROFILE_TIME_WINDOWS } from "@/lib/policy/profiles/time-windows";
+import { todayIso } from "@/lib/settings/date";
 import type { ProfileInstance } from "@/lib/policy/profiles/types";
 
 const CAPTION = "text-tiny font-normal text-muted"; const LABEL = "text-caption font-normal";
@@ -80,13 +83,33 @@ function CustomRuleComposer({ suggestion, noMatch, rules, onAdd }: {
   </div>;
 }
 
+/** A rule with an end date stays off without one, so it is asked for here. It lasts to the end of that day. */
+function OwnItem({ item, dated, on, busy, onConfirm }: {
+  item: ProfileSummaryItem; dated: boolean; on: boolean; busy: boolean; onConfirm: (expiresAt?: string) => void;
+}) {
+  const [day, setDay] = useState("");
+  const label = itemLabel(item), today = todayIso(), valid = day.length === 10 && day >= today;
+  return <div className="flex flex-wrap items-center justify-between gap-3">
+    <span className={CAPTION}>{label}</span>
+    {on ? <span className={CAPTION}>Confirmed</span> : <div className="flex items-center gap-2">
+      {dated && <label className={`flex items-center gap-2 ${CAPTION}`}>Until when?
+        <input type="date" aria-label={`Until when? ${label}`} min={today} value={day} onChange={(e) => setDay(e.target.value)}
+          className="well min-h-11 px-2 outline-none text-body" /></label>}
+      <Button variant="ghost" size="sm" disabled={busy || (dated && !valid)} aria-label={`Confirm ${label}`}
+        onClick={() => onConfirm(dated ? new Date(`${day}T23:59:59.999`).toISOString() : undefined)}>Confirm</Button>
+    </div>}
+  </div>;
+}
+
 function ProfileRow({ profile, instance, legacy, busy, error, onConfirm, onRemove }: {
   profile: ProfileSummary; instance: ProfileInstance | undefined; legacy: boolean; busy: boolean;
   error?: string | null; onConfirm: OnConfirm; onRemove: (profileId: string) => void;
 }) {
   const ownItems = profile.items.filter((i) => needsOwnConfirmation(profile, i));
   const hasBlanket = profile.items.some((i) => !needsOwnConfirmation(profile, i));
-  const confirmed = new Set((instance?.rules ?? []).filter((r) => r.confirmation === "confirmed").map((r) => r.facet));
+  const [now] = useState(Date.now);
+  const confirmed = new Set((instance?.rules ?? []).filter((r) => r.confirmation === "confirmed"
+    && !(r.expiresAt && Date.parse(r.expiresAt) <= now)).map((r) => r.facet));
   const heading = useFocusAfterSave(busy);
   return <section className="surface flex flex-col gap-2 p-4">
     <div className="flex items-start justify-between gap-3">
@@ -101,14 +124,9 @@ function ProfileRow({ profile, instance, legacy, busy, error, onConfirm, onRemov
     {profile.dont.length > 0 && <p className={`m-0 ${CAPTION}`}>{`Don’t: ${profile.dont.slice(0, 2).join(" ")}`}</p>}
     {ownItems.length > 0 && <div className="flex flex-col gap-2 border-t border-graphite/20 pt-2">
       <p className={`m-0 ${CAPTION}`}>{ownItems.some(isMedicalItem) ? "Your clinician’s advice comes first." : "Each rule applies only once you confirm it."}</p>
-      {ownItems.map((item) => (
-        <div key={item.facet} className="flex items-center justify-between gap-3">
-          <span className={CAPTION}>{itemLabel(item)}</span>
-          {confirmed.has(item.facet) ? <span className={CAPTION}>Confirmed</span>
-            : <Button variant="ghost" size="sm" disabled={busy} aria-label={`Confirm ${itemLabel(item)}`}
-                onClick={() => onConfirm(profile.id, [{ facet: item.facet, confirmed: true }])}>Confirm</Button>}
-        </div>
-      ))}
+      {ownItems.map((item) => <OwnItem key={item.facet} item={item} dated={PROFILE_TIME_WINDOWS[profile.id] === "expiry"}
+        on={confirmed.has(item.facet)} busy={busy}
+        onConfirm={(expiresAt) => onConfirm(profile.id, [{ facet: item.facet, confirmed: true, ...(expiresAt ? { expiresAt } : {}) }])} />)}
     </div>}
     {instance && profile.options.length > 0 && <div className="flex flex-wrap gap-2">
       {profile.options.map((opt) => {
