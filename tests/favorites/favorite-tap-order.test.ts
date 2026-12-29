@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listFavorites, setFavorite } from "@/lib/favorites-client";
-import { allOps, outboxRow, putOp } from "@/lib/sync/idb";
+import { allOps, getRow, outboxRow, putOp, putRow } from "@/lib/sync/idb";
 import { applyResult } from "@/lib/sync/outbox";
 import type { AccountHandle } from "@/lib/device/account";
 import type { SyncOp } from "@/lib/sync/types";
@@ -87,6 +87,14 @@ describe("favorite taps made on two phones (LOG-15)", () => {
     otherPhone("create", 2); otherPhone("delete", 3);
     await reconnect();
     expect(await state()).toEqual({ account: "off", screen: "off", queued: 0 });
+  });
+  it("never turns an unstar into a star when a sync removes the star while it is being saved", async () => {
+    await starredEverywhere();
+    const row = (await getRow(h, "favorites_foods", REF)) as Record<string, unknown>;
+    const unstar = setFavorite("food", REF, false, { name: "Oats" }, h);
+    await putRow(h, "favorites_foods", REF, { ...row, deleted_at: new Date(T(2)).toISOString() });
+    expect(await unstar).toBe(false);
+    expect(await allOps(h)).toEqual([]);
   });
   it("sends an op queued without a tap time exactly as before", async () => {
     await tap(true, 1);

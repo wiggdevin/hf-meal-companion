@@ -24,12 +24,12 @@ export async function setFavorite(
 ): Promise<boolean> {
   assertCurrent(h);
   const row = (await getRow(h, ENTITY[kind], id)) as Record<string, unknown> | undefined;
-  if (Boolean(row && !row.deleted_at) !== on) return toggleAs(h, kind, id, undefined, meta, tappedAt);
+  if (Boolean(row && !row.deleted_at) !== on) return toggleAs(h, kind, id, undefined, meta, tappedAt, on);
   if (on && meta) await writeIndex(h, `${kind}:${id}`, meta);
   return on;
 }
 async function toggleAs(
-  h: AccountHandle, kind: FavoriteKind, id: string, sort?: number, meta?: FavoriteMeta, tappedAt?: string,
+  h: AccountHandle, kind: FavoriteKind, id: string, sort?: number, meta?: FavoriteMeta, tappedAt?: string, want?: boolean,
 ): Promise<boolean> {
   const entity = ENTITY[kind];
   const now = new Date().toISOString();
@@ -38,6 +38,8 @@ async function toggleAs(
   const tap: { tap_at?: string } = kind === "food" ? { tap_at: tappedAt ?? now } : {};
   return favoritesTx(h, entity, async (tx) => {
     const row = await tx.get(id);
+    // A sync can change the row between the caller's read and this one: never flip away from what was asked.
+    if (want !== undefined && Boolean(row && !row.deleted_at) === want) return want;
     if (row) {
       const deleting = !row.deleted_at;
       await tx.put(id, { ...row, deleted_at: deleting ? now : null });
