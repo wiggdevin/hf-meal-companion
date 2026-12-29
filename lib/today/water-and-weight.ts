@@ -99,7 +99,7 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
     return opts.detailed ? { ok: true, previousTargetRevisionId: null } : null; // No revision was written, so Undo has none to put back.
   }
   try {
-    const result: TargetRevisionSet = await (opts.writeTargets ?? persistDerivedTargetRevisionSet)(
+    const result: TargetRevisionSet & { replaced?: string | null } = await (opts.writeTargets ?? persistDerivedTargetRevisionSet)(
       { settings: store.settings, latestWeighInKg: effectiveKg, today: targetDate, trainingWeekdays: store.settings.trainingWeekdays ?? [], source: targetSourceFor(store.settings) },
       { fetchImpl: opts.fetchImpl ?? fetch, predecessor: opts.predecessor, queueOnFailure: true, account: h },
     );
@@ -107,7 +107,9 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
     // Meals, logs and settings can change during the request, so the revision joins the store as it is now.
     const now = loadStore();
     saveStoreFor(h, { ...now, settings: settingsWithTargetRevision(now.settings, result.revision) }); onStored();
-    return opts.detailed ? { ok: true, previousTargetRevisionId: prevRevId ?? result.predecessor?.id ?? null } : null;
+    // Undo puts back what this write replaced, which can be newer than the cached target, or nothing.
+    const replaced = result.replaced === undefined ? prevRevId ?? result.predecessor?.id ?? null : result.replaced;
+    return opts.detailed ? { ok: true, previousTargetRevisionId: replaced } : null;
   } catch (error) {
     if (error instanceof AccountChanged || !isCurrent(h)) return gone();
     const targetRequestId = error instanceof TargetRevisionQueuedError ? error.requestId : undefined;
