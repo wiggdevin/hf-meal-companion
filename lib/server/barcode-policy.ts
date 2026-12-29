@@ -31,8 +31,10 @@ export function mergeScannedAllergenFacts(
   const key = `catalog_revision:${revisionId}`;
   const live = labelEvidence(withCrustaceanAllowance(profile.avoid_allergens), ingredientsText, tags, { verbatim });
   const stored = sources.stored.get(key) ?? {};
-  // A custom rule is no allergy, so `live` holds none of its keys: keep what is stored for it to read.
-  const allergenEvidence = { ...(profile.custom_rules?.length ? stored : {}), ...mergeStoredEvidence(live, stored) };
+  // A custom rule is no allergy, so `live` holds none of its keys: keep what is stored as listed for it to read.
+  // A stored "not listed" clears a diet choice, so it is never passed through.
+  const listed = profile.custom_rules?.length ? Object.entries(stored).filter(([, found]) => found.level === "listed") : [];
+  const allergenEvidence = { ...Object.fromEntries(listed), ...mergeStoredEvidence(live, stored) };
   return {
     allergenEvidence,
     checkedAllergens: sources.checks.get(key) ?? [], ingredientsText, ingredientsTextIsLabel: verbatim,

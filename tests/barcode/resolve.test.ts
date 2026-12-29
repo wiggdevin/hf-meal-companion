@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { CustomRule } from "@/lib/policy/custom-rules";
 import { HttpError } from "@/lib/server/auth";
 import { refreshBarcode, resolveBarcode } from "@/lib/server/barcode";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
@@ -246,5 +247,14 @@ describe("resolveBarcode with only a custom ingredient rule", () => {
     expect(await judged({
       food_allergen_evidence: [{ food_key: "catalog_revision:34", allergen: "sesame", level: "listed", label_complete: true }],
     })).toBe("unverified");
+  });
+  it("does not let an unrelated custom rule clear a diet choice from stored evidence when the revision has no list", async () => {
+    const held = async (custom_rules: CustomRule[]) => (await ok(cached({ description: "Snack bar", brand: "Acme", catalog_ingredients: [] },
+      [], [{ user_id: "user-a", avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], custom_rules }], {
+        user_settings: [{ user_id: "user-a", diet_prefs: { flags: ["no_peanuts"] } }],
+        food_allergen_evidence: [{ food_key: "catalog_revision:34", allergen: "peanut", level: "not_listed", label_complete: true }],
+      }).client)).match.policy.verdict;
+    expect(await held([])).toBe("unverified");
+    expect(await held([{ id: "11111111-1111-4111-8111-111111111111", kind: "guidance", text: "light meals" }])).toBe("unverified");
   });
 });
