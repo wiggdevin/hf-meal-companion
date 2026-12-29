@@ -1,5 +1,6 @@
 "use client";
 
+import { flagWords } from "@/lib/policy/reason-words";
 import { X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -72,7 +73,7 @@ type PickerState =
     };
 
 const offPlanLine = (flags: string[]) =>
-  `Off-plan: ${flags.join(", ")}. Logging it is still the right call.`;
+  `Off-plan: ${flagWords(flags)}. Logging it is still the right call.`;
 const newId = (tag: string) =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${tag}`;
 const stepQty = (q: number) => Math.max(0.25, Math.round(q * 4) / 4);
