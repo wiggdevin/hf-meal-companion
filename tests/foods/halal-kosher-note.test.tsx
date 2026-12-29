@@ -14,7 +14,7 @@ import Transcript from "@/components/coach/Transcript";
 import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
 import { PreferencesStep } from "@/components/Onboarding/OnboardingSteps";
 import { DietaryProfilePickerView } from "@/components/Onboarding/DietaryProfilePicker";
-import HalalKosherNote from "@/components/HalalKosherNote";
+import HalalKosherNote, { holdingProfileIds } from "@/components/HalalKosherNote";
 import PlanSheet from "@/components/PlanSheet";
 import RecipeResults from "@/components/RecipeResults";
 import type { CoachAction } from "@/lib/coach/actions";
@@ -27,6 +27,9 @@ import { OUT_OF_TIME_GROUNDING } from "@/lib/coach/turn";
 import type { SuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { bindAccount, currentAccountOrNull, markAccountReady } from "@/lib/device/account";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
+import { profileDefinition } from "@/lib/policy/profiles/catalog";
+import { activeConfirmedHardMarks } from "@/lib/policy/profiles/hard-rules";
+import { buildProfileInstance } from "@/lib/policy/profiles/loader";
 import { LABELS_HIDDEN_MESSAGE, NO_MEAL_FIT_MESSAGE, NO_SNACK_FIT_MESSAGE } from "@/lib/coach/suggest-messages";
 import { reaskMessage } from "@/lib/coach/reask";
 import { createOnboardingState, type PreferenceFlag } from "@/lib/profile/onboarding-state";
@@ -45,6 +48,17 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 503 })));
 });
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
+
+// The picker adds these one rule at a time; this builds what the save route stores for each.
+it.each([["halal", "blood_product"], ["kosher", "fish_without_fins_scales"], ["kosher", "mixes_meat_and_dairy"]])(
+  "a picker-added %s profile with %s on holds a plain food and gets the note", (id, facet) => {
+    const built = buildProfileInstance(profileDefinition(id)!, {
+      source: "user_stated", confirmedAt: new Date().toISOString(), confirmations: [{ facet, confirmed: true }],
+    });
+    expect(holdingProfileIds([built])).toEqual([id]);
+    const marks = activeConfirmedHardMarks({ asOf: new Date(), items: built.rules }, { foodName: "cooked white rice" });
+    expect(marks.map((m) => m.outcome)).toEqual(["unknown"]);
+  });
 
 describe.each(["halal", "kosher"] as const)("%s", (flag) => {
   it("is explained at the choice, in setup and Edit profile and in Foods", async () => {
@@ -104,6 +118,17 @@ const HOLDS = { halal: "blood_product", kosher: "mixes_meat_and_dairy", vegan: "
 const instance = (profileId: keyof typeof HOLDS, confirmation: "confirmed" | "unconfirmed" = "confirmed", facet: string = HOLDS[profileId]) =>
   ({ profileId, source: "user_stated", confirmedAt: "2026-10-01T00:00:00Z", rules: [{ facet, confirmation }], options: {} });
 const answered = () => waitFor(() => expect(fetch).toHaveBeenCalled()).then(() => new Promise((r) => setTimeout(r, 20)));
+
+// The picker adds these one rule at a time; this builds what the save route stores for each.
+it.each([["halal", "blood_product"], ["kosher", "fish_without_fins_scales"], ["kosher", "mixes_meat_and_dairy"]])(
+  "a picker-added %s profile with %s on holds a plain food and gets the note", (id, facet) => {
+    const built = buildProfileInstance(profileDefinition(id)!, {
+      source: "user_stated", confirmedAt: new Date().toISOString(), confirmations: [{ facet, confirmed: true }],
+    });
+    expect(holdingProfileIds([built])).toEqual([id]);
+    const marks = activeConfirmedHardMarks({ asOf: new Date(), items: built.rules }, { foodName: "cooked white rice" });
+    expect(marks.map((m) => m.outcome)).toEqual(["unknown"]);
+  });
 
 describe.each(["halal", "kosher"] as const)("the %s profile, with no diet flag", (id) => {
   it("is explained under a held coach answer and under empty recipe results", async () => {
