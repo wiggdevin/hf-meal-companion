@@ -242,7 +242,8 @@ export async function persistCompletedOnboarding(
 ): Promise<CompletedOnboardingResult> {
   const h = accountHandle();
   const saved = options.opened && await mirroredProfile();
-  if (options.opened && saved) ({ base, state } = onSavedProfile(base, state, options.opened, saved));
+  // A row with no onboardedAt is only what a later write filled in, so its empty fields are not the account's.
+  if (options.opened && saved?.onboardedAt) ({ base, state } = onSavedProfile(base, state, options.opened, saved));
   const deferStamp = options.deferStamp === true;
   const conditions = safetyConditionEntries(safety);
   const round = eligibilityFromSafetyAnswers(safety);

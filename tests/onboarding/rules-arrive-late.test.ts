@@ -9,6 +9,7 @@ import { dietAsEdited, loadOnboardingSettings, persistCompletedOnboarding, persi
 import { createOnboardingState, onboardingReducer, type OnboardingAction, type OnboardingState } from "@/lib/profile/onboarding-state";
 import { defaultStore, loadStore, saveStore, setOnSave } from "@/lib/store";
 import { pullChanges, pushOutbox } from "@/lib/sync/client";
+import { captureTimeZone } from "@/lib/sync/settings";
 import { casServer, FRESH_SETTINGS, serverFetch } from "@/tests/body/cas-server-fixture";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { USER_A, USER_B } from "@/tests/sync/_fixtures";
@@ -240,6 +241,15 @@ describe("a profile changed on another phone while the editor is open", () => {
     await save(base, onboardingReducer(state, { type: "edit_body", key: "heightCm", value: "160" }));
     await sync(server);
     expect(server.row()).toMatchObject({ ...THEIRS, height_cm: 160 });
+  });
+
+  it("takes nothing from a row that only a partial writer filled since the editor opened", async () => {
+    saveStore({ ...defaultStore(), settings: { ...defaultStore().settings, heightCm: 165, sex: "female", birthYear: 1996,
+      weightKg: 60, activityLevel: "moderate", goal: "maintain", goalRateBpWeek: 0, onboardedAt: "2026-09-01T08:00:00.000Z" } });
+    const { base, state } = await open();
+    await captureTimeZone(h, "America/New_York");
+    await save(base, onboardingReducer(state, { type: "edit_body", key: "heightCm", value: "160" }));
+    expect(loadStore().settings).toMatchObject({ heightCm: 160, birthYear: 1996, activityLevel: "moderate", goal: "maintain" });
   });
 
   it("takes nothing from another account", async () => {
