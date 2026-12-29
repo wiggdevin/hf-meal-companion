@@ -11,14 +11,14 @@ const MEDICAL = /disease|disorder|syndrome|\bibs\b|\bibd\b|crohn|colitis|celiac|
 const FOODS: readonly [PreferenceFlag, string][] = [
   ["no_pork", "pork|bacon|ham|prosciutto|pig"], ["no_beef", "beef|steak|veal"],
   ["no_shellfish", "shellfish|shrimps?|prawns?|crabs?|lobsters?|scallops?|clams?|mussels?|oysters?"],
-  ["no_eggs", "eggs?"], ["no_soy", "soya?|tofu|edamame|tempeh"], ["no_peanuts", "peanuts?"],
+  ["no_eggs", "eggs?"], ["no_soy", "soya? ?beans?|soya?|tofu|edamame|tempeh"], ["no_peanuts", "peanuts?"],
 ];
-const BEFORE = "(?:no|without|avoid|avoiding|avoids|skip|skipping|exclude|excluding|allergic to|allergy to|intolerant to|"
+const BEFORE = "(?:no|without|avoid|avoiding|avoids|skip|skipping|exclude|excluding|allergic to|allergy to|(?<!(?:\\bno |n'?t have |\\bnot have )(?:known |food |any )?)allergies to|intolerant to|"
   + "can'?t (?:eat|have|do|touch)|cannot (?:eat|have)|can not (?:eat|have)|don'?t (?:eat|have)|do not (?:eat|have)|"
   + "won'?t (?:eat|have)|never (?:eat|have)|not eating|stay away from|staying away from|cut out|cutting out)";
 const PRACTICES: readonly [PreferenceFlag, RegExp][] = [
   ["vegan", /\bvegan\b|plant-? ?based|no animal products/],
-  ["vegetarian", /\bvegetarian\b|\bveggie\b(?! burgers?)|\b(no|without) meat\b|\bdon'?t eat meat\b|\bmeat-? ?free\b|\bmeatless\b/],
+  ["vegetarian", /\bvegetarian\b|\bveggie\b(?! burgers?)|\b(no|without) meat\b|\b(don'?t|do not) eat meat\b|\bmeat-? ?free\b|\bmeatless\b/],
   ["pescatarian", /\bpesc[ae]tarian\b|\bonly (eat )?fish\b|\bfish but no (other )?meat\b|\bno meat (except|but) fish\b/],
   ["low_fodmap", /\blow[- ]?fodmap\b/], ["halal", /\bhalal\b/], ["kosher", /\bkosher\b/],
 ];
