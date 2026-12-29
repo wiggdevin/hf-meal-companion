@@ -113,8 +113,8 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
   // A queued restore of a star still stands, so the screen keeps what the last tap left there. A phone without the row takes the server's.
   if (op.kind === "restore" && held && FAVORITES.has(op.entity)) merged.deleted_at = mirror.deleted_at ?? null;
   for (const col of SERVER_OWNED) delete clean[col];
-  // The merged row may carry an older tap time than the last tap folded into this op.
-  if (op.entity === "favorites_foods") Object.assign(clean, tapOf(folded.at(-1) ?? op));
+  // The merged row may carry an older tap time than this op's own, or one for an op that was queued without any.
+  if (op.entity === "favorites_foods") { delete clean.tap_at; Object.assign(clean, tapOf(folded.at(-1) ?? op)); }
   // Water's next tap takes its base from the mirror, so it must queue behind this op, not beside it.
   const rev = result.current_rev + (op.entity === "water_log" ? 1 : 0);
   return { op: rebaseOp(wireOp(op), clean, result.current_rev), retire: folded.map((o) => o.op_id), mirror: { ...merged, rev }, seen };

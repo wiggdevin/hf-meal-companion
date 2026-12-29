@@ -87,4 +87,14 @@ describe("favorite taps made on two phones (LOG-15)", () => {
     await reconnect();
     expect(await state()).toEqual({ account: "on", screen: "on", queued: 0 });
   });
+  it("adds no tap time to a rebased op that was queued without one, though the row on the phone has it", async () => {
+    // One pass: the star is applied but not yet pulled back, so the phone's row still holds its tap time.
+    await tap(true, 1); await syncPass(h, server, 1);
+    await tap(false, 10);
+    const [op] = await allOps(h);
+    await putOp(h, { ...op, payload: {} });
+    otherPhone("delete", 3); otherPhone("restore", 4);
+    await reconnect();
+    expect(await state()).toEqual({ account: "off", screen: "off", queued: 0 });
+  });
 });
