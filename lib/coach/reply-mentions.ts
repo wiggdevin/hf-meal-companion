@@ -76,7 +76,7 @@ export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
   spellings(phrase).some((form) => names.has(form));
 
 /** What can stand behind the name of a food. In "peanut butter fudge" the name goes on, and it is another food. */
-const NAME_ENDS = "(?! (?!(?:a|an|the|and|or|but|is|are|was|has|have|with|in|into|on|onto|for|from|to|as|at|it|if|so|too|then|than|instead|goes|works|fits|by|you|your|now|also|well|here|there|gives|adds|makes|would|can|will|that)\\b)[a-z])";
+const NAME_ENDS = "(?![^\\S\\n]+(?!(?:a|an|the|and|or|but|is|are|was|has|have|with|in|into|on|onto|for|from|to|as|at|it|if|so|too|then|than|instead|goes|works|fits|by|you|your|now|also|well|here|there|gives|adds|makes|would|can|will|that)\\b)[a-z])";
 /**
  * "Oat milk" is no milk, and "peanut butter" is no butter. Such a name is looked up as itself, so there its last word is no food of its own.
  * The first word still is, for a person who avoids oats or peanuts. "Goat milk" stays milk, and so does the milk
