@@ -26,8 +26,10 @@ const PLANT_BRACKET = String.raw`\((?=[^()]*\b(?:${PLANTS})\b)(?:(?:${PLANTS}|or
 const ITEM_ENDS = String.raw`[*†‡]*\s*(?:${PLANT_BRACKET}\s*)?(?:[,;)\]]|\.(?!\d)|$)`;
 /** "Rice milk (whole)" or "cocoa butterfat" can be a lost comma, so only a phrase that ends its item stays together. */
 const LOST_COMMA = new RegExp(String.raw`\s+(?=(?:milk|butter|cream)(?!${ITEM_ENDS}))`, "gi");
+/** A line break inside a statement: a joining word stands on one side of it. */
+const WRAP = String.raw`(?<=\b(?:for|on|a|an|the|or|and|to|with|of)[^\S\n]*)\n|\n(?=[^\S\n]*(?:on|or|and|with)\b)`;
 /** "Unsuitable for gluten-free diets" names gluten; "Unsuitable for vegans, gluten free" does not, so this gap stays inside one statement. */
-const NOT_GLUTEN_FREE = /(?:(?:\b(?:not|cannot|never)|n['’]t)\b[^.;]*?|\bunsuitable\b(?:(?!\bsuitable\b)[^.,;–—\n])*?|\bnon[\s-]+)\bgluten(?=[\s-]free)|\bgluten(?=[\s-]free(?:[\w-]|\s+range))/gi;
+const NOT_GLUTEN_FREE = new RegExp(String.raw`(?:(?:\b(?:not|cannot|never)|n['’]t)\b[^.;]*?|\bunsuitable\b(?:(?!\bsuitable\b)(?:[^.,;–—\n]|${WRAP}))*?|\bnon[\s-]+)\bgluten(?=[\s-]free)|\bgluten(?=[\s-]free(?:[\w-]|\s+range))`, "gi");
 
 /** Reads a label with the app's own allergen words, so cocoa butter and coconut milk are not dairy here either. */
 export function allergenTagsFromIngredients(text: string | undefined | null): string[] | null {

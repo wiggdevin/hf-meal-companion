@@ -62,6 +62,9 @@ it.each([
   "Oats, honey. This product is not gluten free.", "Oats, honey. Not gluten-free.", "Oats, honey. May not be gluten free.", "Oats, honey. This isn't gluten free.",
   "Oats, honey. Cannot be called gluten free.", "Oats, honey. Non gluten free.", "Oats, honey. Never gluten-free.", "Oats, honey. NOT GLUTEN FREE.",
   "Oats, honey. Unsuitable for gluten-free diets.", "Oats, honey. Unsuitable for people on a gluten-free or wheat-free diet.", "Oats, honey. UNSUITABLE FOR A GLUTEN FREE DIET.",
+  // The statement wraps over two lines of the label.
+  "Oats, honey. Unsuitable for people on a\ngluten-free diet.", "Oats, honey. Unsuitable for people with coeliac disease or\r\non a gluten-free diet.",
+  "Oats, honey. UNSUITABLE FOR PEOPLE\nON A GLUTEN FREE DIET.", "Oats, honey. Unsuitable for\n gluten-free diets.", "Oats, honey. Unsuitable for people who follow\nor need a gluten-free diet.",
 ])("gluten in %s is named", async (text) => {
   expect(await read("gluten", text)).toEqual([...BLOCKED, ["gluten"]]);
 });
