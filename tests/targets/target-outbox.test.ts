@@ -189,11 +189,11 @@ describe("a weigh-in and a target that was changed elsewhere", () => {
     expect(bodies(sent)).toEqual([{ ...body, expectedActiveId: null }]);
     expect(loadStore().settings.activeTargetProfile).toMatchObject({ id: REV_1 });
   });
-  it("leaves the phone's target alone when the server refuses without sending one", async () => {
+  it("ends a waiting weigh-in, and leaves the phone's target, when the server refuses without sending one", async () => {
     await q60();
     const before = loadStore().settings;
     const refused = jRes({ error: "own_target", message: "Kept." }, 409);
-    await expect(drain(h, { fetchImpl: refused })).resolves.toEqual({ posted: 0, pending: 1 });
+    await expect(drain(h, { fetchImpl: refused })).resolves.toEqual({ posted: 0, pending: 0 });
     expect([refused.mock.calls.length, loadStore().settings]).toEqual([1, before]);
   });
   it("joins the newer target, with no first target to undo to, when it was made with none in force", async () => {

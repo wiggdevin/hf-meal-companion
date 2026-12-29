@@ -71,6 +71,15 @@ describe("a weigh-in and the person's own target", () => {
     await expect(drainPendingTargetRevisions(a, { fetchImpl: replay })).resolves.toEqual({ posted: 1, pending: 0 });
     expect([replay.mock.calls.length, loadStore().settings.activeTargetProfile?.id, await readPendingTargetRevisions(a)]).toEqual([1, own.id, []]);
   });
+  it("says the own target was kept when the server cannot send it", async () => {
+    onPhone(DERIVED);
+    const refused = vi.fn<typeof fetch>(async (url) => String(url).startsWith("/api/targets")
+      ? Response.json({ error: "own_target", message: "Your own target was kept." }, { status: 409 })
+      : Response.json({ kg: 77.111, sampleId: "s" }));
+    expect(await weigh(refused)).toEqual({ ok: true, partial: "targets", previousTargetRevisionId: null,
+      message: "Weight saved. Your targets were not changed: Your own target was kept." });
+    expect(await readPendingTargetRevisions(bindAccount(TEST_USER))).toEqual([]);
+  });
   it("still says the formula target will refresh when its update cannot be sent", async () => {
     onPhone(DERIVED);
     expect(await weigh(targetsDown)).toMatchObject({ partial: "targets", message: TARGETS_PARTIAL_MESSAGE });
