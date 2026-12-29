@@ -17,6 +17,7 @@ import { proposeDraft } from "@/lib/server/capture";
 import { accountClock } from "@/lib/server/day-context";
 import { stampCapture } from "@/lib/capture/draft-eaten-at";
 import { HttpError } from "@/lib/server/auth";
+import { rulesRevision, withCurrentVerdicts } from "@/lib/server/stale-drafts";
 import { mergeScannedAllergenFacts, policyEvidence, readScannedAllergenSources, scannedAllergenTags }
   from "@/lib/server/barcode-policy";
 import { attributionFor, otherAvoidMarks, policyCategoriesOf, type CatalogSource } from "@/lib/server/catalog";
@@ -121,7 +122,7 @@ function capturePolicy(draft: ReturnType<typeof proposeDraftSchema.parse>): LogD
 
 async function persistReply(
   client: SupabaseClient, admin: SupabaseClient, userId: string, req: AttachmentTurnRequest,
-  deps: AttachmentTurnDeps, content: string, attachMs: number, block?: LogDraftBlockV1,
+  deps: AttachmentTurnDeps, content: string, attachMs: number, block?: LogDraftBlockV1, rulesRev: number | null = null,
 ): Promise<CoachTurnResponse> {
   const threadId = await resolveThread(client, userId, req.threadId, deps.newId);
   const seq = await nextSeq(client, threadId);
@@ -134,7 +135,7 @@ async function persistReply(
   const attachedBlock = block ? { ...block, draft: attachDeterministicSanity(block.draft, { deterministic: deterministicSanity, typical: typicalServingSuggestion }) } : undefined;
   const provenance = !block || block.source === "barcode" ? BY_APP : parseProvenance((block.draft as { provenance?: unknown }).provenance) ?? byModel();
   let assistantRow: MessageRow & { created_at: string } = { ...base, id: deps.newId(), role: "assistant", content, seq: seq + 1,
-    tool_calls: attachedBlock ? { blocks: [attachedBlock], provenance } : { provenance }, policy_checks: [], deflected: false, model_id: null, ai_call_id: null };
+    tool_calls: attachedBlock ? { blocks: [attachedBlock], provenance, ...(rulesRev === null ? {} : { rulesRev }) } : { provenance }, policy_checks: [], deflected: false, model_id: null, ai_call_id: null };
   const replyStartedAt = deps.now();
   if (deps.saveBy !== undefined && Date.now() >= deps.saveBy) throw new HttpError(503, "timeout", `${ASSISTANT_NAME} did not answer in time. Try again.`);
   const [savedUser, savedAssistant] = await persist(client, threadId, [userRow, assistantRow], req.threadId === null ? canonical : null, undefined, "chat", admin);
@@ -163,7 +164,7 @@ export async function runAttachmentTurn(
   const stored = await loadTurnPair(client, userId, req.messageId,
     { scope: { threadId: req.threadId, kind: "chat" }, chatOnly: true, strictRead: true });
   if (stored) {
-    const messages = stored.messages.map(toMessageView);
+    const messages = (await withCurrentVerdicts(client, userId, stored.messages)).map(toMessageView);
     const assistant = messages.find((m) => m.role === "assistant");
     const provenance = assistant ? assistant.provenance : BY_APP;
     return {
@@ -179,6 +180,8 @@ export async function runAttachmentTurn(
   const slotField = req.attachment.slot ? { slot: req.attachment.slot } : {};
   const start = deps.now();
   const clockTz = accountClock(req, start).tz;
+  // Read before any rule is: a change while the card is judged leaves an older stamp, never a newer one.
+  const rulesRev = await rulesRevision(client, userId);
   const makeBlock = ({ draft, policy }: Pick<LogDraftBlockV1, "draft" | "policy">, stamp: ReturnType<typeof stampCapture>): LogDraftBlockV1 => ({
     kind: "log_draft", v: 1, id: deps.newId(), localDate: req.attachment.localDate, ...stamp, ...slotField,
     ...(req.attachment.kind === "barcode" ? { source: "barcode" as const } : { source: "capture" as const, method: req.attachment.method }),
@@ -188,7 +191,7 @@ export async function runAttachmentTurn(
     const stamp = stampCapture(req.attachment, req.attachment.scannedAt, clockTz, start);
     const checked = await barcodeDraft(client, userId, req.attachment);
     return persistReply(client, admin, userId, req, deps,
-      "Here's what I found — check the portion and log it.", elapsed(start, deps.now), makeBlock(checked, stamp));
+      "Here's what I found — check the portion and log it.", elapsed(start, deps.now), makeBlock(checked, stamp), rulesRev);
   }
   if (!req.attachment.mediaPath.startsWith(`media/${userId}/`)) {
     throw new HttpError(400, "attachment_mismatch", "That photo is not available for this account.");
@@ -202,7 +205,7 @@ export async function runAttachmentTurn(
     const draft = proposeDraftSchema.parse(proposed);
     return persistReply(client, admin, userId, req, deps,
       "Here's what I found — check it and log it.", elapsed(start, deps.now),
-      makeBlock({ draft, policy: capturePolicy(draft) }, stamp));
+      makeBlock({ draft, policy: capturePolicy(draft) }, stamp), rulesRev);
   } catch (error) {
     if (error instanceof HttpError && error.code !== "provider_unavailable" && error.code !== "schema_invalid") throw error;
     logErr("coach capture attachment failed", error);
