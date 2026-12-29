@@ -183,6 +183,16 @@ describe("Undo puts back only the target that its card replaced", () => {
     expect([lbOf(), revisions.length]).toEqual([undefined, written]);
   });
 
+  it("keeps a macro split set by hand after a card saved before it kept what it wrote", async () => {
+    const manual = (fat: number) => ({ source: "manual" as const, inputs: { ...latest().inputs!, formulaName: "manual-macro-v1" }, training: { ...latest().training, fat } });
+    pull(elsewhere(manual(50)));
+    const { choices: _c, targets: _t, made: _m, ...old } = await weigh(60);
+    void _c; void _t; void _m;
+    pull(elsewhere(manual(99)));
+    await undoLogWeight(old, ctx).catch(() => {});
+    expect(latest().training.fat).toBe(99);
+  });
+
   it("keeps a target set by hand while the Undo waits on the network", async () => {
     const weighed = await weigh(60);
     let tapped = false;

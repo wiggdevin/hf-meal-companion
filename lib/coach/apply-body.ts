@@ -7,6 +7,7 @@ import { replayId } from "@/lib/coach/replay";
 import { leadOn, targetsBefore } from "@/lib/coach/undone-weights";
 import { drainWeighIns, dropWeighIn, saveWeighIn } from "@/lib/health/weigh-in-client";
 import { LB_PER_KG, lbToKg } from "@/lib/health/units";
+import { TARGET_FORMULA_NAME } from "@/lib/profile/derive";
 import { isProfileComplete } from "@/lib/profile/energy";
 import { targetDayFor } from "@/lib/targets/revision";
 import { getDay, loadStore, saveStore, updateDay } from "@/lib/store";
@@ -53,12 +54,14 @@ const isNewestWeight = (lb: number, today: string): boolean => {
   const newest = Object.values(loadStore().days).filter((d) => typeof d.weightLb === "number" && d.date <= today).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
   return newest?.weightLb !== undefined && Math.abs(newest.weightLb - lb) < 0.001;
 };
-/** The targets now and `id` differ by the weight alone: the same pins and choices, and both from the formula. */
+/** The targets now and `id` differ by the weight alone: both from the formula, with the same pins and choices. */
 const onlyWeightApart = (id: string): boolean => {
   const { activeTargetProfile: now, targetHistory } = loadStore().settings, then = targetHistory?.find((r) => r.id === id);
-  const rest = (r: NonNullable<typeof then>) => JSON.stringify([r.source === "proposal", r.pins, r.inputs.formulaName, r.inputs.activity, r.inputs.goal,
-    r.inputs.goalRateBpWeek, r.inputs.trainingWeekdays]);
-  return !!then && !!now && "pins" in now && rest(now as NonNullable<typeof then>) === rest(then);
+  if (!then || !now || !("pins" in now)) return false;
+  const rest = (r: typeof then) => r.source === "proposal" || r.inputs.formulaName !== TARGET_FORMULA_NAME ? null
+    : JSON.stringify([r.pins, r.inputs.activity, r.inputs.goal, r.inputs.goalRateBpWeek, r.inputs.trainingWeekdays]);
+  const was = rest(then);
+  return was !== null && rest(now as typeof then) === was;
 };
 /**
  * What this card replaced, or null when it wrote nothing. A weigh-in that waited learns that only when it is sent. Without
