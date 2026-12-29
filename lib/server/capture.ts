@@ -20,7 +20,7 @@ import type { DraftItem, ProposeRequest, ProposeResponse } from "@/lib/capture/t
 import { stripImageMetadata, UnparseableImage } from "@/lib/media/strip-metadata";
 import { validateAudio, validateImage } from "@/lib/media/validate";
 import { isPackagedCatalogSource } from "@/lib/catalog/category-map";
-import { completenessText } from "@/lib/foods/catalog-ingredients";
+import { completenessText, statedTags } from "@/lib/foods/catalog-ingredients";
 import { allergenRule, deriveEvidence, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import type { ConstraintProfile, PolicyVerdict } from "@/lib/policy/constraints";
@@ -96,7 +96,7 @@ async function allergenTagsFor(client: SupabaseClient, revisionId: number) {
   if (rows.length === 0) return { tags: null, ingredientsText: null, verbatim: true, names: [] as string[] };
   const ingredientRows = rows.filter((r) => r.seq >= 1);
   const list = completenessText(ingredientRows);
-  return { tags: rows.flatMap((r) => r.allergen_tags ?? []), ingredientsText: list.text,
+  return { tags: [...rows.flatMap((r) => r.allergen_tags ?? []), ...statedTags(list)], ingredientsText: list.text,
     verbatim: list.verbatim, names: ingredientRows.map((r) => r.name).filter(Boolean) };
 }
 

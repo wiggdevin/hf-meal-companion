@@ -1,4 +1,4 @@
-import { looksLikeCompleteList } from "@/lib/policy/allergens";
+import { labelEvidence, looksLikeCompleteList, textNames } from "@/lib/policy/allergens";
 import type { FacetFoodIdentity } from "@/lib/foods/facet-keys";
 
 export type FacetWarmFood = {
@@ -28,6 +28,10 @@ export function completenessText(rows: readonly CatalogIngredientRow[]): Complet
     : { text: catalogIngredientsText(sorted), verbatim: false };
 }
 
+/** "dairy" when only the label's own statement gives it, "Contains soy milk egg". A joined list is no label and adds nothing. */
+export const statedTags = ({ text, verbatim }: CompletenessText): string[] =>
+  verbatim && !textNames("dairy", text) && labelEvidence(["dairy"], text).dairy.level === "listed" ? ["dairy"] : [];
+
 export function catalogWarmFood(row: CatalogWarmRow): FacetWarmFood {
   const portions = [...(row.catalog_portions ?? [])].sort((a, b) => Number(b.is_default) - Number(a.is_default) || a.seq - b.seq);
   const rows = row.catalog_ingredients ?? [];
@@ -38,6 +42,6 @@ export function catalogWarmFood(row: CatalogWarmRow): FacetWarmFood {
     ingredientsText: catalogIngredientsText(rows), category: row.category,
     serving: [row.prep_state, portions[0]?.description].filter(Boolean).join("; ") || null,
     labelComplete: looksLikeCompleteList(list.text, { verbatim: list.verbatim }),
-    allergenTags: [...new Set(rows.flatMap((ingredient) => ingredient.allergen_tags ?? []))],
+    allergenTags: [...new Set([...rows.flatMap((ingredient) => ingredient.allergen_tags ?? []), ...statedTags(list)])],
   };
 }
