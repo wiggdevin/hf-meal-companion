@@ -9,7 +9,7 @@ import { MacroFigure } from "@/components/nutrition/MacroText";
 import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 import RuleMark from "@/components/ui/RuleMark";
-import VerdictTags from "@/components/ui/VerdictTags";
+import VerdictTags, { addVerdict, type Verdict } from "@/components/ui/VerdictTags";
 import { lineRuleMarks } from "@/components/SlotRuleMarks";
 import { dbFood } from "@/lib/food-db";
 import { componentFor, type Food } from "@/lib/foods";
@@ -38,6 +38,7 @@ export default function EditSlotSheet({
   const [picking, setPicking] = useState<"add" | number | null>(null);
   const [pending, setPending] = useState<{ name: string; per100g: Per100g; grams: number; offPlan: string[]; unverified?: boolean } | null>(null);
   const [ui, setUi] = useState({ note: note ?? "", time: time ?? "", wheel: false, lookupFailed: false, saving: false, saveError: null as string | null });
+  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const timeId = useId(), markId = useId(), dismissed = useRef(false);
   const marks = lineRuleMarks({ components: planned, componentRuleMarks: ruleMarks, eaten: replaced !== undefined }, working);
   const dismiss = () => { dismissed.current = true; onClose(); };
@@ -54,7 +55,8 @@ export default function EditSlotSheet({
   if (!open) return null;
   const total = sumComponents(working), difference = slotDifference(total, target);
   const line = pending && completeComponentFromCatalog(pending.name, pending.per100g, pending.grams);
-  const place = (next: FoodComponent) => {
+  const place = (next: FoodComponent, verdict?: Verdict) => {
+    if (verdict) setVerdicts((v) => addVerdict(v, next.name, verdict));
     setWorking((w) => (picking === "add" || picking === null ? addComponent(w, next) : replaceComponent(w, picking, next)));
     setPicking(null); setPending(null);
   };
@@ -62,7 +64,7 @@ export default function EditSlotSheet({
     setUi((u) => ({ ...u, lookupFailed: false }));
     if (row.offline) {
       const mine = row.offlineSource === "mine", food = mine ? undefined : dbFood(row.offlineFoodId ?? "");
-      if (mine && foods[row.offlineFoodId ?? ""]) place(componentFor(foods[row.offlineFoodId ?? ""], 1));
+      if (mine && foods[row.offlineFoodId ?? ""]) place(componentFor(foods[row.offlineFoodId ?? ""], 1), row);
       else if (food) setPending({ name: food.name, per100g: { protein: food.per100g.protein, carbohydrate: food.per100g.carbs, fat_total: food.per100g.fat, energy_kcal: food.per100g.kcal },
         grams: servingOfDbFood(food).defaultPortion?.grams ?? 100, offPlan: row.offPlan, unverified: row.unverified });
       else setUi((u) => ({ ...u, lookupFailed: true }));
@@ -88,7 +90,7 @@ export default function EditSlotSheet({
               onChange={(e) => { const g = Number(e.target.value.replace(/[^0-9.]/g, "")); setPending({ ...pending, grams: Number.isFinite(g) ? g : 0 }); }} />
             <span className={META}>grams</span>{line && <span className={META}>· {Math.round(line.macros.kcal)} kcal</span>}
           </div>
-          {line ? <Button variant="primary" size="lg" block onClick={() => place(line)}>That is what I had</Button>
+          {line ? <Button variant="primary" size="lg" block onClick={() => place(line, pending)}>That is what I had</Button>
             : <Notice tone="error" title="This food is missing some nutrition numbers. Pick another." />}
           <Button block onClick={() => setPending(null)}>Pick something else</Button>
         </> : picking !== null ? <>
@@ -127,11 +129,13 @@ export default function EditSlotSheet({
             {working.map((c, i) => (
               <div key={`${c.name}-${i}`} className="flex items-center gap-2">
                 <StepBtn ariaLabel={c.qty > 1 ? `One less ${c.name}` : `Take ${c.name} off`} onClick={() => setWorking((w) => stepComponent(w, i, -1))}>−</StepBtn>
-                <button type="button" aria-label={`Change ${c.name}`} aria-describedby={marks[i] ? `${markId}-${i}` : undefined}
+                <button type="button" aria-label={`Change ${c.name}`} aria-describedby={marks[i] || verdicts[c.name] ? `${markId}-${i}` : undefined}
                   onClick={() => setPicking(i)} className={`tap flex min-w-0 flex-1 flex-col gap-0.5 px-3.5 py-2.5 text-left ${ROW}`}>
                   <span className="truncate text-caption font-normal">{c.name}</span>
                   <span className={`truncate tabular-nums ${META}`}>{fmtQty(c.qty)} {c.unit} · {Math.round(c.macros.kcal)} kcal</span>
-                  {marks[i] && <span id={`${markId}-${i}`} className="pt-1"><RuleMark mark={marks[i]} /></span>}
+                  {(marks[i] || verdicts[c.name]) && <span id={`${markId}-${i}`} className="flex flex-wrap gap-1.5 pt-1 empty:hidden">
+                    <RuleMark mark={marks[i]} />{verdicts[c.name] && <VerdictTags {...verdicts[c.name]} />}
+                  </span>}
                 </button>
                 <StepBtn ariaLabel={`One more ${c.name}`} onClick={() => setWorking((w) => stepComponent(w, i, 1))}>+</StepBtn>
               </div>

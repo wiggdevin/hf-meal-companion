@@ -145,3 +145,28 @@ it("keeps the stricter verdict when a later pick has the same name", async () =>
   await screen.findAllByText("Not verified");
   expect(screen.getAllByText("off-plan: dairy").length).toBeGreaterThan(0);
 });
+
+describe("the slot editor's list of what was had", () => {
+  const OATS = { id: "m1", name: "Home oats", role: "carb", unit: "cup", perUnit: { protein: 5, carbs: 27, fat: 3 },
+    status: "eats", updatedAt: "2026-01-01T00:00:00Z" } as const;
+  const add = (foods: Record<string, typeof OATS> = {}) => {
+    render(<EditSlotSheet open label="Coffee" planned={[ESPRESSO]} override={undefined} target={undefined}
+      foods={foods} onSave={vi.fn()} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Add something/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Result" }));
+  };
+
+  it("marks an own food placed straight from an offline result", () => {
+    state.row = { ...OFFLINE, offlineSource: "mine", offlineFoodId: "m1" };
+    add({ m1: OATS });
+    expect(screen.getByRole("button", { name: "Change Home oats" })).toBeTruthy();
+    expect(screen.getByText("Not verified")).toBeTruthy();
+  });
+
+  it("keeps the off-plan words after the grams step", async () => {
+    add();
+    fireEvent.click(await screen.findByRole("button", { name: "That is what I had" }));
+    expect(screen.getByRole("button", { name: "Change Milk" })).toBeTruthy();
+    expect(screen.getByText("off-plan: dairy")).toBeTruthy();
+  });
+});
