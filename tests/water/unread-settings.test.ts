@@ -85,6 +85,13 @@ it("still saves offline once the settings were read", async () => {
   expect(await saved()).toMatchObject(GOAL);
 });
 
+it.each([["goal", goal, GOAL], ["unit", unit, UNIT]] as const)("keeps a damaged list of diet rules on the server when the %s changes", async (_name, edit, want) => {
+  server = new FakeSyncServer(); server.seed("user_settings", "settings", { ...SAVED, diet_prefs: { ...DIET, flags: "vegan" } });
+  online(true);
+  await edit();
+  expect(await saved()).toMatchObject({ ...want, diet_prefs: { ...want.diet_prefs, flags: "vegan" } });
+});
+
 it("saves the first goal of an account that has no settings", async () => {
   server = new FakeSyncServer(); online(true);
   await goal();
