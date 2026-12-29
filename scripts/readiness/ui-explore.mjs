@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { redact, serverEnv } from "./jados-journey.lib.mjs";
 import { assertPortFree, cleanupFixtures, loadPlaywright, localStack, sql, stopServer, userIdFor } from "./jados-journey.stack.mjs";
 import { btn, collapse, goto, onboard, planRecipe, signOut, signUp, tap, todayFacts } from "./jados-journey.ui.mjs";
+import { bombadilArgs, countStates } from "./ui-explore.lib.mjs";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SCREENS = ["/", "/shop", "/train", "/community", "/week", "/foods", "/recipes", "/coach", "/settings"];
 const WIDTHS = [{ name: "phone", width: 390, height: 844 }, { name: "desktop", width: 1280, height: 800 }];
@@ -93,16 +94,13 @@ async function explore({ chromium, stack, screen, size, output, address }) {
     await ctx.addInitScript(recordFailures, { avoided: facts.avoided, otherAccount: [facts.before, PRIVATE_LINE],
       switchedOff: SWITCHED_OFF });
     await page.goto("about:blank");
-    const args = ["browser", "test-external", "--remote-debugger", `http://127.0.0.1:${DEBUG_PORT}`, "--create-target",
-      "--exit-on-violation", `--time-limit=${time}`, `--width=${size.width}`, `--height=${size.height}`,
-      `--output-path=${output}`, `${ORIGIN}${screen}`, "tests/explore/jados.spec.ts"];
+    const args = bombadilArgs({ debugPort: DEBUG_PORT, time, size, output, url: `${ORIGIN}${screen}` });
     const started = Date.now(), { PATH, HOME, TMPDIR } = process.env;
-    const child = spawn(join(ROOT, "node_modules/.bin/bombadil"), args,
+    const bombadil = join(ROOT, "node_modules/.bin/bombadil"), child = spawn(bombadil, args,
       { cwd: ROOT, env: { PATH, HOME, TMPDIR }, stdio: ["ignore", "pipe", "pipe"] });
     let said = ""; for (const s of [child.stdout, child.stderr]) s.on("data", (d) => { said += String(d); });
     const code = await new Promise((done) => child.on("close", done)); writeFileSync(join(output, "bombadil.log"), redact(said));
-    const trace = join(output, "trace.jsonl");
-    const states = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").filter(Boolean).length : 0;
+    const states = countStates(bombadil, output);
     return { screen, width: size.name, code, states, seconds: Math.round((Date.now() - started) / 1000),
       avoided: facts.avoided, refused, output };
   } finally { await ctx.close().catch(() => {}); rmSync(profile, { recursive: true, force: true }); } }

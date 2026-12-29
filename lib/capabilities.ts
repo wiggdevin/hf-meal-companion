@@ -23,8 +23,9 @@ export function readAppCapabilities(env: CapabilityEnv): AppCapabilities {
     coach: coachEnabled(env),
     scan: enabled(env.FEATURE_SCAN ?? env.NEXT_PUBLIC_FEATURE_SCAN),
     captureMethods: enabledMethods(env.CAPTURE_METHODS ?? ""),
-    device: { enabled: healthEnabled, ouraConfigured: healthEnabled &&
-      Boolean(env.OURA_CLIENT_ID && env.OURA_CLIENT_SECRET && env.OURA_REDIRECT_URI) },
+    // Connect Oura follows the start route's own flag test (any non-empty value), not the device setup's.
+    device: { enabled: healthEnabled, ouraConfigured: Boolean(env.HEALTH_INGEST_ENABLED &&
+      env.OURA_CLIENT_ID && env.OURA_CLIENT_SECRET && env.OURA_REDIRECT_URI) },
     ...(membershipEnabled(env) && { membership: true as const }),
     ...(householdEnabled(env) && { household: true as const }),
   };
