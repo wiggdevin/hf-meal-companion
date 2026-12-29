@@ -33,10 +33,10 @@ const ALCOHOL_UNCERTAIN = split("natural|artificial|flavor|flavour|flavors|flavo
 /** Brewed foods: the alcohol forms in the making, so the label never lists it. A plural and a hyphen count too. */
 const BREWED_NAMES = split("cider|kombucha|kefir|kvass|mead|ales|lager|stout|porter|pilsner|pilsener|pils|hefeweizen|weissbier|witbier|altbier|schwarzbier|kellerbier|ipa|neipa|bock|doppelbock|maibock|weizenbock|eisbock|tripel|dubbel|gose|kolsch|lambic|barleywine|malt beverage|radler|shandy|shandie|hard seltzer|hard lemonade|makgeolli|pulque|tepache|soy sauce|soya sauce|soy-sauce|tamari|shoyu|miso|fermented|vanilla extract")
   .flatMap((word) => [word, `${word}s`]);
-/** "Hard seltzer", "Hard black cherry lemonade", "Spiked tea"; not "Hard soda bread", "Hard root beer candy" or "Hard boiled eggs, iced tea". */
+/** "Hard seltzer", "Hard black cherry lemonade", "Spiked tea", "Spiked coffee"; not "Hard soda bread", "Hard root beer candy" or "Hard boiled eggs, iced tea". */
 const FLAVOR = "(?:(?!boiled|cooked|chees|cand|pretzel|roll)[a-z]+ ){0,2}";
 const HARD_DRINK = new RegExp(`(?<![a-z])(?:(?:hard|spiked) ${FLAVOR}(?:seltzer|lemonade|limeade|iced? tea|soda|cola|root beer|ginger beer|ginger ale|sparkling water|punch|egg ?nog)`
-  + `|spiked ${FLAVOR}(?:tea|cocoa))s?(?![a-z]| (?:bread|biscuit|cracker|cand|barrel|drop))`);
+  + `|spiked ${FLAVOR}(?:tea|cocoa|coffee|latte|mocha|chai|cold brew))s?(?![a-z]| (?:bread|biscuit|cracker|cand|barrel|drop))`);
 const SEAFOOD_NAME_EXCLUSIONS = split("oyster mushrooms|oyster mushroom|crab apples|crab apple|crabapples|crabapple");
 type TextFacet = "meat" | "pork" | "beef" | "shellfish" | "fish_seafood" | "animal_product" | "alcohol";
 const RELATED_ALLERGENS: Record<TextFacet, readonly string[]> = {
