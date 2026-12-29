@@ -395,12 +395,18 @@ describe("a diet list with a choice that this app does not know", () => {
   it.each<[string, () => Promise<unknown>]>([
     ["only the text", () => editSettings(h, () => ({ diet_prefs: { flags: ["no_beef"], text: "y" } }))],
     ["no rules", () => setFlags([])],
-  ])("leaves a list mixed with other values as stored after a save of %s", async (_name, edit) => {
-    const server = casServer(withDiet(mixed));
-    await sync(server, 1);
+  ])("leaves a list mixed with other values as stored after a save of %s, also offline and after a switch", async (_name, edit) => {
+    const [a, b] = [casServer(withDiet(mixed)), casServer(withDiet(SAVED))];
+    h = await resetTestAccount(USER_A);
+    await sync(a, 1);
     await edit();
-    await sync(server);
-    expect((diet(server) as { flags: unknown }).flags).toEqual(mixed.flags);
+    await pushOutbox(h, { fetchFn: offline });
+    h = await resetTestAccount(USER_B);
+    await sync(b, 1);
+    expect(diet(b)).toEqual(SAVED);
+    h = await resetTestAccount(USER_A);
+    await later(() => sync(a));
+    expect((diet(a) as { flags: unknown }).flags).toEqual(mixed.flags);
   });
 
   it("keeps the names in a mixed list when a rule is added", async () => {
@@ -481,11 +487,17 @@ describe("a list changed before the saved settings were read", () => {
     ["takes back a pick that was added and taken off again", 4, ["southeast_asian", "mediterranean"], ["mediterranean"], ["italian", "mediterranean"]],
     ["takes back a pick made on the row this phone had read", 5, ["italian", "korean"], ["italian"], ["italian"]],
   ])("with two changes waiting, %s", async (_name, rev, first, second, cuisines) => {
-    const server = casServer({ ...stored, rev: 5 });
+    const [a, b] = [casServer({ ...stored, rev: 5 }), casServer(stored)];
+    h = await resetTestAccount(USER_A);
     await setCursor(h, 1);
     for (const picks of [first, second]) await enqueueLegacy(h, { ...stored, cuisines: picks }, { base_rev: rev });
-    await sync(server);
-    expect(server.row()?.cuisines).toEqual(cuisines);
+    await expect(pullChanges(h, undefined, { fetchFn: offline })).rejects.toThrow();
+    h = await resetTestAccount(USER_B);
+    await sync(b, 1);
+    expect(b.row()?.cuisines).toEqual(["italian"]);
+    h = await resetTestAccount(USER_A);
+    await sync(a);
+    expect(a.row()?.cuisines).toEqual(cuisines);
   });
 });
 
