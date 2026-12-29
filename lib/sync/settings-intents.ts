@@ -25,7 +25,7 @@ const SERVER_OWNED = new Set(["user_id", "rev", "seq", "created_at", "updated_at
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
-const strings = (v: unknown): string[] => (isStrArr(v) ? v : []);
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const isDelta = (d: unknown) => d === undefined || (isObj(d) && isStrArr(d.add) && isStrArr(d.remove));
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isServerWritable = (k: string) => k === "cuisines" || SUBKEYED.has(k);

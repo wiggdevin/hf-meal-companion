@@ -370,6 +370,29 @@ describe("a diet list that cannot be read", () => {
   });
 });
 
+describe("a diet list with a choice that this app does not know", () => {
+  const mixed = { flags: ["no_beef", 7], text: "x" };
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["only the text", () => editSettings(h, () => ({ diet_prefs: { flags: ["no_beef"], text: "y" } }))],
+    ["no rules", () => setFlags([])],
+  ])("leaves a list mixed with other values as stored after a save of %s", async (_name, edit) => {
+    const server = casServer(withDiet(mixed));
+    await sync(server, 1);
+    await edit();
+    await sync(server);
+    expect((diet(server) as { flags: unknown }).flags).toEqual(mixed.flags);
+  });
+
+  it("keeps the names in a mixed list when a rule is added", async () => {
+    const server = casServer(withDiet(mixed));
+    await sync(server, 1);
+    await setFlags(["no_beef", "no_eggs"]);
+    await sync(server);
+    expect((diet(server) as { flags: unknown }).flags).toEqual(["no_beef", "no_eggs"]);
+  });
+});
+
 describe("clearing every diet preference", () => {
   const clear = () => editSettings(h, () => ({ diet_prefs: null }));
 
