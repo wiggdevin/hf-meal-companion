@@ -55,7 +55,7 @@ export async function eligibleFoods(client: SupabaseClient, userId: string): Pro
   const avoidNames = await Promise.all([
     readAvoidNames(client, userId), avoidRefNames(client, userId, policy.profile.avoid_food_ref_ids),
   ]).catch(() => null);
-  if (evidence.status !== "ready" || !avoidNames) {
+  if ((evidence.status !== "ready" && !evidence.dietUnreadable) || !avoidNames) {
     return { eligibleRefIds: [], eligibleFoodIds: [], eligibleCatalogFoodIds: [], rulesRevision, excluded: unchecked(refIds, EVIDENCE_UNAVAILABLE) };
   }
   const families = avoidFamilies(avoidNames.flat());
@@ -71,7 +71,8 @@ export async function eligibleFoods(client: SupabaseClient, userId: string): Pro
       verdict.outcome === "blocked"
         ? excludedRef(ref.id, "blocked", verdict.reason ?? "is excluded by your food rules.", names.get(ref.id))
         : excludedRef(ref.id, "unknown", verdict.reason ?? "has not been verified against your food rules.", names.get(ref.id)))],
-    rulesRevision, preferenceFlags: [...evidence.preferenceFlags],
+    // No flags: every reader of this answer then holds what it has not seen blocked.
+    rulesRevision, ...(evidence.status === "ready" ? { preferenceFlags: [...evidence.preferenceFlags] } : {}),
     eligibleRefIds: allowed.map(({ ref }) => ref.id),
     eligibleFoodIds: [...new Set(allowed.flatMap(({ ref }) => { const id = ownFoodRow(ref, userId)?.id; return id ? [id] : []; }))],
     eligibleCatalogFoodIds: [...new Set(allowed.flatMap(({ ref }) => (ref.catalog_food_id !== null ? [ref.catalog_food_id] : [])))],

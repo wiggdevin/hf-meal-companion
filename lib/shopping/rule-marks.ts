@@ -17,7 +17,9 @@ import type { IngredientIdentity, ShoppingLine } from "./types";
 
 /** `said` holds the avoided foods' whole names: "Nuts, almonds", where `names` holds only "nuts". */
 export type ShoppingAvoid = { refIds: ReadonlySet<string>; names: ReadonlySet<string>; foodDbIds: ReadonlySet<string>; said?: readonly string[] };
-export type ShoppingEvidence = { status: "unavailable" } | { status: "ready"; preferenceFlags: readonly PolicyPreferenceFlag[]; facts: ReadonlyMap<string, SuggestionFoodEvidence> };
+type ReadEvidence = { status: "ready"; preferenceFlags: readonly PolicyPreferenceFlag[]; facts: ReadonlyMap<string, SuggestionFoodEvidence> };
+/** `known` is there when only the list of diet choices is damaged: what it still blocks stays blocked. */
+export type ShoppingEvidence = { status: "unavailable"; known?: ReadEvidence } | ReadEvidence;
 export type ShoppingRuleContext = { profile: ConstraintProfile | null; avoid: ShoppingAvoid | null; evidence: ShoppingEvidence };
 export const UNAVAILABLE_CONTEXT: ShoppingRuleContext = { profile: null, avoid: null, evidence: { status: "unavailable" } };
 export type MarkableSource = { ingredientName?: string | null; [key: string]: unknown };
@@ -104,6 +106,10 @@ function offeredMark(item: MarkableItem, name: string, texts: readonly string[],
 
 export function shoppingRuleMark(item: MarkableItem, context: ShoppingRuleContext): RuleMark | null {
   const name = displayName(item.name);
+  if (context.evidence.status === "unavailable" && context.evidence.known) {
+    const held = shoppingRuleMark(item, { ...context, evidence: context.evidence.known });
+    return held?.verdict === "blocked" ? held : unavailable(name);
+  }
   const foodRefId = item.identity?.foodRefId ?? null; const foodDbId = item.identity?.foodDbId ?? null;
   const profile = context.profile ?? EMPTY_PROFILE; const avoid = context.avoid ?? NO_AVOID;
   const flags = context.evidence.status === "ready" ? context.evidence.preferenceFlags : [];

@@ -66,7 +66,6 @@ export async function loadSuggestionEvidence(
     const extra = await revisionsById(admin, [...new Set(activeByRef.values())].filter((id) => !revisionIds.includes(id)));
     const revisionFor = (food: (typeof items)[number]) => food.catalogFoodRevisionId ?? activeByRef.get(food.foodRefId) ?? null;
     const { flags: preferenceFlags, readable } = dietMod.readDietFlags((settings.data as { diet_prefs?: unknown } | null)?.diet_prefs);
-    if (!readable) return unavailable();
     const neededFacets = [...new Set(["human_food" as const, ...(options.needsNoCook ? ["requires_preparation" as const] : []), ...facetRulesFor(preferenceFlags).map((r) => r.facet), ...(options.facets ?? [])])];
     const prefByRef = new Map(prefRows.map((row) => [row.food_ref_id, row]));
     const catalogPrepared = [...revisionRows, ...extra].map((row) => {
@@ -126,6 +125,7 @@ export async function loadSuggestionEvidence(
       const starter = await starterMod.verifiedStarterForUserFood(userId, item.row);
       byIdentity[suggestionFoodIdentity(matching)] = starter ? starterEvMod.starterSuggestionEvidence(starter, facts) : facts;
     }
+    if (!readable) return { status: "unavailable", preferenceFlags, byIdentity, dietUnreadable: true };
     return { status: "ready", preferenceFlags, byIdentity };
   } catch { return unavailable(); }
 }
