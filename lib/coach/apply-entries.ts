@@ -77,13 +77,20 @@ async function wireOfEntry(h: AccountHandle, entryId: string, entry: LoggedFood)
   };
 }
 
+/** The waiting record, unless the server has the entry: a record can outlive the send, and the row is right then. */
+async function stillWaiting(h: AccountHandle, entryId: string): Promise<DeferredPickedCommit | undefined> {
+  const held = await readDeferred(h, entryId);
+  if (!held || held.done) return undefined;
+  return typeof (await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined)?.rev === "number" ? undefined : held;
+}
+
 export async function applyDeleteEntry(action: Extract<CoachAction, { kind: "delete_entry" }>, ctx: ApplyContext): Promise<ApplyResult> {
   const h = ctx.account ?? accountHandle(), found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const wire = await wireOfEntry(h, action.entryId, found.entry);
   const stoodFor = wire.slot === "snack" ? undefined : stoodForMeal(getDay(found.date), wire.slot);
   let waiting: DeferredPickedCommit | undefined;
-  try { waiting = await readDeferred(h, action.entryId); } catch (e) { rethrowAccountChanged(e); }
+  try { waiting = await stillWaiting(h, action.entryId); } catch (e) { rethrowAccountChanged(e); }
   await unlogEntry(found.date, action.entryId, h);
   return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}), ...(waiting ? { waiting } : {}) } };
 }
@@ -173,7 +180,7 @@ export async function retime(h: AccountHandle, entryId: string, date: string, at
 /** The zone the entry is in now: of its waiting record, its queued write or its row, in that order. */
 async function zoneOf(h: AccountHandle, entryId: string): Promise<string | undefined> {
   try {
-    const held = await readDeferred(h, entryId);
+    const held = await stillWaiting(h, entryId);
     if (held) return held.edits?.tz ?? held.tz;
     const tz = latestQueued(await allOps(h), "log_entries", entryId)?.payload.tz
       ?? (await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined)?.tz;

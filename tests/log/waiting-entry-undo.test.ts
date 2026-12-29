@@ -9,8 +9,8 @@ import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
 import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
 import { resetFoodRefCache } from "@/lib/log-client";
-import { getDay, loadStore, saveStore } from "@/lib/store";
-import { allOps } from "@/lib/sync/idb";
+import { getDay, loadStore, saveStore, updateExtra } from "@/lib/store";
+import { allOps, getRow, putRow } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { makeFood } from "@/tests/today/_fixtures";
 
@@ -58,3 +58,35 @@ it("puts nothing into another account", async () => {
   await expect(undoDeleteEntry(token)).rejects.toThrow("cannot be put back");
   expect([await readAllDeferred(other), await allOps(other), extras()]).toEqual([[], [], []]);
 });
+
+/** The server took the meal, and removing its waiting record failed. */
+it.each([["marked done", false], ["with only a pulled row", true]])(
+  "sends a saved meal again under its new id when its record is left over, %s", async (_name, noMark) => {
+    const del = IDBObjectStore.prototype.delete, put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function (this: IDBObjectStore, key) {
+      if (key === `deferred_pick:${id}`) throw new DOMException("full", "QuotaExceededError");
+      return del.call(this, key);
+    });
+    if (noMark) vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if ((value as { done?: unknown } | null)?.done !== undefined) throw new DOMException("full", "QuotaExceededError");
+      return key === undefined ? put.call(this, value) : put.call(this, value, key);
+    });
+    const sent: LogCommitRequest[] = [];
+    const ok = (async (_u: unknown, init?: RequestInit) => {
+      const req = JSON.parse(String(init?.body)) as LogCommitRequest; sent.push(req);
+      return Response.json({ status: "ok", entry_id: req.entry_id, rev: 1, items: req.items.map((i) => ({ ...i, snapshot: {} })), totals: {} });
+    }) as unknown as typeof fetch;
+    await drainDeferredPicks(h, { mint: async () => REF, fetchImpl: ok });
+    expect([sent.length, (await getRow(h, "log_entries", id) as { rev?: number }).rev]).toEqual([1, 1]);
+    vi.restoreAllMocks(); vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The meal got a later time, as a sync from another phone brings it.
+    const later = "2026-11-02T18:45:00.000Z";
+    await putRow(h, "log_entries", id, { ...(await getRow(h, "log_entries", id) as object), eaten_at: later, rev: 2 });
+    updateExtra(DATE, id, { at: later });
+    const token = await remove();
+    vi.stubGlobal("fetch", ok);
+    await undoDeleteEntry(token);
+    await drainDeferredPicks(h, { mint: async () => REF, fetchImpl: ok });
+    const back = extras().map((e) => e.id);
+    expect([back.length, back[0] === id, sent.slice(1).map((r) => [r.entry_id, r.items[0].food_ref_id, r.eaten_at])]).toEqual([1, false, [[back[0], REF, later]]]);
+  });
