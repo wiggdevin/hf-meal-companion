@@ -78,7 +78,7 @@ const pulled = async () => {
   const full = storage(() => true);
   await drainDeferredPicks(h, { mint, fetchImpl: offline });
   full.mockRestore();
-  await putRow(h, "log_entries", id, { id, local_date: DATE, eaten_at: new Date(2026, 10, 2, 12, 0).toISOString(), tz: "UTC", slot: "meal-1", method: "search", note: "from the other phone", rev: 2, items: [] });
+  await putRow(h, "log_entries", id, { id, local_date: DATE, eaten_at: new Date(2026, 10, 2, 12, 0).toISOString(), tz: "UTC", slot: "meal-1", method: "search", note: "from the other phone", rev: 2, items: [{ id: "i1", food_ref_id: REF, seq: 0, grams: 100, unit: "g", snapshot: {} }] });
 };
 const marked = (async (url: unknown, init?: RequestInit) => {
   const body = await (await replay(url as string, init)).json() as object;
