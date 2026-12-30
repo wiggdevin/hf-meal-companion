@@ -125,6 +125,24 @@ describe("ComingMeals", () => {
     view(store, ids);
     expect(screen.getByRole("status").textContent).toContain("couldn't load");
     expect(rows()).toHaveLength(0);
+    for (const state of ["loading", "failed"] as const) {
+      cleanup();
+      expect(view(store, undefined, MONDAY, state).container.innerHTML).toBe("");
+    }
+  });
+
+  it("resolves again when the loader re-issues the same rows array", () => {
+    const { store, ids } = planned();
+    mocks.access = { ...mocks.access, enabled: true };
+    const selections = [recipe(THURSDAY)];
+    mocks.accepted = { ...mocks.accepted, accepted: { date: THURSDAY, rows: selections } };
+    const element = () => <ComingMeals store={store} weekDates={week(MONDAY)} today={DATE} eligible={{ state: "ready", ids }} />;
+    const { rerender } = render(element());
+    expect(rows()[2].textContent).toContain("Test grain bowl");
+    selections[0] = { ...selections[0], recipeName: "Renamed bowl" };
+    mocks.accepted = { ...mocks.accepted, accepted: { date: THURSDAY, rows: selections } };
+    rerender(element());
+    expect(rows()[2].textContent).toContain("Renamed bowl");
   });
 
   it("does not ask for recipes on a past week, and stops at Sunday", () => {

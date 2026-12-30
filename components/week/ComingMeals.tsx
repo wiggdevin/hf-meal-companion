@@ -28,24 +28,26 @@ export default function ComingMeals({ store, weekDates, today, eligible }: Props
   const access = useRecipeAccess();
   const { accepted, acceptedError, clearAccepted } = useAcceptedRecipes(centre, access.enabled && !past);
   useEffect(() => onAccountGone(() => clearAccepted()), [clearAccepted]);
-  const rows = accepted?.date === centre ? accepted.rows : null;
-  const waiting = past || !store || eligible.state !== "ready" || access.loading || (access.enabled && !rows);
+  // Held as the whole answer: the loader re-issues it, with the same rows, when the rules move.
+  const held = accepted?.date === centre ? accepted : null;
+  const ready = !past && store !== null && eligible.state === "ready" && !access.loading;
+  const waiting = !ready || (access.enabled && !held);
 
   const days = useMemo(() => {
     if (waiting || !store) return [];
     return weekDates.filter((date) => date >= today).flatMap((date) => {
       const day = resolveStripDay(store, date, {
-        eligibleFoodIds: eligible.ids, accepted: rows ? { date, rows } : null, recipeAccessEnabled: access.enabled,
+        eligibleFoodIds: eligible.ids, accepted: held ? { date, rows: held.rows } : null, recipeAccessEnabled: access.enabled,
         ruleReviewReady: store.settings.ruleReviewReady === true,
       });
       const meals = day.slots.flatMap((slot) => slot.meal && !slot.eaten
         ? [{ slot: slot.slot, label: slot.label, name: slot.meal.name, mark: plannedRuleMark(slot) }] : []);
       return meals.length ? [{ date, meals }] : [];
     });
-  }, [waiting, store, weekDates, today, eligible.ids, rows, access.enabled]);
+  }, [waiting, store, weekDates, today, eligible.ids, held, access.enabled]);
 
   // Without the accepted recipes a name could be wrong, so say so and name nothing.
-  if (!past && access.enabled && !rows && acceptedError) {
+  if (ready && access.enabled && !held && acceptedError) {
     return <p role="status" className="m-0 px-1 text-tiny font-normal text-muted">{acceptedError}</p>;
   }
   if (!days.length) return null;
