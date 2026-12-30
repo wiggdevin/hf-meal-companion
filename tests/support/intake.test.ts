@@ -56,3 +56,26 @@ it.each([["off", { MEMBERSHIP_ENABLED: "" }], ["in a preview", { VERCEL_ENV: "pr
     expect(insert.mock.calls).toEqual([[{ user_id: USER, message: MARKER, screen: "/foods", app_build: null }]]);
     expect(rpc).not.toHaveBeenCalled();
   });
+
+describe("one clear request per template", () => {
+  it.each([
+    "Please do not refund my payment.", "Do not cancel my subscription.", "I was not charged.",
+    "Where can I see my invoices? Please refund my payment.", "Where is my invoice and how do I cancel my subscription?",
+    "Where is my invoice? I need a lawyer.", "Where is my invoice? Please erase my data.",
+    "Where is my invoice? I have an allergy.", "Where is my invoice? I am not safe.",
+    "Where is my invoice?\u200b Do not refund my payment.", "Where is my invoice? I paid twice.",
+  ])("leaves ambiguous or sensitive text for a person (case %#)", async message => {
+    await expectJson(await post({ message }), 201);
+    expect(["unknown", "restricted"]).toContain(rpc.mock.calls[0][1].p_category);
+    expect(logged()).not.toContain(message);
+  });
+
+  it.each([
+    ["Where is my invoice?", "billing"], ["Where can I see my invoices?", "billing"],
+    ["How do I sign in?", "account_access"], ["The app crashes when I open it.", "technical"],
+    ["How do I cancel my membership?", "cancellation"],
+  ])("keeps one ordinary question answerable (case %#)", async (message, category) => {
+    await expectJson(await post({ message }), 201);
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_category: category, p_priority: "normal" });
+  });
+});

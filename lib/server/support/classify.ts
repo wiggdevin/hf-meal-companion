@@ -115,3 +115,20 @@ export function classify(message: string): Classification {
   const found = (Object.keys(SUBJECTS) as (keyof typeof SUBJECTS)[]).filter((subject) => SUBJECTS[subject](text));
   return found.length === 1 ? { category: found[0], priority: "normal" } : unknown;
 }
+
+/** A topic alone does not establish that the template answers the whole message.
+ * Only these complete requests can open a case with a template. Keep the original
+ * text in feedback for the person who reviews everything else. */
+const SINGLE_REQUEST: Record<Exclude<CaseCategory, "unknown" | "restricted">, RegExp> = {
+  account_access: /^how (?:do|can) i (?:sign|log) in[?.]?$/,
+  billing: /^where (?:is|are|can i (?:find|see)) my (?:invoices?|receipts?)[?.]?$/,
+  cancellation: /^how (?:do|can) i cancel my (?:membership|subscription)[?.]?$/,
+  technical: /^the app (?:crashes|freezes)(?: when i open it)?[.!]?$/,
+};
+
+export function classifyForIntake(message: string): Classification {
+  const result = classify(message);
+  if (result.category === "restricted" || result.category === "unknown") return result;
+  const request = message.trim().toLowerCase().replace(/ +/g, " ");
+  return SINGLE_REQUEST[result.category].test(request) ? result : { category: "unknown", priority: "normal" };
+}
