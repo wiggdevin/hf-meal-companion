@@ -85,3 +85,22 @@ it.each([
     message: note("c-ben", "First") })); });
   expect(box.value).toBe("Second thought");
 });
+
+it("keeps the thread it is sending to until the answer is in", async () => {
+  let answer: (r: Response) => void = () => {};
+  mockSocialFetch({
+    messagesGet: (url) => {
+      const id = new URL(url, "http://x").searchParams.get("conversationId");
+      return Response.json(id ? { conversationId: id, messages: [note(id, `Secret of ${id}`)] } : { conversations: [thread("c-ana", ana), thread("c-ben", ben)] });
+    },
+    messagesPost: () => new Promise<Response>((resolve) => { answer = resolve; }),
+  });
+  render(<MessagesSheet onClose={() => {}} />);
+  await waitFor(() => expect(screen.getByText("Secret of c-ana")).toBeTruthy());
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Hi Ana" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  const toBen = screen.getByRole("button", { name: "@ben" }) as HTMLButtonElement;
+  expect(toBen.disabled).toBe(true);
+  await act(async () => { answer(Response.json({ message: note("c-ana", "Hi Ana") })); });
+  expect(toBen.disabled).toBe(false);
+});

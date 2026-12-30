@@ -76,7 +76,7 @@ export default function MessagesSheet({
       extraFooter={!activeId && !initialRecipient ? (
         <Field
           id="dm-recipient-handle" label="Recipient @handle" value={recipientHandle}
-          onChange={(e) => setRecipientHandle(e.target.value)} placeholder="e.g. chef_alex"
+          onChange={(e) => setRecipientHandle(e.target.value)} placeholder="e.g. chef_alex" disabled={sending}
         />
       ) : undefined}
     >
@@ -92,6 +92,7 @@ export default function MessagesSheet({
             <Button
               key={conv.conversationId} variant={conv.conversationId === activeId ? "secondary" : "tertiary"} size="sm"
               aria-pressed={conv.conversationId === activeId}
+              disabled={sending} // The answer opens the thread it was sent to, so a draft for someone else would go there.
               onClick={() => {
                 // The thread on the screen must not stay under another person's name while theirs loads, or fails to.
                 if (conv.conversationId !== activeId) setMessages([]);
