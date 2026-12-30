@@ -43,6 +43,7 @@ describe("the step for a held log", () => {
     ["a rule beside an unchecked food", "Log satay noodles", { reasons: ["unverified", "allergen:peanut"], incomplete: false }, []],
     ["a check that did not finish", "Log satay noodles", { reasons: ["unverified"], incomplete: true }, []],
     ["a dish that names their allergen", "Log peanut noodles", UNCHECKED, ["peanut"]],
+    ["their allergen named after the dish", "Log overnight oats for breakfast with peanuts", UNCHECKED, ["peanut"]],
     ["a message that tells of a reaction", "Log the noodles, my throat is swelling", UNCHECKED, []],
     ["a message that tells of an allergy", "I'm allergic to sesame. Log ramen", UNCHECKED, []],
   ])("is not offered for %s", (_, said, held, allergens) => expect(heldLogDish(said, held, allergens)).toBeNull());

@@ -47,5 +47,6 @@ export function heldLogDish(
   const unchecked = held.reasons.length > 0 && held.reasons.every((r) => r === "unverified" || r === "unchecked_id");
   if (!unchecked || held.incomplete || tellsIllness(message.toLowerCase()) || CONDITION.test(message)) return null;
   const dish = typedDish(message);
-  return dish && !withCrustaceanAllowance(allergens).some((key) => textNames(key, dish)) ? dish : null;
+  // The whole message is read, as "overnight oats for breakfast with peanuts" names the peanuts after the dish.
+  return dish && !withCrustaceanAllowance(allergens).some((key) => textNames(key, message)) ? dish : null;
 }
