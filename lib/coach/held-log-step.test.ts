@@ -11,11 +11,17 @@ describe("the dish the person typed", () => {
     ["Please log my Chicken Tikka Masala for dinner", "Chicken Tikka Masala"],
     ["Can you log a bowl of ramen?", "ramen"],
     ["I just had 200 g of bibimbap, log it please", "bibimbap"],
+    ["Log overnight oats, please", "overnight oats"],
+    ["Log kidney beans", "kidney beans"],
   ])("%s", (said, dish) => expect(typedDish(said)).toBe(dish));
 
   it.each([
     "I'm about to have some overnight oats.", "Don't log the overnight oats", "Did I log overnight oats?",
     "Log yesterday's ramen", "Log eggs and toast", "Log that", "Log my weight", "Log 2 glasses of water",
+    "I had ramen. Can I see my log?", "No need to log. I had oats", "I had oats on Sunday, can you log it?",
+    "I ate oats last Tuesday, log it", "Log oats for dinner last Friday", "I had oats two days ago, log it",
+    "Log nothing", "Log my medication", "Log my sleep", "Log my blood pressure", "Log my period",
+    "Log chicken, rice and beans", "Log chicken, rice",
   ])("has none: %s", (said) => expect(typedDish(said)).toBeNull());
 });
 
@@ -23,7 +29,14 @@ describe("the step for a held log", () => {
   it("is offered for a dish that could not be checked", () => {
     expect(heldLogDish("Log overnight oats", UNCHECKED, ["peanut"])).toBe("overnight oats");
   });
+  it.each(["Log scrambled eggs", "Log peanut butter toast", "Log greek yogurt"])(
+    "is offered when they avoid none of it: %s", (said) => expect(heldLogDish(said, UNCHECKED, [])).not.toBeNull());
   it.each([
+    ["shellfish and a crustacean", "Log shrimp tacos", UNCHECKED, ["shellfish"]],
+    ["a condition told: celiac", "I'm celiac. Log overnight oats", UNCHECKED, []],
+    ["a condition told: pregnant", "I'm pregnant, log sushi", UNCHECKED, []],
+    ["a condition told: diabetic", "I am diabetic. Log ramen", UNCHECKED, []],
+    ["a condition told: kidney", "I have kidney disease. Log ramen", UNCHECKED, []],
     ["a rule that matched", "Log satay noodles", { reasons: ["rule:allergen"], incomplete: false }, []],
     ["a rule beside an unchecked food", "Log satay noodles", { reasons: ["unverified", "allergen:peanut"], incomplete: false }, []],
     ["a check that did not finish", "Log satay noodles", { reasons: ["unverified"], incomplete: true }, []],

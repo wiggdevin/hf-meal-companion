@@ -222,6 +222,8 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
     openCardPanel(() => { setPlanOpening((n) => n + 1); setPlanMode(mode); setPlanSlot(slot); });
   const openLogRequest = ({ open, slot, query }: LogRequest): void => {
     const daySlot = slotOnDay(slot, resolved.slots);
+    // A typed search is a food for today. The sheet names no day, so Today moves there first.
+    if (query && viewedDate !== todayIso) selectDate(todayIso);
     if (open.kind === "sheet") { openCardPanel(() => { setLogSlot(daySlot); setLogOpen("food"); }); setLogQuery(query ?? ""); return; }
     setHandoffSlot(daySlot); if (open.kind === "scan") setScanReady(true); else setCaptureMode(open.method);
   };
