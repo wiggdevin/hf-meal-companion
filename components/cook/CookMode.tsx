@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import ServingsStepper from "@/components/cook/ServingsStepper";
 import AutoHeight from "@/components/ui/AutoHeight";
 import Button from "@/components/ui/Button";
 import { lockBodyScroll } from "@/lib/dom/scroll-lock";
@@ -75,8 +76,9 @@ function TimerRow({ timer, end, now, onStart, step, total, mirror }: {
   </>;
 }
 /** Full-screen cook dialog with ingredients, step paging, timers, wake lock, and focus trap. */
-export default function CookMode({ title, lines, steps, note, onExit }: {
+export default function CookMode({ title, lines, steps, note, servings, onExit }: {
   title: string; lines: readonly Line[]; steps: readonly CookStep[]; note?: string | null; onExit: () => void;
+  servings?: { value: number; onChange: (next: number) => void };
 }) {
   const rootRef = useRef<HTMLDivElement>(null), onExitRef = useRef(onExit);
   const [page, setPage] = useState(0), wake = useWakeLock(), timers = useTimers(), mirror = useLockTimer();
@@ -119,6 +121,7 @@ export default function CookMode({ title, lines, steps, note, onExit }: {
       <AutoHeight>
         {step === null ? <section aria-label="Ingredients" className="flex flex-col gap-2">
           <h3 className="m-0 text-overline uppercase text-muted">Ingredients</h3>
+          {servings && <ServingsStepper {...servings} />}
           {note && <p className="m-0 text-caption text-graphite">{note}</p>}
           <ul className="m-0 flex list-none flex-col p-0">{lines.map((line) =>
             <li key={line.seq}
