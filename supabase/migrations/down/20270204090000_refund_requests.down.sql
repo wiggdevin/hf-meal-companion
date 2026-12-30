@@ -1,4 +1,4 @@
--- Reverse of 20270203090000_refund_requests.sql. The code without `billing_refund_requests` in its backup list
+-- Reverse of 20270204090000_refund_requests.sql. The code without `billing_refund_requests` in its backup list
 -- (lib/server/backup-tables.ts) has to be live first, or the nightly backup fails. Refuses while a request
 -- is recorded, because it is the only proof that a customer asked, unless `app.allow_down_data_loss = 'on'`.
 set local lock_timeout = '3s';

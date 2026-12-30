@@ -1,8 +1,8 @@
-/** Refund requests (20270203090000) on a throwaway Postgres: the rule for the first payment, one request, and who may read it. */
+/** Refund requests (20270204090000) on a throwaway Postgres: the rule for the first payment, one request, and who may read it. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HAS_PG, startTempPg, type TempPg } from "./_pg-harness";
 
-const UP = "20270203090000_refund_requests.sql", DOWN = "supabase/migrations/down/20270203090000_refund_requests.down.sql";
+const UP = "20270204090000_refund_requests.sql", DOWN = "supabase/migrations/down/20270204090000_refund_requests.down.sql";
 const [A, B] = ["aaaaaaaa-0000-4000-8000-00000000000a", "bbbbbbbb-0000-4000-8000-00000000000b"];
 const PRELUDE = `
 do $$ begin create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;

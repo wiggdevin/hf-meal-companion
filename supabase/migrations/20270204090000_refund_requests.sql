@@ -18,7 +18,7 @@
 -- Apply order: after 20270201090400_partner_referrals.sql and BEFORE the code that carries it, even with
 -- membership off: the nightly backup (lib/server/backup-tables.ts) reads this table and fails when
 -- it is missing.
--- Down: supabase/migrations/down/20270203090000_refund_requests.down.sql.
+-- Down: supabase/migrations/down/20270204090000_refund_requests.down.sql.
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
