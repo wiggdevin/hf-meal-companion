@@ -1,7 +1,7 @@
 "use client";
 import { useId, useState, type CSSProperties } from "react";
 import Button from "@/components/ui/Button";
-import { gramsForLevel, keepGrams, nearestLevel, PANTRY_LEVELS, type PantryLevelKey } from "@/lib/shopping/pantry-levels";
+import { gramsForLevel, keepGrams, nearestLevel, PANTRY_LEVELS, shownGrams, type PantryLevelKey } from "@/lib/shopping/pantry-levels";
 
 export type PantryLevelChipsProps = {
   itemName: string; grams: number | null; fullGrams: number | null; selectedLevel?: PantryLevelKey | null;
@@ -18,11 +18,14 @@ export default function PantryLevelChips({
 }: PantryLevelChipsProps) {
   const idBase = useId().replace(/:/g, "");
   const [pending, setPending] = useState<PantryLevelKey | null>(null);
-  const [packText, setPackText] = useState(() => (fullGrams ?? grams) ? String(keepGrams((fullGrams ?? grams)!)) : "");
+  const [packText, setPackText] = useState(() => (fullGrams ?? grams) ? String(shownGrams((fullGrams ?? grams)!)) : "");
   const [customOpen, setCustomOpen] = useState(false);
-  const [customText, setCustomText] = useState(() => (grams !== null ? String(keepGrams(grams)) : ""));
+  const [customText, setCustomText] = useState(() => (grams !== null ? String(shownGrams(grams)) : ""));
   const active = pending ?? (selectedLevel !== undefined ? selectedLevel : nearestLevel(grams, fullGrams));
 
+  // A held amount under 1 g that nobody retyped is saved as it is, not rounded up to a tenth.
+  const typedGrams = (raw: string) => grams !== null && grams > 0 && grams < 1 && raw.trim() === String(shownGrams(grams))
+    ? grams : keepGrams(Number(raw));
   const pick = (level: PantryLevelKey) => {
     setCustomOpen(false);
     if (fullGrams !== null && fullGrams > 0) {
@@ -30,20 +33,22 @@ export default function PantryLevelChips({
     }
     const typed = packOnApply && pending !== null; // An open box can hold a size that is not saved yet.
     if (!typed && level === "full" && grams !== null && grams > 0) {
-      setPending(null); onSelectLevel("full", keepGrams(grams), keepGrams(grams)); return;
+      const held = typedGrams(String(shownGrams(grams)));
+      setPending(null); onSelectLevel("full", held, held); return;
     }
-    setPending(level); if (!typed) setPackText(grams !== null && grams > 0 ? String(keepGrams(grams)) : "");
+    setPending(level); if (!typed) setPackText(grams !== null && grams > 0 ? String(shownGrams(grams)) : "");
   };
   const applyPack = (raw: string, close: boolean) => {
     setPackText(raw); const n = Number(raw.trim());
     if (!pending || !Number.isFinite(n) || n <= 0) return;
-    onSelectLevel(pending, gramsForLevel(keepGrams(n), pending), keepGrams(n));
+    const size = typedGrams(raw);
+    onSelectLevel(pending, gramsForLevel(size, pending), size);
     if (close) setPending(null);
   };
   const saveCustom = () => {
     if (!onCustomGrams) return;
     const raw = customText.trim(); if (!raw) { onCustomGrams(null); setCustomOpen(false); return; }
-    const n = Number(raw); if (Number.isFinite(n) && n >= 0) { onCustomGrams(keepGrams(n)); setCustomOpen(false); }
+    const n = Number(raw); if (Number.isFinite(n) && n >= 0) { onCustomGrams(typedGrams(raw)); setCustomOpen(false); }
   };
   const box = (id: string, label: string, ph: string, val: string,
     set: (v: string) => void, go: () => void, cta: string, off: boolean) => (
@@ -63,7 +68,7 @@ export default function PantryLevelChips({
         <span>{o.label}</span></button>)}
       <button type="button" className="min-h-11" disabled={disabled} aria-pressed={customOpen} onClick={() => {
         setPending(null); if (onFocusCustom) { onFocusCustom(); return; }
-        setCustomText(grams !== null ? String(keepGrams(grams)) : ""); setCustomOpen((o) => !o);
+        setCustomText(grams !== null ? String(shownGrams(grams)) : ""); setCustomOpen((o) => !o);
       }}><span>Custom g</span></button>
     </div>
     {pending && box(`${idBase}-pack`, "Full pack size? (g)", "e.g. 400", packText,

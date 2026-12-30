@@ -55,3 +55,18 @@ describe("a meal planned without an amount", () => {
     }
   });
 });
+
+describe("a meal plan without grams and a catalog portion that is far too large", () => {
+  const gramsOf = (action: object) => {
+    const a = action as { items?: { grams: number; foodRefId: string }[]; meals?: { items: { grams: number; foodRefId: string }[] }[] };
+    return (a.items ?? a.meals![0].items)[0];
+  };
+  it.each([["Butter, salted", 717, 227], ["Olive oil", 884, 216]] as const)("takes a usual serving of %s", async (name, kcal, portionGrams) => {
+    const hit = row(3, name, kcal, { portionGrams });
+    for (const input of [setMeal, planMeals]) {
+      const [planned] = await ground(input, [hit]);
+      expect(gramsOf(planned).grams, input.kind).toBeLessThanOrEqual(15);
+      expect(gramsOf(planned).foodRefId, input.kind).toBe(hit.foodRefId);
+    }
+  });
+});

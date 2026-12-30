@@ -49,10 +49,26 @@ export async function readAdoptedBundledFood(foodRefId: string): Promise<Adopted
   } catch { return undefined; }
 }
 
+/** The very revision a line saved, for a phone that never cached it. */
+export async function readCatalogRevision(revisionId: number): Promise<AdoptedSnapshot | undefined> {
+  const h = currentAccountOrNull();
+  if (h === null) return undefined;
+  try {
+    const read = await withAccount(h, () => browserClient().from("catalog_food_revisions")
+      .select("description, catalog_food_nutrients(nutrient_code, amount_per_100g)").eq("id", revisionId).single());
+    const row = read.data as { description?: unknown; catalog_food_nutrients?: { nutrient_code: string; amount_per_100g: number | string | null }[] } | null;
+    if (read.error || typeof row?.description !== "string") return undefined;
+    return { name: row.description, per100g: Object.fromEntries((row.catalog_food_nutrients ?? [])
+      .map((n) => [n.nutrient_code, n.amount_per_100g == null ? null : Number(n.amount_per_100g)])) as AdoptedSnapshot["per100g"] };
+  } catch { return undefined; }
+}
+
 export async function seededDraft(draft: RecipeDraft, readAdopted: ReadAdopted = readAdoptedBundledFood): Promise<RecipeDraft> {
   if (draft.foodRevisionId != null) {
     const cached = await getRevision(draft.foodRevisionId);
-    return cached ? { ...draft, name: cached.description } : draft;
+    if (cached) return { ...draft, name: cached.description };
+    const read = await readCatalogRevision(draft.foodRevisionId);
+    return read ? { ...draft, name: read.name, per100g: read.per100g } : draft;
   }
   const found = (await adoptedSnapshot(draft.foodRefId)) ?? (await readAdopted(draft.foodRefId));
   return found ? { ...draft, name: found.name, per100g: found.per100g } : draft;

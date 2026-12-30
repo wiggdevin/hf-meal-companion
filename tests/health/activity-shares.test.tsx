@@ -85,6 +85,15 @@ const openPreview = async (label?: string) => {
 beforeEach(() => { h = setupDomTest(ACCOUNT_A); cards = []; stub.reset(); stub.install(); });
 afterEach(teardownDomTest);
 
+describe("what was typed, after another tab of the app was opened", () => {
+  it("is still there for the same sign-in, and for no other", async () => {
+    const view = await opened(); changeLabel("Share with one handle", "@bob_viewer"); view.unmount();
+    const again = render(<ActivityShares h={h} />); toggle(); await screen.findByText("Sharing as @alice_owner.");
+    expect(screen.getByLabelText("Share with one handle")).toHaveProperty("value", "@bob_viewer"); again.unmount();
+    await switchAccountTo(ACCOUNT_B); await opened(ACCOUNT_B); expect(screen.queryByDisplayValue("@bob_viewer")).toBeNull();
+  });
+});
+
 describe("the keyboard when an answer comes in", () => {
   it("stays where someone who has moved on put it", async () => {
     render(<button type="button">Elsewhere</button>);

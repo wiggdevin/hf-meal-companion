@@ -15,8 +15,11 @@ const listedThings = (text: string | null | undefined): string[] => {
   return [list, list.replace(/\n/g, " ")].flatMap((read) => read.split(/[,;:.()[\]\n/&]|\b(?:and|or|in|with)\b/));
 };
 type Listed = "onion_garlic" | "beans";
-const thingIn = (key: Listed, things: readonly string[]) =>
-  things.some((thing) => policyCategoriesFor({ description: thing, category: null }).includes(key));
+/** A second reading for the words that the catalog's category leaves out: "refried beans", "chick peas", "garlic dill pickles". */
+const plainThing = (thing: string): string =>
+  thing.replace(/\b(?:refried|pickles|chowchow|relish)\b/g, " ").replace(/\bchick[\s\p{Pd}]+peas?\b/gu, "chickpeas");
+const thingIn = (key: Listed, things: readonly string[]) => things.some((thing) =>
+  [thing, plainThing(thing)].some((description) => policyCategoriesFor({ description, category: null }).includes(key)));
 /** The two categories that an ingredient list shows. It can only add one, never clear it. */
 export const listedInCategory = (key: Listed, ingredientsText: string | null | undefined): boolean =>
   thingIn(key, listedThings(ingredientsText));

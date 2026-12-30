@@ -52,6 +52,17 @@ describe("settings intent algebra (W5b-2, W3)", () => {
 
     const full = ["american", "italian", "korean", "chinese", "japanese"];
     expect(p({ cuisines: full }, f({ cuisines: [] }, [], { cuisines: ["african", "caribbean"] })).cuisines).toEqual([...full, "african"]);
+    const six = [...full, "african"], [early] = f({}, [], { cuisines: ["caribbean"] });
+    expect(p({ cuisines: six }, [early]).cuisines).toEqual([...six.slice(1), "caribbean"]);
+    expect(p({ cuisines: [...six.slice(1), "caribbean"] }, [early]).cuisines).toEqual([...six.slice(1), "caribbean"]);
+    // One of the picks is already among the oldest saved: it stays, the other still goes in, and a replay changes nothing.
+    const both6 = f({}, [], { cuisines: ["american", "caribbean"] }), kept = ["american", "korean", "chinese", "japanese", "african", "caribbean"];
+    expect(p({ cuisines: six }, both6).cuisines).toEqual(kept);
+    expect(p({ cuisines: kept }, both6).cuisines).toEqual(kept);
+    // A pick made before the first pull keeps its mark when a later tap joins it.
+    expect(p({ cuisines: six }, f({ cuisines: ["caribbean"] }, [early], { cuisines: ["caribbean", "thai"] })).cuisines).toEqual([...six.slice(2), "caribbean", "thai"]);
+    // A phone that had the list never takes off a cuisine that nobody removed.
+    expect(p({ cuisines: six }, f({ cuisines: full }, [], { cuisines: [...full, "caribbean"] })).cuisines).toEqual(six);
     const fifty = Array.from({ length: 50 }, (_, i) => `f:food ${i}`);
     const tCap = f({ diet_prefs: OLD }, [], { diet_prefs: { ...OLD, taste: { dislikes: ["t:soft", "t:sour"] } } });
     expect((p({ diet_prefs: { taste: { dislikes: fifty } } }, tCap).diet_prefs as typeof OLD).taste.dislikes).toEqual(fifty);

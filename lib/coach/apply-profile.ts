@@ -93,6 +93,10 @@ function restoreFields(current: Settings, previous: Settings, fields: (keyof Set
   return next;
 }
 
+/** Try again on a coach card asks for the same revision. Settings has no card of its own, so each save is new. */
+const cardRequestIds = async (h: AccountHandle, action: ProfileAction | TargetsAction): Promise<[string, string] | undefined> =>
+  action.actionId === "settings" ? undefined : [await replayId(h, action, "target"), await replayId(h, action, "prior")];
+
 export async function applyUpdateProfile(action: ProfileAction, ctx: TargetWriteContext = {}): Promise<ApplyResult> {
   const h = accountHandle(), store = loadStore(), previous = structuredClone(store.settings);
   const { kind: _k, actionId: _a, flagged: _f, ...fields } = action;
@@ -105,9 +109,7 @@ export async function applyUpdateProfile(action: ProfileAction, ctx: TargetWrite
   }
   const withCard = (current: Settings): Settings => settingsWithGoalRate(current, settingsWithBodyFatProvenance(current, { ...current, ...fields }));
   const next = withCard(store.settings);
-  // Try again on a coach card asks for the same revision. Settings has no card of its own, so each save is new.
-  const requestIds: [string, string] | undefined = action.actionId === "settings" ? undefined
-    : [await replayId(h, action, "target"), await replayId(h, action, "prior")];
+  const requestIds = await cardRequestIds(h, action);
   const persisted = isProfileComplete(next) ? await persistTargets(h, next, ctx, previous, requestIds) : null;
   const extra: (keyof Settings)[] = [...(touched.includes("bodyFatPct") ? (["bodyFatSource", "bodyFatMeasuredOn"] as const) : []), ...(touched.includes("goal") ? (["goalRateBpWeek"] as const) : [])];
   // The fields that follow from the card's are worked out again from the settings of now, which may have changed meanwhile.
@@ -128,7 +130,7 @@ export async function applySetTargets(action: TargetsAction, ctx: TargetWriteCon
     ...(action.proteinG !== undefined ? { proteinG: action.proteinG } : {}), changedAt: (ctx.now ?? new Date()).toISOString(),
   };
   if (!isProfileComplete(next)) return { status: "failed", reason: "Finish profile setup before changing targets." };
-  const persisted = await persistTargets(h, next, ctx, previous);
+  const persisted = await persistTargets(h, next, ctx, previous, await cardRequestIds(h, action));
   const pinned: (keyof Settings)[] = [
     ...(setsTraining ? (["trainingKcal"] as const) : []), ...(setsRest ? (["restKcal"] as const) : []),
     ...(action.proteinG !== undefined ? (["proteinG"] as const) : []),

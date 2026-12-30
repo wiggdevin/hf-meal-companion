@@ -31,6 +31,7 @@ import { portionPill, rowServingLine } from "@/lib/catalog/serving";
 import type { CachedPortion, CachedRevision } from "@/lib/db/catalog-cache";
 import { AccountChanged, currentAccountOrNull } from "@/lib/device/account";
 import type { FavoriteRow } from "@/lib/favorites";
+import { rememberStarredRef } from "@/lib/favorites-client";
 import { dbFood, logPortionsFor, mineAsDb, searchFoods, type DbFood, type DbPortion } from "@/lib/food-db";
 import type { Food } from "@/lib/foods";
 import { resolveFoodRef, type FoodRefFailureReason } from "@/lib/log-client";
@@ -125,17 +126,17 @@ function RecentMealsRow({ days, slot, at, busy, onRelog }: {
 
 export default function LogFoodSheet({
   mode, mine, slot, projection, onAdd, onSomethingElse, onClose, onCapture, onScan,
-  at, days, onRelog, relogPending = false,
+  at, days, onRelog, relogPending = false, initialQuery = "",
 }: {
   mode: "food" | "meal"; mine: Record<string, Food>; slot: SlotId; projection?: DayProjection;
   onAdd: (entry: LoggedFood, date?: string, notice?: string, saved?: string) => void;
   at?: Date; onSomethingElse: () => void; onClose: () => void;
   onCapture: (method: CaptureMethod) => void; onScan?: () => void;
-  days?: Record<string, StoredDay>; onRelog?: RelogStart; relogPending?: boolean;
+  days?: Record<string, StoredDay>; onRelog?: RelogStart; relogPending?: boolean; initialQuery?: string;
 }) {
   const router = useRouter();
   const [view, setView] = useState<View>(mode === "meal" ? "meal" : "search");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [picker, setPicker] = useState<PickerState>({ kind: "idle" });
   const [mealName, setMealName] = useState("");
   const [mealNote, setMealNote] = useState("");
@@ -234,6 +235,7 @@ export default function LogFoodSheet({
       });
       return;
     }
+    await rememberStarredRef(fav).catch(() => {});
     void pickCatalogRow({
       key: `fav:${fav.id}`, catalogFoodId: fav.catalogFoodId, revisionId: fav.revisionId ?? null,
       description: fav.name, brand: null, sourceTile: "USDA", prefStatus: null,
@@ -500,7 +502,7 @@ export default function LogFoodSheet({
           <>
             <FavoritesStrip onPick={(fav) => void handleFavoritePick(fav)} disabled={submitting || relogPending} />
             {favoriteNote && <Notice tone="neutral" title={favoriteNote} />}
-            <CatalogSearch mine={mine} autoFocus onPick={pickCatalogRow} />
+            <CatalogSearch mine={mine} autoFocus initialQuery={initialQuery} onPick={pickCatalogRow} />
           </>
         ) : (
           <>

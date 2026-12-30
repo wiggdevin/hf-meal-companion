@@ -63,10 +63,10 @@ export function useFavoritesFirst(mine: Record<string, Food>): (rows: CatalogRow
   });
 }
 
-export default function CatalogSearch({ mine, autoFocus, onPick, maxResults }: {
-  mine: Record<string, Food>; autoFocus?: boolean; onPick: (row: CatalogRow) => void; maxResults?: number;
+export default function CatalogSearch({ mine, autoFocus, onPick, maxResults, initialQuery = "" }: {
+  mine: Record<string, Food>; autoFocus?: boolean; initialQuery?: string; onPick: (row: CatalogRow) => void; maxResults?: number;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [result, setResult] = useState<SearchResult>({ kind: "empty" });
   const [failed, setFailed] = useState(false);
   const controller = useMemo(() => createSearchController(), []), rankFavorites = useFavoritesFirst(mine);
@@ -78,6 +78,9 @@ export default function CatalogSearch({ mine, autoFocus, onPick, maxResults }: {
     setQuery(next); setFailed(false);
     controller.search(next, { mine: latest.current }).then((r) => { if (r !== null) setResult(r); }, () => { setFailed(true); setResult({ kind: "empty" }); });
   };
+  // A search that came with the screen runs once, as if it had just been typed.
+  const first = useRef(onChange);
+  useEffect(() => { if (initialQuery) first.current(initialQuery); }, [initialQuery]);
   const rows = rankFavorites(toRows(result));
 
   return (
