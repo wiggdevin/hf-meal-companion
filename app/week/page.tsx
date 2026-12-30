@@ -7,6 +7,7 @@ import CardFrame from "@/components/ui/CardFrame";
 import ProteinChart from "@/components/jados/ProteinChart";
 import { Kit } from "@/components/jados/Kit";
 import WeekGrid from "@/components/week/WeekGrid";
+import ComingMeals from "@/components/week/ComingMeals";
 import ShareButton from "@/components/ShareButton";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { computeWeekStats } from "@/lib/summary";
@@ -142,6 +143,7 @@ export default function WeekPage() {
       {weekDays.length === 0
         ? <p role="status" className={`m-0 px-1 ${CAPTION}`}>Loading your week…</p>
         : <WeekGrid days={weekDays} today={today} />}
+      <ComingMeals store={store} weekDates={weekDates} today={today} eligible={eligible} />
       {weekDays.length === 7 && <Kit screen="coach">
         <ProteinChart week={weekDays.map((day) => ({
           date: day.date, label: "SMTWTFS"[new Date(day.date + "T12:00:00").getDay()],
