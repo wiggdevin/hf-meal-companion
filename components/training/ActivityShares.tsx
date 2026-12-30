@@ -8,6 +8,7 @@ import Notice from "@/components/ui/Notice";
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { distanceText } from "@/lib/training/figures";
+import { keepDraft, readDraft } from "@/lib/training/kept-drafts";
 import { projectShareTrace, SHARE_TRACE_HEIGHT, SHARE_TRACE_WIDTH } from "@/lib/training/share-trace";
 import type { ActivityCard, SharePreview } from "@/lib/training/shares";
 import { actOnShare, confirmShare, previewShare, readOwnedShares, readShare, readShares, revokeShare, viewerHandle, type ReadyShare,
@@ -54,7 +55,8 @@ function SharesPanel({ h }: { h: AccountHandle }) {
   const [hidden, setHidden] = useState<string[] | null>(null);
   const [feed, setFeed] = useState<Feed>({ state: "unread" });
   const [choice, setChoice] = useState("");
-  const [handle, setHandle] = useState("");
+  const [handle, setTyped] = useState(() => readDraft<string>(h, "share-handle") ?? "");
+  const setHandle = (next: string) => { keepDraft(h, "share-handle", next); setTyped(next); };
   const [tried, setTried] = useState(false);
   const [ready, setReady] = useState<ReadyShare | null>(null);
   const [unsure, setUnsure] = useState(false);

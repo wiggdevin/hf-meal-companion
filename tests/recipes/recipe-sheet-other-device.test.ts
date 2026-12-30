@@ -53,3 +53,11 @@ it.each([["older first", [33, 34]], ["newer first", [34, 33]]])(
     expect([total.perServing.energy_kcal, total.coverage]).toEqual([380, 0.5]);
     expect(total.nutritionComplete).toBe(false);
   });
+
+it("reads the very revision a line saved, so another phone shows its name and calories", async () => {
+  const full = TRACKED_MACROS.map((c) => ({ nutrient_code: c, amount_per_100g: "380" }));
+  db.ref = { description: "Rolled oats", catalog_food_nutrients: full };
+  const { result } = sheet([oats(1, 34)]);
+  await waitFor(() => expect(result.current.items[0].name).toBe("Rolled oats"));
+  await waitFor(() => expect(result.current.strip).toMatchObject({ kcal: 380, nutritionComplete: true }));
+});

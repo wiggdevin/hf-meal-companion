@@ -70,7 +70,7 @@ export type FetchHandlers = {
   adaptPost?: (url: string, body: Record<string, unknown>) => Response | Promise<Response>;
   commentsGet?: () => Response | Promise<Response>;
   commentsPost?: (body: Record<string, unknown>) => Response | Promise<Response>;
-  messagesGet?: () => Response | Promise<Response>;
+  messagesGet?: (url: string) => Response | Promise<Response>;
   messagesPost?: (body: Record<string, unknown>) => Response | Promise<Response>;
   reportsPost?: (body: Record<string, unknown>) => Response | Promise<Response>;
   dmPrefsGet?: () => Response | Promise<Response>;
@@ -107,7 +107,7 @@ export function mockSocialFetch(handlers: FetchHandlers = {}, defaults?: { me?: 
     if (url.endsWith("/comments") && method === "GET") return handlers.commentsGet ? handlers.commentsGet() : Response.json({ items: [] });
     if (url.endsWith("/comments") && method === "POST") return handlers.commentsPost ? handlers.commentsPost(body) : Response.json({ comment: { id: "c1", body: String(body.body ?? "") } });
     if (url.startsWith("/api/social/messages") && method === "GET") {
-      return handlers.messagesGet ? handlers.messagesGet() : Response.json({ conversations: [], messages: [], conversationId: null });
+      return handlers.messagesGet ? handlers.messagesGet(url) : Response.json({ conversations: [], messages: [], conversationId: null });
     }
     if (url.startsWith("/api/social/messages") && method === "POST" && handlers.messagesPost) return handlers.messagesPost(body);
     if (url.startsWith("/api/social/reports") && method === "POST" && handlers.reportsPost) return handlers.reportsPost(body);

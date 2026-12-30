@@ -23,17 +23,19 @@ export default function AcceptInvite({ h, room, token, onClose }: { h: AccountHa
   const waits = held && error?.code === "adult_required";
   const [tries, setTries] = useState(0);
   const { begin, cancel } = useAbortSlot(h); const close = useRef<HTMLButtonElement>(null);
+  // The accept has a slot of its own: Train drawing again restarts the look, which must not give up on the answer.
+  const sending = useAbortSlot(h);
   useEffect(() => {
     const job = begin();
     lookAtInvite(h, token, job.signal).then((got) => {
       if (got.ok ? got.value.accepted : FINAL.has(got.code)) dropInvite(h, token);
       if (!job.alive()) return; job.done();
-      if (got.ok) { setCoach(got.value.coachName); setJoined(got.value.accepted); } else setError(got);
+      if (got.ok) { setCoach(got.value.coachName); setJoined((was) => was || got.value.accepted); } else setError(got);
     }, () => undefined);
     return cancel;
   }, [h, token, tries, begin, cancel]);
   const accept = async (pressed: Element) => {
-    if (busy) return; const job = begin(); setBusy(true); setError(null);
+    if (busy) return; const job = sending.begin(); setBusy(true); setError(null);
     try {
       const got = await acceptInvite(h, token); if (got.ok || FINAL.has(got.code)) dropInvite(h, token);
       if (!job.alive()) return; job.done(); setBusy(false);

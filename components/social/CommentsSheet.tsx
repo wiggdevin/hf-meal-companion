@@ -38,8 +38,9 @@ export function ThreadSheet({
         {restricted ? <Notice tone="info" title={LAUNCH_RESTRICTED_COPY} /> : (
           <>
             {error && <Notice tone="error" title={error} />}
+            {/* With nothing in the thread, what picks one (chips, the post being shared) still shows. */}
             {loading ? <p role="status" className="m-0 text-caption text-muted">{`Loading ${title.toLowerCase()}…`}</p>
-              : empty ? <p className="m-0 text-caption text-muted">{emptyText}</p> : children}
+              : <>{empty && <p className="m-0 text-caption text-muted">{emptyText}</p>}{children}</>}
           </>
         )}
       </div>
@@ -79,7 +80,7 @@ export default function CommentsSheet({
     try {
       const res = await postComment(post.id, { body: trimmed });
       setComments((prev) => [...prev, res.comment]);
-      setDraft(""); onCommentAdded(post.id);
+      setDraft((now) => (now.trim() === trimmed ? "" : now)); onCommentAdded(post.id);
     } catch (c) { applyErr(c, "Could not post comment."); } finally { setSubmitting(false); }
   }
 
@@ -91,19 +92,21 @@ export default function CommentsSheet({
       placeholder="Share encouragement or ask about the recipe…" draft={draft} onDraft={setDraft}
       submitLabel="Post comment" sending={submitting} onSubmit={(e) => { void handleSubmit(e); }}
     >
-      <ul className="m-0 flex flex-col gap-2 p-0">
-        {comments.map((c) => (
-          <li key={c.id} className="flex flex-col gap-1 rounded-[16px] bg-fog p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-caption font-semibold text-charcoal">
-                {c.author.displayName} <span className="font-normal text-muted">@{c.author.handle}</span>
-              </span>
-              <Tag tone={c.author.tribe === "sweet" ? "yellow" : "olive"}>{c.author.tribe === "sweet" ? "Sugar" : "Salt"}</Tag>
-            </div>
-            <p className="m-0 text-body-md text-graphite">{c.body}</p>
-          </li>
-        ))}
-      </ul>
+      {comments.length > 0 && (
+        <ul className="m-0 flex flex-col gap-2 p-0">
+          {comments.map((c) => (
+            <li key={c.id} className="flex flex-col gap-1 rounded-[16px] bg-fog p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-caption font-semibold text-charcoal">
+                  {c.author.displayName} <span className="font-normal text-muted">@{c.author.handle}</span>
+                </span>
+                <Tag tone={c.author.tribe === "sweet" ? "yellow" : "olive"}>{c.author.tribe === "sweet" ? "Sugar" : "Salt"}</Tag>
+              </div>
+              <p className="m-0 text-body-md text-graphite">{c.body}</p>
+            </li>
+          ))}
+        </ul>
+      )}
     </ThreadSheet>
   );
 }

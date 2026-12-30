@@ -62,9 +62,11 @@ const INIT_ACCT: AccountState = { me: null, loading: true, error: null, accessEr
 type FeedState = {
   posts: SocialPostView[]; nextCursor: string | null; loadingMore: boolean;
   settledKey: string | null; error: string | null; errorKind: "initial" | "more";
+  /** The count of ranking changes when this chain of pages began. */
+  shift: number;
 };
 const INIT_FEED: FeedState = {
-  posts: [], nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial",
+  posts: [], nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial", shift: 0,
 };
 type FilterState = { section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string };
 /** Two filters with the same key show the same feed. */
@@ -131,6 +133,8 @@ export default function CommunityWorkspace() {
   const epochRef = useRef(0);
   const feedEpochRef = useRef(0);
   const savingRef = useRef(new Set<string>());
+  // An unlike, block, unfollow or withdrawal changes the ranking that the cursor's offset counts.
+  const shiftRef = useRef(0);
   const mountedRef = useRef(true);
   const leftNoticeRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef(new Map<string, HTMLElement>());
@@ -241,13 +245,23 @@ export default function CommunityWorkspace() {
     if (!canLoadFeed || (cursor && (feed.loadingMore || feedLoading))) return;
     const epoch = cursor ? feedEpochRef.current : ++feedEpochRef.current;
     if (cursor) setFeed((p) => ({ ...p, loadingMore: true, error: null }));
+    const shift = shiftRef.current;
     try {
-      const res = await getSocialFeed({ ...feedParams(filter), ...(cursor ? { cursor } : {}) });
+      // After a change in the ranking the old offset skips posts, so the pages are read again from the first
+      // until one holds a post that is not here yet.
+      const again = Boolean(cursor) && shift !== feed.shift;
+      const get = (from?: string | null) => getSocialFeed({ ...feedParams(filter), ...(from ? { cursor: from } : {}) });
+      let res = await get(again ? null : cursor);
+      while (again && res.nextCursor && res.items.every((x) => feed.posts.some((y) => y.id === x.id))) {
+        if (!isLive() || feedEpochRef.current !== epoch) return;
+        res = await get(res.nextCursor);
+      }
       if (!isLive() || feedEpochRef.current !== epoch) return;
       setFeed((p) => ({
         posts: cursor ? [...p.posts, ...res.items.filter((x) => !p.posts.some((y) => y.id === x.id))] : res.items,
         nextCursor: res.nextCursor ?? null, loadingMore: false,
         settledKey: cursor ? p.settledKey : feedKey, error: null, errorKind: "initial",
+        shift: cursor && !again ? p.shift : shift,
       }));
     } catch (c) {
       if (!isLive() || feedEpochRef.current !== epoch) return;
@@ -257,7 +271,7 @@ export default function CommunityWorkspace() {
         error: socialErrMsg(c, cursor ? "Could not load more posts." : "Could not load feed."),
       }));
     }
-  }, [canLoadFeed, feed.loadingMore, feedLoading, filter, feedKey]);
+  }, [canLoadFeed, feed.loadingMore, feed.posts, feed.shift, feedLoading, filter, feedKey]);
 
   useEffect(() => {
     if (!canLoadFeed) return;
@@ -301,12 +315,15 @@ export default function CommunityWorkspace() {
   };
 
   // Following hides the search box, so a tag tapped there opens For You, where the filter can be seen and cleared.
+  /** Counted when the answer is in, also a lost one: the server can have applied it. */
+  const shifting = (sent: Promise<unknown>) => sent.finally(() => { shiftRef.current += 1; });
+
   const onTag = (tag: string) => updateFilter({ tab: filter.tab === "following" ? "for_you" : filter.tab, search: `#${tag}` });
   const onLike = (post: SocialPostView) => {
     const liked = !post.viewerLiked;
     void runOpt(
       () => patchPost(post.id, { viewerLiked: liked, likeCount: Math.max(0, post.likeCount + (liked ? 1 : -1)) }),
-      () => interactPost(post.id, { action: liked ? "like" : "unlike" }),
+      () => (liked ? interactPost(post.id, { action: "like" }) : shifting(interactPost(post.id, { action: "unlike" }))),
       () => patchPost(post.id, { viewerLiked: post.viewerLiked, likeCount: post.likeCount }),
       "Could not update like.",
     );
@@ -343,7 +360,8 @@ export default function CommunityWorkspace() {
       p.author.publicProfileId === id ? { ...p, author: { ...p.author, isFollowing: v } } : p
     )));
     void runOpt(
-      () => set(next), () => thenCount(interactPost(post.id, { action: next ? "follow" : "unfollow" })),
+      () => set(next), () => thenCount(next ? interactPost(post.id, { action: "follow" })
+        : shifting(interactPost(post.id, { action: "unfollow" }))),
       () => set(Boolean(post.author.isFollowing)), "Could not update follow status.",
     );
   };
@@ -351,7 +369,7 @@ export default function CommunityWorkspace() {
     void runOpt(
       // The posts are hidden, not removed: a page that arrives later can hold more of them, and a failed block shows them again.
       () => setBlocked((b) => [...b, post]),
-      () => thenCount(interactPost(post.id, { action: "block" }))
+      () => thenCount(shifting(interactPost(post.id, { action: "block" })))
         .catch((c) => { setBlocked((b) => b.filter((x) => x !== post)); throw c; }),
       () => {}, "Could not block account.",
     );
@@ -364,7 +382,7 @@ export default function CommunityWorkspace() {
         if (sheet && "post" in sheet && sheet.post?.id === post.id) setSheet(null);
         if (actionErr?.adaptPost?.id === post.id) setActionErr(null);
       },
-      () => withdrawSocialPost(post.id),
+      () => shifting(withdrawSocialPost(post.id)),
       () => patchPosts((ps) => {
         if (ps.some((p) => p.id === post.id)) return ps;
         const n = [...ps]; n.splice(idx >= 0 ? Math.min(idx, n.length) : 0, 0, post); return n;
@@ -464,8 +482,12 @@ export default function CommunityWorkspace() {
             {showProfile && (
               <ProfilePanel
                 key={sessionEpoch} me={me} circles={circles}
-                onSaved={(u) => { if (getEpoch() === sessionEpoch) applyMe(u); }}
-                onCircleToggled={(id, joined) => setCircles((p) => p.map((c) => (c.id === id ? { ...c, joined } : c)))}
+                // Tribe, city and circles also set the order of the feed.
+                onSaved={(u) => { if (getEpoch() === sessionEpoch) { shiftRef.current += 1; applyMe(u); } }}
+                onCircleToggled={(id, joined) => {
+                  shiftRef.current += 1;
+                  setCircles((p) => p.map((c) => (c.id === id ? { ...c, joined } : c)));
+                }}
                 onLeft={handleLeft} onClose={() => setShowProfile(false)}
               />
             )}
@@ -554,7 +576,10 @@ export default function CommunityWorkspace() {
                       onLike={onLike} onSaveRecipe={onSave}
                       onAdaptRecipe={(p) => { setActionErr(null); setSheet({ kind: "adapt", post: p }); }}
                       onOpenComments={(p) => setSheet({ kind: "comments", post: p })}
-                      onShareDm={(p) => setSheet({ kind: "dm", post: p, recipient: p.author })}
+                      // Your own post goes to someone you pick: nobody can be sent a message by themself.
+                      onShareDm={(p) => setSheet({
+                        kind: "dm", post: p, recipient: p.author.publicProfileId === me.profile?.publicProfileId ? null : p.author,
+                      })}
                       onToggleFollow={onFollow} onBlock={onBlock} onWithdraw={onWithdraw}
                       onReport={(p) => setSheet({
                         kind: "report", target: { targetKind: "post", targetId: p.id, label: `post by @${p.author.handle}` },

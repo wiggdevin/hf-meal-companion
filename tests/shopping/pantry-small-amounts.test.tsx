@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import PantryLevelChips from "@/components/shopping/PantryLevelChips";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import { bindAccount, currentAccountOrNull, markAccountReady } from "@/lib/device/account";
-import { formatLevelSummary, gramsForLevel, setFullGrams } from "@/lib/shopping/pantry-levels";
+import { formatLevelSummary, gramsForLevel, nearestLevel, setFullGrams } from "@/lib/shopping/pantry-levels";
 import type { PantryItem } from "@/lib/shopping/types";
 
 afterEach(cleanup);
@@ -31,9 +31,22 @@ describe("tiny pantry amounts", () => {
     expect([custom().value, formatLevelSummary(0.4, null)]).toEqual(["0.4", "0.4 g"]);
   });
   // A tenth of a gram is too coarse for a part of such a pack: 0.1 g of 0.2 g reads as Half.
-  it("rounds the levels of a pack under 1 g to whole grams, so none reads as a fuller one", () => {
-    expect([gramsForLevel(0.2, "almost_out"), gramsForLevel(0.2, "quarter"), gramsForLevel(0.4, "half")]).toEqual([0, 0, 0]);
+  it("keeps the levels of a pack under 1 g above zero, and none reads as a fuller one", () => {
+    const cases = [[0.2, "almost_out"], [0.2, "quarter"], [0.4, "half"], [0.5, "quarter"]] as const;
+    expect(cases.map(([full, level]) => gramsForLevel(full, level))).toEqual([0.016, 0.05, 0.2, 0.125]);
+    expect(cases.map(([full, level]) => nearestLevel(gramsForLevel(full, level), full))).toEqual(cases.map(([, level]) => level));
+    expect(gramsForLevel(0.001, "almost_out")).toBe(0.001);
     expect(gramsForLevel(1.2, "quarter")).toBe(0.3);
+  });
+});
+
+describe("a part of a pack under 1 g", () => {
+  it("is shown, offered and saved unchanged as it is, not rounded up to 0.1 g", () => {
+    const grams = gramsForLevel(0.2, "almost_out");
+    expect(formatLevelSummary(grams, 0.2)).toBe("Almost out · 0.016 g");
+    const { onCustomGrams } = chips({ grams, fullGrams: 0.2 });
+    tap("Custom g"); expect(custom().value).toBe("0.016");
+    tap("Save"); expect(onCustomGrams).toHaveBeenLastCalledWith(0.016);
   });
 });
 

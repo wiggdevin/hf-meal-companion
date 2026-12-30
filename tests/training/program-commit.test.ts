@@ -96,6 +96,18 @@ describe("commitProgram", () => {
     expect([readActiveProgram(h)?.name, parseSchedule(readAccountItem(h, SCHEDULE_KEY))?.name].sort()).toEqual([before.name, after.name].sort());
   });
 
+  it("says so when the program can't be saved and the earlier schedule can't be put back either", async () => {
+    const h = bindAccount(USER_A), [before, after] = (["express-25", "strength-foundation"] as const).map((id) => buildProgramFromTemplate(id, { today: TODAY, days: 3 }));
+    await commitProgram(h, before, fakeServer()); const write = Storage.prototype.setItem, told = vi.fn(); let room = 1; window.addEventListener(SCHEDULE_CHANGED, told);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
+      if (room-- <= 0) throw new DOMException("full", "QuotaExceededError"); write.call(this, name, value); });
+    const done = await commitProgram(h, after, fakeServer()); window.removeEventListener(SCHEDULE_CHANGED, told);
+    expect(done).toMatchObject({ state: "partial", failedReason: "storage",
+      message: "Your training days changed but the program wasn't saved. Free some space, then add it again." });
+    expect(told).toHaveBeenCalled();
+    expect([readActiveProgram(h)?.name, parseSchedule(readAccountItem(h, SCHEDULE_KEY))?.name]).toEqual([before.name, after.name]);
+  });
+
   it.each(["a longer schedule", "a longer program"])("brings back a week with %s that just fits on a full phone", async (longer) => {
     const h = bindAccount(USER_A), week = JSON.stringify({ start: TODAY, count: 3, name: longer === "a longer schedule" ? "L".repeat(60) : "S" });
     const earlier = longer === "a longer program" ? JSON.stringify({ ...buildProgramFromTemplate("strength-foundation", { today: TODAY, days: 3 }), name: "E".repeat(10) }) : null;
