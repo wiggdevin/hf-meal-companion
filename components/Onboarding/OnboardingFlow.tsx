@@ -127,7 +127,7 @@ export default function OnboardingFlow({
   const [classifier] = useState<PreferenceClassifier>(() => {
     let pendingEffort: CookingEffort | null = null;
     return createPreferenceClassifier(
-      (flags) => { dispatch({ type: "merge_flags", flags }); setCookingEffortSuggestion(pendingEffort); },
+      (flags, drop) => { dispatch({ type: "merge_flags", flags, drop }); setCookingEffortSuggestion(pendingEffort); },
       setClassifying,
       async (text) => {
         const seq = ++dietaryHintSequence.current;

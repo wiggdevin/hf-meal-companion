@@ -153,6 +153,12 @@ describe("prefs-client local safety and flag suggester", () => {
     await again.run("I am vegan");
     await again.run("I am definitely not vegan");
     expect(fixed.flags).toEqual(["no_eggs", "no_soy"]);
+    // The denial takes off only the diet it names. Suggested food rules and other diets stay.
+    let other = createOnboardingState(defaultSettings());
+    const partly = createPreferenceClassifier((flags, drop) => { other = onboardingReducer(other, { type: "merge_flags", flags, drop }); }, () => undefined);
+    await partly.run("I am vegan. Halal only. Allergic to peanuts.");
+    await partly.run("I am definitely not vegan");
+    expect(other.flags).toEqual(["no_peanuts", "halal"]);
     // The peanut rule from the first text stays when the second one only denies other allergies.
     let state = createOnboardingState(defaultSettings());
     const typed = createPreferenceClassifier((flags) => { state = onboardingReducer(state, { type: "merge_flags", flags }); }, () => undefined);
