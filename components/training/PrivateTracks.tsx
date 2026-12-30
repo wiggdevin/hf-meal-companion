@@ -6,6 +6,7 @@ import Notice from "@/components/ui/Notice";
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { dayText, distanceText, lengthText, timeText } from "@/lib/training/figures";
+import { keepDraft, readDraft } from "@/lib/training/kept-drafts";
 import { exampleTrack, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
 import { parseTrackFile, readTrack, readTracks, saveTrack, upsertTrackSummary, type TrackConflictReason, type TrackRead,
   type TrackSaved, type TracksRead } from "@/lib/training/tracks-client";
@@ -70,7 +71,8 @@ export default function PrivateTracks({ h }: { h: AccountHandle }) {
 function TracksPanel({ h }: { h: AccountHandle }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<ListState>({ state: "unread" });
-  const [candidate, setCandidate] = useState<Candidate | null>(null);
+  const [candidate, setPreviewed] = useState(() => readDraft<Candidate>(h, "route"));
+  const setCandidate = (next: Candidate | null) => { keepDraft(h, "route", next); setPreviewed(next); };
   const [importError, setImportError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveTrouble, setSaveTrouble] = useState<SaveTrouble | null>(null);
@@ -105,6 +107,7 @@ function TracksPanel({ h }: { h: AccountHandle }) {
     setOpen(next);
     if (!next) { listSlot.cancel(); if (!candidate) cancelDetail(); return; }
     if (!candidate) { setSaid(""); setImportError(null); cancelDetail(); void loadList(); }
+    else if (list.state === "unread") void loadList(); // A preview kept from before: the list under it is still to be read.
   };
   const openCandidate = (track: Track, origin: Candidate["origin"]) => {
     cancelDetail(); setImportError(null); setSaveTrouble(null); setUnsureSave(false); setSaid("");
@@ -126,6 +129,8 @@ function TracksPanel({ h }: { h: AccountHandle }) {
     savingRef.current = true; setSaving(true); setSaveTrouble(null);
     const ans = await saveTrack(h, candidate.track).catch(catchAcc<TrackSaved>(h));
     savingRef.current = false;
+    // Saved after this screen was left: the preview must not come back as if it were not.
+    if (ans?.state === "saved" && readDraft<Candidate>(h, "route")?.track === candidate.track) keepDraft(h, "route", null);
     if (!listSlot.isMounted() || !isCurrent(h) || ans === null) return;
     setSaving(false);
     if (ans.state === "saved") {

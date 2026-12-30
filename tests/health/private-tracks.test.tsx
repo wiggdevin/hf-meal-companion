@@ -85,6 +85,24 @@ afterEach(teardownDomTest);
 /** A browser takes the focus off a button once it is disabled. jsdom leaves it there, and ignores blur() on it. */
 const dropFocus = () => { const gone = document.body.appendChild(document.createElement("button")); act(() => { gone.focus(); gone.remove(); }); };
 
+describe("a route file not saved yet, after another tab of the app was opened", () => {
+  const back = () => { const view = render(<PrivateTracks h={hA} />); clickBtn("Private routes"); return view; };
+  it("is still there to save, next to the routes already saved, and gone once saved", async () => {
+    seed(ACCOUNT_A, makeRideTrack({ id: ID_B }), ID_C);
+    const view = await openTracks(/Ride/); await uploadPreview(exampleTrack()); view.unmount();
+    const again = back(); await screen.findByRole("heading", { name: "Preview route" }); expect(posts()).toHaveLength(0);
+    clickBtn("Save"); await screen.findByText(/route saved\./); expect(posts()).toHaveLength(1);
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2)); again.unmount();
+    back(); await screen.findByRole("button", { name: "Import route JSON" }); goneRole("heading", "Preview route");
+  });
+  it("is dropped by Cancel, and by a change of sign-in", async () => {
+    const view = await openTracks(); await uploadPreview(makeRideTrack()); clickBtn("Cancel"); view.unmount();
+    const again = back(); await screen.findByText("No private routes yet"); goneRole("heading", "Preview route");
+    await uploadPreview(makeRideTrack()); again.unmount(); await switchAccountTo(ACCOUNT_B); hA = await switchAccountTo(ACCOUNT_A); back();
+    await screen.findByText("No private routes yet"); goneRole("heading", "Preview route");
+  });
+});
+
 describe("the keyboard when an answer comes in", () => {
   it("stays where someone who has moved on put it during a save", async () => {
     render(<button type="button">Elsewhere</button>);
