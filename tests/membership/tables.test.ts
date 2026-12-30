@@ -76,7 +76,8 @@ describe.skipIf(!HAS_DB)("membership tables", () => {
     expect(runSql(`select p.proname || ':' || has_function_privilege('anon', p.oid, 'execute') || ':'
       || has_function_privilege('authenticated', p.oid, 'execute') || ':' || has_function_privilege('service_role', p.oid, 'execute')
       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'billing\\_%' order by 1`).split("\n"))
-      .toEqual(["billing_apply_subscription:false:false:true", "billing_claim_events:false:false:true"]);
+      .toEqual(["billing_apply_subscription:false:false:true", "billing_ask_refund:false:false:true",
+        "billing_claim_events:false:false:true", "billing_first_payment:false:false:true", "billing_open_refunds:false:false:true"]);
   });
 
   it("let the server delete only what goes with an account, and truncate nothing", () => {
