@@ -2,10 +2,11 @@
 import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
-import { editDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
+import { editDeferred, readDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { standInAgain, stoodForMeal, unlogEntry } from "@/lib/log/plan-again";
+import { deferAgain } from "@/lib/log/picked-deferred";
 import { joinCommit } from "@/lib/log/live-commits";
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry } from "@/lib/log-commit-client";
@@ -81,11 +82,18 @@ export async function applyDeleteEntry(action: Extract<CoachAction, { kind: "del
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const wire = await wireOfEntry(h, action.entryId, found.entry);
   const stoodFor = wire.slot === "snack" ? undefined : stoodForMeal(getDay(found.date), wire.slot);
+  let waiting: Awaited<ReturnType<typeof readDeferred>>;
+  try { waiting = await readDeferred(h, action.entryId); } catch (e) { rethrowAccountChanged(e); }
   await unlogEntry(found.date, action.entryId, h);
-  return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}) } };
+  return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}), ...(waiting ? { waiting } : {}) } };
 }
 export async function undoDeleteEntry(token: Extract<UndoToken, { kind: "delete_entry" }>): Promise<UndoOutcome> {
   const h = accountHandle(), entry = token.entry;
+  if (token.waiting) {
+    await deferAgain(h, token.waiting);
+    if (token.stoodFor) await standInAgain(h, token.date, token.stoodFor).catch(rethrowAccountChanged);
+    return undefined;
+  }
   if (token.items.length === 0) throw new Error("That entry cannot be put back.");
   const entryId = crypto.randomUUID(), itemIds = token.items.map(() => crypto.randomUUID());
   const request = { ...buildCommitRequest({
