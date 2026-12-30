@@ -45,12 +45,12 @@ export default function RefundRequest() {
     Your bank can take some days to show it.</Notice>;
   if (offer.state !== "available" || offer.amountMinor === null || offer.currency === null) return null;
 
-  const send = async () => {
+  const submit = async () => {
     setAsking(true); setFailed(false);
     try { setOffer(await ask()); } catch { setFailed(true); } finally { setAsking(false); }
   };
   return <>
-    <Button block variant="secondary" status={asking ? "pending" : "idle"} onClick={() => { void send(); }}>Ask for your money back</Button>
+    <Button block variant="secondary" status={asking ? "pending" : "idle"} onClick={() => { void submit(); }}>Ask for your money back</Button>
     <p className={`m-0 ${CAPTION}`}>You can ask for your first payment of {money(offer.amountMinor, offer.currency)} back. You can ask once, and you cannot take
       it back. After the refund, your membership gives no access.</p>
     {failed && <Notice tone="error" title="Could not send your request. Try again." />}
