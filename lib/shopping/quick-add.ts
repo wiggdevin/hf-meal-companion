@@ -12,6 +12,10 @@ const RULE_MARK_PREFIX = /^\((?:Off your rules|Check):/;
 const AMOUNT_SUFFIX = /\s+—\s+(\d+)\s+(g)(?:\s+\((\d+)\s+×\s+(\d+)\s+g\s+packs?\))?$/;
 const DESCRIPTOR = /^(?:cooked|raw|fresh|frozen|drained|peeled|boiled|baked|roasted|grilled|steamed|broiled|poached|pan-fried|large|medium|small|creamy|crunchy|chopped|sliced|diced|lower sodium|peeled & cooked|peeled & boiled|for use on a sandwich)$/i;
 
+/** A comma between items. The one in "1,000 g rice" is part of its number, as no item starts with "000".
+ * "8,100 g tofu" can be two items, and two items read as one could leave an avoided food unmarked, so it splits. */
+const COMMA = /(?!(?<=(?<![\p{L}\d.])[1-9]\d{0,2}),0\d{2}(?!\d)),/u;
+const ITEM_BREAK = new RegExp(`(?:;|${COMMA.source})+`, "u");
 const key = (n: string) => n.trim().toLocaleLowerCase().replace(/\s+/g, " ");
 const withoutWeightNote = (b: string) => b.endsWith(RAW_WEIGHT_UNKNOWN) ? b.slice(0, -RAW_WEIGHT_UNKNOWN.length) : b;
 
@@ -24,7 +28,7 @@ export function quickAddParts(text: string): { name: string; text: string }[] {
   return text.replace(/[\s,;]*([☐☑])/g, "\n$1").split("\n").flatMap((row) => {
     const copied = ITEM_LINE.exec(row.trim());
     if (copied) { const name = tidy(readItemBody(copied[2]).name); return name ? [{ name, text: `☐ ${name}` }] : []; }
-    return row.split(/[,;]+/).map((p) => tidy(withoutWeightNote(p.trim()))).filter(Boolean).map((name) => ({ name, text: name }));
+    return row.split(ITEM_BREAK).map((p) => tidy(withoutWeightNote(p.trim()))).filter(Boolean).map((name) => ({ name, text: name }));
   });
 }
 export function planQuickAdd(text: string, existing: readonly ShoppingLine[] = []): QuickAddPlan {
@@ -39,7 +43,7 @@ export function planQuickAdd(text: string, existing: readonly ShoppingLine[] = [
 }
 export const parseQuickAdd = (text: string, existing: readonly ShoppingLine[] = []) => planQuickAdd(text, existing).items;
 export const boughtName = (name: string) => {
-  const s = name.split(",").map((p) => p.trim()).filter(Boolean);
+  const s = name.split(COMMA).map((p) => p.trim()).filter(Boolean);
   return [s[0] ?? "", ...s.slice(1).filter((p) => !DESCRIPTOR.test(p))].join(", ");
 };
 

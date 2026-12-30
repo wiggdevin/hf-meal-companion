@@ -162,3 +162,13 @@ describe("a focus started after the open list's last day", () => {
     expect(defaultFocusEnd(now, "2026-12-27", "America/Los_Angeles")).toBe("2026-12-28T07:59:59.999Z");
   });
 });
+
+describe("a number with a thousands comma", () => {
+  it("stays in one item when the part after it could not be an item", () => {
+    expect(quickAddParts("1,000 g rice, 12,050 ml water; 2 avocados,oat milk").map((p) => p.name))
+      .toEqual(["1,000 g rice", "12,050 ml water", "2 avocados", "oat milk"]);
+    expect(quickAddParts("eggs,000, vitamin D3,000 tablets").map((p) => p.name))
+      .toEqual(["eggs", "000", "vitamin D3", "000 tablets"]);
+    expect(boughtName("1,000 islands dressing, raw")).toBe("1,000 islands dressing");
+  });
+});
