@@ -235,15 +235,20 @@ export const nextActionChipBlockV1Schema = z.object({
   label: str(60), provenance: provenanceSchema.optional(),
 }).strict();
 
+/** Opens the app's own food search with the words the person typed. It holds no food and no verdict. */
+export const logSearchBlockV1Schema = z.object({ ...blockHead("log_search"), query: str(60) }).strict();
+
 export const uiBlockSchema = z.discriminatedUnion("kind", [
   uiBlockV1Schema, logDraftBlockV1Schema, chartBlockV1Schema, quickRepliesBlockV1Schema,
   foodSearchBlockV1Schema, foodIdeasBlockV1Schema, recipeResultsBlockV1Schema,
   dietaryProfileProposalBlockV1Schema, nextActionChipBlockV1Schema, gutCheckinBlockV1Schema, photosBlockV1Schema, postDraftBlockV1Schema, productsBlockV1Schema, calendarEventsBlockV1Schema,
+  logSearchBlockV1Schema,
 ]);
 export type LogDraftBlockV1 = z.infer<typeof logDraftBlockV1Schema>; export type ChartBlockV1 = z.infer<typeof chartBlockV1Schema>;
 export type QuickRepliesBlockV1 = z.infer<typeof quickRepliesBlockV1Schema>; export type FoodSearchBlockV1 = z.infer<typeof foodSearchBlockV1Schema>;
 export type FoodIdeasBlockV1 = z.infer<typeof foodIdeasBlockV1Schema>;
 export type UiBlockV1 = z.infer<typeof uiBlockV1Schema>; export type DietaryProfileProposalBlockV1 = z.infer<typeof dietaryProfileProposalBlockV1Schema>;
+export type LogSearchBlockV1 = z.infer<typeof logSearchBlockV1Schema>;
 export type NextActionChipBlockV1 = z.infer<typeof nextActionChipBlockV1Schema>; export type UiBlock = z.infer<typeof uiBlockSchema>;
 
 // Onboarding v2 facts (not a UiBlock): allergy/condition/medical text is excluded by design.

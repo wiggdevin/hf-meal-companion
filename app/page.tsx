@@ -124,7 +124,7 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
   const [swapSlot, setSwapSlot] = useState<SlotId | null>(null), [editSlot, setEditSlot] = useState<SlotId | null>(null);
   const [planSlot, setPlanSlot] = useState<SlotId | null>(null), [planOpening, setPlanOpening] = useState(0);
   const [planMode, setPlanMode] = useState<"plan" | "log">("plan"), [logOpen, setLogOpen] = useState<"food" | "meal" | null>(null);
-  const [logSlot, setLogSlot] = useState<SlotId | null>(null), [handoffSlot, setHandoffSlot] = useState<SlotId | null>(null);
+  const [logQuery, setLogQuery] = useState(""), [logSlot, setLogSlot] = useState<SlotId | null>(null), [handoffSlot, setHandoffSlot] = useState<SlotId | null>(null);
   const [openEntry, setOpenEntry] = useState<string | null>(null), [breakdownEntry, setBreakdownEntry] = useState<string | null>(null);
   const [labelOpen, setLabelOpen] = useState(false), [scanOpen, setScanOpen] = useState(false);
   const [scanReady, setScanReady] = useState(false), [scanResult, setScanResult] = useState<BarcodeResponse | null>(null);
@@ -216,13 +216,15 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
     await saveMealEdit(viewedDate, slot, baseMealId, { ...patch, planned: plannedComponents(slot) }); refresh();
   };
   const openCardPanel = (open: () => void) => {
-    setPlanSlot(null); setSwapSlot(null); setEditSlot(null); setLogSlot(null); setLogOpen(null); open();
+    setPlanSlot(null); setSwapSlot(null); setEditSlot(null); setLogSlot(null); setLogOpen(null); setLogQuery(""); open();
   };
   const openPlan = (slot: SlotId, mode: "plan" | "log") =>
     openCardPanel(() => { setPlanOpening((n) => n + 1); setPlanMode(mode); setPlanSlot(slot); });
-  const openLogRequest = ({ open, slot }: LogRequest): void => {
+  const openLogRequest = ({ open, slot, query }: LogRequest): void => {
     const daySlot = slotOnDay(slot, resolved.slots);
-    if (open.kind === "sheet") { openCardPanel(() => { setLogSlot(daySlot); setLogOpen("food"); }); return; }
+    // A typed search is a food for today. The sheet names no day, so Today moves there first.
+    if (query && viewedDate !== todayIso) selectDate(todayIso);
+    if (open.kind === "sheet") { openCardPanel(() => { setLogSlot(daySlot); setLogOpen("food"); }); setLogQuery(query ?? ""); return; }
     setHandoffSlot(daySlot); if (open.kind === "scan") setScanReady(true); else setCaptureMode(open.method);
   };
   // A08 (P0): capture AccountHandle before await and persist via saveStoreFor.
@@ -381,7 +383,7 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
   }
   const renderLogSheet = (slot: SlotId, handoff: SlotId | null) => logOpen && (
     <LogFoodSheet key={`log-${logOpen}${handoff ? `-${handoff}` : ""}`} mode={logOpen} mine={store.foods} slot={slot}
-      projection={logProjection} onAdd={logFood} at={logAtFor(slot)} days={store.days} onRelog={relogs.start} relogPending={relogs.pending}
+      projection={logProjection} initialQuery={logQuery} onAdd={logFood} at={logAtFor(slot)} days={store.days} onRelog={relogs.start} relogPending={relogs.pending}
       onSomethingElse={() => { setHandoffSlot(handoff); setLogOpen(null); setLogSlot(null); setLabelOpen(true); }}
       onClose={() => { setLogOpen(null); setLogSlot(null); }}
       {...captureOverlayProps((m) => { setHandoffSlot(handoff); setCaptureMode(m); },

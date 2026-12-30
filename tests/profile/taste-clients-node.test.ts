@@ -86,7 +86,7 @@ const LOCAL_FLAGS: readonly [string, string[], (string | null)?][] = [
   ["My child has peanut and milk allergies. I have no allergies.", []],
   ["No allergies, I don't eat pork, beef or shellfish", ["no_pork", "no_beef", "no_shellfish"]],
   ["I'm not vegetarian", []], ["I am not a vegetarian", []], ["im not vegan", []], ["Used to be vegan", []], ["I'm no longer vegan", []],
-  ["I don't need kosher", []], ["I'm non-vegetarian", []], ["I'm not vegan or vegetarian", []], ["I'm not vegan, no eggs", ["no_eggs"]],
+  ["I don't need kosher", []], ["I'm non-vegetarian", []], ["I'm not vegan or vegetarian", []], ["I am definitely not vegan", []], ["I'm really not vegetarian", []], ["I'm not vegan, no eggs", ["no_eggs"]],
   ["I'm not vegan but vegetarian", ["vegetarian"]], ["I used to be vegetarian, now vegan", ["vegan"]],
   // A denial must never cost a person a rule, so everything looser still counts as one.
   ["I'm not just vegetarian, I'm vegan", ["vegetarian", "vegan"]], ["I don't eat pork and non-halal meat", ["halal", "no_pork"]],
@@ -147,6 +147,18 @@ describe("prefs-client local safety and flag suggester", () => {
     const applied: string[][] = [];
     await createPreferenceClassifier((f) => applied.push(f), () => undefined).run("Vegetarian, no eggs");
     expect(applied).toEqual([["vegetarian", "no_eggs"]]);
+    // A corrected text takes its own tick off. A saved rule and a tapped one stay.
+    let fixed = onboardingReducer(createOnboardingState({ ...defaultSettings(), dietPrefs: { flags: ["no_soy"] } }), { type: "toggle_flag", flag: "no_eggs" });
+    const again = createPreferenceClassifier((flags) => { fixed = onboardingReducer(fixed, { type: "merge_flags", flags }); }, () => undefined);
+    await again.run("I am vegan");
+    await again.run("I am definitely not vegan");
+    expect(fixed.flags).toEqual(["no_eggs", "no_soy"]);
+    // The denial takes off only the diet it names. Suggested food rules and other diets stay.
+    let other = createOnboardingState(defaultSettings());
+    const partly = createPreferenceClassifier((flags, drop) => { other = onboardingReducer(other, { type: "merge_flags", flags, drop }); }, () => undefined);
+    await partly.run("I am vegan. Halal only. Allergic to peanuts.");
+    await partly.run("I am definitely not vegan");
+    expect(other.flags).toEqual(["no_peanuts", "halal"]);
     // The peanut rule from the first text stays when the second one only denies other allergies.
     let state = createOnboardingState(defaultSettings());
     const typed = createPreferenceClassifier((flags) => { state = onboardingReducer(state, { type: "merge_flags", flags }); }, () => undefined);

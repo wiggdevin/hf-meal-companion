@@ -174,3 +174,15 @@ describe("Today eaten feedback, write safety, and note Undo", () => {
     await resetTestAccount(OTHER_USER); await act(async () => { fireEvent.click(undo); }); expect(noteWrite).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Today and a food search opened from the coach", () => {
+  it("moves to today before it opens, so a past day does not take the food", async () => {
+    const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
+    const past = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
+    window.history.replaceState(null, "", `/?log=open&q=overnight%20oats&d=${past}`);
+    await mount();
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("d")).toBe(todayIsoLocal()));
+    expect(await screen.findByDisplayValue("overnight oats", {}, { timeout: 4000 })).toBeTruthy();
+    window.history.replaceState(null, "", "/");
+  });
+});

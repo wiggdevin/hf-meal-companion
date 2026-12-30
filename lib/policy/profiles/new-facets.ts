@@ -44,7 +44,7 @@ export function evaluateNewFacet(facet: NewFacet, input: NewFacetInput): FacetOu
   }
   let text = (rule.strip ?? []).reduce((cur, p) => cur.replaceAll(p, " "), input.text.toLowerCase());
   // "yellowfin" excludes the tuna; the sole must not do that for a tuna named beside it.
-  const besideSole = facet === "high_mercury_fish" ? text.replaceAll("yellowfin sole", " ") : text;
+  const besideSole = facet === "high_mercury_fish" ? text.replace(/(?<![\p{L}\p{N}])yellowfin[\s\p{Pd}]+sole/gu, " ") : text;
   if (hasWord(besideSole, "tuna")) text = besideSole;
   const hits = (words: readonly string[] | undefined) => (words ?? []).some((w) => hasWord(text, w));
   // Check named `present` species before broad exclusions so lower-risk words cannot clear them.
