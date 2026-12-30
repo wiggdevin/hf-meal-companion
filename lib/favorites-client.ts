@@ -2,6 +2,7 @@
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { nextSort, type FavoriteKind, type FavoriteRow } from "@/lib/favorites";
 import { favoritesTx } from "@/lib/favorites-tx";
+import { cachedFoodRef, rememberFoodRef } from "@/lib/log-client";
 import { allRows, getMeta, getRow, putMeta } from "@/lib/sync/idb";
 import type { Entity } from "@/lib/sync/types";
 export type FavoriteMeta = { name?: string; catalogFoodId?: number | null; revisionId?: number | null };
@@ -55,6 +56,14 @@ async function toggleAs(
     await tx.enqueue({ op_id: crypto.randomUUID(), entity, entity_id: id, kind: "create", base_rev: null, payload: { ...payload, ...tap }, client_ts: now });
     return true;
   });
+}
+/** A food star is filed under the food's reference. Keeping it lets a food that was only scanned be logged offline. */
+export async function rememberStarredRef(fav: FavoriteRow, h: AccountHandle = accountHandle()): Promise<void> {
+  const key = `catalog:${fav.catalogFoodId}`;
+  if (fav.kind !== "food" || fav.catalogFoodId == null || cachedFoodRef(key, h)) return;
+  // A row drawn for another account is not in this one.
+  const row = (await getRow(h, ENTITY.food, fav.id)) as Record<string, unknown> | undefined;
+  if (row && !row.deleted_at) rememberFoodRef(key, fav.id, h);
 }
 export async function listFavorites(): Promise<FavoriteRow[]> {
   const h = accountHandle();
