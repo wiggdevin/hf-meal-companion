@@ -64,6 +64,18 @@ const recLabel = (s: Pick<TrackSummary, "start" | "tz">) => {
 };
 const catchAcc = <T extends { state: string }>(h: AccountHandle) => (e: unknown): T | null =>
   e instanceof AccountChanged && !isCurrent(h) ? null : ({ state: "failed" } as T);
+/** Saves not answered yet, by the previewed route, so a screen drawn again can wait for the one already sent. */
+const sending = new WeakMap<Track, Promise<TrackSaved | null>>();
+function send(h: AccountHandle, track: Track) {
+  const sent = saveTrack(h, track).catch(catchAcc<TrackSaved>(h)).then((ans) => {
+    sending.delete(track);
+    // Saved after its screen was left: the preview must not come back as if it were not.
+    if (ans?.state === "saved" && readDraft<Candidate>(h, "route")?.track === track) keepDraft(h, "route", null);
+    return ans;
+  });
+  sending.set(track, sent);
+  return sent;
+}
 /** Private routes (JADOS 05b): on-demand list, local SVG preview for imported JSON or example, uncached across accounts. */
 export default function PrivateTracks({ h }: { h: AccountHandle }) {
   return <AccountGate h={h}><TracksPanel h={h} /></AccountGate>;
@@ -74,7 +86,8 @@ function TracksPanel({ h }: { h: AccountHandle }) {
   const [candidate, setPreviewed] = useState(() => readDraft<Candidate>(h, "route"));
   const setCandidate = (next: Candidate | null) => { keepDraft(h, "route", next); setPreviewed(next); };
   const [importError, setImportError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [left] = useState(() => (candidate ? sending.get(candidate.track) : undefined));
+  const [saving, setSaving] = useState(left !== undefined);
   const [saveTrouble, setSaveTrouble] = useState<SaveTrouble | null>(null);
   const [unsureSave, setUnsureSave] = useState(false);
   const [selected, setSelected] = useState<SelectedState | null>(null);
@@ -84,7 +97,7 @@ function TracksPanel({ h }: { h: AccountHandle }) {
   const chooseFileBtn = useRef<HTMLButtonElement>(null);
   const previewH = useRef<HTMLHeadingElement>(null);
   const fileSeq = useRef(0);
-  const savingRef = useRef(false);
+  const savingRef = useRef(left !== undefined);
   const listSlot = useAbortSlot(h);
   const detailSlot = useAbortSlot(h);
   const place = useRef<HTMLDivElement>(null);
@@ -124,21 +137,27 @@ function TracksPanel({ h }: { h: AccountHandle }) {
     if (!parsed.ok) { setImportError(parsed.message); return; }
     openCandidate(parsed.track, "file");
   };
-  const onSave = async () => {
-    if (savingRef.current || !candidate || candidate.origin === "example") return;
-    savingRef.current = true; setSaving(true); setSaveTrouble(null);
-    const ans = await saveTrack(h, candidate.track).catch(catchAcc<TrackSaved>(h));
+  // `drawnAgain`: the save was sent by an earlier screen, so the list here may be from before it: read it again.
+  const took = (ans: TrackSaved | null, drawnAgain: boolean) => {
     savingRef.current = false;
-    // Saved after this screen was left: the preview must not come back as if it were not.
-    if (ans?.state === "saved" && readDraft<Candidate>(h, "route")?.track === candidate.track) keepDraft(h, "route", null);
     if (!listSlot.isMounted() || !isCurrent(h) || ans === null) return;
     setSaving(false);
     if (ans.state === "saved") {
-      setList((held) => ({ state: "read", tracks: held.state === "read" ? upsertTrackSummary(held.tracks, ans.summary) : [ans.summary] }));
-      closePreview(false); setSaid(`${SPORT[ans.summary.sport]} route saved.`); return;
+      if (!drawnAgain) setList((held) => ({ state: "read",
+        tracks: held.state === "read" ? upsertTrackSummary(held.tracks, ans.summary) : [ans.summary] }));
+      closePreview(drawnAgain); setSaid(`${SPORT[ans.summary.sport]} route saved.`); return;
     }
     if (ans.state === "failed") setUnsureSave(true);
     setSaveTrouble(ans.state === "conflict" ? ans.reason : ans.state);
+  };
+  useEffect(() => {
+    void left?.then((ans) => took(ans, true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the save found when this screen was drawn.
+  }, [left]);
+  const onSave = async () => {
+    if (savingRef.current || !candidate || candidate.origin === "example") return;
+    savingRef.current = true; setSaving(true); setSaveTrouble(null);
+    took(await send(h, candidate.track), false);
   };
   const onSelectTrack = async (summary: TrackSummary) => {
     const req = detailSlot.begin(); setSaid(""); setSelected({ state: "reading", summary });

@@ -95,6 +95,22 @@ describe("a route file not saved yet, after another tab of the app was opened", 
     await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2)); again.unmount();
     back(); await screen.findByRole("button", { name: "Import route JSON" }); goneRole("heading", "Preview route");
   });
+  it("waits for a save still on its way, then shows the route as saved", async () => {
+    seed(ACCOUNT_A, makeRideTrack({ id: ID_B }), ID_C);
+    const view = await openTracks(/Ride/); await uploadPreview(exampleTrack());
+    const release = holdSettled(stub, (c) => c.method === "POST");
+    clickBtn("Save"); view.unmount(); back(); await screen.findByRole("heading", { name: "Preview route" });
+    for (const name of [/^Save/, "Cancel"]) expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
+    await release(); await screen.findByText("Run route saved."); goneRole("heading", "Preview route");
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2)); expect(posts()).toHaveLength(1);
+  });
+  it("says so when a save still on its way fails", async () => {
+    const view = await openTracks(); await uploadPreview(makeRideTrack());
+    const release = holdSettled(stub, (c) => c.method === "POST", { answer: () => jsonRes({}, 503) });
+    clickBtn("Save"); view.unmount(); back(); await release();
+    await screen.findByText("We couldn't confirm that this route was saved");
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
+  });
   it("is dropped by Cancel, and by a change of sign-in", async () => {
     const view = await openTracks(); await uploadPreview(makeRideTrack()); clickBtn("Cancel"); view.unmount();
     const again = back(); await screen.findByText("No private routes yet"); goneRole("heading", "Preview route");
