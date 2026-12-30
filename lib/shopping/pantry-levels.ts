@@ -15,9 +15,10 @@ export const levelOption = (key: PantryLevelKey) => PANTRY_LEVELS.find((i) => i.
 /** To a tenth of a gram, and an amount above zero never becomes zero (saffron, yeast). */
 export const keepGrams = (grams: number) => grams > 0 ? Math.round(grams * 10) / 10 || 0.1 : 0;
 const wholeGrams = (grams: number) => Math.round(grams) || keepGrams(grams);
-/** A pack under 1 g keeps whole grams: a tenth is so large a part of it that a low level would read as a fuller one. */
+const fineGrams = (grams: number) => Math.round(grams * 1000) / 1000 || 0.001;
+/** A pack under 1 g keeps thousandths: a tenth is so large a part of it that a low level would read as a fuller one. */
 export const gramsForLevel = (fullGrams: number, level: PantryLevelKey) =>
-  positiveNum(fullGrams) ? (fullGrams < 1 ? Math.round : keepGrams)(fullGrams * levelOption(level).fraction) : 0;
+  positiveNum(fullGrams) ? (fullGrams < 1 ? fineGrams : keepGrams)(fullGrams * levelOption(level).fraction) : 0;
 
 export function nearestLevel(confirmedGrams: number | null, fullGrams: number | null): PantryLevelKey | null {
   if (confirmedGrams === null || !Number.isFinite(confirmedGrams) || !positiveNum(fullGrams)) return null;
