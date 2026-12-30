@@ -386,6 +386,20 @@ describe("a coach profile card", () => {
     expect([posts.length, posts[1].requestId, revisions.length]).toEqual([2, posts[0].requestId, written + 1]);
   });
 
+  it("asks for the same revision on Try again after the phone's own write of a target failed", async () => {
+    const run = () => applySetTargets({ actionId: "card-8", flagged: [], kind: "set_targets", dayType: "training", kcal: 2100 }, ctx);
+    const written = revisions.length;
+    let lost = false;
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await strict(input, init);
+      if (!lost && init?.body && String(input).startsWith("/api/targets")) { lost = true; throw new TypeError("fetch failed"); }
+      return res;
+    }) as typeof fetch);
+    await expect(run()).rejects.toThrow();
+    await run();
+    expect([posts.length, posts[1].requestId, revisions.length]).toEqual([2, posts[0].requestId, written + 1]);
+  });
+
   it("asks anew for each save from Settings, which has no card of its own", async () => {
     const run = () => applyUpdateProfile({ actionId: "settings", flagged: [], kind: "update_profile", activityLevel: "active" }, ctx);
     await run(); await run();

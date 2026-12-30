@@ -6,7 +6,11 @@ import { localOffer, type TasteSuggestion } from "./taste-chips";
 import { mentionsSymptom, normalizeTasteText, tasteTextRoute } from "./taste-safety";
 
 export type CookingEffortChoice = "none" | "minimal" | "full";
-export type LocalDietSuggestion = { flags: Partial<Record<PreferenceFlag, number>>; cookingEffort: CookingEffortChoice | null };
+export type LocalDietSuggestion = {
+  flags: Partial<Record<PreferenceFlag, number>>; cookingEffort: CookingEffortChoice | null;
+  /** The diets that the text says "not" to, when the whole text was read. An empty answer then takes those suggested ticks off. */
+  denied?: PreferenceFlag[];
+};
 const MEDICAL = /disease|disorder|syndrome|\bibs\b|\bibd\b|crohn|colitis|celiac|coeliac|diabet|\bdoctors?\b|\bdr\b|physician|dietit|nutritionist|medic|\bmeds\b|\bpills?\b|insulin|warfarin|statin|pregnan|cancer|chemo|kidney|renal|\bgout\b|cholesterol|blood|hypertens|surger|eating disorder|anorexi|bulimi|epilep|thyroid|diagnos|condition|prescri|hospital|therap|nause|vomit|sick|reaction|react|rash|hives|swell|cramp|bloat|pain|ache|stomach|tummy|gut|reflux|heartburn|diarrh|constipat/;
 const FOODS: readonly [PreferenceFlag, string][] = [
   ["no_pork", "pork|bacon|ham|prosciutto|pig"], ["no_beef", "beef|steak|veal"],
@@ -24,7 +28,7 @@ const PRACTICES: readonly [PreferenceFlag, RegExp][] = [
 ];
 const DIET = "(?:vegan|vegetarian|veggie|plant[- ]?based|pesc[ae]tarian|halal|kosher)";
 /** A whole clause that says "I'm not vegan" or "used to be vegan". Nothing looser: "non-halal meat? no" is a rule. */
-const NO_DIET = new RegExp(`^(?:(?:i'?m|i am|we're|we are) (?:not|no longer|a?\\s*non[- ]?(?=veg))|(?:i )?(?:no longer|used to be)|(?:i|we) (?:don'?t|do not) (?:need|keep))`
+const NO_DIET = new RegExp(`^(?:(?:i'?m|i am|we're|we are) (?:(?:definitely|certainly|absolutely|really|actually) )?(?:not|no longer|a?\\s*non[- ]?(?=veg))|(?:i )?(?:no longer|used to be)|(?:i|we) (?:don'?t|do not) (?:need|keep))`
   + `(?: an?)? ?${DIET}(?: n?or (?:an? )?${DIET})*(?: any ?more)?$`);
 const CLAUSE_BREAK = /[;,.!?]|\b(?:but|and|though|however|except|although|while)\b/;
 const ENJOYS = /\b(love|loves|like|likes|enjoy|enjoys|prefer|prefers|adore)\b/;
@@ -94,13 +98,14 @@ export function localDietSuggestion(raw: string, kept: "rules" | "symptom" | "un
     const food = `\\b(?:${foods})\\b`;
     if (new RegExp(food).test(listed) && !isFine(food, lines, clauses)) flags[flag] = 1;
   }
-  return { flags, cookingEffort: cookingEffort(text) };
+  return { flags, cookingEffort: cookingEffort(text), denied: denialStands
+    ? PRACTICES.filter(([, pattern]) => clauses.some((c) => NO_DIET.test(c) && pattern.test(c))).map(([flag]) => flag) : [] };
 }
 export type PrefsResponse = {
   flags: Partial<Record<PreferenceFlag | "no_nuts", number>>; mentionsFoods: number; jev: boolean;
   cookingEffortSuggestion?: "none" | "minimal" | "full" | null;
   source?: "jev" | "local"; route?: "local" | "send";
-  reason?: "rules" | "symptom" | "unsure"; offer?: "rule_editor" | "plain_prefs";
+  reason?: "rules" | "symptom" | "unsure"; offer?: "rule_editor" | "plain_prefs"; denied?: PreferenceFlag[];
 };
 export const suggestedPreferenceFlags = (flags: Partial<Record<PreferenceFlag | "no_nuts", number>>): PreferenceFlag[] =>
   PREFERENCE_FLAGS.filter((f) => (f === "no_peanuts" ? Math.max(flags.no_peanuts ?? 0, flags.no_nuts ?? 0) : flags[f] ?? 0) >= 0.8);
@@ -113,6 +118,7 @@ export async function classifyDietaryPreferences(
     const local = localDietSuggestion(text, route.reason);
     return {
       flags: local.flags, mentionsFoods: 0, jev: Object.keys(local.flags).length > 0 || local.cookingEffort !== null,
+      ...(local.denied?.length ? { denied: local.denied } : {}),
       cookingEffortSuggestion: local.cookingEffort, source: "local", route: "local", reason: route.reason, offer: localOffer(route.reason),
     };
   }
@@ -130,7 +136,7 @@ export async function classifyDietaryPreferences(
 export type PreferenceClassifier = { run: (text: string) => Promise<void> };
 
 export function createPreferenceClassifier(
-  apply: (flags: PreferenceFlag[]) => void, setBusy: (busy: boolean) => void,
+  apply: (flags: PreferenceFlag[], drop?: PreferenceFlag[]) => void, setBusy: (busy: boolean) => void,
   classify: (text: string) => Promise<PrefsResponse | null> = classifyDietaryPreferences,
 ): PreferenceClassifier {
   let latestSequence = 0;
@@ -140,7 +146,9 @@ export function createPreferenceClassifier(
       setBusy(true);
       try {
         const result = await classify(text);
-        if (seq === latestSequence && result?.jev) apply(suggestedPreferenceFlags(result.flags));
+        if (seq !== latestSequence) return;
+        if (result?.jev) apply(suggestedPreferenceFlags(result.flags));
+        else if (result?.denied) apply([], result.denied);
       } finally {
         if (seq === latestSequence) setBusy(false);
       }
