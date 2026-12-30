@@ -40,6 +40,16 @@ describe("tiny pantry amounts", () => {
   });
 });
 
+describe("a part of a pack under 1 g", () => {
+  it("is shown, offered and saved unchanged as it is, not rounded up to 0.1 g", () => {
+    const grams = gramsForLevel(0.2, "almost_out");
+    expect(formatLevelSummary(grams, 0.2)).toBe("Almost out · 0.016 g");
+    const { onCustomGrams } = chips({ grams, fullGrams: 0.2 });
+    tap("Custom g"); expect(custom().value).toBe("0.016");
+    tap("Save"); expect(onCustomGrams).toHaveBeenLastCalledWith(0.016);
+  });
+});
+
 describe("a pack size with a decimal", () => {
   it("keeps its level after Full saved the next whole gram", () => {
     markAccountReady(bindAccount("synthetic-pantry"));
