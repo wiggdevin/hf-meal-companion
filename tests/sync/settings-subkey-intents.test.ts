@@ -52,6 +52,9 @@ describe("settings intent algebra (W5b-2, W3)", () => {
 
     const full = ["american", "italian", "korean", "chinese", "japanese"];
     expect(p({ cuisines: full }, f({ cuisines: [] }, [], { cuisines: ["african", "caribbean"] })).cuisines).toEqual([...full, "african"]);
+    const six = [...full, "african"], [early] = f({}, [], { cuisines: ["caribbean"] });
+    expect(p({ cuisines: six }, [early]).cuisines).toEqual([...six.slice(1), "caribbean"]);
+    expect(p({ cuisines: [...six.slice(1), "caribbean"] }, [early]).cuisines).toEqual([...six.slice(1), "caribbean"]);
     const fifty = Array.from({ length: 50 }, (_, i) => `f:food ${i}`);
     const tCap = f({ diet_prefs: OLD }, [], { diet_prefs: { ...OLD, taste: { dislikes: ["t:soft", "t:sour"] } } });
     expect((p({ diet_prefs: { taste: { dislikes: fifty } } }, tCap).diet_prefs as typeof OLD).taste.dislikes).toEqual(fifty);

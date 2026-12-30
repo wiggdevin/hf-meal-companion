@@ -47,8 +47,11 @@ const composeDelta = (a: SetDelta, b: SetDelta): SetDelta => ({
   add: [...new Set([...a.add.filter((k) => !b.remove.includes(k)), ...b.add])],
   remove: [...new Set([...a.remove.filter((k) => !b.add.includes(k)), ...b.remove])],
 });
-function applyDelta(base: unknown, delta: SetDelta, cap: number): string[] {
-  const out = strings(base).filter((k) => !delta.remove.includes(k));
+function applyDelta(base: unknown, delta: SetDelta, cap: number, replaceOldest = false): string[] {
+  let out = strings(base).filter((k) => !delta.remove.includes(k));
+  // A list that is already full was never shown to the phone that picked (no first pull yet), so the pick replaces the oldest.
+  const fresh = delta.add.filter((k) => !out.includes(k));
+  if (replaceOldest && out.length >= cap) out = out.slice(fresh.length);
   for (const k of delta.add) if (!out.includes(k) && out.length < cap) out.push(k);
   return out;
 }
@@ -79,7 +82,7 @@ function applyIntent(current: unknown, intent: SettingsIntent): unknown {
   // A clear made before any settings were shown takes nothing off a diet that was saved elsewhere.
   if (intent.key === "diet_prefs" && !intent.value && isObj(current)) return current;
   const cap = SET_COLUMNS.get(intent.key);
-  if (cap !== undefined && intent.delta) return applyDelta(current, intent.delta, cap);
+  if (cap !== undefined && intent.delta) return applyDelta(current, intent.delta, cap, intent.key === "cuisines");
   if (!intent.sub || !isObj(intent.value)) return intent.value;
   const next: Record<string, unknown> = isObj(current) ? { ...current } : {};
   for (const k of intent.sub) {
