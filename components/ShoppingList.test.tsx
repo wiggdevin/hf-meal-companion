@@ -210,3 +210,12 @@ describe("an old pantry amount", () => {
     expect([Boolean(screen.getByText(prompt)), qbtn(checkName)]).toEqual([true, null]);
   });
 });
+
+describe("what a checkbox tells a screen reader", () => {
+  it("is described by the amount, the meals and the note on its row", () => {
+    const sources = [{ localDate: "2026-01-05", slotId: "lunch" }] as ShoppingLine["sources"];
+    render(list([named("Oats", { needGrams: 500, confirmedStockGrams: 0, buyGrams: 500, note: "rolled", sources })], actions()));
+    const box = role("checkbox", "Oats, to buy"), description = document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(description).toMatch(/500.*for 1 meal · rolled/);
+  });
+});
