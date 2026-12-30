@@ -25,11 +25,18 @@ export function textNames(name: string, text: string | null | undefined): boolea
 export const namedAllergenHints = (text: string | null | undefined, extraKeys: readonly string[] = []): string[] =>
   [...new Set([...EVIDENCE_KEYS, ...extraKeys.map(allergenKey)])].filter((k) => textNames(k, text));
 const CRUSTACEAN_CLASS_TAGS = new Set(["crustacean", "crustaceans", "shellfish"]);
-/** A tag may name the group or one food in it, "en:cheddar", as a whole name: "oyster-mushrooms" and "dairy-free" name neither. */
+/** A tag of several words that says it is not the food it names: "plant-based-milk", "milk-substitutes". */
+const TAG_STAND_IN = /\b(?:vegan|plant based|imitation|substitutes?|alternatives?)\b/;
+/** What such a tag denies, "non dairy", "milk free", and a first word that only describes: "oyster mushrooms", "butter beans". */
+const TAG_NOT_THERE = /\b(?:non|no|without|free from|free of) \w+|\b\w+ free\b|\b(?:oyster(?= (?:mushroom|cracker))|butter(?= (?:bean|lettuce))|crab(?= apple)|egg(?= plant))/g;
+/** A compound tag, "cheddar-cheese", counts as a food's name would. */
+const compoundNames = (words: string, key: string): boolean =>
+  words.includes(" ") && !TAG_STAND_IN.test(words) && textNames(key, words.replace(TAG_NOT_THERE, " "));
+/** A tag may name the group, one food in it, "en:cheddar", or a compound of one: "oyster-mushrooms" and "dairy-free" name neither. */
 const tagCovers = (tag: string, key: string): boolean => {
   const bare = tag.toLowerCase().trim().replace(/^[a-z]{2}:/, ""), words = bare.replace(/[-_]/g, " ");
   return allergenKey(tag) === key || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(bare))
-    || [bare, words].some((name) => allergenKey(name) === key || allergenRule(key).keywords.includes(name));
+    || [bare, words].some((name) => allergenKey(name) === key || allergenRule(key).keywords.includes(name)) || compoundNames(words, key);
 };
 const OTHER_GRAIN = "(?:barley|rye|oats?|malt)", NOT_JOINED = "(?!(?:and|or|with)\\b)", DENIED = "(?:(?!contain|with\\b|may\\b|but\\b)[a-z, ])";
 /** Gluten that a label says is absent, or ties to a grain other than wheat: "no gluten", "corn gluten", "rye flour (gluten)", "gluten (oats, barley)". */
