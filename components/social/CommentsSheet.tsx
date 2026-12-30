@@ -38,8 +38,9 @@ export function ThreadSheet({
         {restricted ? <Notice tone="info" title={LAUNCH_RESTRICTED_COPY} /> : (
           <>
             {error && <Notice tone="error" title={error} />}
+            {/* With nothing in the thread, what picks one (chips, the post being shared) still shows. */}
             {loading ? <p role="status" className="m-0 text-caption text-muted">{`Loading ${title.toLowerCase()}…`}</p>
-              : empty ? <p className="m-0 text-caption text-muted">{emptyText}</p> : children}
+              : <>{empty && <p className="m-0 text-caption text-muted">{emptyText}</p>}{children}</>}
           </>
         )}
       </div>

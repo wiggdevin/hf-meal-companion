@@ -32,7 +32,8 @@ export default function MessagesSheet({
 
   useEffect(() => {
     let live = true;
-    void getMessages(activeId, initialRecipient?.publicProfileId)
+    // A post with nobody chosen for it opens no thread, or Send would deliver it to whoever wrote last.
+    void getMessages(activeId, initialRecipient?.publicProfileId ?? (initialSharedPost ? null : undefined))
       .then((res) => {
         if (!live) return;
         setRestricted(false); setConversations(res.conversations); setMessages(res.messages); setError(null);
@@ -41,7 +42,7 @@ export default function MessagesSheet({
       .catch((c) => { if (live) applyErr(c, "Could not load messages."); })
       .finally(() => { if (live) setLoadedKey(requestKey); });
     return () => { live = false; };
-  }, [activeId, initialRecipient, requestKey]);
+  }, [activeId, initialRecipient, initialSharedPost, requestKey]);
 
   async function handleSend(e: FormEvent) {
     e.preventDefault();

@@ -167,8 +167,8 @@ export const sendMessage = (input: {
 export const getCircles = () => req<{ circles: SocialCircle[] }>("/api/social/circles", "search");
 export const toggleCircle = (circleId: string, join: boolean) =>
   req<{ circle: SocialCircle }>("/api/social/circles", "prefs", "POST", { circleId, join });
-/** With `peerId`, the thread opened first is the one with that person, or none. */
-export async function getMessages(conversationId?: string, peerId?: string) {
+/** With `peerId`, the thread opened first is the one with that person, or none. `null` opens none. */
+export async function getMessages(conversationId?: string, peerId?: string | null) {
   const list = () => req<{ conversations?: ConversationSummary[] }>("/api/social/messages", "search");
   const thread = (id: string) => req<{ conversationId?: string; messages?: SocialMessageView[] }>(
     `/api/social/messages?conversationId=${encodeURIComponent(id)}`, "search",
@@ -178,7 +178,7 @@ export async function getMessages(conversationId?: string, peerId?: string) {
     return { conversations: c.conversations ?? [], messages: m.messages ?? [], activeConversationId: m.conversationId ?? conversationId };
   }
   const conversations = (await list()).conversations ?? [];
-  const firstId = (peerId ? conversations.find((c) => c.peer.publicProfileId === peerId) : conversations[0])?.conversationId ?? null;
+  const firstId = (peerId !== undefined ? conversations.find((c) => c.peer.publicProfileId === peerId) : conversations[0])?.conversationId ?? null;
   if (!firstId) return { conversations, messages: [], activeConversationId: null };
   const m = await thread(firstId);
   return { conversations, messages: m.messages ?? [], activeConversationId: m.conversationId ?? firstId };

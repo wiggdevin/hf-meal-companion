@@ -39,6 +39,26 @@ it("opens the thread with the person being shared with", async () => {
   expect(screen.getByRole("button", { name: "@ben" }).getAttribute("aria-pressed")).toBe("true");
 });
 
+it("opens no thread for a post that has no recipient yet, and sends it only to who is named", async () => {
+  const sent: unknown[] = [];
+  const spy = mockSocialFetch({
+    messagesGet: (url) => {
+      const id = new URL(url, "http://x").searchParams.get("conversationId");
+      return Response.json(id ? { conversationId: id, messages: [note(id, `Secret of ${id}`)] } : { conversations: [thread("c-ana", ana)] });
+    },
+    messagesPost: (body) => { sent.push(body); return Response.json({ message: note("c-ben", "Look") }); },
+  });
+  render(<MessagesSheet initialSharedPost={makePost()} initialRecipient={null} onClose={() => {}} />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "@ana" })).toBeTruthy());
+  expect(spy.mock.calls.some(([u]) => String(u).includes("c-ana"))).toBe(false);
+  expect(screen.getByText(/Sharing post by/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Recipient @handle"), { target: { value: "@ben" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send message" })); });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ recipientHandle: "ben" });
+  expect((sent[0] as { conversationId?: string }).conversationId).toBeUndefined();
+});
+
 it("does not leave one thread under another that could not be loaded", async () => {
   mock([thread("c-ana", ana), thread("c-ben", ben)], "c-ben");
   render(<MessagesSheet onClose={() => {}} />);
