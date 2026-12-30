@@ -6,6 +6,7 @@ export type BillingEnv = {
   STRIPE_PRICE_INDIVIDUAL?: string;
   STRIPE_PRICE_HOUSEHOLD?: string;
   HOUSEHOLD_PLAN_ENABLED?: string;
+  REFUND_REQUEST_DAYS?: string;
   VERCEL_ENV?: string;
   NODE_ENV?: string;
 };
@@ -62,6 +63,16 @@ export const householdEnabled = (env: BillingEnv = process.env): boolean =>
 export function householdPrice(env: BillingEnv = process.env): string | null {
   const ref = householdEnabled(env) ? configuredPrice("household", env) : null;
   return ref === configuredPrice("individual", env) ? null : ref;
+}
+
+/**
+ * How many days after the first payment a customer may ask for it back, or null: no button and no list. Null
+ * unless it is a whole number from 1 to 365 and membership is on.
+ */
+export function refundRequestDays(env: BillingEnv = process.env): number | null {
+  const text = env.REFUND_REQUEST_DAYS?.trim() ?? "";
+  const days = /^[1-9]\d{0,2}$/.test(text) ? Number(text) : 0;
+  return membershipEnabled(env) && days >= 1 && days <= 365 ? days : null;
 }
 
 /**

@@ -76,7 +76,8 @@ describe.skipIf(!HAS_DB)("membership tables", () => {
     expect(runSql(`select p.proname || ':' || has_function_privilege('anon', p.oid, 'execute') || ':'
       || has_function_privilege('authenticated', p.oid, 'execute') || ':' || has_function_privilege('service_role', p.oid, 'execute')
       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'billing\\_%' order by 1`).split("\n"))
-      .toEqual(["billing_apply_subscription:false:false:true", "billing_claim_events:false:false:true"]);
+      .toEqual(["billing_apply_subscription:false:false:true", "billing_ask_refund:false:false:true",
+        "billing_claim_events:false:false:true", "billing_first_payment:false:false:true", "billing_open_refunds:false:false:true"]);
   });
 
   it("let the server delete only what goes with an account, and truncate nothing", () => {
@@ -260,7 +261,7 @@ describe.skipIf(!HAS_DB)("the down migration", () => {
       (user_id, feature, source_ref, mode, source_kind, valid_from)
       values ('${users[0]}', 'advanced_reports', '${randomUUID()}', 'test', 'grant', '${T1}');`)
     const left = `select 'left:' || count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'
-      and relname like 'billing\\_%'`;
+      and relname in (${TABLES.map(lit).join(",")})`;
     const out = runSql(`begin; set local app.allow_down_data_loss = 'on'; ${down}; ${left}; ${up}; ${left}; rollback;`);
     expect(out.split("\n").filter((l) => l.startsWith("left:"))).toEqual(["left:0", "left:7"]);
   });

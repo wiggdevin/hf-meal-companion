@@ -122,6 +122,35 @@ function eventObjectRef(object: EventObject): string {
   return behind ?? (typeof object.id === "string" && object.id !== "" ? object.id : NO_OBJECT);
 }
 
+/** Nothing is charged after the period that is paid now. An end that is set for later leaves a renewal before it. */
+const endsWithPeriod = (sub: Stripe.Subscription): boolean => sub.ended_at !== null || sub.status === "canceled"
+  || sub.status === "incomplete_expired" || sub.cancel_at_period_end
+  || (sub.cancel_at !== null && sub.items.data.length > 0 && sub.items.data.every((item) => sub.cancel_at! <= item.current_period_end));
+
+async function refundablePayment(stripe: Stripe, live: boolean, customer: string) {
+  const subscriptions = new Set<string>();
+  for await (const sub of stripe.subscriptions.list({ customer, status: "all", limit: 100 })) {
+    if (sub.livemode !== live || !endsWithPeriod(sub)) return null;
+    subscriptions.add(sub.id);
+  }
+  let only: Stripe.Charge | null = null;
+  for await (const charge of stripe.charges.list({ customer, limit: 100 })) {
+    if (charge.status === "failed") continue;
+    if (only) return null;
+    only = charge;
+  }
+  if (!only || only.status !== "succeeded" || only.livemode !== live || !only.paid || !only.captured || only.amount <= 0
+    || only.amount_captured !== only.amount || only.amount_refunded !== 0 || only.refunded || only.disputed) return null;
+  const intent = idOf(only.payment_intent);
+  if (intent === null) return null;
+  const { data: [paid] } = await stripe.invoicePayments.list({
+    payment: { type: "payment_intent", payment_intent: intent }, expand: ["data.invoice"], limit: 1 });
+  const invoice = paid?.invoice;
+  const sub = invoice && typeof invoice !== "string" && "total" in invoice ? idOf(invoice.parent?.subscription_details?.subscription) : null;
+  if (sub === null || !subscriptions.has(sub)) return null;
+  return { chargeRef: only.id, amountMinor: only.amount, currency: only.currency.toUpperCase() };
+}
+
 function movementReader(stripe: Stripe, live: boolean) {
   type Behind = { chargeRef: string | null; customerRef: string | null; subscriptionRef: string | null; taxRate: number };
 
@@ -277,6 +306,7 @@ export function createStripeProvider({ client: stripe, webhookSecret, origin, li
       const intent = payment?.payment_intent;
       return idOf(typeof intent === "object" ? intent.latest_charge : payment?.charge);
     }),
+    refundable: (customerRef) => guarded(() => refundablePayment(stripe, live, customerRef)),
     movements: (query, cursor) => guarded(() => movements(query, cursor)),
     verifyEvent(raw, signature) {
       try {

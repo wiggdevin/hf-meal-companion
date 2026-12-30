@@ -95,7 +95,10 @@ describe("the /shop page", () => {
     const open: [string, () => void][] = [["Your lists", () => openMore("Your lists")], ["Your kitchen", () => openMore("Your kitchen")],
       ["This week's foods", () => clickBtn("Add this week's foods")], ["Your store", () => clickBtn("Find a store near me")]];
     for (const [title, act] of open) {
-      act(); const sheet = await screen.findByRole("dialog", { name: title });
+      act(); await screen.findByRole("dialog", { name: title });
+      // On a slow machine a dialog with this title says "Opening…" first, and the sheet then takes its place.
+      await waitFor(() => expect(screen.queryByText("Opening…")).toBeNull());
+      const sheet = dlg(title);
       expect(screen.getAllByRole("dialog"), title).toHaveLength(1);
       expect(cards(), title).toEqual(["week", "list"]);
       fireEvent.click(within(sheet).getAllByRole("button", { name: "Close" })[0]);
