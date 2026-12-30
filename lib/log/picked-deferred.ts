@@ -106,6 +106,20 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
   });
 }
 
+/** Undo of a removal: the meal waits again under new ids, because the removed ids may already be on the server. */
+export async function deferAgain(h: AccountHandle, record: DeferredPickedCommit): Promise<void> {
+  if (record.userId !== h.userId) throw new Error("That entry did not come back.");
+  const entryId = crypto.randomUUID();
+  const picks = record.picks.map((p) => (p.source === "catalog" ? { ...p, itemId: crypto.randomUUID() } : p));
+  const made = await provisionalPickedEntry({ picks, slot: record.slot, meal: record.meal, at: new Date(record.at), tz: record.tz, entryId, account: h }, h);
+  if (!made) throw new Error("That entry did not come back.");
+  const card = editedCard(made.entry, record.edits);
+  await putMeta(h, keyFor(entryId), { ...record, entryId, picks, card, sending: undefined, attempts: 0, nextAttemptAt: 0 } satisfies DeferredPickedCommit);
+  assertCurrent(h);
+  upsertExtra(record.localDate, record.refused ? { ...localOnlyCard(card), notSaved: record.refused.reason } : card);
+  announceLog();
+}
+
 export const retryDeferred = (h: AccountHandle, entryId: string, opts: { currentRevision?: CurrentRevision } = {}): Promise<RetryResult> =>
   inEntryTurn(h, entryId, () => retryInTurn(h, entryId, opts));
 async function retryInTurn(h: AccountHandle, entryId: string, opts: { currentRevision?: CurrentRevision }): Promise<RetryResult> {

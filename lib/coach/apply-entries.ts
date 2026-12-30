@@ -2,10 +2,11 @@
 import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
-import { editDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
+import { editDeferred, readDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { standInAgain, stoodForMeal, unlogEntry } from "@/lib/log/plan-again";
+import { deferAgain } from "@/lib/log/picked-deferred";
 import { joinCommit } from "@/lib/log/live-commits";
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry } from "@/lib/log-commit-client";
@@ -80,12 +81,21 @@ export async function applyDeleteEntry(action: Extract<CoachAction, { kind: "del
   const h = ctx.account ?? accountHandle(), found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const wire = await wireOfEntry(h, action.entryId, found.entry);
-  const stoodFor = wire.slot === "snack" ? undefined : stoodForMeal(getDay(found.date), wire.slot);
+  let waiting: Awaited<ReturnType<typeof readDeferred>>;
+  try { waiting = await readDeferred(h, action.entryId); } catch (e) { rethrowAccountChanged(e); }
+  // A waiting entry is in no queue or mirror yet, so only its record knows the slot.
+  const slot = waiting?.slot ?? wire.slot;
+  const stoodFor = slot === "snack" ? undefined : stoodForMeal(getDay(found.date), slot);
   await unlogEntry(found.date, action.entryId, h);
-  return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}) } };
+  return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}), ...(waiting ? { waiting } : {}) } };
 }
 export async function undoDeleteEntry(token: Extract<UndoToken, { kind: "delete_entry" }>): Promise<UndoOutcome> {
   const h = accountHandle(), entry = token.entry;
+  if (token.waiting) {
+    await deferAgain(h, token.waiting);
+    if (token.stoodFor) await standInAgain(h, token.date, token.stoodFor).catch(rethrowAccountChanged);
+    return undefined;
+  }
   if (token.items.length === 0) throw new Error("That entry cannot be put back.");
   const entryId = crypto.randomUUID(), itemIds = token.items.map(() => crypto.randomUUID());
   const request = { ...buildCommitRequest({
@@ -151,11 +161,23 @@ export async function retime(h: AccountHandle, entryId: string, date: string, at
   const iso = eatenAt.toISOString();
   await queueMove(h, entryId, date, { eaten_at: iso, local_date: date, tz }, iso);
 }
+/** The zone the entry's time is written in now, from wherever this phone holds the entry. */
+async function zoneOf(h: AccountHandle, entryId: string): Promise<string | undefined> {
+  try {
+    const queued = latestQueued(await allOps(h), "log_entries", entryId)?.payload.tz;
+    if (typeof queued === "string") return queued;
+    const row = await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined;
+    if (typeof row?.tz === "string") return row.tz;
+    const waiting = await readDeferred(h, entryId);
+    return waiting && (waiting.edits?.tz ?? waiting.tz);
+  } catch (e) { rethrowAccountChanged(e); return undefined; }
+}
 export async function applyMoveEntry(action: Extract<CoachAction, { kind: "move_entry" }>, ctx: ApplyContext): Promise<ApplyResult> {
   const h = ctx.account ?? accountHandle(), found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
+  const previousTz = await zoneOf(h, action.entryId);
   await retime(h, action.entryId, found.date, action.at, ctx.tz);
-  return { status: "applied", token: { kind: "move_entry", date: found.date, entryId: action.entryId, previousAt: found.entry.at,
+  return { status: "applied", token: { kind: "move_entry", date: found.date, entryId: action.entryId, previousAt: found.entry.at, ...(previousTz ? { previousTz } : {}),
     movedTo: entryHere(found.date, action.entryId).at } };
 }
 export async function undoMoveEntry(token: Extract<UndoToken, { kind: "move_entry" }>): Promise<void> {
@@ -163,5 +185,7 @@ export async function undoMoveEntry(token: Extract<UndoToken, { kind: "move_entr
   if (token.movedTo && Date.parse(entryHere(token.date, token.entryId).at) !== Date.parse(token.movedTo)) {
     throw new Error(MOVED_SINCE);
   }
-  await queueMove(accountHandle(), token.entryId, token.date, { eaten_at: token.previousAt }, new Date(token.previousAt).toISOString(), { from: token.movedTo });
+  // The old time goes back with its own zone, not the one of a later move.
+  const patch = { eaten_at: token.previousAt, ...(token.previousTz ? { tz: token.previousTz, local_date: token.date } : {}) };
+  await queueMove(accountHandle(), token.entryId, token.date, patch, new Date(token.previousAt).toISOString(), { from: token.movedTo });
 }

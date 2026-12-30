@@ -32,16 +32,17 @@ export default function MessagesSheet({
 
   useEffect(() => {
     let live = true;
-    void getMessages(activeId)
+    // A post with nobody chosen for it opens no thread, or Send would deliver it to whoever wrote last.
+    void getMessages(activeId, initialRecipient?.publicProfileId ?? (initialSharedPost ? null : undefined))
       .then((res) => {
         if (!live) return;
         setRestricted(false); setConversations(res.conversations); setMessages(res.messages); setError(null);
-        if (!activeId && res.activeConversationId && !initialRecipient) setActiveId(res.activeConversationId);
+        if (!activeId && res.activeConversationId) setActiveId(res.activeConversationId);
       })
       .catch((c) => { if (live) applyErr(c, "Could not load messages."); })
       .finally(() => { if (live) setLoadedKey(requestKey); });
     return () => { live = false; };
-  }, [activeId, initialRecipient, requestKey]);
+  }, [activeId, initialRecipient, initialSharedPost, requestKey]);
 
   async function handleSend(e: FormEvent) {
     e.preventDefault();
@@ -60,7 +61,8 @@ export default function MessagesSheet({
         body: trimmed, sharedPostId: initialSharedPost?.id ?? null,
       });
       setMessages((prev) => [...prev, res.message]);
-      setActiveId(res.message.conversationId); setDraft("");
+      setActiveId(res.message.conversationId);
+      setDraft((now) => (now.trim() === trimmed ? "" : now)); // More can be typed while a message is on its way.
     } catch (c) { applyErr(c, "Could not send message."); } finally { setSending(false); }
   }
 
@@ -89,7 +91,12 @@ export default function MessagesSheet({
           {conversations.map((conv) => (
             <Button
               key={conv.conversationId} variant={conv.conversationId === activeId ? "secondary" : "tertiary"} size="sm"
-              onClick={() => { setActiveId(conv.conversationId); setRecipientHandle(conv.peer.handle); }}
+              aria-pressed={conv.conversationId === activeId}
+              onClick={() => {
+                // The thread on the screen must not stay under another person's name while theirs loads, or fails to.
+                if (conv.conversationId !== activeId) setMessages([]);
+                setActiveId(conv.conversationId); setRecipientHandle(conv.peer.handle);
+              }}
             >
               @{conv.peer.handle}
             </Button>

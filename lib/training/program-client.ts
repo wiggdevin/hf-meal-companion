@@ -99,7 +99,10 @@ export async function commitProgram(
     return partial(completedIds, "storage", "Could not save schedule on this device, retry");
   }
   if (!writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc))) {
-    restoreItem(h, SCHEDULE_KEY, previousScheduleRaw);
+    if (!restoreItem(h, SCHEDULE_KEY, previousScheduleRaw)) {
+      notifyChanged();
+      return partial(completedIds, "storage", "Your training days changed but the program wasn't saved. Free some space, then add it again.");
+    }
     return partial(completedIds, "storage", "Could not save program on this device, retry");
   }
   // What another program's unfinished try replaced stays known, for when that one is added after all.

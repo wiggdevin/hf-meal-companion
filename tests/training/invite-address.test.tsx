@@ -2,7 +2,7 @@
 // @vitest-environment-options { "url": "https://app.example/" }
 /** A coach's code works once, so a page's address does not keep it: the way through the sign-in carries it. Synthetic accounts and codes only. */
 import "fake-indexeddb/auto";
-import { useEffect } from "react";
+import { StrictMode, useEffect } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -105,6 +105,10 @@ describe("the signed-out page", () => {
   });
   it("keeps it for a new account too, while that one is set up", async () => {
     auth.onboarded = null; await openSignedOut(INVITE); await signedInElsewhere(); expect([nav.replace.mock.calls, address(), kept()]).toEqual([[["/onboarding"]], "/train", TOKEN]);
+  });
+  it("has it nowhere once it is left in Strict Mode too, which runs the effects twice", async () => {
+    auth.user = null; at(INVITE); render(<StrictMode><AuthGate><Page /></AuthGate></StrictMode>); await wait(); expect([link(), address()]).toEqual([signIn(INVITE), "/train"]);
+    leave(); expect(link()).toBe(signIn("/train")); await signedInElsewhere(); expect(kept()).toBeNull();
   });
   it("has the code nowhere any more once it is left", async () => {
     await openSignedOut(`${INVITE}&day=2`); leave(); expect([link(), address()]).toEqual([signIn("/train?day=2"), "/train?day=2"]);

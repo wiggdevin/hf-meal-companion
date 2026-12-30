@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import RuleReviewCard from "@/components/RuleReviewCard";
 import ShoppingView, { type ShoppingViewActions } from "@/components/ShoppingView";
 import { copyOrShare } from "@/components/shopping/share";
@@ -127,6 +127,12 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
   const [opening, setOpening] = useState<WeekStep | null>(null);
   const s = useRef(freshRefs());
   const serials = useRef({ refresh: 0, selection: 0, newView: 0 });
+  const root = useRef<HTMLDivElement>(null), focused = useRef<Element | null>(null);
+  // A list that is opened or made draws the page anew, and a sheet cannot give the focus back to a button that went with the old one.
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected || document.activeElement !== document.body) return;
+    root.current?.querySelector<HTMLElement>("[data-primary-card=week] button")?.focus({ preventScroll: true });
+  }, [viewKey, flow]);
   const held = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>());
   const sending = useRef(new Set<string>());
   const mounted = useRef(true);
@@ -517,7 +523,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
   // A sheet just saved to a list: that list is the one on screen, also when the sheet began without one.
   const target = open?.savedTo ?? (open?.start === "foods" ? unread ?? running : period?.id ?? null), onScreen = target !== null && target === period?.id;
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={root} className="flex flex-col gap-4" onFocus={(e) => { focused.current = e.target; }}>
       <h2 className="sr-only">Shopping</h2>
       {!flow && sheet === "week" && <Begin onBegin={(wanted) => void start("foods", wanted)} />}
       {error && <Notice tone="error" title={error} action={retryAction} />}
