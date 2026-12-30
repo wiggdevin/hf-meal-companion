@@ -17,7 +17,7 @@ const NO_DISH = /^(?:that|it|this|these|those|them|one|same|what|how|something|a
 /** After a comma only the ask may go on. Anything else may be a second food. */
 const LISTS_ON = /^,(?!\s*(?:(?:please|pls|thanks|thank you|log|track|record|can|could|would|will|for|today|tonight|if)\b|$))/i;
 /** A condition told now is not saved yet. */
-const CONDITION = /\b(?:c(?:o)?eliac|pregnan\w*|breast ?feeding|diabet\w*|kidney(?! beans?)|renal|hypertension|high blood pressure)\b/i;
+const CONDITION = /\b(?:c(?:o)?eliac|pregnan\w*|breast[- ]?feeding|nursing|diabet\w*|kidney(?! beans?)|renal|hypertension|high blood pressure)\b/i;
 
 function dishIn(rest: string): string | null {
   const head = rest.split(END)[0];

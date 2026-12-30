@@ -37,6 +37,8 @@ describe("the step for a held log", () => {
     ["a condition told: pregnant", "I'm pregnant, log sushi", UNCHECKED, []],
     ["a condition told: diabetic", "I am diabetic. Log ramen", UNCHECKED, []],
     ["a condition told: kidney", "I have kidney disease. Log ramen", UNCHECKED, []],
+    ["a condition told: breast-feeding", "I'm breast-feeding. Log ramen", UNCHECKED, []],
+    ["a condition told: nursing", "I am nursing, log ramen", UNCHECKED, []],
     ["a rule that matched", "Log satay noodles", { reasons: ["rule:allergen"], incomplete: false }, []],
     ["a rule beside an unchecked food", "Log satay noodles", { reasons: ["unverified", "allergen:peanut"], incomplete: false }, []],
     ["a check that did not finish", "Log satay noodles", { reasons: ["unverified"], incomplete: true }, []],

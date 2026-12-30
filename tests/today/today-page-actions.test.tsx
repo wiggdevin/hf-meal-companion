@@ -182,6 +182,7 @@ describe("Today and a food search opened from the coach", () => {
     window.history.replaceState(null, "", `/?log=open&q=overnight%20oats&d=${past}`);
     await mount();
     await waitFor(() => expect(new URLSearchParams(window.location.search).get("d")).toBe(todayIsoLocal()));
+    expect(await screen.findByDisplayValue("overnight oats", {}, { timeout: 4000 })).toBeTruthy();
     window.history.replaceState(null, "", "/");
   });
 });
