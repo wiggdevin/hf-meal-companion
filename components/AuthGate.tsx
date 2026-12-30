@@ -100,8 +100,8 @@ function SignedOut({ pathname, openedRef }: { pathname: string | null; openedRef
   const [href, setHref] = useState(() => signedOutHref(pathname, window.location.search, window.location.hash));
   useEffect(() => {
     const full = window.location.href, bare = withoutInvite(full);
-    if (bare === full) return;
-    openedRef.current = window.location.search; window.history.replaceState(window.history.state, "", bare);
+    if (bare !== full) { openedRef.current = window.location.search; window.history.replaceState(window.history.state, "", bare); }
+    else if (openedRef.current === null) return; // Not the second run of this effect (Strict Mode), which finds the address bare.
     const left = () => { openedRef.current = null; setHref(withoutInvite); };
     window.addEventListener("pagehide", left);
     return () => window.removeEventListener("pagehide", left);
