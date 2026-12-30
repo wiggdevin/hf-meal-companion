@@ -9,6 +9,8 @@ import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
 import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
 import { resetFoodRefCache } from "@/lib/log-client";
+import { EATEN_LOGGED_NAME } from "@/lib/plan/eaten-estimate";
+import { saveEatenSlot, saveItemOverride } from "@/lib/plan-day-client";
 import { getDay, loadStore, saveStore } from "@/lib/store";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { expectAppliedToken } from "@/tests/coach/_w4c1_helpers";
@@ -54,6 +56,17 @@ it("waits again after Undo, and is sent once the food can be saved", async () =>
   }) as unknown as typeof fetch;
   await drainDeferredPicks(h, { mint: async () => "33333333-3333-4333-8333-333333333333", fetchImpl });
   expect([sent.map((r) => r.entry_id), await readAllDeferred(h), extras().map((e) => e.id)]).toEqual([[back.id], [], [back.id]]);
+});
+
+it("stands for its planned meal again after Undo, so the meal is not counted twice", async () => {
+  const at = "2026-11-02T12:00:00.000Z", shell = () => [getDay(DATE)?.itemOverrides?.["meal-1"]?.title, getDay(DATE)?.eaten?.["meal-1"]];
+  await saveItemOverride(DATE, "meal-1", { baseMealId: null, title: EATEN_LOGGED_NAME, components: [] }, { account: h });
+  await saveEatenSlot(DATE, "meal-1", at, at);
+  expect(shell()).toEqual([EATEN_LOGGED_NAME, at]);
+  const token = await remove();
+  expect(shell()).toEqual([undefined, undefined]);
+  await undoDeleteEntry(token);
+  expect(shell()).toEqual([EATEN_LOGGED_NAME, at]);
 });
 
 it("is not put back into another account", async () => {

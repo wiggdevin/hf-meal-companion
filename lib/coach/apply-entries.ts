@@ -81,9 +81,11 @@ export async function applyDeleteEntry(action: Extract<CoachAction, { kind: "del
   const h = ctx.account ?? accountHandle(), found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const wire = await wireOfEntry(h, action.entryId, found.entry);
-  const stoodFor = wire.slot === "snack" ? undefined : stoodForMeal(getDay(found.date), wire.slot);
   let waiting: Awaited<ReturnType<typeof readDeferred>>;
   try { waiting = await readDeferred(h, action.entryId); } catch (e) { rethrowAccountChanged(e); }
+  // A waiting entry is in no queue or mirror yet, so only its record knows the slot.
+  const slot = waiting?.slot ?? wire.slot;
+  const stoodFor = slot === "snack" ? undefined : stoodForMeal(getDay(found.date), slot);
   await unlogEntry(found.date, action.entryId, h);
   return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}), ...(waiting ? { waiting } : {}) } };
 }
