@@ -32,6 +32,8 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/ops/metrics/route.ts": "internal ops metrics: OPS_METRICS_TOKEN bearer",
   "app/api/ops/v1/funnel/route.ts": "operations API: OPS_KEY_FUNNEL bearer",
   "app/api/ops/v1/commerce/route.ts": "operations API: OPS_KEY_COMMERCE bearer",
+  "app/api/ops/v1/refunds/route.ts": "operations API: OPS_KEY_CASES bearer",
+  "app/api/ops/v1/refunds/[ref]/route.ts": "operations API: OPS_KEY_CASES bearer",
   "app/api/ops/v1/cases/route.ts": "operations API: OPS_KEY_CASES bearer",
   "app/api/ops/v1/cases/templates/route.ts": "operations API: OPS_KEY_CASES bearer",
   "app/api/ops/v1/cases/[ref]/reply/route.ts": "operations API: OPS_KEY_CASE_REPLY bearer, OPS_KEY_CASES to read",
@@ -56,7 +58,7 @@ const cookieHandlers = handlers.filter((h) => !(h.file in NOT_COOKIE));
 const context = { params: Promise.resolve(new Proxy({}, { get: () => A })) };
 const FLAGS = { COACH_ENABLED: "1", HEALTH_INGEST_ENABLED: "1", FEATURE_SCAN: "1",
   TASTE_CHIPS_ENABLED: "1", RECIPE_PLANNING_USER_IDS: "*", CONDITION_PACKS_ENABLED: "1", ACCOUNT_DELETION_ENABLED: "1",
-  MEMBERSHIP_ENABLED: "1", HOUSEHOLD_PLAN_ENABLED: "1", CHEF_PARTNERS_ENABLED: "1" };
+  MEMBERSHIP_ENABLED: "1", HOUSEHOLD_PLAN_ENABLED: "1", REFUND_REQUEST_DAYS: "30", CHEF_PARTNERS_ENABLED: "1" };
 async function call(file: string, method: string, headers: Record<string, string>): Promise<Response> {
   const mod = await import(/* @vite-ignore */ path.join(ROOT, file)) as Record<string, unknown>;
   const url = `https://app.test/${file.replace(/^app\//, "").replace(/\/route\.ts$/, "")}?date=2026-10-11`;

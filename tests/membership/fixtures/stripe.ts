@@ -69,7 +69,8 @@ export function fakeStripe(priceRef: string) {
   function collect(sub: Subscription, works: boolean): void {
     const [charge, intent] = [id("ch"), id("pi")];
     const invoice = get(invoices, sub.latest_invoice);
-    charges.set(charge, { id: charge, object: "charge", customer: sub.customer, payment_intent: intent, amount: AMOUNT,
+    charges.set(charge, { id: charge, object: "charge", customer: sub.customer, payment_intent: intent, amount: AMOUNT, currency: "usd",
+      livemode: false, paid: works, captured: works, amount_captured: works ? AMOUNT : 0, amount_refunded: 0, refunded: false, disputed: false,
       status: works ? "succeeded" : "failed", billing_details: BUYER, balance_transaction: works ? move("charge", charge, AMOUNT, FEE) : null });
     payments.push({ invoice: invoice.id, intent, charge, status: works ? "paid" : "open" });
     invoice.status = works ? "paid" : "open";
@@ -140,6 +141,10 @@ export function fakeStripe(priceRef: string) {
       case "POST subscriptions":
         if (body.get("items[0][price]") !== priceRef) throw new Refused(400, "resource_missing");
         return subscribe(get(customers, body.get("customer")).id, flat(body, "metadata"));
+      case "GET subscriptions": {
+        if (query.get("status") !== "all") throw new Error("an ended subscription would be left out");
+        return list([...subscriptions.values()].filter((s) => s.customer === query.get("customer")));
+      }
       case "GET subscriptions/:id": return get(subscriptions, ref);
       case "POST subscriptions/:id": {
         const sub = get(subscriptions, ref);
@@ -158,6 +163,7 @@ export function fakeStripe(priceRef: string) {
         return list(payments.filter((p) => (intent === null || p.intent === intent) && (invoice === null || p.invoice === invoice)
           && (status === null || p.status === status)).map(invoicePayment));
       }
+      case "GET charges": return list([...charges.values()].filter((c) => c.customer === query.get("customer")));
       case "GET charges/:id": return get(charges, ref);
       case "GET refunds": return list([...refunds.values()].filter((r) => r.charge === query.get("charge")));
       case "GET refunds/:id": return get(refunds, ref);
@@ -231,6 +237,7 @@ export function fakeStripe(priceRef: string) {
       const { charge } = latest(ref);
       const refund = id("re");
       refunds.set(refund, { id: refund, object: "refund", charge, amount: AMOUNT, balance_transaction: move("refund", refund, -AMOUNT, 0) });
+      Object.assign(get(charges, charge), { amount_refunded: AMOUNT, refunded: true });
       emit("refund.updated", get(refunds, refund));
       emit("charge.refunded", get(charges, charge));
     },

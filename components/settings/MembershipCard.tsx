@@ -6,6 +6,7 @@ import Notice from "@/components/ui/Notice";
 import type { Membership, Tier } from "@/lib/billing/contracts";
 import { accountFetch, accountHandle, accountJson, onAccountGone } from "@/lib/device/account";
 import Card from "./Card";
+import RefundRequest from "./RefundRequest";
 import SettingsSection from "./Section";
 import { CAPTION, CARD_TITLE } from "./settings-styles";
 
@@ -78,6 +79,8 @@ export default function MembershipCard() {
   const hasBilling = membership.revision > 0;
   // "pending" with a paid tier is a subscription that waits for its first payment: checkout would refuse a second one.
   const canBuy = membership.status === "free" || membership.status === "expired" || (membership.status === "pending" && membership.tier === "free");
+  // Only then the server can offer the first payment back, so nobody else is asked about.
+  const ending = membership.cancelAtPeriodEnd || membership.status === "expired" || membership.status === "suspended";
   return <SettingsSection title="Membership"><Card>
     <div className="flex flex-col gap-1"><h3 ref={heading} tabIndex={-1} className={`m-0 outline-none ${CARD_TITLE}`}>{PLAN_NAME[membership.tier]}</h3>
       <p className={`m-0 ${CAPTION}`}>{membershipLine(membership)}</p></div>
@@ -87,5 +90,6 @@ export default function MembershipCard() {
       <p className={`m-0 ${CAPTION}`}>Change your card, get receipts or cancel on our payment provider’s page. Changes can take a few minutes to show here.</p>
     </>}
     {openFailed && <Notice tone="error" title="Could not open billing. Try again." />}
+    {hasBilling && ending && <RefundRequest key={membership.revision} />}
   </Card></SettingsSection>;
 }

@@ -61,6 +61,10 @@ begin
     revoke all on table public.support_replies from service_role;
     grant select, insert, update, delete on table public.support_replies to service_role;
   end if;
+  if to_regclass('public.billing_refund_requests') is not null then
+    revoke all on table public.billing_refund_requests from service_role;
+    grant select, insert, delete on table public.billing_refund_requests to service_role;
+  end if;
   -- 20270201090100: the same for email.
   if to_regclass('public.email_deliveries') is not null then
     revoke all on table public.email_deliveries, public.email_suppressions from service_role;
@@ -148,7 +152,7 @@ begin
     'social_metric_consents', 'social_accounts', 'billing_checkouts', 'billing_entitlements',
     'campaign_signups',
     'email_deliveries',
-    'partner_referrals',
+    'partner_referrals', 'billing_refund_requests',
     'household_members'
   ] loop
     if to_regclass('public.' || t) is not null then

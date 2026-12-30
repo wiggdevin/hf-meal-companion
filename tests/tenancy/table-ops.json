@@ -6,6 +6,7 @@
   "ai_spend_user_days": { "ops": [], "owner": "user_id", "seed": "ai_spend_user_days" },
   "api_tokens": { "ops": ["select"], "owner": "user_id", "seed": "api_tokens" },
   "billing_checkouts": { "ops": [], "owner": "user_id", "seed": "billing_checkouts" },
+  "billing_refund_requests": { "ops": [], "owner": "user_id", "seed": "billing_refund_requests" },
   "billing_entitlements": { "ops": [], "owner": "user_id", "seed": "billing_entitlements" },
   "campaign_signups": { "ops": [], "owner": "user_id", "seed": "campaign_signups" },
   "email_deliveries": { "ops": [], "owner": "user_id", "seed": "email_deliveries" },

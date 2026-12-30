@@ -52,7 +52,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("social_accounts", "user_id"), table("social_metric_consents", "user_id", "metric"),
   table("billing_customers"), table("billing_subscriptions"),
   table("billing_transactions", "provider", "transaction_ref"),
-  table("billing_events", "provider", "event_ref"),
+  table("billing_events", "provider", "event_ref"), table("billing_refund_requests"),
   table("billing_entitlements", "user_id", "feature", "source_ref"),
   table("support_cases"), table("support_replies"),
   table("campaign_visits", "week_start", "campaign_ref"), table("campaign_signups", "user_id"),
