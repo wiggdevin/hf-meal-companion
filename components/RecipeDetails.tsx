@@ -7,6 +7,7 @@ import { RecipeArt, RecipeLabel } from "@/components/jados/Recipe";
 import DietBadge from "@/components/nutrition/DietBadge";
 import RecipeFacets from "@/components/nutrition/RecipeFacets";
 import RecipeNutrition, { ServingKcal } from "@/components/nutrition/RecipeNutrition";
+import RecipeToList from "@/components/recipes-hub/RecipeToList";
 import { SwapFooter, SwapSection, useRecipeSwaps, type RecipeSwaps } from "@/components/recipes-hub/IngredientSwap";
 import Button from "@/components/ui/Button";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
@@ -82,6 +83,7 @@ function Ingredients({ recipe, swaps }: { recipe: RecipeCandidate; swaps: Recipe
     })}</ul> : <p className="m-0 text-caption text-graphite">Ingredients missing. Find another recipe.</p>}
     {avoidMessage && <p role="status" className="m-0 text-caption text-graphite">{avoidMessage}</p>}
     <SwapFooter state={swaps} />
+    <RecipeToList key={recipe.revisionId} recipe={recipe} checked={checked} swaps={swaps} />
   </section>;
 }
 
