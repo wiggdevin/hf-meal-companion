@@ -276,6 +276,12 @@ describe("where new foods go, and the store of the list", () => {
     expect(stores()).toEqual([["a"], ["a", null]]); serve(WEEK, [at("Oats", "a"), at("Rice", null), at("Tea", "a")]); await act(async () => { slow.resolve([WEEK]); });
     await waitFor(() => expect(stores()).toEqual([["a"], ["a", null, "a"]]));
   });
+  it("keeps the keyboard on the page when saving the foods draws a new list", async () => {
+    serve(null); await open(); const first = btn("Get my groceries"); first.focus(); clickBtn("Get my groceries"); await opened();
+    serve(WEEK, [item("Oats")]); await act(async () => { flow().onSaved("p1"); });
+    await waitFor(() => expect(list()).toContain("Oats"));
+    expect([first.isConnected, document.activeElement?.closest("[data-primary-card=week]") !== null && document.activeElement !== document.body]).toEqual([false, true]);
+  });
   describe("while the list for the foods is read first", () => {
     const later = mkPeriod("p5", d(9), d(15), "Later"), week = { period: WEEK, lines: [item("Oats")], readComplete: true }, next = { period: later, lines: [item("Rice")], readComplete: true };
     const Shop = ({ sheet = null, onSheet = () => {} }: { sheet?: "lists" | "kitchen" | "week" | null; onSheet?: () => void }) => <ShoppingRoot sheet={sheet} onSheet={onSheet} />, noSheet = () => expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
