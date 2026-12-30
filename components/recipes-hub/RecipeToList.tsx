@@ -1,14 +1,15 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RecipeSwaps } from "@/components/recipes-hub/IngredientSwap";
 import Button from "@/components/ui/Button";
 import { AccountChanged, accountHandle, isCurrent } from "@/lib/device/account";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
-import { localAvoidMark, RECIPE_RECHECK_MARK, useRecipeRuleInputs, useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
+import { localAvoidMark, phoneRulesKey, RECIPE_RECHECK_MARK, useRecipeRuleInputs, useShownRecipeRuleMark } from "@/lib/recipes/recipe-freshness";
 import { localToday } from "@/lib/shopping/labels";
 
 export const LIST_FAILED = "Couldn't add to your shopping list. Check your connection and try again.";
 export const LIST_SWAPS_UNCHECKED = "Your swaps could not be checked against your food rules, so nothing was added.";
+export const LIST_AVOID_CHANGED = "Your Avoid list changed, so nothing was added. Tap Add again.";
 export const LIST_RECHECK = "Your food rules changed. Search again, then add these ingredients.";
 
 type Retry = { names: string[]; ids: string[]; added: number; already: number; over: number };
@@ -30,11 +31,16 @@ function report({ added, already, over }: Omit<Retry, "names" | "ids">, failed: 
 
 export default function RecipeToList({ recipe, checked, swaps }: { recipe: RecipeCandidate; checked: readonly number[]; swaps: RecipeSwaps }) {
   useRecipeRuleInputs();
-  const shown = useShownRecipeRuleMark(recipe);
+  // Asked without ingredients: an Avoid mark would otherwise hide that the recipe was judged under old rules.
+  const stale = useShownRecipeRuleMark({ ...recipe, ingredients: [] }) === RECIPE_RECHECK_MARK;
+  // A block the server judged cannot be traced to one ingredient, so the whole recipe stays off the list.
+  const blocked = recipe.ruleMark?.verdict === "blocked" || recipe.eligibility.status === "blocked";
+  // What a pending add reads just before it writes.
+  const latest = useRef({ stale, blocked });
+  useEffect(() => { latest.current = { stale, blocked }; });
   const [busy, setBusy] = useState(false), [outcome, setOutcome] = useState<Outcome | null>(null);
   const lock = useRef(false);
-  // A block the server judged cannot be traced to one ingredient, so the whole recipe stays off the list.
-  if (recipe.source.rightsKind === "link_only" || recipe.ruleMark?.verdict === "blocked" || recipe.eligibility.status === "blocked") return null;
+  if (recipe.source.rightsKind === "link_only" || blocked) return null;
 
   const needed = recipe.ingredients.filter((item) => item.required && !checked.includes(item.seq)).sort((a, b) => a.seq - b.seq)
     .map((item) => swaps.swaps.find((s) => s.seq === item.seq) ?? item);
@@ -49,7 +55,7 @@ export default function RecipeToList({ recipe, checked, swaps }: { recipe: Recip
     if (lock.current) return;
     lock.current = true; setBusy(true); setOutcome(null);
     try {
-      const account = accountHandle();
+      const account = accountHandle(), rulesAtTap = phoneRulesKey();
       if (swaps.swaps.length) {
         const checkedSwaps = await swaps.recheck();
         if (!checkedSwaps || checkedSwaps.cleared) { setOutcome({ sig: null, text: LIST_SWAPS_UNCHECKED, error: true }); return; }
@@ -72,6 +78,9 @@ export default function RecipeToList({ recipe, checked, swaps }: { recipe: Recip
         send = { names, ids: names.map(() => crypto.randomUUID()), added: 0, already: count(all) - count(fresh), over: quickAddParts(fresh.rest).length };
       }
       if (!isCurrent(account)) return;
+      // Food rules can change while the swaps and the list are being read.
+      if (latest.current.stale || latest.current.blocked || phoneRulesKey() !== rulesAtTap) { setOutcome({ sig: null, text: LIST_RECHECK, error: true }); return; }
+      if (needed.filter((line) => !localAvoidMark([line])).length !== wanted.length) { setOutcome({ sig: null, text: LIST_AVOID_CHANGED, error: true }); return; }
       const result = send.names.length
         ? await client.addToCurrentShoppingList(send.names, today, Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", send.ids, account)
         : { lines: [], failed: [] as string[] };
@@ -90,14 +99,13 @@ export default function RecipeToList({ recipe, checked, swaps }: { recipe: Recip
     } finally { lock.current = false; setBusy(false); }
   }
 
-  const stale = shown === RECIPE_RECHECK_MARK;
   return <div className="flex flex-col gap-1 pt-2">
     {!stale && wanted.length > 0 && <Button block status={busy ? "pending" : undefined} onClick={() => void add()}>
       {retry ? `Retry ${retry.names.length} not added` : `Add ${wanted.length} to shopping list`}
     </Button>}
-    {stale && <p className="m-0 text-caption text-graphite">{LIST_RECHECK}</p>}
+    {stale && current?.text !== LIST_RECHECK && <p className="m-0 text-caption text-graphite">{LIST_RECHECK}</p>}
     {held > 0 && <p className="m-0 text-tiny text-muted">{held} left out: on your Avoid list.</p>}
-    <p aria-live="polite" className="m-0 break-words text-caption text-graphite empty:hidden">{current && !current.error ? current.text : ""}</p>
+    <p aria-live="polite" className="m-0 break-words text-caption text-graphite empty:sr-only">{current && !current.error ? current.text : ""}</p>
     {current?.error && <p role="alert" className="m-0 break-words text-caption text-graphite">{current.text}</p>}
   </div>;
 }

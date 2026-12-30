@@ -161,3 +161,55 @@ it("says Shopping is coming soon when the server closes it to this account", asy
   await press("Add 3 to shopping list");
   expect(screen.getByRole("alert").textContent).toBe("Shopping is coming soon for your account.");
 });
+
+const avoid = (name: string) => localStorage.setItem("meal-companion:food-pref-refs",
+  JSON.stringify({ [TEST_USER]: { [`membership:${name}`]: { status: "avoid", note: null, rev: 1 } } }));
+/** Taps Add, runs `change` while the list is still being read, then lets the read answer. */
+const changeWhilePending = async (change: () => void, r = recipe()) => {
+  let land!: () => void;
+  client.listShoppingPeriods.mockImplementationOnce(() => new Promise((res) => { land = () => res([]); }));
+  const view = show(r);
+  await act(async () => { tap("Add 3 to shopping list"); });
+  await vi.waitFor(() => expect(client.listShoppingPeriods).toHaveBeenCalled());
+  await act(async () => { change(); });
+  await act(async () => { land(); await new Promise((res) => setTimeout(res, 0)); });
+  return view;
+};
+
+it.each(["Parsley", "Chicken"])("holds a recipe judged under other rules even with %s on Avoid", (name) => {
+  avoid(name);
+  show({ ...recipe(), ruleMark: null, ruleMarkRulesKey: "other-rules" });
+  expect(qBtn(/shopping list/)).toBeNull();
+  expect(screen.getByText(mod.LIST_RECHECK)).toBeTruthy();
+});
+
+it("sends nothing when a food goes on Avoid while the add is pending, then sends the rest", async () => {
+  await changeWhilePending(() => { avoid("Chicken"); window.dispatchEvent(new Event("recipe-avoid-changed")); });
+  expect(client.addToCurrentShoppingList).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toBe(mod.LIST_AVOID_CHANGED);
+  await press("Add 2 to shopping list");
+  expect(sent()[0]).toEqual(["Carrots", "Rice, brown"]);
+});
+
+it("sends nothing when the recipe goes stale while the add is pending", async () => {
+  const { RecipeFreshness } = await import("@/lib/recipes/recipe-freshness");
+  let land!: () => void;
+  client.listShoppingPeriods.mockImplementationOnce(() => new Promise((res) => { land = () => res([]); }));
+  const tree = (stale: boolean) => <RecipeFreshness.Provider value={{ stale }}>
+    <RecipeToList recipe={{ ...recipe(), ruleMark: null, ruleMarkRulesKey: phoneRulesKey() }} checked={[]} swaps={noSwaps()} />
+  </RecipeFreshness.Provider>;
+  const { phoneRulesKey } = await import("@/lib/recipes/recipe-freshness");
+  const view = render(tree(false));
+  await act(async () => { tap("Add 3 to shopping list"); });
+  await vi.waitFor(() => expect(client.listShoppingPeriods).toHaveBeenCalled());
+  view.rerender(tree(true));
+  await act(async () => { land(); await new Promise((res) => setTimeout(res, 0)); });
+  expect(client.addToCurrentShoppingList).not.toHaveBeenCalled();
+  expect(screen.getAllByText(mod.LIST_RECHECK)).toHaveLength(1);
+});
+
+it("keeps the success message's live region rendered while empty", () => {
+  const { container } = show();
+  const region = container.querySelector('[aria-live="polite"]')!;
+  expect(region.className).not.toContain("empty:hidden");
+});
