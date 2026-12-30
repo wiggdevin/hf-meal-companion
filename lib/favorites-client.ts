@@ -1,6 +1,7 @@
 /** Client favorites CRUD with a client-only name index for starred foods. */
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { nextSort, type FavoriteKind, type FavoriteRow } from "@/lib/favorites";
+import { getRevision } from "@/lib/db/catalog-cache";
 import { favoritesTx } from "@/lib/favorites-tx";
 import { cachedFoodRef, rememberFoodRef } from "@/lib/log-client";
 import { allRows, getMeta, getRow, putMeta } from "@/lib/sync/idb";
@@ -57,10 +58,12 @@ async function toggleAs(
     return true;
   });
 }
-/** A food star is filed under the food's reference. Keeping it lets a food that was only scanned be logged offline. */
+/** A scanned food's star is filed under its catalog reference, so a food that was only scanned can be logged offline. */
 export async function rememberStarredRef(fav: FavoriteRow, h: AccountHandle = accountHandle()): Promise<void> {
   const key = `catalog:${fav.catalogFoodId}`;
-  if (fav.kind !== "food" || fav.catalogFoodId == null || cachedFoodRef(key, h)) return;
+  if (fav.kind !== "food" || fav.catalogFoodId == null || fav.revisionId == null || cachedFoodRef(key, h)) return;
+  // A star from My Foods is filed under the person's own food reference. Only the saved scan proves a catalog one.
+  if ((await getRevision(fav.revisionId, h))?.food_ref_id !== fav.id) return;
   // A row drawn for another account is not in this one.
   const row = (await getRow(h, ENTITY.food, fav.id)) as Record<string, unknown> | undefined;
   if (row && !row.deleted_at) rememberFoodRef(key, fav.id, h);
