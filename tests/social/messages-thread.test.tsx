@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /** The messages sheet shows the thread of the person it is writing to, and no other. */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
+import CommentsSheet from "@/components/social/CommentsSheet";
 import MessagesSheet from "@/components/social/MessagesSheet";
-import { makeAuthor, mockSocialFetch, setupSocialUi } from "./_ui-harness";
+import { makeAuthor, makePost, mockSocialFetch, setupSocialUi } from "./_ui-harness";
 
 setupSocialUi();
 
@@ -45,4 +46,22 @@ it("does not leave one thread under another that could not be loaded", async () 
   fireEvent.click(screen.getByRole("button", { name: "@ben" }));
   await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
   expect(screen.queryByText("Secret of c-ana")).toBeNull();
+});
+
+it.each([
+  ["comment", () => <CommentsSheet post={makePost()} onClose={() => {}} onCommentAdded={() => {}} />,
+    "Add a supportive comment", "Post comment"],
+  ["message", () => <MessagesSheet initialRecipient={ben} onClose={() => {}} />, "Message", "Send message"],
+])("keeps what was typed while a %s was on its way", async (_, sheet, label, send) => {
+  let answer: (r: Response) => void = () => {};
+  const held = () => new Promise<Response>((resolve) => { answer = resolve; });
+  mockSocialFetch({ commentsPost: held, messagesPost: held });
+  render(sheet());
+  const box = screen.getByLabelText(label) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: "First" } });
+  fireEvent.click(screen.getByRole("button", { name: send }));
+  fireEvent.change(box, { target: { value: "Second thought" } });
+  await act(async () => { answer(Response.json({ comment: { id: "c1", body: "First", author: ben },
+    message: note("c-ben", "First") })); });
+  expect(box.value).toBe("Second thought");
 });

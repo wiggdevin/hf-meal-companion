@@ -60,7 +60,8 @@ export default function MessagesSheet({
         body: trimmed, sharedPostId: initialSharedPost?.id ?? null,
       });
       setMessages((prev) => [...prev, res.message]);
-      setActiveId(res.message.conversationId); setDraft("");
+      setActiveId(res.message.conversationId);
+      setDraft((now) => (now.trim() === trimmed ? "" : now)); // More can be typed while a message is on its way.
     } catch (c) { applyErr(c, "Could not send message."); } finally { setSending(false); }
   }
 

@@ -79,7 +79,7 @@ export default function CommentsSheet({
     try {
       const res = await postComment(post.id, { body: trimmed });
       setComments((prev) => [...prev, res.comment]);
-      setDraft(""); onCommentAdded(post.id);
+      setDraft((now) => (now.trim() === trimmed ? "" : now)); onCommentAdded(post.id);
     } catch (c) { applyErr(c, "Could not post comment."); } finally { setSubmitting(false); }
   }
 

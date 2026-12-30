@@ -482,8 +482,12 @@ export default function CommunityWorkspace() {
             {showProfile && (
               <ProfilePanel
                 key={sessionEpoch} me={me} circles={circles}
-                onSaved={(u) => { if (getEpoch() === sessionEpoch) applyMe(u); }}
-                onCircleToggled={(id, joined) => setCircles((p) => p.map((c) => (c.id === id ? { ...c, joined } : c)))}
+                // Tribe, city and circles also set the order of the feed.
+                onSaved={(u) => { if (getEpoch() === sessionEpoch) { shiftRef.current += 1; applyMe(u); } }}
+                onCircleToggled={(id, joined) => {
+                  shiftRef.current += 1;
+                  setCircles((p) => p.map((c) => (c.id === id ? { ...c, joined } : c)));
+                }}
                 onLeft={handleLeft} onClose={() => setShowProfile(false)}
               />
             )}
