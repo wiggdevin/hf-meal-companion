@@ -8,6 +8,7 @@ import { waitingText } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
+import { heldLogDish } from "@/lib/coach/held-log-step";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { catalogReviewIntent } from "@/lib/coach/catalog-review";
 import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report";
@@ -173,6 +174,11 @@ export async function modelReply(
     const chips = next ? hydrateQuickReplies(newId(), next.options) : null;
     if (next && chips) { content = reaskMessage(held, next.foods); blocks = [...blocks, chips]; }
   }
+  // A dish that could not be checked leaves them with the app's own search, by the name they typed. It logs nothing.
+  const dish = checked.replaced && !retainedRecord && !report && !groundingLate && !actions.some((a) => a.kind === "log_meal")
+    && !blocks.some((b) => b.kind === "dietary_profile_proposal")
+    ? heldLogDish(turn.question, checked.replaced, profile?.avoid_allergens ?? []) : null;
+  if (dish) blocks = [...blocks, { kind: "log_search", v: 1, id: newId(), query: dish }];
   // The card they asked for stays when the rest of the answer does not.
   const card = blocks.find((b) => b.kind === "post_draft" || b.kind === "products"), ready = !card ? "" : card.kind === "products" ? PRODUCTS_READY : postReady(card);
   if (!content.includes(ready)) content = `${ready} ${content}`;
