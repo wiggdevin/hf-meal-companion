@@ -51,3 +51,12 @@ it("skips no post on the next page after a like is taken back", async () => {
   await loadMore();
   await waitFor(() => expect(shown()).toContain("b2"));
 });
+
+it("asks who to send your own post to", async () => {
+  const mine = makePost({ id: "mine", author: makeAuthor({ publicProfileId: "prof-1", handle: "me_jadas" }) });
+  mockSocialFetch({}, { me: makeMe(), posts: [mine] });
+  render(<CommunityWorkspace />);
+  await waitFor(() => expect(shown()).toEqual(["mine"]));
+  await click("Share via DM");
+  await waitFor(() => expect(screen.getByLabelText("Recipient @handle")).toBeTruthy());
+});

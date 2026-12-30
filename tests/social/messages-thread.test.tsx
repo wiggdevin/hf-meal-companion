@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+/** The messages sheet shows the thread of the person it is writing to, and no other. */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it } from "vitest";
+import MessagesSheet from "@/components/social/MessagesSheet";
+import { makeAuthor, mockSocialFetch, setupSocialUi } from "./_ui-harness";
+
+setupSocialUi();
+
+const ana = makeAuthor({ publicProfileId: "prof-ana", handle: "ana" });
+const ben = makeAuthor({ publicProfileId: "prof-ben", handle: "ben" });
+const thread = (id: string, peer: typeof ana) => ({ conversationId: id, peer, lastMessage: null, updatedAt: "2026-12-12T10:00:00.000Z" });
+const note = (id: string, body: string) => ({ id: `m-${id}`, conversationId: id, senderProfileId: "prof-x", senderHandle: "x",
+  senderDisplayName: "X", body, sharedPostId: null, createdAt: "2026-12-12T10:00:00.000Z" });
+
+const mock = (conversations: ReturnType<typeof thread>[], failing?: string) => mockSocialFetch({
+  messagesGet: (url) => {
+    const id = new URL(url, "http://x").searchParams.get("conversationId");
+    if (!id) return Response.json({ conversations });
+    if (id === failing) return Response.json({ error: "social_unavailable" }, { status: 503 });
+    return Response.json({ conversationId: id, messages: [note(id, `Secret of ${id}`)] });
+  },
+});
+
+it("shows no other person's thread when sharing with someone new", async () => {
+  const spy = mock([thread("c-ana", ana)]);
+  render(<MessagesSheet initialRecipient={ben} onClose={() => {}} />);
+  await waitFor(() => expect(screen.getByText(/No messages yet/)).toBeTruthy());
+  expect(screen.queryByText("Secret of c-ana")).toBeNull();
+  // Reading a thread marks it as read, so it is not asked for at all.
+  expect(spy.mock.calls.some(([u]) => String(u).includes("c-ana"))).toBe(false);
+});
+
+it("opens the thread with the person being shared with", async () => {
+  mock([thread("c-ana", ana), thread("c-ben", ben)]);
+  render(<MessagesSheet initialRecipient={ben} onClose={() => {}} />);
+  await waitFor(() => expect(screen.getByText("Secret of c-ben")).toBeTruthy());
+  expect(screen.getByRole("button", { name: "@ben" }).getAttribute("aria-pressed")).toBe("true");
+});
+
+it("does not leave one thread under another that could not be loaded", async () => {
+  mock([thread("c-ana", ana), thread("c-ben", ben)], "c-ben");
+  render(<MessagesSheet onClose={() => {}} />);
+  await waitFor(() => expect(screen.getByText("Secret of c-ana")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "@ben" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+  expect(screen.queryByText("Secret of c-ana")).toBeNull();
+});

@@ -572,7 +572,10 @@ export default function CommunityWorkspace() {
                       onLike={onLike} onSaveRecipe={onSave}
                       onAdaptRecipe={(p) => { setActionErr(null); setSheet({ kind: "adapt", post: p }); }}
                       onOpenComments={(p) => setSheet({ kind: "comments", post: p })}
-                      onShareDm={(p) => setSheet({ kind: "dm", post: p, recipient: p.author })}
+                      // Your own post goes to someone you pick: nobody can be sent a message by themself.
+                      onShareDm={(p) => setSheet({
+                        kind: "dm", post: p, recipient: p.author.publicProfileId === me.profile?.publicProfileId ? null : p.author,
+                      })}
                       onToggleFollow={onFollow} onBlock={onBlock} onWithdraw={onWithdraw}
                       onReport={(p) => setSheet({
                         kind: "report", target: { targetKind: "post", targetId: p.id, label: `post by @${p.author.handle}` },
