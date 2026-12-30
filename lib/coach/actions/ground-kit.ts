@@ -91,8 +91,12 @@ async function groundItem(
   const keepsFirst = logged || own || blocked;
   const sized = item.grams === undefined && first ? usable.find((r) => !keepsFirst ? (r.portionGrams ?? 0) > 0
     : fitsServing(first, r.portionGrams ?? 0) && (r === first || (!concentrated(first.name) && samePreparation(first, r)))) : first;
-  const hit = keepsFirst ? first && { ...first, portionGrams: sized?.portionGrams ?? null, portionLabel: sized?.portionLabel ?? null } : sized ?? first;
+  let hit = keepsFirst ? first && { ...first, portionGrams: sized?.portionGrams ?? null, portionLabel: sized?.portionLabel ?? null } : sized ?? first;
   if (!hit || hit.foodRefId === null) return NOT_FOUND;
+  // The food stays the one that was picked. Only a portion that is far too much of it (a cup of butter) is dropped.
+  if (item.grams === undefined && !keepsFirst && (hit.portionGrams ?? 0) > 0 && !fitsServing(hit, hit.portionGrams!)) {
+    hit = { ...hit, portionGrams: null, portionLabel: null };
+  }
   if (item.grams === undefined && own && catalogNutritionGaps({
     energy_kcal: hit.kcalPer100g, protein: hit.proteinPer100g, carbohydrate: hit.carbsPer100g, fat_total: hit.fatPer100g }).length > 0) {
     return { question: `Your saved "${sanitizeText(item.name)}" is missing some nutrition facts — what should I log it as?` };

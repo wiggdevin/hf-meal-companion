@@ -15,8 +15,9 @@ export type TurnOutcome =
 
 export function validatedBlocks(...candidates: (UiBlock | null)[]): UiBlock[] {
   const valid = candidates.flatMap((c) => { const p = uiBlockSchema.safeParse(c); return p.success ? [p.data] : []; });
-  // At most one content block plus an optional server-chosen next_action_chip.
-  return [valid.find((b) => b.kind !== "next_action_chip"), valid.find((b) => b.kind === "next_action_chip")].filter((b): b is UiBlock => b !== undefined);
+  // At most one content block plus an optional server-chosen step: the next_action_chip, or the search for a held dish.
+  const step = (b: UiBlock) => b.kind === "next_action_chip" || b.kind === "log_search";
+  return [valid.find((b) => !step(b)), valid.find(step)].filter((b): b is UiBlock => b !== undefined);
 }
 
 export const outcomeProvenance = (o: TurnOutcome): Provenance =>

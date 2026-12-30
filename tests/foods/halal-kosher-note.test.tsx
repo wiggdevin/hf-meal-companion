@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 /** What the phone says about halal and kosher, where they are chosen and where the effect shows. Display only. */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OTHER_ACCOUNT } from "@/tests/today/_fixtures";
 import { resetTestAccount } from "@/tests/helpers/account";
 
 const requestPlanIdeas = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/plan/ideas-client", async (o) => ({ ...(await o<typeof import("@/lib/plan/ideas-client")>()), requestPlanIdeas }));
+const saveDiet = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/foods/diet-client", async (o) => ({ ...(await o<typeof import("@/lib/foods/diet-client")>()), saveDiet }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import { DietStyleCard } from "@/components/AvoidsView";
@@ -165,6 +167,22 @@ it("takes the server's word for a diet flag this phone has not saved, unless the
   render(<HalalKosherNote flags={[]} />);
   await answered();
   expect(screen.queryByText(NOTE)).toBeNull();
+});
+
+it("comes back after the diet flag is unticked and saved while a separate halal profile still holds foods", async () => {
+  let flags = ["halal"], rev = 1;
+  saveDiet.mockImplementation(async (next: string[]) => { flags = next; rev += 1; return { dietPrefs: { flags }, rev }; });
+  vi.stubGlobal("fetch", vi.fn(async (url: unknown) => url === "/api/profile/instances"
+    ? Response.json({ instances: [instance("halal")], legacyProfileIds: flags, catalog: [] })
+    : Response.json({ dietPrefs: { flags }, rev })));
+  render(<DietStyleCard />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit diet style and exclusions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Halal" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review change" }));
+  await answered();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm change" }));
+  expect(await screen.findByText(NOTE)).toBeTruthy();
+  expect(rev).toBe(2);
 });
 
 it("asks once, and forgets a profile that a later answer no longer has", async () => {

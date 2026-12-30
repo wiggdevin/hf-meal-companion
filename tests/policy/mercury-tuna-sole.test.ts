@@ -4,5 +4,6 @@ import { evaluateNewFacet } from "@/lib/policy/profiles/new-facets";
 
 it.each([
   ["Tuna and yellowfin sole", "present"], ["Tuna", "present"], ["Tuna and sole", "present"],
-  ["Yellowfin sole", "absent"], ["Yellowfin tuna", "absent"],
+  ["Yellowfin sole", "absent"], ["Tuna and yellowfin-sole", "present"], ["Tuna, yellowfin\u2011sole", "present"],
+  ["Yellowfin-sole", "absent"], ["Yellowfin tuna", "absent"],
 ])("%s is %s", (text, expected) => expect(evaluateNewFacet("high_mercury_fish", { text })).toBe(expected));

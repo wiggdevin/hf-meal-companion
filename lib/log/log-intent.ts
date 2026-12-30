@@ -5,7 +5,7 @@ import type { SlotId } from "@/lib/types";
 
 export const LOG_MODES = ["voice", "photo", "label", "barcode", "text"] as const;
 export type LogMode = (typeof LOG_MODES)[number];
-export type LogIntent = { mode: LogMode | null; slot: SlotId | null };
+export type LogIntent = { mode: LogMode | null; slot: SlotId | null; query?: string };
 export type LogOpen = { kind: "capture"; method: CaptureMethod } | { kind: "scan" } | { kind: "sheet" };
 
 const first = (v: string | string[] | undefined | null) => (Array.isArray(v) ? v[0] : v ?? undefined);
@@ -25,12 +25,14 @@ export function logRedirectPath(params: Record<string, string | string[] | undef
 export function parseLogIntent(search: string, pathname = "/"): LogIntent | null {
   const query = new URLSearchParams(search);
   if (pathname !== "/log" && !query.has("log")) return null;
-  return { mode: asLogMode(query.get(pathname === "/log" ? "mode" : "log")), slot: asSlotId(query.get("slot")) };
+  const typed = query.get("q")?.trim().slice(0, 60);
+  return { mode: asLogMode(query.get(pathname === "/log" ? "mode" : "log")), slot: asSlotId(query.get("slot")),
+    ...(typed ? { query: typed } : {}) };
 }
 
 export function withoutLogIntent(search: string, pathname = "/"): { pathname: string; search: string } {
   const query = new URLSearchParams(search);
-  for (const name of pathname === "/log" ? ["mode", "slot"] : ["log", "slot"]) query.delete(name);
+  for (const name of pathname === "/log" ? ["mode", "slot", "q"] : ["log", "slot", "q"]) query.delete(name);
   const rest = query.toString();
   return { pathname: pathname === "/log" ? "/" : pathname, search: rest ? `?${rest}` : "" };
 }

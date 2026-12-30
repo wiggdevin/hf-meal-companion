@@ -59,7 +59,8 @@ export function DietStyleCard() {
       {state && (visible.length ? <div className="flex flex-wrap gap-2">{visible.map((f) => <span key={f} className="pill px-3 py-2 text-caption text-graphite">{DIET_LABELS[f]}</span>)}</div>
         : !state.unreadable && <Notice tone="neutral" title="No diet style selected." />)}
       {state?.unreadable && <UnreadableRuleNotice />}
-      {state && <HalalKosherNote flags={draft ?? flags} />}
+      {/* A save can leave a separate halal or kosher profile as the only one, so the note asks again after it. */}
+      {state && <HalalKosherNote key={state.rev} flags={draft ?? flags} />}
       {state && draft === null && <Button variant="secondary" className="self-start" onClick={() => setUi((u) => ({ ...u, draft: PREFERENCE_FLAGS.filter((f) => flags.includes(f)), error: null }))}>Edit diet style and exclusions</Button>}
       {draft !== null && <>
         <div role="group" aria-label="Diet style and exclusions" className="grid grid-cols-2 gap-2">

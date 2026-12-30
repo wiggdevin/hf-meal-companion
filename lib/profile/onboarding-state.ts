@@ -60,7 +60,7 @@ export type OnboardingAction =
   | { type: "set_weight_unit"; value: WeightUnit } | { type: "set_activity"; value: ActivityLevel }
   | { type: "toggle_weekday"; value: number } | { type: "set_goal"; value: Goal }
   | { type: "set_goal_rate"; value: number } | { type: "set_prefs_text"; value: string }
-  | { type: "toggle_flag"; flag: PreferenceFlag } | { type: "merge_flags"; flags: PreferenceFlag[] }
+  | { type: "toggle_flag"; flag: PreferenceFlag } | { type: "merge_flags"; flags: PreferenceFlag[]; drop?: PreferenceFlag[] }
   | { type: "set_cooking_effort"; value: CookingEffort | null }
   | { type: "edit_plan"; field: PlanField; value: number } | { type: "set_meals_per_day"; value: number }
   | { type: "set_first_meal_time"; value: string | null } | { type: "set_country"; value: string | null }
@@ -209,7 +209,8 @@ export function onboardingReducer(state: OnboardingState, action: OnboardingActi
       return { ...state, flags: toggle(state.flags, action.flag), userOverrides: { ...state.userOverrides, [action.flag]: !state.flags.includes(action.flag) } };
     case "merge_flags":
       return { ...state, flags: PREFERENCE_FLAGS.filter((f) =>
-        state.userOverrides[f] ?? (state.savedFlags?.includes(f) || action.flags.includes(f))) };
+        state.userOverrides[f] ?? (state.savedFlags?.includes(f) || action.flags.includes(f)
+          || (action.drop !== undefined && state.flags.includes(f) && !action.drop.includes(f)))) };
     case "set_cooking_effort": return { ...state, cookingEffort: action.value };
     case "edit_plan": return { ...state, planEdits: { ...state.planEdits, [action.field]: action.value } };
     case "set_meals_per_day": return Number.isInteger(action.value) && action.value >= 2 && action.value <= 6 ? { ...state, mealsPerDay: action.value } : state;

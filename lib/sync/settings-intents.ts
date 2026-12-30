@@ -8,7 +8,7 @@ export const [SETTINGS_ENTITY, USER_SETTINGS_KEY, BASELINE_KEY, HELD_INTENTS_KEY
 
 export type SettingsRow = Record<string, unknown>;
 export type SetDelta = { add: string[]; remove: string[] };
-export type SettingsIntent = { key: string; value: unknown; sub?: string[]; delta?: SetDelta; flags?: SetDelta; fill?: true };
+export type SettingsIntent = { key: string; value: unknown; sub?: string[]; delta?: SetDelta; flags?: SetDelta; fill?: true; unseen?: true };
 export type SettingsGeneration = { intents: SettingsIntent[]; generation: number };
 export type SettingsOp = OutboxOp & Partial<SettingsGeneration>;
 export type SettingsBaseline = { row: SettingsRow; rev: number | null; generation: number; intents: SettingsIntent[]; sent: string | null };
@@ -47,8 +47,14 @@ const composeDelta = (a: SetDelta, b: SetDelta): SetDelta => ({
   add: [...new Set([...a.add.filter((k) => !b.remove.includes(k)), ...b.add])],
   remove: [...new Set([...a.remove.filter((k) => !b.add.includes(k)), ...b.remove])],
 });
-function applyDelta(base: unknown, delta: SetDelta, cap: number): string[] {
-  const out = strings(base).filter((k) => !delta.remove.includes(k));
+function applyDelta(base: unknown, delta: SetDelta, cap: number, unseen = false): string[] {
+  let out = strings(base).filter((k) => !delta.remove.includes(k));
+  // The phone that picked never had this list (no first pull yet), so on a full one its picks replace the oldest others.
+  if (unseen && out.length >= cap) {
+    const fresh = delta.add.filter((k) => !out.includes(k));
+    const drop = new Set(out.filter((k) => !delta.add.includes(k)).slice(0, fresh.length));
+    out = out.filter((k) => !drop.has(k));
+  }
   for (const k of delta.add) if (!out.includes(k) && out.length < cap) out.push(k);
   return out;
 }
@@ -57,7 +63,7 @@ const tasteList = (taste: unknown): string[] | null =>
     : !has(taste, "dislikes") ? [] : isStrArr(taste.dislikes) ? taste.dislikes : null;
 
 function editIntent(key: string, before: unknown, after: unknown): SettingsIntent {
-  if (SET_COLUMNS.has(key) && (before === undefined || isStrArr(before)) && isStrArr(after)) return { key, value: after, delta: deltaOf(before ?? [], after) };
+  if (SET_COLUMNS.has(key) && (before === undefined || isStrArr(before)) && isStrArr(after)) return { key, value: after, delta: deltaOf(before ?? [], after), ...(key === "cuisines" && before === undefined ? { unseen: true as const } : {}) };
   // Clearing the whole diet is saved as emptying it here, so it takes off only the rules and foods to skip that this phone showed.
   if (key === "diet_prefs" && isObj(before) && !after) after = before.taste === undefined ? {} : { taste: { dislikes: [] } };
   if (SUBKEYED.has(key) && (isObj(before) || !before) && isObj(after)) {
@@ -79,7 +85,7 @@ function applyIntent(current: unknown, intent: SettingsIntent): unknown {
   // A clear made before any settings were shown takes nothing off a diet that was saved elsewhere.
   if (intent.key === "diet_prefs" && !intent.value && isObj(current)) return current;
   const cap = SET_COLUMNS.get(intent.key);
-  if (cap !== undefined && intent.delta) return applyDelta(current, intent.delta, cap);
+  if (cap !== undefined && intent.delta) return applyDelta(current, intent.delta, cap, intent.unseen);
   if (!intent.sub || !isObj(intent.value)) return intent.value;
   const next: Record<string, unknown> = isObj(current) ? { ...current } : {};
   for (const k of intent.sub) {
@@ -98,7 +104,7 @@ function applyIntent(current: unknown, intent: SettingsIntent): unknown {
 function composeIntents(a: SettingsIntent, b: SettingsIntent): SettingsIntent {
   const { key, value } = b;
   if (b.fill) return b;
-  if (SET_COLUMNS.has(key)) return a.delta && b.delta ? { key, value, delta: composeDelta(a.delta, b.delta) } : { key, value };
+  if (SET_COLUMNS.has(key)) return a.delta && b.delta ? { key, value, delta: composeDelta(a.delta, b.delta), ...(a.unseen ? { unseen: a.unseen } : {}) } : { key, value };
   const [early, late] = [a.sub, b.sub];
   if (!early || !late) return { key, value };
   const joined = (k: string, x?: SetDelta, y?: SetDelta) => !late.includes(k) ? x : !early.includes(k) ? y : x && y && composeDelta(x, y);
@@ -114,7 +120,7 @@ function withRuleDelta(i: SettingsIntent, before?: SettingsRow): SettingsIntent 
   return { ...i, flags: deltaOf(strings(old), strings(i.value.flags)) };
 }
 export const upgradeIntents = (row: SettingsRow, intents: readonly SettingsIntent[]) =>
-  intents.map((i) => (i.sub || i.delta || !isServerWritable(i.key) ? withRuleDelta(i, row) : editIntent(i.key, row[i.key], i.value)));
+  intents.map((i) => (i.sub || i.delta || !isServerWritable(i.key) ? withRuleDelta(i, row) : editIntent(i.key, row[i.key] ?? (i.key === "cuisines" ? [] : undefined), i.value)));
 
 export const stripServerOwned = (row: SettingsRow): SettingsRow =>
   Object.fromEntries(Object.entries(row).filter(([k]) => !SERVER_OWNED.has(k)));
