@@ -6,7 +6,7 @@ import { account, DATE, eatenAt, saved } from "@/lib/rebalance/__fixtures__/days
 import { eats, F } from "@/tests/helpers/meal-foods";
 import { shiftCalendarDate } from "@/lib/dates/range";
 import { resolveDay } from "@/lib/resolve";
-import { plannedRuleMark, ruleMarkReason } from "@/lib/rule-mark";
+import { plannedRuleMark, RULES_UNCHECKED, ruleMarkReason } from "@/lib/rule-mark";
 import { resolveStripDay } from "@/lib/today/resolve-strip-day";
 import type { Store } from "@/lib/types";
 
@@ -113,6 +113,15 @@ describe("ComingMeals", () => {
     expect(row.textContent).toContain(ruleMarkReason(plannedRuleMark(slot)!));
   });
 
+  it("holds a saved meal as unchecked, as Today does, while the rules are not confirmed", () => {
+    const { store, ids } = planned();
+    store.settings.ruleReviewReady = false;
+    store.days[DATE] = { date: DATE, eaten: {}, itemOverrides: { "meal-2": saved(0, "Saved lunch") } };
+    view(store, ids);
+    expect(rows()[0].textContent).toContain("Saved lunch");
+    expect(rows()[0].textContent).toContain(ruleMarkReason(RULES_UNCHECKED));
+  });
+
   it("waits for accepted recipes, and says when they could not load", () => {
     const { store, ids } = planned();
     mocks.access = { ...mocks.access, enabled: true };
@@ -136,7 +145,9 @@ describe("ComingMeals", () => {
     mocks.access = { ...mocks.access, enabled: true };
     const selections = [recipe(THURSDAY)];
     mocks.accepted = { ...mocks.accepted, accepted: { date: THURSDAY, rows: selections } };
-    const element = () => <ComingMeals store={store} weekDates={week(MONDAY)} today={DATE} eligible={{ state: "ready", ids }} />;
+    // Held constant, so only the loader's new answer can move the card.
+    const fixed = week(MONDAY);
+    const element = () => <ComingMeals store={store} weekDates={fixed} today={DATE} eligible={{ state: "ready", ids }} />;
     const { rerender } = render(element());
     expect(rows()[2].textContent).toContain("Test grain bowl");
     selections[0] = { ...selections[0], recipeName: "Renamed bowl" };

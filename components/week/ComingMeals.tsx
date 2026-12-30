@@ -7,7 +7,7 @@ import { useAcceptedRecipes } from "@/components/today/useAcceptedRecipes";
 import { onAccountGone } from "@/lib/device/account";
 import { shiftCalendarDate } from "@/lib/dates/range";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
-import { plannedRuleMark } from "@/lib/rule-mark";
+import { plannedRuleMark, RULES_UNCHECKED } from "@/lib/rule-mark";
 import { resolveStripDay } from "@/lib/today/resolve-strip-day";
 import type { Store } from "@/lib/types";
 
@@ -35,13 +35,15 @@ export default function ComingMeals({ store, weekDates, today, eligible }: Props
 
   const days = useMemo(() => {
     if (waiting || !store) return [];
+    // Unconfirmed rules hold every meal that carries no mark of its own, as on Today.
+    const hold = store.settings.ruleReviewReady === true ? null : RULES_UNCHECKED;
     return weekDates.filter((date) => date >= today).flatMap((date) => {
       const day = resolveStripDay(store, date, {
         eligibleFoodIds: eligible.ids, accepted: held ? { date, rows: held.rows } : null, recipeAccessEnabled: access.enabled,
         ruleReviewReady: store.settings.ruleReviewReady === true,
       });
       const meals = day.slots.flatMap((slot) => slot.meal && !slot.eaten
-        ? [{ slot: slot.slot, label: slot.label, name: slot.meal.name, mark: plannedRuleMark(slot) }] : []);
+        ? [{ slot: slot.slot, label: slot.label, name: slot.meal.name, mark: plannedRuleMark(slot) ?? hold }] : []);
       return meals.length ? [{ date, meals }] : [];
     });
   }, [waiting, store, weekDates, today, eligible.ids, held, access.enabled]);
