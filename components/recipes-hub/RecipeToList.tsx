@@ -80,7 +80,7 @@ export default function RecipeToList({ recipe, checked, swaps }: { recipe: Recip
       if (!isCurrent(account)) return;
       // Food rules can change while the swaps and the list are being read.
       if (latest.current.stale || latest.current.blocked || phoneRulesKey() !== rulesAtTap) { setOutcome({ sig: null, text: LIST_RECHECK, error: true }); return; }
-      if (needed.filter((line) => !localAvoidMark([line])).length !== wanted.length) { setOutcome({ sig: null, text: LIST_AVOID_CHANGED, error: true }); return; }
+      if (JSON.stringify(needed.filter((line) => !localAvoidMark([line])).map((line) => line.name)) !== sig) { setOutcome({ sig: null, text: LIST_AVOID_CHANGED, error: true }); return; }
       const result = send.names.length
         ? await client.addToCurrentShoppingList(send.names, today, Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", send.ids, account)
         : { lines: [], failed: [] as string[] };
