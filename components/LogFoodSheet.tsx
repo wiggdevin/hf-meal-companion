@@ -125,17 +125,17 @@ function RecentMealsRow({ days, slot, at, busy, onRelog }: {
 
 export default function LogFoodSheet({
   mode, mine, slot, projection, onAdd, onSomethingElse, onClose, onCapture, onScan,
-  at, days, onRelog, relogPending = false,
+  at, days, onRelog, relogPending = false, initialQuery = "",
 }: {
   mode: "food" | "meal"; mine: Record<string, Food>; slot: SlotId; projection?: DayProjection;
   onAdd: (entry: LoggedFood, date?: string, notice?: string, saved?: string) => void;
   at?: Date; onSomethingElse: () => void; onClose: () => void;
   onCapture: (method: CaptureMethod) => void; onScan?: () => void;
-  days?: Record<string, StoredDay>; onRelog?: RelogStart; relogPending?: boolean;
+  days?: Record<string, StoredDay>; onRelog?: RelogStart; relogPending?: boolean; initialQuery?: string;
 }) {
   const router = useRouter();
   const [view, setView] = useState<View>(mode === "meal" ? "meal" : "search");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [picker, setPicker] = useState<PickerState>({ kind: "idle" });
   const [mealName, setMealName] = useState("");
   const [mealNote, setMealNote] = useState("");
@@ -500,7 +500,7 @@ export default function LogFoodSheet({
           <>
             <FavoritesStrip onPick={(fav) => void handleFavoritePick(fav)} disabled={submitting || relogPending} />
             {favoriteNote && <Notice tone="neutral" title={favoriteNote} />}
-            <CatalogSearch mine={mine} autoFocus onPick={pickCatalogRow} />
+            <CatalogSearch mine={mine} autoFocus initialQuery={initialQuery} onPick={pickCatalogRow} />
           </>
         ) : (
           <>

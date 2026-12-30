@@ -7,7 +7,7 @@ import { takeHeldLogIntent } from "@/lib/log/held-log-intent";
 import { parseLogIntent, resolveLogIntent, withoutLogIntent, type LogIntent, type LogOpen } from "@/lib/log/log-intent";
 import type { SlotId } from "@/lib/types";
 
-export type LogRequest = { open: LogOpen; slot: SlotId | null };
+export type LogRequest = { open: LogOpen; slot: SlotId | null; query?: string };
 
 function takeAddressIntent(): LogIntent | null {
   const { pathname, search } = window.location;
@@ -32,7 +32,8 @@ export function useLogIntent(ready: boolean, enabled: { methods: readonly Captur
       if (!alive) return;
       const fromAddress = takeAddressIntent(), held = takeHeldLogIntent();
       const intent = fromAddress ?? held;
-      if (intent) latest.current.open({ open: resolveLogIntent(intent.mode, latest.current.enabled), slot: intent.slot });
+      if (intent) latest.current.open({ open: resolveLogIntent(intent.mode, latest.current.enabled), slot: intent.slot,
+        ...(intent.query ? { query: intent.query } : {}) });
     };
     handle();
     window.addEventListener("popstate", handle);
