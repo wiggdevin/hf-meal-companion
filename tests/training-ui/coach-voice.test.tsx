@@ -183,6 +183,12 @@ describe("an invite that was opened before the account was set up", () => {
     expect(coach.asked.filter((x) => "token" in x && x.token !== now)).toEqual([]); await button("Let Ada coach me"); next.unmount();
     coachRoom(h()).show({ kind: "coaching" }); render(<CoachSheets h={h()} />); await sees(/Nobody coaches you by voice yet/); expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
   });
+  it("does not leave the button busy when Train is drawn again while the answer is on its way", async () => {
+    let answer = (_: Response) => {}; coach.answer = (a) => a.action === "look" ? look() : new Promise((go) => { answer = go; });
+    const page = render(<CoachSheets h={h()} />); await tap("Let Ada coach me"); await waitFor(() => expect(asked("accept").length).toBe(1));
+    page.rerender(<CoachSheets h={{ ...h() }} />); await act(async () => {});
+    await act(async () => { answer(Response.json({ coachName: "Ada" })); }); await sees("Connected with Ada."); await button("Done");
+  });
   it("is gone when the answer comes after the sheet was closed, and when they are connected already", async () => {
     let answer = (_: Response) => {}; coach.answer = (a) => a.action === "look" ? look() : new Promise((go) => { answer = go; });
     await openTrain(); await tap("Let Ada coach me"); await waitFor(() => expect(asked("accept").length).toBe(1)); await tap("Close");
