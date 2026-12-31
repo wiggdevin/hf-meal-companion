@@ -19,8 +19,9 @@ const contentShape = {
     // The readers on the phone take these as given.
     .refine((v) => z.looseObject({ schedule: z.looseObject({ start: z.iso.date() }), days: z.array(z.looseObject({ weekday: z.int().min(0).max(6), exercises: z.array(z.string()) })) })
       .safeParse(v).success, "unreadable days").nullable(),
-  week: z.object({ start: z.string(), count: z.number(), name: safeText() }).strict()
-    .refine((v) => parseSchedule(JSON.stringify(v)) !== null, "unreadable week").nullable(),
+  // Moves that can't be read come back as none.
+  week: z.object({ start: z.string(), count: z.number(), name: safeText(), moves: z.array(z.object({ from: z.string(), to: z.string() }).strict()).optional() }).strict()
+    .refine((v) => { const read = parseSchedule(JSON.stringify(v)); return read !== null && (read.moves ?? []).length === (v.moves ?? []).length; }, "unreadable week").nullable(),
 };
 export const trainingPlanSaveSchema = z.object({ baseRev: z.number().int().min(0).max(2_147_483_646), ...contentShape }).strict();
 const storedPlanSchema = z.object({ rev: z.number().int().min(1), ...contentShape });

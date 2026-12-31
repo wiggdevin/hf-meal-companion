@@ -21,6 +21,10 @@ type ListTypes<K extends ListKind> = {
     kind: K; foodRefId: string; refs?: { refId: string; previous: PrefBefore }[];
     localId: string | null; previous: PrefBefore; name?: string; appliedNote?: string | null;
     markRev?: number; localPrevious?: { status: "eats" | "avoid" | "neutral"; note: string | null } | null;
+    /** The marks on another form of the name that came off with it: "Eggs" for "Egg". */
+    lifted?: { name: string; ids: string[]; note: string | null; rev: number }[];
+    /** Only those came off: the food's own name was not on the list. */
+    ownKept?: true;
   };
   intentArgs: MissingArgs & { name?: string };
 };
