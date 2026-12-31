@@ -602,6 +602,9 @@ export default function CommunityWorkspace() {
                 )}
               </>
             )}
+            {(filter.section === "discover" || (filter.section === "feed" && !feedLoading && !visiblePosts.length && !feed.nextCursor)) && (
+              <div className="pt-4"><PrivateLearningView eyebrow="Private learning · Only you see this" /></div>
+            )}
 
             <AnimatePresence>
               {sheet?.kind === "composer" && (

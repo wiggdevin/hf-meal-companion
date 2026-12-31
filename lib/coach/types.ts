@@ -61,7 +61,8 @@ export type CoachDraft = {
 };
 
 export type CoachTurnResponse = {
-  threadId: string; suggestions: CoachSuggestion[]; actions: CoachAction[];
+  /** `null`: a new chat that could not be saved. Only the emergency reply comes back without its chat. */
+  threadId: string | null; suggestions: CoachSuggestion[]; actions: CoachAction[];
   messages: (Omit<CoachMessageView, "createdAt"> & { createdAt?: string })[];
   draft: CoachDraft | null; composed?: ComposedMeal[]; fastPath?: true; intent?: Intent;
   deflected: boolean; toolsUsed: string[];

@@ -40,8 +40,9 @@ const ask = (label: string, slot: string, date: string, need: string, skipped: r
 export const pickPrompt = (pick: QuickPick, label: string, slot: string, date: string, skipped: readonly string[] = []) =>
   ask(label, slot, date, NEED[pick], skipped);
 
+/** The wish ends its line, so that the emergency check reads "I took too much insulin" without the words of the sheet. */
 export const wishPrompt = (wish: string, label: string, slot: string, date: string, skipped: readonly string[] = []) =>
-  `${wish.trim()} — for ${label} (${slot}) on ${date}. Give me three options that fit my remaining macros.${notAgain(skipped)} Do not put a meal in the plan until I choose one.`;
+  `${wish.trim()}\n— for ${label} (${slot}) on ${date}. Give me three options that fit my remaining macros.${notAgain(skipped)} Do not put a meal in the plan until I choose one.`;
 
 export function inspirePrompt(found: InspireResult, label: string, slot: string, date: string, skipped: readonly string[] = []): string {
   const need = found.kind === "ingredients" || !dishTitle(found.title)
