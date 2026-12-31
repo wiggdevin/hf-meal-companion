@@ -40,7 +40,8 @@ describe("readAppCapabilities & CapabilitiesProvider", () => {
     ["production", { VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "app.example" }, "https://app.example"],
     ["production without a usable name", { VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "not a host" }, undefined],
     ["a preview, which also knows the production name", { VERCEL_ENV: "preview", VERCEL_PROJECT_PRODUCTION_URL: "app.example" }, null],
-    ["any other server", {}, undefined],
+    ["a developer's server, which a phone opens over https", { NODE_ENV: "development" }, null],
+    ["any other server", { NODE_ENV: "production" }, undefined],
   ])("says which address stays on %s", (_where, env, site) => { expect(readAppCapabilities(env).device?.site).toBe(site); });
   it("prefers server scan flag, deduplicates capture methods, reports device/Oura setup, and provides value", () => {
     const value: AppCapabilities = { coach: true, scan: false, captureMethods: ["photo", "label"] };

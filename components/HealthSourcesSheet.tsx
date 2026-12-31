@@ -42,8 +42,9 @@ const ouraReturnTo = (): string | undefined => {
 };
 
 /**
- * Where the Health apps on the phone send to. Null where the address does not last: a preview (`site` is null)
- * or a developer's machine. A page on the address of one deployment gets the production address instead.
+ * Where the Health apps on the phone send to. Null where the address does not last: a preview or a developer's
+ * server (`site` is null), or a page on this machine. A page on the address of one deployment gets the
+ * production address instead.
  */
 export function ingestAddress(page: string, site?: string | null): string | null {
   if (site === null || !/^https:\/\/(?!localhost\b)/.test(page)) return null;
