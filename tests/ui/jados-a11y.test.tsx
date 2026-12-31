@@ -10,6 +10,7 @@ import ProteinChart from "@/components/jados/ProteinChart";
 import CommunityTop from "@/components/jados/CommunityTop";
 import DayRings from "@/components/jados/DayRings";
 import Discover from "@/components/jados/Discover";
+import { DISCOVER_ALL } from "@/lib/social/discover";
 import FirstRun from "@/components/jados/FirstRun";
 import Nutrition, { MacroRing } from "@/components/jados/Nutrition";
 import Score from "@/components/jados/Score";
@@ -266,7 +267,7 @@ describe("JADOS accessible names & reproduced control defects", () => {
         author: { publicProfileId: "a1", handle: "chef_a", displayName: "Chef A", isFollowing: true } }),
       mk({ id: "p2", kind: "photo", caption: "Crispy tofu stir fry",
         author: { publicProfileId: "a2", handle: "chef_b", displayName: "Chef B", isFollowing: false } }),
-    ]} />);
+    ]} query={DISCOVER_ALL} onQuery={() => {}} />);
     for (const [name, detail] of [[/Salmon rice bowl/i, "$7.40"], [/Crispy tofu stir fry/i, "Chef B"]] as const) {
       const b = btn(name); expect(b.getAttribute("aria-label")).toContain(detail); expect(b.textContent).toContain(detail);
     }

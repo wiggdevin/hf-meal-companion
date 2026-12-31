@@ -15,6 +15,8 @@ export default defineConfig({
     // rather than per test. It only lengthens the wait before a hang is reported: no test is retried, skipped or loosened.
     testTimeout: 20_000,
     hookTimeout: 30_000,
+    // The source files of leaflet import each other without an extension, which Node does not load by itself.
+    server: { deps: { inline: [/\/leaflet\/src\//] } },
     setupFiles: ["tests/helpers/attested-env.ts", "tests/helpers/drain-scheduler.ts", "tests/helpers/rate-limit-reset.ts"],
   },
   resolve: {
