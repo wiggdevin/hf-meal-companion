@@ -1,14 +1,14 @@
 "use client";
 
 import Disclosure from "@/components/ui/Disclosure";
-import { creditSite, servingsOf } from "@/lib/social/recipe";
+import { creditLink, servingsOf } from "@/lib/social/recipe";
 import type { SocialPostView } from "@/lib/social/types";
 
 /** The recipe under a post: what goes in, how to make it, and whose it is. */
 export default function PostRecipe({ post }: { post: SocialPostView }) {
   const recipe = post.recipePayload;
   if (!recipe) return post.kind === "recipe" ? <p className="m-0 text-tiny text-muted">Verified ingredients required to save to Recipes.</p> : null;
-  const ings = recipe.ingredients ?? [], steps = recipe.steps ?? [], servings = servingsOf(recipe), site = creditSite(recipe.credit?.url);
+  const ings = recipe.ingredients ?? [], steps = recipe.steps ?? [], servings = servingsOf(recipe), link = creditLink(recipe.credit?.url);
   return (
     <>
       {ings.length > 0 ? (
@@ -26,8 +26,9 @@ export default function PostRecipe({ post }: { post: SocialPostView }) {
       )}
       {recipe.credit && (
         <p className="m-0 break-words text-tiny text-muted">
-          Recipe from {recipe.credit.name}{site && (
-            <> · <a href={recipe.credit.url!} target="_blank" rel="noopener noreferrer nofollow ugc" className="inline-block py-3 underline">{site}</a></>
+          Recipe from {recipe.credit.name !== link?.site && recipe.credit.name}{link && (
+            <>{recipe.credit.name !== link.site && " · "}<a href={link.href} target="_blank" rel="noopener noreferrer nofollow ugc"
+              className="inline-flex min-h-11 items-center underline">{link.site}</a></>
           )}
         </p>
       )}

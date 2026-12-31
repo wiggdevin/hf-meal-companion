@@ -79,15 +79,23 @@ describe("recipe details on a post that is not a recipe", () => {
   });
 
   it.each([
-    ["Servings", "0", "a whole number from 1 to 50"], ["Servings", "2.5", "a whole number from 1 to 50"],
+    ["Servings", "0", "a whole number from 1 to 24"], ["Servings", "2.5", "a whole number from 1 to 24"],
     ["Steps, one per line (optional)", Array(26).fill("Stir").join("\n"), "room for 25 steps"], ["Steps, one per line (optional)", "a".repeat(401), "room for 25 steps"],
-    ["Link", "http://recipes.example", "starts with https://"], ["Link", "javascript:alert(1)", "starts with https://"],
+    ["Link", "http://recipes.example", "starts with https://"], ["Link", "javascript:alert(1)", "starts with https://"], ["Link", `https://recipes.example/${"a".repeat(1000)}`, "1000 characters at most"],
   ])("says what is wrong with %s, and does not publish (%#)", async (label, value, message) => {
     const { sent } = await openTip();
     type(label, value);
     publish();
     expect((await screen.findByRole("alert")).textContent).toContain(message);
     expect(sent).toHaveLength(0);
+  });
+
+  it("keeps servings that were typed without the rest", async () => {
+    const { sent, onPublished } = await openTip();
+    type("Servings", "4");
+    publish();
+    await waitFor(() => expect(onPublished).toHaveBeenCalledTimes(1));
+    expect(sent[0].recipePayload).toMatchObject({ title: "Satay bowl", servings: 4 });
   });
 
   it("sends no recipe when the panel is opened and left empty", async () => {

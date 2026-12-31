@@ -375,7 +375,9 @@ export default function CommunityWorkspace() {
       () => interactPost(post.id, { action: "save_recipe" }),
       () => patchPost(post.id, { viewerSaved: post.viewerSaved, saveCount: post.saveCount }),
       "Could not save recipe.", post,
-    ).finally(() => savingRef.current.delete(post.id));
+    ).then((ok) => {
+      if (ok) setDone({ msg: `Saved to your Recipes.${post.recipePayload?.steps?.length ? " The steps stay with the post, under Saved." : ""}` });
+    }).finally(() => savingRef.current.delete(post.id));
   };
   const countReadRef = useRef(0);
   // "Following (N)" is read from the server again after each request, so no order of failures can leave it off.

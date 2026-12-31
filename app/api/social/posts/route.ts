@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createPublishedPost, listPosts } from "@/lib/server/social-store";
 import { parseLimit } from "@/lib/server/validate";
-import { creditSite, MAX_SERVINGS, MAX_STEP_CHARS, MAX_STEPS } from "@/lib/social/recipe";
+import { creditLink, MAX_LINK_CHARS, MAX_SERVINGS, MAX_STEP_CHARS, MAX_STEPS } from "@/lib/social/recipe";
 import type { PostKind, Tribe } from "@/lib/social/types";
 import { enforceRateLimit, HttpError, readJson, readySocial, requireUser, socialRun } from "../_social-route";
 
@@ -22,7 +22,8 @@ const recipePayloadSchema = z.object({
   steps: z.array(z.string().trim().min(1).max(MAX_STEP_CHARS)).max(MAX_STEPS).optional(),
   credit: z.object({
     name: z.string().trim().min(1).max(80),
-    url: z.string().trim().max(300).refine((url) => creditSite(url) !== null, "The link of the recipe has to be an https page.").nullable().optional(),
+    url: z.string().max(MAX_LINK_CHARS).refine((url) => creditLink(url) !== null, "The link of the recipe has to be an https page.")
+      .transform((url) => creditLink(url)!.href).nullable().optional(),
   }).nullable().optional(),
 });
 // `social-store.ts` always moderates stored mediaPath/posterPath bytes; previewFramesBase64 is capped at 6 frames / 2 MiB body.

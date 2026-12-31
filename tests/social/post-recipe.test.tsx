@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import PostMediaCard from "@/components/social/PostMediaCard";
-import { creditSite, servingsOf, stepsFromText } from "@/lib/social/recipe";
+import { creditLink, servingsOf, stepsFromText } from "@/lib/social/recipe";
 import type { SocialPostView } from "@/lib/social/types";
 import { makePost, setupSocialUi } from "./_ui-harness";
 
@@ -28,6 +28,14 @@ describe("the recipe under a post", () => {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow ugc");
   });
 
+  it("goes to the site that it names, also for a link that a browser would read as a page of this app", () => {
+    show({ ...RECIPE, credit: { name: "recipes.example", url: "https:/recipes.example/../settings?x=1" } });
+    const link = screen.getByRole("link", { name: "recipes.example" });
+    expect(new URL(link.getAttribute("href")!, "https://app.example/community").href).toBe("https://recipes.example/settings?x=1");
+    // A credit that is only the site names it once.
+    expect(link.closest("p")!.textContent).toBe("Recipe from recipes.example");
+  });
+
   it("shows an older recipe as before, and never links to anything but an https page", () => {
     show({ ...RECIPE, credit: { name: "A friend", url: "javascript:alert(1)" } });
     expect(screen.queryByText(/servings|a serving/)).toBeNull();
@@ -38,7 +46,7 @@ describe("the recipe under a post", () => {
 });
 
 describe("the parts of a recipe", () => {
-  it.each([[undefined, 1], [null, 1], [0, 1], [-2, 1], [2.5, 1], [51, 1], [4, 4]])("reads servings %s as %s", (servings, want) => {
+  it.each([[undefined, 1], [null, 1], [0, 1], [-2, 1], [2.5, 1], [25, 1], [4, 4]])("reads servings %s as %s", (servings, want) => {
     expect(servingsOf({ servings })).toBe(want);
   });
 
@@ -46,11 +54,13 @@ describe("the parts of a recipe", () => {
     ["https://www.recipes.example/a", "recipes.example"], ["https://xn--bcher-kva.example", "xn--bcher-kva.example"],
     ["http://recipes.example", null], ["https://user@recipes.example", null], ["https://localhost", null], ["https://10.0.0.1/x", null],
     ["data:text/html,x", null], ["recipes.example", null], ["", null], [null, null],
-  ])("reads the site of %s as %s", (url, site) => { expect(creditSite(url)).toBe(site); });
+    [`https://recipes.example/${"a".repeat(1000)}`, null],
+  ])("reads the site of %s as %s", (url, site) => { expect(creditLink(url)?.site ?? null).toBe(site); });
 
   it("takes the number off a step, and keeps an amount that starts one", () => {
     expect(stepsFromText("1. Rinse\n2) Boil\r\nStep 3: Drain\n• Serve\n\n2 cups of rice go in\n350 g is enough")).toEqual([
       "Rinse", "Boil", "Drain", "Serve", "2 cups of rice go in", "350 g is enough",
     ]);
+    expect(stepsFromText("1.\nRinse the rice\n2.\nBoil\nStep 3\nDrain\n-\nStep 4 of the cake: wait")).toEqual(["Rinse the rice", "Boil", "Drain", "Step 4 of the cake: wait"]);
   });
 });

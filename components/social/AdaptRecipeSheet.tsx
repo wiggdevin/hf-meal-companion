@@ -246,7 +246,7 @@ export default function AdaptRecipeSheet({
                 <p className="m-0 text-tiny text-muted">
                   Written for the original ingredients. Your saved copy keeps the ingredients only.
                 </p>
-                <ol className="m-0 flex flex-col gap-1 pl-4 text-tiny text-graphite">
+                <ol className="m-0 flex list-decimal flex-col gap-1 pl-5 text-tiny text-graphite">
                   {preview.steps.map((s, i) => <li key={`${i}-${s}`}>{s}</li>)}
                 </ol>
               </section>

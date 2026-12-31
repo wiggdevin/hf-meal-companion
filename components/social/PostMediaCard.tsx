@@ -48,8 +48,8 @@ export default function PostMediaCard({
   const servings = servingsOf(post.recipePayload);
   const source = [
     post.caption,
+    servings > 1 ? `Makes ${servings} servings, with these ingredients together:` : null,
     ings.map((i) => i.name + (i.grams == null ? "" : ` ${i.grams} g`)).join(", "),
-    servings > 1 ? `Makes ${servings} servings` : null,
     post.mealCostCents === null ? null : `${fmtPrice(post.mealCostCents)} / meal`,
   ].filter(Boolean).join("\n");
 
