@@ -173,13 +173,18 @@ export function shiftsMeals(message: string): boolean {
   if (TRAINING_WORD.test(message)) return !pronoun && MEAL_WORD.test(message);
   return MEAL_WORD.test(message) || ALL_OF_IT.test(message) || BARE.test(verb ? message.slice(0, verb.index) : message);
 }
+/** "I want 5 meals a day" sets the plan. It asks for no five ideas. */
+export const namesMealCount = (message: string): boolean =>
+  /\b(?:\d+|one|two|three|four|five|six|seven|eight)\s+(?:[a-z]+\s+){0,2}?meals?\b[^.?!]{0,30}?\b(?:(?:a|per|each|every)\s+day|daily)\b|\bmeals?\s+(?:a|per|each|every)\s+day\b/i.test(message);
+/** The words say something else than the quick read of them. The model answers then, without that read as a hint. */
+export const misread = ({ intent }: Pick<ClassifiedIntentResult, "intent">, message: string): boolean =>
+  (intent === "log_weight" && !weighsIn(message)) || (intent === "shift_schedule" && !shiftsMeals(message)) || (intent === "suggest_options" && namesMealCount(message));
 export function intentFallbackReason(value: ClassifiedIntentResult, message = ""): IntentFallbackReason {
   if (!MECHANICAL_INTENTS.includes(value.intent)) return "clarifying";
   if (value.args.missing?.length) return "missing_arg";
   const threshold = value.intent === "suggest_options" || value.intent === "show_chart" ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING;
   if (value.confidence < threshold || minArgumentConfidence(value) < FAST_PATH_ARGUMENT_CONFIDENCE) return "below_threshold";
-  if (value.intent === "log_weight" && !weighsIn(message)) return "clarifying";
-  if (value.intent === "shift_schedule" && !shiftsMeals(message)) return "clarifying";
+  if (misread(value, message)) return "clarifying";
   return value.intent === "suggest_options" && (LIFT_WORD.test(message) || suggestionHasWish(value, message)) ? "clarifying" : "none";
 }
 export const isFastPathEligible = (value: ClassifiedIntentResult, message = "") => intentFallbackReason(value, message) === "none";
