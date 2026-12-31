@@ -27,7 +27,7 @@ export async function editWorkout(h: AccountHandle, id: string, patch: WorkoutPa
 export async function deleteWorkout(h: AccountHandle, id: string, rev: number | null, opts: FetchOpts = {}): Promise<void> {
   await sendJson<null>(h, `/api/health/workouts/${encodeURIComponent(id)}${rev === null ? "" : `?rev=${rev}`}`, "DELETE", undefined, opts);
 }
-export async function fetchSleep(h: AccountHandle, from: string, to: string, opts: FetchOpts = {}, cacheName = SLEEP_CACHE_NAME): Promise<CachedRead<SleepNight[]>> {
+export async function fetchSleep(h: AccountHandle, from: string, to: string, opts: FetchOpts & { cache?: boolean } = {}, cacheName = SLEEP_CACHE_NAME): Promise<CachedRead<SleepNight[]>> {
   const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const read = await cachedRead<{ nights: SleepNight[] }>(h, cacheName, `${NIGHT_RULE}|${from}..${to}|${tz}`, `/api/health/sleep?from=${from}&to=${to}&tz=${tz}`,
     { ...opts, alsoIn: cacheName === SLEEP_CACHE_NAME ? PAST_SLEEP_CACHE_NAME : SLEEP_CACHE_NAME }); // Midnight moves a week from one to the other.

@@ -2,13 +2,17 @@
 
 import { useId, useMemo, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence } from "motion/react";
+import { createPortal } from "react-dom";
 import MetricChips, { METRIC_LABEL } from "@/components/charts/MetricChips";
 import MiniTrend from "@/components/charts/MiniTrend";
 import TrendBars, { type TrendColumn } from "@/components/charts/TrendBars";
 import TrendLine from "@/components/charts/TrendLine";
 import Segmented, { tabId } from "@/components/ui/Segmented";
+import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
+import { lazySheet } from "@/components/ui/lazy-sheet";
 import type { OverviewData } from "@/components/today/overview/types";
 import type { WeightUnit } from "@/lib/health/units";
 import { insights } from "@/lib/trends/insights";
@@ -21,6 +25,8 @@ import { lengthText } from "@/lib/training/figures";
 import type { WaterUnit } from "@/lib/water-units";
 import charts from "@/components/charts/Charts.module.css";
 import styles from "@/components/today/overview/TrendsCard.module.css";
+
+const RecapSheet = lazySheet(() => import("@/components/today/overview/RecapSheet"), "Recap");
 
 type Range = "week" | "month";
 type Units = { weightUnit: WeightUnit; waterUnit: WaterUnit };
@@ -95,7 +101,7 @@ function goalLine(metric: TrendMetric, days: TrendDay[], range: Range): string |
 
 /** Expandable "Your week" mini-trends row with 7-day/4-week charts, streaks, and insights. */
 export default function TrendsSlot({ data, active }: { data: OverviewData; active: boolean }) {
-  const [open, setOpen] = useState(false), [metric, setMetric] = useState<TrendMetric>("kcal");
+  const [open, setOpen] = useState(false), [metric, setMetric] = useState<TrendMetric>("kcal"), [recap, setRecap] = useState(false);
   const { days, health, workouts } = useTrends({ store: data.store, today: data.today, active, open, cupsNow: data.water?.cups });
   const [range, setRange] = useState<Range>("week"), [selected, setSelected] = useState<number | null>(null);
   const panelId = useId(), chartId = useId();
@@ -169,10 +175,14 @@ export default function TrendsSlot({ data, active }: { data: OverviewData; activ
         {found.length > 0 && <ul className={styles.insights} aria-label="What your days show">
           {found.map((i) => <li key={i.kind} className={`${styles.insight} text-caption text-charcoal`}>{i.text}</li>)}
         </ul>}
-        <Link href="/week" className="tap inline-flex min-h-11 items-center self-start text-caption font-semibold text-charcoal underline">
-          See week
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button size="sm" aria-haspopup="dialog" onClick={() => setRecap(true)}>Recap</Button>
+          <Link href="/week" className="tap inline-flex min-h-11 items-center text-caption font-semibold text-charcoal underline">See week</Link>
+        </div>
       </div>
     </DisclosurePanel>
+    {typeof document !== "undefined" && createPortal(<AnimatePresence>
+      {recap && <RecapSheet key="recap" store={data.store} today={data.today} onClose={() => setRecap(false)} />}
+    </AnimatePresence>, document.body)}
   </CardFrame>;
 }

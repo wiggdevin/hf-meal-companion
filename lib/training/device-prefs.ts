@@ -2,9 +2,10 @@
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { WeightUnit } from "@/lib/health/units";
+import { PREFS_KEY } from "@/lib/training/distance-unit";
 
-const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY] =
-  ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date"];
+const [DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY] =
+  ["training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date"];
 
 export type IntervalPhase = "ready" | "work" | "rest";
 export type IntervalTimerState = {

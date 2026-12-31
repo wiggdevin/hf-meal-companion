@@ -3,7 +3,8 @@ import { rethrowAccountChanged, type AccountHandle } from "@/lib/device/account"
 import { fetchDaily } from "@/lib/health-client";
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { localDateOf } from "@/lib/health/daily";
-import { fetchWorkouts } from "@/lib/health/workouts-client";
+import { nightMinutes } from "@/lib/health/night";
+import { fetchSleep, fetchWorkouts } from "@/lib/health/workouts-client";
 import { MODALITY_LABELS, withoutManualCopies, workoutMinutes, type Workout } from "@/lib/health/workouts";
 import { allRows, getRow } from "@/lib/sync/idb";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
@@ -14,9 +15,11 @@ import { waterPrefsOfDietPrefs } from "@/lib/water-prefs";
 import { isRefusedSession } from "@/lib/training/shared";
 import type { DayType, Store } from "@/lib/types";
 
-/** A workout that is over, on the day it began, where it began. */
-export type DoneWorkout = { date: string; name: string; minutes: number };
+/** A workout that is over, on the day it began, where it began. `metres` only where a distance is known. */
+export type DoneWorkout = { date: string; name: string; minutes: number; metres?: number };
 export type WorkoutWindow = { status: "ok"; workouts: DoneWorkout[] } | { status: "off" | "unavailable" };
+/** `minutes` by the evening before the morning a night ended. A night without a figure is not in it. */
+export type NightWindow = { status: "ok"; minutes: ReadonlyMap<string, number> } | { status: "off" | "unavailable" };
 export type HealthWindow = { status: "ok"; rows: DailyHealthRow[] } | { status: "off" | "unavailable" };
 
 export async function readWaterWindow(h: AccountHandle, dates: readonly string[]): Promise<Map<string, number> | null> {
@@ -48,6 +51,14 @@ export async function readHealthWindow(h: AccountHandle, from: string, to: strin
   return out.disabled ? { status: "off" } : out.response ? { status: "ok", rows: out.response.days } : { status: "unavailable" };
 }
 
+export async function readNightWindow(h: AccountHandle, from: string, to: string, opts: { fetchImpl?: typeof fetch } = {}): Promise<NightWindow> {
+  try {
+    const { value, disabled } = await fetchSleep(h, from, to, { cache: false, fetchImpl: opts.fetchImpl });
+    if (value === null) return { status: disabled ? "off" : "unavailable" };
+    return { status: "ok", minutes: new Map(value.flatMap((n): [string, number][] => { const m = nightMinutes(n); return m === null ? [] : [[n.date, m]]; })) };
+  } catch (e) { rethrowAccountChanged(e); return { status: "unavailable" }; }
+}
+
 /** Every finished workout once, the earliest first. The account lists a session from Train as a workout with the id of that session, so one
  *  that this phone still has to send joins as the workout it will become, and only while that id is not listed. One that landed
  *  never joins, whatever correction still waits: not listed then means that it was removed in Body. */
@@ -64,7 +75,7 @@ export async function readWorkoutWindow(h: AccountHandle, from: string, to: stri
         activeKcal: w.active_kcal, distanceM: w.distance_m, avgHrBpm: null, rpe: w.rpe, notes: w.notes };
     });
     return { status: "ok", workouts: withoutManualCopies([...listed.value, ...waiting]).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
-      .map((w) => ({ date: localDateOf(w.start, w.tz), name: w.title ?? MODALITY_LABELS[w.modality], minutes: workoutMinutes(w) }))
+      .map((w) => ({ date: localDateOf(w.start, w.tz), name: w.title ?? MODALITY_LABELS[w.modality], minutes: workoutMinutes(w), ...(w.distanceM ? { metres: w.distanceM } : {}) }))
       .filter(({ date }) => from <= date && date <= to) };
   } catch (e) { rethrowAccountChanged(e); return { status: "unavailable" }; }
 }
