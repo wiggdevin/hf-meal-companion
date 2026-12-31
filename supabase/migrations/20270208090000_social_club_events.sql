@@ -5,7 +5,8 @@
 --
 -- Live-safe: two new tables, nothing that exists changes. Safe to re-run.
 -- Both tables are `service_role` only: RLS enabled and forced, no client policies. The server shows them to club members.
--- Deploy order: apply BEFORE merging the app code that reads these tables (the page of a club answers 503 without them).
+-- Deploy order: apply BEFORE merging the app code that reads these tables (without them, leaving a club and blocking someone
+-- answer 503; the page of a club opens without its events).
 -- Down: supabase/migrations/down/20270208090000_social_club_events.down.sql.
 
 set local lock_timeout = '3s';

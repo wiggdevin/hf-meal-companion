@@ -34,7 +34,7 @@ const clubsPostSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("leave_challenge"), challengeId: uuid }),
   z.object({
     action: z.literal("create_event"), clubId: uuid, title: z.string().trim().min(2).max(80), place: z.string().trim().min(2).max(120),
-    note: z.string().trim().max(300).optional(), startsAt: z.iso.datetime({ offset: true }), timeZone: z.string().max(64).refine(isIanaTimeZone, "Unknown time zone."), requestId,
+    note: z.string().trim().max(300).optional(), startsAt: z.iso.datetime({ offset: true }), timeZone: z.string().max(64).refine((zone) => /^[a-z]/i.test(zone) && isIanaTimeZone(zone), "Unknown time zone."), requestId,
   }),
   z.object({ action: z.literal("join_event"), eventId: uuid }),
   z.object({ action: z.literal("leave_event"), eventId: uuid }),

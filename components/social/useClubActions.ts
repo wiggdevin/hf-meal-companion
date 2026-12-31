@@ -57,23 +57,19 @@ export function useClubActions(patchClub: (id: string, fn: (c: SocialClubView) =
   const cancelEvent = (clubId: string, id: string) => runBusy(id, "Could not cancel the event.", async () => {
     const { event } = await cancelClubEvent(id); patchEvent(clubId, id, () => event);
   });
-  async function createEvent(input: ClubEventInput): Promise<boolean> {
+  async function create(fallback: string, fn: () => Promise<void>): Promise<boolean> {
     setError(null);
-    try {
-      const { event } = await createClubEvent(input);
-      patchClub(input.clubId, (c) => ({ ...c, events: [...(c.events ?? []).filter((e) => e.id !== event.id), event].sort((a, b) => a.startsAt.localeCompare(b.startsAt)) }));
-      return true;
-    } catch (c) { setError(socialErrMsg(c, "Could not plan the event.")); return false; }
+    try { await fn(); return true; } catch (c) { setError(socialErrMsg(c, fallback)); readAgain?.(); return false; }
   }
-
-  async function createChallenge(input: ClubChallengeInput): Promise<boolean> {
-    setError(null);
-    try {
-      const res = await createClubChallenge(input);
-      patchClub(input.clubId, (c) => ({ ...c, challenges: [res.challenge, ...c.challenges.filter((x) => x.id !== res.challenge.id)] }));
-      return true;
-    } catch (c) { setError(socialErrMsg(c, "Could not create challenge.")); return false; }
-  }
+  const createEvent = (input: ClubEventInput) => create("Could not plan the event.", async () => {
+    const { event } = await createClubEvent(input);
+    // Without the others in it, a list of this one event would say that nothing else is planned.
+    patchClub(input.clubId, (c) => (c.events ? { ...c, events: [...c.events.filter((e) => e.id !== event.id), event].sort((a, b) => a.startsAt.localeCompare(b.startsAt)) } : c));
+  });
+  const createChallenge = (input: ClubChallengeInput) => create("Could not create challenge.", async () => {
+    const { challenge } = await createClubChallenge(input);
+    patchClub(input.clubId, (c) => ({ ...c, challenges: [challenge, ...c.challenges.filter((x) => x.id !== challenge.id)] }));
+  });
 
   return { busyId, error, setError, toggleClub, toggleChallenge, showCount, createChallenge, toggleEvent, cancelEvent, createEvent };
 }

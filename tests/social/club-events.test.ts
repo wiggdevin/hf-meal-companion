@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClubEventView, SocialClubView } from "@/lib/social/types";
 import { createMockDb, req, seedAccount, type MockDb, type Row } from "./_harness";
 
-const state = vi.hoisted(() => ({ db: null as MockDb | null, user: "", passed: true, checked: [] as string[] }));
+const state = vi.hoisted(() => ({ db: null as MockDb | null, user: "", passed: true, checked: [] as string[], during: null as null | (() => Promise<unknown>) }));
 vi.mock("@/lib/server/auth", async () => ({
   ...(await vi.importActual<typeof import("@/lib/server/auth")>("@/lib/server/auth")),
   requireUser: async () => ({ userId: state.user, client: state.db!.client }),
@@ -11,6 +11,8 @@ vi.mock("@/lib/server/auth", async () => ({
 vi.mock("@/lib/social/moderation", async () => ({
   ...(await vi.importActual<typeof import("@/lib/social/moderation")>("@/lib/social/moderation")),
   moderateSocialText: async (text: unknown) => {
+    const { during } = state;
+    state.during = null; await during?.();
     state.checked = [...state.checked, JSON.stringify(text)];
     return { passed: state.passed, spectrumScore: state.passed ? 86 : 10, domainOk: state.passed, visualOk: true, reasonCodes: ["x"], provider: "test", model: "test" };
   },
@@ -45,7 +47,7 @@ async function send(user: number, body: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  resetRateLimits(); state.passed = true; state.checked = [];
+  resetRateLimits(); state.passed = true; state.checked = []; state.during = null;
   vi.useFakeTimers({ now: new Date(at(20, 12)), toFake: ["Date"] });
   state.db = createMockDb();
   for (const [n, handle] of [[ANN, "ann"], [BEN, "ben"], [CAT, "cat"], [DAN, "dan"]] as const) {
@@ -96,6 +98,33 @@ describe("the events on the page of a club", () => {
     expect(await page(CAT)).toEqual([]);
   });
 
+  it("do not count who is out of the club, and an event of a host who is out is off", async () => {
+    event(RUN, at(21)); goes(BEN); goes(ANN); goes(CAT);
+    const out = (n: number) => { state.db!.tables["social.club_members"] = table("social.club_members").filter((m) => m.profile_id !== prof(n)); };
+    out(CAT);
+    expect(await page(ANN)).toMatchObject([{ goingCount: 2, with: ["BEN"], cancelled: false }]);
+    out(BEN);
+    expect(await page(ANN)).toMatchObject([{ goingCount: 1, with: [], cancelled: true, canCancel: false }]);
+    expect(await send(ANN, { action: "join_event", eventId: RUN })).toMatchObject({ status: 409, error: "event_cancelled" });
+    // Who did not want to go has nothing to know about it.
+    state.db!.tables["social.club_event_guests"] = [];
+    expect(await page(ANN)).toEqual([]);
+  });
+
+  it("are the next 30 that this member may see, and a cancelled one is for who wanted to go", async () => {
+    const id = (n: number) => `e1000000-0000-4000-8000-0000000001${n}`;
+    for (let n = 10; n < 45; n += 1) event(id(n), at(21), { created_by: prof(ANN) });
+    for (let n = 45; n < 80; n += 1) event(id(n), at(21), { created_by: prof(CAT), cancelled_at: at(20) });
+    event(RUN, at(22)); goes(BEN); goes(BEN, id(60));
+    expect((await page(BEN))!.map((e) => e.id)).toEqual([...Array.from({ length: 30 }, (_, n) => id(10 + n)), id(60)]);
+    add("social.blocks", { blocker_profile_id: prof(BEN), blocked_profile_id: prof(ANN) });
+    expect((await page(CAT))!).toHaveLength(30);
+    state.db!.tables["social.blocks"] = [{ blocker_profile_id: prof(CAT), blocked_profile_id: prof(ANN) }];
+    state.db!.tables["social.clubs"][0].creator_profile_id = prof(BEN);
+    // The events of Ann are hidden from Cat, so the one of Ben has a place.
+    expect((await page(CAT))!.map((e) => e.id)).toEqual([RUN]);
+  });
+
   it("do not take the club down with them when they cannot be read", async () => {
     event(RUN, at(21));
     state.db!.setOnQuery((q) => (q.key === "social.club_event_guests" ? { data: null, error: { message: "down" } } : undefined));
@@ -130,7 +159,7 @@ describe("planning an event", () => {
   });
 
   it.each([["in the past", { startsAt: at(20, 11) }], ["more than a year away", { startsAt: "2028-01-01T00:00:00Z" }], ["without a zone", { startsAt: "2026-12-27T08:00" }],
-    ["in a zone that is none", { timeZone: "Mars/Base" }], ["without a place", { place: " " }]])("refuses one %s", async (_, over) => {
+    ["in a zone that is none", { timeZone: "Mars/Base" }], ["in a zone that not every phone can show", { timeZone: "+05:30" }], ["without a place", { place: " " }]])("refuses one %s", async (_, over) => {
     expect((await send(CAT, { ...input, ...over })).status).toBe(400);
     expect(table("social.club_events")).toEqual([]);
   });
@@ -140,8 +169,48 @@ describe("planning an event", () => {
     for (let n = 1; n <= 5; n += 1) event(`e1000000-0000-4000-8000-00000000002${n}`, at(21 + n), { created_by: prof(CAT) });
     expect(await send(CAT, input)).toMatchObject({ status: 409, error: "too_many_events" });
     expect((await send(BEN, input)).status).toBe(201);
+    // The ones of another club and the ones that began do not count.
+    for (const over of [{ club_id: "c1000000-0000-4000-8000-000000000009" }, { starts_at: at(20, 11) }]) {
+      const row = state.db!.tables["social.club_events"][1], before = { ...row };
+      Object.assign(row, over);
+      expect((await send(CAT, input)).status).toBe(201);
+      state.db!.tables["social.club_events"] = table("social.club_events").filter((e) => e.title !== "Long run" || e.created_by !== prof(CAT));
+      Object.assign(row, before);
+    }
     state.db!.tables["social.club_events"][0].cancelled_at = at(20);
     expect((await send(CAT, input)).status).toBe(201);
+  });
+});
+
+describe("planning an event while something else happens", () => {
+  const input = { action: "create_event", clubId: CLUB, title: "Long run", place: "North gate", startsAt: at(27), timeZone: "America/Chicago" };
+  it("saves nothing for who left the club while the words were checked", async () => {
+    state.during = () => send(CAT, { action: "leave_club", clubId: CLUB });
+    expect(await send(CAT, input)).toMatchObject({ status: 403, error: "club_membership_required" });
+    expect([table("social.club_events"), table("social.club_event_guests")]).toEqual([[], []]);
+  });
+
+  it("keeps to five when more are sent at the same moment", async () => {
+    for (let n = 1; n <= 4; n += 1) event(`e1000000-0000-4000-8000-00000000002${n}`, at(21 + n), { created_by: prof(CAT) });
+    state.during = () => send(CAT, { ...input, title: "Swim" });
+    expect(await send(CAT, input)).toMatchObject({ status: 409, error: "too_many_events" });
+    expect(table("social.club_events").map((e) => e.title)).toEqual(["Easy run", "Easy run", "Easy run", "Easy run", "Swim"]);
+  });
+
+  it("answers with the saved event when the same request was saved in between", async () => {
+    const old = state.db!;
+    state.db = createMockDb({ uniqueIdTables: ["social.club_events"] }); Object.assign(state.db.tables, old.tables);
+    state.during = () => send(CAT, { ...input, requestId: REQUEST });
+    expect(await send(CAT, { ...input, requestId: REQUEST })).toMatchObject({ status: 201, event: { title: "Long run", going: true, goingCount: 1 } });
+    expect(table("social.club_events")).toHaveLength(1);
+  });
+
+  it("can be sent again when the event was saved and that they go was not", async () => {
+    state.db!.setOnQuery((q) => (q.key === "social.club_event_guests" && q.mode === "upsert" ? { data: null, error: { message: "down" } } : undefined));
+    expect((await send(CAT, { ...input, requestId: REQUEST })).status).toBe(503);
+    state.db!.setOnQuery(null);
+    expect(await send(CAT, { ...input, requestId: REQUEST })).toMatchObject({ status: 201, event: { going: true, goingCount: 1 } });
+    expect(table("social.club_events")).toHaveLength(1);
   });
 });
 
@@ -166,6 +235,23 @@ describe("going to an event", () => {
     Object.assign(row, { cancelled_at: null, starts_at: at(20, 8) });
     expect(await join(CAT)).toBe(404);
     expect(table("social.club_event_guests")).toHaveLength(1);
+  });
+
+  it("is taken back when the member leaves the club or a block is saved in that moment", async () => {
+    const meanwhile = (change: () => void) => state.db!.setOnQuery((q) => {
+      if (q.mode === "upsert" && q.key === "social.club_event_guests") { state.db!.setOnQuery(null); change(); }
+      return undefined;
+    });
+    meanwhile(() => add("social.blocks", { blocker_profile_id: prof(BEN), blocked_profile_id: prof(CAT) }));
+    expect(await send(CAT, { action: "join_event", eventId: RUN })).toMatchObject({ status: 404, error: "event_not_found" });
+    state.db!.tables["social.blocks"] = [];
+    const members = table("social.club_members");
+    meanwhile(() => { state.db!.tables["social.club_members"] = members.filter((m) => m.profile_id !== prof(CAT)); });
+    expect(await send(CAT, { action: "join_event", eventId: RUN })).toMatchObject({ status: 403, error: "club_membership_required" });
+    expect(table("social.club_event_guests").map((g) => g.profile_id)).toEqual([prof(BEN)]);
+    state.db!.tables["social.club_members"] = members;
+    meanwhile(() => { state.db!.tables["social.club_events"][0].cancelled_at = at(20); });
+    expect(await send(CAT, { action: "join_event", eventId: RUN })).toMatchObject({ status: 200, event: { cancelled: true, going: true } });
   });
 
   it("says that it is saved when it is, also when nothing can be read after it", async () => {
@@ -193,8 +279,12 @@ describe("going to an event", () => {
 
   it("ends when the member leaves the club, and does not come back when they return", async () => {
     goes(CAT);
+    const elsewhere = "e1000000-0000-4000-8000-000000000099";
+    event(elsewhere, at(21), { club_id: "c1000000-0000-4000-8000-000000000009", created_by: prof(CAT) }); goes(CAT, elsewhere);
     await send(CAT, { action: "leave_club", clubId: CLUB });
     expect(await page(BEN)).toMatchObject([{ goingCount: 1 }]);
+    expect(table("social.club_event_guests").filter((g) => g.profile_id === prof(CAT)).map((g) => g.event_id)).toEqual([elsewhere]);
+    expect(table("social.club_events").find((e) => e.id === elsewhere)!.cancelled_at).toBeNull();
     await send(CAT, { action: "join_club", clubId: CLUB });
     expect(await page(CAT)).toMatchObject([{ going: false }]);
   });
@@ -209,7 +299,7 @@ describe("cancelling an event", () => {
 
   it("is for who planned it and for who started the club", async () => {
     expect(await send(CAT, { action: "cancel_event", eventId: RUN })).toMatchObject({ status: 403, error: "not_your_event" });
-    expect((await send(DAN, { action: "cancel_event", eventId: RUN })).status).toBe(403);
+    expect(await send(DAN, { action: "cancel_event", eventId: RUN })).toMatchObject({ status: 403, error: "club_membership_required" });
     expect(await page(CAT)).toMatchObject([{ cancelled: false }]);
     expect(await send(ANN, { action: "cancel_event", eventId: RUN })).toMatchObject({ status: 200, event: { cancelled: true } });
   });

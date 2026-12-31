@@ -9,6 +9,7 @@ import type { ClubEventView } from "@/lib/social/types";
 
 type Member = AdultSocialContext & { publicProfileId: string };
 const YEAR_MS = 366 * 86_400_000, MOST_PLANNED = 5;
+const NOT_IN = "Join this club before you plan an event.";
 const notFound = () => fail404("event_not_found", "This event is no longer there.");
 const readEvent = async (admin: SupabaseClient, id: string) =>
   (await mustData(soc(admin, "club_events").select(EVENT_COLS).eq("id", id).maybeSingle(), "Could not load the event.") ?? null) as EventRow | null;
@@ -19,7 +20,7 @@ async function enter(admin: SupabaseClient, me: Member, clubId: string, message:
   await requireClubMembership(admin, club.id, me.publicProfileId, message);
   const viewer = { profileId: me.publicProfileId, blockedIds, optInCache };
   const show = async (row: EventRow): Promise<ClubEventView> => {
-    const [view] = await eventViews(admin, viewer, [row], club.creator_profile_id);
+    const [view] = await eventViews(admin, viewer, club, [row]);
     if (!view) throw notFound();
     return view;
   };
@@ -32,20 +33,31 @@ export async function createEvent(admin: SupabaseClient, me: Member, input: {
   clubId: string; title: string; place: string; note?: string; startsAt: string; timeZone: string; requestId?: string;
 }, now = Date.now()): Promise<ClubEventView> {
   const starts = Date.parse(input.startsAt);
-  const { show } = await enter(admin, me, input.clubId, "Join this club before you plan an event.");
+  const { show } = await enter(admin, me, input.clubId, NOT_IN);
   const id = await createId("event", me.publicProfileId, input.requestId);
   let row = input.requestId ? await readEvent(admin, id) : null;
   if (!row) {
     if (!(starts > now) || starts > now + YEAR_MS) throw new HttpError(400, "invalid_start", "Choose a time that is still to come, at most a year from now.");
-    const planned = (await mustData(soc(admin, "club_events").select("id").eq("club_id", input.clubId).eq("created_by", me.publicProfileId)
-      .is("cancelled_at", null).gte("starts_at", new Date(now).toISOString()).limit(MOST_PLANNED), "Could not check your other events.") ?? []) as unknown[];
-    if (planned.length >= MOST_PLANNED) throw new HttpError(409, "too_many_events", `You already have ${MOST_PLANNED} events planned in this club. Cancel one first.`);
+    const checkOthers = async (most: number) => {
+      const planned = (await mustData(soc(admin, "club_events").select("id").eq("club_id", input.clubId).eq("created_by", me.publicProfileId)
+        .is("cancelled_at", null).gte("starts_at", new Date(now).toISOString()).limit(most + 1), "Could not check your other events.") ?? []) as unknown[];
+      if (planned.length > most) throw new HttpError(409, "too_many_events", `You already have ${MOST_PLANNED} events planned in this club. Cancel one first.`);
+    };
+    await checkOthers(MOST_PLANNED - 1);
     const [title, place, note] = [input.title.trim(), input.place.trim(), (input.note ?? "").trim()];
     await moderateAndAuditText(admin, { subjectType: "post", subjectId: id, text: [title, place, note].filter(Boolean).join("\n"), kind: "post", userId: me.userId });
     const { data, error } = await soc(admin, "club_events").insert({ id, club_id: input.clubId, title, place, note, starts_at: new Date(starts).toISOString(),
       time_zone: input.timeZone, created_by: me.publicProfileId, cancelled_at: null, created_at: new Date(now).toISOString() }).select(EVENT_COLS).single();
     row = !error ? data as EventRow | null : errCodeOf(error) === "23505" ? await readEvent(admin, id) : null;
     if (!row) throw fail503("Could not plan the event.");
+    // Since the checks above, the member can be out of the club, and another request of theirs can be saved.
+    try {
+      await requireClubMembership(admin, input.clubId, me.publicProfileId, NOT_IN);
+      await checkOthers(MOST_PLANNED);
+    } catch (refused) {
+      await mustOk(soc(admin, "club_events").delete().eq("id", id), "Could not plan the event.");
+      throw refused;
+    }
   }
   // Also for a repeated request: the first one may have saved the event and then failed here.
   if (row.cancelled_at === null) await goes(admin, row.id, me.publicProfileId);
@@ -59,12 +71,21 @@ export async function createEvent(admin: SupabaseClient, me: Member, input: {
 export async function joinEvent(admin: SupabaseClient, me: Member, eventId: string): Promise<ClubEventView> {
   const row = await readEvent(admin, eventId);
   if (!row || isOver(row)) throw notFound();
-  const { show } = await enter(admin, me, row.club_id, "Join this club before you go to its events.");
   // Hidden from this member, for example because the host blocked them: then it is not there, and nothing is saved.
-  const before = await show(row);
-  if (row.cancelled_at !== null) throw new HttpError(409, "event_cancelled", "This event was cancelled.");
+  const look = async (event: EventRow) => (await enter(admin, me, row.club_id, "Join this club before you go to its events.")).show(event);
+  const before = await look(row);
+  if (before.cancelled) throw new HttpError(409, "event_cancelled", "This event was cancelled.");
   await goes(admin, row.id, me.publicProfileId);
-  return show(row).catch(() => ({ ...before, going: true, goingCount: before.goingCount + (before.going ? 0 : 1) }));
+  // Whoever left the club or blocked the host since the first look did so too early for this to be found and ended.
+  try {
+    const saved = await readEvent(admin, eventId);
+    if (!saved) throw notFound();
+    return await look(saved);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) return { ...before, going: true, goingCount: before.goingCount + (before.going ? 0 : 1) };
+    await leaveEvent(admin, me, eventId);
+    throw e;
+  }
 }
 
 /** Always possible, also when the event is hidden from this person by now. */

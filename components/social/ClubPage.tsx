@@ -17,7 +17,7 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
   onChange: (id: string, fn: (c: SocialClubView) => SocialClubView) => void;
   /** Joining or leaving changes what the viewer may see here. */
   onMembership: () => void;
-  /** A change of an event was not answered, so the club is read again. */
+  /** What is shown of the events can be old: a change was not answered, or they could not be read before. The club is read again. */
   onDoubt?: () => void;
   onOpenPerson: (handle: string) => void; onReport: (c: SocialClubView) => void;
 }) {
@@ -52,7 +52,8 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
           onShowCount={(cId, ch, shown) => { void showCount(cId, ch, shown); }} onCreateChallenge={createChallenge} onReportClub={onReport}
         />
         {club.joined && club.events !== undefined && <ClubEvents clubId={club.id} events={club.events} busy={plans.busyId !== null} error={plans.error} onErrorSeen={() => plans.setError(null)}
-          onCreate={plans.createEvent} onGo={(id, going) => { void plans.toggleEvent(club.id, id, going); }} onCancel={(id) => plans.cancelEvent(club.id, id)} />}
+          onCreate={async (input) => { const ok = await plans.createEvent(input); if (ok && !club.events) onDoubt?.(); return ok; }}
+          onGo={(id, going) => { void plans.toggleEvent(club.id, id, going); }} onCancel={(id) => plans.cancelEvent(club.id, id)} />}
         {club.joined ? members.length > 0 && (
           <Disclosure title="Members" count={club.memberCount}>
             <ul className="m-0 flex list-none flex-col p-0" aria-label={`Members of ${club.name}`}>

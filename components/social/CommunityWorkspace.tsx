@@ -466,6 +466,8 @@ export default function CommunityWorkspace() {
     // The lists of counts close, because an open one can hold that person still.
     else if (!res) setFeed((f) => ({ ...f, club: f.club && { ...f.club, challenges: f.club.challenges.map((c) => (c.othersShown ? { ...c, othersShown: 0 } : c)) } }));
   };
+  /** Counted as an edit too, so that an older answer still on its way does not replace this one. */
+  const clubChanged = () => { clubEditsRef.current += 1; if (filter.club) void readClubAgain(filter.club); };
   const block = (author: SocialProfilePublic, send: () => Promise<Record<string, unknown>>) => {
     const { publicProfileId, handle, isFollowing } = author, session = epochRef.current;
     let left = "";
@@ -488,7 +490,7 @@ export default function CommunityWorkspace() {
       // The club of a blocked person is closed to the viewer.
       const theirClub = filter.club && feed.club?.creatorHandle === handle ? feed.club : null;
       if (theirClub) updateFilter({ section: "clubs" });
-      else if (filter.club) void readClubAgain(filter.club);
+      else clubChanged();
       setDone({ msg: `You blocked @${handle}${left ? ` and left ${left}` : ""}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
     });
   };
@@ -725,7 +727,7 @@ export default function CommunityWorkspace() {
                     <ClubPage
                       key={filter.club} slug={filter.club} viewerHandle={me.profile?.handle ?? null} members={clubMembers}
                       club={feed.club && { ...feed.club, memberCount: feed.club.memberCount - (feed.members.length - clubMembers.length) }}
-                      onBack={allClubs} onOpenPerson={openPerson} onReport={reportClub} onDoubt={() => { if (filter.club) void readClubAgain(filter.club); }}
+                      onBack={allClubs} onOpenPerson={openPerson} onReport={reportClub} onDoubt={clubChanged}
                       onChange={(id, fn) => { clubEditsRef.current += 1; setFeed((f) => (f.club?.id === id ? { ...f, club: fn(f.club) } : f)); }}
                       onMembership={() => {
                         // The club can be open again by now, with an answer on its way from before the change.

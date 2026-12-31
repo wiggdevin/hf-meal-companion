@@ -243,6 +243,26 @@ describe("the page of a club", () => {
     expect(screen.getByText("The others in this challenge see your count and your name.")).toBeTruthy();
   });
 
+  it("reads the events again after a change without an answer, and keeps the newest of two answers", async () => {
+    const saved: string[] = [], waiting: (() => void)[] = [];
+    const event = (id: string) => ({ id, title: `Run ${id}`, place: "Park", note: "", startsAt: "2026-12-26T14:00:00.000Z", timeZone: "UTC", hostHandle: "runner_r", cancelled: false,
+      going: saved.includes(id), goingCount: 1, with: [], mine: false, canCancel: false });
+    const answer = () => Response.json({ items: [], nextCursor: null, members: MEMBERS, club: { ...CLUB, joined: true, viewerRole: "member", events: [event("a"), event("b")] } });
+    serve(true, {
+      clubsPost: (body) => { saved[saved.length] = String(body.eventId); return Response.json({ error: "social_unavailable", message: "No answer." }, { status: 503 }); },
+      feedGet: () => { const res = answer(); return saved.length && waiting.length < 2 ? new Promise<Response>((done) => { waiting[waiting.length] = () => done(res); }) : res; },
+    });
+    visit("?club=austin-tempo");
+    for (const [n, id] of ["a", "b"].entries()) {
+      fireEvent.click(await screen.findByRole("button", { name: `I'll go: Run ${id}` }));
+      await waitFor(() => expect(waiting).toHaveLength(n + 1));
+    }
+    await act(async () => { waiting[1](); });
+    await act(async () => { waiting[0](); });
+    expect(await screen.findByRole("button", { name: "I can't go: Run a" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "I can't go: Run b" })).toBeTruthy();
+  });
+
   it("closes the counts of the others after a block when the club cannot be read again", async () => {
     let reads = 0;
     serve(true, { interactPost: () => Response.json({ ok: true }), feedGet: () => (reads += 1) > 1 ? Response.json({ error: "social_unavailable" }, { status: 503 })

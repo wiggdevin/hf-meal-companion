@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 import ClubPage from "@/components/social/ClubPage";
@@ -13,16 +13,16 @@ const RUN: ClubEventView = { id: "e-1", title: "Easy run", place: "North gate", 
 const failed = () => Response.json({ error: "social_unavailable", message: "Community is not available right now." }, { status: 503 });
 
 /** The page of a club with these events, the way the workspace keeps it. */
-function open(events: ClubEventView[], answers: ((body: Record<string, unknown>) => Response)[] = [], over: Partial<SocialClubView> = {}) {
-  const bodies: Record<string, unknown>[] = [];
+function open(events: ClubEventView[] | null, answers: ((body: Record<string, unknown>) => Response)[] = [], over: Partial<SocialClubView> = {}) {
+  const bodies: Record<string, unknown>[] = [], onDoubt = vi.fn();
   mockSocialFetch({ clubsPost: (body) => { bodies[bodies.length] = body; return answers[bodies.length - 1](body); } });
   function Held() {
     const [club, setClub] = useState<SocialClubView>(makeClub({ joined: true, viewerRole: "member", challenges: [], events, ...over }));
     return <ClubPage slug={club.slug} club={club} members={[]} viewerHandle="me" onBack={vi.fn()} onChange={(_, fn) => setClub(fn)}
-      onMembership={vi.fn()} onOpenPerson={vi.fn()} onReport={vi.fn()} />;
+      onMembership={vi.fn()} onDoubt={onDoubt} onOpenPerson={vi.fn()} onReport={vi.fn()} />;
   }
   render(<Held />);
-  return bodies;
+  return { bodies, onDoubt };
 }
 const section = () => screen.getByRole("region", { name: "Events" });
 
@@ -30,14 +30,34 @@ it("says when by a clock at the place, where, who planned it and how many go", (
   open([RUN]);
   const text = section().textContent!;
   // 14:00 UTC is 8:00 in Chicago. The zone is named when this phone is in another one.
-  expect(text).toMatch(/Sat, Dec 26,? (at )?8:00\sAM/);
+  expect(text).toMatch(/Sat, Dec 26,? (at )?8:00\sAM (CST|GMT-6)/);
   for (const part of ["Easy run", "North gate", "Slow pace", "Planned by @rae · 2 going"]) expect(text).toContain(part);
   expect(text).toContain("Members of this club see the time and the place. People who go see each other's names.");
   expect(screen.queryByRole("button", { name: "Cancel event: Easy run" })).toBeNull();
 });
 
+it("names the year of an event that is not in this one, and leaves out the zone of this phone", () => {
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", year = new Date().getFullYear() + 1;
+  open([{ ...RUN, startsAt: `${year}-06-15T12:00:00.000Z`, timeZone: here }]);
+  expect(section().querySelector("time")!.textContent).toMatch(new RegExp(`Jun 15, ${year},? (at )?\\d+:00\\s[AP]M$`));
+});
+
+it("shows the time of this phone when it does not know the zone", () => {
+  open([{ ...RUN, startsAt: `${new Date().getFullYear()}-06-15T12:30:00.000Z`, timeZone: "Mars/Base" }]);
+  expect(section().querySelector("time")!.textContent).toMatch(/Jun 15,? (at )?\d+:30\s[AP]M$/);
+});
+
+it("says that there can be more when the list is full of events that take place", () => {
+  const many = (n: number, over: Partial<ClubEventView> = {}) => Array.from({ length: n }, (_, k) => ({ ...RUN, id: `e-${k}-${over.cancelled}`, ...over }));
+  open([...many(29), ...many(3, { cancelled: true })]);
+  expect(section().textContent).not.toContain("Later events");
+  cleanup();
+  open(many(30));
+  expect(section().textContent).toContain("Later events show up here when these are over.");
+});
+
 it("lets a member go, shows who else goes, and lets them drop out", async () => {
-  const bodies = open([RUN], [() => Response.json({ event: { ...RUN, going: true, goingCount: 3, with: ["Rae", "Sam"] } }), () => Response.json({ ok: true })]);
+  const { bodies } = open([RUN], [() => Response.json({ event: { ...RUN, going: true, goingCount: 3, with: ["Rae", "Sam"] } }), () => Response.json({ ok: true })]);
   fireEvent.click(screen.getByRole("button", { name: "I'll go: Easy run" }));
   expect(await screen.findByText("Going with you: Rae, Sam")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "I can't go: Easy run" }));
@@ -48,10 +68,7 @@ it("lets a member go, shows who else goes, and lets them drop out", async () => 
 });
 
 it("reads the club again when a change was not answered, because the others may see the name by now", async () => {
-  const onDoubt = vi.fn();
-  mockSocialFetch({ clubsPost: failed });
-  render(<ClubPage slug="s" club={makeClub({ joined: true, challenges: [], events: [RUN] })} members={[]} viewerHandle="me" onBack={vi.fn()} onChange={vi.fn()}
-    onMembership={vi.fn()} onDoubt={onDoubt} onOpenPerson={vi.fn()} onReport={vi.fn()} />);
+  const { onDoubt } = open([RUN], [failed]);
   fireEvent.click(screen.getByRole("button", { name: "I'll go: Easy run" }));
   expect(await within(section()).findByText("Community is not available right now.")).toBeTruthy();
   expect(onDoubt).toHaveBeenCalledTimes(1);
@@ -59,11 +76,15 @@ it("reads the club again when a change was not answered, because the others may 
 
 it("asks before it calls an event off, and then says so", async () => {
   const mine = { ...RUN, mine: true, going: true, canCancel: true };
-  const bodies = open([mine], [failed, () => Response.json({ event: { ...mine, cancelled: true, canCancel: false } })]);
+  const { bodies } = open([mine], [failed, () => Response.json({ event: { ...mine, cancelled: true, canCancel: false } })]);
   expect(screen.queryByRole("button", { name: /I can't go/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Cancel event: Easy run" }));
   expect(bodies).toEqual([]);
+  const focused = () => document.activeElement;
+  expect(focused()).toBe(screen.getByRole("button", { name: "Yes, cancel it" }));
   fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+  const list = section().querySelector("[tabindex='-1']");
+  expect(focused()).toBe(list);
   fireEvent.click(screen.getByRole("button", { name: "Cancel event: Easy run" }));
   fireEvent.click(screen.getByRole("button", { name: "Yes, cancel it" }));
   // It failed, so the event still stands and the question stays open.
@@ -72,10 +93,11 @@ it("asks before it calls an event off, and then says so", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Yes, cancel it" }));
   expect(await screen.findByText("Cancelled")).toBeTruthy();
   expect(within(section()).queryByRole("button", { name: /Easy run/ })).toBeNull();
+  expect(focused()).toBe(list);
 });
 
 it("plans an event with the zone of the phone, warns about the place, and keeps the text when it is refused", async () => {
-  const bodies = open([RUN], [
+  const { bodies, onDoubt } = open([RUN], [
     () => Response.json({ error: "moderation_failed", message: "This text does not fit Community." }, { status: 422 }),
     (body) => Response.json({ event: { ...RUN, id: "e-2", title: String(body.title), startsAt: "2026-12-25T10:00:00.000Z", mine: true, going: true, goingCount: 1, canCancel: true } }, { status: 201 }),
   ]);
@@ -88,10 +110,14 @@ it("plans an event with the zone of the phone, warns about the place, and keeps 
   type("When", "2026-12-25T10:00");
   await act(async () => { fireEvent.submit(submit().closest("form")!); });
   expect(await within(section()).findByText("This text does not fit Community.")).toBeTruthy();
+  // It can be saved all the same when an answer is lost, so the club is read again.
+  expect(onDoubt).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText<HTMLInputElement>("What").value).toBe("Lift together");
   await act(async () => { fireEvent.submit(submit().closest("form")!); });
   await waitFor(() => expect(screen.queryByLabelText("What")).toBeNull());
   expect(within(section()).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Lift together", "Easy run"]);
+  expect(document.activeElement).toBe(section().querySelector("[tabindex='-1']"));
+  expect(onDoubt).toHaveBeenCalledTimes(1);
   expect(bodies[1]).toMatchObject({ action: "create_event", title: "Lift together", place: "City gym", startsAt: new Date("2026-12-25T10:00").toISOString(),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, requestId: bodies[0].requestId });
 });
@@ -100,11 +126,16 @@ it("has no events part for who is not in the club, and says so when nothing is p
   open([], [], { joined: false, viewerRole: null, events: undefined });
   expect(screen.queryByRole("region", { name: "Events" })).toBeNull();
 });
-it("says when the events could not be read, and still lets a member plan one", () => {
-  open([], [], { events: null });
+it("says when the events could not be read, and reads them again when a member plans one", async () => {
+  const { onDoubt } = open(null, [() => Response.json({ event: { ...RUN, id: "e-2", mine: true } }, { status: 201 })]);
   expect(section().textContent).toContain("The events could not be loaded right now. Open the club again later.");
   expect(section().textContent).not.toContain("Nothing is planned yet.");
-  expect(screen.getByRole("button", { name: "+ Plan an event" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "+ Plan an event" }));
+  for (const [label, value] of [["What", "Swim"], ["Where", "City pool"], ["When", "2026-12-25T10:00"]]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  await act(async () => { fireEvent.submit(screen.getByLabelText("What").closest("form")!); });
+  await waitFor(() => expect(onDoubt).toHaveBeenCalledTimes(1));
+  // This one event alone would read as if nothing else is planned.
+  expect(within(section()).queryByRole("heading", { level: 3 })).toBeNull();
 });
 it("says that nothing is planned yet", () => {
   open([]);

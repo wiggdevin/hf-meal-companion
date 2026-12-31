@@ -1,19 +1,22 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ClubEventInput } from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import Tag from "@/components/ui/Tag";
+import { MOST_EVENTS } from "@/lib/social/events";
 import type { ClubEventView } from "@/lib/social/types";
 
 const zoneHere = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-/** The time a clock at the place shows, with its zone when that is not the zone of this phone. */
+/** The time a clock at the place shows, with its zone when that is not the zone of this phone. A phone that does not know the zone shows its own. */
 function when({ startsAt, timeZone }: Pick<ClubEventView, "startsAt" | "timeZone">): string {
-  return new Date(startsAt).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone,
-    ...(timeZone !== zoneHere() && { timeZoneName: "short" }) });
+  const at = new Date(startsAt), here = zoneHere(), otherYear = at.getFullYear() !== new Date().getFullYear();
+  const show = (zone: string) => at.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone,
+    ...(otherYear && { year: "numeric" }), ...(zone !== here && { timeZoneName: "short" }) });
+  try { return show(timeZone); } catch { return show(here); }
 }
 /** A moment as the field of the form wants it: on the clock of this phone, without a zone. */
 const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -28,6 +31,9 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
   const [asking, setAsking] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const set = (part: Partial<typeof EMPTY>) => setDraft((d) => ({ ...d, ...part }));
+  const askedIsOff = asking !== null && !events?.some((e) => e.id === asking && !e.cancelled);
+  // The question goes away with the event, also when that is only seen on reading the club again. The keyboard was on it.
+  useEffect(() => { if (askedIsOff) list.current?.focus(); }, [askedIsOff]);
   const ready = draft.title.trim().length > 1 && draft.place.trim().length > 1 && draft.at !== "";
 
   async function submit(e: FormEvent) {
@@ -59,10 +65,10 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
               <p className="m-0 text-tiny text-muted">Planned by {e.mine ? "you" : `@${e.hostHandle}`} · {e.goingCount} going</p>
               {e.with.length > 0 && <p className="m-0 break-words text-tiny text-muted">Going with you: {e.with.join(", ")}</p>}
               {!e.cancelled && (asking === e.id ? (
-                <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`Cancel ${e.title}?`}>
+                <div key="ask" className="flex flex-wrap items-center gap-2" role="group" aria-label={`Cancel ${e.title}?`}>
                   <span className="text-caption text-charcoal">Cancel it for everyone?</span>
                   <Button variant="danger" size="sm" autoFocus aria-disabled={busy || undefined}
-                    onClick={() => { void onCancel(e.id).then((ok) => { if (ok) { setAsking(null); list.current?.focus(); } }); }}>Yes, cancel it</Button>
+                    onClick={() => { void onCancel(e.id); }}>Yes, cancel it</Button>
                   <Button variant="ghost" size="sm" onClick={() => { setAsking(null); list.current?.focus(); }}>Keep it</Button>
                 </div>
               ) : (
@@ -75,6 +81,7 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
             </li>
           ))}
         </ul>}
+        {events && events.filter((e) => !e.cancelled).length >= MOST_EVENTS && <p className="m-0 text-tiny text-muted">Later events show up here when these are over.</p>}
         {error && <Notice tone="error" title={error} onDismiss={onErrorSeen} />}
         <p className="m-0 text-tiny text-muted">Members of this club see the time and the place. People who go see each other&apos;s names.</p>
         <Button variant="ghost" size="md" className="self-start" aria-expanded={open} aria-controls={`club-event-form-${clubId}`} onClick={() => setOpen((p) => !p)}>
