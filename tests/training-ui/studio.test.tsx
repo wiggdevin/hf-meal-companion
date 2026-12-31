@@ -9,7 +9,7 @@ import { localIsoDate } from "@/lib/settings/date";
 import { shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { FakeContext, useFakeMusic } from "@/tests/fixtures/fake-music";
-import { addLater, addSet, button, chooseExercise, clock, db, EFFORT, figures, finishedLift, finishLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, pickUp, record, reopen, SAVED, seedSession, sees, sets,
+import { addLater, addSet, button, chooseExercise, clock, db, EFFORT, figures, finishedLift, finishLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, pickUp, record, recorded as reviewed, reopen, SAVED, seedSession, sees, sets,
   setUp, signal, sync, tabletBegin, tap, type, USER_ID, wait } from "./_harness";
 
 setUp({ quiet: true });
@@ -360,7 +360,7 @@ describe("LiveLift with a plan", () => {
       await wait(n * 3 + 1); await tap(`Complete set ${n}, right`); await button(`Complete set ${n + 1}, left`);
     }
     await sees("All 3 sets done"); await tap("Next up: Row"); await sees("3 sets done"); await button(`Open ${split}`);
-    await finishLift(45); const figures = await waitFor(() => { const all = document.querySelectorAll(".finish-figures li"); expect(all).toHaveLength(3); return all; });
+    await finishLift(45, /^3 sets are done, 1 exercise not started/); expect(reviewed("Sets done")).toBe("3"); const figures = await waitFor(() => { const all = document.querySelectorAll(".finish-figures li"); expect(all).toHaveLength(3); return all; });
     expect([...figures].map((x) => x.textContent)).toEqual(["45min", "3sets", "1,080 lblifted"]); // 6 reps, the least of this week, six times.
   });
   it.each([[[8, 9, 8], "Your lowest set was 8 reps. Try 9 in every set.", "Use 9 reps", "9", null], [[10, 10, 10], "You reached 10 reps in every set. Try Single-leg glute bridge, or add 5 lb.", "Add 5 lb", "8", "5"]] as const)(

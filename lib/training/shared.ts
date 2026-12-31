@@ -47,8 +47,8 @@ export function liftedOf(s: Pick<TrainingSession, "sets">): LiftedExercise[] {
 
 /** The sets of one exercise that were done with both sides together, and those of each side. */
 export function sideCounts(sets: readonly Pick<TrainingSet, "side">[]): { both: number; left: number; right: number } {
-  const of = (side: TrainingSet["side"]) => sets.filter((s) => s.side === side).length;
-  return { both: of(null), left: of("left"), right: of("right") };
+  const of = (side: TrainingSet["side"]) => sets.filter((s) => s.side === side).length, left = of("left"), right = of("right");
+  return { both: sets.length - left - right, left, right };
 }
 /** How many sets of one exercise these are. A set for each side is one set. */
 export const setCount = (sets: readonly Pick<TrainingSet, "side">[]): number => { const n = sideCounts(sets); return n.both + Math.max(n.left, n.right); };

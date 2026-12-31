@@ -21,7 +21,7 @@ import { pastInstantAt } from "@/lib/training/past-instant";
 import { repRange } from "@/lib/training/progression";
 import type { TrainingSession } from "@/lib/training/schema";
 import { guideOf } from "@/lib/training/session-guide";
-import { activeMs, DETAILS, exerciseKey, liveSets, refuseChanged } from "@/lib/training/shared";
+import { activeMs, countSets, DETAILS, exerciseKey, liftedOf, refuseChanged } from "@/lib/training/shared";
 import { useOnline } from "@/lib/use-online";
 import { dateInZone } from "@/lib/zoned-time";
 import { focusAfter } from "./place";
@@ -118,7 +118,7 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
         <Figure label="Active time" value={active === null ? UNKNOWN : lengthText(active)} />
         {paused >= 1000 && <Figure label="Paused" value={lengthText(paused)} />}
         {session.kind !== "lift" ? <Figure label="Distance" value={distanceText(details.distanceM, unit)} />
-          : <Figure label="Sets done" value={String(liveSets(session).filter((s) => s.done).length)} />}
+          : <Figure label="Sets done" value={String(countSets(liftedOf(session)))} />}
         <Figure label="Effort" value={details.rpe === null ? UNKNOWN : `${details.rpe} of 10`} />
         <Figure label="Active energy" value={details.activeKcal === null ? UNKNOWN : `${Math.round(details.activeKcal)} kcal`} />
         {details.notes && <Figure label="Notes" value={details.notes} />}</dl>

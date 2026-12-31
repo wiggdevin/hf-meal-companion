@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { priorDraft } from "@/components/training/sets";
 import { stepped } from "@/components/training/studio/SetConsole";
 import { movementMedia } from "@/lib/training/movement-clips";
 import { harderThan, isBodyweightMove, isOneSided, movementGuideFor } from "@/lib/training/movement-guide";
@@ -66,6 +67,12 @@ describe("sides and bodyweight in the library", () => {
     expect(["Goblet squat", "Mountain climber", "Dumbbell gorilla row", "Bulgarian split squat", "constructor", ""].map(isOneSided)).toEqual(Array(6).fill(false));
     expect(["Push-up", "Split squat", "Dumbbell split squat", "Pull-up", "constructor"].map(isBodyweightMove)).toEqual([true, true, false, false, false]);
     expect(movementGuideFor("constructor").cues).toHaveLength(3);
+  });
+  it("fills in last time as it was: only a set recorded without any weight turns no bodyweight off", () => {
+    const typed = { exercise: "Push-up", load: "", unit: "lb" as const, reps: "", rpe: "", side: null };
+    const kindOf = (kind: "weight" | "bodyweight", was: Partial<PriorSet>) => priorDraft(prior(set({ load: null, unit: null, ...was })), { ...typed, kind }, 1).kind;
+    expect([kindOf("bodyweight", { bodyweight: false }), kindOf("weight", { bodyweight: true }), kindOf("bodyweight", { bodyweight: false, load: 10, unit: "kg" })])
+      .toEqual(["bodyweight", "bodyweight", "weight"]);
   });
   it("names a harder movement of its own library only", () => {
     const all = allCatalogMovements(), named = all.flatMap((m) => harderThan(m) ?? []);

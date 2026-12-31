@@ -75,7 +75,7 @@ export const nextSetNumber = (session: TrainingSession, d: Pick<SetDraft, "exerc
 export function priorDraft(prior: PriorPerformance, draft: SetDraft, number: number): SetDraft {
   const peers = prior.sets.filter((s) => s.side === draft.side); const of = peers.length > 0 ? peers : prior.sets;
   const was = of[Math.min(number, of.length) - 1], next = draftOf({ ...was, exercise: draft.exercise }, draft.unit);
-  return { ...next, rpe: "", side: isOneSided(draft.exercise) ? draft.side : next.side, kind: isBodyweightMove(draft.exercise) && was.load === null ? draft.kind : next.kind };
+  return { ...next, rpe: "", side: isOneSided(draft.exercise) ? draft.side : next.side, kind: isBodyweightMove(draft.exercise) && !was.bodyweight && was.load === null ? draft.kind : next.kind };
 }
 export function setsByExercise(session: TrainingSession): { name: string; sets: TrainingSet[] }[] {
   const groups = new Map<string, { name: string; sets: TrainingSet[] }>();

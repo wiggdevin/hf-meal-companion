@@ -144,7 +144,9 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
     // A set that was not stored comes back as it was typed, whatever was typed over it since.
     if (failed) { lastTap.current = null; if (newest.current !== draft) change(draft); return; }
     if (draft.load !== "") rememberTrainingPrefs(h, { loadUnit: draft.unit });
-    if (newest.current === draft) change(afterSet(draft));
+    // Figures typed meanwhile are for the next set, so for the other side where there is one. A side picked meanwhile stays.
+    const typed = newest.current;
+    if (typed === draft) change(afterSet(draft)); else if (typed.side === draft.side) change({ ...typed, side: afterSet(draft).side });
     setSaid(`${spoken(draft, number)} ${done ? `recorded.${then.current}` : "added."}`);
   };
   const complete = async (set: TrainingSet, pressed: Element) => {
