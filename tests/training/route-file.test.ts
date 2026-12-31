@@ -69,7 +69,8 @@ describe("the id of a file", () => {
 describe("files that are no recording of one run or ride", () => {
   it("says that a planned route is one, in both formats", async () => {
     const bare = run(0, 60).map((p) => trkpt(p, false)).join("");
-    const plans = [gpx(`<rte>${bare.replaceAll("trkpt", "rtept")}</rte>`), gpx(`<trk><trkseg>${bare}</trkseg></trk>`), gpx(`<trk><trkseg>${trkpt([0, 0])}${trkpt([600, 9])}${bare}</trkseg></trk>`),
+    const oneTime = run(0, 60).map(([, east]): P => [0, east]); // Some planners write the same time for every point.
+    const plans = [gpx(trk("running", oneTime)), gpx(`<rte>${bare.replaceAll("trkpt", "rtept")}</rte>`), gpx(`<trk><trkseg>${bare}</trkseg></trk>`), gpx(`<trk><trkseg>${trkpt([0, 0])}${trkpt([600, 9])}${bare}</trkseg></trk>`),
       tcx(`<Courses><Course><Name>Loop</Name><Track>${run(0, 60).map(trackpoint).join("")}</Track></Course></Courses>`)];
     for (const text of plans) expect(await why(text)).toMatch(/planned route, not a recording/);
     expect(await why(gpx(trk("running", run(30 * 86_400, 30 * 86_400 + 60))))).toMatch(/has not come yet/);

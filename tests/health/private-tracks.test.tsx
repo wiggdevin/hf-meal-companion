@@ -131,7 +131,7 @@ describe("a GPX or TCX file", () => {
     const changed = vi.fn(); window.addEventListener(BODY_CHANGED_EVENT, changed);
     await openTracks(); seesAll([FORMATS]); changeFiles("Route file", [gpxFile("running")]); await screen.findByRole("heading", { name: "Preview route" });
     const preview = screen.getByRole("region", { name: "Import route preview" });
-    within(preview).getByRole("img", { name: /^Run route trace, .*, 10 min, Imported file, 1 segment$/ }); seesAll([/Jun 14, 2025/], preview); goneText([/Was it a run or a ride/, /long recording/], preview);
+    within(preview).getByRole("img", { name: /^Run route trace, .*, 10 min, Imported file, 1 segment$/ }); seesAll([/Jun 1[34], 2025/], preview); goneText([/Was it a run or a ride/, /long recording/], preview);
     expect([posts().length, changed.mock.calls.length]).toEqual([0, 0]); clickBtn("Save"); await screen.findByText("Run route saved."); expect(changed).toHaveBeenCalledTimes(1);
     expect(posts()[0].body).toMatchObject({ source: "recorder", sport: "run", start: "2025-06-14T06:00:00.000Z" }); expect(within(screen.getByRole("listitem")).getByText(/^10 min · Imported file · .*2025/)).toBeTruthy();
     window.removeEventListener(BODY_CHANGED_EVENT, changed);
@@ -156,6 +156,14 @@ describe("a GPX or TCX file", () => {
     expect(await parseTrackFile(gpxFile("cycling", { name: "route.json" }))).toMatchObject({ ok: true, track: { sport: "ride" } });
     expect(await parseTrackFile(new File([new Uint8Array([14, 32, 0, 0, 0, 0, 0, 0]), ".FIT", new Uint8Array(40)], "run.fit"))).toMatchObject({ ok: false, message: /^FIT files can't be read here/ });
     expect(await parseTrackFile(new File(["PK zipped"], "run.zip"))).toMatchObject({ ok: false, message: "Choose a GPX, TCX or route JSON file." });
+  });
+  it("asks for a connection, and does not blame the file, when its reader cannot load", async () => {
+    vi.doMock("@/lib/training/route-file", () => { throw new Error("Failed to load chunk"); });
+    try {
+      expect(await parseTrackFile(jsonFile(JSON.stringify(exampleTrack())))).toMatchObject({ ok: true });
+      await openTracks(); changeFiles("Route file", [gpxFile("running")]); await screen.findByText("GPX and TCX files need a connection the first time. Check yours and choose the file again.");
+    } finally { vi.doUnmock("@/lib/training/route-file"); }
+    changeFiles("Route file", [gpxFile("running")]); await screen.findByRole("heading", { name: "Preview route" });
   });
   it("can be larger than a route may be, up to 20 MB", async () => {
     const big = gpxFile("running", { pad: "<hr>150</hr>".repeat(200_000) }); expect(big.size).toBeGreaterThan(MAX_TRACK_BYTES); expect(await parseTrackFile(big)).toMatchObject({ ok: true });

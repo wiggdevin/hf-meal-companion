@@ -46,7 +46,10 @@ export async function parseTrackFile(file: File): Promise<RouteFileResult> {
       reader.onerror = () => reject(reader.error ?? new Error("File could not be read."));
       reader.readAsText(file);
     });
-    if (/^\s*</.test(text)) return await (await import("@/lib/training/route-file")).parseRouteFile(text);
+    if (/^\s*</.test(text)) {
+      const reader = await import("@/lib/training/route-file").catch(() => null); // The first time it comes over the network: the file is not to blame.
+      return reader ? await reader.parseRouteFile(text) : { ok: false, error: "unreadable", message: "GPX and TCX files need a connection the first time. Check yours and choose the file again." };
+    }
     if (text.slice(0, 14).includes(".FIT")) return { ok: false, error: "invalid_track", message: "FIT files can't be read here. Export the activity as a GPX or TCX file." };
     if (file.size > MAX_TRACK_BYTES) return { ok: false, error: "too_large", message: "That file is larger than the 2 MiB limit." };
     if (!/^\s*\{/.test(text)) return { ok: false, error: "invalid_track", message: "Choose a GPX, TCX or route JSON file." };

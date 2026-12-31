@@ -113,7 +113,7 @@ export async function parseRouteFile(text: string, now = Date.now()): Promise<Ro
   if (sport !== undefined && sport !== "run" && sport !== "ride") return refuse(OTHER_SPORT);
 
   const points = found.flatMap((f) => f.points).filter((p, i, list) => i === 0 || p.ms > list[i - 1].ms), parts = stretches(points);
-  if (parts.length === 0) return refuse(NO_ROUTE);
+  if (parts.length === 0) return refuse(points.length === 1 ? PLANNED : NO_ROUTE); // One time for every point is no recording either.
   const from = parts[0][0].ms, to = parts.at(-1)!.at(-1)!.ms, total = parts.reduce((n, s) => n + s.length, 0);
   if (to > now + HOUR) return refuse(FUTURE);
   if (to - from > 24 * HOUR) return refuse(TOO_LONG);
