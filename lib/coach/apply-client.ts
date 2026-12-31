@@ -141,7 +141,7 @@ const performUndo = (token: UndoToken, ctx?: UndoWriteContext): Promise<UndoOutc
   applyBindingFor(token.kind)?.undo(token, ctx) ?? Promise.resolve(undefined);
 
 /** These are on the server, so when it says that there is nothing to take back, that is sure. */
-const ON_SERVER: ReadonlySet<string> = new Set(["log_workout", "set_reminder", "delete_reminder"]);
+const ON_SERVER: ReadonlySet<string> = new Set(["log_workout", "log_weight", "set_reminder", "delete_reminder"]);
 /** Undo of a change that another phone made. This phone reads the newest data first, because each Undo looks if something changed since. */
 async function undoOfAnotherPhone(h: AccountHandle, actionId: string, stored: Record<string, unknown>, ctx: UndoContext): Promise<UndoOutcome> {
   const { appliedUnder, ...rest } = stored, token = rest as unknown as UndoToken;
@@ -151,7 +151,7 @@ async function undoOfAnotherPhone(h: AccountHandle, actionId: string, stored: Re
   await readNewest(h, token);
   const held = undoRefusal(h, token, ctx);
   if (held) throw new Error(held);
-  const outcome = await performUndo(token, { account: h, rules: parseRulesStamp(appliedUnder), now: ctx.now });
+  const outcome = await performUndo(token, { account: h, rules: parseRulesStamp(appliedUnder), now: ctx.now, elsewhere: true });
   // Nothing was there to take back. The change can still be on its way from the other phone, so its record stays open and its card keeps Undo.
   if (outcome?.already && !ON_SERVER.has(token.kind)) throw new Error(NOTHING_HERE_REASON);
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });

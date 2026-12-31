@@ -62,7 +62,7 @@ const BINDINGS: Bindings = {
   },
   shift_schedule: { apply: applyShiftSchedule, undo: undoShiftSchedule },
   log_water: { apply: applyLogWater, undo: undoLogWater },
-  log_weight: { apply: applyLogWeight, undo: (t) => undoLogWeight(t) },
+  log_weight: { apply: applyLogWeight, undo: (t, ctx) => (ctx?.elsewhere ? online((m, acc) => m.undoWeightElsewhere(acc, t, ctx.now), ctx.account) : undoLogWeight(t)) },
   update_profile: { apply: applyUpdateProfile, undo: (t) => undoSettingsAction(t) },
   set_targets: { apply: applySetTargets, undo: (t) => undoSettingsAction(t) },
   add_to_shopping_list: {

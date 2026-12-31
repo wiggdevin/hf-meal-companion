@@ -100,6 +100,8 @@ const ANY_PHONE = new Set([
 export function isPhoneUndoable(kind: string, inverse: Record<string, unknown>): boolean {
   // A log that still waited to be sent is on the phone that has it.
   if (kind === "delete_entry") return inverse.waiting === undefined;
+  // The same for a weight, and for the targets that wait for it. A card of an older app does not say what it saw.
+  if (kind === "log_weight") return inverse.sent === true && inverse.targetRequestId === undefined && typeof inverse.lb === "number" && isString(inverse.targets) && isString(inverse.choices);
   return ANY_PHONE.has(kind) || (kind === "log_meal" && isRecord(inverse.instead));
 }
 
