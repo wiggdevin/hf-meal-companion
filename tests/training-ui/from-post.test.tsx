@@ -93,7 +93,7 @@ describe("a program from a post", () => {
     return within(await screen.findByRole("dialog", { name: "Strength Foundation" }));
   };
   it("opens with the exercises of its author, from today on, and starts nothing by itself", async () => {
-    const sheet = await open(workoutOfProgram(doc()));
+    const sheet = await open(workoutOfProgram(doc())!);
     expect(sheet.getByText(/Copenhagen plank/)).toBeTruthy();
     expect([readActiveProgram(h), await held()]).toEqual([null, []]);
     fireEvent.click(sheet.getByRole("button", { name: "Start this program" }));
@@ -108,7 +108,7 @@ describe("a program from a post", () => {
   });
 
   it("stays when its sheet was only looked at, or when it was taken back there", async () => {
-    const sheet = await open(workoutOfProgram(doc()));
+    const sheet = await open(workoutOfProgram(doc())!);
     fireEvent.click(sheet.getByRole("button", { name: "Start this program" }));
     fireEvent.click(await sheet.findByRole("button", { name: "Undo change" }));
     await waitFor(() => expect(readActiveProgram(h)).toBeNull());
@@ -117,7 +117,7 @@ describe("a program from a post", () => {
   });
 
   it("keeps the exercises of its author when other days or equipment were only looked at", async () => {
-    const sheet = await open(workoutOfProgram(doc()));
+    const sheet = await open(workoutOfProgram(doc())!);
     const press = (name: string) => fireEvent.click(sheet.getByRole("button", { name })), plank = () => sheet.queryByText(/Copenhagen plank/) !== null;
     press("Bodyweight"); expect(plank()).toBe(true);
     press("3 days"); expect(plank()).toBe(false);
@@ -128,14 +128,14 @@ describe("a program from a post", () => {
 
   it("is as hard as suits who sets it up, on their own weekdays, and not as its author has it", async () => {
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("mobility-recovery", { today: "2026-12-01", days: 2, weekdays: [1, 5], level: "new" })));
-    const shared = workoutOfProgram({ ...doc(), level: "regular" });
+    const shared = workoutOfProgram({ ...doc(), level: "regular" })!;
     expect(JSON.stringify(shared)).not.toContain("regular");
     fireEvent.click((await open(shared)).getByRole("button", { name: "Start this program" }));
     await waitFor(() => expect(readActiveProgram(h)).toMatchObject({ templateId: "strength-foundation", level: "new", schedule: { weekdays: [1, 5] } }));
   });
 
   it("says so when this version of the app does not know it", async () => {
-    const shared = workoutOfProgram(doc());
+    const shared = workoutOfProgram(doc())!;
     handToTrain(h, { ...shared, program: { ...shared.program!, templateId: "next-year" as never } }); await openTrain(); await tap("Set up this program");
     await sees("This program is from a newer version of the app. Close the app and open it again.");
     await gone(/Strength Foundation · /);
