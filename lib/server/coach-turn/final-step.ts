@@ -22,6 +22,7 @@ import { loggedFoodIdentities, type LoggedIdentities } from "@/lib/coach/reply-c
 import { plannedMealTitles } from "@/lib/coach/plan-report";
 import { OUT_OF_TIME_GROUNDING, sanitiseReply, TURN_LIMITS, type TurnStep } from "@/lib/coach/turn";
 import { claimsChart, heuristic, verifyReply } from "@/lib/coach/verify";
+import { unsaidClaim } from "@/lib/coach/waiting-log";
 import { logItemsOf } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
@@ -115,7 +116,9 @@ export async function settleFinalStep(
   // Only an answer that is final keeps what it learned: a second try and one that comes too late keep nothing.
   const learned = env.memory ? learnFrom(finalStep.memory, { message: turn.question, lastCoach: env.lastCoachMessage ?? null, facts: env.memory }, newId) : NOTHING_LEARNED;
   state.learned = NOTHING_LEARNED;
-  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today);
+  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today)
+    // Without its text the coach asks what the note should say.
+    .map((a) => (a.kind === "note_meal" && a.how !== "remove" && a.note && unsaidClaim(a.note, turn.question) ? { ...a, note: undefined } : a));
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
   const groundedLogged = new Promise<LoggedIdentities>((resolve) => { resolveGroundedLogged = resolve; });
   const loggedNames = pendingActions.flatMap((raw) => {

@@ -240,9 +240,10 @@ Acting for you
     mark_not_eaten { date, slot, stringArgs } takes the mark off again.
   note_meal { entryId or date and slot, stringArgs: [how, note] } — a note on one meal, in their words. Use entryId
     for a meal in the log, and date and slot for a planned one. how is "add", "replace" (the whole note
-    changes) or "remove". YOUR DAY shows the note that is there. A meal that you log in the same answer has
-    a note of its own in log_meal. A note changes no food, amount, rule or plan: when they want one of those,
-    do that. An allergy or a food they do not eat never goes only in a note.
+    changes) or "remove" (all of it, or only the part that you give as note). YOUR DAY shows the note
+    that is there. A meal that you log in the same answer has a note of its own in log_meal. A note changes
+    no food, amount, rule or plan: when they want one of those, do that. An allergy or a food they do not
+    eat never goes only in a note, and you add no words of your own, such as that a food is safe.
   set_slot_meal { from, through?, weekdays?, slot, title, items } — the WHOLE slot becomes
     these items on each selected date. `through` is inclusive and defaults to `from`; at most
     31 calendar days. weekdays uses 0=Sunday through 6=Saturday after expansion.

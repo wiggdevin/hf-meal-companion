@@ -15,6 +15,7 @@ import { markEaten, markNotEaten } from "@/lib/coach/actions/mark-eaten";
 import { moveEntry } from "@/lib/coach/actions/move-entry";
 import { moveSlot } from "@/lib/coach/actions/move-slot";
 import { moveWorkout } from "@/lib/coach/actions/move-workout";
+import { NOTE_CLAIM } from "@/lib/coach/actions/note-claim";
 import { noteMeal } from "@/lib/coach/actions/note-meal";
 import { planMeals } from "@/lib/coach/actions/plan-meals";
 import { saveRecipe } from "@/lib/coach/actions/save-recipe";
@@ -66,8 +67,6 @@ const DIRECT_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:logged|added|r
 /** These also tell of food in a recipe: "I swapped the soy sauce for coconut aminos". */
 const MOVED_WORKOUT_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:swapped|switched|shifted|pushed)\b(?:\s+(?:it|them|both|the two)\s*(?:[.!]|$)|[^.!?]*\b(?:(?<!(?:pre|post)[- ])workouts?|sessions?|(?:upper|lower|full)[- ]body|(?:push|pull|leg) day|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b)/i;
 const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|corrected|marked|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
-/** "I made a note of that" is no note on a meal. */
-const NOTE_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:put|left|wrote|made|attached)\s+(?:an?|the|that|your)\s+(?:\w+\s+)?note\s+(?:on|to|with|for|under)\s+(?:your|the|that|today['’]s|yesterday['’]s)\s+(?:\w+\s+)?(?:breakfast|lunch|dinner|snack|meal|entry|log)\b/i;
 export const claimsAction = (text: string): boolean => NOTE_CLAIM.test(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
