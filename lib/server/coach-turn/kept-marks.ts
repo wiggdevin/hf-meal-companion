@@ -1,30 +1,52 @@
-/** "Put paella on my Avoid list" is done, also when the words of the answer around it do not pass the food rules. The app says it in its own words then. */
+/** "Put paella on my Avoid list" and "log 2 cups of water" are done, also when the words of the answer around them do not pass the food rules. The app says it in its own words then. */
 import { actionSpecFor, type CoachAction } from "@/lib/coach/actions";
+import { profileParts, proposalTitle } from "@/lib/coach/actions/confirm";
+import { dayLabel } from "@/lib/coach/actions/copy";
+import { inTheirWords } from "@/lib/coach/actions/log-workout";
+import { avoidedInText } from "@/lib/coach/avoid-words";
 import { catalogNameMatches } from "@/lib/coach/food-names";
 import type { ReaskFailure } from "@/lib/coach/reask";
 import type { ReplyCheckResult } from "@/lib/coach/reply-check";
 
 const MARKS: ReadonlySet<string> = new Set(["add_to_avoid", "remove_from_avoid", "add_to_eats", "remove_from_eats"]);
+/** These name no food, so no food rule speaks about them. */
+const PLAIN: ReadonlySet<string> = new Set(["log_water", "log_weight", "log_workout", "move_slot", "shift_schedule", "skip_slot", "restore_slot", "set_meal_times", "set_meal_count",
+  "set_shopping_focus", "set_targets", "update_profile", "move_workout", "change_exercises"]);
+/** So do these, but beside a log they belong to it, and it can wait. */
+const EATEN: ReadonlySet<string> = new Set(["mark_eaten", "mark_not_eaten"]);
 /** A reminder is kept as well, and told apart. */
 const REMINDERS: ReadonlySet<string> = new Set(["set_reminder", "delete_reminder"]);
-const same = (a: string, b: string) => catalogNameMatches(a, b) || catalogNameMatches(b, a);
-const nameOf = (a: CoachAction) => "name" in a && typeof a.name === "string" ? a.name : "";
+const same = (a: string, b: string) => a !== "" && (catalogNameMatches(a, b) || catalogNameMatches(b, a) || avoidedInText(b, [a]).length > 0);
+const nameOf = (a: CoachAction) => MARKS.has(a.kind) && "name" in a && typeof a.name === "string" ? a.name : "";
+/** What the app says of a change, because the words of the coach are held back: all that it touches, and not only that there is one. */
+function saidOf(a: CoachAction, today: string): string {
+  const { fastPath, card } = actionSpecFor(a.kind)!;
+  if (fastPath) return (a.kind === "log_water" || a.kind === "log_weight") && a.date && a.date !== today ? fastPath.reply(a).replace(/\.$/, ` for ${dayLabel(a.date)}.`) : fastPath.reply(a);
+  const parts = a.kind === "update_profile" ? profileParts(a).join(", ") : "", proposed = proposalTitle(a);
+  if (proposed) return `${proposed}.${parts ? ` It also saves your ${parts}.` : ""}`;
+  // Nothing is done yet when they read this.
+  return `${parts ? `Updating your ${parts}` : (card.pending ?? card.title)(a).replace(/^Moved\b/, "Moving")}.`;
+}
+/** A food goes on a list once, however often it is named. Two cups of water are two. */
+const eachOnce = (marks: readonly CoachAction[], today: string) => [...marks.reduce((all, a) => { const said = saidOf(a, today), before = all.get(said); return all.set(said, before && !MARKS.has(a.kind) ? before + 1 : 1); }, new Map<string, number>())]
+  .map(([said, times]) => (times > 1 ? said.replace(/\.$/, `, ${times} times.`) : said)).join(" ");
 const unchecked = (reason: string | null) => reason === null || reason === "unchecked_id";
 
 /**
- * The changes of the food lists that stay, what the app says of them, and what else of the answer did not pass. A favorite that breaks a rule
- * was refused before this. One on the Avoid list ("blocked") waits for Confirm. One whose name has a rule or an Avoid mark against it in another
- * kind ("curry") does not stay.
+ * The changes that stay: those of the food lists, and those with no food in them. Then what the app says of them, and what else of the answer did
+ * not pass. A favorite that breaks a rule was refused before this. One on the Avoid list ("blocked") waits for Confirm. One whose name has a rule
+ * or an Avoid mark against it in another kind ("curry") does not stay.
  */
-export function keptMarks(actions: readonly CoachAction[], { replaced, textChecks }: Pick<ReplyCheckResult, "replaced" | "textChecks">) {
+export function keptMarks(actions: readonly CoachAction[], { replaced, textChecks }: Pick<ReplyCheckResult, "replaced" | "textChecks">, asked: { question: string; today: string }) {
   const held: ReaskFailure[] = replaced?.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null }));
   const against = (a: CoachAction, f: ReaskFailure) => a.kind === "add_to_eats" && !unchecked(f.reason) && !(f.reason === "avoid_list" && a.verdict === "blocked") && same(nameOf(a), f.name);
-  const marks = replaced ? actions.filter((a) => MARKS.has(a.kind) && !held.some((f) => against(a, f))) : [];
+  const alone = !actions.some((a) => a.kind === "log_meal");
+  const stay = replaced ? actions.filter((a) => PLAIN.has(a.kind) || (alone && EATEN.has(a.kind)) || (MARKS.has(a.kind) && !held.some((f) => against(a, f)))) : [];
+  const marks = stay.map((a) => (a.kind === "log_workout" ? inTheirWords(a, asked.question) : a)), left = (kept: readonly CoachAction[]) => actions.some((a) => !stay.includes(a) && !kept.includes(a) && !REMINDERS.has(a.kind));
   // That a food is on the Avoid list or was not checked is no news about the food that they change. A rule that it breaks is.
   const about = (f: ReaskFailure) => marks.some((a) => same(nameOf(a), f.name) && (unchecked(f.reason) || f.reason === "avoid_list" || a.kind === "add_to_avoid" || a.kind === "remove_from_eats"));
   const others = marks.length ? held.filter((f) => !about(f)) : held;
-  return { marks, others, said: [...new Set(marks.map((a) => actionSpecFor(a.kind)!.fastPath!.reply(a)))].join(" "),
-    undone: marks.length > 0 && actions.some((a) => !marks.includes(a) && !REMINDERS.has(a.kind)),
+  return { marks, others, said: eachOnce(marks, asked.today), rest: actions.filter((a) => !stay.includes(a)), undone: marks.length > 0 && left([]), /** What is not done beside these logs. */ left,
     /** Their tap on a log can depend on what was found about its foods, also when a list of theirs changes with one of them. */
     withLogs: (logs: readonly Extract<CoachAction, { kind: "log_meal" }>[]) => held.filter((f) => others.includes(f) || logs.some((l) => l.items.some((i) => same(i.name, f.name)))) };
 }
