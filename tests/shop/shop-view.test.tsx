@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  access: { enabled: true, loading: false, unavailable: false, retry: () => {} },
+  access: { enabled: true, loading: false, unavailable: false, before: false, retry: () => {} },
   mounts: 0,
 }));
 vi.mock("@/lib/recipe-access-client", () => ({ useRecipeAccess: () => h.access }));
@@ -22,7 +22,7 @@ import ShopView from "@/app/shop/ShopView";
 import { bindAccount, closeAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 
 const setAccess = (next: Partial<typeof h.access>) => {
-  h.access = { enabled: false, loading: false, unavailable: false, retry: () => {}, ...next };
+  h.access = { enabled: false, loading: false, unavailable: false, before: false, retry: () => {}, ...next };
 };
 const openSheet = () => screen.getByTestId("shopping").dataset.sheet;
 const more = () => screen.getByRole("button", { name: "More" });
@@ -69,6 +69,13 @@ describe("Shop", () => {
     expect(h.mounts).toBe(3);
     setAccess({}); rerender(<ShopView />);
     expect(screen.queryByTestId("shopping")).toBeNull();
+  });
+
+  it("opens the list without waiting on a phone that got a yes before, also without a signal, and closes it on a no", () => {
+    setAccess({ loading: true, before: true }); const { rerender } = render(<ShopView />);
+    const seen = () => [screen.queryByTestId("shopping")?.parentElement?.hidden, screen.queryByText(/Checking your shopping lists|Couldn’t open|isn’t on for your account/)?.textContent];
+    expect(seen()).toEqual([false, undefined]); setAccess({ unavailable: true, before: true }); rerender(<ShopView />); expect([seen(), h.mounts]).toEqual([[false, undefined], 1]);
+    setAccess({}); rerender(<ShopView />); expect(seen()).toEqual([undefined, "Shopping isn’t on for your account yet"]);
   });
 
   it("offers receipts in the More menu only where they can be read", () => {

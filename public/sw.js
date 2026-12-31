@@ -11,7 +11,7 @@
 const CACHE_VERSION = "v7";
 const CACHE_NAME = `hf-shell-${CACHE_VERSION}`;
 
-const SHELL_URLS = ["/", "/train", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
+const SHELL_URLS = ["/", "/train", "/shop", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
 
 // Install requires "/" (not a /sign-in redirect) and all its build chunks so a failed update
 // leaves the old cache intact; icons stay best effort.
@@ -93,7 +93,9 @@ self.addEventListener("install", (event) => {
         Promise.all([
           cacheShell(cache),
           cacheDocumentWithAssets(cache, "/train", false, true),
-          ...SHELL_URLS.filter((url) => url !== "/" && url !== "/train").map((url) =>
+          // The shopping list opens in a store without a signal. Its sheets are kept once the page has loaded them.
+          cacheDocumentWithAssets(cache, "/shop", false, false),
+          ...SHELL_URLS.filter((url) => !["/", "/train", "/shop"].includes(url)).map((url) =>
             fetch(url)
               .then((response) => (response && response.ok ? cache.put(url, response) : undefined))
               .catch(() => undefined),

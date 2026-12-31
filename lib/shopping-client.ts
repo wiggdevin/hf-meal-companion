@@ -25,6 +25,9 @@ export class ShoppingRequestFailed extends Error {
 }
 export const shoppingAnswerStatus = (error: unknown): number | null =>
   error instanceof ShoppingStaleRevision ? 409 : error instanceof ShoppingRequestFailed ? error.status : null;
+/** The row or its list is no longer there. An account without Shopping also gets a 404, and that is not the same. */
+export const shoppingGone = (error: unknown): boolean =>
+  error instanceof ShoppingRequestFailed && error.status === 404 && error.message !== SHOPPING_COMING_SOON;
 export const shoppingRefused = (error: unknown): boolean => {
   const status = shoppingAnswerStatus(error);
   return status !== null && status >= 400 && status < 500;

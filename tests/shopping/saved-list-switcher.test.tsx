@@ -104,7 +104,7 @@ describe("starting and renaming", () => {
   it("starts one list however often it is tried, and opens it", async () => {
     const camp = mkPeriod("pc", today, d(6), "Camping"); await open(); await openSheet(); tap(await fBtn("New list")); fill("Name (optional)", "Camping");
     api.createShoppingPeriod.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockImplementation(async () => { rows = [camp, ...rows]; return camp; });
-    clickBtn("Start list"); await fTxt("Failed to fetch"); clickBtn("Start list"); await waitFor(() => expect(title()).toBe("Camping"));
+    clickBtn("Start list"); await fTxt("That didn't save. Try again."); clickBtn("Start list"); await waitFor(() => expect(title()).toBe("Camping"));
     const [one, two, ...more] = api.createShoppingPeriod.mock.calls;
     expect([two[1] === one[1], more, one[0].title, one[0].startDate, one[0].people >= 1, one[0].mealCoverage.length > 0]).toEqual([true, [], "Camping", today, true, true]);
     expect(screen.queryByRole("dialog", { name: "Your lists" })).toBeNull();
