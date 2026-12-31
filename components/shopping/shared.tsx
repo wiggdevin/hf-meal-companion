@@ -1,8 +1,9 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import Chip from "@/components/ui/Chip";
+import { isNetworkMessage } from "@/lib/errors/user-message";
 
-export const errMsg = (c: unknown, fb: string) => c instanceof Error && c.message ? c.message : fb;
+export const errMsg = (c: unknown, fb: string) => c instanceof Error && c.message && !isNetworkMessage(c.message) ? c.message : fb;
 
 export function useBusyError() {
   const [busy, setBusy] = useState(false);

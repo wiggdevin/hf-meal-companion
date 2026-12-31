@@ -207,11 +207,13 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
     expect((await messagesRoute.POST(req("/messages", "POST", { recipientProfileId: PROF_B, body: "Great workout!" }))).status).toBe(503);
   });
 
-  it("reads B's health answers only to hide B's weight badge, and never shows them to A", async () => {
-    mocks.db!.tables["social.profile_badges"].push({
-      public_profile_id: PROF_B, metric: "weight_milestone", label: "Weight milestone",
-      display_value: "Lost 30 lbs", window_label: "Since November", as_of: "2026-12-12", consent_version: 1,
-    });
+  it("shows B's weight badge only to a member who shares their own, and never shows a health answer", async () => {
+    const as_of = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    const badge = {
+      public_profile_id: PROF_B, metric: "weight_milestone", label: "Weight trend",
+      display_value: "Down 30 lb", window_label: "Since November", as_of, consent_version: 1,
+    };
+    mocks.db!.tables["social.profile_badges"].push(badge);
     const view = async () => {
       const res = await handleRoute.GET(req("/profiles/canary_salty"), handleCtx);
       expect(res.status).toBe(200);
@@ -219,17 +221,32 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
     };
     // A stored badge is only shown while its own chip is on.
     const consents = mocks.db!.tables["public.social_metric_consents"];
-    consents.push({ user_id: USER_B, metric: "active_streak", enabled: true, consent_version: 1 },
-      { user_id: USER_A, metric: "weight_milestone", enabled: true, consent_version: 1 });
-    expect(await view()).not.toContain("Lost 30 lbs");
+    const own = { user_id: USER_A, metric: "weight_milestone", enabled: true, consent_version: 1 };
+    consents.push({ user_id: USER_B, metric: "active_streak", enabled: true, consent_version: 1 }, own);
+    expect(await view()).not.toContain("Down 30 lb");
     const chip = { user_id: USER_B, metric: "weight_milestone", enabled: false, consent_version: 1 };
     consents.push(chip);
-    expect(await view()).not.toContain("Lost 30 lbs");
+    expect(await view()).not.toContain("Down 30 lb");
     chip.enabled = true;
-    mocks.db!.tables["public.constraint_profiles"].push({ user_id: USER_A, conditions: ["Eating disorder recovery"] });
-    expect(await view()).toContain("Lost 30 lbs");
+    expect(await view()).toContain("Down 30 lb");
+    // A does not share their own.
+    own.enabled = false;
+    expect(await view()).not.toContain("Down 30 lb");
+    own.enabled = true;
+    // Worked out under the old rules, or too long ago.
+    badge.label = "Weight milestone";
+    expect(await view()).not.toContain("Down 30 lb");
+    badge.label = "Weight trend"; badge.as_of = "2026-01-02";
+    expect(await view()).not.toContain("Down 30 lb");
+    badge.as_of = as_of;
+    // A health answer hides the badge from its reader too.
+    const answers = mocks.db!.tables["public.constraint_profiles"];
+    answers.push({ user_id: USER_A, conditions: ["Eating disorder recovery"] });
+    expect(await view()).not.toContain("Down 30 lb");
+    answers.pop();
+    expect(await view()).toContain("Down 30 lb");
     mocks.db!.tables["public.constraint_profiles"].push({ user_id: USER_B, conditions: ["Eating disorder recovery canary-note"] });
-    noneOf(await view(), "Lost 30 lbs", "canary-note", USER_B);
+    noneOf(await view(), "Down 30 lb", "canary-note", USER_B);
   });
 
   it("keeps Flex Chips strictly user-scoped and ignores HealthKit rows", async () => {
@@ -237,15 +254,19 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
     t["public.social_metric_consents"].push(...["weight_milestone", "active_streak"].map((metric) => ({
       user_id: USER_A, metric, enabled: true, consent_version: 1,
     })));
-    t["public.weigh_ins"].push(
-      ...([
-        [USER_A, "2026-11-01", 200, "healthkit"], [USER_A, "2026-12-10", 180, "healthkit"],
-        [USER_B, "2026-11-01", 220, "manual"], [USER_B, "2026-12-10", 190, "manual"],
-      ] as const).map(([user_id, local_date, value, source_kind]) => ({ user_id, local_date, value, unit: "lb", source_kind })),
-    );
+    t["public.user_settings"].push({ user_id: USER_A, height_cm: 178, weight_unit: "lb" });
+    for (let i = 0; i <= 70; i += 1) {
+      const local_date = new Date(Date.UTC(2026, 11, 12 - i * 2)).toISOString().slice(0, 10), value = 180 + (i * 2) / 7;
+      t["public.weigh_ins"].push({ user_id: USER_A, local_date, value, unit: "lb", source_kind: "healthkit" },
+        { user_id: USER_B, local_date, value, unit: "lb", source_kind: "manual" });
+    }
     t["public.health_workouts"].push({
       user_id: USER_A, source_id: "hk-canary-99", start_time: "2026-12-12T12:00:00Z", tz: "UTC", deleted_at: null,
     });
     expect(await recomputeFlexChips(mocks.db!.client as never, USER_A, PROF_A, "2026-12-12")).toEqual([]);
+    // The same weigh-ins typed by hand give a badge.
+    for (const row of t["public.weigh_ins"]) row.source_kind = "manual";
+    expect((await recomputeFlexChips(mocks.db!.client as never, USER_A, PROF_A, "2026-12-12")).map((b) => b.displayValue))
+      .toEqual(["Down 15 lb since August 2026"]);
   });
 });

@@ -48,9 +48,11 @@ async function tryDifferentKeyFallback(
 }
 
 export async function runModelLoop(turn: OpenTurn, kit: TurnKit, env: ModelEnv, state: ModelState, model: CoachModel): Promise<void> {
-  const avoidFoods = turn.deps.draft && !draftsHeldFor(kit.profile)
+  // A diet choice of the setup is no rule on the profile, so a preview could name a food that it leaves out.
+  const sink = kit.dietFlags.length ? undefined : turn.deps.draft;
+  const avoidFoods = sink && !draftsHeldFor(kit.profile)
     ? Promise.resolve().then(() => kit.replyPorts.hasAvoidFoods?.(turn.userId) ?? true) : undefined;
-  const draft = draftStream(turn.deps.draft, kit.profile, () => mergeFoodEvidence(state.evidence, kit.foodEvidence), undefined, avoidFoods);
+  const draft = draftStream(sink, kit.profile, () => mergeFoodEvidence(state.evidence, kit.foodEvidence), undefined, avoidFoods);
   try {
     for (let round = 0; round <= TURN_LIMITS.maxToolCalls; round += 1) {
       const output = await nextStep(turn, kit, state, model, draft);

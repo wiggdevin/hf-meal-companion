@@ -46,6 +46,8 @@ export type SocialMeResponse = {
   adultVerified: boolean; hasProfile: boolean; tribe: Tribe | null; socialOptedIn: boolean;
   profile: SocialProfilePublic | null; avatarUrl: string | null;
   consents: Record<FlexMetric, boolean>; badges: FlexChip[];
+  /** A health answer turns the weight badge off, so its switch is not offered. */
+  weightBadgeOff?: boolean;
 };
 export type FeedTab = "for_you" | "sweet" | "salty" | "following";
 export type PostList = "saved" | "liked" | "hidden";
