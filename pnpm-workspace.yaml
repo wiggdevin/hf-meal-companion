@@ -27,7 +27,8 @@ overrides:
   #   cross-spawn >=7.0.0 <7.1.1 (via @google/genai>@modelcontextprotocol/sdk, eslint, execa) — GHSA-ghv9-86vm-4v8m (Critical), GHSA-m6qr-m48x-3xhh (High), GHSA-w3gc-668g-rf8f (High)
   #   body-parser >=2.0.0 <2.4.0 (via @google/genai>@modelcontextprotocol/sdk>express) — GHSA-27r3-jxmh-p828 (High)
   # minimatch 10 (lint tools only) has its two Moderate fixes only in 11. Lint passes with 11.
-  'minimatch@10': '>=11.0.8 <12'
+  'minimatch@10': '>=11.0.25 <12'
+  'minimatch@11': '>=11.0.25 <12'
   'ws@8': '>=8.23.0 <9'
   'cross-spawn@7': '>=7.1.1 <8'
   'body-parser@2': '>=2.4.0 <3'
