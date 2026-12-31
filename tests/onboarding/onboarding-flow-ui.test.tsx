@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
   mirror: { AT: "2026-09-20T12:00:00.000Z", fn: vi.fn<() => Promise<string | null>>(async () => "2026-09-20T12:00:00.000Z") },
   persist: {
     done: vi.fn<(...a: unknown[]) => Promise<unknown>>(), skip: vi.fn<(...a: unknown[]) => Promise<unknown>>(),
-    retryRules: vi.fn(async () => true),
+    retryRules: vi.fn<(...a: never[]) => Promise<boolean>>(async () => true),
   },
   starter: {
     choices: [
@@ -155,6 +155,28 @@ describe("saving a finished profile", () => {
     click("Use this plan");
     await waitFor(() => expect(h.persist.done).toHaveBeenCalled());
     expect(h.persist.done.mock.lastCall?.[7]).toMatchObject({ opened });
+  });
+  const left = { profile: { avoid_allergens: ["peanut"], avoid_food_ref_ids: [], banned_categories: [], conditions: [], notes: null }, rev: 4, rules: ["peanut"] };
+  const SAYS = "Your allergy list still blocks peanuts.";
+  it("stays to say that the allergy list still blocks a food, and goes on with a tap", async () => {
+    h.persist.done.mockImplementation(async (base) => ({ settings: base, constraintsSaved: true, left }));
+    for (const answer of ["Keep it: peanuts", "Continue"]) {
+      const v = openFlow({ returnTo: "/settings", offerDevice: false });
+      click("Use this plan"); await screen.findByText(SAYS);
+      expect(h.nav.replace).not.toHaveBeenCalled();
+      await waitFor(() => expect(btn("Continue").disabled).toBe(false));
+      click(answer); await waitNav("/settings");
+      v.unmount(); h.nav.replace.mockClear();
+    }
+  });
+  it("asks also when the rules only save on the second try", async () => {
+    h.persist.done.mockImplementation(async (base) => ({ settings: base, constraintsSaved: false, choicesOff: ["no_peanuts"] }));
+    h.persist.retryRules.mockImplementation(async (_on: unknown, _off: unknown, onLeft: (l: typeof left) => void) => { onLeft(left); return true; });
+    openFlow({ returnTo: "/settings", offerDevice: false });
+    click("Use this plan"); await waitFor(() => expect(btn("Continue").disabled).toBe(false));
+    expect(screen.queryByText(SAYS)).toBeNull();
+    click("Continue"); await screen.findByText(SAYS);
+    expect([h.persist.retryRules.mock.lastCall?.[1], h.nav.replace.mock.calls.length]).toEqual([["no_peanuts"], 0]);
   });
 });
 

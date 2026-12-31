@@ -1,10 +1,11 @@
-/** GET /api/export?kind=…&format=… — buffered Phase 0 export for weight, streamed paging for all other kinds. */
+/** GET /api/export?kind=…&format=… — buffered Phase 0 export for weight, one JSON file for `all`, streamed paging for the other kinds. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { csvDocument, toCsv } from "@/lib/export/csv";
 import { HttpError, requireUser } from "@/lib/server/auth";
 import { FAVORITE_COLUMNS, favoriteRowValues, MEAL_COLUMNS, mealRowValues, PROGRESS_COLUMNS, progressRowValues, RECIPE_COLUMNS,
   recipeRowValues, streamFavorites, streamMeals, streamProgress, streamRecipes, streamWater, WATER_COLUMNS, waterRowValues,
   type ExportOpts } from "@/lib/server/export";
+import { accountFileResponse } from "@/lib/server/export-all";
 import { BODY_DATA_COLUMNS, BODY_PROFILE_COLUMNS, bodyDataRowValues, bodyProfileRowValues, streamBodyData,
   streamBodyProfile } from "@/lib/server/export-body";
 import { flattenMeals, type MealRow } from "@/lib/server/export-meals";
@@ -15,6 +16,7 @@ import { runRoute } from "@/app/api/_api-route-a";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const PAGE_SIZE = 1000;
 const MAX_LIMIT = 5000;
@@ -120,6 +122,7 @@ export async function GET(req: Request): Promise<Response> {
       await enforceRateLimit(`export:user:day:${userId}`, 60, 86400);
       await enforceRateLimit(`export:user:hour:${userId}`, 10, 3600);
     }
+    if (kind === "all") return accountFileResponse(client, userId);
     if (kind in STREAMERS) return await streamed(kind as StreamKind, client, userId, url);
 
     if (!(kind in SOURCES)) throw new HttpError(400, "bad_request", "unknown kind");

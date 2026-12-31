@@ -1,13 +1,14 @@
 "use client";
 
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
-import { sameBaseName } from "@/lib/foods/base-name";
+import { baseFoodName, familyForms, sameFamily } from "@/lib/foods/base-name";
 import { readFoodMembership } from "@/lib/foods/prefs-client";
 import { getFoods } from "@/lib/store";
 
+/** "Eggs" on Avoid holds "Egg" too, as it does in the plan. */
 export const nameOnAvoid = (h: AccountHandle, name: string) =>
-  readFoodMembership(h.userId, name)?.status === "avoid"
-  || Object.values(getFoods()).some((food) => food.status === "avoid" && sameBaseName(food.name, name));
+  [name, ...familyForms(baseFoodName(name))].some((one) => readFoodMembership(h.userId, one)?.status === "avoid")
+  || Object.values(getFoods()).some((food) => food.status === "avoid" && sameFamily(food.name, name));
 
 /** The same for the account in use, for a question that is put before anything is written. */
 export const onAvoidHere = (name: string) => {
