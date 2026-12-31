@@ -13,5 +13,7 @@ export const isMedicalItem = (item: ProfileSummaryItem): boolean =>
 export const needsOwnConfirmation = (
   profile: { requiresUserConfirmation: boolean }, item: ProfileSummaryItem,
 ): boolean => isMedicalItem(item) || (profile.requiresUserConfirmation && item.strength === "never" && item.hardBasis !== null);
+/** An allergy to a food that has no profile of its own. Its rule names the food: "contains_allergen:kiwi". */
+export const NAMED_ALLERGY_PROFILE_ID = "allergy_other_named", NAMED_ALLERGEN_FACET = "contains_allergen:";
 export const itemLabel = (item: Pick<ProfileSummaryItem, "facet">): string =>
-  item.facet.replaceAll(/[_:]/g, " ");
+  item.facet.replace(NAMED_ALLERGEN_FACET, "contains_").replaceAll(/[_:]/g, " ").replace("tree-nut", "tree nut");
