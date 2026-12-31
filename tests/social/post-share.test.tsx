@@ -35,7 +35,11 @@ const pictures = (published: Partial<SocialPostView> = {}) => {
   return (part: string) => spy.mock.calls.filter(([url]) => String(url).includes(part));
 };
 const show = async (b = block()) => { await act(async () => { render(<PostDraft block={b} />); }); };
-const tap = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole("button", { name })); }); };
+/** A person cannot tap a button that is off, such as all of them while the post goes out. */
+const tap = async (name: string) => {
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(false));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+};
 const failing = (name: string) => Object.assign(new Error("no"), { name });
 
 describe("a post for another app", () => {
@@ -114,7 +118,7 @@ describe("a post for Community", () => {
     expect(screen.getByText("Published in Community")).toBeTruthy(); expect(screen.queryByRole("button", { name: "Share in another app" })).toBeNull(); // Which photo they took is not known any more.
   });
   it("still has the published photo when its address has ended", async () => {
-    pictures({ kind: "photo", mediaUrl: "https://storage.test/published.png" }); await show(block({ place: undefined })); await tap("Publish"); await screen.findByRole("button", { name: "Share in another app" });
+    pictures({ kind: "photo", mediaUrl: "https://storage.test/published.png" }); await show(block({ place: undefined })); await tap("Publish"); await screen.findByText("Published in Community");
     vi.stubGlobal("fetch", async () => new Response(null, { status: 400 })); await tap("Share in another app"); expect(share.mock.calls[0][0].files!.map((f) => [f.name, f.size])).toEqual([["photo.png", "published".length]]);
   });
   it("is not offered to another app without the photo that is public", async () => {
