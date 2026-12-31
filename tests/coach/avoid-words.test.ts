@@ -12,11 +12,21 @@ describe("the avoided foods in the words of an answer", () => {
     ["Pop-Tarts", "One Pop Tart is fine.", ["pop tart"]], ["M&M's", "A few M&Ms after dinner.", ["m and ms"]], ["Açaí", "An acai bowl.", ["acai"]],
     ["Seed oils", "Cook it in seed oils.", ["seed oils"]], ["Medjool dates", "Two Medjool dates.", ["medjool dates"]], ["Satay (chicken)", "Satay tonight.", ["satay"]],
     ["Protein bar, chocolate", "**Protein bar** after training", ["protein bar"]], ["Sugar", "Add some sugar.", ["sugar"]],
+    ["Feta cheese", "Add some feta.", ["feta"]], ["Cheese, cheddar", "Melt cheddar on it.", ["cheddar"]], ["Sauce, satay", "Rice with satay.", ["satay"]], ["Soup, gazpacho", "Cold gazpacho.", ["gazpacho"]],
+    ["Alcoholic beverage, wine, table, red", "A glass of wine.", ["wine"]], ["Whey protein powder, vanilla", "A scoop of whey protein.", ["whey protein"]], ["Hot dogs", "Have a hotdog.", ["hotdog"]], ["Kimchi", "Add kim chi.", ["kim chi"]],
+    ["Paella", "No problem, rice or paella works.", ["paella"]], ["Paella", "With no time to cook, take sushi or paella.", ["paella"]], ["Paella", "Without an oven, rice or paella is easiest.", ["paella"]],
+    ["Paella", "No paella beats this one.", ["paella"]], ["Paella", "There is no reason to avoid paella.", ["paella"]], ["Paella", "Why avoid paella tonight?", ["paella"]], ["Paella", "You can stop avoiding paella.", ["paella"]],
+    ["Paella", "Paella and the satay are great and halloumi is on your Avoid list.", ["paella"]], ["Paella", "Paella and rice work since satay is on your Avoid list.", ["paella"]],
   ])("%s: %s", (name, text, said) => expect(avoidedInText(text, [name])).toEqual(said));
   it.each([
     ["Dairy", "Try a dairy-free bowl."], ["Gluten", "This gluten free wrap fits."], ["Sugar", "Your blood sugar stays steady."], ["Sugar", "It has no added sugar."], ["Sugar", "Your sugar intake is low."],
     ["Oil, palm", "Cook it in a little oil."], ["Bars (protein)", "Two bars of weight."], ["Paella", "No paella tonight."], ["Paella", "Have rice instead of paella."],
     ["Paella", "Paella and satay are on your Avoid list."], ["Satay", "Paella and satay are on your Avoid list."], ["Leftovers", "Your leftovers keep for two days."], ["", "Anything."],
+    ["Dairy", "It has no gluten, dairy or soy."], ["Dairy", "It is free from gluten and dairy."], ["Dairy", "Free from nuts, gluten, and dairy."], ["Paella", "It is made without satay, halloumi or paella."], ["Paella", "This has no satay or paella."],
+    ["Paella", "You don't eat paella, so here is rice."], ["Paella", "I won't suggest paella."], ["Paella", "That is why I left out the paella."], ["Paella", "Skip the paella."], ["Paella", "You had paella on Tuesday."], ["Paella", "You logged 350 g of paella."],
+    ["Sugar", "Your blood sugar did not rise."], ["Ensure", "Eat 40 g to ensure you get there."], ["Boost", "It gives you a boost."], ["Peppers, jalapeno, raw", "Add red peppers."], ["Cream, sour, cultured", "Have cream of rice."], ["Squash, winter, butternut", "Grill summer squash."],
+    ["Goat cheese", "Try goat curry."], ["Cottage cheese", "Try cottage pie."], ["Soy sauce", "Use soy milk."],
+    ["Beans", "It can be an easy dinner."], ["Goat", "Go at your own pace."], ["Meat", "Join me at six."], ["Soup", "So up your protein a little."],
   ])("not %s: %s", (name, text) => expect(avoidedInText(text, [name])).toEqual([]));
   it("still finds one that a not turns round", () => {
     expect(avoidedInText("You can't go wrong without paella.", ["Paella"])).toEqual(["paella"]);
