@@ -11,6 +11,10 @@ vi.mock("@/lib/shopping/stores-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/shopping/stores-client")>()),
   loadStores: client.load, importStores: client.imp,
 }));
+const phone = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("@/lib/shopping/offline/kept", () => ({
+  keepCopy: async (h: { userId: string }, what: string, rows: unknown) => { phone.set(`${h.userId} ${what}`, rows); return true; }, keptRows: async () => null,
+}));
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { saveStore } from "@/lib/shopping/stores-client";
@@ -20,7 +24,7 @@ const KEY = "shopping-picked-stores:u1";
 const owner = { userId: "u1", epoch: 1 };
 const setPicks = (v: unknown) => window.localStorage.setItem(KEY, JSON.stringify(v));
 beforeEach(() => {
-  window.localStorage.clear(); client.load.mockReset().mockResolvedValue([]);
+  window.localStorage.clear(); phone.clear(); client.load.mockReset().mockResolvedValue([]);
   client.imp.mockReset();
   client.loadOverrides.mockReset().mockResolvedValue(new Map()); client.writeOverride.mockReset().mockResolvedValue(undefined);
 });
@@ -53,6 +57,15 @@ describe("saved stores", () => {
     await act(async () => { first.resolve([]); }); await waitFor(() => expect(client.load).toHaveBeenCalledTimes(2));
     expect(raced.result.current.stores.map((r) => r.placeId)).toEqual(["n"]);
   });
+});
+
+it("keeps on this phone what the page shows, also a store that was picked and a food that was moved just now", async () => {
+  client.load.mockResolvedValue([mkStore("a", "Alder")]); client.loadOverrides.mockResolvedValue(new Map([["tofu", "produce" as Aisle]]));
+  vi.stubGlobal("fetch", vi.fn(async () => jsonRes({ store: mkStore("n", "New") }))); const mine = bindAccount("u1");
+  const { result } = renderHook(() => useShoppingExtras(mine)); expect([...phone]).toEqual([]);
+  await waitFor(() => expect([...phone]).toHaveLength(2)); await act(async () => { await saveStore(mine, { placeId: "n", name: "New" }); });
+  await act(async () => { await result.current.moveSection("Tofu", "protein"); });
+  expect([(phone.get("u1 stores") as SavedStore[]).map((s) => s.name), phone.get("u1 sections")]).toEqual([["Alder", "New"], [["tofu", "protein"]]]);
 });
 
 describe("moving a food to another section", () => {
