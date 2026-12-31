@@ -11,13 +11,17 @@ import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import type { TrainingView } from "@/components/training/store";
 import { useCalendar } from "@/components/training/useCalendar";
 import { liftPath } from "@/lib/training/week-calendar";
-import { button, db, FAILED, finishedLift, h, net, openRow, openTrain, sees, setUp, tap, type, USER_ID, wait, waitWorkouts } from "./_harness";
+import { button, confirm, db, FAILED, finishedLift, h, net, openRow, openTrain, sees, setUp, tap, type, USER_ID, wait, waitWorkouts } from "./_harness";
 
 setUp({ ny: true }); // Wednesday, 10 March 2027.
 const EXERCISES = ["Goblet squat", "Dumbbell floor press"];
 const program = (weekday = 2, start = "2027-03-08") => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId: "strength-foundation", name: "Strong", weeks: 4, equipment: "dumbbells",
   schedule: { start, count: 2, weekdays: [weekday] },
   days: [{ name: "Lower A", kind: "lift", focus: "Legs", routineId: null, exercises: EXERCISES, guide: { mode: "lift", sets: 3, reps: "6–10", restSeconds: 60 }, minutes: 35, weekday }] }));
+const runsPlan = (start: string) => writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan(start, "run", null)));
+const runProgram = (start = "2027-03-08") => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId: "hybrid-run-lift", name: "Hybrid", weeks: 4, equipment: "dumbbells", schedule: { start, count: 2, weekdays: [2] },
+  days: [{ name: "Easy Run", kind: "run", focus: "Aerobic run", routineId: null, exercises: ["Downward dog pedal"], guide: { mode: "interval", rounds: 1, workSeconds: 1800, restSeconds: 0 }, minutes: 30, weekday: 2 }] }));
+const finishRun = async (name: string) => { await button("Finish run"); expect(screen.getByRole("heading", { name })).toBeTruthy(); await wait(30); await tap("Finish run"); await confirm("Finish"); await tap("Done"); };
 beforeEach(() => {
   let saved: { id: string; rev: number; name: string; exercises: string[] }[] = []; const real = globalThis.fetch;
   vi.stubGlobal("fetch", (async (to: RequestInfo | URL, init?: RequestInit) => {
@@ -67,11 +71,32 @@ describe("the week", () => {
     const next = await within(week()).findByRole("button", { name: /^Next/ }); next.focus(); fireEvent.click(next);
     await day("Thu 11, Lower A"); expect(document.activeElement).toBe(within(week()).getByRole("heading", { level: 2 }));
   });
-  it("a run is logged under its name, so one made up later counts for its own day", async () => {
+  it("a run is started under its name, so one made up later counts for its own day", async () => {
     writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan("2027-03-07", "run", null))); await openTrain();
     fireEvent.click(await within(week()).findByRole("button", { name: "Tue, 9, Steady run, missed" })); expect((await day("Tue 9, Steady run")).querySelector("svg, img, .art-mask")).toBeNull(); await tap("Do it today");
-    await button("Save run"); type("Minutes", "30"); await tap("Save run"); await tap("Done"); await day("Today, Steady run");
+    await finishRun("Steady run"); await day("Today, Steady run");
     fireEvent.click(await within(week()).findByRole("button", { name: "Tue, 9, Steady run, done" })); expect((await day("Tue 9, Steady run")).textContent).toContain("Done on Wed 10");
+  });
+  it.each([["of a program", "Easy Run", () => runProgram()], ["of the runs plan", "Steady run", () => runsPlan("2027-02-15")]] as const)("a run day %s starts the timed run", async (_, name, plan) => {
+    plan(); await openTrain(); const card = await day(`Today, ${name}`); expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Start run", "Log it"]);
+    fireEvent.click(within(card).getByRole("button", { name: "Start run" })); await finishRun(name);
+    await waitWorkouts(); expect(db.sessions(USER_ID)).toMatchObject([{ kind: "run", status: "finished", title: name }]); expect((await day(`Today, ${name}`)).textContent).toContain("Done");
+  });
+  it("a run of today that is over can be logged on its card", async () => {
+    runProgram(); await openTrain(); await tap("Log it"); await button("Save run"); expect((await button("Today")).getAttribute("aria-pressed")).toBe("true"); type("Minutes", "30"); await tap("Save run"); await tap("Done");
+    expect((await day("Today, Easy Run")).textContent).toContain("30 min"); expect(db.sessions(USER_ID)).toMatchObject([{ title: "Easy Run" }]);
+  });
+  it("a run that was missed weeks ago is logged for that day, ticks it off and stands there in the history", async () => {
+    runProgram("2027-02-15"); await openTrain(); await day("Today, Easy Run"); for (let n = 0; n < 3; n++) pick(week(), "Week before");
+    fireEvent.click(await within(week()).findByRole("button", { name: "Wed, 17, Easy Run, missed" })); expect(within(await day("Wed 17, Easy Run")).queryByRole("button", { name: "Do it today" })).toBeNull();
+    await tap("Log this run"); await button("Date, 17 Feb 2027"); type("Minutes", "30"); type("Ended at", "18:30"); await button("Date, 17 Feb 2027"); await tap("Save run");
+    const card = await day("Wed 17, Easy Run"); await waitFor(() => expect(card.textContent).toContain("Done")); expect(card.textContent).not.toContain("Done on"); await waitFor(() => expect(document.activeElement?.textContent).toBe("See what you did"));
+    await waitWorkouts(); expect(db.workouts(USER_ID)).toMatchObject([{ start_time: "2027-02-17T23:00:00.000Z", end_time: "2027-02-17T23:30:00.000Z", title: "Easy Run" }]);
+    expect(all().textContent).toContain("1 of 4 workouts done"); await within(all()).findByRole("button", { name: "Wed, 24, Easy Run, missed" }); await openRow("History"); await sees("Run, Wed, Feb 17, 6:00 PM");
+  });
+  it("has nothing to log for a run that is still to come", async () => {
+    runsPlan("2027-02-15"); await openTrain(); await day("Today, Steady run"); fireEvent.click(await within(week()).findByRole("button", { name: "Sat, 13, Long run, planned" }));
+    expect(within(await day("Sat 13, Long run")).queryByRole("button")).toBeNull();
   });
   it("comes back to the day a session was opened from", async () => {
     program(0); await openTrain(); fireEvent.click(await within(week()).findByRole("button", { name: "Mon, 8, Lower A, missed" })); await tap("Do it today"); await button("Finish lift");

@@ -102,6 +102,10 @@ export const DistanceField = ({ id, text, unit, valid, onText, onUnit }: {
     error={valid ? null : "Enter a distance, like 5.2."} onChange={(e) => onText(e.target.value)} />
   <div className="w-32 shrink-0"><ChipGroup label="Unit">{(["km", "mi"] as const).map((u) => (
     <Chip key={u} selected={unit === u} onClick={() => onUnit(u)}>{u}</Chip>))}</ChipGroup></div></div>;
+/** A session has no field for where a run was, so its notes say it: the review shows them, and they can be corrected there. */
+export const TREADMILL = "On a treadmill";
+export const TreadmillChip = ({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) =>
+  <div className="flex"><Chip selected={on} className={`flex-none ${on ? "" : "chip-idle"}`} onClick={() => onChange(!on)}>{TREADMILL}</Chip></div>;
 export const EffortField = ({ id, text, onText }: { id: string; text: string; onText: (t: string) => void }) =>
   <Field id={id} label="Effort, 1 to 10 (optional)" className="flex-1" inputMode="numeric" autoComplete="off" value={text}
     error={parseEffort(text).valid ? null : "Enter a whole number, 1 to 10."} onChange={(e) => onText(e.target.value)} />;

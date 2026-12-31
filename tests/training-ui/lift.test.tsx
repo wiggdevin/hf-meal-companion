@@ -18,9 +18,9 @@ describe("live lift, sets, rest and pause", () => {
     await waitFor(() => expect(db.sessions(USER_ID)).toHaveLength(1));
     await sees(SAVED); expect((await live()).status).toBe("active");
   });
-  it("with nothing recorded and no plan one program is one tap away, and a lift or a ride under More", async () => {
+  it("with nothing recorded and no plan one program is one tap away, and a lift, a run or a ride under More", async () => {
     await openTrain(); await button("Log run");
-    expect(screen.getAllByRole("button", { name: /^Start/ }).map((b) => b.textContent?.replace(/Done$/, ""))).toEqual(["Start this program", "Start lift", "Start ride"]);
+    expect(screen.getAllByRole("button", { name: /^Start/ }).map((b) => b.textContent?.replace(/Done$/, ""))).toEqual(["Start this program", "Start lift", "Start run", "Start ride"]);
   });
   it("records set figures, starts rest and offers next number", async () => {
     await lift(); await figures("62.5", "5"); fireEvent.click(screen.getByRole("button", { name: "kg" }));

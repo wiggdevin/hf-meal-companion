@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /** JADOS 05a: clock/DST changes, focus, saved week, watch-import linking, manual runs and session review. Synthetic data only. */
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { summarizeWorkouts } from "@/lib/health/workouts";
 import { getSessionImportLink, linkSessionImport } from "@/lib/server/training-import-links";
 import { listWorkouts } from "@/lib/server/workouts";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
-import { addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal, lift, liquid, live, net, noBtn, noText, onOther, openRow, openTrain, OTHER_USER, record, recorded, reopen, restLeft, runForm, SAVED, seedSession, sees, setUp, signal, tap, tapSession, type, until, USER_ID, wait, waitWorkouts } from "./_harness";
+import { addSet, at, button, clock, confirm, DAY, db, discardHere, DIST, editSet, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal, lift, liquid, live, net, noBtn, noText, onOther, openRow, openTrain, OTHER_USER, record, recorded, reopen, restLeft, runForm, SAVED, seedSession, sees, setUp, signal, tap, tapSession, type, until, USER_ID, wait, waitWorkouts } from "./_harness";
 
 setUp({ ny: true });
 
@@ -98,16 +98,38 @@ describe("manual runs (including DST jump and double hour)", () => {
     }
   });
   it.each([
-    ["Yesterday stays the day that was picked", ["Yesterday"], "19:00", "Tue, Mar 9", "2027-03-10T00:00:00.000Z"],
+    ["Yesterday stays the day that was picked", ["Yesterday"], "19:00", "Date, 9 Mar 2027", "2027-03-10T00:00:00.000Z"],
     ["the day it was opened on is Yesterday from then on", [], "", "Yesterday", "2027-03-11T04:50:00.000Z"],
     ["a time typed then is of the new day", [], "00:05", "Yesterday", "2027-03-11T05:05:00.000Z"],
     ["Today can be picked again", ["", "Today"], "00:05", "Today", "2027-03-11T05:05:00.000Z"],
   ])("a form that stays open past midnight: %s", async (_, taps, ended, shown, stored) => {
     clock(until("2027-03-11T04:50:00Z")); await runForm(); if (taps[0]) await tap(taps[0]);
     clock(until("2027-03-11T05:10:00Z")); act(() => { window.dispatchEvent(new Event("focus")); }); if (taps[1]) await tap(taps[1]);
-    expect(screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent)).toContain(shown);
+    if (shown.startsWith("Date")) { await button(shown); expect(["Today", "Yesterday"].map((n) => screen.getByRole("button", { name: n }).getAttribute("aria-pressed"))).toEqual(["false", "false"]); }
+    else expect(screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent)).toContain(shown);
     type("Minutes", "5"); if (ended) type("Ended at", ended); await tap("Save run"); await waitWorkouts();
     expect(db.workouts(USER_ID)[0]).toMatchObject({ end_time: stored });
+  });
+  it.each([["run", "Wed, Feb 10, 9:15 PM", 0], ["ride", "Mon, Feb 8, 6:30 PM", 1]] as const)("takes a %s of any of the last 30 days, and shows it on its own day", async (kind, when, back) => {
+    const day = back ? "Monday 8 February 2027" : "Wednesday 10 February 2027", ended = back ? "19:00" : "21:45", open = async () => { await tap(/^Date, /); return within(await screen.findByRole("dialog")); };
+    await openTrain(); await tap(`Log ${kind}`); await button(`Save ${kind}`); type("Minutes", "30"); type("Ended at", ended);
+    const sheet = await open(), off = (name: string) => (sheet.getByRole("button", { name }) as HTMLButtonElement).disabled;
+    expect([off("Thursday 11 March 2027"), off("Wednesday 10 March 2027, today"), off("Next month")]).toEqual([true, false, true]);
+    fireEvent.click(sheet.getByRole("button", { name: "Previous month" })); await sheet.findByRole("button", { name: day });
+    expect([off("Sunday 7 February 2027"), off("Monday 8 February 2027"), off("Previous month")]).toEqual([true, false, true]);
+    fireEvent.click(sheet.getByRole("button", { name: day })); fireEvent.click(sheet.getByRole("button", { name: "Done" })); await button(back ? "Date, 8 Feb 2027" : "Date, 10 Feb 2027");
+    await tap(`Save ${kind}`); await waitWorkouts(); const end = back ? "2027-02-09T00:00:00.000Z" : "2027-02-11T02:45:00.000Z";
+    expect(db.workouts(USER_ID)[0]).toMatchObject({ end_time: end, start_time: new Date(Date.parse(end) - 30 * 60_000).toISOString(), tz: "America/New_York" });
+    await openRow("History"); await sees(`${kind === "run" ? "Run" : "Ride"}, ${when}`); await waitFor(() => noText("Not sent yet")); await reopen("tablet"); await tapSession(new RegExp(when)); await button("Correct details"); expect(recorded("Active time")).toBe("30 min");
+  });
+  it("a run on a treadmill says so where it was logged and where it was timed, also after a reload", async () => {
+    await runForm(); type("Minutes", "30"); await tap("On a treadmill"); await tap("Save run"); await waitFor(() => expect(recorded("Notes")).toBe("On a treadmill")); await waitWorkouts();
+    expect(db.workouts(USER_ID)).toMatchObject([{ notes: "On a treadmill", title: null }]); await tap("Done");
+    await tap("Start run"); await tap("km"); type(DIST, "5"); await tap("On a treadmill"); await sees(SAVED); await wait(25); await reopen();
+    expect((await button("On a treadmill")).getAttribute("aria-pressed")).toBe("true"); expect(inputVal(DIST)).toBe("5");
+    await tap("Finish run"); await confirm("Finish"); await waitWorkouts(2); expect(db.sessions(USER_ID).at(-1)).toMatchObject({ kind: "run", status: "finished", notes: "On a treadmill", distance_m: 5000 });
+    await tap("Done"); await tap("Start run"); await tap("On a treadmill"); await tap("On a treadmill"); await wait(40); await tap("Finish run"); await confirm("Finish"); await waitWorkouts(3); expect(db.sessions(USER_ID).at(-1)).toMatchObject({ notes: null });
+    await tap("Done"); await tap("Log ride"); await button("Save ride"); noBtn("On a treadmill");
   });
   it("refuses no length, future time, and >1 day in words without storing", async () => {
     await runForm(); await tap("Save run"); await sees("Enter how long the run took.");

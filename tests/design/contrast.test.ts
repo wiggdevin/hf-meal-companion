@@ -46,6 +46,9 @@ describe("the contrast table", () => {
     expect(panel).toMatch(/color: var\(--color-text-primary\)/);
     expect(panel).not.toMatch(/on-olive/);
   });
+  it("a chosen chip lies on the fill its own text is made for, on a dark card too", () => {
+    expect(/\n\.chip-on \{([^}]*)\}/.exec(readText("app/globals.css"))![1]).toMatch(/background: var\(--color-selected\); color: var\(--color-on-selected\)/);
+  });
   it(".matte-reset and .notice map every text role back to its ink value", () => {
     for (const [role, light, reset] of resetValues()) expect(reset, role).toBe(light);
   });

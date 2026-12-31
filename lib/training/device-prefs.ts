@@ -18,6 +18,7 @@ export type SetDraft = { exercise: string; load: string; unit: WeightUnit; reps:
 /** What is typed on a live run or ride, with the revision it was typed over: a newer figure from another device is never replaced by it. */
 export type RunDraft = {
   unit: DistanceUnit; distance: { text: string; baseRev: number; before: string; beforeUnit: DistanceUnit } | null; effort: { text: string; baseRev: number } | null;
+  notes?: { text: string; baseRev: number } | null;
 };
 
 const readRecord = (h: AccountHandle, key: string): Record<string, unknown> => {
@@ -59,7 +60,7 @@ export function readRunDraft(h: AccountHandle, sessionId: string): RunDraft | nu
   const typed = <T extends { text: string; baseRev: number }>(v: T | null | undefined): T | null =>
     typeof v?.text === "string" && Number.isInteger(v.baseRev) ? v : null;
   const distance = typed(d.distance);
-  return { unit, effort: typed(d.effort),
+  return { unit, effort: typed(d.effort), ...(d.notes && { notes: typed(d.notes) }),
     distance: typeof distance?.before === "string" && oneOf(distance.beforeUnit, ["km", "mi"] as const) ? distance : null };
 }
 export const keepRunDraft = (h: AccountHandle, sessionId: string, draft: RunDraft): void => writeIfCurrent(h, RUN_KEY, { sessionId, draft });

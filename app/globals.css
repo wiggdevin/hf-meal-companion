@@ -382,7 +382,7 @@ button.well {
 @keyframes btn-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 50% { transform: translateX(3px); } 75% { transform: translateX(-2px); } }
 
 /* Chips, notices, plan headers, recipe facets, and method steps. */
-.chip-on { background: var(--grad-ink); color: var(--color-on-selected); box-shadow: none; }
+.chip-on { background: var(--color-selected); color: var(--color-on-selected); box-shadow: none; }
 .chip-off { background: transparent; color: var(--color-text-secondary); }
 .chip-idle { background: rgb(var(--ink-rgb) / 0.035); color: var(--color-text-primary); box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.12); }
 .day-pill { transition: background-color, color, box-shadow, transform; transition-duration: var(--dur-spring-snappy); transition-timing-function: var(--ease-spring-snappy); }

@@ -11,7 +11,7 @@ setUp({ ny: true });
 describe("the focus, when a session takes the place of the list or gives it back", () => {
   const press = async (name: string | RegExp) => { const b = await button(name); b.focus(); fireEvent.click(b); };
   const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
-  it.each([["Start lift", "Lift", "Discard lift"], ["Start ride", "Ride", "Discard ride"]])("%s goes to the session, and its discard back to the button", async (start, name, discard) => {
+  it.each([["Start lift", "Lift", "Discard lift"], ["Start run", "Run", "Discard run"], ["Start ride", "Ride", "Discard ride"]])("%s goes to the session, and its discard back to the button", async (start, name, discard) => {
     await openTrain(); await press(start); await button(discard); await waitFor(() => expect(at()).toBe(name));
     expect(document.activeElement?.contains(await button(discard))).toBe(true);
     await press(discard); await press("Discard"); await button(start); await waitFor(() => expect(at()).toBe(start));
