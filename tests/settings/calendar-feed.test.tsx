@@ -61,3 +61,23 @@ it("says when it cannot check, and checks again on a tap", async () => {
 it("takes the address off the screen when the account changes", async () => {
   await turnOn(); act(() => unbindAccount()); expect(document.body.textContent).not.toContain(path("a"));
 });
+it("makes one change at a time, so that a late answer cannot show it as on after it was turned off", async () => {
+  await show(ON, /^On\./); let late = (_: Response) => {}; fetcher.mockReturnValueOnce(new Promise<Response>((done) => { late = done; })); fireEvent.click(names());
+  tap("Turn off this calendar"); answers(OFF); fireEvent.click(screen.queryByRole("button", { name: "Turn off now this calendar" }) ?? document.body);
+  await act(async () => late(Response.json({ ...ON, names: true }))); await waitFor(() => expect(names().getAttribute("aria-checked")).toBe("true"));
+  expect(sent().map(([method]) => method)).toEqual(["GET", "PATCH"]);
+});
+it.each([["no answer came", new TypeError("Failed to fetch")], ["the server broke off", Response.json({ error: "internal", message: "The calendar address could not be made." }, { status: 500 })]])(
+  "stops showing the old address when %s after asking for a new one, because it can have ended", async (_, answer) => {
+    await turnOn(); tap("New address"); if (answer instanceof Response) answers(answer); else fetcher.mockRejectedValueOnce(answer); answers(ON); tap("New address now");
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4)); await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toBe("That did not work, and the old address may have ended. Make a new one."); expect(document.body.textContent).not.toContain(path("a"));
+  });
+it("asks the server what is true when no answer came about the names, so that they are never called hidden when they are not", async () => {
+  await show(ON, /^On\./); fetcher.mockRejectedValueOnce(new TypeError("Failed to fetch")); answers({ ...ON, names: true }); fireEvent.click(names());
+  await waitFor(() => expect(names().getAttribute("aria-checked")).toBe("true")); expect(screen.queryByText(/It says only Meal 2 or Workout/)).toBeNull(); expect(screen.queryByRole("alert")).toBeNull();
+});
+it("keeps the old address when the server refused to make a new one", async () => {
+  await turnOn(); tap("New address"); answers(Response.json({ error: "rate_limited", message: "Too many requests. Try again in 60 s." }, { status: 429 })); tap("New address now");
+  await screen.findByRole("alert"); expect(document.body.textContent).toContain(path("a"));
+});
