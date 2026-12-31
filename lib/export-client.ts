@@ -1,5 +1,7 @@
-/** Account-scoped paginated CSV export, read into one file. `handOver` in lib/share-files.ts gives it to the person. */
-import { accountFetch, accountText, type AccountHandle } from "@/lib/device/account";
+/** Account-scoped exports via `accountFetch`, each read into one file: the paginated spreadsheets, and everything. `handOver` in lib/share-files.ts
+ *  gives it to the person. */
+import { APP_NAME } from "@/lib/brand";
+import { accountBlob, accountFetch, accountText, type AccountHandle } from "@/lib/device/account";
 export type ExportKind = "meals" | "progress";
 export type DownloadDeps = { fetchImpl?: typeof fetch };
 type CsvPage = { lines: string[]; notices: string[]; next: string | null };
@@ -39,4 +41,14 @@ export async function downloadExport(
     pages.push(await fetchCsvPage(h, `${first}&${new URLSearchParams({ cursor: pages.at(-1)!.next! })}`, deps));
   }
   return new File([joinCsvPages(pages)], `${kind}-${from || "all"}-${to || "all"}.csv`, { type: "text/csv" });
+}
+/** The server names the missing parts in the last line of the file (lib/server/export-all.ts). A file that was cut off has no such line. */
+const LAST_LINE_BYTES = 6_000;
+/** `missing` names the parts that the server could not read. The rest is in the file. */
+export async function downloadEverything(h: AccountHandle, deps: DownloadDeps = {}): Promise<{ file: File; missing: string }> {
+  const res = await accountFetch(h, "/api/export?kind=all", {}, { fetchImpl: deps.fetchImpl });
+  if (!res.ok) throw new Error(`export failed with ${res.status}`);
+  const blob = await accountBlob(h, res), end = await accountText(h, new Response(blob.slice(-LAST_LINE_BYTES)));
+  const missing = (JSON.parse(`{${end.slice(end.lastIndexOf("\n") + 1)}`) as { missing: string[] }).missing.join(", ");
+  return { file: new File([blob], `${APP_NAME.toLowerCase()}-my-data.json`, { type: "application/json" }), missing };
 }

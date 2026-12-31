@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /** Phase 9 slice 1 r2 finding 6: export fetches bind the rendered account instead of reading the shared cookie. */
+import { File as NodeFile } from "node:buffer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountChanged, bindAccount, unbindAccount } from "@/lib/device/account";
-import { downloadExport, exportHref, MAX_EXPORT_PAGES } from "@/lib/export-client";
+import { downloadEverything, downloadExport, exportHref, MAX_EXPORT_PAGES } from "@/lib/export-client";
 import { claimsOf, expectJson } from "./_helpers";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", getClaims = vi.fn();
@@ -54,6 +55,24 @@ describe("downloadExport over several CSV pages (W012, A086)", () => {
     const f3 = vi.fn().mockResolvedValueOnce(page(["2026-09-01,a"], ["Export truncated: cursor=c1"], "c1"))
       .mockResolvedValueOnce(new Response("{}", { status: 429 })), d3 = deps(f3);
     await expect(downloadExport(bindAccount(A), "meals", "", "", d3)).rejects.toThrow(/429/);
+  });
+});
+describe("downloadEverything (client)", () => {
+  const file = (end: string) => deps(vi.fn(async () => new Response(`{"data":{\n"Workouts":[\n{"title":"Synthetic run, 5 km"}\n]\n},\n${end}`)));
+  it("reads the file, and names the parts that are missing from it", async () => {
+    vi.stubGlobal("File", NodeFile); // Node made the answer, and the File of jsdom does not take a Blob of Node.
+    const answer = file('"complete":true,"missing":[]}'), whole = await downloadEverything(bindAccount(A), answer);
+    expect((vi.mocked(answer.fetchImpl).mock.calls[0] as unknown as [string])[0]).toBe("/api/export?kind=all");
+    expect(JSON.parse(await whole.file.text())).toMatchObject({ data: { Workouts: [{ title: "Synthetic run, 5 km" }] }, complete: true });
+    expect([whole.missing, whole.file.name, whole.file.type]).toEqual(["", "jados-my-data.json", "application/json"]);
+    expect((await downloadEverything(bindAccount(A), file('"complete":false,"missing":["Workouts","Weight"]}'))).missing).toBe("Workouts, Weight");
+    vi.unstubAllGlobals();
+  });
+  it("makes no file when it was cut off, was refused, or belongs to an account that left", async () => {
+    const refused = deps(vi.fn(async () => new Response("{}", { status: 429 })));
+    for (const d of [file(""), file('"complete":tr'), file("}"), refused]) await expect(downloadEverything(bindAccount(A), d)).rejects.toThrow();
+    const late = deps(vi.fn(async () => { const res = new Response('\n"complete":true,"missing":[]}'); bindAccount(B); return res; }));
+    await expect(downloadEverything(bindAccount(A), late)).rejects.toBeInstanceOf(AccountChanged);
   });
 });
 describe("GET /api/export account check", () => {

@@ -6,13 +6,16 @@ import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { findBtn } from "./_kit";
 
 const calls = vi.hoisted(() => ({ enabled: vi.fn(async () => ({ enabled: true, membership: false })), running: vi.fn(async (): Promise<boolean | "unknown"> => true),
-  request: vi.fn(async (): Promise<string> => "deleted"), erase: vi.fn(async () => "leaving"), otp: vi.fn(async () => ({ error: null })) }));
+  request: vi.fn(async (): Promise<string> => "deleted"), download: vi.fn(async () => ({ file: new File(["{}"], "jados-my-data.json"), missing: "" })), erase: vi.fn(async () => "leaving"), otp: vi.fn(async () => ({ error: null })) }));
 vi.mock("@/lib/account-delete-client", () => ({ readAccountDeletionEnabled: () => calls.enabled(), readRunningMembership: () => calls.running(), requestAccountDeletion: () => calls.request() }));
+vi.mock("@/lib/export-client", async (orig) => ({ ...(await orig<typeof import("@/lib/export-client")>()), downloadEverything: () => calls.download() }));
 vi.mock("@/lib/device/erase", () => ({ eraseDeletedAccountHere: () => calls.erase() }));
 vi.mock("@/lib/sign-in-client", async (orig) => ({ ...(await orig<typeof import("@/lib/sign-in-client")>()),
   signInAuth: () => ({ signInWithOtp: calls.otp, verifyOtp: vi.fn(), signInWithPassword: vi.fn() }) }));
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ auth: { getSession: async () => ({ data: { session: { user: { email: "a@example.test" } } } }) } }) }));
 import DeleteAccountCard from "@/components/settings/DeleteAccountCard";
+
+const copy = (missing = "") => ({ file: new File(["{}"], "jados-my-data.json"), missing });
 
 beforeEach(() => {
   unbindAccount();
@@ -20,10 +23,11 @@ beforeEach(() => {
   calls.enabled.mockReset().mockResolvedValue({ enabled: true, membership: false });
   calls.running.mockReset().mockResolvedValue(true);
   calls.request.mockReset().mockResolvedValue("deleted");
-  calls.erase.mockClear();
+  calls.erase.mockClear(); calls.download.mockReset().mockImplementation(async () => copy());
+  URL.createObjectURL = vi.fn(() => "blob:x"); URL.revokeObjectURL = vi.fn(); vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   calls.otp.mockClear();
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("DeleteAccountCard", () => {
   it("hidden: renders nothing while the server switch is off", async () => {
@@ -56,6 +60,27 @@ describe("DeleteAccountCard", () => {
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "DELETE" } }); fireEvent.submit(document.querySelector("form")!);
   };
 
+  it("downloads everything first: says what is known of the file, and names the parts that are missing from it", async () => {
+    await open();
+    const page = () => document.body.textContent ?? "", press = async () => { fireEvent.click(await findBtn("Download all my data")); await settle(); };
+    await press();
+    expect([calls.download.mock.calls.length, warning()]).toEqual([1, null]); expect(page()).toContain("Download started. Look for the file in your downloads.");
+    calls.download.mockImplementation(async () => copy("Workouts, Weight")); await press();
+    expect(page()).toContain("Download started."); expect(warning()).toBe("Some parts are missing from your file."
+      + "We could not read: Workouts, Weight. The rest is in the file. Try again in a few minutes.");
+    calls.download.mockRejectedValue(new Error("offline")); await press();
+    expect([warning(), screen.getByRole("alert").textContent]).toEqual([null, "Could not download. Try again."]); expect(page()).not.toContain("Download started.");
+  });
+  it("does not delete the account while its download is still running, nor starts one while it deletes", async () => {
+    let end!: () => void; calls.download.mockReturnValue(new Promise((done) => { end = () => done(copy()); })); calls.request.mockReturnValue(new Promise<string>(() => {}));
+    await open(); fireEvent.click(await findBtn("Download all my data")); typeAndSubmit(); await settle();
+    const submit = document.querySelector<HTMLButtonElement>("form button[type=submit]")!;
+    expect([submit.disabled, screen.queryByRole("button", { name: "Delete forever" })]).toEqual([true, null]);
+    expect(document.body.textContent).toContain("You can delete your account when the download is done.");
+    end(); await settle(); expect(submit.disabled).toBe(false);
+    typeAndSubmit(); fireEvent.click(await findBtn("Delete forever")); await settle();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Download all my data/ }).disabled).toBe(true);
+  });
   it("memberships off: reads no membership and says nothing about one", async () => {
     await open();
     expect([calls.running.mock.calls.length, warning(), screen.queryByRole("link")]).toEqual([0, null, null]);
@@ -98,16 +123,21 @@ describe("DeleteAccountCard", () => {
   it("a closed share menu on an iPhone is no copy: says so, and says it again before the last question", async () => {
     const share = vi.fn<(data: { files: File[] }) => Promise<void>>().mockRejectedValueOnce(new DOMException("closed", "AbortError")).mockResolvedValue();
     vi.stubGlobal("navigator", { userAgent: "iPhone", platform: "", maxTouchPoints: 5, standalone: true, share, canShare: () => true });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("local_date,note\r\n")));
     try {
-      const missing = "You asked for a copy of your data. It does not look saved yet.", lastQuestion = async () => { typeAndSubmit(); await findBtn("Delete forever"); };
-      await open(); await lastQuestion(); expect(document.body.textContent).not.toContain(missing); fireEvent.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
-      fireEvent.click(await findBtn("Download my data first")); await settle();
-      expect(share.mock.lastCall![0].files.map((f) => f.name)).toEqual(["meals-all-all.csv", "progress-all-all.csv"]);
-      expect(document.body.textContent).toContain("Not saved yet. Tap Save the files to try again."); expect(document.body.textContent).not.toMatch(/Downloaded|Shared/);
-      await lastQuestion(); expect(document.body.textContent).toContain(missing); fireEvent.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
-      fireEvent.click(await findBtn("Save the files")); await settle(); expect(document.body.textContent).toContain("Shared. Check that the files are where you sent them.");
-      await lastQuestion(); expect(document.body.textContent).not.toContain(missing); expect(calls.request).not.toHaveBeenCalled();
+      const page = () => document.body.textContent ?? "", missing = "You asked for a copy of your data. It does not look saved yet.";
+      const lastQuestion = async () => { typeAndSubmit(); await findBtn("Delete forever"); }, back = () => fireEvent.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
+      await open(); await lastQuestion(); expect(page()).not.toContain(missing); back();
+      fireEvent.click(await findBtn("Download all my data")); await settle(); expect(share.mock.lastCall![0].files.map((f) => f.name)).toEqual(["jados-my-data.json"]);
+      expect(page()).toContain("Not saved yet. Tap Save the file to try again."); expect(page()).not.toMatch(/Downloaded|Shared/);
+      await lastQuestion(); expect(page()).toContain(missing); back();
+      fireEvent.click(await findBtn("Save the file")); await settle(); expect(page()).toContain("Shared. Check that the file is where you sent it.");
+      await lastQuestion(); expect(page()).not.toContain(missing); expect(calls.request).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("a share menu that never answers does not hold up the deletion", async () => {
+    vi.stubGlobal("navigator", { userAgent: "iPhone", platform: "", maxTouchPoints: 5, standalone: true, share: () => new Promise(() => {}), canShare: () => true });
+    try {
+      await open(); fireEvent.click(await findBtn("Download all my data")); await settle(); typeAndSubmit(); await findBtn("Delete forever");
     } finally { vi.unstubAllGlobals(); }
   });
 });

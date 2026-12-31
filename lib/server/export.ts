@@ -79,7 +79,7 @@ function provenance(snapshot: Snapshot) {
   return { source: "", source_version: "" };
 }
 
-async function loadRefMeta(client: SupabaseClient, refIds: string[], withSource: boolean) {
+export async function loadRefMeta(client: SupabaseClient, refIds: string[], withSource: boolean) {
   type RefRow = { id: string; catalog_food_id: number | null; user_foods?: { name: string; brand?: string | null } | null };
   const out = new Map<string, { name: string; brand: string | null; source: string }>();
   if (!refIds.length) return out;

@@ -13,7 +13,7 @@ let links: string[] = [];
 const refuse = (name: string) => share.mockRejectedValueOnce(new DOMException("no", name));
 const phone = (userAgent: string, standalone: boolean) => vi.stubGlobal("navigator", { userAgent, platform: "", maxTouchPoints: 5, standalone, share, canShare });
 const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-const file = (name = "meals.csv") => new File(["a"], name, { type: "text/csv" });
+const file = () => new File(["a"], "meals.csv", { type: "text/csv" });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); unbindAccount(); bindAccount(TEST_USER);
@@ -25,22 +25,18 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); delete window.jadasNative; });
 
 describe("where a file goes", () => {
-  it("to the share menu on an iPhone and in an installed app, with nothing but the files in it", async () => {
+  it("to the share menu on an iPhone and in an installed app, with nothing but the file in it", async () => {
     for (const [agent, installed] of [[IPHONE, false], [IPHONE, true], [ANDROID, true]] as const) {
-      phone(agent, installed); const files = [file("meals.csv"), file("progress.csv")];
-      expect(await handOver(files, false)).toBe("shared"); expect(share.mock.lastCall).toEqual([{ files }]);
+      phone(agent, installed); const one = file();
+      expect(await handOver(one, false)).toBe("shared"); expect(share.mock.lastCall).toEqual([{ files: [one] }]);
     }
     expect(links).toEqual([]);
   });
   it("to a download in any other browser, whose address stays good while the file is read", async () => {
-    phone(ANDROID, false); expect(await handOver([file()], false)).toBe("downloaded");
+    phone(ANDROID, false); expect(await handOver(file(), false)).toBe("downloaded");
     expect([links, share.mock.calls.length]).toEqual([["meals.csv"], 0]);
     await settle(30_000); expect(URL.revokeObjectURL).not.toHaveBeenCalled();
     await settle(30_000); expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:x");
-  });
-  it("one after the other when there are two downloads", async () => {
-    phone(ANDROID, false); const both = handOver([file("meals.csv"), file("progress.csv")], false);
-    await settle(); expect(links).toEqual(["meals.csv"]); await settle(500); expect(await both).toBe("downloaded"); expect(links).toEqual(["meals.csv", "progress.csv"]);
   });
   it.each([
     ["an iPhone app that takes no such file", IPHONE, true, false, null, "refused", 0],
@@ -50,15 +46,15 @@ describe("where a file goes", () => {
     ["another installed app whose tap was too old", ANDROID, true, true, "NotAllowedError", "downloaded", 1],
   ] as const)("in %s", async (_, agent, installed, takes, error, how, downloads) => {
     phone(agent, installed); canShare.mockReturnValue(takes); if (error) refuse(error);
-    expect([await handOver([file()], false), links.length]).toEqual([how, downloads]);
+    expect([await handOver(file(), false), links.length]).toEqual([how, downloads]);
   });
   it("never to a link in the native iPhone app, where nothing takes it", async () => {
     phone(IPHONE, false); window.jadasNative = { isNativeIOS: true }; canShare.mockReturnValue(false);
-    expect([await handOver([file()], false), links]).toEqual(["refused", []]);
+    expect([await handOver(file(), false), links]).toEqual(["refused", []]);
   });
   it("to a download on the second tap where the menu may have no place to save", async () => {
-    phone(ANDROID, true); refuse("AbortError"); expect([await handOver([file()], false), links]).toEqual(["closed", []]);
-    expect([await handOver([file()], true), links, share.mock.calls.length]).toEqual(["downloaded", ["meals.csv"], 1]);
+    phone(ANDROID, true); refuse("AbortError"); expect([await handOver(file(), false), links]).toEqual(["closed", []]);
+    expect([await handOver(file(), true), links, share.mock.calls.length]).toEqual(["downloaded", ["meals.csv"], 1]);
   });
 });
 
@@ -109,6 +105,16 @@ describe("what the card says", () => {
   it("says only that a download started in a browser", async () => {
     phone(ANDROID, false); await get();
     expect(page()).toContain("Download started. Look for the file in your downloads."); expect([links, save()]).toEqual([["meals-all-all.csv"], null]);
+  });
+  it("lets one export run at a time, and goes on when the share menu of one never answers", async () => {
+    let answer!: (r: Response) => void; phone(IPHONE, true); share.mockReturnValueOnce(new Promise(() => {}));
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((done) => { answer = done; })));
+    render(<ExportCard />); fireEvent.click(screen.getByRole("button", { name: "Download your data" }));
+    const all = screen.getByRole<HTMLButtonElement>("button", { name: "Download all my data" }), meals = screen.getByRole<HTMLButtonElement>("button", { name: "Download meals CSV" });
+    fireEvent.click(all); await settle(); expect(meals.disabled).toBe(true);
+    answer(new Response('{"data":{},\n"complete":true,"missing":[]}')); await settle(); await settle();
+    expect([share.mock.lastCall![0].files[0].name, meals.disabled]).toEqual(["jados-my-data.json", false]);
+    fireEvent.click(meals); await settle(); expect(all.disabled).toBe(true);
   });
   it("keeps the file from the next person on this phone", async () => {
     phone(IPHONE, true); refuse("AbortError"); await get(); bindAccount("22222222-2222-4222-8222-222222222222"); await tapSave();
