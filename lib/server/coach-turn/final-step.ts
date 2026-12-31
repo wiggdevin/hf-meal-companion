@@ -41,6 +41,7 @@ import { claimsPlanChange, hasWorkout, mayMeanThePlan } from "@/lib/server/coach
 import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
 import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, withoutBuying } from "@/lib/server/coach-turn/buy-claim";
 import { mayPropose } from "@/lib/server/coach-turn/reply";
+import { withoutEarlyList } from "@/lib/server/coach-turn/early-list";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
@@ -164,7 +165,8 @@ export async function settleFinalStep(
   const skips = gateSkips({ actions: policy.actions, userText: turn.question, lastCoachMessage: env.lastCoachMessage ?? null,
     previewedThisTurn: state.toolCalls.some((c) => c.name === "preview_skip") });
   const series = markSeries(skips.actions, kit.blocks.today, context?.day.date === kit.blocks.today ? context.day.slots.flatMap((s) => (s.state === "eaten" ? [s.slot] : [])) : []);
-  state.actions = series.actions;
+  const list = withoutEarlyList(series.actions);
+  state.actions = list.actions;
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,
     amounts: (text) => withLoggedAmounts(text, pendingActions, policy.actions),
     items: logItemsOf(policy.actions, context), mealTitles: plannedMealTitles(policy.actions),
@@ -173,7 +175,7 @@ export async function settleFinalStep(
   state.recipeRefusals = policy.recipeRefusals;
   state.actionClarifications = [
     ...grounded.clarifications.map((l) => l === GUT_CARD_TAP && !gutCardShown ? GUT_CARD_ABSENT : l),
-    ...series.said, ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
+    ...series.said, ...list.said, ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
   ];
   const reply = sanitiseReply(finalStep.text), actions = state.actions;
   const claimsAnyWrite = claimsSkip(reply) || claimsAction(reply) || claimsListMark(reply);

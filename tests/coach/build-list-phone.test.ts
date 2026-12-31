@@ -26,10 +26,11 @@ const mk = (id: string, name: string, over: Partial<ShoppingLine> = {}): Shoppin
 const plan = { parts: [] as PlannedPart[], liked: [] as LikedFood[], pantry: [] as HomeStock[], asked: [] as number[], holds: [] as boolean[] };
 
 type Call = { method: string; url: string; body: Record<string, unknown> };
-const server = { period: null as null | Record<string, unknown>, lines: [] as ShoppingLine[], enabled: true, complete: true, calls: [] as Call[], before: (_c: Call): void => undefined, lose: (_c: Call): boolean => false };
+const server = { period: null as null | Record<string, unknown>, last: [] as Record<string, unknown>[], lines: [] as ShoppingLine[], enabled: true, complete: true, calls: [] as Call[], before: (_c: Call): void => undefined, lose: (_c: Call): boolean => false };
 const names = () => server.lines.map((l) => l.name), writes = () => server.calls.filter((c) => c.method !== "GET");
 function answer({ url, method, body }: Call): Response {
   if (url === "/api/recipes/access") return jsonRes({ enabled: server.enabled });
+  if (method === "GET" && url === "/api/shopping/periods") return jsonRes({ periods: [...(server.period ? [server.period] : []), ...server.last] });
   if (method === "GET") return url.startsWith("/api/shopping/periods?") ? jsonRes({ periods: server.period ? [server.period] : [] })
     : server.period ? jsonRes({ period: server.period, lines: server.lines, purchaseWindows: [], readComplete: server.complete }) : jsonRes({ error: "not_found" }, 404);
   if (method === "POST" && url.endsWith("/periods")) { server.period = { id: "p1", revision: 1, status: "active", ...(body.period as object) }; return jsonRes({ period: server.period }, 201); }
@@ -47,7 +48,7 @@ const undo = (out: Awaited<ReturnType<typeof done>>) => undoBuildList(out.token 
 beforeEach(() => {
   localStorage.clear(); unbindAccount(); bindAccount(TEST_USER); withWebLocks();
   Object.assign(plan, { parts: [part("Chicken breast, roasted", { qty: 8 }), part("Rice, white, cooked"), part("Eggs", { qty: 2, unit: "whole" })], liked: [], pantry: [], asked: [], holds: [] });
-  Object.assign(server, { period: null, lines: [], enabled: true, complete: true, calls: [], before: () => undefined, lose: () => false });
+  Object.assign(server, { period: null, last: [], lines: [], enabled: true, complete: true, calls: [], before: () => undefined, lose: () => false });
   readWeek.mockReset().mockImplementation(async (): Promise<Omit<WeekKnown, "today" | "propose">> => ({ parts: async (days) => { plan.asked = [...plan.asked, days]; return plan.parts; }, liked: plan.liked, avoid: ["Shrimp"], pantry: plan.pantry, metric: false, holds: async () => plan.holds.shift() ?? true }));
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
     const call = { url, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {} }; server.calls = [...server.calls, call]; server.before(call);
@@ -62,23 +63,36 @@ describe("the list from the plan", () => {
     const out = await done({ days: 5, people: 3 });
     expect([plan.asked, server.period]).toMatchObject([[5], { startDate: TODAY, endDate: "2026-10-06", people: 3 }]);
     expect(new Set(names())).toEqual(new Set(["Chicken breast", "Eggs", "Rice, white"])); expect(server.lines.find((l) => l.name === "Eggs")).toMatchObject({ note: "About 6 · 1 meal", purchaseConversionStatus: "estimated" });
-    expect(out.notices).toEqual([expect.stringMatching(/^3 foods for the next 5 days: .*Eggs/)]);
+    expect(out.notices).toEqual([expect.stringMatching(/^3 foods for the next 5 days, for 3 people: .*Rice \(white\)/)]);
     expect(await undo(out)).toBeUndefined(); expect(names()).toEqual([]); expect(await undo(out)).toBeUndefined();
   });
   it("adds to the list that is open only what is not on it or at home, for as many people as it is for", async () => {
     open(mk("e", "eggs")); plan.pantry = [{ name: "White rice", grams: null, fresh: true, cooked: false }, { name: "Rice, white", grams: null, fresh: true, cooked: false }];
     plan.parts = [...plan.parts, part("Oat milk", { mark: UNKNOWN }), part("Peanuts", { mark: BLOCKED }), part("Shrimp")];
     const out = await done(); expect(names()).toEqual(["eggs", "Chicken breast"]); expect(server.lines[1].note).toBe("About 1 lb cooked · 1 meal");
-    expect(out.notices).toEqual(["1 food for the next 7 days: Chicken breast.", "1 food was on your list already.", "You have Rice, white at home, so I left it off. Check that it is enough.",
+    expect(out.notices).toEqual(["1 food for the next 7 days, for 2 people: Chicken breast.", "1 food was on your list already.", "You have Rice (white) at home, so I left it off. Check that it is enough.",
       "I could not check Oat milk against your food rules, so I left it off. You can add it on the Shop page.", "2 foods that your food rules exclude are not on it."]);
     expect((out.token as { lines: object[] }).lines).toHaveLength(1);
   });
   it("adds nothing twice when it is asked again", async () => {
     await done(); const again = await done(); expect(names()).toHaveLength(3); expect(again).toEqual({ status: "applied", notices: ["Nothing to add for the next 7 days.", "3 foods were on your list already."] });
   });
-  it("offers foods they like when the plan has no meals, and says when there is nothing", async () => {
-    plan.parts = []; plan.liked = [like("Salmon")]; expect((await done()).notices).toEqual(["1 food to start with: Salmon.", "Your plan has no meals to shop for, so I looked at foods that you like."]);
-    plan.liked = []; server.lines = []; expect(await apply()).toEqual({ status: "failed", reason: "Your plan has no meals to shop for, and I found no foods that you like yet. Plan a meal first." });
+  it("names foods they like when the plan has nothing to buy, and adds none", async () => {
+    const none = "Your plan has nothing to put on your list for the next 7 days, so I added nothing.";
+    plan.parts = [part("Peanuts", { mark: BLOCKED })]; plan.liked = [like("Salmon"), like("Milk, whole")]; const out = await done();
+    expect(out.notices).toEqual([none, expect.stringMatching(/^You like (?:Salmon and Milk \(whole\)|Milk \(whole\) and Salmon)\. Tell me which of them you want on it\.$/)]);
+    plan.liked = [{ ...like("Oats"), why: "starter" }]; expect((await done()).notices).toEqual([none, "Oats suits your food rules. Tell me which of them you want on it."]);
+    plan.parts = []; plan.liked = []; expect(await apply()).toEqual({ status: "applied", notices: [none, "Plan a meal first, and then ask me again."] }); expect(writes()).toEqual([]);
+  });
+  it("leaves a finished list as it is, and starts a new one for as many people", async () => {
+    open(mk("e", "Eggs", { checked: true }), mk("c", "Chicken breast", { checked: true })); const out = await done();
+    expect(writes()[0]).toMatchObject({ url: "/api/shopping/periods", body: { period: { startDate: TODAY, endDate: "2026-10-08", people: 2 } } }); expect((out.token as { lines: object[] }).lines).toHaveLength(3);
+    Object.assign(server, { period: null, lines: [], last: [{ id: "p0", startDate: "2026-09-24", endDate: "2026-09-30", people: 4, revision: 1, status: "active" }] });
+    expect((await done()).notices![0]).toMatch(/^3 foods for the next 7 days, for 4 people: /);
+  });
+  it("sees a food that they add while the plan is read", async () => {
+    open(); const parts = plan.parts; readWeek.mockImplementationOnce(async () => ({ parts: async () => { server.lines = [mk("own", "Eggs")]; return parts; }, liked: [], avoid: [], pantry: [], metric: false, holds: async () => true }));
+    const out = await done(); expect(names().filter((n) => n === "Eggs")).toHaveLength(1); await undo(out); expect(names()).toEqual(["Eggs"]);
   });
 });
 
@@ -99,6 +113,16 @@ describe("when something changes or fails", () => {
     const out = await done(); expect(new Set(names())).toEqual(new Set(["Chicken breast", "Rice, white"])); expect(out.notices).toContain("Eggs did not save. Ask me again to add it."); expect(out.notices![0]).toMatch(/^2 foods /);
     server.lose = () => false; await undo(out); expect(names()).toEqual([]);
     server.before = (c) => { if (c.method === "POST") throw new TypeError("Failed to fetch"); }; expect(await apply()).toEqual({ status: "failed", reason: "Your list did not save. Check your connection, and try again. Nothing is added twice." });
+  });
+  it("does not take a food that they added themselves for one of its own", async () => {
+    open(); server.before = (c) => { if ((c.body.line as { name?: string } | undefined)?.name !== "Eggs") return; server.lines = [...server.lines, mk("own", "Eggs")]; throw new TypeError("Failed to fetch"); };
+    const out = await done(); expect(out.notices).toContain("Eggs did not save. Ask me again to add it."); server.before = () => undefined; await undo(out); expect(names()).toEqual(["Eggs"]);
+  });
+  it("says that it does not know, when the answers and the list are lost", async () => {
+    open(); let posts = 0; server.lose = (c) => (c.method === "POST" && (posts += 1) > 1) || (posts > 0 && c.method === "GET");
+    expect((await done()).notices).toContainEqual(expect.stringMatching(/ and .* may not have saved\. Look at your list, and ask me again if they are missing\.$/)); expect(names()).toHaveLength(3);
+    posts = 1; server.lose = (c) => c.method === "POST" || (server.lines.length > 0 && c.method === "GET"); server.lines = [];
+    expect(await apply()).toMatchObject({ status: "failed", reason: expect.stringContaining("I could not see if your list saved.") }); expect(names()).toHaveLength(3);
   });
   it("Undo leaves a food that they ticked or changed since, and can be tried again", async () => {
     const out = await done(); server.lines = server.lines.map((l) => (l.name === "Eggs" ? { ...l, checked: true, revision: 2 } : l));
