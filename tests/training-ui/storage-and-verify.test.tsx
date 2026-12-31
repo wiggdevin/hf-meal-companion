@@ -210,6 +210,13 @@ describe("slow and failing storage", () => {
     await lift(); await prep(); const write = holding("set_complete");
     await tap("Complete set 1"); await settled(); await mid(); await write.release(); await check();
   });
+  it("figures typed while the left side is being stored are for the right side, and a side picked by hand meanwhile stays", async () => {
+    await lift("Split squat"); type("Reps", "8"); let write = holding("set_complete");
+    await tap("Complete set 1, left"); await settled(); type("Reps", "7"); await write.release();
+    await button("Complete set 1, right"); expect(inputVal("Reps")).toBe("7"); clock(1); await tap("Complete set 1, right"); await button("Complete set 2, left");
+    clock(2); await tap("Bodyweight, sides and rest"); write = holding("set_complete"); await tap("Complete set 2, left"); await settled(); await tap("Both"); await write.release();
+    await button("Complete set 1"); expect((await sets()).map((s) => [s.side, s.reps])).toEqual([["left", 8], ["right", 7], ["left", 7]]);
+  });
   it.each([
     ["leaves nothing of a completed set when write fails, and the next tap records it whole",
       async () => { await lift(); await figures("60", "5"); }, "set_complete", "Complete set 1",

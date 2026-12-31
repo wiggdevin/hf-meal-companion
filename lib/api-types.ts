@@ -1,9 +1,10 @@
 import type { ActivityLevel, Goal, KcalMinSource, Macros, TargetRevision, TargetSource, TargetWeightSource } from "@/lib/types";
 import type { ActivityContextV1 } from "@/lib/activity/summary";
-export const WEIGHT_TREND_SERIES_DAYS = 21;
+export const WEIGHT_TREND_SERIES_DAYS = 90;
 export type ExpenditureResponse = {
   status: "burn_in" | "held" | "estimating" | "blocked";
   localDate: string; tdeeKcal: number | null; weightTrendKg: number | null;
+  /** One value for each day, the last one on `localDate`. */
   weightTrendSeriesKg?: (number | null)[]; confidence: number;
   intakeCompleteness: number; qualifiedDays: number; weighInCount: number;
   reason: string | null; engineVersion: string; activityContext?: ActivityContextV1;

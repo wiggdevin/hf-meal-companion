@@ -165,7 +165,7 @@ describe("R3 actual final and tool shapes", () => {
     expect(corpus.length).toBeGreaterThanOrEqual(600);
     for (const text of corpus) {
       expect(mayReachJev(text), text).toBe(false);
-      if (localAvoidCommand(text)) expect(text).toMatch(/^I can't do [a-z]+ anymore[.!]?$/i);
+      if (localAvoidCommand(text)) expect(text).toMatch(/^I (?:can't do [a-z]+ anymore|(?:(?:don't|never) eat|stopped eating) [a-z]+)[.!]?$/i);
     }
   });
 });

@@ -78,6 +78,9 @@ describe("the household card", () => {
     await waitFor(() => expect(container.textContent).toContain(text));
     expect(screen.queryByRole("button", { name: "Buy the household plan" }) !== null).toBe(shown.role !== "member" && shown.offer);
     expect(screen.queryByRole("button", { name: "Make an invitation" })).toBeNull();
+    // Only an active seat opens the report here. A payer finds the link on the membership card.
+    expect(screen.queryByRole("link", { name: "Open your four-week report" })?.getAttribute("href") ?? null)
+      .toBe(shown.role === "member" && shown.active ? "/reports/advanced" : null);
   });
 
   it("joins with a code, and leaves only after a question", async () => {

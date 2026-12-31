@@ -4,6 +4,8 @@ const LIST = "(?:your|the)\\s+(?:favou?red|favou?rites|eats|avoid)(?:\\s+list)?"
 const CONFIRMATION = new RegExp(`^\\W*(?:(?:done|got it|sure|okay|ok|all set)\\W+)?(?:i(?:'ve|’ve| have|'m|’m| am)?\\s+)?(?:just\\s+)?(?:now\\s+)?(?:added|adding|put|putting|marked|marking|moved|moving|removed|removing|took|taking|taken)\\s+(?:(?:and|&|,|both|also|back)\\s*)*(?:on|to|onto|from|off|off of|back on|back to)\\s+${LIST}(?:\\s+and\\s+removed\\s+(?:it|them)\\s+from\\s+${LIST})?\\W*$`, "i");
 const STATE = new RegExp(`^\\W*(?:(?:and|&|,|both)\\s*)*(?:is|are)\\s+(?:now\\s+)?(?:back\\s+)?(?:on|off)\\s+(?:of\\s+)?${LIST}(?:\\s+now)?\\W*$`, "i");
 const NO_LONGER = new RegExp(`^\\W*(?:is|are)\\s+(?:now\\s+)?no\\s+longer\\s+(?:favou?red|on\\s+${LIST})\\W*$`, "i");
+/** A food that leaves Avoid waits for a tap, and the prompt asks for these words: "Paella is ready to come off your Avoid list." */
+const READY = new RegExp(`^\\W*(?:(?:and|&|,|both)\\s*)*(?:is|are)\\s+(?:now\\s+)?ready\\s+to\\s+(?:(?:come|go|be\\s+taken)\\s+off|be\\s+removed\\s+from|leave)\\s+(?:of\\s+)?${LIST}\\W*$`, "i");
 const escape = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 type ActionLike = { kind: string; name?: unknown };
 
@@ -26,9 +28,9 @@ export function withoutListMarkConfirmations(text: string, actions: readonly Act
   return text.split(/(?<=[.!?])\s+/).filter((sentence) => {
     if (!items.test(sentence)) return true;
     items.lastIndex = 0; const rest = sentence.replace(items, " ").replace(/\s+/g, " ").trim();
-    if (!(CONFIRMATION.test(rest) || STATE.test(rest) || NO_LONGER.test(rest))) return true;
+    if (!(CONFIRMATION.test(rest) || STATE.test(rest) || NO_LONGER.test(rest) || READY.test(rest))) return true;
     const primary = rest.split(/\band removed\b/i)[0], target = /\bavoid\b/i.test(primary) ? "avoid" : "eats";
-    const op = /\b(?:removed|removing|took|taking|taken|off|no longer)\b/i.test(primary) ? "remove_from" : "add_to";
+    const op = /\b(?:removed|removing|took|taking|taken|off|leave|no longer)\b/i.test(primary) ? "remove_from" : "add_to";
     const mirror = /\band removed\b(.+)$/i.exec(rest), mirrorValid = !mirror || (op === "add_to" && (/\bavoid\b/i.test(mirror[1]) ? "avoid" : "eats") !== target);
     const matching = new Set(listMarkNames(actions.filter((a) => a.kind === `${op}_${target}`)).map((n) => n.toLowerCase()));
     items.lastIndex = 0;

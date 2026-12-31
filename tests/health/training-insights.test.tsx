@@ -33,6 +33,10 @@ describe("training insights", () => {
       expect.objectContaining({ exercise: "Bench press", latestBestLoad: 135, unit: "lb", loadDelta: 0, repsDelta: 2, direction: "up" }),
     ]]);
   });
+  it("counts a set for each side once", () => {
+    const sided = (["left", "right", "left", "right"] as const).map((side) => makeSet({ exercise: "Split squat", load: null, unit: null, side }));
+    expect(summarize({ sessions: [loc({ sets: [...sided, makeSet({ load: null, unit: null })] })], recent: [] }, NOW)).toMatchObject({ completedSets: 3, volumeKg: null });
+  });
   it("adds the workouts of the log, and says for how many a figure is known", () => {
     const at = (day: number, over: object) => makeWorkoutRow({ start: `2027-03-${day}T10:00:00.000Z`, end: `2027-03-${day}T10:30:00.000Z`, activeKcal: null, ...over });
     const logged = [at(13, { modality: "endurance", distanceM: 5000 }), at(12, { modality: "endurance", title: "Easy run", activeKcal: 300 }), at(11, { modality: "recovery" }), at(10, {}), at(1, {})];
