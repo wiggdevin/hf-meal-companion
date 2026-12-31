@@ -1,5 +1,5 @@
 "use client";
-import type { IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import type { IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow, ShoppingSource } from "@/lib/shopping/types";
 import { AccountChanged, accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { defaultShoppingDraft, type ShoppingDraft, type ShoppingLinePatch, type ShoppingPreviewInput } from "@/lib/shopping/contracts";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
@@ -106,8 +106,9 @@ export async function patchShoppingLine(line: ShoppingLine, change: ShoppingLine
     jsonInit("PATCH", { expectedRevision: line.revision, requestId: crypto.randomUUID(), patch }), "commit", account)).line);
 }
 /** `suggested`: the app proposed it. The taste history counts only foods the person added themselves.
+ * `sources`: the recipe that it is for.
  * `identity`: the food's record, so that the food rules read about the food itself on the list, not about its name. */
-export type ManualLineExtra = { note?: string | null; storePlaceId?: string | null; suggested?: boolean; identity?: IngredientIdentity | null };
+export type ManualLineExtra = { note?: string | null; storePlaceId?: string | null; suggested?: boolean; identity?: IngredientIdentity | null; sources?: ShoppingSource[] };
 export async function addManualShoppingLine(
   periodId: string, name: string, requestId: string, account?: AccountHandle, extra?: ManualLineExtra,
 ): Promise<ShoppingLine> {
@@ -119,7 +120,7 @@ async function postManualLine(
   const line: Omit<ShoppingLine, "id" | "periodId" | "revision"> = {
     origin: "manual", name, identity: extra.identity ?? null, category: "manual", needGrams: null,
     confirmedStockGrams: null, buyGrams: null, packageGrams: null,
-    purchaseConversionStatus: extra.suggested ? "estimated" : "unknown", sources: [], pinned: false, checked: false,
+    purchaseConversionStatus: extra.suggested ? "estimated" : "unknown", sources: extra.sources ?? [], pinned: false, checked: false,
     note: extra.note ?? null, ...(extra.storePlaceId ? { storePlaceId: extra.storePlaceId } : {}),
   };
   const result = await shoppingRequest<{ line: ShoppingLine; created?: boolean }>(
