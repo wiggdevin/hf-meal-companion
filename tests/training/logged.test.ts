@@ -16,6 +16,12 @@ describe("what a workout of the log can count as", () => {
     expect([named("Easy run"), named("Morning jog"), named("Recovery run", "recovery"), named("Track sprints", "hiit"), named("Spin class"), named("Bike to work")]).toEqual(["run", "run", "run", "run", "ride", "ride"]);
     expect([named("Swim"), named("Dog walk"), named("Rowing"), named("Yoga", "recovery"), named("Tennis", "other"), named("Circuits", "hiit")]).toEqual(Array(6).fill(undefined));
   });
+  it("takes the sport that a name tells before a word that goes with many, and no other sport for a run", () => {
+    const named = (title: string, modality: Workout["modality"] = "endurance", km: number | null = null) => kindOf(run(km, { title, modality }));
+    expect([named("Treadmill walk"), named("Swim sprints", "hiit"), named("Bike sprints", "hiit"), named("Treadmill"), named("Half marathon")]).toEqual([undefined, undefined, "ride", "run", "run"]);
+    expect([named("Soccer"), named("Kickboxing class"), named("Tennis with friends")]).toEqual([undefined, undefined, undefined]);
+    expect([named("Cardio"), named("Zone 2"), named("Easy 5k"), named("Morning workout"), named("Riverside loop", "endurance", 5)]).toEqual([null, null, null, null, null]);
+  });
   it("says where it came from, and nothing the log does not know", () => {
     expect([on("10:00", 5), on("10:00", 5, { source: "manual" }), on("10:00", 5, { source: "unknown" })].map(sourceText)).toEqual(["From Apple Health", "Added by you", "From another app"]);
     expect([loggedName(run(5)), loggedName(run(5, { title: "Parkrun" }))]).toEqual(["Cardio", "Parkrun"]);
@@ -35,6 +41,10 @@ describe("every workout once", () => {
   });
   it("takes a hand log, or a second app, with the same workout for that workout", () => {
     expect(ids(run(5, { id: "hand", source: "manual" }), run(5, { id: "watch" }), run(5, { id: "app" }))).toEqual(["watch"]);
+  });
+  it("leaves a recording of a few minutes off the calendar, and gives a lift no distance", () => {
+    expect(withLogged([], [on("10:00", 1), on("12:00", 4, { modality: "endurance" })])).toEqual([]);
+    expect(withLogged([], [on("10:00", 5, { distanceM: 400 }), on("12:00", 30, { modality: "endurance", distanceM: 0 })]).map((t) => [t.kind, t.minutes, t.distanceM])).toEqual([["lift", 5, null], [null, 30, null]]);
   });
   it("puts a workout on the day it began, where it began", () => {
     const [late] = withLogged([], [on("16:00", 90, { tz: "Asia/Tokyo" })]); expect(late).toMatchObject({ date: "2027-03-11", kind: "lift", name: null, minutes: 90, lifts: null, logged: "From Apple Health" });
