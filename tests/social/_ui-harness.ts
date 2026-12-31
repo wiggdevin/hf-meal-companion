@@ -48,7 +48,7 @@ export function makeClub(overrides: Partial<SocialClubView> = {}): SocialClubVie
       id: "22222222-2222-4222-8222-222222222299", clubId: "11111111-1111-4111-8111-111111111199",
       title: "10 steady sessions", summary: "Consistency over speed", metricKind: "sessions",
       startsOn: "2026-12-12", endsOn: "2026-12-26", createdByHandle: "peer_cook",
-      participantCount: 3, joined: false, createdAt: "2026-12-12T08:00:00.000Z",
+      target: null, participantCount: 3, joined: false, createdAt: "2026-12-12T08:00:00.000Z",
     }],
     createdAt: "2026-12-10T08:00:00.000Z", ...overrides,
   };
@@ -64,6 +64,7 @@ export type FetchHandlers = {
   clubsPost?: (body: Record<string, unknown>) => Response | Promise<Response>;
   postsPost?: (body: Record<string, unknown>) => Response | Promise<Response>;
   postDelete?: (url: string) => Response | Promise<Response>;
+  postPatch?: (url: string, body: Record<string, unknown>) => Response | Promise<Response>;
   uploadUrlPost?: (body: Record<string, unknown>) => Response | Promise<Response>;
   interactPost?: (url: string, body: Record<string, unknown>) => Response | Promise<Response>;
   adaptGet?: (url: string) => Response | Promise<Response>;
@@ -96,6 +97,7 @@ export function mockSocialFetch(handlers: FetchHandlers = {}, defaults?: { me?: 
     if (url.startsWith("/api/social/clubs") && method === "POST" && handlers.clubsPost) return handlers.clubsPost(body);
     if (url === "/api/social/posts" && method === "POST" && handlers.postsPost) return handlers.postsPost(body);
     if (url.startsWith("/api/social/posts/") && method === "DELETE" && handlers.postDelete) return handlers.postDelete(url);
+    if (url.startsWith("/api/social/posts/") && method === "PATCH" && handlers.postPatch) return handlers.postPatch(url, body);
     if (url === "/api/social/media/upload-url" && method === "POST") {
       return handlers.uploadUrlPost
         ? handlers.uploadUrlPost(body)
