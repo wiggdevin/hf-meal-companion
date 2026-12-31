@@ -89,8 +89,10 @@ async function postOnce(h: AccountHandle, request: WeighInRequest, opts: WeighIn
     timer = setTimeout(() => { deadline.abort(); resolve(TIMED_OUT); }, opts.timeoutMs ?? POST_TIMEOUT_MS);
   });
   let res: Response | typeof TIMED_OUT, replacedKg: unknown;
+  const heard = { ok: false };
   const ask = async () => {
     const answer = await accountFetch(h, ENDPOINT, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request), signal: deadline.signal }, { fetchImpl: opts.fetchImpl ?? fetch });
+    heard.ok = answer.ok;
     if (answer.ok) replacedKg = await accountJson<{ replacedKg?: unknown } | null>(h, answer).then((b) => b?.replacedKg, (e: unknown) => { rethrowAccountChanged(e); });
     return answer;
   };
@@ -100,17 +102,27 @@ async function postOnce(h: AccountHandle, request: WeighInRequest, opts: WeighIn
   finally { clearTimeout(timer); }
   assertCurrent(h);
   if (res !== TIMED_OUT && await isWeightChanged(h, res)) return { kind: "changed" };
+  // The server has it, only the rest of the answer is late. Sent again, it could go over a newer one.
+  if (res === TIMED_OUT && heard.ok) return { kind: "ok" };
   if (res === TIMED_OUT || (!res.ok && res.status !== 422)) return { kind: "retry" }; // only 422 is final
   if (res.ok) return { kind: "ok", ...(typeof replacedKg === "number" && replacedKg > 0 ? { replacedKg } : {}) };
   const message = await accountJson(h, res).then((b: unknown) => (b as { message?: string }).message).catch(() => undefined);
   return { kind: "refused", message: message ?? "Could not save that weight." };
 }
 
+/** A card's weight that is on its way now. The drain leaves it: sent first by the drain, it would be what the card's own request replaces. */
+const sending = new Set<PendingWeighIn>();
+const isSending = (entry: PendingWeighIn) => [...sending].some((e) => sameRecord(e, entry));
 export async function saveWeighIn(localDate: string, lb: number, opts: WeighInOptions = {}): Promise<string | null> {
   writes += 1;
   const request: WeighInRequest = { localDate, lb, tz: zone(opts), ...(opts.over ? { over: opts.over } : {}) };
   const h = opts.account ?? accountHandle();
   const entry: PendingWeighIn = { userId: h.userId, request };
+  if (opts.onReplaced) sending.add(entry);
+  try { return await sendNow(h, entry, opts); } finally { sending.delete(entry); }
+}
+async function sendNow(h: AccountHandle, entry: PendingWeighIn, opts: WeighInOptions): Promise<string | null> {
+  const { request } = entry;
   // Write-ahead so lost answers keep newest intent. `stored` is false when the phone could not keep it.
   const stored = await withPendingLock(async () => {
     await writePendingWeighIns(h, [...await readPendingWeighIns(h), entry]);
@@ -146,7 +158,7 @@ export const onlyOver = (h: AccountHandle, localDate: string, lb: number, over: 
   updatePending(h, (list) => list.map((e) => (e.userId === h.userId && e.request.localDate === localDate && e.request.lb === lb && !e.request.over ? { ...e, request: { ...e.request, over } } : e)));
 
 const inFlight = new Map<string, Promise<DrainResult>>();
-export function __resetWeighInDrain(): void { inFlight.clear(); pendingLock = Promise.resolve(); }
+export function __resetWeighInDrain(): void { inFlight.clear(); sending.clear(); pendingLock = Promise.resolve(); }
 export function resetWeighInDrains(): void { inFlight.clear(); }
 
 export async function drainWeighIns(h: AccountHandle, opts: WeighInOptions = {}): Promise<DrainResult> {
@@ -175,7 +187,7 @@ async function runDrain(h: AccountHandle, opts: WeighInOptions): Promise<DrainRe
   let posted = 0;
   const changed: string[] = [];
   for (const entry of newestPerDay(mine).slice(0, DRAIN_PER_RUN)) {
-    if (!(await stillNewest(h, entry)) || !isCurrent(h)) continue;
+    if (isSending(entry) || !(await stillNewest(h, entry)) || !isCurrent(h)) continue;
     const result = await post(h, entry.request, opts);
     if (!isCurrent(h)) break;
     if (result.kind === "retry") continue;
@@ -184,5 +196,5 @@ async function runDrain(h: AccountHandle, opts: WeighInOptions): Promise<DrainRe
     if (result.kind === "changed") changed.push(entry.request.localDate);
     await updatePending(h, (list) => (result.kind === "ok" ? retireThrough(list, entry) : retireOnly(list, entry)));
   }
-  return { posted, pending: (await readPendingWeighIns(h)).filter((e) => e.userId === h.userId).length, ...(changed.length ? { changed } : {}) };
+  return { posted, pending: (await readPendingWeighIns(h)).filter((e) => e.userId === h.userId && !isSending(e)).length, ...(changed.length ? { changed } : {}) };
 }

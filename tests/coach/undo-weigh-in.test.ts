@@ -50,9 +50,9 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 let n = 0;
 /** The token as the chat keeps it (JSON), so nothing here depends on a live object. */
-async function log(kg: number) {
+async function log(kg: number, more: object = {}) {
   const token = expectAppliedToken(await applyLogWeight(
-    { kind: "log_weight", actionId: `w-${n += 1}`, flagged: [], date: DATE, kg }, { tz: "UTC", fetchImpl }), "log_weight");
+    { kind: "log_weight", actionId: `w-${n += 1}`, flagged: [], date: DATE, kg }, { tz: "UTC", fetchImpl, ...more }), "log_weight");
   return { ...(JSON.parse(JSON.stringify(token)) as typeof token), fetchImpl };
 }
 const held = () => ({ phone: getDay(DATE)?.weightLb ?? null, server: server.weights.get(DATE) ?? null });
@@ -300,6 +300,40 @@ describe("Undo of a coach weigh-in", () => {
     it("keeps the exact weight of this phone when the server has the same grams", async () => {
       await log(58.1234);
       expect((await log(WRONG_KG)).previousLb).toBe(58.1234 * LB_PER_KG);
+    });
+    it.each([["none", null], ["the other phone's", EARLIER]])("gives back what was there when a sync sends the queue at the same moment: %s", async (_label, was) => {
+      if (was) server.weights.set(DATE, was);
+      let first = true;
+      const racing = (async (...args: Parameters<typeof fetch>) => {
+        if (first) { first = false; await drainWeighIns(accountHandle(), { tz: "UTC", fetchImpl }); }
+        return fetchImpl(...args);
+      }) as typeof fetch;
+      const card = await log(WRONG_KG, { fetchImpl: racing });
+      expect(card.previousLb).toBe(was);
+      await undoLogWeight(card);
+      expect(held()).toEqual(both(was));
+    });
+    it.each([["arrived", true, null], ["did not arrive", false, EARLIER]])("does not give back the card's own weight when the page closed before the answer, and the first request %s", async (_label, arrived, back) => {
+      server.weights.set(DATE, EARLIER);
+      let sent = false;
+      void log(WRONG_KG, { fetchImpl: (async (...args: Parameters<typeof fetch>) => { if (arrived) await fetchImpl(...args); sent = true; return new Promise<Response>(() => {}); }) as typeof fetch });
+      await vi.waitFor(() => { expect(sent).toBe(true); });
+      __resetWeighInDrain();
+      const card = await log(WRONG_KG, { again: true });
+      expect(card.previousLb).toBe(back);
+      await undoLogWeight(card);
+      expect(held()).toEqual(both(back));
+    });
+    it("gives it back too when an Undo of this phone still waits", async () => {
+      updateDay(DATE, { weightLb: 129 }); server.weights.set(DATE, 129);
+      const first = await log(WRONG_KG);
+      server.beforeWrite = async () => { server.online = false; throw new TypeError("Failed to fetch"); };
+      await expect(undoLogWeight(first)).rejects.toThrow(KEPT);
+      expect((await waiting()).weights).toHaveLength(1);
+      server.online = true; server.weights.set(DATE, EARLIER);
+      const card = await log(90);
+      await undoLogWeight(card);
+      expect(held()).toEqual(both(EARLIER));
     });
     it("goes by this phone when the server does not say it", async () => {
       server.old = true; server.weights.set(DATE, 129); updateDay(DATE, { weightLb: 129 });
