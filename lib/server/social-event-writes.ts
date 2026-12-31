@@ -12,7 +12,7 @@ const YEAR_MS = 366 * 86_400_000, MOST_PLANNED = 5;
 const NOT_IN = "Join this club before you plan an event.";
 const notFound = () => fail404("event_not_found", "This event is no longer there.");
 const readEvent = async (admin: SupabaseClient, id: string) =>
-  (await mustData(soc(admin, "club_events").select(EVENT_COLS).eq("id", id).maybeSingle(), "Could not load the event.") ?? null) as EventRow | null;
+  (await mustData(soc(admin, "club_events").select(EVENT_COLS).eq("id", id).eq("is_active", true).maybeSingle(), "Could not load the event.") ?? null) as EventRow | null;
 
 /** The club as this member sees it. Refuses who is not in it, and a club that is closed to them. */
 async function enter(admin: SupabaseClient, me: Member, clubId: string, message: string) {
@@ -40,14 +40,14 @@ export async function createEvent(admin: SupabaseClient, me: Member, input: {
     if (!(starts > now) || starts > now + YEAR_MS) throw new HttpError(400, "invalid_start", "Choose a time that is still to come, at most a year from now.");
     const checkOthers = async (most: number) => {
       const planned = (await mustData(soc(admin, "club_events").select("id").eq("club_id", input.clubId).eq("created_by", me.publicProfileId)
-        .is("cancelled_at", null).gte("starts_at", new Date(now).toISOString()).limit(most + 1), "Could not check your other events.") ?? []) as unknown[];
+        .eq("is_active", true).is("cancelled_at", null).gte("starts_at", new Date(now).toISOString()).limit(most + 1), "Could not check your other events.") ?? []) as unknown[];
       if (planned.length > most) throw new HttpError(409, "too_many_events", `You already have ${MOST_PLANNED} events planned in this club. Cancel one first.`);
     };
     await checkOthers(MOST_PLANNED - 1);
     const [title, place, note] = [input.title.trim(), input.place.trim(), (input.note ?? "").trim()];
     await moderateAndAuditText(admin, { subjectType: "post", subjectId: id, text: [title, place, note].filter(Boolean).join("\n"), kind: "post", userId: me.userId });
     const { data, error } = await soc(admin, "club_events").insert({ id, club_id: input.clubId, title, place, note, starts_at: new Date(starts).toISOString(),
-      time_zone: input.timeZone, created_by: me.publicProfileId, cancelled_at: null, created_at: new Date(now).toISOString() }).select(EVENT_COLS).single();
+      time_zone: input.timeZone, created_by: me.publicProfileId, is_active: true, cancelled_at: null, created_at: new Date(now).toISOString() }).select(EVENT_COLS).single();
     row = !error ? data as EventRow | null : errCodeOf(error) === "23505" ? await readEvent(admin, id) : null;
     if (!row) throw fail503("Could not plan the event.");
     // Since the checks above, the member can be out of the club, and another request of theirs can be saved.

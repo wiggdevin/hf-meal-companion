@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { errMsg } from "@/lib/server/log-shared";
 import { fail404, mimeOfPath, mustData, mustOk, signSocialMediaUrl, soc, socAll, socByKeys, socChunked } from "@/lib/server/social-store";
+import { workoutLines, type SharedWorkout } from "@/lib/social/workout";
 import type { ModerationReportReason, ModerationReportStatus, ModerationReportTargetKind, ReviewAction, ReviewItem,
   ReviewList } from "@/lib/social/types";
 
@@ -28,11 +29,15 @@ const REASONS: Record<ModerationReportReason, string> = {
 };
 /** Where each kind lives, who made it, and the one column that hides it. */
 const PLACES: Record<Kind, Place> = {
-  post: { table: "posts", id: "id", owner: "author_profile_id", cols: "caption,city,tags,recipe_payload,media_path,poster_path,status", title: "Post",
+  post: { table: "posts", id: "id", owner: "author_profile_id", cols: "caption,city,tags,recipe_payload,workout,media_path,poster_path,status", title: "Post",
     hide: { column: "status", up: "published", down: "rejected" } },
   comment: { table: "comments", id: "id", owner: "author_profile_id", cols: "body,status", title: "Comment",
     hide: { column: "status", up: "published", down: "removed" } },
   club: { table: "clubs", id: "id", owner: "creator_profile_id", cols: "name,description,is_active", title: "Club",
+    hide: { column: "is_active", up: true, down: false } },
+  event: { table: "club_events", id: "id", owner: "created_by", cols: "title,place,note,is_active", title: "Club event",
+    hide: { column: "is_active", up: true, down: false } },
+  challenge: { table: "challenges", id: "id", owner: "created_by", cols: "title,summary,is_active", title: "Club challenge",
     hide: { column: "is_active", up: true, down: false } },
   message: { table: "messages", id: "id", owner: "sender_profile_id", cols: "body", title: "Message" },
   profile: { table: "profiles", id: "public_profile_id", owner: "public_profile_id", cols: "handle,display_name,bio,city", title: "Profile" },
@@ -41,8 +46,8 @@ const keyOf = (t: Target) => `${t.targetKind}:${t.targetId}`;
 const words = (v: unknown) => (typeof v === "string" ? v : "");
 /** Everything a reader of the post can read, for the reviewer to judge. */
 const recipeWords = (v: unknown): string[] => {
-  const { title, ingredients, steps } = (v ?? {}) as { title?: string; ingredients?: { name?: string }[]; steps?: string[] };
-  return [words(title), Array.isArray(ingredients) ? ingredients.map((i) => words(i?.name)).join(", ") : "", ...(Array.isArray(steps) ? steps.map(words) : [])];
+  const { title, ingredients, steps, credit } = (v ?? {}) as { title?: string; ingredients?: { name?: string }[]; steps?: string[]; credit?: { name?: string; url?: string } | null };
+  return [words(title), Array.isArray(ingredients) ? ingredients.map((i) => words(i?.name)).join(", ") : "", ...(Array.isArray(steps) ? steps.map(words) : []), words(credit?.name), words(credit?.url)];
 };
 const pathOf = (v: unknown) => (typeof v === "string" && v ? v : null);
 
@@ -66,7 +71,8 @@ async function readThings(admin: SupabaseClient, targets: readonly Target[]): Pr
       const state = hide && r[hide.column];
       things.set(`${kind}:${String(r[id])}`, {
         ownerId: String(r[owner]), title, media: pathOf(r.media_path), poster: pathOf(r.poster_path),
-        text: [r.handle && `@${words(r.handle)}`, r.name, r.display_name, r.caption, r.body, r.description, r.bio, r.city, ...recipeWords(r.recipe_payload),
+        text: [r.handle && `@${words(r.handle)}`, r.name, r.display_name, r.title, r.caption, r.body, r.description, r.summary, r.bio, r.place, r.note, r.city, ...recipeWords(r.recipe_payload),
+          ...(r.workout ? workoutLines(r.workout as SharedWorkout) : []),
           (Array.isArray(r.tags) ? r.tags : []).map((t) => `#${t}`).join(" ")].map(words).filter(Boolean).join("\n"),
         up: hide && state === hide.up ? true : hide && state === hide.down ? false : null,
       });
@@ -106,10 +112,11 @@ async function openGroups(admin: SupabaseClient): Promise<Group[]> {
   const since = (g: Group) => g.reports.at(-1)?.at ?? "";
   return [...groups.values()].sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.reports.length - a.reports.length || since(a).localeCompare(since(b)));
 }
-/** The record of a decision names a club on its creator: that table has no kind for a club. */
+/** The record of a decision names these on who made them, with a code for the thing itself: that table has no kind for them. */
+const ON_MAKER: readonly Kind[] = ["club", "event", "challenge"];
 const decidedOn = (d: Decision): Target => {
-  const club = d.reason_codes?.find((code) => code.startsWith("club:"));
-  return club ? { targetKind: "club", targetId: club.slice(5) } : { targetKind: d.subject_type as Kind, targetId: d.subject_id };
+  const [kind, id] = d.reason_codes?.map((code) => code.split(":")).find(([k]) => ON_MAKER.includes(k as Kind)) ?? [d.subject_type, d.subject_id];
+  return { targetKind: kind as Kind, targetId: id };
 };
 /** What was decided, the newest first and each thing once. Read from the record, so it is there after the reports are gone. */
 async function decidedGroups(admin: SupabaseClient): Promise<Group[]> {
@@ -157,9 +164,9 @@ async function readReasons(admin: SupabaseClient, target: Target, undo: boolean,
   const rows = (await mustData(soc(admin, "moderation_reports").select("reason").eq("target_kind", target.targetKind)
     .eq("target_id", target.targetId).limit(50), "Could not load reports.") ?? []) as { reason: string }[];
   if (rows.length || !undo) return [...new Set(rows.map((r) => `reported:${r.reason}`))];
-  const club = target.targetKind === "club";
+  const onMaker = ON_MAKER.includes(target.targetKind);
   const past = (await mustData(soc(admin, "moderation_audit").select("subject_type,subject_id,reason_codes,created_at").eq("policy_version", POLICY)
-    .eq("subject_type", club ? "profile" : target.targetKind).eq("subject_id", club ? ownerId ?? "" : target.targetId)
+    .eq("subject_type", onMaker ? "profile" : target.targetKind).eq("subject_id", onMaker ? ownerId ?? "" : target.targetId)
     .order("created_at", { ascending: false }).limit(50), "Could not load the decisions.") ?? []) as Decision[];
   return past.find((d) => keyOf(decidedOn(d)) === keyOf(target))?.reason_codes?.filter((c) => c.startsWith("reported:")) ?? [];
 }
@@ -202,11 +209,11 @@ export async function decideReport(admin: SupabaseClient, reviewerId: string, in
     await mustOk(soc(admin, "profiles").update({ is_active: action === "readmit", updated_at: now })
       .eq("public_profile_id", ownerId), "Could not save the decision.");
   }
-  const club = targetKind === "club";
+  const onMaker = ON_MAKER.includes(targetKind);
   await mustOk(soc(admin, "moderation_audit").insert({
-    subject_type: club ? "profile" : targetKind, subject_id: club ? ownerId ?? targetId : targetId, created_at: now,
+    subject_type: onMaker ? "profile" : targetKind, subject_id: onMaker ? ownerId ?? targetId : targetId, created_at: now,
     spectrum_score: null, passed: !hides, domain_ok: !hides, visual_ok: !hides, policy_version: POLICY,
-    reason_codes: [`review:${action}`, ...(club ? [`club:${targetId}`] : []), `by:${reviewerId}`, ...reasons],
+    reason_codes: [`review:${action}`, ...(onMaker ? [`${targetKind}:${targetId}`] : []), `by:${reviewerId}`, ...reasons],
   }), "Could not save the record of this decision.");
   // Letting the account back in says nothing yet about its post.
   if (action === "readmit" && hide) return;

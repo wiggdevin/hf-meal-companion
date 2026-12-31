@@ -5,6 +5,7 @@ import { UserPlus } from "lucide-react";
 import { Avatar, Kit } from "@/components/jados/Kit";
 import ClubCard from "@/components/social/ClubCard";
 import ClubEvents from "@/components/social/ClubEvents";
+import type { ReportTarget } from "@/components/social/ReportSheet";
 import { useClubActions } from "@/components/social/useClubActions";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
@@ -19,7 +20,7 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
   onMembership: () => void;
   /** What is shown of the events can be old: a change was not answered, or they could not be read before. The club is read again. */
   onDoubt?: () => void;
-  onOpenPerson: (handle: string) => void; onReport: (c: SocialClubView) => void;
+  onOpenPerson: (handle: string) => void; onReport: (target: ReportTarget) => void;
 }) {
   const { busyId, error, setError, toggleClub, toggleChallenge, showCount, createChallenge } = useClubActions(onChange), plans = useClubActions(onChange, onDoubt);
   const [said, setSaid] = useState<{ tone: "success" | "info"; text: string } | null>(null);
@@ -49,11 +50,14 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
           club={club} isCreator={viewerHandle !== null && viewerHandle === club.creatorHandle} busyId={busyId}
           onToggleClub={(c) => { void toggleClub(c).then((ok) => { if (ok) onMembership(); }); }}
           onToggleChallenge={(cId, chId, joined) => { void toggleChallenge(cId, chId, joined); }}
-          onShowCount={(cId, ch, shown) => { void showCount(cId, ch, shown); }} onCreateChallenge={createChallenge} onReportClub={onReport}
+          onShowCount={(cId, ch, shown) => { void showCount(cId, ch, shown); }} onCreateChallenge={createChallenge}
+          onReportClub={(c) => onReport({ targetKind: "club", targetId: c.id, label: `club "${c.name}"` })}
+          reportChallenge={(ch) => (ch.createdByHandle === viewerHandle ? undefined : () => onReport({ targetKind: "challenge", targetId: ch.id, label: `challenge "${ch.title}"` }))}
         />
         {club.joined && club.events !== undefined && <ClubEvents clubId={club.id} events={club.events} busy={plans.busyId !== null} error={plans.error} onErrorSeen={() => plans.setError(null)}
           onCreate={async (input) => { const ok = await plans.createEvent(input); if (ok && !club.events) onDoubt?.(); return ok; }}
-          onGo={(id, going) => { void plans.toggleEvent(club.id, id, going); }} onCancel={(id) => plans.cancelEvent(club.id, id)} />}
+          onGo={(id, going) => { void plans.toggleEvent(club.id, id, going); }} onCancel={(id) => plans.cancelEvent(club.id, id)}
+          onReport={(e) => onReport({ targetKind: "event", targetId: e.id, label: `event "${e.title}"` })} />}
         {club.joined ? members.length > 0 && (
           <Disclosure title="Members" count={club.memberCount}>
             <ul className="m-0 flex list-none flex-col p-0" aria-label={`Members of ${club.name}`}>

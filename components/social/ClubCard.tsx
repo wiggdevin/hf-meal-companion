@@ -17,7 +17,7 @@ const initDraft = () => ({
 });
 
 export default function ClubCard({
-  club, isCreator, busyId, onToggleClub, onToggleChallenge, onShowCount, onCreateChallenge, onReportClub, onOpen,
+  club, isCreator, busyId, onToggleClub, onToggleChallenge, onShowCount, onCreateChallenge, onReportClub, reportChallenge, onOpen,
 }: {
   club: SocialClubView; isCreator: boolean; busyId: string | null;
   onToggleClub: (c: SocialClubView) => void;
@@ -25,6 +25,8 @@ export default function ClubCard({
   onShowCount: (clubId: string, ch: SocialChallengeView, shown: boolean) => void;
   onCreateChallenge: (input: ClubChallengeInput) => Promise<boolean>;
   onReportClub?: (c: SocialClubView) => void;
+  /** What reports this challenge. Nothing for one that the viewer made. */
+  reportChallenge?: (ch: SocialChallengeView) => (() => void) | undefined;
   /** Opens the page of the club. Without it, the card stands on that page. */
   onOpen?: (c: SocialClubView) => void;
 }) {
@@ -92,7 +94,7 @@ export default function ClubCard({
             {club.challenges.map((ch) => (
               <ChallengeRow key={ch.id} challenge={ch} canJoin={club.joined} busy={busyId !== null}
                 onToggle={() => onToggleChallenge(club.id, ch.id, ch.joined)} onShowCount={(shown) => onShowCount(club.id, ch, shown)}
-                onSeeCount={onOpen && (() => onOpen(club))} />
+                onSeeCount={onOpen && (() => onOpen(club))} onReport={reportChallenge?.(ch)} />
             ))}
             {club.joined && <p className="m-0 text-tiny text-muted">A challenge counts the workouts you log in JADOS. Workouts from Apple Health are not counted.</p>}
           </div>

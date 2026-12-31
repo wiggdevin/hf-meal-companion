@@ -31,7 +31,7 @@ const add = (name: string, ...rows: Row[]) => { state.db!.tables[name] = [...(st
 const table = (name: string) => state.db!.tables[name] ?? [];
 const at = (day: number, hour = 0) => new Date(Date.UTC(2026, 11, day, hour)).toISOString();
 const event = (id: string, starts_at: string, over: Row = {}) => add("social.club_events", { id, club_id: CLUB, title: "Easy run", place: "North gate", note: "", starts_at,
-  time_zone: "America/Chicago", created_by: prof(BEN), cancelled_at: null, created_at: at(1), ...over });
+  time_zone: "America/Chicago", created_by: prof(BEN), is_active: true, cancelled_at: null, created_at: at(1), ...over });
 const goes = (n: number, id = RUN) => add("social.club_event_guests", { event_id: id, profile_id: prof(n), joined_at: at(n) });
 
 async function page(user: number, query = "club=tempo-crew"): Promise<ClubEventView[] | null | undefined> {

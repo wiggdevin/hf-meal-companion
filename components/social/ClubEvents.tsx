@@ -23,9 +23,9 @@ const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000
 const EMPTY = { title: "", at: "", place: "", note: "" };
 
 /** What a club plans: who is in the club sees where and when, and says that they go. */
-export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, onCreate, onGo, onCancel }: {
+export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, onCreate, onGo, onCancel, onReport }: {
   clubId: string; events: readonly ClubEventView[] | null; busy: boolean; error: string | null; onErrorSeen: () => void;
-  onCreate: (input: ClubEventInput) => Promise<boolean>; onGo: (id: string, going: boolean) => void; onCancel: (id: string) => Promise<boolean>;
+  onCreate: (input: ClubEventInput) => Promise<boolean>; onGo: (id: string, going: boolean) => void; onCancel: (id: string) => Promise<boolean>; onReport: (e: ClubEventView) => void;
 }) {
   const [open, setOpen] = useState(false), [draft, setDraft] = useState(EMPTY), [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
@@ -70,20 +70,21 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
               {e.note && <p className="m-0 break-words text-caption text-graphite">{e.note}</p>}
               <p className="m-0 text-tiny text-muted">Planned by {e.mine ? "you" : `@${e.hostHandle}`} · {e.goingCount} going</p>
               {e.with.length > 0 && <p className="m-0 break-words text-tiny text-muted">Going with you: {e.with.join(", ")}</p>}
-              {!e.cancelled && (asking === e.id ? (
+              {asking === e.id && !e.cancelled ? (
                 <div key="ask" className="flex flex-wrap items-center gap-2" role="group" aria-label={`Cancel ${e.title}?`}>
                   <span className="text-caption text-charcoal">Cancel it for everyone?</span>
                   <Button variant="danger" size="sm" autoFocus aria-disabled={busy || undefined}
                     onClick={() => { void onCancel(e.id); }}>Yes, cancel it</Button>
                   <Button variant="ghost" size="sm" onClick={() => setAsking(null)}>Keep it</Button>
                 </div>
-              ) : (
+              ) : !(e.mine && e.cancelled) && (
                 <div className="flex flex-wrap gap-2">
-                  {!e.mine && <Button variant={e.going ? "secondary" : "primary"} size="sm" aria-label={`${e.going ? "I can't go" : "I'll go"}: ${e.title}`}
+                  {!e.mine && !e.cancelled && <Button variant={e.going ? "secondary" : "primary"} size="sm" aria-label={`${e.going ? "I can't go" : "I'll go"}: ${e.title}`}
                     aria-disabled={busy || undefined} onClick={() => { if (!busy) onGo(e.id, !e.going); }}>{e.going ? "I can't go" : "I'll go"}</Button>}
                   {e.canCancel && <Button variant="ghost" size="sm" aria-label={`Cancel event: ${e.title}`} onClick={() => setAsking(e.id)}>Cancel event</Button>}
+                  {!e.mine && <Button variant="ghost" size="sm" aria-label={`Report event: ${e.title}`} onClick={() => onReport(e)}>Report</Button>}
                 </div>
-              ))}
+              )}
             </li>
           ))}
         </ul>}

@@ -100,7 +100,7 @@ it("asks before it calls an event off, and then says so", async () => {
 
 it("closes the question when the event is off by now, and leaves the keyboard where the person has moved on to", () => {
   const mine = { ...RUN, mine: true, going: true, canCancel: true }, off = { ...mine, cancelled: true, canCancel: false };
-  const props = { clubId: "c", busy: false, error: null, onErrorSeen: vi.fn(), onCreate: vi.fn(), onGo: vi.fn(), onCancel: vi.fn() };
+  const props = { clubId: "c", busy: false, error: null, onErrorSeen: vi.fn(), onCreate: vi.fn(), onGo: vi.fn(), onCancel: vi.fn(), onReport: vi.fn() };
   const { rerender } = render(<ClubEvents {...props} events={[mine]} />);
   const ask = () => fireEvent.click(screen.getByRole("button", { name: "Cancel event: Easy run" }));
   ask();

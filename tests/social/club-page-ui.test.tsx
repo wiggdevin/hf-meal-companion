@@ -420,3 +420,27 @@ it("knows a post by someone who is not in the open club from a post of a member"
   expect(await screen.findByText("Your post is in the feed.")).toBeTruthy();
   expect(document.getElementById("post-new")).toBeNull();
 });
+
+it("reports an event or a challenge that someone else made, and never one's own", async () => {
+  const sent: Record<string, unknown>[] = [], EVENT = { id: "e-1", title: "Night run", place: "The lake", note: "", startsAt: "2027-01-02T14:00:00.000Z", timeZone: "UTC",
+    hostHandle: "peer_chef", cancelled: false, going: false, goingCount: 1, with: [], mine: false, canCancel: false };
+  const [challenge] = CLUB.challenges, club = { ...CLUB, joined: true, viewerRole: "member" as const,
+    events: [EVENT, { ...EVENT, id: "e-2", title: "Called off", cancelled: true }, { ...EVENT, id: "e-3", title: "My run", mine: true, canCancel: true }, { ...EVENT, id: "e-4", title: "My old run", mine: true, cancelled: true }],
+    challenges: [challenge, { ...challenge, id: "mine", title: "My ten", createdByHandle: "me_jadas" }] };
+  serve(true, {
+    feedGet: () => Response.json({ items: [], nextCursor: null, club, members: MEMBERS }),
+    reportsPost: (body) => { sent[sent.length] = body; return Response.json({ report: { id: "r", ...body }, duplicate: false }, { status: 201 }); },
+  });
+  visit("?club=austin-tempo");
+  const names = within(await page()).getAllByRole("button", { name: /^Report (event|challenge)/ }).map((b) => b.getAttribute("aria-label"));
+  expect(names).toEqual(["Report challenge 10 steady sessions", "Report event: Night run", "Report event: Called off"]);
+  for (const [name, label] of [["Report event: Night run", 'Flagging event "Night run"'], ["Report challenge 10 steady sessions", 'Flagging challenge "10 steady sessions"']]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    const sheet = await screen.findByRole("dialog", { name: "Report content" });
+    expect(within(sheet).getByText(label)).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Submit report" }));
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+  expect(sent).toMatchObject([{ targetKind: "event", targetId: "e-1" }, { targetKind: "challenge", targetId: challenge.id }]);
+});

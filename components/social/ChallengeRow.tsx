@@ -47,11 +47,12 @@ function OthersCounts({ challenge: ch }: { challenge: SocialChallengeView }) {
 }
 
 /** One challenge of a club: its dates, and for who is in it what they did so far. Their count is theirs alone until they show it. */
-export default function ChallengeRow({ challenge: ch, canJoin, busy, onToggle, onShowCount, onSeeCount }: {
+export default function ChallengeRow({ challenge: ch, canJoin, busy, onToggle, onShowCount, onSeeCount, onReport }: {
   challenge: SocialChallengeView; canJoin: boolean; busy: boolean; onToggle: () => void;
   onShowCount: (shown: boolean) => void;
   /** Goes to the page of the club, where the counts are. Without it, this row stands there. */
   onSeeCount?: () => void;
+  onReport?: () => void;
 }) {
   const { done, shown, othersShown = 0 } = ch, target = ch.target ?? null, today = localIsoDate(0);
   const showOrHide = shown === false ? "Show my count" : "Hide my count";
@@ -92,6 +93,7 @@ export default function ChallengeRow({ challenge: ch, canJoin, busy, onToggle, o
           <Disclosure title="Counts the others show" count={othersShown} keepMounted={false}><OthersCounts key={othersShown} challenge={ch} /></Disclosure>
         )}
       </>)}
+      {onReport && <Button variant="ghost" size="sm" className="self-start" aria-label={`Report challenge ${ch.title}`} onClick={onReport}>Report</Button>}
     </div>
   );
 }

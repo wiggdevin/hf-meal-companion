@@ -113,7 +113,7 @@ export type ClubMember = Pick<SocialProfilePublic, "publicProfileId" | "handle" 
 export type DmAllowScope = "none" | "mutuals" | "members";
 export type DmPreferencesView = { allowDmsFrom: DmAllowScope; dailyCap: number; cooldownSeconds: number; updatedAt: string | null };
 
-export type ModerationReportTargetKind = "post" | "comment" | "message" | "club" | "profile";
+export type ModerationReportTargetKind = "post" | "comment" | "message" | "club" | "profile" | "event" | "challenge";
 export type ModerationReportReason = "harassment" | "unsafe_diet_advice" | "spam" | "minor_safety" | "impersonation" | "other";
 export type ModerationReportStatus = "open" | "reviewing" | "resolved" | "dismissed";
 export type ModerationReportView = {

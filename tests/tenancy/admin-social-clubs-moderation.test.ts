@@ -126,13 +126,16 @@ describe("JADOS social clubs & 07b moderation tenancy canary", () => {
 
   it("keeps the events of B's club from A, and lets A neither join nor cancel one", async () => {
     const T = mocks.db!.tables, EVENT_B = "88888888-8888-4888-8888-888888888888";
-    T["social.club_events"] = [{ id: EVENT_B, club_id: CLUB_B, title: "Canary Event B", place: "CANARY_PLACE_B", note: "", starts_at: "2026-12-14T09:00:00.000Z", time_zone: "UTC", created_by: PROF_B, cancelled_at: null }];
+    T["social.club_events"] = [{ id: EVENT_B, club_id: CLUB_B, title: "Canary Event B", place: "CANARY_PLACE_B", note: "", starts_at: "2026-12-14T09:00:00.000Z", time_zone: "UTC", created_by: PROF_B, is_active: true, cancelled_at: null }];
     T["social.club_event_guests"] = [{ event_id: EVENT_B, profile_id: PROF_B, joined_at: "2026-12-12T09:00:00.000Z" }];
     for (const action of ["join_event", "leave_event", "cancel_event"]) {
       const res = await clubsRoute.POST(req("/clubs", "POST", { action, eventId: EVENT_B }));
       expect([action, res.status]).toEqual([action, action === "leave_event" ? 200 : 403]);
       noneOf(await res.text(), "CANARY_PLACE_B", "Canary Event B", USER_B);
     }
+    // A report on it answers the same as for an event that does not exist.
+    const reported = async (targetId: string) => (await reportsRoute.POST(req("/reports", "POST", { targetKind: "event", targetId, reason: "spam" }))).text();
+    expect(await reported(EVENT_B)).toBe(await reported(MSG_B));
     noneOf(await (await clubsRoute.GET(req("/clubs"))).text(), "CANARY_PLACE_B", "Canary Event B");
     expect([T["social.club_events"][0].cancelled_at, T["social.club_event_guests"].map((g) => g.profile_id)]).toEqual([null, [PROF_B]]);
   });
