@@ -23,7 +23,7 @@ const PROTEIN_CLASSES = new Set(["fish", "shellfish", "poultry", "red meat", "eg
 const PROFILE_QUESTION_WORDS = /\b(?:weigh|weight|target|targets|calorie|calories|kcal|macro|macros)\b/i;
 
 export type FoodLists = {
-  eats: string[]; avoid: string[]; eatsMore: number; avoidMore: number; allNames?: string[]; allNamesComplete?: boolean;
+  eats: string[]; avoid: string[]; eatsMore: number; avoidMore: number; allNames?: string[]; allNamesComplete?: boolean; /** False when a name on the Favored list could not be read. */ favoredComplete?: boolean;
   /** Every name on the Avoid list, or null when one of them could not be read. */
   allAvoided?: string[] | null;
 };
@@ -86,9 +86,9 @@ async function activityContext(admin: SupabaseClient, userId: string, date: stri
 export async function foodLists(client: SupabaseClient, userId: string): Promise<FoodLists> {
   type Pref = { food_ref_id: string; status: "eats" | "avoid" };
   const rows: Pref[] = [], names = new Map<string, string>();
-  let complete = true, avoidComplete = true, after: string | null = null;
+  let complete = true, avoidComplete = true, favoredComplete = true, after: string | null = null;
   for (let pageNo = 0; ; pageNo += 1) {
-    if (pageNo >= FOOD_PREF_MAX_PAGES) { complete = avoidComplete = false; break; }
+    if (pageNo >= FOOD_PREF_MAX_PAGES) { complete = avoidComplete = favoredComplete = false; break; }
     let query = client.from("user_food_prefs").select("food_ref_id, status").eq("user_id", userId)
       .order("food_ref_id", { ascending: true }).limit(FOOD_PREF_PAGE_SIZE);
     if (after) query = query.gt("food_ref_id", after);
@@ -100,18 +100,18 @@ export async function foodLists(client: SupabaseClient, userId: string): Promise
     for (const r of live) {
       const name = resolved.get(r.food_ref_id);
       if (name && name !== "(unknown food)") names.set(r.food_ref_id, name);
-      else { complete = false; if (r.status === "avoid") avoidComplete = false; }
+      else { complete = false; if (r.status === "avoid") avoidComplete = false; else favoredComplete = false; }
     }
     const last = page.at(-1)?.food_ref_id;
     if (page.length < FOOD_PREF_PAGE_SIZE) break;
-    if (!last || (after !== null && last <= after)) { complete = avoidComplete = false; break; }
+    if (!last || (after !== null && last <= after)) { complete = avoidComplete = favoredComplete = false; break; }
     after = last;
   }
   const eats = sortedNames(rows, names, (r) => r.status === "eats");
   const avoid = sortedNames(rows, names, (r) => r.status === "avoid");
   return { eats: eats.slice(0, LIST_LIMIT), avoid: avoid.slice(0, LIST_LIMIT),
     eatsMore: Math.max(0, eats.length - LIST_LIMIT), avoidMore: Math.max(0, avoid.length - LIST_LIMIT),
-    allNames: [...eats, ...avoid], allNamesComplete: complete, allAvoided: avoidComplete ? avoid : null };
+    allNames: [...eats, ...avoid], allNamesComplete: complete, favoredComplete, allAvoided: avoidComplete ? avoid : null };
 }
 
 /** Full uncapped Eats list ordered protein-marked, protein-named, then remaining (so carb/fat rows never vanish). */

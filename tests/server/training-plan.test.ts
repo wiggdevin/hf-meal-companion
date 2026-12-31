@@ -48,6 +48,9 @@ describe("the plan an account keeps", () => {
     expect(await ok(await post(plan(1, { week: moved })))).toEqual({ rev: 2, program, week: moved });
     expect(await ok(await post(plan(2, { program: null, week: null })))).toEqual({ rev: 3, program: null, week: null });
     expect(await ok(await get())).toEqual({ rev: 3, program: null, week: null });
+    const swapped = { ...week, moves: [{ from: "2027-03-10", to: "2027-03-11" }] };
+    expect(await ok(await post(plan(3, { week: swapped })))).toEqual({ rev: 4, program, week: swapped });
+    expect(await ok(await get())).toEqual({ rev: 4, program, week: swapped });
     expect(rows).toHaveLength(1);
   });
   it("gives a repeat its first answer, however the database ordered the keys, and refuses anything else on an old revision", async () => {
@@ -90,6 +93,8 @@ describe("what it does not take", () => {
     ["a negative revision", plan(-1)], ["a revision past the column", plan(2_147_483_647)],
     ["a program the phone could not read", plan(0, { program: { ...program, days: [] } })], ["a program as text", plan(0, { program: "{}" })],
     ["a week that is no date", plan(0, { week: { ...week, start: "2027-02-30" } })], ["a five-day week", plan(0, { week: { ...week, count: 5 } })],
+    ["a move to no date", plan(0, { week: { ...week, moves: [{ from: "2027-03-10", to: "tomorrow" }] } })],
+    ["more in a move than a move holds", plan(0, { week: { ...week, moves: [{ from: "2027-03-10", to: "2027-03-11", note: "x" }] } })],
     ["more in the week than a week holds", plan(0, { week: { ...week, note: "x" } })],
     ["a cut emoji in the week's name", plan(0, { week: { ...week, name: "Legs \ud83e" } })],
     ["a NUL deep in the program", plan(0, { program: { ...program, days: [{ ...(program.days as DbRow[])[0], exercises: ["Squat\0"] }] } })],

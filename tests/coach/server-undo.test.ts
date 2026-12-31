@@ -23,6 +23,7 @@ const actions = [
   ["act-log", "log_meal"], ["act-water", "log_water", DATE], ["act-skip", "skip_slot"], ["act-restore", "restore_slot"],
   ["act-recipe", "save_recipe"], ["act-avoid", "add_to_avoid"], ["act-eats", "add_to_eats"],
   ["act-unavoid", "remove_from_avoid"], ["act-uneats", "remove_from_eats"], ["act-weight", "log_weight"],
+  ["act-move", "move_slot"], ["act-run", "move_workout"], ["act-del", "delete_entry"], ["act-late", "delete_entry"], ["act-place", "log_meal"],
 ].map(([actionId, kind, date]) => ({ actionId, kind, ...(date ? { date } : {}) }));
 const seed = (): Db => ({
   coach_messages: [{ id: MESSAGE, thread_id: THREAD, user_id: A,
@@ -160,6 +161,17 @@ describe("recordUndo & performUndo", () => {
         localId: null, previous: { status: "eats", note: null }, name: "Kale" })).serverUndoable,
       (await rec("act-eats", "add_to_eats", { kind: "add_to_eats", foodRefId: "r", localId: null,
         previous: { status: "avoid", note: "old" }, name: "Kale", appliedNote: "new" })).serverUndoable]).toEqual([true, false, false]);
+  });
+  it("gives another phone what it needs for the changes that any phone can take back, on the read of that one change alone", async () => {
+    const token = { kind: "move_slot", date: DATE, slot: "meal-1", time: "09:00", previousTime: null, appliedUnder: { rulesVersion: 4 } }, read = async (c: typeof a, uid: string, filter: object, at = NOW) => (await listUndos(c.client, uid, filter, at)).undos;
+    const view = await rec("act-move", "move_slot", token); expect(view).toMatchObject({ serverUndoable: false, phoneUndoable: true }); expect(view.token).toBeUndefined();
+    expect((await read(a, A, { threadId: THREAD }))[0]).toEqual(view); expect(await read(a, A, { actionId: "act-move" })).toEqual([{ ...view, token }]); expect(await read(b, B, { actionId: "act-move" })).toEqual([]);
+    const [late] = await read(a, A, { actionId: "act-move" }, new Date(NOW.getTime() + WEEK_MS + 1)); expect([late.expired, late.phoneUndoable, late.token]).toEqual([true, undefined, undefined]);
+    await rec("act-move", "move_slot", token, { undone: true }); expect((await read(a, A, { actionId: "act-move" }))[0]).not.toHaveProperty("token");
+    const phone = async (id: string, kind: string, t: Row) => { await rec(id, kind, { kind, ...t }); const [r] = await read(a, A, { actionId: id }); return [r.serverUndoable, r.phoneUndoable === true, r.token !== undefined]; };
+    expect(await phone("act-run", "move_workout", { before: [], after: [] }), "the training plan is on one phone").toEqual([false, false, false]); expect(await phone("act-weight", "log_weight", { date: DATE, previousLb: null, tz: "UTC" })).toEqual([false, false, false]);
+    expect(await phone("act-del", "delete_entry", { date: DATE, items: [] })).toEqual([false, true, true]); expect(await phone("act-late", "delete_entry", { date: DATE, items: [], waiting: { id: "w" } }), "it waits on that phone").toEqual([false, false, false]);
+    expect(await phone("act-log", "log_meal", logTok), "the server does this one").toEqual([true, false, false]); expect(await phone("act-place", "log_meal", { ...logTok, instead: { slot: "meal-1" } })).toEqual([false, true, true]);
   });
   it.each([["undo_conflict", 409, "undo_conflict"], ["undo_not_synced", 409, "undo_not_synced"],
     ["undo_local_only", 422, "undo_local_only"], ["deadlock detected", 502, "undo_failed"],

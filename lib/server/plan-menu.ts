@@ -8,11 +8,11 @@ import { allergenKey } from "@/lib/policy/allergens";
 import { evaluatePolicy, unresolvedFacets, type ConstraintProfile, type PolicyVerdict } from "@/lib/policy/constraints";
 import { FACET_RULES, type PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { isActiveHardRule } from "@/lib/policy/profiles/types";
-import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
+import { readDietFlags } from "@/lib/profile/stored-diet-flags";
 import { readPolicyProfile, type PolicyProfile } from "@/lib/server/policy-profile";
 
-/** `preferenceFlags`: `null` means unreadable (every dish says check it); absent means none. */
-export type MenuProfile = (PolicyProfile | ConstraintProfile) & { preferenceFlags?: readonly PolicyPreferenceFlag[] | null };
+/** `dietUnread`: a stored diet choice could not be read, so every dish says check it. The ones in `preferenceFlags` still block. */
+export type MenuProfile = (PolicyProfile | ConstraintProfile) & { preferenceFlags?: readonly PolicyPreferenceFlag[]; dietUnread?: boolean };
 export type MenuSearch = (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
 export const MAX_MENU_LOOKUPS = 48;
 
@@ -83,7 +83,7 @@ function judgeMenuDish(profile: MenuProfile, dish: MenuCandidate, onAvoidList = 
   if (policy.allergens?.some((f) => f.allergen === "tuna_mercury")) asks.push("the kind of tuna");
   if (asks.length > 0) return { policy, verdict: { blocked: false, check: askAbout(asks) } };
   const hasRules = (profile.custom_rules?.length ?? 0) > 0 || profile.banned_categories.length > 0
-    || flags === null || (flags?.length ?? 0) > 0 || (pr?.items.some((r) => isActiveHardRule(r, pr.asOf)) ?? false);
+    || profile.dietUnread === true || (flags?.length ?? 0) > 0 || (pr?.items.some((r) => isActiveHardRule(r, pr.asOf)) ?? false);
   if (hasRules) return { policy, verdict: { blocked: false, check: "Check it against your food rules" } };
   // A search miss never clears Avoid marks, so accounts with any must check manually.
   return { policy, verdict: { blocked: false, check: profile.avoid_food_ref_ids.length > 0 ? "Check it against your Avoid list" : null } };
@@ -158,19 +158,17 @@ export async function screenMenuPicks(
   ]);
   return screenMenu(userId, candidates, req.targetKcal, profile, searchFoods);
 }
-/** Account diet flags, or null when unreadable (fails closed to "check it"). */
-export async function readMenuFlags(admin: SupabaseClient, userId: string): Promise<PolicyPreferenceFlag[] | null> {
+/** The diet choices of the account. A failed read is not `readable` (fails closed to "check it"). */
+export async function readMenuFlags(admin: SupabaseClient, userId: string): Promise<ReturnType<typeof readDietFlags>> {
   try {
     const { data, error } = await admin.from("user_settings").select("diet_prefs").eq("user_id", userId).maybeSingle();
-    if (error) return null;
-    const raw = (data as { diet_prefs?: { flags?: unknown } | null } | null)?.diet_prefs?.flags;
-    if (raw !== undefined && raw !== null && (!Array.isArray(raw) || raw.some((f) => typeof f !== "string"))) return null;
-    return normalizePreferenceFlags(Array.isArray(raw) ? raw : []) as PolicyPreferenceFlag[];
-  } catch { return null; }
+    if (!error) return readDietFlags((data as { diet_prefs?: unknown } | null)?.diet_prefs);
+  } catch { /* unread */ }
+  return { flags: [], readable: false };
 }
 export async function readMenuProfile(admin: SupabaseClient, userId: string): Promise<MenuProfile> {
-  const [{ profile }, preferenceFlags] = await Promise.all([readPolicyProfile(admin, userId, new Date()), readMenuFlags(admin, userId)]);
-  return { ...profile, preferenceFlags };
+  const [{ profile }, diet] = await Promise.all([readPolicyProfile(admin, userId, new Date()), readMenuFlags(admin, userId)]);
+  return { ...profile, preferenceFlags: diet.flags, dietUnread: !diet.readable };
 }
 export async function defaultMenuSearch(admin: SupabaseClient, client: SupabaseClient, localDate: string): Promise<MenuSearch> {
   const { defaultPorts } = await import("@/lib/server/coach-ports");
