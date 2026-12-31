@@ -68,7 +68,7 @@ describe("ScheduleSection, ExportCard, HealthSourcesSheet, and shared Settings s
     has(schedule(0, { "meal-1": "12:30" }), ['aria-label="Clear Meal 1 override"'], ['aria-label="Clear Meal 2 override"']);
     has(readFileSync(new URL("../../components/settings/ScheduleSection.tsx", import.meta.url), "utf8"),
       [/shareOrDownloadCalendar\(generateMealPlanIcs\(.*APP_CALENDAR_NAME\)/]);
-    has(html(<ExportCard />), ["Leave the dates empty for the whole log.", "Download meals CSV", "Download daily progress CSV"]);
+    has(html(<ExportCard />), ["Download all my data", "Leave the dates empty for the whole log.", "Download meals CSV", "Download daily progress CSV"]);
     expect([exportHref("meals", "", ""), exportHref("progress", "", "")]).toEqual([expect.stringContaining("kind=meals"), expect.stringContaining("kind=progress")]);
   });
   it.each([["America/Denver", "America/Denver"], [null, "No time zone saved yet"], [undefined, "Not loaded yet"]])(

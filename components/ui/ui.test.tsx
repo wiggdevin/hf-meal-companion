@@ -34,7 +34,7 @@ describe("ui primitives", () => {
       [<Button key="err" data-feedback-state="failed" errorLabel="Try again">Send</Button>, ['data-status="error"']],
       [<Button key="ok" status="success" confirmLabel="Saved">Save</Button>, ['data-status="success"', "btn-confirm"]],
       [<Chip key="on" selected onClick={() => {}}>lb</Chip>, ['aria-pressed="true"', "chip-on"]],
-      [<Chip key="off" onClick={() => {}}>kg</Chip>, ['aria-pressed="false"']],
+      [<Chip key="off" onClick={() => {}}>kg</Chip>, ['aria-pressed="false"', "flex-auto"]],
       [<Field key="f" id="w" label="Pounds" hint="Whole numbers" error="Too low" inputMode="numeric" />,
         ['for="w"', ">Pounds<", 'id="w"', "well", "Whole numbers", 'aria-invalid="true"', "Too low"]],
       [<ListRow key="lr" title="Chicken" meta="165 kcal" trailing={<span>→</span>} onClick={() => {}} />,

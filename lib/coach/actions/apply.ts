@@ -69,6 +69,10 @@ const BINDINGS: Bindings = {
     apply: (a, ctx) => online((m, acc) => m.applyAddToShoppingList(a, { ...ctx, account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoAddToShoppingList(t, acc)),
   },
+  change_shopping_list: {
+    apply: (a, ctx) => online((m, acc) => m.applyShoppingChange(a, { ...ctx, account: acc }), ctx.account),
+    undo: (t) => online((m, acc) => m.undoShoppingChange(t, acc)),
+  },
   build_shopping_list: {
     apply: (a, ctx) => online((m, acc) => m.applyBuildList(a, { ...ctx, account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoBuildList(t, acc)),

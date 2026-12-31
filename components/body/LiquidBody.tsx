@@ -14,6 +14,7 @@ export default function LiquidBody() {
     <ExerciseSection workouts={d.workouts?.value ?? null} offline={d.workouts?.offline ?? false}
       loading={d.workouts === null} onLog={d.logWorkout} onDelete={d.removeWorkout} onRpe={d.setWorkoutRpe} />
     <SleepRecoveryCard nights={d.sleep?.value ?? null} today={localDate()} recovery={result?.recoveryState ?? null}
-      offline={d.sleep?.offline ?? false} loading={d.sleep === null} onLog={d.logSleep} />
+      offline={d.sleep?.offline ?? false} loading={d.sleep === null}
+      onSave={d.saveSleep} onRemove={d.removeSleep} onRestore={d.restoreSleep} />
   </>;
 }

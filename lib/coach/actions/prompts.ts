@@ -170,6 +170,20 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Added eggs and oat milk to your list.", "actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
     ] },
   },
+  change_shopping_list: {
+    prompt: { rank: 121, lines: [
+      "  change_shopping_list { stringArgs: [change, …] } — lines that are on their shopping list already, one",
+      "    string for each: \"tick: milk\" when it is in the cart or at home, \"untick: milk\", \"remove: milk\",",
+      "    \"rename: milk > oat milk\", \"note: milk > 2 cartons\" (\"note: milk >\" takes the note away).",
+      "    \"tick: everything\" and \"remove: ticked\" work too, and \"tick: everything\" with \"untick: milk\" is",
+      "    all but the milk. An amount to buy is a note. Only when they ask for it, and you need no",
+      "    get_shopping first. Never use remove or tick for a food they ate.",
+    ] },
+    example: { rank: 121, lines: () => [
+      '  User: "got the milk, and take the bread off the list"',
+      '  Final: { "kind": "final", "text": "Ticked off the milk and removed the bread.", "actions": [{ "kind": "change_shopping_list", "stringArgs": ["tick: milk", "remove: bread"] }] }',
+    ] },
+  },
   build_shopping_list: {
     prompt: { rank: 122, lines: [
       "  build_shopping_list { numericArgs: [days, people] } — make their shopping list from their plan:",

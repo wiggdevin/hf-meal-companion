@@ -7,8 +7,8 @@ import { addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { failDb, logUnreadable, ok, toIso } from "@/lib/server/training-shared";
-import { pauseSchema, setSchema, trainingSessionSchema, type PriorPerformance, type SessionDetail, type TrainingOp, type TrainingSession,
-  type TrainingStart, type TrainingSummary } from "@/lib/training/schema";
+import { pauseSchema, setSchema, trainingSessionSchema, type LiftedExercise, type PriorPerformance, type SessionDetail, type TrainingOp,
+  type TrainingSession, type TrainingStart, type TrainingSummary } from "@/lib/training/schema";
 import { applyOps, exerciseKey, landedCorrection, landedWorkout, performedKeys, priorFrom, startSession, type Rejection } from "@/lib/training/session";
 import { activeMs, liftedOf } from "@/lib/training/shared";
 
@@ -36,7 +36,7 @@ const unreadable = (r: Row) => r.status === "active" || r.status === "paused"
   : new HttpError(409, "unreadable_ended", "This session has ended, and it was saved in a form that cannot be read.");
 const isZone = (tz: string) => ianaTimeZoneSchema.safeParse(tz).success, isTime = (t: string) => !Number.isNaN(Date.parse(t));
 const utc = (t: string) => (isTime(t) ? toIso(t) : t); // Keep `infinity` as-is so schema rejects it.
-const arrayOf = (v: string) => `{"${v.replace(/["\\]/g, "\\$&")}"}`; // Quote free-text names for Postgres array filter.
+const arrayOf = (...names: string[]) => `{${names.map((v) => `"${v.replace(/["\\]/g, "\\$&")}"`).join(",")}}`; // Quote free-text names for Postgres array filter.
 const namesTime = (op: TrainingOp) => op.type === "details" && (op.patch.startedAt !== undefined || op.patch.endedAt !== undefined);
 function parsed(r: Row): TrainingSession | null {
   const res = trainingSessionSchema.safeParse({
@@ -133,11 +133,38 @@ export async function sessionsBehind(
   const found = rows.map(parsed).filter((s) => s !== null);
   return { found, unreadable: rows.length - found.length };
 }
+export function exerciseParam(params: URLSearchParams): string {
+  const exercise = (params.get("exercise") ?? "").trim();
+  if (exercise.length === 0 || exercise.length > 120 || /[\0\p{Cs}]/u.test(exercise)) throw new HttpError(400, "bad_request", "exercise must be 1 to 120 valid characters.");
+  return exercise;
+}
 export async function priorPerformance(client: SupabaseClient, userId: string, exercise: string, exceptId: string | null): Promise<PriorPerformance | null> {
   let query = client.from(TABLE).select(COLS).eq("user_id", userId).eq("status", "finished").contains("exercise_keys", arrayOf(exerciseKey(exercise)));
   if (exceptId !== null) query = query.neq("id", exceptId);
   const data = q(await query.order("started_at", { ascending: false }).limit(1).maybeSingle(), "training_sessions prior");
   return data ? priorFrom(fromRow(data as unknown as Row), exercise) : null;
+}
+/** What a history is read from: a page at a time, and years of one exercise at most. */
+const HISTORY_PAGE = 200, HISTORY_MOST = 1000;
+export type FinishedWork = Pick<Row, "id" | "tz"> & { startedAt: string; metres: number | null; ms: number; lifts: LiftedExercise[] };
+/** The finished lifts with one of these exercises, or every finished run, the newest first, and only those before a time if one is given. */
+export async function finishedWork(client: SupabaseClient, userId: string, of: readonly string[] | "run", before?: string): Promise<{ work: FinishedWork[]; unread: number }> {
+  const rows: Row[] = [];
+  for (let read = HISTORY_PAGE; read === HISTORY_PAGE && rows.length < HISTORY_MOST;) {
+    let query = client.from(TABLE).select("id, tz, started_at, ended_at, distance_m, sets, pauses").eq("user_id", userId).eq("status", "finished");
+    query = of === "run" ? query.eq("kind", of) : query.overlaps("exercise_keys", arrayOf(...of.map(exerciseKey)));
+    if (before !== undefined) query = query.lt("started_at", before);
+    const page = (q(await query.order("started_at", { ascending: false }).order("id", { ascending: true })
+      .range(rows.length, rows.length + HISTORY_PAGE - 1), "training_sessions history") ?? []) as unknown as Row[];
+    rows.push(...page); read = page.length;
+  }
+  const work = rows.flatMap((r): FinishedWork[] => {
+    const { data } = workSchema.safeParse({ sets: r.sets, pauses: r.pauses });
+    if (!data || r.ended_at === null || !isZone(r.tz) || !isTime(r.started_at) || !isTime(r.ended_at)) return [];
+    return [{ id: r.id, tz: r.tz, startedAt: utc(r.started_at), metres: r.distance_m, lifts: liftedOf(data),
+      ms: activeMs({ startedAt: r.started_at, endedAt: r.ended_at, pauses: data.pauses }, new Date(r.ended_at)) }];
+  });
+  return { work, unread: rows.length - work.length };
 }
 export async function createSession(client: SupabaseClient, userId: string, start: TrainingStart, ops: TrainingOp[], now: Date): Promise<OpsOutcome> {
   const run = applyOps(startSession(start, now), ops, now);
