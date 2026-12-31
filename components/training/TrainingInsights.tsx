@@ -1,6 +1,7 @@
 "use client";
 import CardFrame from "@/components/ui/CardFrame";
 import Tag from "@/components/ui/Tag";
+import type { Workout } from "@/lib/health/workouts";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { distanceText, UNKNOWN } from "@/lib/training/figures";
 import { summarizeWeeklyTraining, type ExerciseProgression } from "@/lib/training/insights";
@@ -21,12 +22,12 @@ function progressionDetail({ latestBestLoad: load, unit, loadDelta, latestReps: 
   return reps !== null && repsDelta !== null ? (repsDelta ? `${reps} reps (${signed(repsDelta)})` : `${reps} reps (steady)`) : "Steady";
 }
 /** Weekly training volume and progression summary; unknown energy/distance remain explicit Unknown. */
-export default function TrainingInsights({ view, unit, now }: {
-  view: Pick<TrainingView, "sessions" | "recent">; unit: DistanceUnit; now?: Date;
+export default function TrainingInsights({ view, logged, unit, now }: {
+  view: Pick<TrainingView, "sessions" | "recent">; logged?: readonly Workout[]; unit: DistanceUnit; now?: Date;
 }) {
-  const s = summarizeWeeklyTraining(view, now); if (!s) return null;
+  const s = summarizeWeeklyTraining({ sessions: view.sessions, recent: view.recent, logged }, now); if (!s) return null;
   const breakdown = [s.counts.lift && plural(s.counts.lift, "lift"), s.counts.run && plural(s.counts.run, "run"),
-    s.counts.ride && plural(s.counts.ride, "ride")].filter(Boolean).join(" · ");
+    s.counts.ride && plural(s.counts.ride, "ride"), s.otherCount && `${s.otherCount} other`].filter(Boolean).join(" · ");
   const vol = [s.volumeLb !== null && `${fmt(s.volumeLb)} lb`, s.volumeKg !== null && `${fmt(s.volumeKg)} kg`].filter(Boolean).join(" · ");
   const liftBase = vol || (s.completedSets !== null ? plural(s.completedSets, "set") : null);
   const liftVal = liftBase ? (s.liftDetailCount < s.counts.lift

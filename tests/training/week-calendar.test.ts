@@ -121,6 +121,59 @@ describe("a week on the calendar", () => {
   it("after the last workout there is no next one", () => { expect(nextCard(cal("2027-03-27", []), "2027-03-27")).toBeNull(); });
 });
 
+describe("workouts of the workout log", () => {
+  const log = (date: string, kind: Trained["kind"], over: Partial<Trained> = {}) => did(date, kind === null ? "Cardio" : null, { kind, lifts: null, logged: "From Apple Health", ...over }), WED = "2027-03-03";
+  const plan = (sport: "run" | "ride", start = "2027-03-01") => ({ program: null, slots: [], endurance: [makeEndurancePlan(start, sport, null)] });
+  it("ticks off the lift of its day, and says that its exercises are not known", () => {
+    const c = cal("2027-03-04", [log("2027-03-02", "lift")]);
+    expect(dayCard(c, "2027-03-02")).toMatchObject({ state: "done", title: "Full Body B", mark: "B", minutes: 33, sets: null, sessionId: null, note: "From Apple Health. The exercises were not recorded" });
+    expect(liftPath(c, B.name, B.exercises[0])[0]).toMatchObject({ state: "done", did: null, load: null });
+  });
+  it("any run counts on a run day and a ride on a ride day, and cardio without a name for either", () => {
+    const state = (sport: "run" | "ride", kind: Trained["kind"]) => { const day = dayCard(cal("2027-03-04", [log(WED, kind)], plan(sport)), WED); return [day.title, day.kind, day.note]; };
+    expect(state("run", "run")).toEqual(["Steady run", "run", "From Apple Health"]); expect(state("ride", "ride")).toEqual(["Steady ride", "ride", "From Apple Health"]);
+    expect([state("run", null)[0], state("ride", null)[0]]).toEqual(["Steady run", "Steady ride"]); expect(state("run", "ride")).toEqual(["Ride", "ride", "From Apple Health. Steady run was planned"]);
+    expect(dayCard(cal("2027-03-04", [log("2027-03-02", null)]), "2027-03-02")).toMatchObject({ state: "done", title: "Cardio", kind: null, mark: null, note: "From Apple Health. Full Body B was planned" });
+    expect(dayCard(cal("2027-03-02", [log("2027-03-02", null)]), "2027-03-02")).toMatchObject({ state: "now", title: "Full Body B", note: "Cardio done" });
+  });
+  it("counts on its own day only, so a second one ticks off no other day", () => {
+    const c = cal("2027-03-04", [log("2027-03-01", "lift", { name: "Full Body A" }), log("2027-03-01", "lift", { name: "Full Body B" }), log("2027-03-03", "lift", { name: "Full Body B" })]);
+    expect(c.slots.filter((s) => s.done).map((s) => s.date)).toEqual(["2027-03-01"]); expect(dayCard(c, "2027-03-02").state).toBe("missed"); expect(dayCard(c, "2027-03-01").note).toContain("Also Full Body B");
+    const runs = cal("2027-03-04", [log(WED, "run"), log(WED, "run", { name: "Easy run" })], plan("run")); expect(runs.runs.filter((s) => s.done).map((s) => s.date)).toEqual([WED]);
+  });
+  it("one run does not do two planned ones", () => {
+    const hybrid = buildProgramFromTemplate("hybrid-run-lift", { today: "2027-03-01", days: 4 }), date = planSlots(hybrid, []).find((s) => s.day.kind === "run")!.date;
+    const both = (trained: Trained[]) => { const slots = planSlots(hybrid, trained), runs = runSlots([makeEndurancePlan(date, "run", null), makeEndurancePlan(date, "ride", null)], trained, slots); return [slots, runs].map((x: readonly { date: string; done: Trained | null }[]) => x.filter((s) => s.date === date && s.done).length); };
+    expect(both([log(date, null)])).toEqual([1, 0]); expect(both([log(date, null), log(date, null)])).toEqual([1, 1]);
+  });
+  it("gives way to a session of Train, which knows what was lifted", () => {
+    const c = cal("2027-03-04", [log("2027-03-02", "lift", { endedAt: "2027-03-02T07:00:00Z" }), did("2027-03-02", B.name, { id: "mine", ...lifts(B, 30, [8]) })]);
+    expect(dayCard(c, "2027-03-02")).toMatchObject({ sessionId: "mine", note: "Also Lift" });
+    const hand = cal("2027-03-01", [log("2027-03-01", "lift"), did("2027-03-01", "Gym", { id: "mine" })], { program: null, slots: [], schedule: { start: "2027-03-01", count: 2, name: "Gym" } }); expect(dayCard(hand, "2027-03-01").sessionId).toBe("mine");
+  });
+  it("goes by the run and not by other cardio, and by the longest of two", () => {
+    const run = cal("2027-03-04", [log(WED, null, { minutes: 50 }), log(WED, "run", { minutes: 30 })], plan("run")); expect(dayCard(run, WED)).toMatchObject({ title: "Steady run", minutes: 30, note: "From Apple Health. Also Cardio" });
+    const two = [log("2027-03-02", "lift", { minutes: 6 }), log("2027-03-02", "lift", { minutes: 50 })]; expect(dayCard(cal("2027-03-04", two), "2027-03-02")).toMatchObject({ title: "Full Body B", minutes: 50 });
+    const hand = { program: null, slots: [], schedule: { start: "2027-03-02", count: 2 as const, name: "Gym" } }; expect(dayCard(cal("2027-03-04", two, hand), "2027-03-02")).toMatchObject({ title: "Gym", minutes: 50 });
+    const both = [log(WED, null), log(WED, "run")], endurance = [makeEndurancePlan("2027-03-01", "run", null), makeEndurancePlan("2027-03-01", "ride", null)];
+    expect(cal("2027-03-04", both, { ...plan("run"), endurance }).runs.filter((s) => s.date === WED).map((s) => [s.sport, s.done?.kind])).toEqual([["run", "run"], ["ride", null]]);
+  });
+  it("a lift is not the run or the swim that a week planned by hand is named after", () => {
+    const state = (name: string) => dayCard(cal("2027-03-04", [log("2027-03-02", "lift")], { program: null, slots: [], schedule: { start: "2027-03-02", count: 2, name } }), "2027-03-02");
+    expect(["Running", "Marathon training", "Swimming"].map((name) => state(name).note)).toEqual(["Running", "Marathon training", "Swimming"].map((name) => `From Apple Health. The exercises were not recorded. ${name} was planned`));
+    expect(["Training", "Gym"].map((name) => state(name).title)).toEqual(["Training", "Gym"]);
+  });
+  it("a lift is no mobility flow", () => {
+    const flows = buildProgramFromTemplate("mobility-recovery", { today: "2027-03-01", days: 3 }), on = (trained: Trained[]) => dayCard(cal("2027-03-04", trained, { program: flows, slots: planSlots(flows, trained) }), "2027-03-01");
+    expect(on([log("2027-03-01", "lift")])).toMatchObject({ title: "Lift", note: `From Apple Health. The exercises were not recorded. ${flows.days[0].name} was planned` });
+    expect(on([did("2027-03-01", flows.days[0].name)])).toMatchObject({ state: "done", title: flows.days[0].name });
+  });
+  it("is not the lift of a day when it carries the name of another day", () => {
+    expect(dayCard(cal("2027-03-04", [log("2027-03-02", "lift", { name: "full body c" })]), "2027-03-02")).toMatchObject({ title: "full body c", note: "From Apple Health. The exercises were not recorded. Full Body B was planned" });
+    expect(dayCard(cal("2027-03-04", [log("2027-03-02", "lift", { name: "Weights" })]), "2027-03-02").title).toBe("Full Body B");
+  });
+});
+
 describe("the way of one exercise", () => {
   const squat = A.exercises[0];
   it("without a weight on record it expects none", () => {
