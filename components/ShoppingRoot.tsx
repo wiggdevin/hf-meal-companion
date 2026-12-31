@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import RuleReviewCard from "@/components/RuleReviewCard";
 import ShoppingView, { type ShoppingViewActions } from "@/components/ShoppingView";
 import { copyOrShare } from "@/components/shopping/share";
+import OwnFoodRecalls from "@/components/shopping/OwnFoodRecalls";
 import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
@@ -154,10 +155,11 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const s = useRef(freshRefs());
   const serials = useRef({ refresh: 0, selection: 0, newView: 0 });
   const root = useRef<HTMLDivElement>(null), focused = useRef<Element | null>(null);
+  const toWeek = () => root.current?.querySelector<HTMLElement>("[data-primary-card=week] button")?.focus({ preventScroll: true });
   // A list that is opened or made draws the page anew, and a sheet cannot give the focus back to a button that went with the old one.
   useLayoutEffect(() => {
     if (!focused.current || focused.current.isConnected || document.activeElement !== document.body) return;
-    root.current?.querySelector<HTMLElement>("[data-primary-card=week] button")?.focus({ preventScroll: true });
+    toWeek();
   }, [viewKey, flow, changed]);
   const held = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>());
   const sending = useRef(new Set<string>());
@@ -613,6 +615,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const { period } = snapshot, base = newShoppingDraft(), today = base.startDate;
   const lines = useMemo(() => shopRows(snapshot.period, snapshot.lines, snapshot.purchaseWindows ?? [], today), [snapshot, today]);
   const recalls = useRecallAlerts(period?.id ?? null, snapshot.lines, pantry, String(period?.planRevision ?? ""));
+  /** The products whose report a row on the page, or the kitchen, shows. A food for a later week has no row yet. */
+  const reported = useMemo(() => new Set([...lines.map((l) => recalls.lines.get(l.id) ?? []), ...recalls.pantry.values()].flatMap((alerts) => alerts.map((a) => a.identityKey.split("|")[0]))), [lines, recalls]);
   if (!owner || status === "loading") return <p role="status">Loading shopping…</p>;
   if (status === "error") {
     return <Notice tone="error" title={error ?? undefined} action={{ label: "Retry", onClick: () => {
@@ -677,6 +681,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
           <RuleReviewCard />
           {recalls.pantry.size > 0 && <Notice tone="attention" title="A food in your kitchen has a recall report."
             action={{ label: "See it", onClick: () => onSheet?.("kitchen") }} />}
+          <OwnFoodRecalls key={owner.epoch} account={owner} shown={reported} onRead={toWeek} />
         </>}
         metric={usesMetric(loadStore().settings)} overrides={extras.overrides} onMoveSection={extras.moveSection} actions={actions}
         onStart={() => press("foods")} onAddFoods={() => press("foods")} onStore={() => press(store ? "ready" : "store")} opening={opening}
