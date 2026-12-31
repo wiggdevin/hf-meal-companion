@@ -118,6 +118,15 @@ describe("the recipe widget", () => {
     expect([editor.getAttribute("data-presentation"), region("New recipe").contains(editor),
       screen.queryByRole("textbox", { name: "Ask about recipes" })]).toEqual(["attached", true, null]);
   });
+  it("sends a report of too much medicine to the coach, and neither logs it nor looks for recipes", async () => {
+    mountHub();
+    m.search.mockClear();
+    await ask("I had my metformin twice");
+    expect(m.postTurn).toHaveBeenCalledWith(expect.objectContaining({ text: "I had my metformin twice", surface: "recipes" }), expect.anything());
+    expect(m.search.mock.calls).toEqual([]);
+    expect(m.proposeDescribed).not.toHaveBeenCalled();
+  });
+
   it("checks a meal already eaten before logging, sending no coach turn (U23)", async () => {
     mountHub(); await ask("I had two slices of the lasagna");
     expect([m.postTurn.mock.calls.length, m.proposeDescribed.mock.calls.length,

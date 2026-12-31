@@ -15,6 +15,7 @@ import { servingsOf } from "@/lib/social/recipe";
 import type { SocialPostView } from "@/lib/social/types";
 
 const FeedVideoPlayer = dynamic(() => import("@/components/social/FeedVideoPlayer"), { ssr: false });
+const RULE_TONE = { breaks: "bg-red-wash text-red-ink", open: "bg-fog text-graphite", fits: "bg-sage-wash text-sage-ink" };
 const fmtPrice = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 export type PostMediaCardProps = {
@@ -100,6 +101,7 @@ export default function PostMediaCard({
                 </button>
               )}
               <div className="post-chips">
+                {post.ruleCheck?.level === "breaks" && <span className="post-chip">Breaks your food rules</span>}
                 {post.mealCostCents !== null && <span className="post-chip post-chip-hot">{fmtPrice(post.mealCostCents)}</span>}
                 {(typeof kcal === "number" || typeof proteinG === "number") && (
                   <span className="post-chip">
@@ -147,6 +149,7 @@ export default function PostMediaCard({
               onClick={() => setConfirm((c) => (c === "withdraw" ? null : "withdraw"))}>Withdraw post</Button>
           )}
         </div>
+        {post.ruleCheck && <p className={`m-0 rounded-[16px] p-3 text-tiny ${RULE_TONE[post.ruleCheck.level]}`}>{post.ruleCheck.text}</p>}
         <PostRecipe post={post} />
         {((confirm === "safety" && !isSelf) || (confirm === "withdraw" && isSelf)) && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-fog p-3">
