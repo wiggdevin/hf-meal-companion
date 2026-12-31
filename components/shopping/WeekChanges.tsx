@@ -8,7 +8,7 @@ import { nameOnAvoid } from "@/lib/coach/avoid-now";
 import { RECIPE_SELECTIONS_EVENT, SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { addManualShoppingLine, createShoppingPeriod, deleteShoppingLine, getShoppingPeriod, patchShoppingLine, shoppingGone } from "@/lib/shopping-client";
-import { shoppingChanged } from "@/lib/shopping/changed";
+import { SHOPPING_CHANGED, shoppingChanged } from "@/lib/shopping/changed";
 import { shoppingFocusActive } from "@/lib/shopping/focus";
 import { heldShoppingFocus, refreshShoppingFocus } from "@/lib/shopping/focus-client";
 import type { ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
@@ -33,7 +33,7 @@ const daysUntil = (from: string, to: string) => Math.round((Date.parse(to) - Dat
 export default function WeekChanges({ account, period, lines, today, storePlaceId, onShown, onDone, ports = PORTS }: WeekChangesProps) {
   const [memory, setMemory] = useState(() => keptWeek(account, period.id)), [week, setWeek] = useState<Read | null>(null), [turn, setTurn] = useState({ n: 0, anyway: false });
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null);
-  const ids = useRef(new Map<string, string>()), mounted = useRef(true), seen = useRef(memory?.stamp), looked = useRef("");
+  const ids = useRef(new Map<string, string>()), mounted = useRef(true), seen = useRef(memory?.stamp), looked = useRef(""), held = useRef(memory);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const until = memory?.until ?? rowsUntil(lines), days = until ? Math.min(WEEK_DAYS_MAX, daysUntil(today, until)) : 0;
   useEffect(() => {
@@ -57,9 +57,15 @@ export default function WeekChanges({ account, period, lines, today, storePlaceI
   useEffect(() => {
     const again = () => setTurn(({ n }) => ({ n: n + 1, anyway: false }));
     const back = () => { if (document.visibilityState === "visible") again(); }, synced = () => { if (phoneStamp(loadStore(), today) !== looked.current) again(); };
-    document.addEventListener("visibilitychange", back); window.addEventListener(SYNCED_EVENT, synced); window.addEventListener(RECIPE_SELECTIONS_EVENT, again);
-    return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener(SYNCED_EVENT, synced); window.removeEventListener(RECIPE_SELECTIONS_EVENT, again); };
-  }, [today]);
+    // The chat can have put foods for other days on this list, and kept their meals.
+    const told = () => {
+      const kept = keptWeek(account, period.id);
+      if (kept && JSON.stringify(kept) !== JSON.stringify(held.current)) { seen.current = kept.stamp; setMemory(kept); again(); }
+    };
+    const on: [EventTarget, string, () => void][] = [[document, "visibilitychange", back], [window, SYNCED_EVENT, synced], [window, RECIPE_SELECTIONS_EVENT, again], [window, SHOPPING_CHANGED, told]];
+    for (const [from, name, hear] of on) from.addEventListener(name, hear);
+    return () => { for (const [from, name, hear] of on) from.removeEventListener(name, hear); };
+  }, [account, period.id, today]);
 
   const people = memory?.people ?? period.people;
   const changesOf = (from: Read, rows: readonly ShoppingLine[], kept: KeptWeek | null) => followWeek({ parts: from.parts, avoid: from.known.avoid, pantry: from.known.pantry,
@@ -68,7 +74,7 @@ export default function WeekChanges({ account, period, lines, today, storePlaceI
   const changes = useMemo(() => (week ? changesOf(week, lines, memory) : null), [lines, memory, people, today, week]);
   const shown = changes !== null && (busy || isChanged(changes));
   const tell = useRef(onShown);
-  useLayoutEffect(() => { tell.current = onShown; });
+  useLayoutEffect(() => { tell.current = onShown; held.current = memory; });
   useLayoutEffect(() => { tell.current(shown); return () => tell.current(false); }, [shown]);
   /** What the meals ask for now, as what the list is right for. */
   const asNow = (from: Read): KeptWeek => ({ ...rememberWeek(from.parts, people, addDays(today, days - 1), memory), periodId: period.id, stamp: from.stamp });

@@ -7,9 +7,10 @@ import { SHOPPING_UNAVAILABLE_REASON } from "@/lib/coach/apply-shopping";
 import { AccountChanged, accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
 import { SHOPPING_CHANGED } from "@/lib/shopping/changed";
 import { holdTick, waitingTicks } from "@/lib/shopping/offline/ticks";
+import { keptWeek } from "@/lib/shopping/week/memory";
 import type { WeekKnown } from "@/lib/shopping/week/load";
 import { saveRunning, trackSave } from "@/lib/shopping/week/save";
-import type { HomeStock, LikedFood, PlannedPart } from "@/lib/shopping/week/foods";
+import { weekKey, type HomeStock, type LikedFood, type PlannedPart } from "@/lib/shopping/week/foods";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import { lineDraft } from "@/lib/shopping/validation";
 import type { RuleMark } from "@/lib/types";
@@ -52,7 +53,7 @@ beforeEach(() => {
   localStorage.clear(); unbindAccount(); bindAccount(TEST_USER); withWebLocks();
   Object.assign(plan, { parts: [part("Chicken breast, roasted", { qty: 8 }), part("Rice, white, cooked"), part("Eggs", { qty: 2, unit: "whole" })], liked: [], pantry: [], asked: [], holds: [] });
   Object.assign(server, { period: null, last: [], lines: [], enabled: true, complete: true, calls: [], before: () => undefined, lose: () => false });
-  readWeek.mockReset().mockImplementation(async (): Promise<Omit<WeekKnown, "today" | "propose">> => ({ parts: async (days) => { plan.asked = [...plan.asked, days]; return plan.parts; }, liked: plan.liked, avoid: ["Shrimp"], pantry: plan.pantry, metric: false, holds: async () => plan.holds.shift() ?? true }));
+  readWeek.mockReset().mockImplementation(async (): Promise<Omit<WeekKnown, "today" | "propose">> => ({ parts: async (days) => { plan.asked = [...plan.asked, days]; return plan.parts; }, liked: plan.liked, avoid: ["Shrimp"], pantry: plan.pantry, metric: false, holds: async () => plan.holds.shift() ?? true, eaten: new Set<string>(), sure: true, stamp: () => "s1" }));
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
     const call = { url, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {} }; server.calls = [...server.calls, call]; server.before(call);
     const response = answer(call); if (server.lose(call)) throw new TypeError("Failed to fetch"); return response;
@@ -82,6 +83,13 @@ describe("the list from the plan", () => {
     await done(); const by = Object.fromEntries(server.lines.map((l) => [l.name, l]));
     expect(by.Eggs).toMatchObject({ note: "About 4 · 1 meal", sources: [{ ...of, batchId: null, requiredGrams: null, amount: { qty: 4, unit: "whole" } }] }); expect(by.Oats, "a meal that is not known is not made up").toMatchObject({ note: "About 8 oz · 1 meal", sources: [] });
   });
+  it("keeps what the meals asked for, so the list follows them on the Shop page", async () => {
+    const told: unknown[] = [], hear = () => { told[told.length] = keptWeek(accountHandle(), "p1")?.until; }; window.addEventListener(SHOPPING_CHANGED, hear);
+    await done({ days: 5, people: 3 }); window.removeEventListener(SHOPPING_CHANGED, hear); expect(told, "before the page reads the list again").toEqual(["2026-10-06"]);
+    expect(keptWeek(accountHandle(), "p1")).toMatchObject({ people: 3, until: "2026-10-06", stamp: "s1", meals: { [`${TODAY}:meal-1`]: { [weekKey("Eggs")]: "2 whole" } } });
+    server.before = (c) => { if (c.method === "POST") throw new TypeError("Failed to fetch"); }; server.lines = []; await apply({ days: 7 });
+    expect(keptWeek(accountHandle(), "p1"), "nothing was saved").toMatchObject({ until: "2026-10-06" });
+  });
   it("adds nothing twice when it is asked again", async () => {
     await done(); const again = await done(); expect(names()).toHaveLength(3); expect(again).toEqual({ status: "applied", notices: ["Nothing to add for the next 7 days.", "3 foods were on your list already."] });
   });
@@ -99,7 +107,7 @@ describe("the list from the plan", () => {
     expect((await done()).notices![0]).toMatch(/^3 foods for the next 7 days, for 4 people: /);
   });
   it("sees a food that they add while the plan is read", async () => {
-    open(); const parts = plan.parts; readWeek.mockImplementationOnce(async () => ({ parts: async () => { server.lines = [mk("own", "Eggs")]; return parts; }, liked: [], avoid: [], pantry: [], metric: false, holds: async () => true }));
+    open(); const parts = plan.parts; readWeek.mockImplementationOnce(async () => ({ parts: async () => { server.lines = [mk("own", "Eggs")]; return parts; }, liked: [], avoid: [], pantry: [], metric: false, holds: async () => true, stamp: () => "s1" }));
     const out = await done(); expect(names().filter((n) => n === "Eggs")).toHaveLength(1); await undo(out); expect(names()).toEqual(["Eggs"]);
   });
 });

@@ -265,6 +265,16 @@ describe("the question on the shop page", () => {
     await act(async () => { window.dispatchEvent(new Event(RECIPE_SELECTIONS_EVENT)); }); await settle();
     expect([looks(), rows()[0]]).toEqual([[3, 2], "AddSalmonAbout 6 oz · 1 meal"]);
   });
+  it("goes on with what the chat kept when it put more on the open list", async () => {
+    keepWeek(account, { ...rememberWeek(BEFORE.slice(0, 2), 1, TODAY), periodId: LIST, stamp: "old" });
+    const { read, page } = await mount(BEFORE.slice(0, 2), { lines: made(BEFORE.slice(0, 2)) }), later = { ...memoryOf(BEFORE), periodId: LIST, stamp: "now" };
+    const told = () => act(async () => { window.dispatchEvent(new Event(SHOPPING_CHANGED)); });
+    keepWeek(account, later); await told(); await page({ lines: made(BEFORE) });
+    expect([read.mock.calls.length, rows(), keptWeek(account, LIST)], "nothing to plan again, and the later days stay known").toEqual([1, [], later]);
+    keepWeek(account, { ...later, stamp: "older" }); read.mockResolvedValue(known(NOW)); await told(); await settle();
+    expect([read.mock.calls.length, rows()[0]]).toEqual([2, "AddSalmonAbout 6 oz · 1 meal"]);
+    await told(); await settle(); expect(read, "a change of the list alone").toHaveBeenCalledTimes(2);
+  });
   it("counts many little changes together until they are a lot", async () => {
     const eats = (qty: number) => [...BEFORE.slice(0, 2), part(MON, "Chicken breast", qty), BEFORE[3]];
     await mount(eats(7.5)); expect([rows(), keptWeek(account, LIST)?.stamp]).toEqual([[], "now"]); cleanup();
