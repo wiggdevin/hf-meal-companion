@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { nextChatState, initialChatState } from "@/lib/coach/chat-state";
 import { MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-questions";
+import { prependMessages } from "@/lib/coach/thread-history";
 import { BY_APP } from "@/lib/provenance";
 import { basePorts, makeDb, msgWrites, replayTables, replyOf, stubCoachEnv, TEST_ID, turnReq, uid, type Row } from "@/tests/coach/_w4c3_turn_harness";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
@@ -60,6 +61,23 @@ describe("the emergency reply", () => {
     const res = await run(makeDb({}, { stall: ["coach_threads:select"] }), { threadId: CHAT }, { replyDeadlineMs: 20 });
     expect(res.threadId).toBe(CHAT);
     expect(replyOf(res)).toBe(MEDICINE_EMERGENCY_REPLY);
+  });
+
+  it("is saved after a slow sign-in too", async () => {
+    const fake = makeDb({ coach_threads: chats(1) });
+    const res = await run(fake, {}, { startedAt: Date.now() - 9_000 });
+    expect(res.threadId).toEqual(expect.any(String));
+    expect(msgWrites(fake.writes)).toHaveLength(2);
+  });
+
+  it("stays above the next question and its answer when it could not be saved", async () => {
+    const rows = [{ id: uid("a1"), thread_id: CHAT, user_id: "u1", role: "assistant", content: "Hi", seq: 4 }];
+    const unsaved = await run(makeDb({ coach_threads: [chat], coach_messages: rows }, { insertError: { code: "XX000", message: "down" } }), { threadId: CHAT });
+    const first = nextChatState(initialChatState(CHAT), { type: "turn", response: unsaved });
+    const next = nextChatState(first, { type: "turn", response: { ...unsaved, messages: [
+      { id: uid("b1"), role: "user", content: "What can I drink now?", seq: 5 }, { id: uid("b2"), role: "assistant", content: "Water.", seq: 6 }] } });
+    expect(prependMessages(next.messages, [{ id: uid("a1"), role: "assistant" as const, content: "Hi", seq: 4 }]).map((m) => m.content))
+      .toEqual(["Hi", URGENT, MEDICINE_EMERGENCY_REPLY, "What can I drink now?", "Water."]);
   });
 
   it("is replayed on a retry, and replaces a first try that stopped halfway", async () => {
