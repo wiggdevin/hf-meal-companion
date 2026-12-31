@@ -6,11 +6,11 @@ import { isUntimed, mealTypeAt, resolveMealClock, type MealClockPorts } from "@/
 import type { SuggestInput } from "@/lib/coach/executors";
 import { accountUnitGrams } from "@/lib/foods/unit-grams";
 import type { OpenWorldInputs } from "@/lib/meals/open-world";
-import { bestPerAnchor, rankPlates, type Plate } from "@/lib/meals/plate";
+import { bestPerAnchor, ownScore, rankPlates, type Plate } from "@/lib/meals/plate";
 import type { Food } from "@/lib/foods";
 import { filterPlates, isShaped, lightTarget, onHandPlates, placeableRef, weighPlates, type PlateFilter, type ShapedPlates } from "@/lib/coach/suggest-shape";
 import { NO_QUICK_MESSAGE } from "@/lib/plan/chips";
-import { fitScore, NO_TARGET, type CandidateBuild, type SuggestionCandidate } from "@/lib/coach/suggest-candidates";
+import { fitScore, NO_TARGET, OUT_OF_PLACE, type CandidateBuild, type SuggestionCandidate } from "@/lib/coach/suggest-candidates";
 import type { SuggestPorts } from "@/lib/coach/suggest";
 
 const MAX_CANDIDATES = 12;
@@ -82,11 +82,12 @@ export async function buildPoolCandidates<T extends SuggestPorts & MealClockPort
   if (!shaped) {
     const ranked = bestPerAnchor(rank(open.foods)).slice(0, MAX_CANDIDATES);
     const universeRefs = await loadUniverseRefs(ranked);
+    const place = placeIn(ranked);
     const candidates: SuggestionCandidate[] = ranked
       .filter((p) => p.rows.every((r) => !isUniverseRow(r.food.id) || universeRefs[r.food.id]))
       .map((plate, index) => ({
         meal: plateToComposedMeal(plate, poolRefs, universeRefs, target, wish, input.slot ?? null, mealType, mealClock),
-        fit: tasteFit(plate, target), index, pairing: plate.pairing, jevEligible: jevEligible(plate),
+        fit: tasteFit(plate, target), index, pairing: plate.pairing, place: place(plate), near: plate.fits, jevEligible: jevEligible(plate),
       }));
     return { candidates, ...baseResult };
   }
@@ -101,6 +102,7 @@ export async function buildPoolCandidates<T extends SuggestPorts & MealClockPort
     ? onHandPlates(placeableFoods, await abortable(ports.onHand?.(ports.userId) ?? Promise.resolve([]), signal), ranked)
     : { plates: ranked(placeableFoods) };
   const weighed = weighPlates(base.plates, input, filter, { occasion: mealType, evidence: open.evidence, taste: open.taste });
+  const place = placeIn(base.plates);
   const candidates: SuggestionCandidate[] = weighed.slice(0, MAX_CANDIDATES).flatMap(({ plate, weight }, index) => {
     const meal = plateToComposedMeal(plate, poolRefs, universeRefs, target, input.plateTitles ? plate.name : wish, input.slot ?? null, mealType, mealClock);
     if (!meal.items.every((item) => placeableRef(item.foodRefId))) return [];
@@ -108,13 +110,19 @@ export async function buildPoolCandidates<T extends SuggestPorts & MealClockPort
     const minutes = filter.minutes?.get(plate.key);
     return [{
       meal: { ...meal, ideaId: plate.key, ...(source ? { sourceNote: source } : {}), ...(minutes !== undefined ? { prepMinutes: minutes } : {}) },
-      fit: Math.min(1, tasteFit(plate, target) * weight), index, pairing: plate.pairing, jevEligible: jevEligible(plate),
+      fit: Math.min(1, tasteFit(plate, target) * weight), index, pairing: plate.pairing, place: place(plate), near: plate.fits, jevEligible: jevEligible(plate),
     }];
   });
   const notice = (filter.noneQuick && candidates.length === 0 ? NO_QUICK_MESSAGE : undefined) ?? base.notice;
   return { candidates, ...baseResult, ...(notice ? { notice } : {}), ...(base.offer ? { offer: base.offer } : {}) };
 }
 
+/** How well a plate suits the meal, against the best one. Taste has its own place in `fit`. A food that is only late in the turn of the date is
+ * still in place: each meal but one that the food is known to be wrong for (0.5 is a food the table does not have). */
+const placeIn = (plates: readonly Plate[]) => {
+  const worth = (plate: Plate) => ownScore(plate) / (plate.taste ?? 1), best = Math.max(...plates.map(worth));
+  return (plate: Plate) => Math.max(best > 0 ? worth(plate) / best : 1, plate.affinity.score >= 0.5 ? OUT_OF_PLACE : 0);
+};
 const tasteFit = (plate: Plate, target: MealMacros) =>
   Math.min(1, fitScore(plate.macros, target) * Math.min(1.2, Math.max(0.7, plate.taste ?? 1)));
 // Only bundled universe foods may enter Jev ranking; user food names stay local.
