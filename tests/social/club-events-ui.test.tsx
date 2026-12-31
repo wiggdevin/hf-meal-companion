@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import ClubEvents from "@/components/social/ClubEvents";
 import ClubPage from "@/components/social/ClubPage";
 import type { ClubEventView, SocialClubView } from "@/lib/social/types";
 import { makeClub, mockSocialFetch, setupSocialUi } from "./_ui-harness";
 
 setupSocialUi();
+beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-12-20T12:00:00Z"), toFake: ["Date"] }); });
+afterEach(() => { vi.useRealTimers(); });
 
 const RUN: ClubEventView = { id: "e-1", title: "Easy run", place: "North gate", note: "Slow pace", startsAt: "2026-12-26T14:00:00.000Z", timeZone: "America/Chicago",
   hostHandle: "rae", cancelled: false, going: false, goingCount: 2, with: [], mine: false, canCancel: false };
@@ -37,13 +40,12 @@ it("says when by a clock at the place, where, who planned it and how many go", (
 });
 
 it("names the year of an event that is not in this one, and leaves out the zone of this phone", () => {
-  const here = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", year = new Date().getFullYear() + 1;
-  open([{ ...RUN, startsAt: `${year}-06-15T12:00:00.000Z`, timeZone: here }]);
-  expect(section().querySelector("time")!.textContent).toMatch(new RegExp(`Jun 15, ${year},? (at )?\\d+:00\\s[AP]M$`));
+  open([{ ...RUN, startsAt: "2027-06-15T12:00:00.000Z", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }]);
+  expect(section().querySelector("time")!.textContent).toMatch(/Jun 15, 2027,? (at )?\d+:00\s[AP]M$/);
 });
 
 it("shows the time of this phone when it does not know the zone", () => {
-  open([{ ...RUN, startsAt: `${new Date().getFullYear()}-06-15T12:30:00.000Z`, timeZone: "Mars/Base" }]);
+  open([{ ...RUN, startsAt: "2026-06-15T12:30:00.000Z", timeZone: "Mars/Base" }]);
   expect(section().querySelector("time")!.textContent).toMatch(/Jun 15,? (at )?\d+:30\s[AP]M$/);
 });
 
@@ -94,6 +96,24 @@ it("asks before it calls an event off, and then says so", async () => {
   expect(await screen.findByText("Cancelled")).toBeTruthy();
   expect(within(section()).queryByRole("button", { name: /Easy run/ })).toBeNull();
   expect(focused()).toBe(list);
+});
+
+it("closes the question when the event is off by now, and leaves the keyboard where the person has moved on to", () => {
+  const mine = { ...RUN, mine: true, going: true, canCancel: true }, off = { ...mine, cancelled: true, canCancel: false };
+  const props = { clubId: "c", busy: false, error: null, onErrorSeen: vi.fn(), onCreate: vi.fn(), onGo: vi.fn(), onCancel: vi.fn() };
+  const { rerender } = render(<ClubEvents {...props} events={[mine]} />);
+  const ask = () => fireEvent.click(screen.getByRole("button", { name: "Cancel event: Easy run" }));
+  ask();
+  rerender(<ClubEvents {...props} events={[off]} />);
+  expect(document.activeElement).toBe(section().querySelector("[tabindex='-1']"));
+
+  rerender(<ClubEvents {...props} events={[mine]} />);
+  expect(screen.queryByRole("button", { name: "Yes, cancel it" })).toBeNull();
+  ask();
+  fireEvent.click(screen.getByRole("button", { name: "+ Plan an event" }));
+  screen.getByLabelText("What").focus();
+  rerender(<ClubEvents {...props} events={null} />);
+  expect(document.activeElement).toBe(screen.getByLabelText("What"));
 });
 
 it("plans an event with the zone of the phone, warns about the place, and keeps the text when it is refused", async () => {

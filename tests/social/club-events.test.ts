@@ -116,6 +116,7 @@ describe("the events on the page of a club", () => {
     for (let n = 10; n < 45; n += 1) event(id(n), at(21), { created_by: prof(ANN) });
     for (let n = 45; n < 80; n += 1) event(id(n), at(21), { created_by: prof(CAT), cancelled_at: at(20) });
     event(RUN, at(22)); goes(BEN); goes(BEN, id(60));
+    event(id(90), at(21), { club_id: "c1000000-0000-4000-8000-000000000009", cancelled_at: at(20) }); goes(BEN, id(90));
     expect((await page(BEN))!.map((e) => e.id)).toEqual([...Array.from({ length: 30 }, (_, n) => id(10 + n)), id(60)]);
     add("social.blocks", { blocker_profile_id: prof(BEN), blocked_profile_id: prof(ANN) });
     expect((await page(CAT))!).toHaveLength(30);
@@ -123,6 +124,17 @@ describe("the events on the page of a club", () => {
     state.db!.tables["social.clubs"][0].creator_profile_id = prof(BEN);
     // The events of Ann are hidden from Cat, so the one of Ben has a place.
     expect((await page(CAT))!.map((e) => e.id)).toEqual([RUN]);
+  });
+
+  it("show one that is cancelled while they are read once, as cancelled", async () => {
+    event(RUN, at(21)); goes(BEN);
+    let read = false;
+    state.db!.setOnQuery((q) => {
+      if (read && q.key === "social.club_events") state.db!.tables["social.club_events"][0].cancelled_at = at(20);
+      if (q.key === "social.club_events") read = true;
+      return undefined;
+    });
+    expect(await page(BEN)).toMatchObject([{ id: RUN, cancelled: true }]);
   });
 
   it("do not take the club down with them when they cannot be read", async () => {

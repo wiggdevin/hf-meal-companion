@@ -63,7 +63,9 @@ export async function eventsOf(admin: SupabaseClient, viewer: EventReader, club:
     socAll<{ event_id: string }>(admin, "club_event_guests", (q) => q.select("event_id").eq("profile_id", viewer.profileId).order("event_id"), UNREAD)]);
   const off = await socByKeys<EventRow>(admin, "club_events", mine.map((g) => g.event_id), (q, b) =>
     q.select(EVENT_COLS).in("id", b).eq("club_id", club.id).not("cancelled_at", "is", null).gte("starts_at", from), UNREAD);
-  const views = await eventViews(admin, viewer, club, [...(planned ?? []) as EventRow[], ...off]);
+  // One that is cancelled between the two reads is in both.
+  const gone = new Set(off.map((e) => e.id));
+  const views = await eventViews(admin, viewer, club, [...((planned ?? []) as EventRow[]).filter((e) => !gone.has(e.id)), ...off]);
   return [...views.filter((e) => !e.cancelled).slice(0, MOST_EVENTS), ...views.filter((e) => e.cancelled && e.going)].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 

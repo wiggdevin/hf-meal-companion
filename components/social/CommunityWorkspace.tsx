@@ -467,7 +467,11 @@ export default function CommunityWorkspace() {
     else if (!res) setFeed((f) => ({ ...f, club: f.club && { ...f.club, challenges: f.club.challenges.map((c) => (c.othersShown ? { ...c, othersShown: 0 } : c)) } }));
   };
   /** Counted as an edit too, so that an older answer still on its way does not replace this one. */
-  const clubChanged = () => { clubEditsRef.current += 1; if (filter.club) void readClubAgain(filter.club); };
+  const clubChanged = () => {
+    // Another club can be open by the time that a change fails.
+    const { club } = latest.current.filter;
+    clubEditsRef.current += 1; if (club) void readClubAgain(club);
+  };
   const block = (author: SocialProfilePublic, send: () => Promise<Record<string, unknown>>) => {
     const { publicProfileId, handle, isFollowing } = author, session = epochRef.current;
     let left = "";

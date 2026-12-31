@@ -31,9 +31,15 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
   const [asking, setAsking] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const set = (part: Partial<typeof EMPTY>) => setDraft((d) => ({ ...d, ...part }));
+  // The question goes away with the event, also when that is only seen on reading the club again.
   const askedIsOff = asking !== null && !events?.some((e) => e.id === asking && !e.cancelled);
-  // The question goes away with the event, also when that is only seen on reading the club again. The keyboard was on it.
-  useEffect(() => { if (askedIsOff) list.current?.focus(); }, [askedIsOff]);
+  if (askedIsOff) setAsking(null);
+  // The keyboard goes to the list when it was on a button that left, and stays where the person has moved on to.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current && asking === null && document.activeElement === document.body) list.current?.focus();
+    asked.current = asking !== null;
+  }, [asking]);
   const ready = draft.title.trim().length > 1 && draft.place.trim().length > 1 && draft.at !== "";
 
   async function submit(e: FormEvent) {
@@ -69,7 +75,7 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
                   <span className="text-caption text-charcoal">Cancel it for everyone?</span>
                   <Button variant="danger" size="sm" autoFocus aria-disabled={busy || undefined}
                     onClick={() => { void onCancel(e.id); }}>Yes, cancel it</Button>
-                  <Button variant="ghost" size="sm" onClick={() => { setAsking(null); list.current?.focus(); }}>Keep it</Button>
+                  <Button variant="ghost" size="sm" onClick={() => setAsking(null)}>Keep it</Button>
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2">
