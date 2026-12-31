@@ -429,7 +429,12 @@ barcodes, a bundled food, a user food, a row whose food reference and revision d
 that is not printed after a UPC/GTIN/EAN label, a list line without a food record (one the person
 typed or renamed), a report older than 365 days and a report dated after today all show nothing. A food
 that the guided sheet saved keeps its record, so it can show a report. The tag
-shows on the list and in "Your kitchen", with no list open too. The app never says a product is
+shows on the list and in "Your kitchen", with no list open too, also on a food that came from a list.
+Above the list the page names the products with a report that the person ate in the last 90 days (a
+logged food, or an ingredient of a planned recipe that is ticked off) or saved (a starred food, or one
+in a saved meal), with the last day they had it and the date of the report, until they tap "Got
+it"; a new report on the same product shows again. A Favored food alone does not count, because that
+mark goes on every product of that name. The app never says a product is
 recalled, or that nothing is. A daily job (`/api/cron/food-recalls`) reads new and corrected
 reports from openFDA and writes them in one transaction; a failed, cut-off or short read changes
 nothing, and a failed read on the phone shows nothing.
