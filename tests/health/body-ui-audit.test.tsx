@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// @vitest-environment-options { "url": "https://app.example/" }
 /** HealthSourcesSheet audit checks, Oura returnTo / error messages, and Apple Health setup recipes. */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
@@ -7,7 +8,7 @@ import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import { safeReturnTo } from "@/lib/health/oura-return";
 import { oauthReturnTo } from "@/lib/server/oura-return";
 import { TEST_USER } from "@/tests/helpers/account";
-import { btnDisabled, clickBtn, goneText, seesAll, setOnline, setupDomTest, teardownDomTest } from "./_body_harness";
+import { btnDisabled, clickBtn, goneRole, goneText, seesAll, setOnline, setupDomTest, teardownDomTest } from "./_body_harness";
 
 const health = vi.hoisted(() => ({ revoke: vi.fn(), connect: vi.fn(), issue: vi.fn(), disconnect: vi.fn() }));
 vi.mock("@/lib/health-client", async (importOriginal) => ({
@@ -22,8 +23,8 @@ const SHORTCUT = { id: "s1", kind: "apple_health_shortcut", device_label: "Apple
 const OURA = { id: "o1", kind: "oura", device_label: null, last_received_at: null, revoked: false };
 // The sheet offers Connect Oura only when the server says it has an Oura client.
 const WITH_OURA = { coach: false, scan: false, captureMethods: [], device: { enabled: true, ouraConfigured: true } };
-const sheet = (sources: unknown[] = [], appleOnly = false) => render(
-  <CapabilitiesProvider value={WITH_OURA}>
+const sheet = (sources: unknown[] = [], appleOnly = false, site?: string | null) => render(
+  <CapabilitiesProvider value={{ ...WITH_OURA, device: { ...WITH_OURA.device, site } }}>
     <MotionConfig reducedMotion="always">
       <HealthSourcesSheet appleOnly={appleOnly} onClose={() => {}} onChanged={() => {}} sources={sources as never} />
     </MotionConfig>
@@ -154,6 +155,47 @@ describe("HealthSourcesSheet Oura start", () => {
 });
 
 describe("Apple Health setup recipes", () => {
+  const ADDRESS = "https://app.example/api/health/ingest", NO_ADDRESS = /test copy of the app/;
+  const tap = (el: HTMLElement) => act(async () => { fireEvent.click(el); });
+  const button = (name: string) => screen.getByRole("button", { name });
+
+  it("shows the full address in both sets of steps, and copies it and the code", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", Object.assign(Object.create(window.navigator), { clipboard: { writeText } }));
+    health.issue.mockResolvedValue({ token: "tok-123", source: { id: "n1" } });
+    sheet([], true);
+    expect(screen.getAllByText(ADDRESS).map((el) => el.closest("li")?.textContent?.replace(/\s+/g, " "))).toEqual([
+      expect.stringMatching(/then Get Contents of URL: .* Content-Type application\/json\. Add Show Result/), expect.stringContaining("REST API")]);
+    for (const el of screen.getAllByText(ADDRESS)) expect(el.className).toContain("break-all");
+    goneText([NO_ADDRESS]);
+
+    await tap(button("Copy address"));
+    expect(writeText).toHaveBeenLastCalledWith(ADDRESS);
+    expect(button("Copy address").dataset.status).toBe("success");
+    expect(screen.getByText("Copied", { selector: "[role=status]" })).toBeTruthy();
+
+    await tap(screen.getAllByRole("button", { name: "Create connection code" })[1]);
+    act(() => { vi.advanceTimersByTime(2_000); });
+    expect(button("Copy address").dataset.status).toBeUndefined();
+    await tap(button("Copy connection code"));
+    expect(writeText).toHaveBeenLastCalledWith("tok-123");
+
+    writeText.mockRejectedValue(new Error("denied"));
+    await tap(button("Copy address"));
+    expect(screen.getByRole("alert").textContent).toContain("select and copy manually");
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
+
+  it("gives no address to keep on a preview, and says why", () => {
+    sheet([], true, null);
+    goneText([ADDRESS]);
+    goneRole("button", "Copy address");
+    expect(screen.getAllByText(NO_ADDRESS)).toHaveLength(2);
+    expect(document.body.textContent).not.toContain(window.location.host);
+  });
+
   it("orders Shortcut before paid exporter, shows Add Shortcut only with URL, and enforces 44px targets", () => {
     const { container } = render(<HealthSourceRecipes shortcutUrl={null} busy={false} online onIssue={() => {}} />);
     const text = container.textContent ?? "";
