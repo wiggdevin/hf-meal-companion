@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 /** Two saved foods of one name stay two foods on the phone: a label check of one never counts for the other. */
 import "fake-indexeddb/auto";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountHandle, type AccountHandle } from "@/lib/device/account";
 import { eligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { markFoodLabelChecked } from "@/lib/foods/label-check-client";
-import { FOOD_PREF_REFS_KEY, foodRefsFor, readFoodMembership, readPrefRefCache, resetPrefsState, setFoodMembership } from "@/lib/foods/prefs-client";
+import type { Food } from "@/lib/foods";
+import { FOOD_PREF_REFS_KEY, foodRefsFor, legacyFoodRowId, readFoodMembership, readPrefRefCache, resetPrefsState, setFoodMembership,
+  syncFoodPref } from "@/lib/foods/prefs-client";
+import { starterFood } from "@/lib/foods/starter";
 import { allOps } from "@/lib/sync/idb";
 import { defaultStore, loadStore, saveStore } from "@/lib/store";
 import { pullChanges } from "@/lib/sync/client";
@@ -29,7 +32,14 @@ vi.mock("@/lib/supabase/client", () => {
       is: (c: string, v: unknown) => { rows = rows.filter((r) => (r[c] ?? null) === v); return q; },
       gt: (c: string, v: string) => { rows = rows.filter((r) => String(r[c]) > v); return q; },
       in: (c: string, v: unknown[]) => { rows = rows.filter((r) => v.includes(r[c])); return q; },
-      upsert: (row: Row) => { net.written.push(row); rows = [row]; return q; },
+      upsert: (row: Row, opts?: { ignoreDuplicates?: boolean }) => {
+        const held = net.foods.find((f) => f.id === row.id);
+        if (held && opts?.ignoreDuplicates) { rows = []; return q; }
+        net.written.push(row); rows = [row];
+        if (held) Object.assign(held, row);
+        else net.foods.push({ deleted_at: null, catalog_food_id: null, rev: 1, created_at: "2026-12-09", ...row });
+        return q;
+      },
       maybeSingle: async () => ({ ...answer(), data: net.online ? rows[0] ?? null : null }),
       then: (ok: (v: unknown) => unknown, bad: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, bad),
     };
@@ -143,4 +153,63 @@ it("never takes another food of the name for one that is gone from the account",
   localStorage.removeItem(FOOD_PREF_REFS_KEY);
   net.foods = net.foods.map((f) => (f.id === SECOND ? { ...f, deleted_at: "2026-12-05" } : f));
   expect([await foodRefsFor(gone, h), net.written]).toEqual([null, []]);
+});
+
+describe("a food typed on this phone, where another product already has its name", () => {
+  const typed = (over: Partial<Food> = {}): Food => ({ id: "protein-bar-whole-21-22-7", name: "Protein bar", role: "protein", unit: "whole",
+    perUnit: { protein: 21, carbs: 22, fat: 7 }, status: "eats", updatedAt: "2026-12-10", ...over });
+  const NUMBERS = { energy_kcal: 235, protein: 21, carbohydrate: 22, fat_total: 7 };
+  const mine = (over: Row = {}): Row => ({ ...row(FIRST, TEST_USER), kind: "custom", per_100g: {}, unit: "whole", per_unit: NUMBERS, ...over });
+  const refFor = async (food: Food) => { await syncFoodPref(food, { account: h }); return readPrefRefCache(TEST_USER)[food.id]?.userRefId; };
+
+  it.each([
+    ["a scanned label", { kind: "label_scan", unit: null, per_unit: null, per_100g: { protein: 35, carbohydrate: 40, fat_total: 12 } }],
+    ["a scanned label with the same numbers", { kind: "label_scan" }], ["a food from the catalog", { catalog_food_id: 42 }],
+    ["a food with a brand", { brand: "Acme" }], ["a food with ingredients", { ingredients_text: "Oats, whey." }],
+    ["a food with allergens", { allergen_tags: ["dairy"] }], ["a typed food with other numbers", { per_unit: { ...NUMBERS, protein: 20 } }],
+    ["a typed food per gram", { unit: null, per_unit: null, per_100g: { protein: 21, carbohydrate: 22, fat_total: 7 } }],
+    ["a typed food without numbers", { unit: null, per_unit: null }],
+  ])("does not take the check of %s", async (_name, over) => {
+    net.foods = [mine(over)];
+    const ref = await refFor(typed());
+    expect([typeof ref, ref === refOf(FIRST), net.foods.length]).toEqual(["string", false, 2]);
+    await check(typed().id);
+    expect(net.checked).toEqual([ref]);
+  });
+
+  it("is the same food when a person typed it before, also with a retry and on a second phone", async () => {
+    net.foods = [mine({ kind: "label_scan" }), mine({ id: SECOND })];
+    expect([await refFor(typed()), net.written]).toEqual([refOf(SECOND), []]);
+    localStorage.removeItem(FOOD_PREF_REFS_KEY);
+    net.foods = [];
+    const first = await refFor(typed());
+    for (const again of [typed(), typed({ name: "protein bar" })]) {
+      localStorage.removeItem(FOOD_PREF_REFS_KEY); // Another phone, or a retry after the answer was lost.
+      expect([await refFor(again), net.foods.length]).toEqual([first, 1]);
+    }
+  });
+
+  it("compares the numbers for the same weight", async () => {
+    net.foods = [mine({ unit: null, per_unit: null, name: "Trail mix", per_100g: { protein: 14.1, carbohydrate: 45.9, fat_total: 28.2 } })];
+    const perOz = { protein: 4, carbs: 13, fat: 8 };
+    expect(await refFor(typed({ name: "Trail mix", unit: "oz", perUnit: perOz }))).toBe(refOf(FIRST));
+    expect(await refFor(typed({ id: "more-fat", name: "Trail mix", unit: "oz", perUnit: { ...perOz, fat: 9 } }))).not.toBe(refOf(FIRST));
+  });
+
+  it.each([["changed", { per_unit: { ...NUMBERS, protein: 30 } }], ["removed", { deleted_at: "2026-12-05" }]])(
+    "never writes over a food that has its id and was %s since", async (_what, over) => {
+      const own = await legacyFoodRowId(TEST_USER, typed().id), held = mine({ id: own, ...over });
+      net.foods = [{ ...held }];
+      const ref = await refFor(typed());
+      expect([net.foods[0], net.foods.length, typeof ref, ref === refOf(own)]).toEqual([held, 2, "string", false]);
+      localStorage.removeItem(FOOD_PREF_REFS_KEY);
+      expect([await refFor(typed()), net.foods.length]).toEqual([ref, 2]);
+    });
+
+  it("keeps a starter on its own row, and off a label of the same name", async () => {
+    const oil = starterFood("olive-oil", "eats"), own = await legacyFoodRowId(TEST_USER, oil.id);
+    net.foods = [mine({ kind: "label_scan", name: oil.name }), mine({ id: own, name: oil.name, catalog_food_id: 42, per_100g: { fat_total: 90 } })];
+    await foodRefsFor(oil, h);
+    expect([(await foodRefsFor(oil, h))?.userRefId, net.written]).toEqual([refOf(own), []]);
+  });
 });

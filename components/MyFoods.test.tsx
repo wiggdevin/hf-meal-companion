@@ -37,7 +37,7 @@ const { eatsRuleMark, EATS_NOT_CHECKED, EATS_RULES_CHECKING, EATS_RULES_FIRST_CH
 const { SYNCED_EVENT } = await import("@/lib/sync/client");
 const { StampedEligibleSet, eligibleLocalSentences } = await import("@/lib/foods/eligible-client");
 const { foodRulesEpoch, noteFoodRulesChanged } = await import("@/lib/foods/rules-epoch");
-const { reserveFoodMembershipIntent } = await import("@/lib/foods/prefs-client");
+const { reserveFoodMembershipIntent, saveFoodEdits } = await import("@/lib/foods/prefs-client");
 
 const mk = (id: string, name: string, over: Partial<Food> = {}) => makeFood({ id, name, ...over });
 const seed = (...foods: Food[]) => { seeded.foods = Object.fromEntries(foods.map((f) => [f.id, f])); };
@@ -81,6 +81,18 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); visibility = "visible"; });
 
 describe("MyFoods gestures, footers, star and drag style", () => {
+  it("takes each food of the name off Favorites at once when one goes on Avoid", async () => {
+    vi.mocked(saveFoodEdits).mockResolvedValue({ saved: { note: false, role: false, nutrition: false }, syncing: false, membership: null });
+    seed(mk("label-bar", "Protein bar", { ownLabel: true, note: "Fine" }), mk("rice", "Rice"));
+    render(<AvoidFoods />); tap("Add a food to avoid"); tap("Something else…");
+    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Protein bar" } });
+    fireEvent.change(screen.getByLabelText("Protein g"), { target: { value: "20" } });
+    tap("Add to my foods"); await flush();
+    const bars = Object.values(seeded.foods).filter((f) => f.name === "Protein bar");
+    expect(bars.map((f) => [f.status, f.note])).toEqual([["avoid", "Fine"], ["avoid", undefined]]);
+    expect([seeded.foods.rice.status, vi.mocked(saveFoodEdits).mock.lastCall?.[0]]).toEqual(["eats", expect.objectContaining({ id: bars[1].id })]);
+  });
+
   it("computes swipe decisions, drag styles, edit sheet, and swipe actions", async () => {
     expect([foodRowSwipeDecision(-100, 4), foodRowSwipeDecision(-200, 10)]).toEqual(["reveal", "remove"]);
     for (const [dx, dy] of [[-30, 0], [120, 0], [-200, 150]]) expect(foodRowSwipeDecision(dx, dy)).toBeNull();

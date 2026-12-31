@@ -18,6 +18,7 @@ import { accountHandle, assertCurrent, currentAccountOrNull, isCurrent, type Acc
 import { dbFood } from "@/lib/food-db";
 import { adoptBundledFood, bundledFoodUserId } from "@/lib/foods/adopt-client";
 import { inferFoodRole } from "@/lib/foods/role";
+import { isSameFood, sameName } from "@/lib/foods/same-food";
 import { bannedReason, ROLE_LABELS, slugify, UNIT_LABELS, type Food, type FoodRole, type FoodUnit } from "@/lib/foods";
 
 const UNITS: FoodUnit[] = ["oz", "cup", "tbsp", "whole", "pouch", "can", "g"];
@@ -29,8 +30,10 @@ const FIELD = "text-body font-medium text-charcoal";
 export type FoodSearch = { words: string };
 export const reAddedFood = (prior: Food | undefined, seed: Food, now: string, status: "eats" | "avoid" = "eats"): Food =>
   ({ ...(prior ?? seed), status, updatedAt: now });
-const findByName = (existing: Record<string, Food>, name: string) =>
-  Object.values(existing).find((f) => f.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+const findSame = (existing: Record<string, Food>, food: Food) => Object.values(existing).find((f) => isSameFood(f, food));
+/** An Avoid mark goes by name, so it holds each food of that name. */
+const avoidedName = (existing: Record<string, Food>, name: string) =>
+  Object.values(existing).find((f) => f.status === "avoid" && sameName(f.name, name));
 
 export async function addBundledRow(
   row: CatalogRow, existing: Record<string, Food>, h: AccountHandle, targetStatus: "eats" | "avoid" = "eats",
@@ -46,15 +49,16 @@ export async function addBundledRow(
   if (!source) throw new Error("This built-in food is unavailable.");
   const [id, legacyId] = await Promise.all([bundledFoodUserId(row.offlineFoodId, h.userId), bundledFoodUserId(row.offlineFoodId)]);
   assertCurrent(h);
-  const prior = existing[id] ?? existing[legacyId] ?? findByName(existing, source.name);
+  const protein = source.per100g.protein / 100, carbs = source.per100g.carbs / 100, fat = source.per100g.fat / 100, kcal = source.per100g.kcal;
+  const seed: Food = {
+    id, name: source.name, role: inferFoodRole(source.name, { protein, carbs, fat }), unit: "g", perUnit: { protein, carbs, fat },
+    ...(Number.isFinite(kcal) && kcal >= 0 ? { kcalPerUnit: kcal / 100 } : {}), status: "eats", updatedAt: now,
+  };
+  const prior = existing[id] ?? existing[legacyId] ?? findSame(existing, seed);
   if (prior) return reAddedFood(prior, prior, now, targetStatus);
   if (!await adoptBundledFood(row.offlineFoodId, { account: h })) throw new Error("Could not add this built-in food. Check your connection and try again.");
   assertCurrent(h);
-  const protein = source.per100g.protein / 100, carbs = source.per100g.carbs / 100, fat = source.per100g.fat / 100, kcal = source.per100g.kcal;
-  return reAddedFood(prior, {
-    id, name: source.name, role: inferFoodRole(source.name, { protein, carbs, fat }), unit: "g", perUnit: { protein, carbs, fat },
-    ...(Number.isFinite(kcal) && kcal >= 0 ? { kcalPerUnit: kcal / 100 } : {}), status: "eats", updatedAt: now,
-  }, now, targetStatus);
+  return reAddedFood(prior, seed, now, targetStatus);
 }
 
 export default function AddFoodSheet({
@@ -105,19 +109,20 @@ export default function AddFoodSheet({
 
   async function addRow(row: CatalogRow) {
     if (searchState.savingKey) return;
-    const prior = findByName(existing, row.description);
-    if (targetStatus === "eats" && prior?.status === "avoid" && searchState.confirmAvoid !== row.key) {
+    const prior = row.catalogFoodId === null ? undefined : Object.values(existing).find((f) => f.catalogFoodId === row.catalogFoodId);
+    const avoided = prior?.status === "avoid" || avoidedName(existing, row.description) !== undefined;
+    if (targetStatus === "eats" && avoided && searchState.confirmAvoid !== row.key) {
       setSearchState((s) => ({ ...s, confirmAvoid: row.key })); return;
     }
     let h: AccountHandle;
     try { h = accountHandle(); } catch { setSearchState((s) => ({ ...s, saveError: "Sign in to add a food." })); return; }
     setSearchState((s) => ({ ...s, savingKey: row.key, saveError: null }));
     try {
-      const food = prior && !row.offline ? reAddedFood(prior, prior, new Date().toISOString(), targetStatus)
+      const food = prior ? reAddedFood(prior, prior, new Date().toISOString(), targetStatus)
         : row.offline ? await addBundledRow(row, existing, h, targetStatus)
           : row.catalogFoodId !== null && row.revisionId !== null ? await addCatalogFood(row.catalogFoodId, row.revisionId, targetStatus) : null;
       assertCurrent(h); if (!food) throw new Error("This food is unavailable.");
-      if (mounted.current) onAdd(reAddedFood(existing[food.id] ?? findByName(existing, food.name), food, new Date().toISOString(), targetStatus));
+      if (mounted.current) onAdd(reAddedFood(existing[food.id], food, new Date().toISOString(), targetStatus));
     } catch (e) {
       if (mounted.current && isCurrent(h)) setSearchState((s) => ({ ...s, saveError: e instanceof Error ? e.message : "Could not add that food. Try again." }));
     } finally { if (mounted.current && isCurrent(h)) setSearchState((s) => ({ ...s, savingKey: null })); }
@@ -130,17 +135,18 @@ export default function AddFoodSheet({
 
   function saveCustom() {
     if (customAdded.current) return;
-    const id = slugify(form.name); if (!id) return;
-    const trimmed = form.name.trim(), prior = findByName(existing, trimmed);
-    if (targetStatus === "eats" && prior?.status === "avoid" && searchState.confirmAvoid !== `custom:${prior.id}`) {
-      setSearchState((s) => ({ ...s, confirmAvoid: `custom:${prior.id}` })); return;
+    const slug = slugify(form.name); if (!slug) return;
+    const name = form.name.trim(), avoided = avoidedName(existing, name);
+    if (targetStatus === "eats" && avoided && searchState.confirmAvoid !== `custom:${avoided.id}`) {
+      setSearchState((s) => ({ ...s, confirmAvoid: `custom:${avoided.id}` })); return;
     }
     const now = new Date().toISOString(); customAdded.current = true; setCustomState((s) => ({ ...s, error: null }));
-    const added = onAdd(reAddedFood(prior, {
-      id: existing[id] && existing[id].name !== trimmed ? `${id}-${Date.now().toString(36)}` : id,
-      name: trimmed, role: form.role, unit: form.unit, perUnit: { protein: num(form.protein), carbs: num(form.carbs), fat: num(form.fat) },
-      status: "eats", updatedAt: now,
-    }, now, targetStatus));
+    const [protein, carbs, fat] = [num(form.protein), num(form.carbs), num(form.fat)];
+    // The saved row gets its id from this one: the same food typed again finds its row, and another food of the name gets its own.
+    const others = Object.values(existing).filter((f) => sameName(f.name, name)).length;
+    const seed: Food = { id: [slug, form.unit, protein, carbs, fat, ...(others ? [others] : [])].join("-").replace(/[.+]/g, "p"),
+      name, role: form.role, unit: form.unit, perUnit: { protein, carbs, fat }, status: "eats", updatedAt: now };
+    const added = onAdd(reAddedFood(findSame(existing, seed), seed, now, targetStatus));
     if (!(added instanceof Promise)) return;
     setCustomState((s) => ({ ...s, saving: true }));
     void added.then((refusal) => {

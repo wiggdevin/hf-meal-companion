@@ -20,6 +20,7 @@ import { kcalPer100Label } from "@/lib/foods/display";
 import { FOOD_MEMBERSHIP_SAVE_MESSAGE, FOOD_MEMBERSHIP_TRUNCATED_MESSAGE, FoodMembershipSaveError, FoodPartialSaveError,
   isLatestFoodMembershipIntent, reserveFoodMembershipIntent, saveFoodEdits, setFoodMembership,
   type FoodEditFields } from "@/lib/foods/prefs-client";
+import { sameName } from "@/lib/foods/same-food";
 import { loadStore, setFoodNote, setFoodStatus, upsertFood } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { foodMarkQueued } from "@/lib/sync/queued-marks";
@@ -280,6 +281,10 @@ function FoodEditorSheets({
           onAdd={(food) => {
             const placed = targetStatus === "avoid" ? foodToAvoid(food) : food;
             const h = accountHandle();
+            // An Avoid mark goes by name: another saved food of that name is off the plan now, not after the next sync.
+            if (placed.status === "avoid") for (const other of Object.values(foods)) {
+              if (other.id !== placed.id && other.status !== "avoid" && sameName(other.name, placed.name)) setFoodStatus(other.id, "avoid");
+            }
             setFoods(upsertFood(placed).foods); setSaveError(null);
             void saveFoodEdits(placed, placed.note ?? "", placed.role, placed.perUnit, { ensureMembership: true })
               .then((result) => {
