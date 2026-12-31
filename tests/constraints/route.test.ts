@@ -36,4 +36,13 @@ describe("/api/constraints", () => {
     vi.mocked(requireUser).mockRejectedValue(new HttpError(401, "unauthorized", "Sign in."));
     expect((await GET(new Request("https://app.test/api/constraints"))).status).toBe(401);
   });
+  it("takes a rule off with its diet choice only for the app's own editor", async () => {
+    const row = { ...ROW, avoid_allergens: ["peanut", "egg"], choice_rules: { rev: ROW.rev, by: { peanut: ["no_peanuts"] } } } as typeof ROW;
+    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client: fakeClient(row, applied) });
+    expect((await PUT(put({ baseRev: 3, dietChoices: { on: [], off: ["no_peanuts"] } }))).status).toBe(200);
+    expect(applied.rows.at(-1)).toMatchObject({ avoid_allergens: ["egg"], choice_rules: { rev: 4, by: {} } });
+    expect((await PUT(put({ baseRev: 3, conditions: [] }))).status).toBe(200);
+    expect(applied.rows.at(-1)).toMatchObject({ avoid_allergens: ["peanut", "egg"], choice_rules: { rev: 4, by: { peanut: ["no_peanuts"] } } });
+    expect((await PUT(put({ baseRev: 3, dietChoices: { off: "no_peanuts" } }))).status).toBe(400);
+  });
 });
