@@ -1,6 +1,8 @@
 "use client";
 import MacroRings from "@/components/MacroRings";
 import Sparkline from "@/components/Sparkline";
+import BodyTrend from "@/components/coach/blocks/body-trend";
+import { isBodyChart } from "@/lib/coach/blocks/hydrate-body-chart";
 import type { ChartBlockV1 } from "@/lib/coach/ui-blocks";
 import type { Macros } from "@/lib/types";
 const CAPTION = "text-tiny font-normal text-muted";
@@ -11,6 +13,7 @@ const macrosOf = (b: ChartBlockV1, label: string): Macros | null => {
   return keys.some((k) => !m.has(k)) ? null : Object.fromEntries(keys.map((k) => [k, m.get(k)])) as Macros;
 };
 export default function ChartBlock({ block }: { block: ChartBlockV1 }) {
+  if (isBodyChart(block.chart)) return <BodyTrend block={block} chart={block.chart} />;
   if (!block.series.some((s) => s.points.length > 0)) return null;
   const pts = [...seriesMap(block.series, "weight").values()];
   const last = block.chart === "macros_today" ? seriesMap(block.series, "consumed").get("kcal") ?? null : pts.at(-1) ?? null;

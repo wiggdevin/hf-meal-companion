@@ -128,5 +128,6 @@ describe("taste parser and diet_prefs inventory", () => {
     "app/api/foods/diet/route.ts", "components/AvoidsView.tsx", "components/settings/CuisinesSection.tsx",
     "components/MyFoods.rule-marks.ts", "lib/shopping/week/draft.ts", "lib/shopping/week/load.ts",
     "lib/favorite-meals-client.ts", "lib/trends/sources.ts", "components/HalalKosherNote.tsx", "lib/server/social-rule-check.ts",
+    "lib/server/coach-body-chart.ts",
   ]);
 });
