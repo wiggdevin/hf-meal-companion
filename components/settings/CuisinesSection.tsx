@@ -97,7 +97,7 @@ export default function CuisinesSection({ settings }: { settings: Settings }) {
           value={shownCountry} options={countryOptions()}
           onChange={(v) => { if (v !== shownCountry) { setCountry(v); write({ countryCode: countryFromValue(v) }); } }} />
         <span id="settings-country-help" className={CAPTION}>
-          Optional. For now, only the United States will change your food ideas. We never read it from your location.</span>
+          Optional. Food ideas start from what people in the United States often eat, unless you choose another country. We never read it from your location.</span>
       </div>
     </Card>
     {(tasteAvailable === "enabled" || dislikes.length > 0) && <Card>

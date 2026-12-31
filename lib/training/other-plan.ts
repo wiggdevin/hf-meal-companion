@@ -17,7 +17,7 @@ export function planOf(raw: RawPlan): Plan | null {
   const program = parseProgramDoc(raw.program), week = parseSchedule(raw.week);
   if ((raw.program !== null && !program) || (raw.week !== null && !week)) return null;
   // A name that was cut in the middle of an emoji holds a half character, which the account can't store.
-  return JSON.parse(JSON.stringify({ program, week: week && { start: week.start, count: week.count, name: week.name } }),
+  return JSON.parse(JSON.stringify({ program, week: week && { start: week.start, count: week.count, name: week.name, ...(week.moves && { moves: week.moves }) } }),
     (_key, v: unknown) => (typeof v === "string" ? v.replace(/\0|\p{Cs}/gu, "") : v)) as Plan;
 }
 /** Postgres gives the keys back in another order. */

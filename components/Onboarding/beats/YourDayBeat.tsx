@@ -54,7 +54,8 @@ export default function YourDayBeat({ derivedCount, initial, onDone }: {
     <div className="flex flex-col gap-2 border-t border-hairline pt-5">
       <ChoiceChips label="Country" multiple options={[{ value: "US", label: "I’m in the U.S." }]}
         value={inUs ? ["US"] : []} onChange={() => setInUs((on) => !on)} />
-      <BeatNote>This helps us suggest foods people here eat. Change it any time in Settings.</BeatNote>
+      <BeatNote live>{inUs ? "This helps us suggest foods people here eat. Change it any time in Settings."
+        : "You can choose your country in Settings. Until then, food ideas start from what people in the U.S. eat."}</BeatNote>
     </div>
     <Button variant="primary" size="lg" block
       onClick={() => onDone({ mealsPerDay: meals === "auto" ? null : meals, firstMealTime: first, inUs })}>Looks right</Button>

@@ -8,14 +8,13 @@ import { priorCheckout, tempDirs, UNIVERSE_PARTS } from "./_priors_helpers";
 const DATE = "2026-10-06", mkDir = tempDirs("w5-prior-"), co = (r: boolean) => priorCheckout(mkDir, r);
 const allZero = (p: PopulationPrior, c: string) => Object.values(priorScores(p, c, UNIVERSE_PARTS)).every((v) => v === 0);
 describe("accountPrior (D2) and ageOn", () => {
-  it("grants US prior only to US accounts under an open gate, handles cohorts/country edge cases, and computes ageOn", () => {
+  it("grants the US prior to US accounts and to accounts with no country under an open gate, handles cohorts/country edge cases, and computes ageOn", () => {
     const loaded = loadPopulationPrior(co(true)), us = accountPrior(loaded, { countryCode: "US", sex: "female", birthYear: 1990 }, DATE);
     expect([loaded.status, allZero(loaded, NATIONAL_COHORT), us.prior === loaded, us.cohort, allZero(us.prior, us.cohort)])
       .toEqual(["loaded", false, true, NATIONAL_COHORT, false]);
     for (const countryCode of [undefined, null]) {
       const r = accountPrior(loaded, { countryCode, sex: "female", birthYear: 1990 }, DATE);
-      expect([r.prior, r.cohort, allZero(r.prior, r.cohort)])
-        .toEqual([{ status: "neutral", reason: "country_unset" }, NATIONAL_COHORT, true]);
+      expect([r.prior === loaded, r.cohort, allZero(r.prior, r.cohort)]).toEqual([true, us.cohort, false]);
     }
     for (const countryCode of ["CA", "GB", "MX", "us", "USA", " US", "UM"]) {
       const r = accountPrior(loaded, { countryCode, sex: "male", birthYear: 1980 }, DATE);
@@ -35,8 +34,8 @@ describe("accountPrior (D2) and ageOn", () => {
     warn.mockRestore();
     expect(loadAccountPrior({ countryCode: "US", sex: "female", birthYear: 1990 }, DATE, co(true)).prior.status).toBe("loaded");
     const empty = mkDir();
-    expect([loadAccountPrior({ countryCode: "FR" }, DATE, empty).prior, loadAccountPrior({ countryCode: null }, DATE, empty).prior])
-      .toEqual([{ status: "neutral", reason: "country_not_us" }, { status: "neutral", reason: "country_unset" }]);
+    expect(loadAccountPrior({ countryCode: "FR" }, DATE, empty).prior).toEqual({ status: "neutral", reason: "country_not_us" });
+    expect(loadAccountPrior({ countryCode: null }, DATE, co(true)).prior.status).toBe("loaded");
     for (const [y, d, exp] of [[1990, DATE, 36], [null, DATE, null], [1990.5, DATE, null],
       [1990, "06/10/2026", null], [2030, DATE, null]] as const) expect(ageOn(y, d)).toBe(exp);
   });
