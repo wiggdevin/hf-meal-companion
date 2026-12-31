@@ -12,6 +12,7 @@ import { errMsg } from "@/components/shopping/shared";
 import { AISLES, type Aisle } from "@/lib/foods/aisle";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import type { ShoppingLinePatch } from "@/lib/shopping/contracts";
+import { RECIPE_SLOT } from "@/lib/shopping/labels";
 import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import { netGrams } from "@/lib/shopping/shared";
@@ -20,7 +21,8 @@ import { gramsText } from "@/lib/shopping/week/foods";
 
 export function rowMeta(line: ShoppingLine, metric = true): string | null {
   const grams = netGrams(line);
-  const meals = new Set(line.sources.map((s) => `${s.localDate}:${s.slotId}`)).size;
+  // A row with amounts says its meals in its note.
+  const meals = new Set(line.sources.filter((s) => s.slotId !== RECIPE_SLOT && !s.amount).map((s) => `${s.localDate}:${s.slotId}`)).size;
   const parts = [
     grams === null ? (isCookedUnknownRaw(line) ? "Raw weight unknown" : null) : grams <= 0 ? "You have enough" : gramsText(grams, metric),
     meals === 0 ? null : `for ${meals} meal${meals === 1 ? "" : "s"}`,

@@ -10,7 +10,8 @@ const RAW_WEIGHT_UNKNOWN = " — raw weight unknown";
 const ITEM_LINE = /^([☐☑])\s+(.+)$/;
 const RULE_MARK_PREFIX = /^\((?:Off your rules|Check):/;
 const AMOUNT_SUFFIX = /\s+—\s+(\d+)\s+(g)(?:\s+\((\d+)\s+×\s+(\d+)\s+g\s+packs?\))?$/;
-const DESCRIPTOR = /^(?:cooked|raw|fresh|frozen|drained|peeled|boiled|baked|roasted|grilled|steamed|broiled|poached|pan-fried|large|medium|small|creamy|crunchy|chopped|sliced|diced|lower sodium|peeled & cooked|peeled & boiled|for use on a sandwich)$/i;
+/** What a kitchen does to a food says nothing about what to buy. */
+const DESCRIPTOR = /^(?:cut\s.*|(?:(?:finely|roughly|coarsely|thinly|freshly|very)\s+)*(?:chopped|sliced|diced|minced|grated|shredded|cubed|halved|quartered|julienned|crumbled|melted|softened|beaten|trimmed|pitted|rinsed|torn|juiced|zested)|to taste|divided|cooked|raw|fresh|frozen|drained|peeled|boiled|baked|roasted|grilled|steamed|broiled|poached|pan-fried|large|medium|small|creamy|crunchy|lower sodium|peeled & cooked|peeled & boiled|for use on a sandwich)$/i;
 
 /** A comma between items. The one in "1,000 g rice" is part of its number, as no item starts with "000".
  * "8,100 g tofu" can be two items, and two items read as one could leave an avoided food unmarked, so it splits. */
@@ -19,9 +20,12 @@ const THOUSANDS = /(?<=(?<![\p{L}\d.])[1-9]\d{0,2}),(?=0\d{2}(?!\d))/gu;
 const ITEM_BREAK = new RegExp(`(?:;|${COMMA.source})+`, "u");
 /** "1,5 kg rice" is one item, as no item is a bare "1". */
 const DECIMAL = /(?<=(?:^|[;,\n])\s*\d{1,3}),(?=\d{1,2}\s?(?:kg|kilos?|g|grams?|l|lit(?:er|re)s?|ml|cl|dl|lbs?|pounds?|oz|ounces?)\b)/giu;
-const AMOUNT_ONLY = /^(?!0)(?:(?:about|around)\s+)?(?:\d+(?:[.\/]\d+)?|an?|one|two|three|four|five|six|half(?:\s+an?)?)\s*(?:lbs?|pounds?|oz|ounces?|kgs?|kilos?|kilograms?|g|grams?|ml|l|lit(?:er|re)s?|gal|gallons?|qts?|quarts?|pints?|cups?|dozen|ct|count|cans?|tins?|bags?|box(?:es)?|bunch(?:es)?|packs?|packages?|jars?|bottles?|cartons?|loaf|loaves|heads?|pieces?|slices?)?$/i;
+const AMOUNT = String.raw`(?!0\d)(?:(?:about|around)\s+)?(?:\d+(?:[.\/]\d+)?|an?|one|two|three|four|five|six|half(?:\s+an?)?)\s*(?:lbs?|pounds?|oz|ounces?|kgs?|kilos?|kilograms?|g|grams?|ml|l|lit(?:er|re)s?|gal|gallons?|qts?|quarts?|pints?|cups?|dozen|ct|count|cans?|tins?|bags?|box(?:es)?|bunch(?:es)?|packs?|packages?|jars?|bottles?|cartons?|loaf|loaves|heads?|pieces?|slices?)?`;
+const AMOUNT_ONLY = new RegExp(`^${AMOUNT}$`, "i"), BEFORE = new RegExp(`^${AMOUNT}\\s+(?:of\\s+)?(?=\\S)`, "i"), BEHIND = new RegExp(`(?<=\\S)\\s+${AMOUNT}$`, "i");
 /** "1 kg", "a dozen", "12": how much, and of no food. */
 export const isAmountOnly = (text: string) => AMOUNT_ONLY.test(text.trim());
+/** "2 lb chicken" and "eggs 12" by the food alone. For comparing, not for showing. */
+export const withoutAmount = (name: string) => name.trim().replace(BEFORE, "").replace(BEHIND, "");
 const key = (n: string) => n.trim().toLocaleLowerCase().replace(/\s+/g, " ");
 const withoutWeightNote = (b: string) => b.endsWith(RAW_WEIGHT_UNKNOWN) ? b.slice(0, -RAW_WEIGHT_UNKNOWN.length) : b;
 

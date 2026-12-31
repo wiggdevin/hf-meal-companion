@@ -74,9 +74,10 @@ describe("dayParts", () => {
   it("skips what is eaten and what has no meal, and keeps each food's own mark", () => {
     const day = dayOf([slotOf("meal-1", [comp("Eggs")], { eaten: true }), slotOf("meal-2", [comp("Oats")], { meal: null }),
       slotOf("meal-3", [comp("Rice"), { ...comp("Peanut butter", 2, "tbsp"), role: "free" }], { componentRuleMarks: [null, BLOCKED] })]);
+    const of = (ingredientSeq: number) => ({ localDate: TODAY, slotId: "meal-3", recipeId: null, recipeRevisionId: null, ingredientSeq });
     expect(dayParts(day, [], fine)).toEqual([
-      { mealKey: `${TODAY}:meal-3`, name: "Rice", qty: 4, unit: "oz", role: "protein", mark: null, grams: 113.398 },
-      { mealKey: `${TODAY}:meal-3`, name: "Peanut butter", qty: 2, unit: "tbsp", role: null, mark: BLOCKED, grams: 32 },
+      { mealKey: `${TODAY}:meal-3`, of: of(1), name: "Rice", qty: 4, unit: "oz", role: "protein", mark: null, grams: 113.398 },
+      { mealKey: `${TODAY}:meal-3`, of: of(2), name: "Peanut butter", qty: 2, unit: "tbsp", role: null, mark: BLOCKED, grams: 32 },
     ]);
   });
   it("keeps a recipe line's own record, its weight, and whether it is weighed cooked", () => {
@@ -85,6 +86,8 @@ describe("dayParts", () => {
     Object.assign(row.ingredientSnapshot[1], { foodDbId: "lemon-raw", grams: null, state: "raw" });
     const slot = slotOf("meal-2", [comp("Rice bowl", 1, "whole")],
       { meal: { id: "recipe:bowl-v1", name: "Rice bowl", slot: "meal-2", prepMinutes: 0, tags: [], components: [], macros: comp("x").macros }, ruleMark: null });
+    expect(dayParts(dayOf([slot]), [row], fine).map((p) => p.of)).toEqual(row.ingredientSnapshot.map((line) =>
+      ({ localDate: TODAY, slotId: "meal-2", recipeId: row.recipeId, recipeRevisionId: row.recipeRevisionId, ingredientSeq: line.seq })));
     expect(dayParts(dayOf([slot]), [row], fine).map((p) => [p.identity, p.grams, p.cooked])).toEqual([
       [{ foodRefId: "ref-rice", foodDbId: null, catalogFoodRevisionId: 7, purchaseState: "as_purchased", variantKey: "as_purchased" }, 270, true],
       [{ foodRefId: null, foodDbId: "lemon-raw", catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: "as_purchased" }, undefined, undefined]]);
