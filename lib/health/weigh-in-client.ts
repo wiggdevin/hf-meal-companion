@@ -79,8 +79,8 @@ const stillNewest = (h: AccountHandle, entry: PendingWeighIn) =>
 /** Goes up when a weigh-in starts and when its answer is there. While it stands still, no weight was written by this tab. */
 let writes = 0;
 export const weighInWrites = () => writes;
-const post = (h: AccountHandle, request: WeighInRequest, opts: WeighInOptions): Promise<PostResult> => { writes += 1; return send(h, request, opts).finally(() => { writes += 1; }); };
-async function send(h: AccountHandle, request: WeighInRequest, opts: WeighInOptions): Promise<PostResult> {
+const post = (h: AccountHandle, request: WeighInRequest, opts: WeighInOptions): Promise<PostResult> => { writes += 1; return postOnce(h, request, opts).finally(() => { writes += 1; }); };
+async function postOnce(h: AccountHandle, request: WeighInRequest, opts: WeighInOptions): Promise<PostResult> {
   assertCurrent(h);
   const deadline = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
