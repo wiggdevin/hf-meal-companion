@@ -149,7 +149,7 @@ export default function CoachShell({
     };
     void applyCoachAction(entry.action, {
       owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId, messageId: entry.messageId,
-      ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle,
+      ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, named: entry.named, onSettled: settle,
       deleted: state.actions.flatMap((a) => (a.messageId === entry.messageId && a.status === "applied" && a.token?.kind === "delete_entry" ? [a.token] : [])),
     }).then(settle).catch((err: unknown) => {
       if (alive.current) dispatch({ type: "action_failed", actionId: entry.action.actionId,
@@ -277,7 +277,7 @@ export default function CoachShell({
     transcript={<Transcript ref={transcript} messages={messages} actions={shownActions} contentVersion={followVersion}
       hasOlder={hasOlder} loadingOlder={loadingOlder} onLoadOlder={() => void loadOlder()} onUndo={(e) => void undo(e)}
       onRetryAction={(actionId) => dispatch({ type: "action_retry", actionId })}
-      onAnswerAction={(actionId, confirm) => dispatch({ type: confirm ? "action_confirm" : "action_dismiss", actionId })}
+      onAnswerAction={(actionId, confirm, named) => dispatch(confirm ? { type: "action_confirm", actionId, named } : { type: "action_dismiss", actionId })}
       historyError={olderError} onRetryHistory={() => void loadOlder()}
       renderExtras={renderExtras ? (m) => renderExtras(m, controls, messages,
         (action) => dispatch({ type: "compose_action", action, messageId: m.id }),

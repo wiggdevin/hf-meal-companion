@@ -43,19 +43,21 @@ export default function CoachActionCard({
 }: {
   action: CoachAction; server?: ServerCard; status: CoachActionStatus; reason?: string; canUndo: boolean;
   busy?: boolean; nutritionUnchecked?: boolean; already?: boolean; notices?: readonly string[];
-  onRetry?: () => void; onUndo: () => void; onConfirm?: () => void; onDismiss?: () => void;
+  onRetry?: () => void; onUndo: () => void; onConfirm?: (named: readonly string[]) => void; onDismiss?: () => void;
 }) {
   const totals = server ? null : actionMacroTotals(action), flagged = server ? null : actionFlaggedCopy(action.flagged);
   const title = server ? server.card.title : status === "proposed" ? "Confirm this change?"
     : status === "dismissed" ? "Change dismissed" : status === "pending" ? pendingTitle(action) : actionTitle(action);
   const lines: CardLine[] = server ? serverLines(server) : cardOf(action)?.lines?.(action) ?? [], preview = lines.some((l) => l.detail), items = preview ? [] : lines;
+  // What this card says about Avoid goes with the tap, so that nothing comes off that it did not name.
+  const held = (status === "proposed" || status === "dismissed") && (action.kind === "remove_from_avoid" || action.kind === "add_to_eats") ? heldHere(action.name) : [];
   const notes = actionCardNotes({ status, already, reason, notices, nutritionUnchecked });
   return (
     <div className="meal-card ml-4" data-action-id={action.actionId}><div className="meal-card-in flex-col gap-3 p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="m-0 text-caption font-normal text-on-charcoal">{title}</h3>
-          {!server && (status === "proposed" || status === "dismissed") && [proposalTitle(action) ?? pendingTitle(action), ...proposalLines(action, loadStore().settings, heldHere)].map((l) => <p key={l} className="m-0 text-tiny font-normal text-on-charcoal">{l}</p>)}
+          {!server && (status === "proposed" || status === "dismissed") && [proposalTitle(action) ?? pendingTitle(action), ...proposalLines(action, loadStore().settings, () => held)].map((l) => <p key={l} className="m-0 text-tiny font-normal text-on-charcoal">{l}</p>)}
           {items.length > 0 && <ul className="m-0 list-none p-0 text-tiny font-normal text-on-charcoal-muted">
             {items.map((i, idx) => <li key={`${i.name}-${idx}`}>{i.name}{i.grams === null ? "" : ` · ${i.grams} g`}</li>)}
           </ul>}
@@ -74,7 +76,7 @@ export default function CoachActionCard({
       {flagged && <p className="m-0 text-tiny font-normal text-amber">{flagged}</p>}
       {notes.map((n, i) => <p key={`${i}-${n}`} className="m-0 text-tiny font-normal text-on-charcoal-muted">{n}</p>)}
       {!server && <><LogMealWarnings action={action} /><RoleConfirm action={action} active={status === "applied"} /></>}
-      {status === "proposed" && <div className="flex items-center gap-2"><Button variant="primary" size="sm" onClick={onConfirm}>Confirm</Button><Button variant="tertiary" size="sm" onClick={onDismiss}>Dismiss</Button></div>}
+      {status === "proposed" && <div className="flex items-center gap-2"><Button variant="primary" size="sm" onClick={() => onConfirm?.(held)}>Confirm</Button><Button variant="tertiary" size="sm" onClick={onDismiss}>Dismiss</Button></div>}
       {status === "failed" && <div className="flex items-center justify-between gap-3">
         <p className="m-0 text-tiny font-normal text-on-charcoal-muted">{reason ?? "That did not save."}</p>
         {(canUndo || onRetry) && <Button variant="ghost" size="sm" onClick={canUndo ? onUndo : onRetry} disabled={busy}>{canUndo ? "Undo again" : "Retry"}</Button>}

@@ -51,7 +51,8 @@ export type ChatEvent =
   | { type: "restore"; messages: ChatMessage[]; actions?: ChatAction[] }
   | { type: "action_applied"; actionId: string; token?: UndoToken; nutritionUnchecked?: true; notices?: string[] }
   | { type: "action_failed"; actionId: string; reason: string; askConfirm?: true }
-  | { type: "action_undo_started" | "action_undo_waiting" | "action_retry" | "action_confirm" | "action_dismiss"; actionId: string }
+  | { type: "action_undo_started" | "action_undo_waiting" | "action_retry" | "action_dismiss"; actionId: string }
+  | { type: "action_confirm"; actionId: string; named?: readonly string[] }
   | { type: "action_undone"; actionId: string; already?: true; note?: string }
   | { type: "compose_action"; action: CoachAction; messageId: string | null; cardIndex?: number };
 
@@ -178,14 +179,14 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       if (e.status === "dismissed") return e; // A newer change took its place while it was saved, so there is nothing to try again.
       if (e.closed) return { ...e, reason: e.reason?.replace(ACTION_TIMEOUT_REASON, event.reason) }; // A slow save that ends after the newer change.
       if (!event.askConfirm) return { ...e, status: "failed", reason: event.reason };
-      const { confirmed: _c, ...rest } = e;
+      const { confirmed: _c, named: _n, ...rest } = e;
       return { ...rest, status: "proposed", reason: event.reason };
     });
     case "action_undo_started": return patchAction(state, event.actionId, (e) => (e.status === "applied" && e.token ? { ...e, status: "undoing", reason: undefined } : e));
     case "action_undo_waiting": return patchAction(state, event.actionId, (e) => (e.status === "undoing" ? { ...e, reason: UNDO_TIMEOUT_REASON } : e));
     case "action_retry": return patchAction(state, event.actionId, (e) => (e.status === "failed" && !e.token && !e.closed ? { ...e, status: e.confirmed ? "pending" : arrivalStatus(e.action), reason: undefined } : e));
     case "action_confirm":
-    case "action_dismiss": return patchAction(state, event.actionId, (e) => (e.status !== "proposed" ? e : event.type === "action_confirm" ? { ...e, status: "pending", confirmed: true } : { ...e, status: "dismissed" }));
+    case "action_dismiss": return patchAction(state, event.actionId, (e) => (e.status !== "proposed" ? e : event.type === "action_confirm" ? { ...e, status: "pending", confirmed: true, ...(event.named ? { named: event.named } : {}) } : { ...e, status: "dismissed" }));
     case "action_undone": return patchAction(state, event.actionId, (e) => { const { token: _t, reason: _r, ...rest } = e; return { ...rest, status: "undone", already: event.already, ...(event.note ? { reason: event.note } : {}) }; });
     case "compose_action": {
       if (state.actions.some((e) => e.action.actionId === event.action.actionId)) return state;

@@ -1,5 +1,5 @@
 "use client";
-import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { FoodStatus } from "@/lib/foods";
 import { normalizeFoodName } from "@/lib/foods/normalize";
@@ -42,21 +42,30 @@ function removalMismatch(action: ListAction, status: "eats" | "avoid" | null): s
     : `${action.name} is on your ${listLabel(status)} list, not ${listLabel(list)}, so nothing changed.`;
 }
 /** Takes other forms of the name off the list too: with "Eggs" still on Avoid, "Egg" would stay out of the plan. */
-async function liftForms(h: AccountHandle, forms: readonly HoldingMark[]): Promise<Lifted> {
-  const lifted: Lifted = [];
-  for (const { name, ids, note } of forms) {
+async function liftForms(h: AccountHandle, forms: readonly HoldingMark[], list: "eats" | "avoid"): Promise<{ lifted: Lifted; off: string[]; left: string[] }> {
+  const lifted: Lifted = [], off: string[] = [], left: string[] = [];
+  for (const { name, ids, says, ...mark } of forms) {
     const reserved = reserveFoodMembershipIntent(name, h);
     const intent = raiseFoodMembershipIntent(reserved, await readServerMembershipRev(h, name));
-    await setFoodMembership(name, null, { note, account: h, intent });
+    const now = readFoodMembership(h.userId, name), note = now ? now.note : mark.note;
+    if (now && now.status !== list && (now.status !== null || ids.length === 0)) continue; // They took it off, or put it on the other list, since.
+    // The food's own mark is written by now. An error here that failed the whole change would leave that one without Undo.
+    try { await setFoodMembership(name, null, { note, account: h, intent }); } catch (error) { rethrowAccountChanged(error); left.push(...says); continue; }
     assertCurrent(h);
     if (!isLatestFoodMembershipIntent(intent)) continue; // A newer choice for that name stands.
     for (const id of ids) setFoodStatus(id, "neutral");
-    lifted.push({ name, ids, note, rev: intent.rev });
+    lifted.push({ name, ids, note, rev: writtenRev(h, name, intent.rev) }); off.push(...says);
   }
-  return lifted;
+  return { lifted, off, left };
 }
-const offTheList = (lifted: Lifted, list: "eats" | "avoid") => lifted.length === 0 ? {}
-  : { notices: [`${lifted.map(({ name }) => `"${name}"`).join(" and ")} ${lifted.length === 1 ? "is" : "are"} off your ${listLabel(list)} list now.`] };
+/** The revision that the mark has now. When it was like that already, as on a Retry, nothing was written and it is not the one of the intent. */
+const writtenRev = (h: AccountHandle, name: string, reserved: number) => readFoodMembership(h.userId, name)?.rev ?? reserved;
+const are = (names: readonly string[]) => `${names.join(" and ")} ${names.length === 1 ? "is" : "are"}`;
+function listNotices(off: readonly string[], left: readonly string[], list: "eats" | "avoid"): { notices?: string[] } {
+  const notices = [...(off.length ? [`${are(off)} off your ${listLabel(list)} list now.`] : []),
+    ...(left.length ? [`${are(left)} still on your ${listLabel(list)} list. Ask again to take ${left.length === 1 ? "it" : "them"} off.`] : [])];
+  return notices.length ? { notices } : {};
+}
 
 export async function applyFoodListMark(action: ListAction, ctx?: ApplyContext): Promise<ApplyResult> {
   const h = accountHandle(), refId = action.foodRefId, status = statusFor(action.kind);
@@ -72,20 +81,24 @@ export async function applyFoodListMark(action: ListAction, ctx?: ApplyContext):
   if (action.kind === "add_to_eats" && ctx?.confirmed !== true && (previous?.status === "avoid" || nameOnAvoid(h, action.name))) {
     return { status: "failed", reason: `${action.name} is on your Avoid list now.`, askConfirm: true };
   }
+  // A mark can come in from another phone while the card waits. Then it asks again, with that name.
+  const { named } = ctx ?? {}, unnamed = named && listOf(action.kind) === "avoid" ? marksOf(h, action.name, "avoid").flatMap(({ says }) => says).filter((one) => !named.includes(one)) : [];
+  if (unnamed.length) return { status: "failed", reason: `${are(unnamed)} on your Avoid list now.`, askConfirm: true };
   const before = ownMark(h, action.name, previous);
   const notOnList = removalMismatch(action, before?.status ?? null), from = listOf(action.kind);
   const forms = from === null ? [] : marksOf(h, action.name, from).filter((mark) => !mark.own);
   if (notOnList) {
-    const lifted = await liftForms(h, forms);
-    return lifted.length === 0 ? { status: "failed", reason: forms.length === 0 ? notOnList : REPLACED }
+    const { lifted, off, left } = await liftForms(h, forms, from!);
+    return lifted.length === 0 ? { status: "failed", reason: forms.length === 0 ? notOnList : left.length ? "That did not save. Try again." : REPLACED }
       : { status: "applied", token: { kind: action.kind, foodRefId: refId, refs: [], localId: null, name: action.name, previous: null, lifted, ownKept: true },
-        ...offTheList(lifted, from!) };
+        ...listNotices(off, left, from!) };
   }
   if (note !== undefined && previous) await saveFoodNoteForRef(refId, note, h, undefined, previous.note);
   try { await setFoodMembership(action.name, status, { note: null, account: h, intent }); }
   catch (cause) { throw note !== undefined && previous ? new Error("Food note saved, but the list change did not finish. Try again.", { cause }) : cause; }
   assertCurrent(h);
   if (!isLatestFoodMembershipIntent(intent)) return { status: "failed", reason: REPLACED };
+  const markRev = writtenRev(h, action.name, intent.rev);
   const localId = localIdFor(action.name), localFood = localId ? getFoods()[localId] : undefined;
   const localPrevious = localFood ? { status: localFood.status, note: localFood.note ?? null } : null;
   if (localId) setFoodStatus(localId, status ?? "neutral", note);
@@ -93,12 +106,12 @@ export async function applyFoodListMark(action: ListAction, ctx?: ApplyContext):
       && action.roleAdvice.requiresConfirmation === false && await roleRowIsReady(h, refId)) {
     assertCurrent(h); await confirmMealComponentRole(action.roleAdvice, { confirmed: true });
   }
-  const lifted = await liftForms(h, forms);
+  const { lifted, off, left } = await liftForms(h, forms, from ?? "avoid");
   return { status: "applied", token: {
     kind: action.kind, foodRefId: refId, refs: [{ refId, previous }], localId, name: action.name,
-    previous: before, localPrevious, markRev: intent.rev, ...(note !== undefined && previous ? { appliedNote: note } : {}),
+    previous: before, localPrevious, markRev, ...(note !== undefined && previous ? { appliedNote: note } : {}),
     ...(lifted.length > 0 ? { lifted } : {}),
-  }, ...offTheList(lifted, from ?? "avoid") };
+  }, ...listNotices(off, left, from ?? "avoid") };
 }
 export const applyAvoidMark = applyFoodListMark;
 function assertAsLeft(h: AccountHandle, name: string, left: Exclude<FoodStatus, "neutral"> | null, rev: number | undefined): void {

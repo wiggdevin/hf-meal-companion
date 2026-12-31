@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
 /** "Eggs" on a list holds "Egg" too (lib/foods/base-name.ts), so "take egg off my Avoid list" takes off the mark on "Eggs". */
 import "fake-indexeddb/auto";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The server has no newer mark than this phone. */
+const disk = vi.hoisted(() => ({ full: null as string | null }));
+vi.mock("@/lib/sync/outbox", async (o) => {
+  const real = await o<typeof import("@/lib/sync/outbox")>();
+  return { ...real, enqueue: async (...[h, op, ...rest]: Parameters<typeof real.enqueue>) => {
+    if (disk.full !== null && (op.payload as { name_norm?: string }).name_norm === disk.full) throw new Error("no room");
+    return real.enqueue(h, op, ...rest);
+  } };
+});
 vi.mock("@/lib/supabase/client", () => {
   const read = { select: () => read, eq: () => read, maybeSingle: async () => ({ data: null, error: null }) };
   return { browserClient: () => ({ from: () => read }) };
@@ -25,7 +33,7 @@ import { act, applied, apply, freshPhone, noRecord, own, undoSays } from "./fixt
 import { STAMP } from "./fixtures/rules-stamp";
 
 let h: AccountHandle;
-beforeEach(async () => { h = await freshPhone(); });
+beforeEach(async () => { h = await freshPhone(); disk.full = null; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const EGG = "Egg, whole, raw";
@@ -90,6 +98,23 @@ describe("take a food off a list that holds it under another form of its name", 
     expect(list("Eggs")).toBe("eats");
   });
 
+  it("says so when one mark did not come off, and Undo still puts the other back", async () => {
+    await listed("Egg", "avoid"); await listed("Eggs", "avoid"); disk.full = "eggs";
+    const action = mark("remove_from_avoid"), result = await apply(action, STAMP);
+    expect(result).toMatchObject({ status: "applied", notices: ["\"Eggs\" is still on your Avoid list. Ask again to take it off."] });
+    expect([list("Egg"), list("Eggs")]).toEqual([null, "avoid"]); disk.full = null;
+    expect(await undoSays(action, result.status === "applied" ? result.token! : null!)).toBe("undone");
+    expect([list("Egg"), list("Eggs")]).toEqual(["avoid", "avoid"]);
+  });
+
+  it("takes back a change to a food that had its new list already", async () => {
+    await listed("Egg", "eats"); await listed("Eggs", "avoid");
+    const action = mark("add_to_eats"), result = await applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC", fetchImpl: noRecord, confirmed: true });
+    expect([list("Egg"), list("Eggs")]).toEqual(["eats", null]);
+    expect(await undoSays(action, result.status === "applied" ? result.token! : null!)).toBe("undone");
+    expect([list("Egg"), list("Eggs")]).toEqual(["eats", "avoid"]);
+  });
+
   it("leaves a newer choice alone on Undo", async () => {
     await listed("Eggs", "avoid");
     const action = mark("remove_from_avoid"), token = await applied(action, STAMP);
@@ -130,6 +155,21 @@ describe("the card names the mark before Confirm", () => {
     for (const name of marks) await listed(name, "avoid");
     card(mark(kind));
     expect(screen.getByText(says)).toBeTruthy();
+  });
+
+  it("names every food that comes off", async () => {
+    own({ "Peppers, hot chili": "blocked", "Peppers, sweet, red": "blocked" }, "avoid");
+    card(mark("add_to_eats", "Pepper, black"));
+    expect(screen.getByText("\"Peppers, hot chili\" and \"Peppers, sweet, red\" are on your Avoid list. Confirming takes them off.")).toBeTruthy();
+  });
+
+  it.each(["remove_from_avoid", "add_to_eats"])("%s asks again when a mark came in that the card did not name", async (kind) => {
+    if (kind === "remove_from_avoid") await listed("Egg", "avoid");
+    const action = mark(kind), onConfirm = vi.fn(), confirm = (named: readonly string[]) => applyCoachAction(action, { owner: TEST_USER, rules: STAMP, tz: "UTC", fetchImpl: noRecord, confirmed: true, named });
+    const tap = () => { render(<CoachActionCard action={action} status="proposed" canUndo={false} onUndo={() => {}} onConfirm={onConfirm} />); fireEvent.click(screen.getByText("Confirm")); cleanup(); return onConfirm.mock.lastCall![0] as string[]; };
+    const before = tap(); await listed("Eggs", "avoid");
+    expect(await confirm(before)).toMatchObject({ status: "failed", askConfirm: true, reason: "\"Eggs\" is on your Avoid list now." }); expect(list("Eggs")).toBe("avoid");
+    expect(await confirm(tap())).toMatchObject({ status: "applied" }); expect(list("Eggs")).toBeNull();
   });
 
   it("says nothing more when only the food's own name is on Avoid", async () => {
