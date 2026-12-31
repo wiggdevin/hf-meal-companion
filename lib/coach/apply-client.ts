@@ -151,7 +151,7 @@ async function undoOfAnotherPhone(h: AccountHandle, actionId: string, stored: Re
   await readNewest(h, token);
   const held = undoRefusal(h, token, ctx);
   if (held) throw new Error(held);
-  const outcome = await performUndo(token, { account: h, rules: parseRulesStamp(appliedUnder), now: ctx.now, elsewhere: true });
+  const outcome = await performUndo(token, { account: h, rules: parseRulesStamp(appliedUnder), now: ctx.now, elsewhere: true, actionId });
   // Nothing was there to take back. The change can still be on its way from the other phone, so its record stays open and its card keeps Undo.
   if (outcome?.already && !ON_SERVER.has(token.kind)) throw new Error(NOTHING_HERE_REASON);
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
@@ -171,7 +171,7 @@ async function undoWork(h: AccountHandle | null, actionId: string, token: UndoTo
   if (plan.via === "token") return undoOfAnotherPhone(h, actionId, plan.token, ctx);
   if (!token || isUndoneHere(h, actionId)) return token ? { already: true } : undefined;
   assertCurrent(h);
-  const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? undefined, now: ctx.now });
+  const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? undefined, now: ctx.now, actionId });
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
   return outcome;
 }

@@ -42,6 +42,7 @@ const SIDE_BAND = 0.25, SIDE_SPREAD = 0.3;
 const ANCHOR_SPREAD = 0.45;
 /** Under this share of the meal's fat a plate is dry: plain fish and rice with nothing on it. */
 const DRY_UNDER = 0.45, DRY = 0.85;
+export const isDry = (macros: Macros, target: Macros) => macros.fat < target.fat * DRY_UNDER;
 /** Tofu and tempeh step back for a person who eats meat, unless their own meals, marks or cuisine say otherwise. */
 const MEAT: ReadonlySet<string> = new Set(["poultry", "beef", "pork", "lamb"]), BESIDE_MEAT = 0.75;
 const SIDE_PARTS: readonly Part[] = ["starch", "fruit", "veg", "fat", "protein"];
