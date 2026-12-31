@@ -53,6 +53,11 @@ describe("a change to a meal on the log", () => {
     const [said, ...kinds] = await answer("Done, and satay is on your list.", [gone, { kind: "add_to_shopping_list", names: ["Laksa"] }], "Delete the satay from my log and put laksa on my shopping list");
     expect(kinds).toEqual(["delete_entry"]); expect(said).toContain(OTHERS_NOT_DONE);
   });
+  it("answers a question about the food that goes", async () => {
+    const [said, ...kinds] = await answer("Deleted it. Satay is fine tomorrow.", [gone], "Delete the satay from my log. Can I have satay tomorrow?");
+    expect(kinds).toEqual(["delete_entry"]); expect(said).toMatch(/^Deleting Satay at 08:30\. I couldn\u2019t check satay against your food rules yet/);
+    expect(await answer("Deleted the satay.", [gone], "Can you delete the satay from my log?")).toEqual(["Deleting Satay at 08:30.", "delete_entry"]);
+  });
   it("leaves an answer alone that passes", async () => expect(await answer("Deleted it.", [gone], "Delete my breakfast")).toEqual(["Deleted it.", "delete_entry"]));
   it("keeps a rest day beside food talk that is held back", async () => {
     const [said, ...kinds] = await answer("Today is a rest day. Have laksa for lunch.", [{ kind: "set_day_type", date: DATE, dayAs: "rest" }], "Make today a rest day. What can I eat?");
@@ -63,6 +68,12 @@ it("tells the rule that a food breaks when it stays on the log, and not when it 
   const told = (action: object, reason: string | null, name = "satay") => keptMarks([{ actionId: "a1", flagged: [], entryId: ENTRY, what: "Satay at 08:30", ...action } as never],
     { textChecks: [], replaced: { by: "reply_scan", reasons: [], incomplete: false, held: [{ name, reason }] } }, { question: "", today: DATE }).others.length;
   const moved = { kind: "move_entry", at: "07:45" }, out = (name: string) => ({ kind: "remove_logged_food", foods: [{ name, itemId: RICE }] });
-  expect([told(gone, "allergen:peanut"), told(moved, "allergen:peanut"), told(moved, "avoid_list"), told(moved, null), told(moved, null, "chicken satay"), told(moved, null, "laksa")]).toEqual([0, 1, 0, 0, 0, 1]);
+  expect([told(gone, "allergen:peanut"), told(moved, "allergen:peanut"), told(moved, "avoid_list"), told(moved, null), told(moved, null, "chicken satay"), told(moved, null, "laksa")]).toEqual([0, 1, 0, 0, 1, 1]);
+  expect(told({ kind: "note_meal", how: "add", note: "No laksa next time", at: { entryId: ENTRY } }, null, "laksa"), "a food of their note").toBe(0);
   expect([told(out("Satay"), "allergen:peanut"), told(out("Rice"), "allergen:peanut"), told(out("Rice"), null)]).toEqual([0, 1, 0]);
+});
+it.each(["set_slot_meal", "plan_meals", "add_slot_item", "save_recipe"])("deletes no meal whose food was to go elsewhere, when that is not done: %s", (kind) => {
+  const { marks, rest } = keptMarks([{ ...gone, actionId: "a1", flagged: [], what: "Satay at 08:30" }, { kind, actionId: "a2", flagged: [] }] as never,
+    { textChecks: [], replaced: { by: "reply_scan", reasons: [], incomplete: false, held: [{ name: "laksa", reason: null }] } }, { question: "", today: DATE });
+  expect(marks).toEqual([]); expect(rest).toHaveLength(2);
 });
