@@ -151,6 +151,7 @@ describe("acting on Community reports", () => {
     for (const [kind, id] of [["post", POST], ["club", CLUB]]) expect(await decide(kind, id, "remove")).toBe(200);
     ctx.db!.tables["social.moderation_reports"] = [];
     expect((await list("closed")).total).toBe(2);
+    await new Promise((r) => setTimeout(r, 5)); // The newest decision counts, and the test is quicker than the clock.
     for (const [kind, id] of [["post", POST], ["club", CLUB]]) expect(await decide(kind, id, "restore")).toBe(200);
     expect(row("posts", POST).status).toBe("published"); expect(row("clubs", CLUB).is_active).toBe(true);
     expect((await list("closed")).items.map((i) => i.decided?.action)).toEqual(["restore", "restore"]);
