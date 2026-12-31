@@ -22,7 +22,8 @@ vi.mock("@/lib/store", () => ({ getFoods: () => ({}), setFoodNote: vi.fn(), setF
 
 import { groundedCoachActionSchema } from "@/lib/coach/actions";
 import { applyFoodListMark } from "@/lib/coach/apply-prefs";
-import { confirmMealComponentRole, type MealComponentRoleAdvice } from "@/lib/coach/role-advice";
+import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
+import { confirmMealComponentRole } from "@/lib/coach/role-confirm";
 import { AccountChanged, bindAccount, type AccountHandle } from "@/lib/device/account";
 import { resetTestAccount } from "@/tests/helpers/account";
 
