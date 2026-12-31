@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 const NAME = "20270104090000_care_ledger_fixes";
 const MIG = path.join(process.cwd(), "supabase/migrations"), fMig = (n: string) => path.join(MIG, n);
 const UP = fMig(`${NAME}.sql`), DOWN = fMig(`down/${NAME}.down.sql`);
+const AWARDS = "20270221090000_care_training_awards", A_UP = fMig(`${AWARDS}.sql`), A_DOWN = fMig(`down/${AWARDS}.down.sql`);
 const M_UP = fMig("20261225090600_care_items_massage.sql"), M_DOWN = fMig("down/20261225090600_care_items_massage.down.sql");
 const read = (f: string) => readFileSync(f, "utf8");
 
@@ -33,7 +34,8 @@ describe("care migrations (static)", () => {
   });
   it("keeps care sync fixes latest and grants care_balance properly", () => {
     for (const f of readdirSync(MIG).filter((n) => n.endsWith(".sql") && n > `${NAME}.sql`)) {
-      expect(read(fMig(f)), f).not.toMatch(/function (public\.)?(care_points_sync|care_accolades_sync|care_balance)\b/);
+      expect(read(fMig(f)), f).not.toMatch(/function (public\.)?(care_points_sync|care_balance)\b/);
+      if (f !== `${AWARDS}.sql`) expect(read(fMig(f)), f).not.toMatch(/function (public\.)?care_accolades_sync\b/);
     }
     const up = read(UP);
     expect(up).not.toContain("raise exception 'future_date'");
@@ -41,6 +43,13 @@ describe("care migrations (static)", () => {
       "revoke all on function public.care_balance(uuid) from public, anon, authenticated;",
       "grant execute on function public.care_balance(uuid) to authenticated, service_role;"]) expect(up).toContain(s);
     expect(read(DOWN)).toContain("drop function if exists public.care_balance(uuid);");
+  });
+  it("adds the training and note awards to the W067 body, leaves the weight award alone, and goes back to that body", () => {
+    const body = (f: string) => /create or replace function public\.care_accolades_sync[\s\S]*?\nend \$\$;/.exec(read(f))![0].split("\n");
+    const [was, now, back] = [UP, A_UP, A_DOWN].map(body);
+    expect([was.filter((l) => !now.includes(l)), back]).toEqual([[], was]);
+    expect(read(A_UP).replace(/^--.*$/gm, "")).not.toContain("weight-milestone");
+    expect(read(A_UP)).toContain("revoke all on function public._care_workout_days(uuid) from public, anon, authenticated;");
   });
 });
 
@@ -81,8 +90,13 @@ declare v uuid := auth.uid(); begin
   if v is not null and v <> p_user_id then raise exception 'forbidden' using errcode='42501'; end if; end; $f$;
 create table user_settings (user_id uuid primary key, time_zone text, training_weekdays smallint[], diet_prefs jsonb,
   water_goal_cups_training integer, water_goal_cups_rest integer, weight_kg numeric);
-create table log_entries (user_id uuid not null, local_date date not null, slot text not null, deleted_at timestamptz);
-create table plan_days (user_id uuid not null, local_date date not null, day_complete_at timestamptz, day_type_override text);
+create table log_entries (user_id uuid not null, local_date date not null, slot text not null, note text, deleted_at timestamptz);
+create table plan_days (user_id uuid not null, local_date date not null, day_complete_at timestamptz, day_type_override text,
+  slot_notes jsonb not null default '{}'::jsonb);
+create table health_workouts (id uuid primary key default gen_random_uuid(), user_id uuid not null, source_id uuid, request_id text,
+  modality text not null, start_time timestamptz not null, end_time timestamptz not null, tz text not null default 'UTC', notes text,
+  deleted_at timestamptz);
+create table training_import_links (user_id uuid not null, session_id uuid not null, workout_id uuid not null, status text not null);
 create table water_log (user_id uuid not null, local_date date not null, cups integer);
 create table target_profiles (id uuid primary key default gen_random_uuid(), user_id uuid not null, effective_from date not null,
   rev integer not null, mode text, kcal_train numeric, protein_pct numeric, protein_g numeric, protein_g_min numeric,
@@ -183,5 +197,79 @@ describe.skipIf(!HAS_PG)(`${NAME} on Postgres`, () => {
     expect(sql(cnt)).toBe("0");
     runFile(UP);
     expect(json(syncPts(1))).toHaveProperty("balance");
+  });
+
+  describe(AWARDS, () => {
+    const SESSION = "11111111-0000-4000-8000-000000000001", WATCH = "22222222-0000-4000-8000-000000000002";
+    type Row = { start: string; min?: number; tz?: string; modality?: string; id?: string; session?: string; watch?: boolean; notes?: string; gone?: boolean };
+    const q = (v?: string) => (v === undefined ? "null" : `'${v}'`);
+    const trained = (...rows: Row[]) => rows.forEach((w) => sql(`insert into health_workouts
+      (id,user_id,source_id,request_id,modality,start_time,end_time,tz,notes,deleted_at) values (${w.id ? q(w.id) : "gen_random_uuid()"},'${A}',
+      ${w.watch ? "gen_random_uuid()" : "null"},${q(w.session && `training:${w.session}`)},'${w.modality ?? "strength"}',timestamptz '${w.start}',
+      timestamptz '${w.start}' + interval '${w.min ?? 60} minutes',${q(w.tz ?? "UTC")},${q(w.notes)},${w.gone ? "now()" : "null"})`));
+    const link = (status: string) => sql(`insert into training_import_links values ('${A}','${SESSION}','${WATCH}','${status}')`);
+    const day = (key: string) => sql(`select evidence->>'day' from care_accolades where user_id='${A}' and key='${key}'`);
+    const clear = () => { reset(); sql("truncate health_workouts, training_import_links, plan_days"); };
+    const fresh = (fn: () => void) => { clear(); fn(); };
+    beforeAll(() => runFile(A_UP));
+    beforeEach(clear);
+
+    it("gives the two workout awards once, by the days of the person, for workouts that are over", () => {
+      // One day in UTC and two where the person was, then the other way round.
+      trained({ start: "2026-03-03T06:00Z", tz: "America/Denver" }, { start: "2026-03-03T20:00Z", tz: "America/Denver" });
+      expect([syncAcc(A, TODAY), day("workout-pair"), syncAcc(A, TODAY), syncAcc(B, TODAY)]).toEqual([["workout-pair"], "2026-03-03", [], []]);
+      fresh(() => {
+        trained({ start: "2026-03-03T20:00Z", tz: "America/Denver" }, { start: "2026-03-04T02:00Z", tz: "America/Denver" });
+        expect(syncAcc(A, TODAY)).toEqual([]);
+      });
+      fresh(() => {
+        trained({ start: "2026-03-03T10:00Z" }, { start: "2026-03-04T10:00Z", gone: true }, { start: "2026-03-05T10:00Z", tz: "Not/A_Zone" });
+        sql(`insert into health_workouts (user_id,modality,start_time,end_time) select '${A}','strength',now()+g*interval '1 day',
+          now()+g*interval '1 day'+interval '1 hour' from generate_series(0,12) g`);
+        expect(syncAcc(A, TODAY)).toEqual([]);
+      });
+      fresh(() => {
+        for (let d = 1; d <= 17; d += 2) trained({ start: `2026-03-${String(d).padStart(2, "0")}T10:00Z` });
+        trained({ start: "2026-03-17T18:00Z" });
+        expect(syncAcc(A, TODAY)).toEqual([]);
+        trained({ start: "2026-03-20T10:00Z" }, { start: "2026-03-22T10:00Z" });
+        expect([syncAcc(A, TODAY), day("workout-10")]).toEqual([["workout-10"], "2026-03-20"]);
+      });
+    });
+
+    it("counts a session and the watch's record of it once, also across midnight, unless the person told them apart", () => {
+      const pair = (over: Row = { start: "" }) => trained({ start: "2026-03-03T23:50Z", session: SESSION },
+        { ...over, start: "2026-03-04T00:05Z", id: WATCH, watch: true });
+      pair(); expect(syncAcc(A, TODAY)).toEqual([]);
+      link("unlinked"); expect(syncAcc(A, TODAY)).toEqual(["workout-pair"]);
+      fresh(() => { pair({ start: "", modality: "other" }); link("linked"); expect(syncAcc(A, TODAY)).toEqual([]); });
+      // The person took the watch's record out: the session stands for itself again.
+      fresh(() => {
+        pair({ start: "", gone: true }); link("linked"); trained({ start: "2026-03-02T10:00Z" });
+        expect([syncAcc(A, TODAY), day("workout-pair")]).toEqual([["workout-pair"], "2026-03-03"]);
+      });
+    });
+
+    it("gives the note award for a note on a planned meal, a logged meal or a workout, never for an empty or removed one", () => {
+      sql(`insert into plan_days (user_id,local_date,slot_notes) values ('${A}',${TODAY},'{"m1":" "}')`);
+      sql(`insert into log_entries (user_id,local_date,slot,note,deleted_at) values ('${A}',${TODAY},'m1','Too salty',now())`);
+      trained({ start: "2026-03-03T10:00Z", notes: "Slept badly", gone: true }, { start: "2026-03-03T10:00Z", notes: " " });
+      expect(syncAcc(A, TODAY)).toEqual([]);
+      for (const add of [
+        `insert into plan_days (user_id,local_date,slot_notes) values ('${A}',${TODAY},'{"m1":"Less rice"}')`,
+        `insert into log_entries (user_id,local_date,slot,note) values ('${A}',${TODAY},'m1','Too salty')`,
+        `insert into health_workouts (user_id,modality,start_time,end_time,notes) values ('${A}','other',now()-interval '1 hour',now(),'Easy')`,
+      ]) fresh(() => { sql(add); expect(syncAcc(A, TODAY)).toContain("first-note"); expect(syncAcc(A, TODAY)).toEqual([]); });
+    });
+
+    it("goes down with what was given, and up again", () => {
+      trained({ start: "2026-03-03T10:00Z" }, { start: "2026-03-04T10:00Z" }); syncAcc(A, TODAY);
+      const windows = () => sql("select count(*) from care_accolade_defs where evidence_window like 'not computed%'");
+      expect(windows()).toBe("1");
+      runFile(A_DOWN);
+      expect([windows(), sql("select count(*) from pg_proc where proname = '_care_workout_days'"), day("workout-pair"), syncAcc(A, TODAY)])
+        .toEqual(["4", "0", "2026-03-04", []]);
+      runFile(A_UP); expect(syncAcc(A, TODAY)).toEqual([]);
+    });
   });
 });

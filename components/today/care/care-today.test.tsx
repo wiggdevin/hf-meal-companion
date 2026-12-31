@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import AwardsButton from "./AwardsButton";
 import CareLayer from "./CareLayer";
+import { AWARDS } from "./awards";
 import { equipCareItem, offeredItems, purchaseCareItem, readCareShop } from "./care-api";
 import { noteOf } from "./useCare";
 import type { ShopState } from "./shop/shop-state";
@@ -115,6 +117,25 @@ describe("care routes, notes, CareLayer, and mascot scenes", () => {
     serve(() => undefined); const v6 = layer(); await act(async () => { await Promise.resolve(); });
     expect([qBtn(/Seeds/), qBtn("Watch")]).toEqual([null, null]); v6.unmount();
     calls = []; render(<CareLayer active={false} />); expect(calls).toHaveLength(0);
+  });
+
+  it("lists the awards on the tap: earned ones with their day, open ones with what earns them, and never the weight award", async () => {
+    let up = false;
+    const accolade = (key: string, earnedAt: string, evidence: unknown = {}) => ({ key, version: 1, earnedAt, evidence, seenAt: null });
+    serve((url) => up && url.startsWith("/api/care/accolades?date=") ? { accolades: [
+      accolade("workout-pair", "2025-10-07T12:00:00Z", { day: "2025-10-03" }), accolade("seven-days", "2025-10-07T12:00:00Z", { activeDates: 7 }),
+      accolade("weight-milestone", "2025-10-07T12:00:00Z")] } : undefined);
+    chosen.mascot = "blueberry"; renderReduced(<AwardsButton />); expect(calls).toHaveLength(0);
+    clickBtn("Awards");
+    const sheet = await screen.findByRole("dialog", { name: "Awards" });
+    await within(sheet).findByText("Your awards did not load.");
+    up = true; await act(async () => { fireEvent.click(within(sheet).getByRole("button", { name: "Try again" })); });
+    const rows = (name: string) => within(within(sheet).getByRole("list", { name })).getAllByRole("listitem").map((li) => li.textContent);
+    expect(rows("Earned")).toEqual(["Seven days togetherA week of days recorded with Blu.Oct 7, 2025", "Two in a rowTwo workout days in a row.Oct 3, 2025"]);
+    const open = rows("Still open");
+    expect([open.length, open.includes("Ten workoutsAny ten days with a workout."), open.includes("A note keptThe first note you keep on a meal or a workout.")])
+      .toEqual([AWARDS.length - 3, true, true]);
+    expect(sheet.textContent).not.toMatch(/weight|milestone|Seeds|streak/i);
   });
 
   it("resolves mascot scene art/names, renders massage/DressedSprout, handles Pod hat incompatibility, clears stale live", async () => {
