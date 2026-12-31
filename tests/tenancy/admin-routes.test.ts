@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { HAS_BRANCH, HAS_DB, adminClient, ensureUser, userClient, type TestUser } from "../helpers/supabase";
 import { dropCatalogFoods, pointRequestClientAtBranch, seedCatalogFood, sessionCookieFor } from "../log/fixtures";
+import { LB_PER_KG } from "@/lib/health/units";
 import { applyLogEntry } from "@/lib/server/log";
 import { issueSourceToken } from "@/lib/server/health-tokens";
 import { resetRateLimits } from "@/lib/server/ratelimit";
@@ -31,6 +32,7 @@ const { POST: ouraDisconnect } = await import("@/app/api/health/oura/disconnect/
 const { POST: ouraStartPOST } = await import("@/app/api/health/oura/start/route");
 const { GET: ouraCallback } = await import("@/app/api/health/oura/callback/route");
 const { POST: logCommitPOST } = await import("@/app/api/log/commit/route");
+const lbOf = (kg: number) => kg * LB_PER_KG;
 const { POST: weighInPOST, DELETE: weighInDELETE } = await import("@/app/api/health/weigh-in/route");
 
 const db = () => adminClient();
@@ -83,9 +85,9 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
   afterAll(async () => { vi.unstubAllEnvs(); await purge([a.id, b.id]); });
 
   it("coach route: A's turn carries no canary of B's, and B's thread id gets A nothing", async () => {
-    const turn = async (cookie: string, threadId: string | null) => {
+    const turn = async (cookie: string, threadId: string | null, text = "which food on my eats list has the most fiber") => {
       const res = await coachPOST(req("/api/coach", cookie, "POST", {
-        threadId, messageId: crypto.randomUUID(), text: "what is on my eats list",
+        threadId, messageId: crypto.randomUUID(), text,
       }));
       return { status: res.status, body: await res.text() };
     };
@@ -99,6 +101,16 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
       expect(prompts.join("\n")).not.toContain(CANARY);
       expect(fresh.body + stolen.body).not.toContain(CANARY);
     });
+  });
+
+  it("coach route: the app reads out the list of its caller only, and calls no model", async () => {
+    const read = async (cookie: string) => (await coachPOST(req("/api/coach", cookie, "POST", {
+      threadId: null, messageId: crypto.randomUUID(), text: "what is on my eats list",
+    }))).text();
+    prompts.length = 0;
+    expect(await read(bCookie)).toContain(CANARY);
+    expect(await read(aCookie)).toContain("Nothing is on your Favored list.");
+    expect(prompts).toEqual([]);
   });
 
   it("MCP route: A's token reads and writes only A's account", async () => {
@@ -256,5 +268,17 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
     expect((await weighInDELETE(req(`/api/health/weigh-in?date=${B_DAY}`, aCookie, "DELETE"))).status).toBe(204);
     expect((await db().from("health_samples").select("id").eq("user_id", a.id).eq("vendor_sample_id", `manual:${B_DAY}`)).data)
       .toEqual([]);
+  }));
+
+  it("weigh-in: an Undo writes and deletes only over the weight it has seen, and never B's", () => keepB(async () => {
+    const save = async (body: object) => (await weighInPOST(req("/api/health/weigh-in", aCookie, "POST", { localDate: B_DAY, tz: "UTC", ...body }))).status;
+    const remove = async (lb: number) => (await weighInDELETE(req(`/api/health/weigh-in?date=${B_DAY}&lb=${lb}`, aCookie, "DELETE"))).status;
+    const held = async () => (await db().from("health_samples").select("value").eq("user_id", a.id).eq("vendor_sample_id", `manual:${B_DAY}`)).data?.map((r) => Number(r.value));
+    // 91.234 kg is B's weight on that day.
+    expect([await save({ lb: 150, over: [lbOf(91.234), 140] }), await remove(lbOf(91.234)), await held()]).toEqual([409, 404, []]);
+    expect([await save({ lb: 150, over: [160, null] }), await held()]).toEqual([200, [68.039]]);
+    expect([await save({ lb: 140, over: [160, null] }), await remove(160), await held()]).toEqual([409, 409, [68.039]]);
+    expect([await save({ lb: 140.4, over: [150, 130] }), await held()]).toEqual([200, [63.684]]);
+    expect([await remove(140.4), await held()]).toEqual([204, []]);
   }));
 });

@@ -7,5 +7,6 @@ export const PAGE_LINKS: Record<UiPage, { href: string; label: string }> = {
   shop: { href: "/shop", label: "Open your shopping list" },
   train: { href: "/train", label: "Open your training" },
   foods: { href: "/foods", label: "Open your foods" },
+  avoids: { href: "/foods#avoids", label: "Open your avoids" },
   settings: { href: "/settings", label: "Open your settings" },
 };
