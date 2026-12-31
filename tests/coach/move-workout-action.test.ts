@@ -23,8 +23,8 @@ describe("on the server", () => {
   });
   it("asks back when the plan holds no workout there, or the day cannot be", async () => {
     for (const [moves, training, said, everyWeek] of [[[m(MON, TUE)], undefined, "could not see the training plan"], [[m(MON, TUE)], { today: MON }, "could not see the training plan"], [[m(MON, SUN), m(TUE, WED)], { plan, today: MON }, "no workout on Tue, Mar 9, so no workout moved"],
-      [[m(MON, MON)], { plan, today: MON }, `I did not move ${FIRST}. The workout is on that day already.`], [[m(MON, "2027-02-30")], { plan, today: MON }, "No workout moved. That day is not in the calendar."], [[m(WED, MON)], { plan, today: TUE }, `I did not move ${SECOND}. That day is over`],
-      [[m(MON, WED)], { plan, today: TUE }, `I did not move ${FIRST}. ${SECOND} is on that day, and the old day is over. Pick a free day.`], [[m(WED, THU), m(MON, "2027-03-07")], { plan, today: TUE }, `No workout moved. ${FIRST}: Your training plan does not cover that day.`],
+      [[m(MON, MON)], { plan, today: MON }, `I did not move ${FIRST}. The workout is on that day already.`], [[m(MON, "2027-02-30")], { plan, today: MON }, `I did not move ${FIRST}. That day is not in the calendar.`], [[m(WED, MON)], { plan, today: TUE }, `I did not move ${SECOND}. That day is over`],
+      [[m(MON, WED)], { plan, today: TUE }, `I did not move ${FIRST}. ${SECOND} is on that day, and the old day is over. Pick a free day.`], [[m(WED, THU), m(MON, "2027-03-07")], { plan, today: TUE }, `I did not move ${SECOND} and ${FIRST}. ${FIRST}: Your training plan does not cover that day.`],
       [[m(MON, THU), m(WED, THU)], { plan, today: MON }, "Each workout needs a day of its own"], [[m(WED, "2027-03-15")], { plan, today: MON }, "does not cover that day"], [[m(WED, "2027-03-07")], { plan, today: "2027-03-01" }, "does not cover that day"],
       [[m(MON, "2027-03-15")], { plan, today: MON }, "less than a week away", true], [[m(MON, TUE)], { plan, today: WED }, "That day is over", true]] as const)
       expect(await ground({ moves, everyWeek }, training), said).toEqual({ actions: [], clarifications: [expect.stringContaining(said)] });
@@ -43,7 +43,7 @@ describe("on the server", () => {
     const ask = async (moves: object[], over = {}) => { const { actions, clarifications } = await ground({ moves, ...over }, { plan: both, today: MON }); return (actions as { moves?: object[] }[])[0]?.moves ?? clarifications[0]; };
     it("finds the run by its day, and by its name on a day that has two", async () => {
       expect(await ask([m(SAT, SUN)])).toEqual([{ ...m(SAT, SUN), workout: "Long run" }]); expect(await ask([m(WED, SAT)]), "a lift can stand on the day of a run").toEqual([{ ...m(WED, SAT), workout: SECOND }]);
-      for (const [workout, found] of [["Easy run", "Easy run"], ["my easy run", "Easy run"], ["run", "Easy run"], ["upper body", FIRST]]) expect(await ask([{ ...m(MON, TUE), workout }]), workout).toEqual([{ ...m(MON, TUE), workout: found }]);
+      for (const [workout, found] of [["Easy run", "Easy run"], ["my easy run", "Easy run"], ["run", "Easy run"], ["the run", "Easy run"], ["upper body", FIRST]]) expect(await ask([{ ...m(MON, TUE), workout }]), workout).toEqual([{ ...m(MON, TUE), workout: found }]);
       expect(await ask([{ ...m(SAT, SUN), workout: "Easier long run" }], { everyWeek: true })).toEqual([{ ...m(SAT, SUN), workout: "Long run" }]);
       expect(await ask([m(SAT, "2027-03-21")]), "to the end of its own plan").toEqual([{ ...m(SAT, "2027-03-21"), workout: "Long run" }]);
     });
@@ -51,6 +51,17 @@ describe("on the server", () => {
       expect(await ask([m(MON, TUE)])).toBe(`Your plan has ${FIRST} and Easy run on Mon, Mar 8, so no workout moved yet. Which one do you mean?`);
       expect(await ask([{ ...m(WED, SAT), workout: "Long run" }])).toBe(`Your plan has ${SECOND} on Wed, Mar 10, not Long run, so no workout moved. Which one do you mean?`);
       expect(await ask([m(TUE, WED)])).toBe("Your plan has no workout on Tue, Mar 9, so no workout moved. Which one do you mean?"); expect(await ask([m(SAT, "2027-04-05")])).toBe("I did not move Long run. Your training plan does not cover that day.");
+    });
+    it("moves the run and not the workout of a program that has nearly its name", () => {
+      const days = [{ date: MON, workout: "Easy Run" }, { date: WED, workout: SECOND }], hybrid = { ...both, days }, a = (...moves: object[]) => ({ kind: "move_workout", moves }), run = { ...m(MON, TUE), workout: "Easy run" }, lift = { ...m(WED, THU), workout: SECOND };
+      expect(joinMoves([a(run, lift)], hybrid as never)).toEqual([a(run), a(lift)]); expect(joinMoves([a(lift, { ...run, workout: "Easy Run" })], hybrid as never)).toEqual([a(lift, { ...run, workout: "Easy Run" })]);
+    });
+    it("moves none while one of them is a question, and never says that nothing moved when another plan did", async () => {
+      const a = (...moves: object[]) => ({ kind: "move_workout", moves }), all = async (...actions: object[]) => { const { actions: done, clarifications } = await groundActions("u1", joinMoves(actions as never, both as never) as never, {} as never, groundPorts({ training: { plan: both, today: MON } as never })); return [(done as unknown as { moves: { workout: string }[] }[]).map((x) => x.moves.map((y) => y.workout)), clarifications]; };
+      expect(await all(a(m(MON, TUE), m(SAT, SUN)))).toEqual([[], [`Your plan has ${FIRST} and Easy run on Mon, Mar 8, so no workout moved yet. Which one do you mean?`]]);
+      expect(await all(a(m(TUE, WED), m(SAT, SUN)))).toEqual([[], ["Your plan has no workout on Tue, Mar 9, so no workout moved. Which one do you mean?"]]);
+      expect(await all(a(m(WED, "2027-04-20"), m(SAT, SUN)))).toEqual([[["Long run"]], [`I did not move ${SECOND}. Your training plan does not cover that day.`]]);
+      expect(await all(a(m(WED, THU), m(SAT, SUN)), { ...a({ ...m(MON, TUE), workout: "Easy run" }), everyWeek: true }), "one time and weekly in one answer").toEqual([[[SECOND], ["Long run"], ["Easy run"]], []]);
     });
     it("makes one action for each plan", () => {
       const a = (...moves: object[]) => ({ kind: "move_workout", moves }), lift = { ...m(MON, TUE), workout: FIRST }, run = { ...m(MON, TUE), workout: "Easy run" };
@@ -64,6 +75,7 @@ describe("on the server", () => {
     expect(read(`Mon ${MON} to Tue ${TUE}`, `Wednesday, ${WED} to ${THU}`), "as the plan writes its days").toEqual(read(pair, `${WED} to ${THU}`));
     expect(read("weekly", pair, `${WED} -> ${THU}`)).toEqual({ kind: "move_workout", moves: [m(MON, TUE), m(WED, THU)], everyWeek: true });
     for (const said of [`${pair} Long run`, `${pair}: Long run`, `${pair} (Long run)`, `${pair}, Long run`, `Mon ${MON} -> Tue ${TUE} — Long run`]) expect(read("once", said), said).toEqual({ kind: "move_workout", moves: [{ ...m(MON, TUE), workout: "Long run" }] });
+    expect(read("once", `${pair} "Long run"`)).toEqual({ kind: "move_workout", moves: [{ ...m(MON, TUE), workout: "Long run" }] }); for (const said of [`${pair} (Tue)`, `${pair}, Tuesday`]) expect(read("once", said), said).toEqual({ kind: "move_workout", moves: [m(MON, TUE)] });
     for (const bad of [["once", `${pair} weekly`], ["monthly", pair], ["once"], ["once", "weekly", pair], ["once", "Monday to Tuesday"], ["once", TUE], ["once", ...Array<string>(8).fill(pair)]]) expect(read(...bad), bad.join()).toBeUndefined();
   });
   it("makes one of several in one answer, so that none swaps another on the way", () => {
