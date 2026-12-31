@@ -76,7 +76,7 @@ it("hands the number over in a turn, marks of the old plan first, and says so wh
 });
 
 it("is a claim when the words say it and no action comes with them", () => {
-  for (const text of ["Set your plan to 5 meals a day. Your targets stay the same.", "Changed your plan to 3 meals.", "I've set 4 meals per day.", "Switched your plan to 5 meals a day.", "I have set it to five meals."]) expect(claimsAction(text), text).toBe(true);
+  for (const text of ["Set your plan to 5 meals a day. Your targets stay the same.", "Changed your plan to 3 meals.", "Changed your plan from 4 to 5 meals a day.", "Changed your plan from 4 meals to 5 meals.", "Set the plan to 5 meals a day.", "Set your daily plan to 5 meals.", "I've set 4 meals per day.", "Switched your plan to 5 meals a day.", "I have set it to five meals."]) expect(claimsAction(text), text).toBe(true);
   for (const text of ["You have 4 meals a day.", "Set aside an hour on Sunday to prep your meals.", "Do you want 5 meals a day?", "Your plan has one number for every day. Should I set 3 or 5 meals a day?", "Should I set 5 meals a day?", "If I set 5 meals a day, each one gets smaller.", "Set a goal of 3 meals a day.",
     "Set aside time for your meals each day.", "Set the oven to 200 and prep up to 4 meals at once."]) expect(claimsAction(text), text).toBe(false);
 });
