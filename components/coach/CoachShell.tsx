@@ -225,7 +225,7 @@ export default function CoachShell({
         const shownDay = account ? await readShownDay(account, scopeDate(scope) ?? localDate(tz, now)) : undefined;
         const trainingPlan = account ? readTrainingPlan(account, localDate(tz, now)) : undefined;
         const request: CoachTurnRequest & { historySourceThreadId?: string } = {
-          threadId: state.threadId, messageId, text, now: now.toISOString(), tz, showsMemory: true,
+          threadId: state.threadId, messageId, text, now: now.toISOString(), tz, showsMemory: true, confirmsLogs: true,
           recentEntries: recentEntriesFor(localDate(tz, now), tz, loadStore),
           ...(shownDay ? { shownDay } : {}), ...(trainingPlan ? { trainingPlan } : {}), ...(historySourceThreadId ? { historySourceThreadId } : {}), ...(scope ? { scope } : {}),
         };

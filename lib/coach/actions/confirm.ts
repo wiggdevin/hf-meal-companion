@@ -1,4 +1,4 @@
-/** These wait for Confirm or Dismiss: what removes food-safety protection, what sets the targets, and meals on several days. */
+/** These wait for Confirm or Dismiss: what removes food-safety protection, what sets the targets, meals on several days, and a log whose reply did not pass the food rules. */
 import type { CoachAction } from "@/lib/coach/actions";
 import { dayLabel, displayName, slotName } from "@/lib/coach/actions/copy";
 import { countMeals } from "@/lib/coach/actions/plan-meals";
@@ -9,16 +9,17 @@ const setsTargets = (a: CoachAction): boolean =>
   a.kind === "set_targets" || (a.kind === "update_profile" && (a.goal !== undefined || a.activityLevel !== undefined));
 const daysOf = (a: CoachAction): string[] => [...new Set(a.kind === "set_slot_meal" ? a.dates ?? [] : a.kind === "plan_meals" ? a.meals.map((m) => m.date) : [])].sort();
 export const needsConfirmation = (action: CoachAction): boolean =>
-  action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || action.kind === "plan_meals" || (action.kind === "set_slot_meal" && isSeries(action));
+  action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || action.kind === "plan_meals" || (action.kind === "set_slot_meal" && isSeries(action))
+  || (action.kind === "log_meal" && action.confirm === true);
 const TAP_CONFIRM = /\b(?:tap|press|hit|click)\W+(?:(?:on|the)\W+)*confirm\b/i;
 /** The answer tells them to tap Confirm. With no action behind it there is no such card, unless the answer before this one had it. */
 export const promisesCard = (reply: string, before: string | null): boolean => TAP_CONFIRM.test(reply) && !TAP_CONFIRM.test(before ?? "");
 /** The words of an answer can say that it is done. The card says that it is not, and so does this. */
 export function waitingText(text: string, actions: readonly CoachAction[]): string {
-  const waiting = actions.filter(needsConfirmation).length;
+  const waiting = actions.filter(needsConfirmation).length, saved = actions.every((a) => a.kind === "log_meal") ? "logged" : "saved";
   if (!waiting || TAP_CONFIRM.test(text)) return text;
   const said = text.trim().replace(/[\p{L}\p{N}]$/u, "$&.");
-  return `${said} ${waiting === actions.length ? "Nothing is saved until you tap Confirm." : waiting === 1 ? "One part waits: tap Confirm to save it." : `${waiting} parts wait: tap Confirm on each to save it.`}`.trim();
+  return `${said} ${waiting === actions.length ? `Nothing is ${saved} until you tap Confirm.` : waiting === 1 ? "One part waits: tap Confirm to save it." : `${waiting} parts wait: tap Confirm on each to save it.`}`.trim();
 }
 export const favorRefusedLine = (name: string): string =>
   `I didn't mark ${name} Favored — it goes against your food rules.`;
@@ -32,6 +33,7 @@ export function proposalTitle(a: CoachAction): string | null {
   const n = daysOf(a).length, days = n === 1 ? "1 day" : `${n} days`;
   if (a.kind === "set_slot_meal" && isSeries(a)) return `${displayName(slotName(a.slot))} on ${days}${a.title ? `: ${a.title}` : ""}`;
   if (a.kind === "plan_meals") return `${countMeals(a.meals.length)} on ${days}`;
+  if (a.kind === "log_meal") return a.confirm ? `Log ${a.slot === "snack" ? "a snack" : slotName(a.slot)}${a.title ? `: ${a.title}` : ""}` : null;
   if (a.kind !== "update_profile" || !setsTargets(a)) return null;
   return [a.goal && `Goal: ${GOAL[a.goal]}`, a.activityLevel && `Activity: ${a.activityLevel.replace("_", " ")}`].filter(Boolean).join(" · ");
 }
@@ -51,6 +53,10 @@ export function proposalLines(action: CoachAction, settings?: Pick<Settings, "ac
     return setsTargets(action) ? ["Your calorie and macro targets are worked out again from this.", ...targetsNow(settings), ...(also.length ? [`It also saves your ${also.join(", ")}.`] : [])] : [];
   }
   if (action.kind === "set_slot_meal") return isSeries(action) ? [datesLine(action), "It takes the place of what is planned there."] : [];
+  if (action.kind === "log_meal") {
+    const at = action.at ?? (action.slot === "snack" ? action.askedAt : undefined);
+    return action.confirm ? [`${dayLabel(action.date)}${at ? ` at ${at}` : ""}`, ...(action.instead ? ["It takes the place of what is planned there."] : [])] : [];
+  }
   if (action.kind === "plan_meals") return ["This takes the place of what is planned there."];
   if (action.kind !== "add_to_eats") return [];
   return [action.verdict === "blocked"

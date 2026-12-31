@@ -27,7 +27,7 @@ import { nextMealSlot, restoreAddedMeal } from "@/lib/today/meal-actions";
 import type { SlotId, SlotOverride } from "@/lib/types";
 import { TEST_USER } from "@/tests/helpers/account";
 
-const [BAR, OATS, SOON] = ["Peanut bar", "Oats, dry", "2026-12-31T00:00:00.000Z"];
+const [BAR, OATS, SOON] = ["Peanut bar", "Oats, dry", "2099-12-31T00:00:00.000Z"];
 const realSave = planDay.saveMealEdit;
 const berries = { ...chicken, name: "Blueberries, raw", foodRefId: "22222222-2222-4222-8222-222222222222" };
 const bar = { ...chicken, name: BAR, foodRefId: "33333333-3333-4333-8333-333333333333" };
