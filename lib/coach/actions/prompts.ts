@@ -263,8 +263,9 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
   remove_logged_food: {
     prompt: { rank: 62, lines: [
       "  remove_logged_food { entryId, items } — take foods that they did not eat out of a logged meal. items",
-      "    has only the foods that go, named as in the entry. The other foods and the time stay. For a food",
-      "    that they ate instead, add a log_meal of it in the same slot. If nothing else is in the entry, use",
+      "    has only the foods that go, named as in the entry, with the grams when the entry has that food twice.",
+      "    The other foods and the time stay. A food that they ate a part of is a correct_amount. For a food that",
+      "    they ate instead, add a log_meal of it in the same slot. If nothing else is in the entry, use",
       "    delete_entry. A food in a meal that is only planned is a remove_slot_item.",
     ] },
     example: { rank: 102, lines: () => [

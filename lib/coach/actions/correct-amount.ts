@@ -30,7 +30,7 @@ export const correctAmount: ActionSpec<Types> = {
     if (none) return clarify(`How much ${none.name} was it? If you did not eat it, I can take it out of ${entry.what}.`);
     const meal = await loggedMeal(kit, entryId, entry.what, "correct the amounts in");
     if ("question" in meal) return clarify(meal.question);
-    const held = foodsMeant(meal, entry.what, items.map((item) => item.name));
+    const held = foodsMeant(meal, entry.what, items.map(({ name }) => ({ name })));
     if ("question" in held) return clarify(held.question);
     const all = items.map((item, i) => ({ name: held[i].name, grams: tenth(item.grams!), itemId: held[i].itemId, was: held[i].grams })), wanted = all.filter((food) => Math.abs(food.was - food.grams) >= 0.05);
     if (!wanted.length) return clarify(`${entry.what} has that already: ${all.map(itemLine).join(", ")}.`);

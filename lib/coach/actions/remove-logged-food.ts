@@ -5,7 +5,7 @@ import { foodName, grams, groundedBaseSchema, type GroundedBase } from "@/lib/co
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
 import { foodsMeant, loggedMeal } from "@/lib/coach/actions/logged-meal";
 import type { ActionSpec, LoggedFoods } from "@/lib/coach/actions/spec";
-import { foodNamed } from "@/lib/coach/food-names";
+import { foodNamed, wordsOf } from "@/lib/coach/food-names";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
 import type { TakenOut } from "@/lib/log/correct-portion";
 
@@ -27,6 +27,11 @@ function titleWithout(meal: LoggedFoods, out: LoggedFoods["foods"]): Title | und
   const now = meal.title && (meal.title === deriveMealTitle(meal.foods) || out.some(names)) ? deriveMealTitle(meal.foods.filter((food) => !out.includes(food))) : null;
   return now && now !== meal.title ? { was: meal.title, now } : undefined;
 }
+/** "The rice" is a part of "Chicken with rice". */
+function onlyPart(food: string, said: string): boolean {
+  const words = wordsOf(said), parts = food.split(",")[0].split(/&|\b(?:and|with|on|in)\b/i).filter((part) => part.trim());
+  return parts.length > 1 && !parts.every((part) => wordsOf(part).some((word) => words.includes(word)));
+}
 const taken = (a: Types["action"]) => `${a.foods.length === 1 ? displayName(a.foods[0].name) : `${a.foods.length} foods`} out of ${a.what}`;
 
 export const removeLoggedFood: ActionSpec<Types> = {
@@ -38,9 +43,9 @@ export const removeLoggedFood: ActionSpec<Types> = {
     if (!items.length) return clarify(`Which food in ${entry.what} should I take out?`);
     const meal = await loggedMeal(kit, entryId, entry.what, "take a food out of");
     if ("question" in meal) return clarify(meal.question);
-    const held = foodsMeant(meal, entry.what, items.map((item) => item.name));
+    const held = foodsMeant(meal, entry.what, items);
     if ("question" in held) return clarify(held.question);
-    const some = items.findIndex((item, i) => item.grams && item.grams < held[i].grams * 0.95);
+    const some = items.findIndex((item, i) => (item.grams && item.grams < held[i].grams * 0.95) || onlyPart(held[i].name, item.name));
     if (some >= 0) return clarify(`${entry.what} has ${itemLine(held[some])}. Did you eat none of it? If you ate some, tell me how much.`);
     if (held.length === meal.foods.length) return clarify(`That is all there is in ${entry.what}. Do you want me to delete the whole entry?`);
     const title = titleWithout(meal, held);

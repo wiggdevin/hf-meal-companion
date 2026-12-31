@@ -34,7 +34,7 @@ export function catalogNameMatches(catalogName: string, phrase: string): boolean
 
 /** "Nuts, almonds": the catalogue puts the kind first, and the food after it. */
 const KIND_FIRST = /^(?:nuts|seeds|fish|crustaceans|mollusks|cheese|cereals|snacks|beverages)$/i;
-const wordsOf = (name: string) => foodNameKey(name).split(/[ -]+/).map((word) => word.replace(/(?<=\w{2})s$/, ""));
+export const wordsOf = (name: string) => foodNameKey(name).split(/[ -]+/).map((word) => word.replace(/(?<=\w{2})s$/, ""));
 /** The one food of a meal that they mean. "Oats" is "Rolled oats", and "rice" is not "Rice vinegar". Null when it could be two, or none. */
 export function foodNamed<F extends { name: string }>(foods: readonly F[], said: string, meal: string): F | null {
   const words = wordsOf(said);

@@ -14,9 +14,9 @@ export async function loggedMeal(kit: GroundKit, entryId: string, what: string, 
   return meal;
 }
 
-/** The food of the meal for each name, or the question which one they mean. */
-export function foodsMeant(meal: LoggedFoods, what: string, names: readonly string[]): Food[] | Asked {
-  const held = names.map((name) => foodNamed(meal.foods, name, meal.title)), unclear = held.findIndex((food, i) => !food || held.indexOf(food) !== i);
+/** The food of the meal for each name, or the question which one they mean. `grams` tells two of the same food apart. */
+export function foodsMeant(meal: LoggedFoods, what: string, asked: readonly { name: string; grams?: number }[]): Food[] | Asked {
+  const held = asked.map(({ name, grams }) => foodNamed(meal.foods, name, meal.title) ?? (grams ? foodNamed(meal.foods.filter((food) => Math.abs(food.grams - grams) < 1), name, "") : null)), unclear = held.findIndex((food, i) => !food || held.indexOf(food) !== i);
   return unclear < 0 ? held as Food[]
-    : { question: `I could not tell which food is "${names[unclear]}". ${what} has ${meal.foods.map((f) => `${f.name} (${f.grams} g)`).join(", ")}. Which one do you mean?` };
+    : { question: `I could not tell which food is "${asked[unclear].name}". ${what} has ${meal.foods.map((f) => `${f.name} (${f.grams} g)`).join(", ")}. Which one do you mean?` };
 }

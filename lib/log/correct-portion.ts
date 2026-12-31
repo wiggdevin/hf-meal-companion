@@ -108,6 +108,9 @@ export const canCorrect = async (h: AccountHandle, shown: ShownPortion) => {
 const withBack = (card: LoggedFood, back: readonly TakenOut[]): LoggedFood => ({ ...card, items: [...(card.items ?? []).filter((item) => !back.some(({ sent }) => sent.id === item.id)),
   ...back.map(({ sent: { id, seq, food_ref_id, grams, qty, unit }, shown }): LoggedItem => ({ id, seq, food_ref_id, grams, qty, unit, snapshot: {}, ...shown }))].sort((a, b) => a.seq - b.seq) });
 
+/** The marks that the card gets. When a food comes back, the ones that the card has stay too: another food can need them. */
+const marksNow = (card: LoggedFood, { flags = [], back = [] }: ShownAmounts) => { const all = [...new Set([...flags, ...(back.length ? card.flags ?? [] : [])])]; return all.length ? all : undefined; };
+
 async function patchCard(h: AccountHandle, shown: ShownAmounts): Promise<void> {
   const row = await mirrored(h, shown.entryId), moved = movesFoods(shown) && sameFoods(row, shown, true) !== null;
   const held = sameFoods(row, shown, moved);
@@ -119,7 +122,7 @@ async function patchCard(h: AccountHandle, shown: ShownAmounts): Promise<void> {
   if (!found || !canPatchCard(row.rev as number, found.card.rev ?? null, null) || (!moved && hold(held, shown, (c) => c.item.grams) && cardHolds(found.card, entryMass(row.items as LoggedItem[]).grams))) return;
   const card = moved ? withBack(found.card, shown.back ?? []) : found.card, patch = entryPatchFromRow(card, row);
   if (queued !== false) { delete patch.note; delete patch.at; }
-  if (moved) { updateExtra(found.date, shown.entryId, { ...patch, ...mealOf(patch.items ?? [], card), ...(shown.flags ? { flags: shown.flags.length ? shown.flags : undefined } : {}) }); return; }
+  if (moved) { updateExtra(found.date, shown.entryId, { ...patch, ...mealOf(patch.items ?? [], card), ...(shown.flags ? { flags: marksNow(found.card, shown) } : {}) }); return; }
   const items = (patch.items ?? []).map((item) => {
     const change = shown.changes.find((c) => c.item.id === item.id);
     // The row can hold the amount of another phone, and then the words are not about it.
@@ -159,7 +162,8 @@ async function submitCorrection(h: AccountHandle, shown: ShownAmounts, row: Row,
   if (status >= 500 || status === 408) return unclear();
   if (status >= 200 && status < 300) {
     if (answersFor(body, shown) && body.replayed !== true) {
-      flags ??= marksOf(body.flagged);
+      const marks = marksOf(body.flagged);
+      flags = flags && marks ? [...new Set([...flags, ...marks])] : flags ?? marks;
       const held = await mirrored(h, body.entry_id);
       if (!(typeof held?.rev === "number" && held.rev >= body.rev) && !(await isDeleted(h, body.entry_id))) {
         try {

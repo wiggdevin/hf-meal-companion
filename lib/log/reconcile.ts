@@ -55,7 +55,7 @@ export function entryPatchFromRow(entry: LoggedFood, row: Record<string, unknown
   else if (corrected.some((c) => entry.items?.find((i) => i.id === c.id)?.grams !== c.grams)) Object.assign(patch, { grams: Math.round(entryMass(patch.items!).grams), macros: snapshotMacros(patch.items) ?? entry.macros });
   // Another phone took a food out of the meal, or put one back.
   const had = entry.items ?? [], has = patch.items ?? [];
-  if (had.length > 0 && has.length > 0 && entry.foodId === "meal" && (had.length !== has.length || has.some((i) => !had.some((h) => h.id === i.id)))) Object.assign(patch, mealOf(has, entry));
+  if (had.length > 0 && has.length > 0 && (entry.foodId === "meal" || had.length > 1 || has.length > 1) && (had.length !== has.length || has.some((i) => !had.some((h) => h.id === i.id)))) Object.assign(patch, mealOf(has, entry));
   if (typeof row.eaten_at === "string" && !Number.isNaN(Date.parse(row.eaten_at))) patch.at = row.eaten_at;
   const title = typeof row.title === "string" ? row.title.trim() : "";
   if (title) patch.name = title;

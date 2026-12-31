@@ -26,7 +26,8 @@ export async function applyRemoveLoggedFood({ entryId, foods, title }: TakeOut, 
   if (!found) return fail(ENTRY_NOT_HERE);
   const { date, card, items } = found, out = inIt();
   // An earlier try was saved, and its answer got lost, or another phone did it. How the foods were stored is not known any more.
-  if (!out.length) return { status: "applied", notices: [`${foods.map((food) => displayName(food.name)).join(", ")} ${foods.length === 1 ? "is" : "are"} not in this meal any more. Nothing was changed now.`] };
+  const gone = foods.filter((food) => !out.some((item) => item.id === food.itemId)), notHere = `${gone.map((food) => displayName(food.name)).join(", ")} ${gone.length === 1 ? "is" : "are"} not in this meal any more.`;
+  if (!out.length) return { status: "applied", notices: [`${notHere} Nothing was changed now.`] };
   if (out.length === items.length) return fail("There is no other food left in this meal. Ask me to delete it.");
   if (!out.every((item) => correctableItems(card).includes(item))) return fail(typeof card.rev === "number" ? TAKE_OUT.unsupported : whyNotSaved({ status: "not_sent", reason: "not_synced" }));
   const row = await getRow(account, "log_entries", entryId) as { items?: Record<string, unknown>[] } | undefined;
@@ -37,7 +38,7 @@ export async function applyRemoveLoggedFood({ entryId, foods, title }: TakeOut, 
   if (taken.length < out.length) return fail(whyNotSaved({ status: "not_sent", reason: "not_synced" }));
   const done = await correctPortions(account, { entryId, date, foods: items.length, changes: [], out, ...(title ? { title } : {}) });
   if (done.status !== "corrected") return fail(whyNotSaved(done, TAKE_OUT));
-  return { status: "applied", token: { kind: "remove_logged_food", date, entryId, foods: taken, ...(title ? { title } : {}), flags: card.flags ?? [] } };
+  return { status: "applied", ...(gone.length ? { notices: [notHere] } : {}), token: { kind: "remove_logged_food", date, entryId, foods: taken, ...(title ? { title } : {}), flags: card.flags ?? [] } };
 }
 
 export async function undoRemoveLoggedFood({ entryId, foods, title, flags }: Token, account: AccountHandle): Promise<UndoOutcome> {

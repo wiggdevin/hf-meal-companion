@@ -75,6 +75,16 @@ describe("on the phone", () => {
   it("keeps the marks when the food rules could not be read", async () => {
     flagged = [{ path: "items.0", message: "unverified:food_rules:Your food rules could not be checked." }]; expect(await run(action([rice]))).toMatchObject({ status: "applied" }); expect(card().flags).toEqual(CARD.flags);
   });
+  it("never takes a mark off that another food needs, when Undo brings a food back", async () => {
+    const gluten = [{ path: "items.0", message: "blocked:allergen:gluten" }], a = action([bread]), first = await run(a), b = action([salt]), second = await run(b); expect(card().flags, "the rice alone").toBeUndefined();
+    flagged = gluten; await takeBack(a, first); expect(card().flags).toContain("gluten"); await takeBack(b, second); expect(foods()).toEqual(ALL); expect(card().flags).toContain("gluten");
+    await here({ ...CARD, flags: undefined, rev: row.rev }); const c = action([rice]), third = await run(c); expect(card().flags, "a rule that is new").toEqual(["gluten"]); await takeBack(c, third); expect(card().flags).toEqual(["gluten"]);
+    flagged = undefined; await here({ ...CARD, flags: undefined, rev: row.rev }); const d = action([rice]), last = await run(d); fresh({ ...card(), flags: ["gluten"] }); flagged = [{ path: "items.0", message: "unverified:food_rules:Your food rules could not be checked." }]; await takeBack(d, last); expect(card().flags, "the rules cannot be read").toEqual(["gluten"]);
+  });
+  it("says which food was gone already", async () => {
+    const less = [BREAD_ROW, RICE_ROW]; row = { ...row, items: less }; await here({ ...CARD, items: [BREAD, RICE], portionLabel: "2 items" });
+    expect(await run(action([rice, salt]))).toMatchObject({ status: "applied", token: { foods: [{ sent: { id: RICE_ID } }] }, notices: ["Salt is not in this meal any more."] }); expect(foods()).toEqual([ALL[0]]);
+  });
   it("says why it did not save, each time", async () => {
     expect(await why(action([rice], { entryId: RICE_ID }))).toBe("That entry is not on this phone."); expect(await why(action([rice, bread, salt]))).toBe("There is no other food left in this meal. Ask me to delete it.");
     addExtra(DATE, { ...CARD, id: RICE_REF, rev: undefined }); expect(await why(action([rice], { entryId: RICE_REF }))).toContain("still being saved"); fresh({ ...CARD, nutritionPartial: true }); expect(await why(action([rice]))).toBe("I cannot take a food out of this meal. Delete the meal and log it again."); await here();
@@ -106,6 +116,7 @@ describe("on the phone", () => {
   it("shows the meal without the food on their other phone too", async () => {
     const pulled = (items: object[], days = { [DATE]: { date: DATE, extras: [CARD] } }) => projectPulledEntry(days as never, PORTION_ID, { ...row, rev: 5, items })[DATE].extras![0];
     expect(pulled([BREAD_ROW, SALT_ROW])).toMatchObject({ name: "Lunch", portionLabel: "2 items", grams: 110, macros: { kcal: 220 }, items: [{ name: "Bread" }, { name: "Salt" }] });
+    const typed = { ...CARD, foodId: BREAD.foodId }; expect(pulled([BREAD_ROW, SALT_ROW], { [DATE]: { date: DATE, extras: [typed] } }), "a typed meal has the id of its first food").toMatchObject({ portionLabel: "2 items", grams: 110, macros: { kcal: 220 } });
     const less = { ...CARD, items: [BREAD, SALT], portionLabel: "2 items", grams: 110, macros: { ...CARD.macros, kcal: 220 } }; expect(pulled([RICE_ROW, SALT_ROW, BREAD_ROW], { [DATE]: { date: DATE, extras: [less] } })).toMatchObject({ portionLabel: "3 items", grams: 310, macros: { kcal: 620 }, items: [{ name: "Bread" }, { id: RICE_ID }, { name: "Salt" }] });
   });
   it("writes nothing for another account", async () => {
