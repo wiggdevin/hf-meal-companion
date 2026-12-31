@@ -96,6 +96,9 @@ describe("LiquidDynamicCard, ExerciseSection, and SleepRecoveryCard", () => {
     expectText(exercise({ workouts: [{ ...WORKOUT, activeKcal: null }] }), ["—</span> kcal"], ["0</span> kcal"]);
     expect(exercise({ workouts: [{ ...WORKOUT, activeKcal: 0 }] })).toContain("0</span> kcal");
     expectText(exercise({ offline: true }), ["Offline"], ["Log a session"]);
+    const run = { ...WORKOUT, modality: "endurance" as const, title: "Evening run", distanceM: 8046.72, avgHrBpm: 151 };
+    expectText(exercise({ workouts: [run] }), ["5 mi", "9:00 per mile", "151 bpm on average"]); // No unit was picked, and weights are in lb.
+    expectText(exercise({ workouts: [{ ...run, distanceM: 0, avgHrBpm: null }] }), ["Evening run"], [/per mile|\d mi\b|bpm/]);
     expect([parseKcal("250"), parseKcal(""), parseKcal("-3"), parseKcal("abc")]).toEqual([250, null, null, null]);
 
     expect(sleep({ nights: null, loading: true })).toContain("Loading your nights");

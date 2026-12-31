@@ -79,7 +79,7 @@ const workSchema = z.object({ sets: z.array(setSchema), pauses: z.array(pauseSch
 function detailOf(r: Pick<Row, "started_at" | "ended_at" | "distance_m" | "sets" | "pauses">): SessionDetail {
   const { data } = workSchema.safeParse({ sets: r.sets, pauses: r.pauses });
   const ran = data && r.ended_at !== null ? activeMs({ startedAt: r.started_at, endedAt: r.ended_at, pauses: data.pauses }, new Date(r.ended_at)) : null;
-  return { minutes: ran === null ? null : Math.round(ran / 60_000), distanceM: r.distance_m, lifts: data ? liftedOf(data) : null };
+  return { minutes: ran === null ? null : ran / 60_000, distanceM: r.distance_m, lifts: data ? liftedOf(data) : null };
 }
 const SUMMARY = "id, kind, title, started_at, ended_at, tz, rev";
 /** `detail` adds what was done in each finished session, without its notes and history. */

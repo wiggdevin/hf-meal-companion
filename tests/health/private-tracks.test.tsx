@@ -7,6 +7,7 @@ import RouteTrace, {
   projectRouteSegments, ROUTE_TRACE_HEIGHT, ROUTE_TRACE_PAD, ROUTE_TRACE_WIDTH,
 } from "@/components/training/RouteTrace";
 import { unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { rememberTrainingPrefs } from "@/lib/training/device-prefs";
 import { exampleTrack, MAX_TRACK_BYTES, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
 import {
   parseTrackFile, parseTrackJson, readTrack, readTracks, saveTrack, upsertTrackSummary,
@@ -265,6 +266,47 @@ describe("PrivateTracks UI", () => {
     await screen.findByText("Ride route saved.");
     expect(posts()).toHaveLength(1);
     expect(posts()[0].body).toEqual(ride);
+  });
+
+  describe("pace and splits", () => {
+    /** Straight north: metres from the start, and seconds since it. */
+    const runOf = (...segments: [number, number][][]): Track => {
+      const at = (s: number) => new Date(Date.UTC(2026, 11, 14, 7) + s * 1000).toISOString();
+      return { version: 1, source: "recorder", id: ID_A, sport: "run", start: at(0), end: at(3600), tz: "UTC",
+        segments: segments.map((s) => s.map(([metres, seconds]) => ({ lat: metres / 111_194.9266, lon: 0, at: at(seconds) }))) };
+    };
+    const open = async (track: Track) => {
+      seed(ACCOUNT_A, track, ID_B); await openTracks(/Recorder|Apple Health/); clickBtn(/^Preview (Run|Ride) route/);
+      const saved = await screen.findByRole("region", { name: "Saved route preview" }); await within(saved).findByRole("img"); return within(saved);
+    };
+    const figure = (saved: ReturnType<typeof within>, label: string) => saved.queryByText(label, { selector: "dt" })?.nextElementSibling?.textContent;
+    const rows = (saved: ReturnType<typeof within>) => within(saved.getByRole("table", { name: "Splits" })).getAllByRole("row").map((r) => [...r.children].map((c) => c.textContent));
+    it("shows a saved run by the kilometre in a real table, with the last part named as one, and leaves the pause out", async () => {
+      rememberTrainingPrefs(hA, { distanceUnit: "km" }); const saved = await open(runOf([[0, 0], [600, 180]], [[900, 1500], [2300, 1920]]));
+      expect([figure(saved, "Average pace"), figure(saved, "Duration")]).toEqual(["5:00 per km", "1 h"]);
+      expect(rows(saved)).toEqual([["Km", "Pace per km"], ["1", "5:00"], ["2", "5:00"]]); expect(saved.getByText("Pauses do not count in the pace.")).toBeTruthy();
+      expect(saved.getAllByRole("columnheader")).toHaveLength(2); expect(saved.getAllByRole("rowheader")).toHaveLength(2);
+    });
+    it("goes by the unit of the person, and names no pace for a part that nobody runs like that", async () => {
+      rememberTrainingPrefs(hA, { distanceUnit: "mi" }); const saved = await open(runOf([[0, 0], [1609.344, 480], [3218.688, 600], [4023.36, 840]]));
+      expect(figure(saved, "Average pace")).toBe("5:36 per mile"); expect(rows(saved)).toEqual([["Mile", "Pace per mile"], ["1", "8:00"], ["2", "Unknown"], ["Last 0.5 mi, partial", "8:00"]]);
+      expect(saved.queryByText(/^Pauses/)).toBeNull();
+    });
+    it("gives a ride its speed", async () => {
+      rememberTrainingPrefs(hA, { distanceUnit: "km" }); const saved = await open({ ...runOf([[0, 0], [1000, 120], [2500, 360]]), sport: "ride" });
+      expect(figure(saved, "Average speed")).toBe("25 km/h"); expect(rows(saved)).toEqual([["Km", "Speed, km/h"], ["1", "30"], ["2", "22.5"], ["Last 0.5 km, partial", "22.5"]]);
+    });
+    it.each<[string, Track, number]>([
+      ["jumps to the other end of the world", runOf([[0, 0], [9_000_000, 600]]), 0], ["stands still", runOf([[0, 0], [0, 600]]), 0], ["is shorter than one kilometre", runOf([[0, 0], [800, 240]]), 1],
+    ])("has no splits for a route that %s", async (_, track, paces) => {
+      rememberTrainingPrefs(hA, { distanceUnit: "km" }); const saved = await open(track);
+      expect(saved.queryAllByText("Average pace")).toHaveLength(paces); expect([saved.queryByRole("table"), saved.queryByRole("button", { name: "Splits" })]).toEqual([null, null]);
+    });
+    it("keeps the splits of a long ride closed until they are asked for", async () => {
+      rememberTrainingPrefs(hA, { distanceUnit: "km" }); const saved = await open({ ...runOf([[0, 0], [30_000, 3600]]), sport: "ride" });
+      const splits = saved.getByRole("button", { name: "Splits" }); expect(splits.getAttribute("aria-expanded")).toBe("false"); expect(saved.queryByRole("table")).toBeNull();
+      fireEvent.click(splits); await waitFor(() => expect(rows(saved)).toHaveLength(31));
+    });
   });
 
   it("selects a saved track for preview and drops stale responses on switch", async () => {

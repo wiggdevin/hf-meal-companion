@@ -10,8 +10,8 @@ import Notice from "@/components/ui/Notice";
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { rememberTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
-import { dayText, distanceText, fromMetres, kindText, lengthText, loadText, repsText, setText, sideText, timeInput, timeText,
-  titleText, UNKNOWN } from "@/lib/training/figures";
+import { dayText, distanceText, fromMetres, heartText, kindText, lengthText, loadText, pace, paceName, repsText, setText, sideText, timeInput,
+  timeText, titleText, UNKNOWN } from "@/lib/training/figures";
 import { ImportLinkError, importModalityLabel, linkWatchImport, readSessionImportLink, unlinkWatchImport,
   type SessionImportLinkState, type WatchImportItem } from "@/lib/training/import-link-client";
 import type { TrainingConflict } from "@/lib/training/local-entries";
@@ -76,7 +76,7 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
   const end = session.endedAt;
   const active = end === null ? null : activeMs(session, new Date(end));
   const paused = end === null || active === null ? 0 : Date.parse(end) - Date.parse(session.startedAt) - active;
-  const unit = preferredDistance(store.h);
+  const unit = preferredDistance(store.h), went = pace(session.kind, details.distanceM, active, unit);
   const dc = readOnly ? null : distanceConflictOf(session, conflicts);
   useEffect(() => {
     const wasOff = !prevOnline.current; onlineRef.current = online; prevOnline.current = online;
@@ -117,6 +117,7 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
         {paused >= 1000 && <Figure label="Paused" value={lengthText(paused)} />}
         {session.kind !== "lift" ? <Figure label="Distance" value={distanceText(details.distanceM, unit)} />
           : <Figure label="Sets done" value={String(liveSets(session).filter((s) => s.done).length)} />}
+        {went && <Figure label={paceName(session.kind)} value={went.join(" ")} />}
         <Figure label="Effort" value={details.rpe === null ? UNKNOWN : `${details.rpe} of 10`} />
         <Figure label="Active energy" value={details.activeKcal === null ? UNKNOWN : `${Math.round(details.activeKcal)} kcal`} />
         {details.notes && <Figure label="Notes" value={details.notes} />}</dl>
@@ -289,7 +290,7 @@ function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
     } finally { if (isCurrent(h)) setBusy(null); }
   };
   const itemRow = (item: WatchImportItem, action: "link" | "unlink") => {
-    const label = `${importModalityLabel(item.modality)} · ${item.minutes} min`;
+    const label = [importModalityLabel(item.modality), `${item.minutes} min`, heartText(item.avgHrBpm)].filter(Boolean).join(" · ");
     const when = sameDayTime(item.start, session.startedAt, item.tz, session.tz);
     return <div className="flex items-center justify-between gap-3">
       <div className="min-w-0 flex-1">

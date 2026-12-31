@@ -6,6 +6,7 @@ import { writeAccountItem } from "@/lib/device/account-storage";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { loadStore, saveStore } from "@/lib/store";
 import { PROGRAM_DOC_KEY, readActiveProgram } from "@/lib/training/active-program";
+import { rememberTrainingPrefs } from "@/lib/training/device-prefs";
 import { makeEndurancePlan } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import type { TrainingView } from "@/components/training/store";
@@ -101,6 +102,13 @@ describe("workouts that were not done in Train", () => {
     expect(screen.getByText("1 session")).toBeTruthy(); expect(list.queryByRole("button", { name: /Strength/ })).toBeNull();
     db.tables.health_workouts.find((w) => w.id === id)!.deleted_at = "2027-03-10T18:00:00Z"; act(() => { window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); });
     await said("Mon, 8, Lower A, missed"); expect(list.queryByText(/From Apple Health/)).toBeNull();
+  });
+  it("says how far, how fast and at what heart rate a workout went, as far as the log knows", async () => {
+    rememberTrainingPrefs(h, { distanceUnit: "km" }); const add = (id: string, start: string, row: Record<string, unknown>) => { const made = watch(id, start, 30, "endurance"); Object.assign(db.tables.health_workouts.find((w) => w.id === made)!, row); };
+    add("r-1", "2027-03-09T15:00:00Z", { title: "Easy run", distance_m: 5000, avg_hr_bpm: 148.4 }); add("r-2", "2027-03-08T15:00:00Z", { distance_m: 6000 }); add("r-3", "2027-03-07T15:00:00Z", { title: "Dog walk", distance_m: 2000 });
+    await openTrain(); const list = await history(); await list.findByText("5 km · 6:00 per km · 148 bpm on average");
+    expect([/Mar 9/, /Mar 8/, /Mar 7/].map((day) => list.getByText(day).textContent)).toEqual(["From Apple Health, Tue, Mar 9, 10:00 AM 5 km · 6:00 per km · 148 bpm on average",
+      "From Apple Health, Mon, Mar 8, 10:00 AM 6 km · 12 km/h", "From Apple Health, Sun, Mar 7, 10:00 AM 2 km"]);
   });
   it("a session of Train and the watch's record of it are one workout", async () => {
     program(); await openTrain(); await tap("Start Lower A"); await button("Finish lift"); await wait(40); watch("w-2", "2027-03-10T18:00:00Z", 42); await tap("Finish lift"); await tap("Finish"); await tap("Done");

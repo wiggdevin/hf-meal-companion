@@ -8,6 +8,7 @@ import RunForm from "@/components/training/RunForm";
 import SessionView from "@/components/training/SessionView";
 import StrengthProgram from "@/components/training/StrengthProgram";
 import { isLive, type DistanceKind, type Refusal, type TrainingClient } from "@/components/training/store";
+import { preferredDistance } from "@/components/training/ui";
 import { useTrainingStore } from "@/components/training/useTrainingStore";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
@@ -60,7 +61,7 @@ function Lane3TrainingHost({ handle, client }: { handle: AccountHandle; client: 
     <div hidden={shown !== null || logging !== null}>
       <div className="flex flex-col gap-4"><StrengthProgram store={store} tz={tz} /><EndurancePlan store={store} tz={tz} /></div>
     </div>
-    {!live && <RecentSessions view={view} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}
+    {!live && <RecentSessions view={view} unit={preferredDistance(handle)} onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}
   </section>;
 }
 export async function openLane3Train(): Promise<void> {

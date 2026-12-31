@@ -6,12 +6,12 @@ import { HttpError } from "@/lib/server/auth";
 import { finiteNum, isMissingSchema, lowerUuidSchema, safeText, toIso } from "@/lib/server/training-shared";
 import type { ImportLinkMutationResult, SessionImportLinkState, WatchImportItem } from "@/lib/training/import-link-client";
 
-const WINDOW_MS = 86_400_000, WORKOUT_SELECT = "id, source_id, vendor_workout_id, modality, title, start_time, end_time, tz, active_kcal, health_sources(kind)";
+const WINDOW_MS = 86_400_000, WORKOUT_SELECT = "id, source_id, vendor_workout_id, modality, title, start_time, end_time, tz, active_kcal, avg_hr_bpm, health_sources(kind)";
 export const importLinkRequestSchema = z.object({ workoutId: lowerUuidSchema, requestId: safeText("a character that cannot be stored").trim().min(1).max(100) });
 type SessionRow = { id: string; status: string; started_at: string; ended_at: string | null; tz: string };
 type ImportWorkoutRow = {
   id: string; source_id: string | null; vendor_workout_id?: string | null; modality: string; title: string | null; start_time: string;
-  end_time: string; tz: string; active_kcal: number | string | null; health_sources: { kind: string } | null;
+  end_time: string; tz: string; active_kcal: number | string | null; avg_hr_bpm: number | string | null; health_sources: { kind: string } | null;
 };
 const RPC_ERRORS: Record<string, [number, string]> = {
   session_not_found: [404, "Session not found."],
@@ -33,7 +33,7 @@ const toItem = (r: ImportWorkoutRow): WatchImportItem => {
   const start = toIso(r.start_time), end = toIso(r.end_time);
   return {
     id: r.id, modality: r.modality, title: r.title, start, end, tz: r.tz,
-    minutes: workoutMinutes({ start, end }), activeKcal: finiteNum(r.active_kcal), source: r.health_sources?.kind ?? "unknown",
+    minutes: workoutMinutes({ start, end }), activeKcal: finiteNum(r.active_kcal), avgHrBpm: finiteNum(r.avg_hr_bpm), source: r.health_sources?.kind ?? "unknown",
   };
 };
 export async function getSessionImportLink(client: SupabaseClient, userId: string, sessionId: string): Promise<SessionImportLinkState> {

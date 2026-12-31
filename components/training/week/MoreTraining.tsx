@@ -45,7 +45,7 @@ export default function MoreTraining({ h, store, view, workouts, tz, runningId, 
       <Routines store={store} tz={tz} shown={open} />
       <Row title="Runs and rides">{() => <><EndurancePlan store={store} tz={tz} /><PrivateTracks h={h} /><ActivityShares h={h} /></>}</Row>
       <Row title="History">{() => <><TrainingInsights view={view} logged={logged} unit={preferredDistance(h)} />
-        <RecentSessions view={view} logged={logged} onOpen={onOpenSession} onRetry={() => { void store.sync(true); }} /><NutritionReview h={h} /></>}</Row>
+        <RecentSessions view={view} logged={logged} unit={preferredDistance(h)} onOpen={onOpenSession} onRetry={() => { void store.sync(true); }} /><NutritionReview h={h} /></>}</Row>
       <div className="border-t border-hairline pt-1"><CoachingRow h={h} /></div></div>
   </Disclosure>;
 }

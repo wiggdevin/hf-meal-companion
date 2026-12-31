@@ -7,6 +7,9 @@ import Tag from "@/components/ui/Tag";
 import { WORKOUT_MODALITIES, type WorkoutModality } from "@/lib/health/contract";
 import { MODALITY_LABELS, WORKOUT_PRESET_MINUTES, summarizeWorkouts, workoutMinutes, type Workout } from "@/lib/health/workouts";
 import { lastSeen } from "@/lib/health/last-seen";
+import { currentAccountOrNull } from "@/lib/device/account";
+import { preferredDistance } from "@/lib/training/device-prefs";
+import { loggedFacts } from "@/lib/training/figures";
 import type { WorkoutLogInput } from "@/components/body/useLiquidBody";
 
 const MUTED = "text-tiny font-normal text-muted", GROUP = "pill-in flex flex-wrap gap-2 rounded-[24px] p-1";
@@ -60,6 +63,7 @@ function RecentRow({ workout: w, onDelete, onRpe }: {
       <div className="flex flex-wrap items-center gap-1.5">
         <Tag tone={w.source === "manual" ? "olive" : "sage"}>{sourceLabel(w.source)}</Tag>
         {w.activeKcal !== null && <Tag>{Math.round(w.activeKcal)} kcal</Tag>}
+        {loggedFacts(w, preferredDistance(currentAccountOrNull())).map((fact) => <Tag key={fact}>{fact}</Tag>)}
       </div>
       <div className={GROUP} role="group" aria-label={`Effort for ${title}`}>
         {EFFORTS.map((e) => <Chip key={e.rpe} selected={w.rpe === e.rpe} disabled={busy}

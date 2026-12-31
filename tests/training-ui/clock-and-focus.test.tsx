@@ -198,6 +198,11 @@ describe("finished lift review and watch-import linking", () => {
     await tap("Unlink"); await button("Link a watch workout"); expect(summarizeWorkouts(await count()).sessions).toBe(2);
     await tap("Link a watch workout"); await sees("Intervals · 50 min");
   });
+  it("names the average heart rate of a watch workout, and of the one that is linked", async () => {
+    const id = imp(USER_ID, "WK-HEART", "endurance", 310, 0, 50); db.workouts(USER_ID).find((w) => w.id === id)!.avg_hr_bpm = 131.6;
+    await finishedLift(45, true); await tap("Link a watch workout"); await sees("Cardio · 50 min · 132 bpm on average");
+    await tap("Link Cardio, 50 min, 1:00 PM"); await sees("Linked watch workout"); await sees("Cardio · 50 min · 132 bpm on average");
+  });
   it("a list of watch workouts that arrives after the link does not take the link away again", async () => {
     imp(USER_ID, "WK-SLOW", "hiit", 310, 0, 50); await finishedLift(45, true);
     await tap("Link a watch workout"); await sees("Intervals · 50 min"); await tap("Link a watch workout"); await waitFor(() => noBtn(/^Link Intervals/));

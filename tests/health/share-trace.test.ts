@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { distanceMeters, projectShareTrace, shareTrace, type SharePoint, type ShareTrackInput } from "@/lib/training/share-trace";
-import { exampleTrack, trackSchema, trackSummary, trackSummarySchema } from "@/lib/training/track";
+import { exampleTrack, movingMs, trackSchema, trackSplits, trackSummary, trackSummarySchema, type Track } from "@/lib/training/track";
 
 const M_PER_DEG = (Math.PI / 180) * 6_371_000;
 const wrapLon = (lon: number) => {
@@ -156,4 +156,32 @@ describe("private route interchange", () => {
     { segments: [[a, { ...b, lat: 90.01 }]] }, { segments: [[a, { ...b, lon: -181 }]] },
     { segments: [[a, { ...b, lat: NaN }]] }, { segments: [[a, { ...b, at: "yesterday" }]] },
   ])("rejects invalid track %i", (patch) => { expect(trackSchema.safeParse({ ...sample, ...patch }).success).toBe(false); });
+});
+describe("splits of a route", () => {
+  /** Points as metres north and seconds since the start. */
+  const route = (...segments: [number, number][][]): Track["segments"] => segments.map((s) => s.map(([metres, seconds]) =>
+    ({ lat: metres / M_PER_DEG, lon: 0, at: new Date(Date.UTC(2026, 11, 13, 8) + seconds * 1000).toISOString() })));
+  const splits = (segments: Track["segments"], every = 1000) => trackSplits(segments, every).map((s) => [Math.round(s.metres), Math.round(s.ms) / 1000, s.partial]);
+  it("cuts between two points where the distance says so, and marks a last part that is not a whole one", () => {
+    expect(splits(route([[0, 0], [2500, 750]]))).toEqual([[1000, 300, false], [1000, 300, false], [500, 150, true]]);
+    expect(splits(route([[0, 0], [600, 180], [1400, 500], [2000, 620]]))).toEqual([[1000, 340, false], [1000, 280, false]]);
+    expect(splits(route([[0, 0], [2414.016, 900]]), 1609.344)).toEqual([[1609, 600, false], [805, 300, true]]);
+  });
+  it("counts neither the time of a pause nor the line across it", () => {
+    const paused = route([[0, 0], [600, 180]], [[900, 780], [1500, 1020]]);
+    expect(splits(paused)).toEqual([[1000, 340, false], [200, 80, true]]); // 600 m in 3:00, and 400 of the next 600 m, which took 4:00.
+    expect(movingMs(paused)).toBe(420_000); expect(splits(route([[0, 0], [1000, 300]], [[1000, 900], [2000, 1200]]))).toEqual([[1000, 300, false], [1000, 300, false]]);
+  });
+  it("counts time and distance between two points far apart in one segment, and time on the spot", () => {
+    expect(splits(route([[0, 0], [100, 30], [100, 90], [1900, 630], [2000, 660]]))).toEqual([[1000, 360, false], [1000, 300, false]]);
+  });
+  it("makes no part of a few metres over the mark, and no partial of a few short of it", () => {
+    expect([2004, 1996, 2006, 1994].map((m) => splits(route([[0, 0], [m, 600]])).map(([metres, , partial]) => [metres, partial]))).toEqual([
+      [[1000, false], [1000, false]], [[1000, false], [996, false]], [[1000, false], [1000, false], [6, true]], [[1000, false], [994, true]]]);
+    expect(splits(route([[5, 0], [5, 60]]))).toEqual([]);
+  });
+  it("adds up to the whole route", () => {
+    const { segments } = exampleTrack(), all = trackSplits(segments, 1000), sum = (key: "metres" | "ms") => all.reduce((n, s) => n + s[key], 0);
+    expect(sum("ms")).toBeCloseTo(movingMs(segments), 3); expect(Math.round(sum("metres"))).toBe(trackSummary(exampleTrack(), "w").distanceM);
+  });
 });

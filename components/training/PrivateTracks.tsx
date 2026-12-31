@@ -5,9 +5,9 @@ import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
-import { dayText, distanceText, lengthText, timeText } from "@/lib/training/figures";
+import { dayText, distanceText, lengthText, METRES, pace, paceName, timeText, UNKNOWN } from "@/lib/training/figures";
 import { keepDraft, readDraft } from "@/lib/training/kept-drafts";
-import { exampleTrack, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
+import { exampleTrack, movingMs, trackSplits, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
 import { parseTrackFile, readTrack, readTracks, saveTrack, upsertTrackSummary, type TrackConflictReason, type TrackRead,
   type TrackSaved, type TracksRead } from "@/lib/training/tracks-client";
 import { focusAfter } from "./place";
@@ -247,11 +247,32 @@ function SavedTracksView({
     </section>}
   </>;
 }
-const RouteDetails = ({ summary: s, segments, unit }: { summary: TrackSummary; segments: Track["segments"]; unit: DistanceUnit }) => (
-  <Stack>
+/** Up to a half marathon in km the splits stand open. A long ride has a hundred of them. */
+const OPEN_SPLITS = 22;
+function Splits({ sport, segments, unit, per }: { sport: Track["sport"]; segments: Track["segments"]; unit: DistanceUnit; per: string }) {
+  const splits = trackSplits(segments, METRES[unit]);
+  if (splits.length < 2) return null; // One part says what the average says.
+  const head = "pb-1 font-normal text-muted";
+  return <Disclosure title="Splits" variant="row" size="sm" divider defaultOpen={splits.length <= OPEN_SPLITS}>
+    <table className="w-full text-caption text-charcoal tabular-nums">
+      <caption className="sr-only">Splits</caption>
+      <thead><tr><th scope="col" className={`${head} text-left`}>{unit === "km" ? "Km" : "Mile"}</th>
+        <th scope="col" className={`${head} text-right`}>{sport === "ride" ? `Speed, ${per}` : `Pace ${per}`}</th></tr></thead>
+      <tbody>{splits.map(({ metres, ms, partial }, i) => <tr key={i} className="border-t border-hairline">
+        <th scope="row" className="py-2 pr-3 text-left font-medium">{partial ? `Last ${distanceText(metres, unit)}, partial` : i + 1}</th>
+        <td className="py-2 text-right">{pace(sport, metres, ms, unit)?.[0] ?? UNKNOWN}</td></tr>)}</tbody>
+    </table></Disclosure>;
+}
+function RouteDetails({ summary: s, segments, unit }: { summary: TrackSummary; segments: Track["segments"]; unit: DistanceUnit }) {
+  const went = pace(s.sport, s.distanceM, movingMs(segments), unit);
+  return <Stack>
     <div className="well rounded-[16px] p-3"><RouteTrace segments={segments} label={`${SPORT[s.sport]} route trace, `
       + `${distanceText(s.distanceM, unit)}, ${lengthText(durationMs(s))}, ${SOURCE[s.source]}, ${plural(s.segmentCount, "segment")}`} /></div>
     <dl className="m-0 flex flex-col divide-y divide-hairline">
       <Figure label="Sport" value={SPORT[s.sport]} /><Figure label="Distance" value={distanceText(s.distanceM, unit)} />
+      {went && <Figure label={paceName(s.sport)} value={went.join(" ")} />}
       <Figure label="Duration" value={lengthText(durationMs(s))} /><Figure label="Source" value={SOURCE[s.source]} />
-      <Figure label="Recorded" value={recLabel(s)} /><Figure label="Segments" value={plural(s.segmentCount, "segment")} /></dl></Stack>);
+      <Figure label="Recorded" value={recLabel(s)} /><Figure label="Segments" value={plural(s.segmentCount, "segment")} /></dl>
+    {went && <Splits sport={s.sport} segments={segments} unit={unit} per={went[1]} />}
+    {went && segments.length > 1 && <Aside>{`Pauses do not count in the ${s.sport === "ride" ? "speed" : "pace"}.`}</Aside>}</Stack>;
+}

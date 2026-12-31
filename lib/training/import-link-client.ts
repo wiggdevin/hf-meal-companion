@@ -3,7 +3,7 @@ import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } 
 
 export type WatchImportItem = {
   id: string; modality: string; title: string | null; start: string; end: string;
-  tz: string; minutes: number; activeKcal: number | null; source: string;
+  tz: string; minutes: number; activeKcal: number | null; avgHrBpm: number | null; source: string;
 };
 export type SessionImportLinkState = { linked: WatchImportItem | null; candidates: WatchImportItem[] };
 export type ImportLinkMutationResult = SessionImportLinkState & { status: "applied" | "replayed" };

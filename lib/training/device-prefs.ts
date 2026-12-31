@@ -2,6 +2,7 @@
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { WeightUnit } from "@/lib/health/units";
+import { loadStore } from "@/lib/store";
 
 const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY] =
   ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date"];
@@ -42,6 +43,9 @@ export function readTrainingPrefs(h: AccountHandle): TrainingPrefs {
     restSeconds: typeof restSeconds === "number" && Number.isInteger(restSeconds) && restSeconds >= 0 && restSeconds <= 3600 ? restSeconds : undefined,
   };
 }
+/** The unit picked last on this phone, else the one that goes with the weight unit. */
+export const preferredDistance = (h: AccountHandle | null): DistanceUnit =>
+  (h && readTrainingPrefs(h).distanceUnit) ?? (loadStore().settings.weightUnit === "kg" ? "km" : "mi");
 export const rememberTrainingPrefs = (h: AccountHandle, patch: TrainingPrefs): void => writeIfCurrent(h, PREFS_KEY, { ...readTrainingPrefs(h), ...patch });
 
 export function readSetDraft(h: AccountHandle, sessionId: string): SetDraft | null {
