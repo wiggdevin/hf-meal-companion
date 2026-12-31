@@ -141,7 +141,7 @@ describe("menu caps, screening rules, lookup budget and document card fit", () =
     const mv = (over: Partial<MenuProfile>, dish = PORK_BELLY) => menuVerdict({ ...EMPTY_PROFILE, ...over }, dish);
     expect([mv({}, CHICKEN_DISH).check, mv({ avoid_food_ref_ids: ["ref-1"] }, CHICKEN_DISH).check,
       mv({ preferenceFlags: [] }), mv({ preferenceFlags: ["vegetarian"] }, RICE_BOWL),
-      mv({ preferenceFlags: null }, RICE_BOWL)]).toEqual([null, "Check it against your Avoid list",
+      mv({ dietUnread: true }, RICE_BOWL)]).toEqual([null, "Check it against your Avoid list",
       { blocked: false, check: null }, { blocked: false, check: "Check it against your food rules" },
       { blocked: false, check: "Check it against your food rules" }]);
     for (const flag of ["vegetarian", "halal", "no_pork"] as const) {
@@ -162,12 +162,15 @@ describe("menu caps, screening rules, lookup budget and document card fit", () =
     expect([(await screenMenu("u", [makeMenuDish("Rice bowl", 600, ["rice", "Rice"]),
       makeMenuDish("Fried rice", 620, ["rice"])], 600, EMPTY_PROFILE, searchDistinct)).map((p) => p.name),
       searchDistinct.mock.calls.map((c) => c[1])]).toEqual([["Rice bowl", "Fried rice"], ["Rice bowl", "rice", "Fried rice"]]);
-    const ok = mockMaybeSingleClient(() => ({ data: { diet_prefs: { flags: ["vegetarian", "nonsense"] } }, error: null }));
+    const ok = mockMaybeSingleClient(() => ({ data: { diet_prefs: { flags: ["vegetarian", "no_nuts"] } }, error: null }));
     const flags = (data: unknown, error: unknown = null) =>
       readMenuFlags(mockMaybeSingleClient(() => ({ data, error })).client, "u1");
+    const unread = { flags: [], readable: false };
     expect([await readMenuFlags(ok.client, "u1"), ok.eq.mock.calls, await flags(null),
-      await flags(null, { message: "down" }), await flags({ diet_prefs: { flags: "halal" } })])
-      .toEqual([["vegetarian"], [["user_id", "u1"]], [], null, null]);
+      await flags(null, { message: "down" }), await flags({ diet_prefs: { flags: "halal" } }), await flags({ diet_prefs: { flags: ["nonsense"] } }),
+      await flags({ diet_prefs: { flags: ["vegetarian", "nonsense"] } })])
+      .toEqual([{ flags: ["vegetarian", "no_peanuts"], readable: true }, [["user_id", "u1"]], { flags: [], readable: true },
+        unread, unread, unread, { flags: ["vegetarian"], readable: false }]);
   });
   it("enforces uploaded plan rules, human_food judgement, unavailable evidence and card fit", async () => {
     const meal = { name: "Lunch", time: null, foods: [{ name: "ham sandwich", amount: "150 g" }, { name: "apple", amount: "100 g" }] };

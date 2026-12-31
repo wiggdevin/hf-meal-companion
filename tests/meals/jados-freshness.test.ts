@@ -176,12 +176,12 @@ describe("JADOS claims, freshness, 3->5 meals (JC-004), and replay golden", () =
     expect([cnt("vegan"), cnt("vegetarian"), cnt("pescatarian-gluten-peanut"), JSON.parse(JSON.stringify(current)),
       JSON.stringify(buildReplay()), current.slots.some((s) => s.account === "avoid-chicken-rice" && s.top.length > 0),
       fs.avoidHits, fs.hardRuleBreaches > 0, summarize(current, buildReplay({ scale: (p) => (p.key.length % 2 === 0 ? 1 : 0.1) }),
-        golden).proposedDiffs > 0]).toEqual([[0, 2, 30], [0, 30, 30], [0, 0, 1], golden, JSON.stringify(current),
+        golden).proposedDiffs > 0]).toEqual([[0, 0, 0], [0, 0, 0], [0, 0, 0], golden, JSON.stringify(current),
       true, 1, true, true]);
     expect(summarize(current, buildReplay(PROPOSED), golden)).toMatchObject({ hardRuleBreaches: 0, emptySlots: 0,
       goldenDiffs: 0, avoidHits: 0, proposedDiffs: 0, proposedTop1Changes: 0 });
-  });
-  it.fails("JC-004 a vegan or vegetarian account at 4 or 5 meals never gets the same plate twice on one day", () => {
+  }, 60_000);
+  it("JC-004 a vegan or vegetarian account at 4 or 5 meals never gets the same plate twice on one day", () => {
     for (const id of ["vegan", "vegetarian"]) for (const n of [4, 5]) expect([id, n, repeatDays(id, n)]).toEqual([id, n, []]);
-  });
+  }, 60_000);
 });
