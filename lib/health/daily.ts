@@ -1,7 +1,8 @@
 // Pure daily health merge rules matching the §3.5 contract (shared by dashboard, MCP, and roll-up).
+import { calendarDateRange } from "@/lib/dates/range";
 import type { DailyHealthRow, DailySleep, NormalizedSample } from "@/lib/health/contract";
 import { unionNonOverlappingDetail, type Interval } from "@/lib/health/intervals";
-import { LB_PER_KG, toCanonical } from "@/lib/health/units";
+import { LB_PER_KG, lbToKg, toCanonical } from "@/lib/health/units";
 
 const LOCAL_DATE_FORMATS = new Map<string, Intl.DateTimeFormat>();
 const HEALTHKIT_KIND = "apple_healthkit";
@@ -182,4 +183,15 @@ export function pillWeightLb(bodyMassKg: number | null | undefined, source: Body
   const kg = typeof bodyMassKg === "number" ? bodyMassKg : null;
   const lb = kg !== null && source !== "manual" ? kg * LB_PER_KG : typeof localLb === "number" ? localLb : kg !== null ? kg * LB_PER_KG : null;
   return lb === null ? null : Math.round(lb * 10) / 10;
+}
+
+/** The days with the weigh-ins this phone holds, by the same precedence. A stored copy can end before today: a newer weigh-in moves it on. */
+export function withPhoneWeights(days: DailyHealthRow[], held: Record<string, { date: string; weightLb?: number }>, today: string): DailyHealthRow[] {
+  const last = days.at(-1)?.local_date ?? today;
+  const newer = Object.values(held).some((d) => d.date > last && d.date <= today && typeof d.weightLb === "number");
+  const range = newer ? calendarDateRange(last, today, undefined, Infinity) : null;
+  return [...days, ...(range?.ok ? range.dates.slice(1).map(emptyDay) : [])].map((row) => {
+    const lb = held[row.local_date]?.weightLb;
+    return typeof lb !== "number" || (row.body_mass_kg !== null && bodyMassSource(row) !== "manual") ? row : { ...row, body_mass_kg: lbToKg(lb) };
+  });
 }
