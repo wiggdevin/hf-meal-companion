@@ -42,3 +42,17 @@ export async function saveConstraints(patch: ConstraintsPut, rev: number, opts: 
     return { status: "ok", profile: body.profile, rev: body.rev };
   } catch (e) { rethrowAccountChanged(e); return { status: "error", message: "Could not save. Try again." }; }
 }
+/** Adds allergies by name to what the rules leave out, and keeps the ones that are there. Another phone that saved first gets one more try. */
+export async function addAllergens(names: readonly string[], opts: AccountOpts = {}): Promise<void> {
+  const account = opts.account ?? accountHandle(), o = { ...opts, account };
+  let current = await loadConstraints(o);
+  for (let tries = 0; current && tries < 2; tries += 1) {
+    const { profile, rev }: { profile: Profile; rev: number } = current;
+    const missing = names.filter((name) => !profile.avoid_allergens.includes(name));
+    if (!missing.length) return;
+    const saved = await saveConstraints({ baseRev: rev, avoidAllergens: [...profile.avoid_allergens, ...missing] }, rev, o);
+    if (saved.status === "ok") return;
+    current = saved.status === "conflict" ? saved : null;
+  }
+  throw new Error("Could not save.");
+}
