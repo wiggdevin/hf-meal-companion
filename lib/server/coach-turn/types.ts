@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ZodType } from "zod";
 import type { MemoryOp } from "@/lib/coach/account-memory";
+import type { BlockHydrationContext } from "@/lib/coach/blocks";
 import type { HistorySource } from "@/lib/coach/history-recall";
 import type { classifyIntent } from "@/lib/coach/intent";
 import type { verifyReply } from "@/lib/coach/verify";
@@ -21,7 +22,7 @@ export type StageDeps = {
   ports?: Partial<ExecutorPorts>; now?: () => number; newId?: () => string;
   classifyIntent?: typeof classifyIntent; verifyReply?: typeof verifyReply;
   sanity?: (...args: Parameters<typeof startPersistedCoachSanity> extends [...infer Head, unknown] ? Head : never) => ReturnType<typeof startPersistedCoachSanity>;
-  attachment?: Pick<AttachmentTurnDeps, "propose">; blocks?: { weightUnit?: "lb" | "kg" };
+  attachment?: Pick<AttachmentTurnDeps, "propose">; blocks?: Pick<BlockHydrationContext, "weightUnit" | "readBody">;
   replyCheck?: Partial<ReplyCheckPorts>; logEntryExists?: LogEntryExistsPort;
   /** A connected app asks, not the person: what the coach remembers about them stays out of the turn. */
   connected?: boolean;

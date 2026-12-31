@@ -65,7 +65,7 @@ describe("TrendsSlot", () => {
     expect(screen.queryByRole("img")).toBeNull();
     open(/^Calories:/);
     expect([screen.getByRole("button", { name: /^Calories:.*Close chart/ }).getAttribute("aria-expanded"),
-      screen.getByRole("img").getAttribute("aria-label"), screen.getByRole("table").className.includes("sr-only"),
+      screen.getByRole("img").getAttribute("aria-label"), screen.getByRole("table").parentElement?.className.includes("sr-only"),
       within(screen.getByRole("table")).getAllByRole("row").length,
       screen.getAllByRole("button", { name: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) · / }).length])
       .toEqual(["true", "Calories, last 7 days: averages 1,970 kcal over 2 days.", true, 8, 7]);

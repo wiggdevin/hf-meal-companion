@@ -28,11 +28,13 @@ const EMERGENCY_READ_MS = 3_000;
 /** A token reads sleep, workouts and body data only with `health:read`, and the shopping list and pantry only with `shopping:read`. For the daily figures this is stricter than the MCP server, where `read` alone gives them. */
 const refused = (what: string) => async () => { throw new HttpError(403, "forbidden", `This connection may not read ${what}.`); };
 const noHealth: StageDeps["ports"] = { bodyDays: refused("sleep and body data"), training: refused("training data") };
+/** The charts of sleep, steps, water and training show the same figures. */
+const blocksFor = (scopes: readonly string[]): StageDeps["blocks"] => scopes.includes("health:read") ? {} : { readBody: refused("sleep and body data") };
 const portsFor = (scopes: readonly string[]): StageDeps["ports"] => ({
   ...(scopes.includes("health:read") ? {} : noHealth), ...(scopes.includes("shopping:read") ? {} : { shopping: refused("the shopping list") }),
   busyTimes: refused("the calendar") }); // No permission of an app covers it.
 
-async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient, ports?: StageDeps["ports"], connected = false) {
+async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient, token?: Pick<StageDeps, "ports" | "blocks">) {
   const raw = await readCappedText(req);
   let parsedJson: unknown;
   try { parsedJson = JSON.parse(raw); } catch { throw new HttpError(400, "invalid_json"); }
@@ -62,7 +64,7 @@ async function answer(req: Request, startedAt: number, ctx: ToolContext, client:
       threadId: existing?.data ? thread : null, messageId, text,
       now: new Date(startedAt).toISOString(), tz: snapshot?.zone ?? "UTC",
     }, {
-      startedAt, signal, ports, connected,
+      startedAt, signal, ...token, connected: token !== undefined,
       newId: () => { if (!first) return crypto.randomUUID(); first = false; return thread; },
     }),
   });
@@ -78,7 +80,7 @@ export async function POST(req: Request): Promise<Response> {
       return await withTokenUser(req, async () => ["read", "log:write"], async ({ userId, tokenId, scopes }, admin) => {
         await enforceRateLimit(`mcp:${tokenId}`, 60, 60);
         const ctx = { admin, userId };
-        return answer(req, startedAt, ctx, tokenCoachReads(ctx), portsFor(scopes), true);
+        return answer(req, startedAt, ctx, tokenCoachReads(ctx), { ports: portsFor(scopes), blocks: blocksFor(scopes) });
       });
     }
     const { userId, client } = await requireUser(req);

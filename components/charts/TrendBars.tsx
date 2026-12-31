@@ -41,11 +41,12 @@ export function ChartFrame({ cols, metric, tone, selected, onSelect, summary, ca
     </svg>
     <div className={styles.hits}>{cols.map((col, i) => <button key={i} type="button" className={`${styles.hit} tap`}
       aria-label={col.describe} aria-pressed={selected === i} onClick={() => onSelect(i)} />)}</div>
-    <table className="sr-only">
+    {/* The box is what is hidden: a table takes the width of its text and would let the page scroll sideways. */}
+    <div className="sr-only"><table>
       <caption>{caption}</caption>
       <thead><tr><th scope="col">{periodHeading}</th><th scope="col">{valueHeading}</th></tr></thead>
       <tbody>{cols.map((col, i) => <tr key={i}><th scope="row">{col.rowLabel ?? col.label}</th><td>{col.describe}</td></tr>)}</tbody>
-    </table>
+    </table></div>
   </div>;
 }
 

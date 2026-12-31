@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import Chart from "@/components/coach/blocks/chart";
 import Trend from "@/components/coach/blocks/nutrition-trend";
-import BodyTrend from "@/components/coach/blocks/body-trend";
 import Dietary from "@/components/coach/blocks/dietary_profile";
 import Ideas from "@/components/coach/blocks/food_ideas";
 import Search from "@/components/coach/blocks/food_search";
@@ -15,7 +14,6 @@ import Draft from "@/components/coach/blocks/log_draft";
 import Replies from "@/components/coach/blocks/quick_replies";
 import UiTree from "@/components/coach/blocks/ui";
 import type { CoachBlockContext } from "@/components/coach/blocks/context";
-import { isBodyChart } from "@/lib/coach/blocks/hydrate-body-chart";
 import { uiBlockSchema, type NextActionChipBlockV1, type UiBlock } from "@/lib/coach/ui-blocks";
 export const BLOCK_KINDS = [
   "log_draft", "chart", "quick_replies", "food_search", "food_ideas", "recipe_results", "ui",
@@ -34,7 +32,6 @@ export function renderBlock(block: UiBlock | unknown, ctx: CoachBlockContext): R
   }
   const b = parsed.data;
   if (b.kind === "log_draft") return <Draft key={b.id} block={b} ctx={ctx} />;
-  if (b.kind === "chart" && isBodyChart(b.chart)) return <BodyTrend key={b.id} block={b} chart={b.chart} />;
   if (b.kind === "chart") return b.chart === "macros_trend" || b.chart === "kcal_week"
     ? <Trend key={b.id} block={b} /> : <Chart key={b.id} block={b} />;
   if (b.kind === "quick_replies") return <Replies key={b.id} block={b} ctx={ctx} />;

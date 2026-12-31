@@ -27,6 +27,8 @@ export type DirectBlockToolName = "show_chart" | "quick_replies" | "gut_checkin"
 export type BlockHydrationContext = {
   admin: SupabaseClient; userId: string; date: string; tz: string; context: CoachContext | null;
   profile: ConstraintProfile; newId: () => string; weightUnit?: "lb" | "kg"; today?: string; signal?: AbortSignal; now?: string;
+  /** A connected app without the health permission gets one that refuses. */
+  readBody?: typeof readBodyChart;
 };
 export type HydratedTool = { data: unknown; block: UiBlock | null };
 
@@ -85,7 +87,7 @@ async function chartBlock(args: ChartArgs, ctx: BlockHydrationContext): Promise<
   }
   if (isBodyChart(args.chart)) {
     const range = { start: shiftDate(ctx.date, -(bodyChartSpan(args.chart, args.days) - 1)), end: ctx.date };
-    const read = await readBodyChart(ctx.admin, ctx.userId, args.chart, range, { tz: ctx.tz, today: ctx.today ?? ctx.date });
+    const read = await (ctx.readBody ?? readBodyChart)(ctx.admin, ctx.userId, args.chart, range, { tz: ctx.tz, today: ctx.today ?? ctx.date });
     return hydrateBodyChart(args.chart, { id: ctx.newId(), range, ...read });
   }
   if (args.chart === "macros_today") {
