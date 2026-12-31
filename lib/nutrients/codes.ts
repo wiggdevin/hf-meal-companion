@@ -16,7 +16,6 @@ export const TRACKED_MICROS: readonly NutrientCode[] = [
   "fiber_total", "iron", "calcium", "potassium", "magnesium", "zinc",
   "vitamin_c", "vitamin_d", "vitamin_b12", "folate_dfe", "vitamin_a_rae", "sodium",
 ];
-export const FIBER_BAND_G = { min: 20, max: 25 } as const;
 const NUTRIENT_LABELS: Record<NutrientCode, string> = {
   energy_kcal: "Calories", energy_kcal_calc: "Calories", protein: "Protein", carbohydrate: "Carbohydrates",
   fat_total: "Total fat", fiber_total: "Fibre", sugars_total: "Sugars", sodium: "Sodium", potassium: "Potassium",
