@@ -5,7 +5,7 @@ import { currentAccountOrNull, isAccountClosing, isCurrent } from "@/lib/device/
 import { removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { todayIso } from "@/lib/settings/date";
-import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram, workoutOn } from "@/lib/training/active-program";
+import { isWeekOf, parseProgramDoc, storedActiveProgram, subscribeActiveProgram, workoutOn } from "@/lib/training/active-program";
 import { accountEpoch, parseSchedule, plannedOn, SCHEDULE_CHANGED, SCHEDULE_KEY, SCHEDULE_LAYOUTS, storedSchedule, subscribeSchedule,
   type Schedule, type ScheduleCount } from "@/lib/training/schedule";
 import { Icon, Kit } from "./Kit";
@@ -37,8 +37,7 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
   const dates = Array.from({ length: 7 }, (_, i) => shiftCalendarDay(start, week * 7 + i));
   // A program writes its own week here, and trains on its own weekdays. The even spread is for a week planned by hand, or one being edited.
   const program = parseProgramDoc(useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null));
-  const isProgram = (w: Schedule | null) => program !== null && w?.start === program.schedule.start && w.count === program.schedule.count
-    && w.name === program.name.slice(0, 60);
+  const isProgram = (w: Schedule | null) => program !== null && isWeekOf(program, w);
   const ofProgram = isProgram(saved) && isProgram({ start, count, name });
   const asSaved = saved !== null && saved.start === start && saved.count === count;
   const trains = (date: string, i: number) => (ofProgram ? workoutOn(program, null, date) !== null : asSaved ? plannedOn(saved, date) !== null : SCHEDULE_LAYOUTS[count].includes(i));

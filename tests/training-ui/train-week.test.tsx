@@ -6,7 +6,7 @@ import { writeAccountItem } from "@/lib/device/account-storage";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { loadStore, saveStore } from "@/lib/store";
 import { PROGRAM_DOC_KEY, programDayOn, readActiveProgram } from "@/lib/training/active-program";
-import { makeEndurancePlan } from "@/lib/training/endurance-plan";
+import { makeEndurancePlan, readEndurancePlan } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import type { TrainingView } from "@/components/training/store";
 import { useCalendar } from "@/components/training/useCalendar";
@@ -271,4 +271,38 @@ describe("the program", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(5); expect(within(list).getByRole("button", { name: /^Strength Foundation/ }).textContent).toContain("Your program now");
     fireEvent.click(within(list).getByRole("button", { name: /^Mobility/ })); await act(async () => undefined); expect((await screen.findByRole("dialog")).textContent).toContain("Mobility & Recovery");
   });
+});
+describe("stopping a plan", () => {
+  const ask = async (name: string) => { const it = await button(name); it.focus(); fireEvent.click(it); return within(await screen.findByRole("dialog")); };
+  const answer = async (sheet: ReturnType<typeof within>, name: string) => { fireEvent.click(sheet.getByRole("button", { name })); await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); };
+  it("asks first and says what stays, then the program is gone, and Undo has it back", async () => {
+    program(); await openTrain(); await day("Today, Lower A"); const sheet = await ask("Stop this program"); expect(sheet.getByText("Stop Strong?")).toBeTruthy();
+    expect(sheet.getByText(/planned workouts go from Train and Today/).textContent).toContain("What you did stays in your history and records."); await answer(sheet, "Keep it"); expect(readActiveProgram(h)?.name).toBe("Strong");
+    await answer(await ask("Stop this program"), "Stop program"); const said = await screen.findByText("Strong is stopped"); await waitFor(() => expect(document.activeElement?.contains(said)).toBe(true)); expect(document.activeElement).not.toBe(document.body);
+    expect([readActiveProgram(h), screen.queryByRole("region", { name: "Your week" }), screen.queryByRole("button", { name: "Stop this program" })]).toEqual([null, null, null]); await button("Start this program");
+    await tap("Undo"); await day("Today, Lower A"); expect(readActiveProgram(h)?.name).toBe("Strong"); expect(screen.queryByText("Strong is stopped")).toBeNull();
+  });
+  it("keeps what was done, and the next program starts as it does for someone new", async () => {
+    await finishedLift(45, true); await tap("Done"); program(); act(() => { window.dispatchEvent(new Event("training-program-changed")); }); await day("Today, Lower A");
+    await answer(await ask("Stop this program"), "Stop program"); await tap("Dismiss"); expect(screen.queryByText("Strong is stopped")).toBeNull(); expect(db.sessions(USER_ID)).toHaveLength(1);
+    await openRow("History"); expect(within((await screen.findByText("Recent sessions")).closest("section")!).getAllByRole("listitem")).toHaveLength(1);
+    await tap("Start this program"); await screen.findByText("Strength Foundation is your program now"); await button("Stop this program");
+  });
+  it("says so when Undo finds a full phone, and the program stays stopped", async () => {
+    program(); await openTrain(); await answer(await ask("Stop this program"), "Stop program"); const undo = await button("Undo"); const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    fireEvent.click(undo); await sees(/It could not be brought back/); full.mockRestore(); expect(readActiveProgram(h)).toBeNull();
+  });
+  it("stops the program from its own sheet too, and no other program there", async () => {
+    program(); await openTrain(); await openRow("Programs"); const list = within(await screen.findByRole("list", { name: "Program library" }));
+    fireEvent.click(list.getByRole("button", { name: /^Mobility/ })); const other = await screen.findByRole("dialog"); expect(within(other).queryByRole("button", { name: "Stop this program" })).toBeNull(); fireEvent.click(within(other).getByRole("button", { name: /close/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); fireEvent.click(list.getByRole("button", { name: /^Strength Foundation/ })); fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Stop this program" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop program" })); await waitFor(() => expect(readActiveProgram(h)).toBeNull());
+  });
+  it("stops the runs of an endurance plan the same way, and leaves the program", async () => {
+    program(); writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan("2027-03-08", "run", null))); await openTrain(); await day("Today, Lower A");
+    const sheet = await ask("Stop your running plan"); expect(sheet.getByText(/planned runs go from Train and Today/)).toBeTruthy(); await answer(sheet, "Stop plan"); await screen.findByText("Your running plan is stopped");
+    expect([readEndurancePlan(h, "run"), readActiveProgram(h)?.name]).toEqual([null, "Strong"]); expect(screen.queryByRole("button", { name: "Stop your cycling plan" })).toBeNull();
+    await tap("Undo"); await button("Stop your running plan"); expect(readEndurancePlan(h, "run")).not.toBeNull();
+  });
+  it("has nothing to stop without a plan", async () => { await openTrain(); await button("Start this program"); expect(screen.queryByRole("button", { name: /^Stop / })).toBeNull(); });
 });

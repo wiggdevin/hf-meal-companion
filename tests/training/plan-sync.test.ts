@@ -9,6 +9,8 @@ import { dropPlan, keepPlan, keptPlans, keptPlansNow, planName, subscribeKeptPla
 import { syncTrainingPlan } from "@/lib/training/plan-sync";
 import { buildProgramFromTemplate, type ProgramDoc } from "@/lib/training/program-builder";
 import { SCHEDULE_CHANGED, SCHEDULE_KEY } from "@/lib/training/schedule";
+import { stopPlan } from "@/lib/training/stop-plan";
+import { readTrainingPlan } from "@/lib/coach/training-plan-client";
 import { claimsOf, makeFakeSupabase, repeatUuid, type DbRow } from "@/tests/server/_helpers";
 
 const [A, B] = [repeatUuid("a"), repeatUuid("b")], SAVED = "training-plan-saved";
@@ -84,6 +86,29 @@ describe("one account on several phones", () => {
   });
   it("puts a plan back into an account where another phone removed the old one", async () => {
     put(MARCH, MARCH_WEEK); await sync(); put(null, null); await sync(); phone("two"); put(null, HAND); await sync(); expect(rows[0]).toMatchObject({ rev: 3, program: null, week: HAND });
+  });
+});
+
+describe("a program that was stopped", () => {
+  const started = async () => { put(MARCH, MARCH_WEEK); await sync(); phone("two"); await sync(); phone("one"); };
+  it("goes from every phone and from the coach, and no phone with the old one brings it back", async () => {
+    await started(); expect(readTrainingPlan(h, "2027-03-12")?.workouts).not.toEqual([]); expect(stopPlan(h, "program")).not.toBeNull(); expect([held(), readTrainingPlan(h, "2027-03-12")]).toEqual([[null, null], { days: [], workouts: [] }]);
+    await sync(); await sync(); expect([held(), stored()]).toEqual([[null, null], [[A, 2, null, null]]]);
+    phone("two"); expect(held()).toEqual([MARCH, MARCH_WEEK]); await sync(); expect([held(), kept(), rows[0].rev]).toEqual([[null, null], [], 2]);
+    put(APRIL, weekOf(APRIL)); await sync(); phone("one"); await sync(); expect(held()).toEqual([APRIL, weekOf(APRIL)]);
+  });
+  it("comes back everywhere with Undo, also after the stop was sent", async () => {
+    await started(); const undo = stopPlan(h, "program")!; await sync(); phone("two"); await sync(); phone("one"); expect(undo()).toBe(true); expect(held()).toEqual([MARCH, MARCH_WEEK]);
+    await sync(); phone("two"); await sync(); expect([held(), rows[0].rev]).toEqual([[MARCH, MARCH_WEEK], 3]);
+  });
+  it("leaves a week that was planned by hand, and Undo writes over no newer plan", async () => {
+    put(MARCH, HAND); expect(stopPlan(h, "program")!()).toBe(true); expect(held()).toEqual([MARCH, HAND]);
+    const undo = stopPlan(h, "program")!; expect(held()).toEqual([null, HAND]); put(APRIL, weekOf(APRIL)); expect([undo(), held()]).toEqual([false, [APRIL, weekOf(APRIL)]]);
+    put(null, HAND); expect(stopPlan(h, "program")).toBeNull();
+  });
+  it("is not stopped on a full phone, or for an account that has gone", async () => {
+    put(MARCH, HAND); const full = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => undefined); expect([stopPlan(h, "program"), held()]).toEqual([null, [MARCH, HAND]]); full.mockRestore();
+    const old = h; h = bindAccount(B); expect(stopPlan(old, "program")).toBeNull();
   });
 });
 

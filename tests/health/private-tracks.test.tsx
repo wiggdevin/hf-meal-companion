@@ -54,6 +54,7 @@ const stub = createFetchStub<Track>(ENDPOINT, (call) => {
     const found = own.find((r) => r.workoutId === workoutId);
     return found ? jsonRes({ track: found.track }) : jsonRes({ error: "not_found" }, 404);
   }
+  if (call.method === "DELETE") { store[call.account] = own.filter((r) => r.workoutId !== new URL(call.url, "http://localhost").searchParams.get("workoutId")); return jsonRes({ deleted: true }); }
   const incoming = call.body!;
   const existing = own.find((r) => r.track.id === incoming.id);
   if (existing) {
@@ -84,6 +85,26 @@ afterEach(teardownDomTest);
 
 /** A browser takes the focus off a button once it is disabled. jsdom leaves it there, and ignores blur() on it. */
 const dropFocus = () => { const gone = document.body.appendChild(document.createElement("button")); act(() => { gone.focus(); gone.remove(); }); };
+
+describe("deleting a saved route", () => {
+  const asked = () => stub.calls.filter((c) => c.method === "DELETE").map((c) => c.url), ids = () => store[ACCOUNT_A].map((r) => r.workoutId);
+  const remove = async (yes = "Delete route") => { fireEvent.click(await screen.findByRole("button", { name: "Delete route" })); const sheet = await screen.findByRole("dialog"); clickIn(sheet, yes); return sheet.textContent; };
+  const openRide = async () => { seed(ACCOUNT_A, makeRideTrack(), ID_B); seed(ACCOUNT_A, exampleTrack(), ID_C); await openTracks(/Ride/); clickBtn(/Preview Ride route/i); await screen.findByRole("img", { name: /Ride route trace/i }); };
+  it("asks first and says what goes and what stays, then the route is gone", async () => {
+    await openRide(); const text = await remove("Keep it"); for (const part of ["every GPS point are deleted", "The ride stays in your history", "If you shared this route, that card is deleted too"]) expect(text).toContain(part); expect(asked()).toEqual([]);
+    await waitFor(() => goneRole("dialog", /./)); await remove(); await screen.findByText("Ride route deleted."); expect([asked(), ids()]).toEqual([[`${ENDPOINT}?workoutId=${ID_B}`], [ID_C]]);
+    goneRole("heading", "Saved route preview"); goneRole("button", /Preview Ride route/i); expect(screen.getAllByRole("listitem")).toHaveLength(1); await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: "Your routes" })));
+  });
+  it("says that it is still there offline, and that nobody knows after a lost answer, which can be asked for again", async () => {
+    await openRide(); setOnline(false); await remove(); await screen.findByText("Deleting a route needs a connection"); expect([asked(), ids()]).toEqual([[], [ID_B, ID_C]]); setOnline(true);
+    stub.intercept = (call, runServe) => { if (call.method === "DELETE") runServe(); return lost(); }; await remove(); await screen.findByText("We couldn't confirm that this route was deleted"); expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    stub.intercept = null; await remove(); await screen.findByText("Ride route deleted."); expect(ids()).toEqual([ID_C]);
+  });
+  it("closes no other route that was opened in the meantime", async () => {
+    await openRide(); const release = holdSettled(stub, (c) => c.method === "DELETE"); await remove(); clickBtn(/Preview Run route/i); await screen.findByRole("img", { name: /Run route trace/i });
+    await release(); await screen.findByText("Ride route deleted."); expect(screen.getByRole("img", { name: /Run route trace/i })).toBeTruthy(); expect(ids()).toEqual([ID_C]);
+  });
+});
 
 describe("a route file not saved yet, after another tab of the app was opened", () => {
   const back = () => { const view = render(<PrivateTracks h={hA} />); clickBtn("Private routes"); return view; };

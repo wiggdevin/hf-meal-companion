@@ -1,4 +1,4 @@
-// Online-only client for private workout routes (GET/POST /api/training/tracks); no cache/queue.
+// Online-only client for private workout routes (GET/POST/DELETE /api/training/tracks); no cache/queue.
 import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { MAX_TRACK_BYTES, trackSchema, trackSummary, trackSummarySchema, type Track, type TrackSummary } from "@/lib/training/track";
 
@@ -12,6 +12,7 @@ export type TrackParseError = "too_large" | "invalid_json" | "invalid_track" | "
 export type TrackParseResult = { ok: true; track: Track } | { ok: false; error: TrackParseError; message: string };
 export type TracksRead = { state: "read"; tracks: TrackSummary[] } | { state: "offline" | "failed" };
 export type TrackRead = { state: "read"; track: Track } | { state: "not_found" | "offline" | "failed" };
+export type TrackDeleted = { state: "deleted" | "offline" | "failed" };
 export type TrackConflictReason =
   | "healthkit_source_missing" | "healthkit_source_ambiguous" | "source_conflict" | "workout_deleted"
   | "workout_ambiguous" | "workout_mismatch" | "track_conflict" | "workout_conflict" | "conflict";
@@ -113,5 +114,14 @@ export async function saveTrack(h: AccountHandle, track: Track, opts: { signal?:
     const body = await accountJson<unknown>(h, res);
     const parsed = isObj(body) ? trackSummarySchema.safeParse(body.summary) : null;
     return parsed?.success && summaryMatchesSent(checked.data, parsed.data) ? { state: "saved", summary: parsed.data } : { state: "failed" };
+  } catch (e) { rethrowAccountChanged(e); return { state: "failed" }; }
+}
+
+/** One that is gone already counts as deleted, so a lost answer can be asked for again. */
+export async function deleteTrack(h: AccountHandle, workoutId: string): Promise<TrackDeleted> {
+  if (offline()) return { state: "offline" };
+  try {
+    const res = await accountFetch(h, `${ENDPOINT}?workoutId=${encodeURIComponent(workoutId)}`, { method: "DELETE" }, { budget: "commit" });
+    return { state: res.ok ? "deleted" : "failed" };
   } catch (e) { rethrowAccountChanged(e); return { state: "failed" }; }
 }

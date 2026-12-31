@@ -1,4 +1,4 @@
-// Online-only client for saved lift routines (GET/POST /api/training/routines); idempotent via id + baseRev.
+// Online-only client for saved lift routines (GET/POST/DELETE /api/training/routines); idempotent via id + baseRev.
 import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { MAX_EXERCISE_NAME, MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import { exerciseKey } from "@/lib/training/shared";
@@ -9,6 +9,7 @@ export type Routine = { id: string; rev: number; name: string; exercises: string
 export type RoutineSave = { id: string; baseRev: number; name: string; exercises: string[] };
 type RoutineProblem = { at: "name" | number; message: string };
 export type RoutinesRead = { state: "read"; routines: Routine[] } | { state: "offline" | "failed" };
+export type RoutineDeleted = { state: "deleted" | "offline" | "conflict" | "failed" };
 export type RoutineSaved = { state: "saved"; routine: Routine } | { state: "offline" | "conflict" | "failed" };
 
 export function routineProblem({ name, exercises }: Pick<Routine, "name" | "exercises">): RoutineProblem | null {
@@ -59,5 +60,14 @@ export async function saveRoutine(h: AccountHandle, { id, baseRev, name, exercis
     const matches = routine && routine.id === id && routine.rev === baseRev + 1 && routine.name === sent.name
       && routine.exercises.length === sent.exercises.length && routine.exercises.every((e, i) => e === sent.exercises[i]);
     return matches ? { state: "saved", routine } : { state: "failed" };
+  } catch (e) { rethrowAccountChanged(e); return { state: "failed" }; }
+}
+
+/** Only the revision that the person saw. One that is gone already counts as deleted, so a lost answer can be asked for again. */
+export async function deleteRoutine(h: AccountHandle, { id, rev }: Pick<Routine, "id" | "rev">): Promise<RoutineDeleted> {
+  if (navigator.onLine === false) return { state: "offline" };
+  try {
+    const res = await accountFetch(h, `${ENDPOINT}?id=${encodeURIComponent(id)}&rev=${rev}`, { method: "DELETE" }, { budget: "commit" });
+    return { state: res.ok ? "deleted" : res.status === 409 ? "conflict" : "failed" };
   } catch (e) { rethrowAccountChanged(e); return { state: "failed" }; }
 }

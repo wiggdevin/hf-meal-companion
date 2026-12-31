@@ -222,8 +222,16 @@
   "app/api/training/coach/route.ts": {
     "test": "tests/tenancy/admin-coach-notes.test.ts"
   },
+  "app/api/training/routines/route.ts": {
+    "test": "tests/tenancy/admin-training-delete.test.ts",
+    "via": "@/app/api/training/routines/route"
+  },
   "app/api/training/shares/route.ts": {
     "test": "tests/tenancy/admin-activity-shares.test.ts"
+  },
+  "app/api/training/tracks/route.ts": {
+    "test": "tests/tenancy/admin-training-delete.test.ts",
+    "via": "@/app/api/training/tracks/route"
   },
   "lib/ai/adapter.ts": {
     "test": "tests/tenancy/admin-ai.test.ts",
@@ -773,5 +781,9 @@
   "lib/server/social-challenges.ts": {
     "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
     "via": "@/app/api/social/clubs/route"
+  },
+  "lib/server/training-delete.ts": {
+    "test": "tests/tenancy/admin-training-delete.test.ts",
+    "via": "@/lib/server/training-delete"
   }
 }

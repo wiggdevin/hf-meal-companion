@@ -8,12 +8,13 @@ import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { dayText, distanceText, lengthText, timeText } from "@/lib/training/figures";
 import { keepDraft, readDraft } from "@/lib/training/kept-drafts";
 import { exampleTrack, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
-import { parseTrackFile, readTrack, readTracks, saveTrack, upsertTrackSummary, type TrackConflictReason, type TrackRead,
+import { deleteTrack, parseTrackFile, readTrack, readTracks, saveTrack, upsertTrackSummary, type TrackConflictReason, type TrackDeleted, type TrackRead,
   type TrackSaved, type TracksRead } from "@/lib/training/tracks-client";
+import AskFirst from "./AskFirst";
 import { focusAfter } from "./place";
 import RouteTrace from "./RouteTrace";
 import { AccountGate, Aside, BtnRow, Figure, H3_CLS, LIST_CLS, plural, preferredDistance, RowText, Stack, StatusLine, useAbortSlot,
-  useFocusSwap } from "./ui";
+  useFocusOnStep, useFocusSwap } from "./ui";
 
 type ListState = TracksRead | { state: "unread" | "reading" };
 type Candidate = { track: Track; summary: TrackSummary; origin: "file" | "example" };
@@ -54,6 +55,10 @@ const SEL_ERR: Record<"offline" | "not_found" | "failed", readonly ["attention" 
   offline: ["attention", "This route needs a connection", "Connect to load this route preview.", true],
   not_found: ["attention", "That route is no longer in your account", "Refresh the list to see what is saved now.", false],
   failed: ["error", "This route couldn't be loaded", "Try again in a moment.", true],
+};
+const DEL_T: Record<Exclude<TrackDeleted["state"], "deleted">, readonly ["attention" | "error", string, string]> = {
+  offline: ["attention", "Deleting a route needs a connection", "It is still in your account. Try again when you are back online."],
+  failed: ["error", "We couldn't confirm that this route was deleted", "It may still be in your account. Try again in a moment."],
 };
 const durationMs = (s: Pick<TrackSummary, "start" | "end">) => {
   const ms = Date.parse(s.end) - Date.parse(s.start); return Number.isFinite(ms) && ms > 0 ? ms : 0;
@@ -166,6 +171,17 @@ function TracksPanel({ h }: { h: AccountHandle }) {
     setSelected(ans.state === "read"
       ? { state: "read", summary: trackSummary(ans.track, summary.workoutId), track: ans.track } : { state: ans.state, summary });
   };
+  /** Null: gone. */
+  const onDelete = async ({ workoutId, sport }: TrackSummary) => {
+    setSaid("");
+    const ans = await deleteTrack(h, workoutId).catch(catchAcc<TrackDeleted>(h));
+    if (!listSlot.isMounted() || ans === null) return null;
+    if (ans.state !== "deleted") return ans.state;
+    setList((held) => held.state === "read" ? { state: "read", tracks: held.tracks.filter((t) => t.workoutId !== workoutId) } : held);
+    // Another route can be open by now.
+    setSelected((now) => (now?.summary.workoutId === workoutId ? null : now)); setSaid(`${SPORT[sport]} route deleted.`); return null;
+  };
+  useFocusOnStep(selected === null, () => (selected ? null : place.current));
   const st = saveTrouble ? SAVE_T[saveTrouble] : null;
   return (
     <Disclosure title="Private routes" heading={2} open={open} onOpenChange={toggle}><Stack>
@@ -192,17 +208,18 @@ function TracksPanel({ h }: { h: AccountHandle }) {
         onRetryList={() => { place.current?.focus({ preventScroll: true }); void loadList(); }} onFileChange={onFileChange}
         onDismissImportError={() => { chooseFileBtn.current?.focus({ preventScroll: true }); setImportError(null); }}
         onPreviewExample={() => { fileSeq.current += 1; openCandidate(exampleTrack(), "example"); }}
-        onSelectTrack={(s) => { void onSelectTrack(s); }} onCloseSelected={cancelDetail} /></div>}
+        onSelectTrack={(s) => { void onSelectTrack(s); }} onCloseSelected={cancelDetail} onDelete={onDelete} /></div>}
     </Stack></Disclosure>);
 }
 function SavedTracksView({
   list, selected, unit, importError, fileInputId, fileInputRef, chooseFileBtn,
-  onRetryList, onFileChange, onDismissImportError, onPreviewExample, onSelectTrack, onCloseSelected,
+  onRetryList, onFileChange, onDismissImportError, onPreviewExample, onSelectTrack, onCloseSelected, onDelete,
 }: {
   list: ListState; selected: SelectedState | null; unit: DistanceUnit; importError: string | null;
   fileInputId: string; fileInputRef: RefObject<HTMLInputElement | null>; chooseFileBtn: RefObject<HTMLButtonElement | null>;
   onRetryList: () => void; onFileChange: (e: ChangeEvent<HTMLInputElement>) => void; onDismissImportError: () => void;
   onPreviewExample: () => void; onSelectTrack: (s: TrackSummary) => void; onCloseSelected: () => void;
+  onDelete: (s: TrackSummary) => Promise<keyof typeof DEL_T | null>;
 }) {
   const savedH = useRef<HTMLHeadingElement>(null);
   const viewed = useRef<HTMLButtonElement>(null);
@@ -244,6 +261,7 @@ function SavedTracksView({
       {se && <Notice tone={se[0]} title={se[1]} action={{ label: se[3] ? "Try again" : "Refresh list",
         onClick: se[3] ? () => { savedH.current?.focus({ preventScroll: true }); onSelectTrack(selected.summary); } : () => { onCloseSelected(); onRetryList(); } }}>{se[2]}</Notice>}
       {selected.state === "read" && <RouteDetails summary={selected.summary} segments={selected.track.segments} unit={unit} />}
+      {selected.state !== "not_found" && selected.state !== "reading" && <DeleteRoute key={selected.summary.workoutId} summary={selected.summary} onDelete={onDelete} />}
     </section>}
   </>;
 }
@@ -255,3 +273,10 @@ const RouteDetails = ({ summary: s, segments, unit }: { summary: TrackSummary; s
       <Figure label="Sport" value={SPORT[s.sport]} /><Figure label="Distance" value={distanceText(s.distanceM, unit)} />
       <Figure label="Duration" value={lengthText(durationMs(s))} /><Figure label="Source" value={SOURCE[s.source]} />
       <Figure label="Recorded" value={recLabel(s)} /><Figure label="Segments" value={plural(s.segmentCount, "segment")} /></dl></Stack>);
+function DeleteRoute({ summary, onDelete }: { summary: TrackSummary; onDelete: (s: TrackSummary) => Promise<keyof typeof DEL_T | null> }) {
+  const [trouble, setTrouble] = useState<keyof typeof DEL_T | null>(null);
+  const [tone, title, text] = trouble ? DEL_T[trouble] : [];
+  return <><AskFirst label="Delete route" title="Delete this route?" confirmLabel="Delete route" onConfirm={async () => { setTrouble(null); setTrouble(await onDelete(summary)); }}>
+    {`Its map and every GPS point are deleted from your account. The ${summary.sport} stays in your history with its time and distance. If you shared this route, that card is deleted too and nobody can open it. The only way back is to import its file again.`}</AskFirst>
+    {title && <Notice tone={tone} title={title}>{text}</Notice>}</>;
+}

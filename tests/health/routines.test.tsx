@@ -29,9 +29,14 @@ const PUSH: Routine = { id: ID, rev: 1, name: "Push day", exercises: ["Bench pre
 type SaveBody = Omit<Routine, "rev"> & { baseRev: number };
 
 let saved: Record<string, Routine[]>;
-const stub = createFetchStub<SaveBody>(PATH, ({ method, account, body }) => {
+const stub = createFetchStub<SaveBody>(PATH, ({ method, account, body, url }) => {
   const own = (saved[account] ??= []);
   if (method === "GET") return jsonRes({ routines: own });
+  if (method === "DELETE") {
+    const asked = new URL(url, "http://localhost").searchParams, row = own.find((r) => r.id === asked.get("id"));
+    if (row && String(row.rev) !== asked.get("rev")) return jsonRes({ error: "stale" }, 409);
+    saved[account] = own.filter((r) => r !== row); return jsonRes({ deleted: true });
+  }
   const { id, baseRev, name, exercises } = body!;
   const now = own.find((r) => r.id === id);
   const next = { id, rev: baseRev + 1, name, exercises };
@@ -266,6 +271,28 @@ describe("another copy in the account", () => {
     await tap("Load the saved copy");
     await sees("That routine is no longer in your account.");
     await sees("No routines yet");
+  });
+});
+
+describe("delete", () => {
+  const LEGS: Routine = { id: ACCOUNT_B, rev: 2, name: "Legs", exercises: ["Squat"] };
+  const open = async (...routines: Routine[]) => { await openRoutines(...routines); await tap(`Edit ${routines[0].name}`); };
+  const remove = async (yes = "Delete routine") => { fireEvent.click(await button("Delete routine")); await confirm(yes); };
+  const asked = () => stub.calls.filter((c) => c.method === "DELETE").map((c) => c.url);
+  it("asks first, then the routine is gone from the list and the account, and logged lifts stay", async () => {
+    await open(PUSH, LEGS); fireEvent.click(await button("Delete routine")); expect((await screen.findByRole("dialog")).textContent).toContain("Lifts you did with it stay in your history."); await confirm("Keep it"); expect(asked()).toEqual([]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); await remove(); await sees("The routine is deleted."); await button("Start Legs"); expect(isShown("Start Push day")).toBe(false);
+    expect([asked(), saved[USER_ID]]).toEqual([[`${PATH}?id=${ID}&rev=1`], [LEGS]]); await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  });
+  it("is not offered for one that was never saved", async () => { await openNew(); expect(isShown("Delete routine")).toBe(false); });
+  it("says that it is still there offline, and that nobody knows after a lost answer, which can be asked for again", async () => {
+    await open(PUSH); setOnline(false); await remove(); await sees("Deleting a routine needs a connection"); expect([asked(), saved[USER_ID]]).toEqual([[], [PUSH]]); setOnline(true);
+    stub.intercept = (call, runServe) => { if (call.method === "DELETE") runServe(); return lost(); }; await remove(); await sees("We couldn't confirm that this was deleted"); expect(saved[USER_ID]).toEqual([]);
+    stub.intercept = null; await remove(); await sees("The routine is deleted."); await sees("No routines yet");
+  });
+  it("deletes no newer copy that the person has not seen", async () => {
+    await open(PUSH); const newer = { ...PUSH, rev: 2, name: "Push B" }; saved[USER_ID] = [newer]; await remove(); await sees("Your account holds a different copy of this routine"); expect(saved[USER_ID]).toEqual([newer]);
+    await tap("Load the saved copy"); await waitFor(() => expect(val("Routine name")).toBe("Push B")); await remove(); await sees("The routine is deleted."); expect(saved[USER_ID]).toEqual([]);
   });
 });
 

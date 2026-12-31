@@ -57,6 +57,11 @@ describe("endurance plan UI", () => {
     await ui.saveAndSee(); expect([vi.mocked(sv).mock.calls.length, rd(h, "run")]).toEqual([1, edited]);
     await ui.reopenOffline(); await expectWeek(edited, 0, ES3); expect(ui.shown("Preview plan")).toBe(false);
   });
+  it("stops the saved plan after a question, leaves the other sport, and Undo has it back", async () => {
+    await openSaved(RUNS, RIDES); await tap("Stop your running plan"); await tap("Keep it"); expect(rd(h, "run")).toEqual(RUNS);
+    await tap("Stop your running plan"); await tap("Stop plan"); await sees("Your running plan is stopped"); await button("Preview plan"); expect([rd(h, "run"), rd(h, "ride")]).toEqual([null, RIDES]);
+    await tap("Undo"); await expectWeek(RUNS, 0, E3); expect(rd(h, "run")).toEqual(RUNS); await gone("Your running plan is stopped");
+  });
   it("starts today with no pace when blank, and can be declined without writes", async () => {
     await ui.open(); const before = ui.stored(); await tap("Preview plan");
     await expectWeek(mk(DAY, "run", null), 0, E3);
