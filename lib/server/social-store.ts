@@ -15,7 +15,7 @@ import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { errMsg } from "@/lib/server/log-shared";
 import { postMedia, UnreadableMedia, type PostMedia } from "@/lib/media/post-media";
 import { macroKcal } from "@/lib/scaling";
-import { isoDateIn } from "@/lib/server/account-day";
+import { addIsoDays, isoDateIn } from "@/lib/server/account-day";
 import { afterResponse } from "@/lib/server/after-response";
 import { HttpError } from "@/lib/server/auth";
 import { readAvoidListNames } from "@/lib/server/avoid-list";
@@ -33,6 +33,7 @@ import type { AdaptMacros } from "@/lib/social/adapt-types";
 import { matchesPick, textMatcher, type DiscoverPick } from "@/lib/social/discover";
 import {JadasQualityGateError, ModerationUnavailableError, moderateSocialMedia, moderateSocialText, type ModerateMediaImage,
 } from "@/lib/social/moderation";
+import { WEIGHT_BADGE_LABEL, WEIGHT_BADGE_MAX_AGE_DAYS } from "@/lib/social/weight-badge";
 import { citiesMatch, decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
 import { servingsOf, type RecipeCredit } from "@/lib/social/recipe";
 import {JADAS_SPECTRUM_PASS_THRESHOLD, type FlexChip, type ModerationResult, type ModerationTextKind, type PostKind,
@@ -502,15 +503,31 @@ async function sharedBadges(admin: SupabaseClient, profiles: readonly ProfileRow
     return [];
   }
 }
-async function weightSharingProfiles(
-  admin: SupabaseClient, profiles: readonly ProfileRow[], badges: readonly BadgeRow[],
-): Promise<Set<string>> {
-  const withWeight = new Set(badges.filter((b) => b.metric === "weight_milestone").map((b) => b.public_profile_id));
+/**
+ * Whose weight badge this viewer can see. The owner must be allowed to show one, and it must be recent. Another person
+ * sees it only when they share their own and have no health answer that turns it off.
+ */
+async function weightSharingProfiles(admin: SupabaseClient, profiles: readonly ProfileRow[], badges: readonly BadgeRow[],
+  viewerProfileId?: string | null): Promise<Set<string>> {
+  const today = isoDateIn("Etc/GMT+12"), oldest = addIsoDays(today, -WEIGHT_BADGE_MAX_AGE_DAYS);
+  const withWeight = new Set(badges.filter((b) => b.metric === "weight_milestone" && b.label === WEIGHT_BADGE_LABEL && b.as_of >= oldest)
+    .map((b) => b.public_profile_id));
   const owners = profiles.filter((r) => withWeight.has(r.public_profile_id));
   if (!owners.length) return new Set();
   try {
-    const allowed = await readWeightSharingAllowed(admin, owners.map((r) => r.user_id), isoDateIn("Etc/GMT+12"));
-    return new Set(owners.filter((r) => allowed.has(r.user_id)).map((r) => r.public_profile_id));
+    let viewerUserId: string | null = null;
+    if (viewerProfileId && owners.some((r) => r.public_profile_id !== viewerProfileId)) {
+      const [viewer] = await socByKeys<{ user_id: string }>(admin, "profiles", [viewerProfileId],
+        (q, b) => q.select("user_id").in("public_profile_id", b), "Could not load the viewer.");
+      const { data, error } = await admin.from("social_metric_consents").select("user_id")
+        .eq("user_id", viewer?.user_id ?? "").eq("metric", "weight_milestone").eq("enabled", true);
+      if (error) throw error;
+      viewerUserId = data?.length ? viewer.user_id : null;
+    }
+    const allowed = await readWeightSharingAllowed(admin, [...owners.map((r) => r.user_id), ...(viewerUserId ? [viewerUserId] : [])], today);
+    const seesOthers = viewerUserId !== null && allowed.has(viewerUserId);
+    return new Set(owners.filter((r) => allowed.has(r.user_id) && (seesOthers || r.public_profile_id === viewerProfileId))
+      .map((r) => r.public_profile_id));
   } catch (error) {
     console.error("weight badge check failed; hidden", { error: errMsg(error) });
     return new Set();
@@ -569,7 +586,7 @@ async function hydrateProfilesCore(admin: SupabaseClient, profileIds: readonly s
   const visibleIds = await visibleOptedInProfileIds(admin, [...profileRows, ...extraVis], options?.cache);
   const visibleRows = profileRows.filter((r) => visibleIds.has(r.public_profile_id));
   const shared = await sharedBadges(admin, visibleRows, badgeRows);
-  const weightAllowed = await weightSharingProfiles(admin, visibleRows, shared);
+  const weightAllowed = await weightSharingProfiles(admin, visibleRows, shared, viewerProfileId);
   const badgesByProfile = new Map<string, FlexChip[]>();
   for (const r of shared) {
     if (r.metric === "weight_milestone" && !weightAllowed.has(r.public_profile_id)) continue;
