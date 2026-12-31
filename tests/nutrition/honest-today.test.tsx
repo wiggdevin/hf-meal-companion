@@ -84,13 +84,13 @@ describe("honest Today wording and surfaces", () => {
     expect(html(<MacroRings targets={targets} consumed={over} partial />)).toContain("Calories at least 120 kcal over");
     expect(html(<MacroRings targets={targets} consumed={consumed} />)).not.toMatch(/at most|at least/);
 
-    const under = html(<DayNutrients day={nutrientDay(true, 12)} />);
+    const woman = { sex: "female" as const, birthYear: 2000 };
+    const under = html(<DayNutrients day={nutrientDay(true, 12)} profile={woman} />);
     expect(under).not.toContain("Under your"); expect(under).toContain("At least 12.0 g counted");
-    expect(html(<DayNutrients day={nutrientDay(true, 22)} />)).toContain("In the 20–25 g reference range");
-    expect(html(<DayNutrients day={nutrientDay(true, 40)} />)).toContain("Over the 20–25 g reference range");
-    expect(html(<DayNutrients day={nutrientDay(false, 12)} />)).toContain("Under the 20–25 g reference range");
+    expect(html(<DayNutrients day={nutrientDay(true, 40)} profile={woman} />)).toContain("At or above the 25 g reference");
+    expect(html(<DayNutrients day={nutrientDay(false, 12)} profile={woman} />)).toContain("Under the 25 g reference");
     expect(PARTIAL_DAY_LINE).toBe("Includes a partly measured recipe.");
     expect(under).toContain(PARTIAL_DAY_LINE);
-    expect(html(<DayNutrients day={nutrientDay(false)} />)).not.toContain(PARTIAL_DAY_LINE);
+    expect(html(<DayNutrients day={nutrientDay(false)} profile={woman} />)).not.toContain(PARTIAL_DAY_LINE);
   });
 });
