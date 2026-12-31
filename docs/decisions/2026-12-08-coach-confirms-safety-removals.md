@@ -7,7 +7,9 @@ ruling of 2026-09-15 (`2026-09-15-coach-applies-actions.md`) for every other act
 may change the app itself, and each change applies on its own with Undo.
 
 A Confirm tap is needed only for an action that removes food-safety protection:
-- `remove_from_avoid`.
+- `remove_from_avoid`. A mark on "Eggs" holds "Egg" too, so the card names each mark that holds the
+  food, and Confirm takes those marks off (`marksOf` in `lib/coach/avoid-now.ts`). The same goes for
+  a confirmed `add_to_eats`. Undo puts each mark back, on the phone that made the change.
 - `add_to_eats` for a food the full policy does not clear. The server judges it with the
   account's confirmed dietary rules and the full evidence check (`lib/coach/eats-clearance.ts`).
   Unknown is not cleared. A food the rules block outright is refused, not proposed.

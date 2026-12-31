@@ -1,20 +1,31 @@
 "use client";
 
+import { displayName } from "@/lib/coach/actions/copy";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
-import { baseFoodName, familyForms, sameFamily } from "@/lib/foods/base-name";
+import { baseFoodName, familyForms } from "@/lib/foods/base-name";
 import { readFoodMembership } from "@/lib/foods/prefs-client";
 import { getFoods } from "@/lib/store";
 
-/** "Eggs" on Avoid holds "Egg" too, as it does in the plan. */
-export const nameOnAvoid = (h: AccountHandle, name: string) =>
-  [name, ...familyForms(baseFoodName(name))].some((one) => readFoodMembership(h.userId, one)?.status === "avoid")
-  || Object.values(getFoods()).some((food) => food.status === "avoid" && sameFamily(food.name, name));
+/** One mark that holds a food: under the food's own name (`own`), or under another form of it. `ids` are the foods of this phone that carry it. */
+export type HoldingMark = { name: string; own: boolean; ids: string[]; note: string | null };
+/** The marks that hold this food. "Eggs" on a list holds "Egg" too, as it does in the plan. */
+export function marksOf(h: AccountHandle, name: string, status: "eats" | "avoid"): HoldingMark[] {
+  const family = baseFoodName(name), foods = Object.values(getFoods()).filter((food) => food.status === status);
+  return familyForms(family).flatMap((form) => {
+    const own = form === family, mark = readFoodMembership(h.userId, own ? name : form);
+    const mine = foods.filter((food) => baseFoodName(food.name) === form);
+    if (!form || (mine.length === 0 && mark?.status !== status)) return [];
+    return [{ name: own ? name : mine[0]?.name ?? displayName(form), own, ids: mine.map((food) => food.id), note: mark?.note ?? null }];
+  });
+}
+export const nameOnAvoid = (h: AccountHandle, name: string) => marksOf(h, name, "avoid").length > 0;
 
-/** The same for the account in use, for a question that is put before anything is written. */
-export const onAvoidHere = (name: string) => {
+/** The names on Avoid that hold it for the account in use, for a question that is put before anything is written. */
+export const heldHere = (name: string): string[] => {
   const account = currentAccountOrNull();
-  return account !== null && nameOnAvoid(account, name);
+  return account === null ? [] : marksOf(account, name, "avoid").map((mark) => mark.own ? mark.name : `"${mark.name}"`);
 };
+export const onAvoidHere = (name: string) => heldHere(name).length > 0;
 
 export class FavorNeedsConfirm extends Error {
   constructor(name: string) { super(`${name} is on your Avoid list now.`); this.name = "FavorNeedsConfirm"; }

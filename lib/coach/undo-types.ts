@@ -78,6 +78,7 @@ export function isServerUndoable(kind: string, inverse: Record<string, unknown>)
     case "add_to_eats":
     case "remove_from_eats": {
       if ((!isString(inverse.name) && !isString(inverse.nameNorm)) || !isRev(inverse.markRev)) return false;
+      if (inverse.lifted !== undefined) return false; // more than the one mark the server can put back
       const previous = isRecord(inverse.previous) ? inverse.previous : null;
       return !(inverse.appliedNote !== undefined && previous?.status); // note restore is a phone-only second write
     }

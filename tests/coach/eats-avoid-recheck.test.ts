@@ -42,7 +42,7 @@ describe("an unconfirmed Favored mark never lifts a current Avoid mark", () => {
       { status: "applied" }],
     ["plain-favor", null, undefined, false, true, { status: "applied" }],
   ])("%s", async (id, row, local, confirmed, wrote, expected) => {
-    mocks.currentPrefStatus.mockResolvedValue(row); mocks.readFoodMembership.mockReturnValue(local);
+    mocks.currentPrefStatus.mockResolvedValue(row); mocks.readFoodMembership.mockImplementation((_user: string, name: string) => name === rice.name ? local : undefined);
     expect(await applyCoachAction({ ...rice, actionId: id }, ctx(confirmed))).toMatchObject(expected);
     expect(mocks.setFoodMembership).toHaveBeenCalledTimes(wrote ? 1 : 0);
   });
