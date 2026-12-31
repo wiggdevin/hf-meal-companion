@@ -43,9 +43,14 @@ describe("what is gone", () => {
     ["everything", "Tell me which foods are gone. To empty your kitchen, open it on the Shop page."],
   ])("%s is asked back", async (said, line) => expect(await ground([`gone: ${said}`])).toEqual({ ...NOTHING, said: [line] }));
   it.each<[string, string[], string[] | string]>([
-    ["the oil", ["Olive oil", "Canola oil"], '"the oil" can be Olive oil or Canola oil. Which one is gone?'], ["flour", ["Whole wheat flour", "Almond flour"], '"flour" can be Whole wheat flour or Almond flour. Which one is gone?'],
+    ["the oil", ["Olive oil", "Canola oil"], '"the oil" can be Canola oil or Olive oil. Which one is gone?'], ["flour", ["Whole wheat flour", "Almond flour"], '"flour" can be Almond flour or Whole wheat flour. Which one is gone?'],
     ["olive oil", ["Olive oil", "Canola oil"], ["Olive oil"]], ["the oil", ["Olive oil"], ["Olive oil"]], ["all the eggs", ["Egg, whole, large"], ["Egg, whole, large"]], ["the rest of the milk", ["Whole milk", "Oat milk"], ["Whole milk"]],
   ])("%s with %j at home", async (said, names, out) => expect(await ground([`gone: ${said}`], names)).toEqual(typeof out === "string" ? { ...NOTHING, said: [out] } : { ...NOTHING, gone: out, said: [] }));
+  it("a food that was only ticked on a list", async () => {
+    const at = new Date().toISOString(), db = makeFakeDb({ tables: { shopping_pantry: [], shopping_periods: [], shopping_lines: [{ id: idOf(9), user_id: "u1", period_id: idOf(8), name: "Halloumi", identity: null, note: null, checked: true, checked_at: at, updated_at: at,
+      need_grams: 250, confirmed_stock_grams: null, buy_grams: null, rev: 3, deleted_at: null }] } } as never).client;
+    expect((await kitchenNow(db as never, "u1", []))?.rows).toEqual([{ id: idOf(9), name: "Halloumi" }]);
+  });
   it("does what it can, and says the rest", async () => {
     expect(await ground(["gone: milk", "gone: bread", "have: 6 eggs"], ["Whole milk"])).toMatchObject({ gone: ["Whole milk"], have: [{ name: "Eggs" }], said: ["I could not find bread in your kitchen."] });
   });

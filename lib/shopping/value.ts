@@ -64,7 +64,9 @@ export const pantryNearExpiry = (item: Pick<PantryItem, "confirmedAt" | "confirm
   const confirmed = dateIn(item.confirmedAt, zone);
   return today >= addDays(confirmed, NEAR_EXPIRY_FROM_DAYS) && today <= addDays(confirmed, NEAR_EXPIRY_TO_DAYS);
 };
-export const pantryNeedsReconfirm = (item: Pick<PantryItem, "confirmedAt" | "confirmedGrams">, today: string, zone?: string | null) => {
+export const pantryNeedsReconfirm = (item: Pick<PantryItem, "confirmedAt" | "confirmedGrams" | "unsure" | "bought">, today: string, zone?: string | null) => {
+  // Nobody is asked about every food of last week's shop: only about what they once said was here.
+  if (item.unsure) return !item.bought;
   if (!pantryAmountCounts(item.confirmedGrams)) return false;
   const confirmed = dateIn(item.confirmedAt, zone);
   return !/^\d{4}-\d{2}-\d{2}$/.test(confirmed) || today >= addDays(confirmed, NEAR_EXPIRY_FROM_DAYS);

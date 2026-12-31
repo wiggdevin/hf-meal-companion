@@ -1,13 +1,14 @@
 /** What the coach looks up about shopping: today's list with what is left to buy, the lines that it can change, and what is at home. It writes nothing. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { GroundActionPorts, ShopLine } from "@/lib/coach/actions/spec";
+import { kitchenNow as atHomeNow, markedKitchen } from "@/lib/server/at-home";
 import { HttpError } from "@/lib/server/auth";
 import { recipeAccessEnabled } from "@/lib/server/recipe-access";
 import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { dateIn, PANTRY_BOX_DAYS, pantryAmountCounts } from "@/lib/shopping/focus";
 import { readStock } from "@/lib/shopping/kitchen-typed";
-import { getPeriod, listPantry, listPeriods } from "@/lib/shopping/repository";
+import { getPeriod, listPeriods } from "@/lib/shopping/repository";
 import { listName, listSpanDays } from "@/lib/shopping/saved-lists";
 import { netGrams } from "@/lib/shopping/shared";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
@@ -45,11 +46,11 @@ async function listOf(client: SupabaseClient, userId: string, period: ShoppingPe
 }
 
 async function pantryOf(client: SupabaseClient, userId: string, { tz, today }: { tz: string; today: string }) {
-  const items = (await listPantry(client, userId)).filter((i) => pantryAmountCounts(i.confirmedGrams));
-  return cut((await markShoppingItems(client, userId, items)).map((i) => {
-    const checked = dateIn(i.confirmedAt, tz);
-    return known({ item: i.name, grams: grams(i.confirmedGrams), checked_on: checked, rule_mark: rule(i.ruleMark),
-      ...((listSpanDays(checked, today) ?? 0) > PANTRY_BOX_DAYS ? { may_be_used_up: true } : {}) });
+  const items = (await markedKitchen(client, userId)).filter((i) => pantryAmountCounts(i.confirmedGrams));
+  return cut(items.map((i) => {
+    const day = dateIn(i.confirmedAt, tz);
+    return known({ item: i.name, grams: i.unsure ? null : grams(i.confirmedGrams), [i.bought ? "bought_on" : "checked_on"]: day, rule_mark: rule(i.ruleMark),
+      ...(i.unsure || (listSpanDays(day, today) ?? 0) > PANTRY_BOX_DAYS ? { may_be_used_up: true } : {}) });
   }), "pantry");
 }
 
@@ -73,7 +74,7 @@ export async function shopLinesNow(client: SupabaseClient, userId: string, today
 export async function kitchenNow(client: SupabaseClient, userId: string, typed: readonly string[]): ReturnType<NonNullable<GroundActionPorts["kitchen"]>> {
   if (!recipeAccessEnabled(userId)) return null;
   const { foods, refused } = readStock(typed);
-  return { rows: (await listPantry(client, userId)).map(({ id, name }) => ({ id, name })), foods: foods.map((food) => ({ typed: food.typed, name: food.name, grams: food.grams })), refused: refused.map((row) => row.name) };
+  return { rows: (await atHomeNow(client, userId)).map(({ id, name }) => ({ id, name })), foods: foods.map((food) => ({ typed: food.typed, name: food.name, grams: food.grams })), refused: refused.map((row) => row.name) };
 }
 
 export async function shoppingNow(client: SupabaseClient, userId: string, clock: { tz: string; today: string }) {

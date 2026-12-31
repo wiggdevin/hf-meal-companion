@@ -38,10 +38,10 @@ function answer(call: Call, body: Record<string, unknown>): Response {
   if (call.method === "PUT") { const row = put(pantryDraft.parse(body.item) as never, body.expectedRevision as number | null, body.requestId as string); return row ? jsonRes({ item: row }) : stale(); }
   if (call.method === "POST") {
     const { foods, refused } = readStock(body.typed as string[]);
-    const items = foods.map((food, i) => { const row = server.rows.find((r) => weekKey(r.name) === weekKey(food.name)); return put(row ? { ...row, confirmedGrams: food.grams ?? (food.open ? null : row.confirmedGrams) } : { name: food.name, identity: identity(food.name), confirmedGrams: food.grams }, row?.revision ?? null, `${body.requestId as string}:${i}`)!; });
+    const items = foods.map((food, i) => { const held = server.rows.find((r) => weekKey(r.name) === weekKey(food.name)), row = held?.bought ? undefined : held; if (held?.bought) server.rows = server.rows.filter((r) => r !== held); return put(row ? { ...row, confirmedGrams: food.grams ?? (food.open ? null : row.confirmedGrams) } : { name: food.name, identity: identity(food.name), confirmedGrams: food.grams }, row?.revision ?? null, `${body.requestId as string}:${i}`)!; });
     return jsonRes({ items, failed: refused });
   }
-  const id = call.url.split("/").pop()!, row = server.rows.find((r) => r.id === id); if (row?.revision !== body.expectedRevision) return stale();
+  const id = call.url.split("/").pop()!, row = server.rows.find((r) => r.id === id); if (!row || (row.bought ? null : row.revision) !== body.expectedRevision) return stale();
   server.rows = server.rows.filter((r) => r.id !== id); return jsonRes({ deleted: true });
 }
 
@@ -72,6 +72,12 @@ describe("a change to the kitchen", () => {
     const was = plain(), out = await done(["2 lb chicken breast", "500 g rice"], [[MILK, "Whole milk"]]);
     expect(out.notices).toBeUndefined(); expect(plain()).toEqual([["Chicken breast", 907.2], ["Egg, whole, large", null], ["Rice", 500]]);
     expect(await undo(out)).toBeUndefined(); expect(plain()).toEqual(was); await undo(out); expect(plain(), "twice").toEqual(was);
+  });
+  it("takes out and changes a food that only a ticked line knows, and Undo gives it back", async () => {
+    server.rows = [mk(MILK, "Whole milk", 900, { bought: true, revision: 4 }), mk(RICE, "Rice", 1000, { bought: true, revision: 2 }), mk(EGGS, "Egg, whole, large", 600, { unsure: true })];
+    const out = await done(["500 g rice"], [[MILK, "Whole milk"], [EGGS, "Egg, whole, large"]]); expect(out.notices).toBeUndefined(); expect(plain()).toEqual([["Rice", 500]]);
+    // Of the eggs nobody knew how many were left.
+    expect(await undo(out)).toBeUndefined(); expect(plain()).toEqual([["Egg, whole, large", null], ["Rice", 1000], ["Whole milk", 900]]);
   });
   it("tells an open Shop page to read it again", async () => {
     const heard = vi.fn(); window.addEventListener(SHOPPING_CHANGED, heard);

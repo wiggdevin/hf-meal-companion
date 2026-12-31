@@ -24,11 +24,15 @@ const readKitchen = async (h: AccountHandle): Promise<Kitchen> => {
   return new Map(rows.map((row) => [row.id, row]));
 };
 const orNull = (e: unknown): null => { rethrowAccountChanged(e); return null; };
-const oldStock = ({ name, identity, confirmedGrams }: PantryItem): OldStock => ({ name, identity, confirmedGrams });
+/** Of a food that can be used up by now, nobody knows how much is left. */
+const oldStock = ({ name, identity, confirmedGrams, unsure }: PantryItem): OldStock => ({ name, identity, confirmedGrams: unsure ? null : confirmedGrams });
 /** One food, as the server finds the row that it writes. */
 const sameFood = (a: { name: string }, b: { name: string }) => weekKey(a.name) === weekKey(b.name) && isCooked(a) === isCooked(b);
 /** What the write left behind when its answer got lost: rows of these foods that are new or were written since. Another phone can have written any other one. */
-const writtenSince = (before: Kitchen, now: Kitchen, have: Action["have"]): PantryItem[] => [...now.values()].filter((row) => row.revision !== before.get(row.id)?.revision && have.some((food) => sameFood(food, row)));
+const writtenSince = (before: Kitchen, now: Kitchen, have: Action["have"]): PantryItem[] => [...now.values()].filter((row) => !row.bought && row.revision !== before.get(row.id)?.revision && have.some((food) => sameFood(food, row)));
+
+/** The row as it was. A food that only a ticked line knew has another id now, and it counts as well. */
+const wasThere = (before: Kitchen, row: PantryItem) => before.get(row.id) ?? [...before.values()].find((old) => old.bought && sameFood(old, row));
 
 export async function applyKitchenChange(action: Action, ctx: ApplyContext): Promise<ApplyResult | AlreadyDone> {
   const h = ctx.account ?? accountHandle();
@@ -62,7 +66,7 @@ async function change(action: Action, h: AccountHandle, again: boolean): Promise
   if (!put.length && !gone.length) return { status: "failed", reason: notices.join(" ") || "Nothing changed." };
   const token: Token = {
     kind: "change_kitchen",
-    put: put.map((row): StockWas => { const was = before.get(row.id); return { itemId: row.id, name: row.name, wrote: row.confirmedGrams, ...(was ? { was: oldStock(was) } : {}) }; }),
+    put: put.map((row): StockWas => { const was = wasThere(before, row); return { itemId: row.id, name: row.name, wrote: row.confirmedGrams, ...(was ? { was: oldStock(was) } : {}) }; }),
     gone: await Promise.all(gone.map(async (row) => ({ stock: oldStock(row), requestId: await replayId(h, action, `back:${row.id}:${row.revision}`) }))),
   };
   return { status: "applied", token, ...(notices.length ? { notices } : {}) };

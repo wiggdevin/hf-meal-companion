@@ -27,7 +27,7 @@ export const SHOPPING_LOOKUP_PROMPT = [
   "Shopping and pantry",
   "- For a question about their list, their pantry, or what to make with what is at home, call",
   "  get_shopping before you answer. Never offer a food that has a `rule_mark`: say its reason.",
-  "  `may_be_used_up` means they last checked it over two weeks ago, so ask if it is still there.",
+  "  `may_be_used_up` means that it was there and can be eaten by now, so ask if it still is.",
   "- For a meal from what is at home, call compose_meal with those foods named in the `wish`.",
   "",
 ].join("\n");
