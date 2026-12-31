@@ -1,4 +1,8 @@
 export type Tribe = "sweet" | "salty"; // sweet = Just A Dash Of Sugar, salty = Just A Dash Of Salt
+/** Someone the viewer blocked. No name when they left. */
+export type BlockedPerson = { publicProfileId: string; handle: string | null; displayName: string | null };
+/** A person in a search: enough to tell who it is and to open the profile. */
+export type FoundPerson = Pick<SocialProfilePublic, "publicProfileId" | "handle" | "displayName" | "city"> & { isFollowing: boolean };
 export type FlexMetric = "weight_milestone" | "avg_meal_cost" | "active_streak";
 export type PostKind = "photo" | "video" | "recipe" | "routine" | "tip";
 export type ModerationTextKind = "post" | "comment" | "dm" | "bio";
@@ -19,6 +23,8 @@ export type SocialProfilePublic = {
   city: string | null; followerCount: number; followingCount: number; isFollowing?: boolean; badges: FlexChip[];
 };
 
+/** How a meal stands against the food rules of the person who reads the post. `open`: nobody can say. */
+export type MealRuleCheck = { level: "breaks" | "open" | "fits"; text: string };
 export type SocialPostView = {
   id: string; author: SocialProfilePublic; kind: PostKind; caption: string;
   mediaUrl: string | null; posterUrl: string | null; mimeType: string | null; durationSec: number | null;
@@ -32,6 +38,8 @@ export type SocialPostView = {
   mealCostCents: number | null; spectrumScore: number;
   likeCount: number; commentCount: number; saveCount: number;
   viewerLiked: boolean; viewerSaved: boolean; createdAt: string;
+  /** Absent for a post that is not a meal, and for a reader without food rules. */
+  ruleCheck?: MealRuleCheck;
 };
 
 export type SocialCommentView = {

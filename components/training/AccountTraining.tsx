@@ -28,6 +28,7 @@ import { AlertLine, preferredDistance, type ProgramUndo } from "./ui";
 import { useCalendar } from "./useCalendar";
 import { useToday } from "./useToday";
 import { useTrainingStore } from "./useTrainingStore";
+import { useWorkoutLog } from "./useWorkoutLog";
 import MoreTraining from "./week/MoreTraining";
 import PickProgram, { fittedProgram } from "./week/PickProgram";
 import TrainWeek, { hasWeek, isRunning } from "./week/TrainWeek";
@@ -63,7 +64,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const [builderOpen, setBuilderOpen] = useState(false);
   const today = useToday();
   if (picked === today) setPicked(null); // The day that was chosen has come, and goes with midnight like any today.
-  const plans = useCalendar(h, view, today), distanceUnit = preferredDistance(h), calendar = useMemo(() => ({ ...plans, distanceUnit }), [plans, distanceUnit]);
+  const workoutLog = useWorkoutLog(h, today), plans = useCalendar(h, { ...view, ...workoutLog }, today), distanceUnit = preferredDistance(h), calendar = useMemo(() => ({ ...plans, distanceUnit }), [plans, distanceUnit]);
   const { program: activeProgram } = calendar;
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
@@ -115,9 +116,12 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const lately = countLast28Days(view);
   /** The one button of a day. */
   const action = (day: DayCard): DayAction | null => {
-    if (day.state === "done") return day.sessionId === null ? null : { label: "See what you did", main: false, onPress: () => { void open(day.sessionId!); } };
+    if (day.state === "done" && day.sessionId !== null) return { label: "See what you did", main: false, onPress: () => { void open(day.sessionId!); } };
     if (day.state === "rest") return day.date === today ? { label: day.title === "Rest" ? "Lift anyway" : "Start a lift", main: false, onPress: () => { void start("lift", null); } } : null;
-    const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title), isMain = day.state === "now", kind = day.kind ?? "lift";
+    const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title);
+    // Known from the workout log only. Its sets can still be written down on the day.
+    if (day.state === "done") return slot && day.kind === "lift" && day.date === today ? { label: "Lift anyway", main: false, onPress: () => { void startDay(slot.day, activeProgram!.equipment, slot.date); } } : null;
+    const isMain = day.state === "now", kind = day.kind ?? "lift";
     if (!isMain && !countsToday(calendar, day)) return null;
     return { main: isMain, label: !isMain ? "Do it today" : kind === "run" ? "Log this run" : day.title.length <= LONG_NAME ? `Start ${day.title}` : kind === "ride" ? "Start this ride" : "Start this workout",
       onPress: () => { if (slot) void startDay(slot.day, activeProgram!.equipment, slot.date); else if (kind === "run") log("run", day.title); else void start(kind, day.title); } };
@@ -167,7 +171,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         {picker}{!week && food}
       </>}
       <div hidden={shown !== null || logging !== null}>
-        <MoreTraining h={h} store={store} view={view} tz={tz} runningId={running ? activeProgram!.templateId : null} startLift={startLift} problem={problem(true)} onStart={(kind, from) => { void start(kind, null, from); }}
+        <MoreTraining h={h} store={store} view={view} workouts={workoutLog.workouts} tz={tz} runningId={running ? activeProgram!.templateId : null} startLift={startLift} problem={problem(true)} onStart={(kind, from) => { void start(kind, null, from); }}
           onLog={(kind, from) => log(kind, null, from)} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately, activeProgram) })} onHelp={() => setBuilderOpen(true)}
           onOpenSession={(id) => { void open(id); }} /></div>
       {sheet && <ProgramSheet h={h} {...sheet} onClose={() => setSheet(null)} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}

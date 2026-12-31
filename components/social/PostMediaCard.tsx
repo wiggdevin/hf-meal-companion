@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
-import { Flag, ShieldBan } from "lucide-react";
+import { Eye, EyeOff, Flag, ShieldBan } from "lucide-react";
 import AskDash from "@/components/jados/AskDash";
 import { Avatar, Icon, Kit } from "@/components/jados/Kit";
 import PostLike from "@/components/jados/PostLike";
@@ -13,6 +13,7 @@ import Tag from "@/components/ui/Tag";
 import type { SocialPostView } from "@/lib/social/types";
 
 const FeedVideoPlayer = dynamic(() => import("@/components/social/FeedVideoPlayer"), { ssr: false });
+const RULE_TONE = { breaks: "bg-red-wash text-red-ink", open: "bg-fog text-graphite", fits: "bg-sage-wash text-sage-ink" };
 const fmtPrice = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 export type PostMediaCardProps = {
@@ -20,14 +21,16 @@ export type PostMediaCardProps = {
   onLike: (p: SocialPostView) => void; onSaveRecipe: (p: SocialPostView) => void;
   onAdaptRecipe?: (p: SocialPostView) => void; onOpenComments?: (p: SocialPostView) => void;
   onShareDm?: (p: SocialPostView) => void; onToggleFollow: (p: SocialPostView) => void;
+  onHide?: (p: SocialPostView, hide: boolean) => void; hidden?: boolean;
   onBlock: (p: SocialPostView) => void; onReport: (p: SocialPostView) => void;
   onWithdraw: (p: SocialPostView) => void; onTagClick?: (tag: string) => void;
+  onOpenAuthor?: (handle: string) => void;
   registerRef?: (el: HTMLElement | null) => void;
 };
 
 export default function PostMediaCard({
   post, active, viewerProfileId, onLike, onSaveRecipe, onAdaptRecipe, onOpenComments,
-  onShareDm, onToggleFollow, onBlock, onReport, onWithdraw, onTagClick, registerRef,
+  onShareDm, onToggleFollow, onHide, hidden = false, onBlock, onReport, onWithdraw, onTagClick, onOpenAuthor, registerRef,
 }: PostMediaCardProps) {
   const [confirm, setConfirm] = useState<null | "safety" | "withdraw">(null);
   const [expanded, setExpanded] = useState(false);
@@ -55,20 +58,21 @@ export default function PostMediaCard({
             : post.mediaUrl ? <img className="media-card-bg" alt="" src={post.mediaUrl} /> // eslint-disable-line @next/next/no-img-element
               : <PostArt post={post} />}
           <div className="media-card-layer post-top-row">
-            <div className="glass-pill post-creator-pill">
+            <button type="button" className="glass-pill post-creator-pill" disabled={!onOpenAuthor}
+              aria-label={`Open the profile of @${post.author.handle}`} onClick={() => onOpenAuthor?.(post.author.handle)}>
               <Avatar seed={post.author.publicProfileId} />
-              <div className="post-creator-text">
+              <span className="post-creator-text">
                 <b>@{post.author.handle}</b>
                 <small>{[tribeLabel, post.city || post.author.displayName].filter(Boolean).join(" · ")}</small>
-              </div>
-            </div>
+              </span>
+            </button>
             {!isSelf && (
               <div className="post-top-controls">
                 <button type="button" className="glass-pill post-follow-btn"
                   aria-pressed={Boolean(post.author.isFollowing)} onClick={() => onToggleFollow(post)}>
                   {post.author.isFollowing ? "Following" : "Follow"}
                 </button>
-                <button type="button" className="glass-pill post-more-btn" aria-label={`Report or block @${post.author.handle}`}
+                <button type="button" className="glass-pill post-more-btn" aria-label={`Hide, report or block @${post.author.handle}`}
                   aria-expanded={confirm === "safety"} onClick={() => setConfirm((c) => (c === "safety" ? null : "safety"))}>
                   <Icon name="dots" size={18} />
                 </button>
@@ -93,6 +97,7 @@ export default function PostMediaCard({
                 </button>
               )}
               <div className="post-chips">
+                {post.ruleCheck?.level === "breaks" && <span className="post-chip">Breaks your food rules</span>}
                 {post.mealCostCents !== null && <span className="post-chip post-chip-hot">{fmtPrice(post.mealCostCents)}</span>}
                 {(typeof kcal === "number" || typeof proteinG === "number") && (
                   <span className="post-chip">
@@ -139,6 +144,7 @@ export default function PostMediaCard({
               onClick={() => setConfirm((c) => (c === "withdraw" ? null : "withdraw"))}>Withdraw post</Button>
           )}
         </div>
+        {post.ruleCheck && <p className={`m-0 rounded-[16px] p-3 text-tiny ${RULE_TONE[post.ruleCheck.level]}`}>{post.ruleCheck.text}</p>}
         {hasIngs && (
           <p className="m-0 text-tiny text-muted">
             {ings.map((i) => (typeof i.grams === "number" ? `${i.name} (${i.grams}g)` : i.name)).join(" · ")}
@@ -155,6 +161,12 @@ export default function PostMediaCard({
             <div className="flex flex-wrap items-center gap-2">
               {confirm === "safety" ? (
                 <>
+                  {onHide && (
+                    <Button variant="secondary" size="sm" onClick={() => { setConfirm(null); onHide(post, !hidden); }}
+                      leading={hidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}>
+                      {hidden ? "Show again" : "Hide post"}
+                    </Button>
+                  )}
                   <Button variant="secondary" size="sm" leading={<Flag size={14} aria-hidden="true" />}
                     onClick={() => onReport(post)}>Report</Button>
                   <Button variant="danger" size="sm" leading={<ShieldBan size={14} aria-hidden="true" />}

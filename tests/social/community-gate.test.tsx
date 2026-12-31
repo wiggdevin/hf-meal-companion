@@ -133,7 +133,7 @@ describe("PostMediaCard and deterministic local art", () => {
     const { container } = render(<PostMediaCard post={TIP_POST} {...cardProps} />);
     expect(container.querySelector('[data-post-art="poster"]')).not.toBeNull();
     expect(screen.getByText(TIP_POST.caption)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Report or block @ari_moves" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide, report or block @ari_moves" })).toBeTruthy();
   });
 
   it("recipe photo: never shows a food that only the caption names", () => {

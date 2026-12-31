@@ -13,7 +13,8 @@ export default function CommunitySegments({
   active,
   onSelect,
 }: {
-  active: CommunitySegment;
+  /** Null while a list of the member's own is open. */
+  active: CommunitySegment | null;
   onSelect: (next: CommunitySegment) => void;
 }) {
   return (

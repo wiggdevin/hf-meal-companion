@@ -15,7 +15,7 @@ export async function GET(req: Request): Promise<Response> {
     await enforceRateLimit(`health:workouts:user:${userId}`, 60, 60);
     const { from, to } = dateRangeOf(req);
     checkRange(from, to);
-    return noStoreJson({ workouts: await listWorkouts(client, userId, from, to) });
+    return noStoreJson({ workouts: await listWorkouts(client, userId, from, to, { sessions: true }) });
   });
 }
 

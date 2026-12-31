@@ -101,7 +101,7 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
     expect(await answer("script")).toEqual([stored, 200, "text/javascript", "boot()"]);
   });
 
-  it("pre-caches /train, its HTML/flight/dynamic chunks, and skips redirected /train", async () => {
+  it("pre-caches /train, its HTML/flight/dynamic chunks, and /shop with its chunks, and skips redirected /train", async () => {
     let online = true;
     const trainHtml = '<html><script src="/_next/static/chunks/train-page.js"></script>'
       + '<script>self.__next_f.push([1,"\\"/_next/static/chunks/train-area.js\\""])</script></html>';
@@ -114,6 +114,7 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
       "/_next/static/chunks/account-training-abc.js": "// AccountTraining",
       "/_next/static/chunks/sessions-client-def.js": "// sessions-client",
     };
+    routes["/shop"] = '<html><script src="/_next/static/chunks/shop-page.js"></script></html>'; routes["/_next/static/chunks/shop-page.js"] = "// shop page";
     const { listeners, store } = loadSw({ fetch: async (req) => {
       if (!online) throw new TypeError("Failed to fetch");
       const p = new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
@@ -125,6 +126,8 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
     online = false;
     expect(await (await dispatchFetch(listeners, `${ORIGIN}/train`, "navigate")).text()).toBe(trainHtml);
     expect(await (await dispatchFetch(listeners, `${ORIGIN}/_next/static/chunks/account-training-abc.js`)).text()).toBe("// AccountTraining");
+    expect(await (await dispatchFetch(listeners, `${ORIGIN}/shop`, "navigate")).text()).toBe(routes["/shop"]);
+    expect(await (await dispatchFetch(listeners, `${ORIGIN}/_next/static/chunks/shop-page.js`)).text()).toBe("// shop page");
     expect(await (await dispatchFetch(listeners, `${ORIGIN}/_next/static/chunks/sessions-client-def.js`)).text()).toBe("// sessions-client");
 
     const redir = loadSw({ fetch: async (req) => {

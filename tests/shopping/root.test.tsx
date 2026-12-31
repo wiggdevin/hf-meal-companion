@@ -120,11 +120,18 @@ describe("adding", () => {
 
 describe("changing", () => {
   const soap = item("Soap"), saved = { ...soap, checked: true, revision: 2 };
-  it("loads the newer item after a conflict, and the next tap goes with its revision", async () => {
+  it("reads the newer item after a conflict, and sends the tick again with its revision", async () => {
     serve(WEEK, [soap]); await open(); serve(WEEK, [{ ...soap, revision: 2 }]);
     api.patchShoppingLine.mockRejectedValueOnce(new ShoppingStaleRevision()).mockResolvedValue({ ...saved, revision: 3 });
-    tap(chk("Soap, to buy")); await fTxt(/latest list loaded; retry the edit/); tap(chk("Soap, to buy"));
-    await waitFor(() => expect(api.patchShoppingLine).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 2 }), { checked: true }));
+    tap(chk("Soap, to buy")); await waitFor(() => expect(api.patchShoppingLine).toHaveBeenCalledTimes(2));
+    expect(api.patchShoppingLine.mock.calls.map(([l, patch]) => [l.revision, patch])).toEqual([[1, { checked: true }], [2, { checked: true }]]);
+    expect(qTxt(/retry the edit/)).toBeNull();
+  });
+  it("loads the newer item after a conflict of any other edit, and the next one goes with its revision", async () => {
+    serve(WEEK, [soap]); await open(); serve(WEEK, [{ ...soap, revision: 2 }]);
+    api.patchShoppingLine.mockRejectedValueOnce(new ShoppingStaleRevision()).mockResolvedValue({ ...soap, note: "2 bars", revision: 3 });
+    clickBtn("Details for Soap"); fill("Note", "2 bars"); clickBtn("Save note"); await fTxt(/latest list loaded; retry the edit/); clickBtn("Save note");
+    await waitFor(() => expect(api.patchShoppingLine).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 2 }), { note: "2 bars" }));
   });
   it("sends a quick second tap with the revision that the first one got", async () => {
     const first = held<ShoppingLine>(); serve(WEEK, [soap]); api.patchShoppingLine.mockReturnValueOnce(first.promise).mockResolvedValue({ ...soap, revision: 3 });

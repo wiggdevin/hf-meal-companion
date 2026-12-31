@@ -11,7 +11,7 @@ export default function CommunityTop({
 }: {
   posts: SocialPostView[]; me: SocialProfilePublic | null; messages?: () => void; profile: () => void;
   create: () => void; following: () => void; discover: () => void; saved: boolean; showSaved: () => void;
-  activeSegment?: CommunitySegment; onSelectSegment?: (next: CommunitySegment) => void;
+  activeSegment?: CommunitySegment | null; onSelectSegment?: (next: CommunitySegment) => void;
   onSelectPost?: (post: SocialPostView) => void;
 }) {
   const [invite, setInvite] = useState(true), [shareLink, setLink] = useState("");
@@ -56,7 +56,7 @@ export default function CommunityTop({
         <button type="button" className="community-action-pill" aria-label="Create a post" onClick={create}>
           <Icon name="plus" size={18} /><span>Post</span></button>
         <div className="community-top-actions-right">
-          <button type="button" className="community-icon-btn" aria-label="Show saved posts in this feed"
+          <button type="button" className="community-icon-btn" aria-label="Your saved, liked and hidden posts"
             aria-pressed={saved} onClick={showSaved}><Icon name="heart" size={18} /></button>
           <button type="button" className="community-icon-btn" aria-label="Profile & Flex Chips" onClick={profile}>
             <Avatar seed={me?.publicProfileId} /></button>

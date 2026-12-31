@@ -5,6 +5,7 @@ export { applyDayType, undoDayType } from "@/lib/coach/apply-day-type";
 export { applyCorrectAmount, undoCorrectAmount } from "@/lib/coach/apply-amount";
 export { applyMarkEaten, undoMarkEaten } from "@/lib/coach/apply-eaten";
 export { backToPlan, inPlaceOfPlan } from "@/lib/coach/apply-instead";
+export { applyMealCount, undoMealCount } from "@/lib/coach/apply-meal-count";
 export { applyMealTimes, undoMealTimes } from "@/lib/coach/apply-meal-times";
 export { applyDeleteReminder, applySetReminder, undoDeleteReminder, undoSetReminder } from "@/lib/coach/apply-reminder";
 export { applySaveRecipe, undoSaveRecipe } from "@/lib/coach/apply-recipe";

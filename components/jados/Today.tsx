@@ -77,7 +77,7 @@ function noMealAhead({ date, slots }: ResolvedDay, today: string): string {
 export default function Today(props: Props) {
   const { day, health, bodyEnabled, water, logButton, onScan, onWater, needsTargets, onLogMeal } = props;
   const { look } = useAppearance();
-  const minutes = useTraining(day.date, bodyEnabled), sleep = useNights(day.date, bodyEnabled)(day.date) ?? null;
+  const training = useTraining(day.date, bodyEnabled), sleep = useNights(day.date, bodyEnabled)(day.date) ?? null;
   const next = nextMeal(day.slots, props.minutes, props.hold);
   const planned = next && day.slots.find((s) => s.slot === next.slot);
   const partial = dayHasPartialNutrition(day);
@@ -139,7 +139,7 @@ export default function Today(props: Props) {
         <AskDash title={next?.name ?? "Day plan"} flow="today" label="Ask Dash about tonight"
           context={next ? `${day.date} · ${clock(next.time)} · ${n(next.kcal)} kcal` : day.date} />
       </div>
-      {day.date === props.today && <TrainRow date={day.date} minutes={minutes} />}
+      {day.date === props.today && <TrainRow date={day.date} training={training} />}
       <div className="todayPrimary">
         {primary === "setup" && <><Link href="/settings#goals">Set up your targets</Link>
           <p>You have no calorie or macro targets yet. You can still log what you eat.</p></>}
@@ -156,7 +156,7 @@ export default function Today(props: Props) {
         <button type="button" aria-haspopup="dialog" aria-expanded={section !== null} onClick={() => show("More")}>
           <span><Icon name="dots" size={21} /></span>More</button>
       </div>
-      <Score row={health.row} sleep={sleep} minutes={minutes} protein={day.consumed.protein} partial={partial} />
+      <Score row={health.row} sleep={sleep} minutes={training?.minutes} protein={day.consumed.protein} partial={partial} />
       <Nutrition day={day} live={props.live} store={props.store} water={water} />
     </div>
     <PassSheet dialogRef={panel} title={section} titleId={sheetTitleId} ariaLabel="Day details"
@@ -196,7 +196,7 @@ export default function Today(props: Props) {
         {health.offline && <p>Showing saved readings while offline.</p>}
         <Link href="/train" className="primary">Activity and sleep</Link>
       </>}
-      {section === "Live widgets" && <Widgets row={health.row} sleep={sleep} minutes={minutes} water={water} next={next}
+      {section === "Live widgets" && <Widgets row={health.row} sleep={sleep} minutes={training?.minutes} water={water} next={next}
         protein={day.consumed.protein} partial={partial} onScore={() => show("Daily score")} onPlan={openPlan}
         onWater={() => leaveFor(onWater)} />}
     </PassSheet>

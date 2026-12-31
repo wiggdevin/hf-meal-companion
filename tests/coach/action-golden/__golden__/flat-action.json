@@ -30,6 +30,11 @@
       "maxItems": 8,
       "type": "array"
     },
+    "count": {
+      "maximum": 99,
+      "minimum": 0,
+      "type": "integer"
+    },
     "date": {
       "type": "string"
     },
@@ -178,6 +183,7 @@
         "plan_meals",
         "set_reminder",
         "delete_reminder",
+        "set_meal_count",
         "set_day_type"
       ],
       "type": "string"
