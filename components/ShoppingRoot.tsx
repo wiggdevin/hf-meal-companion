@@ -7,6 +7,7 @@ import ShoppingView, { type ShoppingViewActions } from "@/components/ShoppingVie
 import { copyOrShare } from "@/components/shopping/share";
 import OwnFoodRecalls from "@/components/shopping/OwnFoodRecalls";
 import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
+import { useSharedList } from "@/components/shopping/useSharedList";
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import Notice from "@/components/ui/Notice";
@@ -34,7 +35,8 @@ import { onStoresChange } from "@/lib/shopping/stores-client";
 import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { newShoppingDraft } from "@/lib/shopping/week/draft";
 import { usesMetric } from "@/lib/shopping/week/foods";
-import { laterFoods, shopRows, type ShopRow } from "@/lib/shopping/week/rows";
+import { boughtByWeek, laterFoods, shopRows, type ShopRow } from "@/lib/shopping/week/rows";
+import { dropInvite } from "@/lib/training/held-invite";
 import { saveRunning } from "@/lib/shopping/week/save";
 import { loadStore } from "@/lib/store";
 import type { WeekStep } from "@/components/shopping/flow/WeekFlow";
@@ -43,11 +45,12 @@ const WeekFlow = lazySheet(() => import("@/components/shopping/flow/WeekFlow"), 
 const KitchenSheet = lazySheet(() => import("@/components/shopping/KitchenSheet"), "Your kitchen");
 const SavedListsSheet = lazySheet(() => import("@/components/shopping/SavedListsSheet"), "Your lists");
 const ReceiptsSheet = lazySheet(() => import("@/components/shopping/receipts/ReceiptsSheet"), "Your receipts");
+const TogetherSheet = lazySheet(() => import("@/components/shopping/TogetherSheet"), "Shop together");
 /** Looks at the meals once the list is there. The page never waits for it. */
 const WeekChanges = dynamic(() => import("@/components/shopping/flow/WeekFlow").then((m) => m.WeekChanges), { ssr: false });
 const SHEETS = [WeekFlow, KitchenSheet, SavedListsSheet];
 /** The sheets the page can open. Only one is ever open. */
-export type ShopSheet = "week" | "lists" | "kitchen" | "receipts";
+export type ShopSheet = "week" | "lists" | "kitchen" | "receipts" | "together";
 /** How long a first read may take before the copy on the phone is shown, and how often the page asks again without a signal. */
 const SLOW_READ_MS = 1_200, ASK_AGAIN_MS = 30_000;
 const DELETE_HOLD_MS = 6_000, LIST_PAGE = 52, DELETE_HOLD_MARGIN_MS = 4_000;
@@ -82,6 +85,9 @@ const stale = (what: string) => `${what}. The latest shopping list could not ref
 const replaceById = <T extends IdRow>(rows: T[], row: T) => rows.map((r) => (r.id === row.id ? row : r));
 const upsertById = <T extends IdRow>(rows: T[], row: T) => [row, ...rows.filter((r) => r.id !== row.id)];
 const withoutId = <T extends IdRow>(rows: T[], id: string) => rows.filter((r) => r.id !== id);
+/** The list to open when the person picked none. Who shops from somebody else's lists picks an own one themselves. */
+const firstList = (rows: readonly ShoppingPeriod[], today: string): ShoppingPeriod | null =>
+  currentShoppingPeriod(rows, today) ?? cycleOrder(rows.filter((r) => r.shared !== "aside"))[0] ?? null;
 /** The one store of the open lines. When they are for two stores there is no such store, and the person picks one.
  * A food that was put on the list without a store goes along. */
 function storeOf(lines: readonly ShoppingLine[], stores: readonly SavedStore[]): SavedStore | null {
@@ -99,7 +105,7 @@ const freshRefs = () => ({
   /** What the page shows: nothing yet, this phone's copy from before, or what the server said. */
   page: null as "copy" | "read" | null, first: null as Promise<unknown> | null,
   /** The rows whose tick this page is sending. Their row says how it ended, so no read may show the tick before that. */ own: new Set<string>(),
-  selectedId: null as string | null, hasSelection: false, /** The list on screen was read only in part. */ partial: false,
+  selectedId: null as string | null, hasSelection: false, /** The list on screen was read only in part. */ partial: false, /** Whose it is. */ shared: undefined as ShoppingPeriod["shared"],
   /** The foods still to buy on it. */ open: new Set<string>(),
   // The list being opened, until it is on screen. A refresh that starts meanwhile must not go back to the old one.
   opening: undefined as string | null | undefined, blankRequestId: null as string | null,
@@ -123,8 +129,9 @@ function CartBack({ back, store, onDone, onRetry }: { back: CartReturn; store: s
   return <Notice tone="attention" title="Nothing was added. You did not finish signing in at Kroger."
     action={onRetry && { label: "Try again", onClick: onRetry }} onDismiss={onDone} />;
 }
-export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, receipts = "off", back = null, onBackSeen }: {
+export default function ShoppingRoot({ sheet = null, onSheet, joinCode = null, kroger = false, receipts = "off", back = null, onBackSeen }: {
   sheet?: ShopSheet | null; onSheet?: (sheet: ShopSheet | null) => void;
+  /** From a link to the list of somebody else. */ joinCode?: string | null;
   /** This app is connected to Kroger. `back` is how a trip to its sign-in ended. */
   kroger?: boolean; back?: CartReturn | null; onBackSeen?: () => void;
   /** Whether a receipt can be read here, and whether its prices can be shared. */ receipts?: ReceiptsMode;
@@ -140,7 +147,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   /** The list on screen is this phone's copy, and "said" once the person has put the line about it away. */
   const [copy, setCopy] = useState<"shown" | "said" | null>(null);
   /** The ticks that waited on this phone at the last read. They go out next. */
-  const [unsent, setUnsent] = useState<readonly string[]>([]);
+  const [unsent, setUnsent] = useState<readonly string[]>([]), [invited, setInvited] = useState(false);
   const [viewKey, setViewKey] = useState("new");
   const [flow, setFlow] = useState<{ start: WeekStep; savedTo?: string } | null>(null);
   /** The list that foods just went on, until it is read or the person opens another one. The ref is the same, for the reads. */
@@ -168,7 +175,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   /** The sheet that is open now, and how often one was asked for: a sheet that had to wait for a read opens only when nothing else did. */
   const sheetNow = useRef(sheet), asked = useRef(0);
   useEffect(() => { sheetNow.current = sheet; });
-  const listFeedback = useActionFeedback();
+  const listFeedback = useActionFeedback(), { notify } = listFeedback;
   const extras = useShoppingExtras(owner);
   useIdlePreload(SHEETS);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the phone's foods, read again with each account and each refresh
@@ -206,10 +213,13 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         if (!isFresh()) return false;
         live = [...live, ...covering.filter((r) => keep(r) && !live.some((item) => item.id === r.id))];
       }
-      const targetId = wanted === null ? null : (wanted ?? refs.selectedId);
+      const onPage = live.find((row) => row.id === refs.selectedId);
+      // The other person took them off, or removed the list: back to the one for today. Or this person joined somebody on another device.
+      const joined = refs.shared !== "aside" && onPage?.shared === "aside", off = wanted === undefined && (joined || (refs.shared === "theirs" && !onPage));
+      const targetId = wanted === null ? null : (wanted ?? (off ? null : refs.selectedId));
       let period = targetId ? live.find((row) => row.id === targetId) ?? null
-        : wanted === undefined && !refs.hasSelection
-          ? currentShoppingPeriod(live, today) ?? cycleOrder(live)[0] ?? null : null;
+        : wanted === undefined && (off || !refs.hasSelection)
+          ? firstList(live, today) : null;
       let next: ShoppingSnapshot = EMPTY_SNAPSHOT;
       if (period) next = await getShoppingPeriod(period.id);
       else if (targetId && !held.current.has(targetId) && !pending.has(targetId)) {
@@ -234,7 +244,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       const changed = refs.selectedId !== (next.period?.id ?? null);
       if (changed) setViewKey(next.period?.id ?? `new:${++serials.current.newView}`);
       // Without a list there is nothing to stay on: the first one that is made, here or by the coach, is the one to show.
-      refs.selectedId = next.period?.id ?? null; refs.hasSelection = refs.selectedId !== null; refs.page = "read"; refs.partial = next.readComplete === false;
+      refs.selectedId = next.period?.id ?? null; refs.hasSelection = refs.selectedId !== null; refs.page = "read"; refs.partial = next.readComplete === false; refs.shared = next.period?.shared;
       refs.open = new Set(next.lines.flatMap((l) => (l.checked ? [] : [normalizedNameKey(l.name)])));
       refs.opening = undefined;
       if (next.period) {
@@ -249,12 +259,14 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       setPeriods(live); setPantry(stock);
       setSnapshot(withTicks(next, [...before, ...now.filter((t) => !known.has(t.at))].filter((t) => !refs.own.has(t.id))));
       if (next.period?.id === refs.unread) expectList(null);
+      if (off) notify({ tone: "changed", message: joined ? "You shop from a shared list now." : !next.period ? "The shared list is gone." : next.period.shared === "theirs" ? "That list is gone. This is another one you share."
+        : "The shared list is gone. This is your own." });
       setStatus("ready"); setError(null); setCopy(null); setBehind((b) => (b === "server" && waiting.length ? b : null));
       if (next.readComplete !== false) void keepCopy(account, "list", { periods: live, snapshot: next, pantry: stock }).then((kept) => { if (kept && sameEpoch(account)) forgetTicks(account, known); });
       if (due.length) setUnsent(due.map((t) => t.at));
       return true;
     } catch (cause) { if (isFresh()) { s.current.opening = undefined; throw cause; } return false; }
-  }, [newest, expectList]);
+  }, [newest, expectList, notify]);
   /** Puts the copy on this phone on the page while no read has landed. Answers false when nothing is on the page after it. */
   const showKept = useCallback(async (account: AccountHandle): Promise<boolean> => {
     if (s.current.page) return true;
@@ -308,7 +320,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     const resetView = (nextOwner: AccountHandle | null) => {
       resetRefs();
       setOwner(nextOwner); setSnapshot(EMPTY_SNAPSHOT); setPeriods([]); setPantry([]);
-      setViewKey("new"); setFlow(null); setOpening(null); setUnread(null); setStatus("loading"); setBehind(null); setCopy(null); setNext(null); setUnsent([]);
+      setViewKey("new"); setFlow(null); setOpening(null); setUnread(null); setStatus("loading"); setBehind(null); setCopy(null); setNext(null); setUnsent([]); setInvited(false);
     };
     const ready = onAccountReady((account) => {
       flushDeletes(account);
@@ -381,6 +393,22 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     if (!saveRunning(account.userId)) void refresh(account).catch(() => undefined);
   }), [refresh]);
 
+  /** The lists of this person are other ones now, so the page starts again at the one for today. */
+  const startAgain = (account: AccountHandle) => {
+    expectList(null); serials.current.selection += 1;
+    Object.assign(s.current, { selectedId: null, hasSelection: false, shared: undefined, opening: undefined, startedPeriod: null });
+    return refresh(account).catch((cause) => notRead(account, cause, errText(cause, "Shopping could not refresh.")));
+  };
+  /** They joined or left. The link was for this once. When the other person has no list for today, the first food makes one for both. */
+  function newLists() {
+    const account = accountHandle();
+    if (joinCode) dropInvite(account, joinCode, "list");
+    void startAgain(account);
+  }
+  useSharedList((invited || snapshot.period?.shared === "mine" || snapshot.period?.shared === "theirs") && !flow && !copy && !behind && !unread ? snapshot.period?.id ?? null : null, snapshot, () => {
+    const account = currentAccountOrNull();
+    if (account && !saveRunning(account.userId)) void refresh(account).catch(() => undefined);
+  });
   const update = () => refresh(accountHandle());
   const setLines = (fn: (cur: ShoppingLine[]) => ShoppingLine[], periodId?: string) =>
     setSnapshot((cur) => (!periodId || cur.period?.id === periodId ? { ...cur, lines: fn(cur.lines) } : cur));
@@ -474,7 +502,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   async function renameList(id: string, title: string | null) {
     const account = accountHandle(), row = periods.find((r) => r.id === id);
     if (!row) throw new Error("That list is gone. Refresh your lists.");
-    const saved = await renameShoppingPeriod(id, title, row.revision, crypto.randomUUID()).catch((cause) => recoverStaleEdit(account, cause));
+    const { shared } = row, renamed = await renameShoppingPeriod(id, title, row.revision, crypto.randomUUID()).catch((cause) => recoverStaleEdit(account, cause));
+    const saved = { ...renamed, ...(shared && { shared }) };
     assertCurrent(account); s.current.savedPeriods.set(saved.id, saved);
     setPeriods((cur) => replaceById(cur, saved));
     setSnapshot((cur) => (cur.period?.id === saved.id ? { ...cur, period: saved } : cur));
@@ -494,7 +523,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     if (s.current.unread === id) expectList(null);
     if (wasOpen) {
       s.current.hasSelection = false; s.current.startedPeriod = null;
-      void openList(account, s.current.unread ?? currentShoppingPeriod(rest, newShoppingDraft().startDate)?.id ?? cycleOrder(rest)[0]?.id ?? null);
+      void openList(account, s.current.unread ?? firstList(rest, newShoppingDraft().startDate)?.id ?? null);
     }
     listFeedback.notify({
       tone: "success", message: `${listName(row)} deleted.`,
@@ -617,6 +646,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const recalls = useRecallAlerts(period?.id ?? null, snapshot.lines, pantry, String(period?.planRevision ?? ""));
   /** The products whose report a row on the page, or the kitchen, shows. A food for a later week has no row yet. */
   const reported = useMemo(() => new Set([...lines.map((l) => recalls.lines.get(l.id) ?? []), ...recalls.pantry.values()].flatMap((alerts) => alerts.map((a) => a.identityKey.split("|")[0]))), [lines, recalls]);
+  /** On the list of somebody else the store can be one of theirs. */
+  const stores = useMemo(() => [...extras.stores, ...(snapshot.stores ?? []).filter((s) => !extras.stores.some((own) => own.placeId === s.placeId))], [extras.stores, snapshot.stores]);
   if (!owner || status === "loading") return <p role="status">Loading shopping…</p>;
   if (status === "error") {
     return <Notice tone="error" title={error ?? undefined} action={{ label: "Retry", onClick: () => {
@@ -624,7 +655,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       void refresh(accountHandle()).catch((c) => { setStatus("error"); setError(errText(c, "Shopping could not load.")); });
     } }} />;
   }
-  const store = storeOf(lines, extras.stores);
+  const store = storeOf(lines, stores);
   // New foods go on the list on screen while it still runs. A finished or a past list is left as it is.
   const covers = period !== null && period.startDate <= today && period.endDate >= today;
   const running = covers && (lines.length === 0 || lines.some((l) => !l.checked)) ? period.id : null;
@@ -673,7 +704,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         <Notice tone="error" title="Part of this list didn't load. Ticks still save." action={retryAction} />
       )}
       <ShoppingView key={`${owner.epoch}:${viewKey}`} period={period} lines={lines} pantry={pantry}
-        changed={changed} changes={covers && period && !flow && !copy && !behind && !unread && snapshot.readComplete !== false
+        changed={changed} changes={covers && period && period.shared !== "theirs" && !flow && !copy && !behind && !unread && snapshot.readComplete !== false
           && <WeekChanges key={period.id} account={owner} period={period} lines={lines} today={today} storePlaceId={store?.placeId ?? null}
             onShown={setChanged} onDone={(message) => listFeedback.notify({ tone: "success", message })} />}
         recalls={recalls.lines} foods={foods} storeName={store?.name ?? null}
@@ -688,7 +719,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         onReceipt={receipts === "off" ? undefined : () => onSheet?.("receipts")}
         onKitchen={(id) => { setKitchenItem(id); onSheet?.("kitchen"); }}
         onShare={(shown) => void copyOrShare(period ? listName(period) : "Shopping list",
-          listAsText(period ? listName(period) : "Shopping list", shown, { stores: extras.stores, includeRuleMarks: false })).then((said) => {
+          listAsText(period ? listName(period) : "Shopping list", shown, { stores, includeRuleMarks: false })).then((said) => {
           if (said) listFeedback.notify(said);
         })} />
       {open && <WeekFlow key={`${owner.epoch}`} account={owner} country={loadStore().settings.countryCode ?? null} today={today}
@@ -701,6 +732,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       {!open && sheet === "lists" && <SavedListsSheet periods={periods} currentId={period?.id ?? null}
         today={today} onClose={closeSheet} onOpen={(id) => void openList(owner, id).then((ok) => { if (ok) expectList(null); })}
         onCreate={createList} onRename={renameList} onDelete={deleteList} />}
+      {!open && sheet === "together" && <TogetherSheet key={owner.epoch} account={owner} code={joinCode} month={boughtByWeek(period) && (snapshot.purchaseWindows ?? []).length > 0} onLists={newLists} onInvited={setInvited} onClose={closeSheet} />}
       {!open && receipts !== "off" && sheet === "receipts" && <ReceiptsSheet key={owner.epoch} account={owner} today={today} stores={extras.stores.map((s) => s.name)}
         sharing={receipts === "shared"} onClose={closeSheet} />}
       <ActionFeedbackToast notice={listFeedback.notice ?? (copy === "shown" && !behind && !error ? { tone: "changed", message: "Getting your newest list…" } : null)}

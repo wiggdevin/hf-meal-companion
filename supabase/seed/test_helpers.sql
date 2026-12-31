@@ -81,6 +81,11 @@ begin
       public.household_invitations, public.household_grants to service_role;
     revoke all on function public._household_grant_log(), public._household_lock() from service_role;
   end if;
+  -- 20270210093000: the same for the people on a shopping list and the links to it.
+  if to_regclass('public.shopping_list_people') is not null then
+    revoke all on table public.shopping_list_people, public.shopping_list_links from service_role;
+    grant select, insert, delete on table public.shopping_list_people, public.shopping_list_links to service_role;
+  end if;
   if exists (select 1 from pg_namespace where nspname = 'social') then
     grant usage on schema social to service_role;
     grant select, insert, update, delete on all tables in schema social to service_role;
@@ -125,6 +130,11 @@ begin
   if to_regclass('public.households') is not null then
     execute 'delete from public.households where organizer_id = $1' using p_user_id;
   end if;
+  -- The guests on the account's own shopping lists, and its open link.
+  if to_regclass('public.shopping_list_people') is not null then
+    execute 'delete from public.shopping_list_people where owner_id = $1' using p_user_id;
+    execute 'delete from public.shopping_list_links where owner_id = $1' using p_user_id;
+  end if;
   -- Every other user-owned table (W075). Guarded, so a branch that predates a table still
   -- resets; children go before their parents (a selection's target FK has no cascade), and
   -- tests/migrations/test-reset-user-coverage.test.ts fails when a table with a user_id column
@@ -135,7 +145,7 @@ begin
     'recipe_consumed_slot_state', 'recipe_consumed_requests',
     'shopping_handoff_sessions', 'shopping_saved_areas',
     'shopping_purchase_window_edits', 'shopping_purchase_windows', 'shopping_lines',
-    'shopping_pantry', 'shopping_periods',
+    'shopping_pantry', 'shopping_periods', 'shopping_list_people',
     'care_points_ledger', 'care_inventory', 'care_equipped', 'care_purchase_receipts',
     'care_accolades', 'care_messages',
     'coach_memories', 'coach_memory_settings',

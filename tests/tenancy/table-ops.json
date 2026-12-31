@@ -56,6 +56,7 @@
   "training_import_link_requests": { "ops": ["select", "insert"], "owner": "user_id", "seed": "training_import_link_requests" },
   "workout_tracks": { "ops": ["select", "insert"], "owner": "user_id", "seed": "workout_tracks" },
   "household_members": { "ops": [], "owner": "user_id", "seed": "household_members" },
+  "shopping_list_people": { "ops": [], "owner": "user_id", "seed": "shopping_list_people" },
   "ingest_events": { "ops": ["select"], "owner": "user_id", "seed": "ingest_events" },
   "job_runs": { "ops": ["select"], "owner": "user_id", "seed": "job_runs" },
   "log_entries": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "log_entries" },

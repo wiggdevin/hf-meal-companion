@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   user: "user-a", pilot: true, composite: false, updates: [] as Record<string, unknown>[],
   fake: null as unknown as ReturnType<typeof import("@/tests/helpers/user-stores-fake").makeStoresFake>,
 }));
+vi.mock("@/lib/server/list-people", () => ({ listRole: async () => ({ host: null, sharedSince: null }) }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => mocks.fake.client }));
 vi.mock("@/lib/server/shopping-rule-marks", () => ({ markShoppingItems: async (_c: unknown, _u: unknown, r: unknown[]) => r }));
 vi.mock("@/lib/server/recipe-access", () => ({

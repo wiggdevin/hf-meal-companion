@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
+import { onList, shownList } from "@/lib/server/shared-list";
 import { deletePeriod, getPeriod, patchPeriod } from "@/lib/shopping/repository";
 import { id, periodPatch, requestId, revision } from "@/lib/shopping/validation";
 import { assertId, HttpError, readJson, enforceRateLimit, requireRecipeUser, noStoreRoute } from "@/app/api/shopping/_route";
@@ -13,13 +13,17 @@ export async function GET(req: Request, context: Context): Promise<Response> {
   return noStoreRoute(async () => {
     const { client, userId } = await requireRecipeUser(req);
     await enforceRateLimit(`shopping-period-item:${userId}`, 60, 60);
-    const body = await getPeriod(client, userId, await periodId(context));
-    if (!body.readComplete && new URL(req.url).searchParams.get("partial") !== "1") {
-      throw new HttpError(503, "shopping_unavailable", "Shopping is unavailable. Try again shortly.");
-    }
-    return { ...body, lines: await markShoppingItems(client, userId, body.lines) };
+    const asker = { client, userId }, listId = await periodId(context);
+    return onList(asker, listId, async (at) => {
+      const body = await getPeriod(at.client, at.ownerId, listId);
+      if (!body.readComplete && new URL(req.url).searchParams.get("partial") !== "1") {
+        throw new HttpError(503, "shopping_unavailable", "Shopping is unavailable. Try again shortly.");
+      }
+      return shownList(asker, at, body);
+    });
   });
 }
+// A list is renamed and deleted by its owner alone, so these two do not look for a shared one.
 export async function PATCH(req: Request, context: Context): Promise<Response> {
   return noStoreRoute(async () => {
     const { client, userId } = await requireRecipeUser(req);

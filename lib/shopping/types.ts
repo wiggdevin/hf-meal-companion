@@ -12,6 +12,9 @@ export type ShoppingPeriod = {
   budgetAmount: number | null; currency: string | null; locale: string | null;
   lockMode: "none" | "ingredients" | "available_quantities";
   title?: string | null; updatedAt?: string; planRevision: number; revision: number;
+  /** Others shop from it too: the list is this account's, or somebody else's. `aside`: a list of their own of somebody who shops
+   * from somebody else's. It opens only when they pick it. */
+  shared?: "mine" | "theirs" | "aside";
 };
 export type IngredientIdentity = {
   foodRefId: string | null; foodDbId?: string | null; catalogFoodRevisionId: number | null;

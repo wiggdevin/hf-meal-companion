@@ -38,6 +38,7 @@ const KEPT_ITEMS = [
     + "for our bookkeeping. They hold no name, email address or card number. Stripe also keeps its own record of you and your payments.",
   "Reports other people sent about your Community profile or what you shared there, what was decided, and the results of safety checks. What you shared is deleted.",
   "What somebody else already copied from you, such as a workout or a recipe they saved.",
+  "Foods you put on somebody else\u2019s shopping list. They belong to that list.",
   "If an email to you could not be delivered or was marked as spam: a scrambled form of your address, so we do not write to it again.",
   "Copies on another phone or browser where you signed in. We can only clear the one you use to delete your account.",
   "If you connected Oura or signed in with Google: the permission you gave there. We delete our side of it and do not cancel it there.",
@@ -78,6 +79,8 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         If you buy a membership, it keeps what you bought, your payments and which emails we sent you about it.
         If the link of a campaign or a partner brought you, it keeps which one.
         The person who pays for a household sees part of the email address of each member, and nothing they do in the app.
+        If you share your shopping list, the people on it see your lists, the store you picked and part of your email address.
+        If you shop from somebody else&rsquo;s list, they see what you add and tick there, the store you pick for it and part of your email address.
       </p>
       <p className={CAPTION}>
         Other members of Community can see your profile there and what you share. If somebody reports a post, a comment or

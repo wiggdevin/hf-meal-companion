@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type DbRow, expectJson as j, jsonReq, makeFakeSupabase } from "./_helpers";
 const mocks = vi.hoisted(() => ({ requireUser: vi.fn(), limit: vi.fn() }));
+vi.mock("@/lib/server/list-people", () => ({ listRole: async () => ({ host: null, sharedSince: null }) }));
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()),
   requireUser: mocks.requireUser }));
 vi.mock("@/lib/server/ratelimit", () => ({ enforceRateLimit: mocks.limit }));

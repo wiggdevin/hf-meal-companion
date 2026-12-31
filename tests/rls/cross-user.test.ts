@@ -20,6 +20,7 @@ const SERVER_ONLY_TABLES = [
   ["partner_referrals", "partner_ref"], ["billing_refund_requests", "charge_ref"],
   ["households", "id"], ["household_members", "user_id"], ["household_invitations", "secret_hash"],
   ["household_grants", "resource"], ["household_grant_log", "event"],
+  ["shopping_list_people", "joined_at"], ["shopping_list_links", "secret_hash"],
 ] as const;
 const must = <T>(res: { data: T; error: unknown }) => { expect(res.error).toBeNull(); return res.data; };
 const forbidden = (res: { data: unknown; error: { message?: string } | null }) =>
