@@ -1,8 +1,9 @@
-/** POST /api/shopping/receipts: reads one photo of a receipt, deletes the photo, and answers with lines to check. PUT saves the checked lines. GET lists what was saved. */
+/** POST /api/shopping/receipts: reads one photo of a receipt, deletes the photo, and answers with lines to check. PUT saves the checked lines. GET lists what was saved. PATCH shares all of it, or stops that. */
 import { z } from "zod";
 import { MEDIA_PATH } from "@/lib/capture/types";
 import { adminClient } from "@/lib/server/admin";
 import { assertReceiptScanEnabled, dayOf, draftReceipt, listReceipts, ReceiptBody, saveReceipt } from "@/lib/server/receipts";
+import { assertSharedPricesEnabled, shareReceipts } from "@/lib/server/shared-prices";
 import { enforceRateLimit, noStoreRoute, readJson, requireRecipeUser, requireUser, NO_STORE } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,4 +34,12 @@ export const GET = (req: Request) => noStoreRoute(async () => {
   const { userId, client } = await requireUser(req);
   await enforceRateLimit(`receipts:list:${userId}`, 30, 60);
   return { receipts: await listReceipts(client, userId) };
+});
+/** Stopping works for everybody and at any time. */
+export const PATCH = (req: Request) => noStoreRoute(async () => {
+  const { userId } = await requireUser(req);
+  await enforceRateLimit(`receipts:share:${userId}`, 20, 60);
+  const { shared } = await readJson(req, z.strictObject({ shared: z.boolean() }), 256);
+  if (shared) { await requireRecipeUser(req); assertReceiptScanEnabled(); assertSharedPricesEnabled(); }
+  return { shared, foods: await shareReceipts(userId, null, shared) };
 });

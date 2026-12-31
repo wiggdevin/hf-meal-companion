@@ -26,6 +26,8 @@ export type AverageEstimate = {
   single: string[];
   /** Some of it is from the monthly prices, and some from the older produce tables. */
   monthly: boolean; produce: boolean;
+  /** What each priced line costs on average, by the key of its food. */
+  rows: { key: string; usd: number }[];
 };
 
 const POUND = 453.592;
@@ -99,7 +101,8 @@ export function estimateList(lines: readonly AverageLine[], prices: AveragePrice
   });
   const names = (rows: typeof found) => rows.map((row) => row.name);
   return { total: found.reduce((sum, row) => sum + row.usd, 0) * ((level ?? 100) / 100), priced: names(found.filter((f) => f.food)), unpriced: names(found.filter((f) => !f.food && isFood(f.name))),
-    single: names(found.filter((f) => f.bought && !f.bought.known)), monthly: found.some((f) => f.food && isMonthly(f.food)), produce: found.some((f) => f.food && !isMonthly(f.food)) };
+    single: names(found.filter((f) => f.bought && !f.bought.known)), monthly: found.some((f) => f.food && isMonthly(f.food)), produce: found.some((f) => f.food && !isMonthly(f.food)),
+    rows: found.flatMap((f) => (f.food ? [{ key: f.food.key, usd: f.usd }] : [])) };
 }
 /** Foods only: a list also holds paper towels. */
 export const isFood = (name: string): boolean => !isHousehold(name);

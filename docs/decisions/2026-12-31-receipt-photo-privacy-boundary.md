@@ -30,8 +30,8 @@ to pay nobody for prices. A photo of a receipt is how a person adds them.
    Shopping access. Removing overwrites the foods, prices, store, state and day. An empty mark with the times
    and a fingerprint stays, so that a late repeat does not bring the receipt back. Backups keep their own time.
 
-Showing prices to other people is not part of this. It needs its own opt-in, at least three different people
-behind a price, and its own review.
+Showing prices to other people is not part of this. It has its own yes from the person, and its own rules:
+`2026-12-31-shared-store-prices.md`.
 
 ## Accepted risk
 

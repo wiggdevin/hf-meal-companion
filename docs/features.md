@@ -422,3 +422,6 @@ comparison, made from what its users paid. One photo is read once and deleted, t
 lines, and only food names, prices, sizes, the store, the US state and the day are kept, on that
 account alone. Each line can stand next to the published US average for the food. Prices from the
 Kroger API are never part of it. Boundary: `docs/decisions/2026-12-31-receipt-photo-privacy-boundary.md`.
+From receipts the server can say what the list costs about at each store nearby: from the person's own,
+and, when `SHARED_PRICES_ENABLED` is set, from what at least three others share. Sharing is a choice, off
+by itself, and can be stopped at any time. Rules: `docs/decisions/2026-12-31-shared-store-prices.md`.

@@ -588,6 +588,10 @@
     "test": "tests/tenancy/admin-price-book.test.ts",
     "via": "@/app/api/shopping/prices/route"
   },
+  "lib/server/shared-prices.ts": {
+    "test": "tests/tenancy/admin-shared-prices.test.ts",
+    "via": "@/app/api/shopping/compare/route"
+  },
   "lib/server/support/intake.ts": {
     "test": "tests/tenancy/admin-support-cases.test.ts",
     "via": "@/app/api/feedback/route"
