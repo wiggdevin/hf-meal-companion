@@ -341,11 +341,11 @@
       "ownerModule": "lib/store.ts:1",
       "entryPoints": {
         "ui": "components/today/DayCard.tsx:1, components/MealCardActions.tsx:21 -> lib/store.ts:1 (day_overrides / plan_days sync op)",
-        "dash": "none",
+        "dash": "lib/coach/actions/set-day-type.ts:1 -> lib/coach/apply-day-type.ts:1 (day type), lib/coach/actions/mark-eaten.ts:1 (ticks: see its own row)",
         "mcp": "none",
         "native": "none"
       },
-      "dashActionKinds": [],
+      "dashActionKinds": ["set_day_type"],
       "dashInteractiveBlocks": [],
       "mcpTools": [],
       "accountScopeAndAuth": "requireUser (app/api/sync/ops/route.ts:150); RLS apply_sync_op",
@@ -354,10 +354,10 @@
       "confirmation": "none",
       "idempotencyKey": "yes (app/api/sync/ops/route.ts:104 op_id)",
       "revisionOrStalenessCheck": "none",
-      "undo": "none",
+      "undo": "Dash: yes (lib/coach/apply-day-type.ts undoDayType; a day that was set since stays); UI: none",
       "policyOrAllergyCheckAtExecution": "none",
       "offlineBehaviour": "Persists locally and queues day_overrides / plan_days op in IDB outbox",
-      "existingTest": "tests/today/day-type-toggle.test.tsx, tests/today/count-logged.test.ts",
+      "existingTest": "tests/coach/day-type.test.ts, tests/today/day-type-toggle.test.tsx, tests/today/count-logged.test.ts",
       "authorityClass": "direct request"
     },
     {

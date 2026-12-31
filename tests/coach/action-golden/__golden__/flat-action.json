@@ -33,6 +33,10 @@
     "date": {
       "type": "string"
     },
+    "dayAs": {
+      "description": "Allowed values: \"rest\", \"training\", \"schedule\"; \"\" means absent.",
+      "type": "string"
+    },
     "dayType": {
       "description": "Allowed values: \"training\", \"rest\", \"both\"; \"\" means absent.",
       "type": "string"
@@ -173,7 +177,8 @@
         "set_meal_times",
         "plan_meals",
         "set_reminder",
-        "delete_reminder"
+        "delete_reminder",
+        "set_day_type"
       ],
       "type": "string"
     },

@@ -31,5 +31,6 @@
   "set_meal_times",
   "plan_meals",
   "set_reminder",
-  "delete_reminder"
+  "delete_reminder",
+  "set_day_type"
 ]

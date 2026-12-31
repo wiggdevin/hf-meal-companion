@@ -69,6 +69,10 @@ const BINDINGS: Bindings = {
     apply: (a, ctx) => online((m, acc) => m.applyAddToShoppingList(a, { ...ctx, account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoAddToShoppingList(t, acc)),
   },
+  set_day_type: {
+    apply: (a, ctx) => online((m, acc) => m.applyDayType(a, acc), ctx.account),
+    undo: (t) => online((m, acc) => m.undoDayType(t, acc)),
+  },
   skip_slot: { apply: applySkipSlot, undo: undoSkipSlot },
   restore_slot: { apply: applyRestoreSlot, undo: undoSkipSlot },
   set_shopping_focus: {

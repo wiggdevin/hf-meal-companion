@@ -170,6 +170,18 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Added eggs and oat milk to your list.", "actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
     ] },
   },
+  set_day_type: {
+    prompt: { rank: 44, lines: [
+      "  set_day_type { date, stringArgs: [dayAs] } — makes one date a \"rest\" or a \"training\" day for the food:",
+      "    its calories and meal times follow. \"schedule\" puts the date back on their usual days. One action",
+      "    for each date. For \"every Sunday\" it is update_profile with trainingWeekdays. A planned workout",
+      "    stays on that day; to move it, use move_workout. Name no calories: the card has them.",
+    ] },
+    example: { rank: 94, lines: (ctx) => [
+      '  User: "I am not training today, make it a rest day"',
+      `  Final: { "kind": "final", "text": "Set today as a rest day. Your food follows.", "actions": [{ "kind": "set_day_type", "date": "${ctx.today}", "stringArgs": ["rest"] }] }`,
+    ] },
+  },
   skip_slot: {
     prompt: { rank: 45, lines: [
       "  skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.",

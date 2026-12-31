@@ -453,6 +453,27 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a28d",
+      "flagged": [],
+      "kind": "set_day_type",
+      "date": "2026-09-21",
+      "dayAs": "rest",
+      "workout": "Upper Body"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a28e",
+      "flagged": [],
+      "kind": "set_day_type",
+      "date": "2026-09-21",
+      "dayAs": "schedule"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "a29",
       "flagged": [],
       "kind": "move_workout",

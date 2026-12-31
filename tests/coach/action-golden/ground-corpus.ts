@@ -66,6 +66,7 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_targets", dayType: "both", kcal: 2100, proteinG: null },
   { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] },
   { kind: "set_shopping_focus", on: true, days: 10 }, { kind: "set_shopping_focus", on: false },
+  { kind: "set_day_type", date: "2026-09-21", dayAs: "rest" }, { kind: "set_day_type", date: "2026-09-21", dayAs: "schedule" },
   { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22" }], everyWeek: true }, { kind: "move_workout", moves: [{ from: "2026-09-22", to: "2026-09-23" }] },
   { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", workout: "Upper Body", everyWeek: true, changes: [{ remove: "Leg press" }] },
   { kind: "log_workout", name: "run", minutes: 30, distance: "3 mi", effort: 6 }, { kind: "log_workout", name: "Leg day", at: "7 am", minutes: 45, sport: "strength" }, { kind: "log_workout", name: "Leg day" },
