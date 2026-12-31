@@ -52,7 +52,7 @@ const LAST_LINE_BYTES = 6_000;
 export async function downloadEverything(h: AccountHandle, deps: DownloadDeps = {}): Promise<void> {
   const res = await accountFetch(h, "/api/export?kind=all", {}, { fetchImpl: deps.fetchImpl });
   if (!res.ok) throw new Error(`export failed with ${res.status}`);
-  const blob = await accountBlob(h, res), end = await blob.slice(-LAST_LINE_BYTES).text();
+  const blob = await accountBlob(h, res), end = await accountText(h, new Response(blob.slice(-LAST_LINE_BYTES)));
   const missing = (JSON.parse(`{${end.slice(end.lastIndexOf("\n") + 1)}`) as { missing: string[] }).missing.join(", ");
   save(blob, `${APP_NAME.toLowerCase()}-my-data.json`, deps);
   if (missing) throw new IncompleteExport(missing);
