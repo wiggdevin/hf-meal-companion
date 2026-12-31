@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { markedKitchen } from "@/lib/server/at-home";
 import { addTypedStock } from "@/lib/server/kitchen-add";
 import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
-import { listPantry, putPantry } from "@/lib/shopping/repository";
+import { putPantry } from "@/lib/shopping/repository";
 import { MAX_QUICK_ITEMS } from "@/lib/shopping/quick-add";
 import { pantryDraft, requestId, revision } from "@/lib/shopping/validation";
 import { readJson, enforceRateLimit, requireRecipeUser, noStoreRoute } from "@/app/api/shopping/_route";
@@ -14,7 +15,7 @@ export async function GET(req: Request): Promise<Response> {
   return noStoreRoute(async () => {
     const { client, userId } = await requireRecipeUser(req);
     await enforceRateLimit(`shopping-pantry:${userId}`, 60, 60);
-    return { items: await markShoppingItems(client, userId, await listPantry(client, userId)) };
+    return { items: await markedKitchen(client, userId) };
   });
 }
 export async function PUT(req: Request): Promise<Response> {
