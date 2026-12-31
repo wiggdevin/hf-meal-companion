@@ -2,16 +2,19 @@
 import { useMemo, useState, type ReactNode, type Ref } from "react";
 import Training from "@/components/jados/Training";
 import Button from "@/components/ui/Button";
+import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
 import ListRow from "@/components/ui/ListRow";
 import type { AccountHandle } from "@/lib/device/account";
 import type { Workout } from "@/lib/health/workouts";
 import { loggedOnly } from "@/lib/training/logged";
 import { PROGRAM_LIBRARY, type ProgramTemplate } from "@/lib/training/program-library";
+import { exerciseKey } from "@/lib/training/shared";
 import { finishedSessions } from "@/lib/training/trained";
 import ActivityShares from "../ActivityShares";
 import { CoachingRow } from "../coach/CoachCorner";
 import EndurancePlan from "../EndurancePlan";
+import HistoryButton from "../HistoryButton";
 import NutritionReview from "../NutritionReview";
 import PrivateTracks from "../PrivateTracks";
 import RecentSessions from "../RecentSessions";
@@ -20,12 +23,22 @@ import Routines from "../Routines";
 import type { DistanceKind, TrainingStore, TrainingView } from "../store";
 import StrengthProgram from "../StrengthProgram";
 import TrainingInsights from "../TrainingInsights";
-import { BtnRow, equipLabel, MovementArt, preferredDistance, Stack } from "../ui";
+import { BtnRow, equipLabel, LIST_CLS, MovementArt, preferredDistance, Stack } from "../ui";
 
 /** A closed row. What is in it reads nothing until it is opened, and from then on it stays, with whatever is being typed in it. */
 function Row({ title, children }: { title: string; children: () => ReactNode }) {
   const [open, setOpen] = useState(false), [was, setWas] = useState(false);
   return <Disclosure title={title} variant="row" divider open={open} onOpenChange={(next) => { setOpen(next); setWas(true); }} bodyClassName="flex flex-col gap-4 pb-5 pt-1">{was && children()}</Disclosure>;
+}
+const LISTED = 5;
+/** The runs, and every exercise of the sessions that this phone knows, the last one done first. Each opens its own history. */
+function ByExercise({ view }: { view: TrainingView }) {
+  const done = finishedSessions(view.sessions ?? [], view.recent).reverse(), names = new Map<string, string>();
+  for (const x of done.flatMap((d) => d.exercises ?? [])) if (!names.has(exerciseKey(x))) names.set(exerciseKey(x), x);
+  const rows = [...(done.some((d) => d.kind === "run") ? [null] : []), ...names.values()].map((x) => <li key={x ?? ""}>
+    <HistoryButton exercise={x} className="w-full break-words py-2 text-body text-charcoal">{x ?? "Runs"}</HistoryButton></li>), more = rows.length - LISTED;
+  return rows.length === 0 ? null : <CardFrame as="section" size="sm" title="Records by exercise"><ul className={LIST_CLS}>{rows.slice(0, LISTED)}</ul>
+    {more > 0 && <Disclosure title={`${more} more`} variant="row"><ul className={LIST_CLS}>{rows.slice(LISTED)}</ul></Disclosure>}</CardFrame>;
 }
 /** Everything that is not this week's plan, behind one row. */
 export default function MoreTraining({ h, store, view, workouts, tz, runningId, onRace, startLift, problem, onStart, onLog, onProgram, onHelp, onOpenSession }: {
@@ -44,7 +57,7 @@ export default function MoreTraining({ h, store, view, workouts, tz, runningId, 
         <Button className="self-start" onClick={onHelp}>Help me pick</Button><Training /><StrengthProgram store={store} tz={tz} /></>}</Row>
       <Routines store={store} tz={tz} shown={open} />
       <Row title="Runs and rides">{() => <><Button className="self-start" onClick={onRace}>Train for a race</Button><EndurancePlan store={store} tz={tz} /><PrivateTracks h={h} /><ActivityShares h={h} /></>}</Row>
-      <Row title="History">{() => <><TrainingInsights view={view} logged={logged} unit={preferredDistance(h)} />
+      <Row title="History">{() => <><TrainingInsights view={view} logged={logged} unit={preferredDistance(h)} /><ByExercise view={view} />
         <RecentSessions view={view} logged={logged} onOpen={onOpenSession} onRetry={() => { void store.sync(true); }} /><NutritionReview h={h} /></>}</Row>
       <div className="border-t border-hairline pt-1"><CoachingRow h={h} /></div></div>
   </Disclosure>;
