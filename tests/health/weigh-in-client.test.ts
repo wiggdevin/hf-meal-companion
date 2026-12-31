@@ -58,10 +58,10 @@ describe("the weight that a weigh-in replaced", () => {
     ["the answer cannot be read", () => new Response("<html>", { status: 200 })],
     ["the server did not save it", () => fail(503)],
   ])("is not told when %s", async (_why, answer) => { expect(await save(answer)).toEqual([]); });
-  it("does not hold the phone when the answer stops halfway", async () => {
+  it("does not hold the phone when the answer stops halfway, and does not send it again", async () => {
     const fetchImpl = vi.fn(async () => new Response(new ReadableStream({ start() { /* never ends */ } }), { status: 200 }));
     expect(await saveWeighIn(DATE_SEP, 170, { fetchImpl, tz: TZ, timeoutMs: 20 })).toBeNull();
-    expect(await readPendingWeighIns(account())).toHaveLength(1);
+    expect(await readPendingWeighIns(account())).toEqual([]);
   });
 });
 

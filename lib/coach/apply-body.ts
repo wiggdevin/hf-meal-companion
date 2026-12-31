@@ -165,16 +165,21 @@ export async function undoLogWater(token: WaterToken): Promise<void> {
   if (typeof token.after !== "number") throw new Error("This water entry can no longer be undone here. Edit the count on Today.");
   if (!await undoAddedCups(token.date, token.cups, token.after, token.afterRev)) throw new Error("Water has changed since, so Undo left it alone.");
 }
-export async function applyLogWeight(action: WeightAction, ctx: Pick<ApplyContext, "tz" | "now" | "fetchImpl">): Promise<ApplyResult | PartialTargetApplyResult> {
+export async function applyLogWeight(action: WeightAction, ctx: Pick<ApplyContext, "tz" | "now" | "fetchImpl" | "again">): Promise<ApplyResult | PartialTargetApplyResult> {
   const date = actionDate(action.date, ctx);
   if (!date) return { status: "failed", reason: "Could not read that weight date." };
   const targetDate = targetDayFor(ctx.now ?? new Date()), lb = action.kg * LB_PER_KG, store = loadStore(), targets = targetBasis();
-  let previousLb = getDay(date)?.weightLb ?? null;
+  const here = getDay(date)?.weightLb ?? null, same = (a: number | null, b: number) => a !== null && lbToKg(a) === lbToKg(b);
+  // The page closed before this card kept its Undo. The phone shows the card's own weight, so it does not know the one from before.
+  const unknown = !!ctx.again && same(here, lb);
+  let previousLb = unknown ? null : here;
   const predecessor = isProfileComplete(store.settings) ? targetPredecessorFor(store.settings, ctx, targetDate) : undefined;
-  const waited = (await readPendingWeighIns(accountHandle())).some((e) => e.request.localDate === date);
+  const queued = (await readPendingWeighIns(accountHandle())).filter((e) => e.request.localDate === date), waited = queued.length > 0;
+  // Not an Undo that waits, which goes only over what it has seen, and not this card's own first try.
+  const newer = queued.some((e) => !e.request.over && !(unknown && same(e.request.lb, lb)));
   const saved = await saveMorningWeight(date, lb, () => {}, { tz: ctx.tz, fetchImpl: ctx.fetchImpl, targetDate, detailed: true, predecessor,
     // Another phone can have logged a weight for that day, which this one does not have. A weight of this phone that still waited is newer than what the server had.
-    onReplaced: (was) => { if (!waited && (previousLb === null || lbToKg(previousLb) !== lbToKg(was))) previousLb = was; } });
+    onReplaced: (was) => { if (!newer && !same(previousLb, was) && !(unknown && same(was, lb))) previousLb = was; } });
   if (!saved.ok) return { status: "failed", reason: saved.reason };
   const token: WeightToken = {
     kind: "log_weight", date, previousLb, lb, choices: targetChoices(), targets, made: "partial" in saved ? undefined : loadStore().settings.activeTargetProfile?.id, tz: ctx.tz, fetchImpl: ctx.fetchImpl,
