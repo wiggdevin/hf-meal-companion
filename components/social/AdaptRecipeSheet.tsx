@@ -93,7 +93,7 @@ export default function AdaptRecipeSheet({
   usePhoneRuleInputs();
   const avoids = phoneAvoids();
   const ingredients = useMemo(() => holdLocalAvoids(preview?.ingredients ?? [], avoids), [preview, avoids]);
-  const afterMacros = useMemo(() => computeAfterMacros(ingredients, choices), [ingredients, choices]);
+  const afterMacros = useMemo(() => computeAfterMacros(ingredients, choices, preview?.servings), [ingredients, choices, preview]);
   const changes = useMemo(() => ingredients.flatMap((ing) => {
     const ch = choices.get(ing.seq);
     if (ch?.action === "omit") return [`Leave out ${ing.name}`];
@@ -162,7 +162,7 @@ export default function AdaptRecipeSheet({
             <section className="flex flex-col gap-2" aria-label="Per serving">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="m-0 text-caption font-semibold text-charcoal">Per serving</h3>
-                <span className="text-tiny text-muted">1 serving · from @{preview.creator.handle}</span>
+                <span className="text-tiny text-muted">{preview.servings === 1 ? "1 serving" : `Makes ${preview.servings} servings`} · from @{preview.creator.handle}</span>
               </div>
               <div className="flex gap-2">
                 <MacroCell label="Before" macros={preview.before} />

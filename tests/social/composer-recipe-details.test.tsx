@@ -64,6 +64,32 @@ describe("recipe details on a post that is not a recipe", () => {
     expect(sent).toHaveLength(0);
   });
 
+  it("sends the servings, one step for each line, and whose recipe it is", async () => {
+    const { sent, onPublished } = await openTip();
+    type("Servings", "4");
+    type("Steps, one per line (optional)", "1. Rinse the rice\n\n- Simmer for 12 minutes\n  Serve ");
+    type("Recipe from", "Grandma's notebook");
+    type("Link", "recipes.example/rice");
+    publish();
+    await waitFor(() => expect(onPublished).toHaveBeenCalledTimes(1));
+    expect(sent[0].recipePayload).toMatchObject({
+      servings: 4, steps: ["Rinse the rice", "Simmer for 12 minutes", "Serve"],
+      credit: { name: "Grandma's notebook", url: "https://recipes.example/rice" },
+    });
+  });
+
+  it.each([
+    ["Servings", "0", "a whole number from 1 to 50"], ["Servings", "2.5", "a whole number from 1 to 50"],
+    ["Steps, one per line (optional)", Array(26).fill("Stir").join("\n"), "room for 25 steps"], ["Steps, one per line (optional)", "a".repeat(401), "room for 25 steps"],
+    ["Link", "http://recipes.example", "starts with https://"], ["Link", "javascript:alert(1)", "starts with https://"],
+  ])("says what is wrong with %s, and does not publish (%#)", async (label, value, message) => {
+    const { sent } = await openTip();
+    type(label, value);
+    publish();
+    expect((await screen.findByRole("alert")).textContent).toContain(message);
+    expect(sent).toHaveLength(0);
+  });
+
   it("sends no recipe when the panel is opened and left empty", async () => {
     const { sent, onPublished } = await openTip();
     publish();
