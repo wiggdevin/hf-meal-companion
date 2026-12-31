@@ -13,7 +13,9 @@ import { keepIntervalState, type IntervalTimerState } from "@/lib/training/devic
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { PROGRAM_LIBRARY, type ProgramTemplateId } from "@/lib/training/program-library";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
+import { allowTone } from "@/lib/training/tone";
 import { todayIso } from "@/lib/settings/date";
+import { FakeContext, useFakeMusic } from "@/tests/fixtures/fake-music";
 
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const btn = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -111,6 +113,16 @@ describe("MovementStage and IntervalTimer", () => {
     it("stays where it is while it is paused, and Next phase counts from the tap", async () => {
       await start(); tap("Pause timer"); await back(180); expect(shown()).toBe("WORK0:39Round 1 of 3");
       tap("Resume timer"); tap("Next phase"); expect(shown()).toBe("REST0:20Round 1 of 3");
+    });
+    it("has a tone for each change that comes on time, another at the end, and none for a tap or for a time that is gone", async () => {
+      useFakeMusic(); const [ONE, LAST] = [[880], [880, 1109, 1319]], heard = () => FakeContext.notes.splice(0);
+      try {
+        allowTone(bind()); await start(true); expect(heard()).toEqual([]);
+        await back(5); expect(heard()).toEqual(ONE); await back(45); expect(heard()).toEqual(ONE); await back(45.6); expect(heard()).toEqual([]);
+        await back(115); expect([shown(), heard()]).toEqual(["REST0:10Round 2 of 3", []]);
+        await back(125); expect(heard()).toEqual(ONE); await back(165.4); expect([shown(), heard()]).toEqual(["DONE0:403 rounds", LAST]);
+        tap(/^Start/); for (let i = 0; i < 6; i += 1) tap("Next phase"); await back(166); expect([shown(), heard()]).toEqual(["DONE0:403 rounds", []]);
+      } finally { vi.unstubAllGlobals(); }
     });
     it("goes on from now when the phone's clock was set back", async () => {
       vi.useFakeTimers({ toFake: ["Date", "performance"] }); vi.setSystemTime(NOON); await start();
