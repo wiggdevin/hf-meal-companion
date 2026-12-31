@@ -1,16 +1,19 @@
 import { z } from "zod";
-import { readPantryRows, readRecallAlerts } from "@/lib/server/recall-alerts";
+import { readBoughtRows, readOwnFoodReports, readPantryRows, readRecallAlerts } from "@/lib/server/recall-alerts";
 import type { RecallRowInput } from "@/lib/shopping/recall-alerts";
 import { getPeriod } from "@/lib/shopping/repository";
 import { HttpError, enforceRateLimit, requireRecipeUser, noStoreRoute } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const Query = z.object({ periodId: z.uuid().optional() });
+const Query = z.object({ periodId: z.uuid().optional(), of: z.literal("foods").optional() });
+/** The reports on the lines of one list and on the kitchen, or with `of=foods` on what the person ate or saved. */
 export const GET = (req: Request) => noStoreRoute(async () => {
   const { client, userId } = await requireRecipeUser(req);
   await enforceRateLimit(`shopping-recalls:${userId}`, 60, 60);
-  const parsed = Query.safeParse({ periodId: new URL(req.url).searchParams.get("periodId") ?? undefined });
-  if (!parsed.success) throw new HttpError(400, "invalid_request", "periodId must be a period id.");
+  const asked = new URL(req.url).searchParams;
+  const parsed = Query.safeParse({ periodId: asked.get("periodId") ?? undefined, of: asked.get("of") ?? undefined });
+  if (!parsed.success) throw new HttpError(400, "invalid_request", "periodId must be a period id, and of can only be foods.");
+  if (parsed.data.of) return { foods: await readOwnFoodReports(client, userId) };
   const rows: RecallRowInput[] = [];
   let periodId: string | null = null;
   if (parsed.data.periodId) {
@@ -20,6 +23,6 @@ export const GET = (req: Request) => noStoreRoute(async () => {
     // A line counts by its food record. A food that the person typed or renamed has none, so no report is matched to it.
     rows.push(...lines.map((l) => ({ kind: "line" as const, id: l.id, identity: l.identity })));
   }
-  rows.push(...await readPantryRows(client, userId));
+  rows.push(...(await Promise.all([readPantryRows(client, userId), readBoughtRows(client, userId)])).flat());
   return { periodId, alerts: await readRecallAlerts(client, rows) };
 });
