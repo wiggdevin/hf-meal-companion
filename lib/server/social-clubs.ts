@@ -241,15 +241,32 @@ export async function joinClub(admin: SupabaseClient, viewerProfileId: string, c
   if (!found) throw clubNotFound();
   return found;
 }
+/** Takes someone out of a club and its challenges. The challenges come first: who is half out must not be seen in one by the others. */
 export async function leaveClub(admin: SupabaseClient, viewerProfileId: string, clubId: string): Promise<{ clubId: string }> {
-  await mustOk(soc(admin, "club_members").delete().eq("club_id", clubId).eq("profile_id", viewerProfileId), "Could not leave club.");
   const clubChallenges = await socAll<{ id: string }>(admin, "challenges",
     (q) => q.select("id").eq("club_id", clubId).order("id"), "Could not clean up club challenge memberships.");
   for (const batch of chunk(clubChallenges.map((c) => c.id), IN_CHUNK_SIZE)) {
     await mustOk(soc(admin, "challenge_participants").delete().in("challenge_id", batch).eq("profile_id", viewerProfileId),
       "Could not clean up club challenge memberships.");
   }
+  await mustOk(soc(admin, "club_members").delete().eq("club_id", clubId).eq("profile_id", viewerProfileId), "Could not leave club.");
   return { clubId };
+}
+/** After a block, each of the two is out of the other's clubs and challenges. Those are closed to them from then on, so they could not
+ *  leave them any more, while the people inside would still see their name and what they show. */
+export async function partClubTies(admin: SupabaseClient, a: string, b: string): Promise<void> {
+  const pair = [a, b], failed = "The block is saved, but not everything could be cleaned up. Block them again.", other = (id: string) => (id === a ? b : a);
+  const [clubs, challenges] = await Promise.all([
+    socAll<{ id: string; creator_profile_id: string }>(admin, "clubs", (q) => q.select("id,creator_profile_id").in("creator_profile_id", pair).order("id"), failed),
+    socAll<{ id: string; created_by: string }>(admin, "challenges", (q) => q.select("id,created_by").in("created_by", pair).order("id"), failed)]);
+  for (const owner of pair) {
+    for (const batch of chunk(challenges.filter((c) => c.created_by === owner).map((c) => c.id), IN_CHUNK_SIZE)) {
+      await mustOk(soc(admin, "challenge_participants").delete().in("challenge_id", batch).eq("profile_id", other(owner)), failed);
+    }
+    const inside = await socByKeys<{ club_id: string }>(admin, "club_members", clubs.filter((c) => c.creator_profile_id === owner).map((c) => c.id), (q, ids) =>
+      q.select("club_id").in("club_id", ids).eq("profile_id", other(owner)), failed);
+    for (const { club_id } of inside) await leaveClub(admin, other(owner), club_id);
+  }
 }
 export async function createChallenge(admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string },
   input: { clubId: string; title: string; summary?: string; metricKind: ChallengeMetricKind; startsOn: string; endsOn: string;

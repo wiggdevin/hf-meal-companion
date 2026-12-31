@@ -196,6 +196,7 @@ describe("the page of a club", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide, report or block @peer_chef" }));
     fireEvent.click(screen.getByRole("button", { name: "Block" }));
     await screen.findByTestId("clubs-panel");
+    expect(await screen.findByText("You blocked @peer_chef and left Austin Tempo Runners.")).toBeTruthy();
     expect(window.location.search).toBe("");
   });
 

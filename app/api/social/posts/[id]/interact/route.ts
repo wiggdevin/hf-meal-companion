@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { partClubTies } from "@/lib/server/social-clubs";
 import { interactWithPost } from "@/lib/server/social-store";
 import { enforceRateLimit, type IdContext, parseUuid, readJson, readySocial, requireUser, socialRun } from "../../../_social-route";
 
@@ -21,5 +22,7 @@ export const POST = (req: Request, ctx: IdContext): Promise<Response> => socialR
   const postId = parseUuid((await ctx.params).id, "post id");
   const social = await readySocial(req, auth);
   const input = await readJson(req, interactSchema, 8192);
-  return interactWithPost(social.admin, social.client, social, postId, input);
+  const done = await interactWithPost(social.admin, social.client, social, postId, input);
+  if (typeof done.blockedProfileId === "string") await partClubTies(social.admin, social.publicProfileId, done.blockedProfileId);
+  return done;
 });

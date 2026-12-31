@@ -467,8 +467,9 @@ export default function CommunityWorkspace() {
       setFollowing(publicProfileId, false); setBlockChanges((n) => n + 1);
       if (filter.person) updateFilter({});
       // The club of a blocked person is closed to the viewer.
-      if (filter.club && feed.club?.creatorHandle === handle) updateFilter({ section: "clubs" });
-      setDone({ msg: `You blocked @${handle}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
+      const theirClub = filter.club && feed.club?.creatorHandle === handle ? feed.club : null;
+      if (theirClub) updateFilter({ section: "clubs" });
+      setDone({ msg: `You blocked @${handle}${theirClub?.joined ? ` and left ${theirClub.name}` : ""}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
     });
   };
   const onBlock = (post: SocialPostView) => block(post.author, () => interactPost(post.id, { action: "block" }));
