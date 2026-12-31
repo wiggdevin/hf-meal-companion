@@ -42,8 +42,11 @@ const LEFT_OUT_BEFORE = new RegExp("(?:^| )(?:(?:no|without)(?: \\S+){1,3} (?:or
 const LEFT_OUT_AFTER = /^(?:free|levels?|intake|cravings?)\b|^(?:(?:and|or) (?:(?!(?:is|are|was|were|because|since|as|so|but|while|when)\b)\S+ ){1,4})?(?:is|are)(?: both| all| already| still| now)* on your avoid list\b/;
 /** These say no by themselves, also with a "not" in them. */
 const NOT_OFFERED = /(?:^| )(?:blood|you (?:do not|dont|never) (?:eat|want|like)|i (?:will not|wont|cannot|cant|did not|didnt) (?:suggest|offer|use|add|include|pick))(?: (?:you|the|any|your))*$/;
+/** "I swapped the paella for rice" takes it away. "I swapped rice for paella" and "I swapped the paella in" bring it. */
+const TAKEN_AWAY: [RegExp, RegExp][] = [[/(?:^| )(?:swap|replac|switch)\S*(?: (?:the|a|an|any|your|that|all))?$/, /^(?:for|with|to|out)\b/], [/(?:^| )(?:take|took|taken|taking)(?: (?:the|a|an|any|your|that|all))?$/, /^out of\b/]];
 /** "Without halloumi", "dairy free", "blood sugar", "halloumi is on your Avoid list": the answer does not offer it. */
-const leftOut = (before: string, after: string) => NOT_OFFERED.test(before) || (!NEGATED.test(`${before} ${after}`) && (LEFT_OUT_BEFORE.test(before) || LEFT_OUT_AFTER.test(after)));
+const leftOut = (before: string, after: string) => NOT_OFFERED.test(before) || (!NEGATED.test(`${before} ${after}`)
+  && (LEFT_OUT_BEFORE.test(before) || LEFT_OUT_AFTER.test(after) || TAKEN_AWAY.some(([first, then]) => first.test(before) && then.test(after))));
 /** "It has no gluten, dairy or soy" says no three times. "No time, so rice or paella" says it once. */
 const LIST = /\b(?:has|contains|made|cooked) (no|without)((?: [^\s.!?;:,()]+){1,2}(?:, [^\s.!?;:,()]+(?: [^\s.!?;:,()]+)?)+),? (?:or|nor) |\b(free (?:of|from))((?: [^\s.!?;:,()]+){1,2}(?:, [^\s.!?;:,()]+(?: [^\s.!?;:,()]+)?)+),? (?:or|and) /gi;
 const eachLeftOut = (text: string) => text.replace(LIST, (_all, no: string | undefined, foods: string | undefined, free: string, others: string) => `${no ?? free}${(foods ?? others).replace(/, /g, ` or ${no ?? free} `)} or `);

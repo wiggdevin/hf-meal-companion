@@ -16,6 +16,7 @@ describe("the avoided foods in the words of an answer", () => {
     ["Alcoholic beverage, wine, table, red", "A glass of wine.", ["wine"]], ["Whey protein powder, vanilla", "A scoop of whey protein.", ["whey protein"]], ["Hot dogs", "Have a hotdog.", ["hotdog"]], ["Kimchi", "Add kim chi.", ["kim chi"]],
     ["Paella", "No problem, rice or paella works.", ["paella"]], ["Paella", "With no time to cook, take sushi or paella.", ["paella"]], ["Paella", "Without an oven, rice or paella is easiest.", ["paella"]],
     ["Paella", "No paella beats this one.", ["paella"]], ["Paella", "There is no reason to avoid paella.", ["paella"]], ["Paella", "Why avoid paella tonight?", ["paella"]], ["Paella", "You can stop avoiding paella.", ["paella"]],
+    ["Paella", "I swapped the rice for paella.", ["paella"]], ["Paella", "I swapped the paella in for the rice.", ["paella"]], ["Paella", "Never swap paella for rice.", ["paella"]],
     ["Paella", "Paella and the satay are great and halloumi is on your Avoid list.", ["paella"]], ["Paella", "Paella and rice work since satay is on your Avoid list.", ["paella"]],
   ])("%s: %s", (name, text, said) => expect(avoidedInText(text, [name])).toEqual(said));
   it.each([
@@ -25,6 +26,7 @@ describe("the avoided foods in the words of an answer", () => {
     ["Dairy", "It has no gluten, dairy or soy."], ["Dairy", "It is free from gluten and dairy."], ["Dairy", "Free from nuts, gluten, and dairy."], ["Paella", "It is made without satay, halloumi or paella."], ["Paella", "This has no satay or paella."],
     ["Paella", "You don't eat paella, so here is rice."], ["Paella", "I won't suggest paella."], ["Paella", "That is why I left out the paella."], ["Paella", "Skip the paella."], ["Paella", "You had paella on Tuesday."], ["Paella", "You logged 350 g of paella."],
     ["Sugar", "Your blood sugar did not rise."], ["Ensure", "Eat 40 g to ensure you get there."], ["Boost", "It gives you a boost."], ["Peppers, jalapeno, raw", "Add red peppers."], ["Cream, sour, cultured", "Have cream of rice."], ["Squash, winter, butternut", "Grill summer squash."],
+    ["Paella", "I swapped the paella for rice."], ["Soy sauce", "Replace soy sauce with coconut aminos."], ["Paella", "I took the paella out of your dinner."],
     ["Goat cheese", "Try goat curry."], ["Cottage cheese", "Try cottage pie."], ["Soy sauce", "Use soy milk."],
     ["Beans", "It can be an easy dinner."], ["Goat", "Go at your own pace."], ["Meat", "Join me at six."], ["Soup", "So up your protein a little."],
   ])("not %s: %s", (name, text) => expect(avoidedInText(text, [name])).toEqual([]));
