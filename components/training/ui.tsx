@@ -16,13 +16,13 @@ import { movementArtSrc } from "@/lib/training/movement-guide";
 import { WEEKDAY_LABELS, WEEKDAY_SHORT, type ProgramDoc } from "@/lib/training/program-builder";
 import { commitProgram, undoProgramCommit, type ProgramUndoReceipt } from "@/lib/training/program-client";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
-import type { Equipment } from "@/lib/training/strength-program";
+import { EQUIPMENT_LABEL, type Equipment } from "@/lib/training/strength-program";
 import { focusAfter } from "./place";
 
 export const H3_CLS = "m-0 text-body font-semibold text-charcoal outline-none";
 export const LIST_CLS = "m-0 flex list-none flex-col divide-y divide-hairline p-0";
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-export const equipLabel = (eq: Equipment) => (eq === "dumbbells" ? "Dumbbells" : "Bodyweight");
+export const equipLabel = (eq: Equipment) => EQUIPMENT_LABEL[eq];
 export const preferredDistance = (h: AccountHandle): DistanceUnit =>
   readTrainingPrefs(h).distanceUnit ?? (loadStore().settings.weightUnit === "kg" ? "km" : "mi");
 export const AccountGate = ({ h, children }: { h: AccountHandle; children: ReactNode }) =>

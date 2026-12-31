@@ -213,6 +213,13 @@ describe("ProgramBuilder 3-step survey and review-before-write", () => {
     await screen.findByText(/Schedule and program restored\. The 3 new routines stay in Routines\./);
     expect(readActiveProgram(h)).toBeNull();
   });
+  it("asks for a gym only where the program has one, and takes its dumbbells for the timed circuits", () => {
+    render(<ProgramBuilder variant="page" h={bind()} />); const kit = () => within(screen.getByRole("group", { name: "Equipment" })).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-pressed") === "true"]);
+    tap("Continue"); tap("Continue"); expect(kit()).toEqual([["Gym", false], ["Dumbbells", true], ["Bodyweight", false]]);
+    tap("Gym"); tap("Review plan"); expect(screen.getByText(/· Gym · Rest built in$/)).toBeTruthy(); expect(screen.getByText(/^Full Body B: Leg press, Barbell overhead press/)).toBeTruthy();
+    for (const name of ["Adjust answers", "Back", "Back"]) tap(name); tap(/Short on time/); tap("Continue"); tap("Continue"); expect(kit()).toEqual([["Bodyweight", false], ["Dumbbells", true]]);
+    tap("Review plan"); expect(screen.getByText(/^Express Circuit A: Goblet squat/)).toBeTruthy();
+  });
   it("keeps the days moved in the review when the answers are adjusted", () => {
     render(<ProgramBuilder variant="page" h={bind()} />);
     const days = () => within(screen.getByRole("group", { name: "Move training days" })).getAllByRole("button", { pressed: true }).map((b) => b.getAttribute("aria-label"));

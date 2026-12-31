@@ -197,7 +197,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
     {!draft.exercise ? <>
       <div className={session.rest ? "lift-stage lift-stage-short" : undefined}>{restPanel}</div>
       {restOfWorkout}
-      <ExercisePicker ref={fields} first={groups.length === 0} onChoose={go} />
+      <ExercisePicker ref={fields} first={groups.length === 0} equipment={readActiveProgram(h)?.equipment} onChoose={go} />
       {refusal && <AlertLine text={refusal.message} />}</>
       : <>
         <MovementStage exercise={draft.exercise} setNumber={num} guide={guide} steps={steps} past={past}

@@ -40,7 +40,7 @@ export default function MoreTraining({ h, store, view, workouts, tz, runningId, 
     <div className="mt-4 flex flex-col">
       <Row title="Programs">{() => <>
         <ul className="m-0 flex list-none flex-col p-0" aria-label="Program library">{PROGRAM_LIBRARY.map((t) => <li key={t.id}><ListRow onClick={() => onProgram(t)} title={t.name}
-          trailing={<MovementArt exercise={t.coverExercise} size="sm" decorative />} meta={t.id === runningId ? "Your program now" : `${t.minutesRange.toLowerCase()} · ${t.equipment.length === 2 ? "Dumbbells or bodyweight" : equipLabel(t.equipment[0])}`} /></li>)}</ul>
+          trailing={<MovementArt exercise={t.coverExercise} size="sm" decorative />} meta={t.id === runningId ? "Your program now" : `${t.minutesRange.toLowerCase()} · ${t.equipment.includes("gym") ? "Gym, dumbbells or bodyweight" : t.equipment.length === 2 ? "Dumbbells or bodyweight" : equipLabel(t.equipment[0])}`} /></li>)}</ul>
         <Button className="self-start" onClick={onHelp}>Help me pick</Button><Training /><StrengthProgram store={store} tz={tz} /></>}</Row>
       <Routines store={store} tz={tz} shown={open} />
       <Row title="Runs and rides">{() => <><EndurancePlan store={store} tz={tz} /><PrivateTracks h={h} /><ActivityShares h={h} /></>}</Row>

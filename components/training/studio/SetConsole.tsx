@@ -7,8 +7,8 @@ import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import type { SetDraft } from "@/lib/training/device-prefs";
 import { clockText, parseFigure, sideText } from "@/lib/training/figures";
-import { LOAD_STEP } from "@/lib/training/progression";
 import { MAX_LOAD } from "@/lib/training/shared";
+import { loadStep } from "@/lib/training/strength-program";
 import { BUSY, checkDraft, ChipGroup, LOAD_LABEL, SetKind } from "../sets";
 import { AlertLine } from "../ui";
 
@@ -48,7 +48,7 @@ export default function SetConsole({ ref, draft, number, rest, past, saving, onC
   const busy = saving ? BUSY : {};
   return <div ref={ref} tabIndex={-1} role="group" aria-label={`Next: ${name}`} className="flex flex-col gap-3 outline-none">
     <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-2">
-      <Stepper label={LOAD_LABEL[draft.kind]} unit={draft.unit} value={draft.load} error={errors.load} step={LOAD_STEP[draft.unit]} max={MAX_LOAD}
+      <Stepper label={LOAD_LABEL[draft.kind]} unit={draft.unit} value={draft.load} error={errors.load} step={loadStep(draft.exercise)[draft.unit]} max={MAX_LOAD}
         less="Less weight" more="More weight" mode="decimal" onChange={(load) => onChange({ ...draft, load })} />
       <Stepper label="Reps" value={draft.reps} error={errors.reps} step={1} max={MAX_REPS}
         less="Fewer reps" more="More reps" mode="numeric" onChange={(reps) => onChange({ ...draft, reps })} /></div>

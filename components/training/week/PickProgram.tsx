@@ -12,7 +12,7 @@ import { parseSchedule, storedSchedule, type ScheduleCount } from "@/lib/trainin
 import { readProgram } from "@/lib/training/strength-program";
 import { planSlots } from "@/lib/training/plan-slots";
 import { dayCard } from "@/lib/training/week-calendar";
-import { MovementArt, useProgramCommit, type ProgramUndo } from "../ui";
+import { equipLabel, MovementArt, useProgramCommit, type ProgramUndo } from "../ui";
 import { WeekStrip } from "./WeekView";
 
 const SHORT: Record<ProgramGoal, string> = { strength: "Strength", muscle: "Muscle", hybrid: "Run + lift", mobility: "Mobility", express: "25 min" };
@@ -47,10 +47,10 @@ export default function PickProgram({ h, today, main, mainRef, over, sessionsLas
       <div className="week-card-art" aria-hidden="true"><MovementArt exercise={template.coverExercise} size="stage" decorative /></div>
       <div className="week-card-in"><p className="week-card-top"><b>{`${template.weeks} weeks`}</b><strong>{template.level}</strong></p>
         <div className="week-card-words"><h3 className="week-card-title">{template.name}</h3>
-          <p className="m-0 text-body">{template.tagline}</p><p className="m-0 text-caption">{`${doc.schedule.count} days a week, ${doc.minutesPerSession} min each`}</p></div>
+          <p className="m-0 text-body">{template.tagline}</p><p className="m-0 text-caption">{`${doc.schedule.count} days a week, ${doc.minutesPerSession} min each, ${equipLabel(doc.equipment).toLowerCase()}`}</p></div>
         <Button ref={mainRef} variant={main ? "primary" : "secondary"} size="lg" block status={committing ? "pending" : "idle"} onClick={() => { void commit(doc, onAdded); }}>{over?.templateId === id ? "Go again" : "Start this program"}</Button></div></article>
     {error && <Notice tone="error" title={error}>Tap the button again to finish. Nothing is added twice.</Notice>}
     <div className="flex flex-col gap-2"><div className="flex items-center justify-between gap-3"><h3 className="m-0 text-body font-semibold text-charcoal">Your first week</h3>
-      <Button variant="ghost" size="sm" onClick={() => onChange(template, doc)}>Change days</Button></div><WeekStrip days={week} today={today} /></div>
+      <Button variant="ghost" size="sm" onClick={() => onChange(template, doc)}>{template.equipment.length > 1 ? "Days and equipment" : "Change days"}</Button></div><WeekStrip days={week} today={today} /></div>
   </>;
 }

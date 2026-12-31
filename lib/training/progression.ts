@@ -21,14 +21,14 @@ export function repRange(guide: DayGuide | undefined): { low: number; high: numb
   return low === undefined || low <= 0 || high < low ? null : { low, high };
 }
 
-/** The next load to offer, or null whenever the record does not clearly support one. */
-export function progressionHint(prior: PriorPerformance, guide: DayGuide | undefined): ProgressionHint | null {
+/** The next load to offer, `step` above the last one, or null whenever the record does not clearly support one. */
+export function progressionHint(prior: PriorPerformance, guide: DayGuide | undefined, step = LOAD_STEP): ProgressionHint | null {
   const range = repRange(guide);
   if (guide?.mode !== "lift" || !range || !plannedSetsDone(prior.sets, guide.sets)) return null;
   const { load, unit } = prior.sets[0];
   if (load === null || load <= 0 || unit === null) return null;
   const earned = prior.sets.every((s) => !s.bodyweight && s.load === load && s.unit === unit
     && s.reps !== null && s.reps >= range.high && (s.rpe === null || s.rpe <= MAX_EFFORT));
-  const next = load + LOAD_STEP[unit];
+  const next = load + step[unit];
   return earned && next <= MAX_LOAD ? { load: next, unit, reps: range.low, topReps: range.high } : null;
 }

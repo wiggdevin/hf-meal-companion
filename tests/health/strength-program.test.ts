@@ -8,7 +8,7 @@ import { listAccountKeys, writeAccountItem } from "@/lib/device/account-storage"
 import { defaultStore, resetStoreCache, saveStoreFor } from "@/lib/store";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import {
-  generateProgram as gen, readProgram as rd, saveProgram as sv, swapExercise as sw,
+  allCatalogMovements, generateProgram as gen, movementsFor, readProgram as rd, saveProgram as sv, swapExercise as sw,
   type Equipment, type StrengthProgram,
 } from "@/lib/training/strength-program";
 import {
@@ -44,6 +44,7 @@ describe("strength programs", () => {
   });
   it.each<[2 | 3 | 4, Equipment]>([
     [2, "dumbbells"], [3, "dumbbells"], [4, "dumbbells"], [2, "bodyweight"], [3, "bodyweight"], [4, "bodyweight"],
+    [2, "gym"], [3, "gym"], [4, "gym"],
   ])("generates %i distinct full-body %s days with 4 unique movements each", (count, equipment) => {
     const [first, second] = [gen(count, equipment), gen(count, equipment)];
     expect(first).toEqual(second); expect(first).not.toBe(second);
@@ -76,6 +77,15 @@ describe("strength programs", () => {
     expect(sw({ ...bw, equipment: "barbell" as never }, 0, 0).days).toEqual(bw.days);
     expect(sw(d0(["Barbell bench press", "Push-up", "Glute bridge", "Superman pull"], bw), 0, 0).days[0].exercises[0])
       .toBe("Barbell bench press");
+  });
+  it("swaps in a gym through its bars, machines and cables, then its dumbbells, and never to what is done without equipment", () => {
+    const h = bindAccount(A), plan = gen(4, "gym"), all = (eq: Equipment) => Object.values(movementsFor(eq)).flat(), { pull } = movementsFor("gym"), { mobility } = movementsFor("bodyweight");
+    expect(pull).toEqual(["Lat pulldown", "Seated cable row", "Barbell row", "Cable face pull", "Cable biceps curl", ...movementsFor("dumbbells").pull]);
+    let p = plan; expect(pull.map(() => { p = sw(p, 0, 3); return p.days[0].exercises[3]; })).toEqual([...pull.slice(1), pull[0]]);
+    expect(all("gym").filter((m) => all("bodyweight").includes(m))).toEqual(mobility); for (const eq of ["dumbbells", "bodyweight"] as const) expect(all(eq).filter((m) => EXTRA.test(m)), eq).toEqual([]);
+    expect(allCatalogMovements("gym").slice(0, all("gym").length)).toEqual(all("gym")); expect(new Set(allCatalogMovements("gym"))).toEqual(new Set(allCatalogMovements())); expect(allCatalogMovements("later" as never)).toEqual(allCatalogMovements());
+    const mixed = sw(sw(plan, 0, 0), 1, 1), [day, ...rest] = plan.days; expect([sv(h, mixed), rd(h)]).toEqual([true, mixed]);
+    expect(sv(h, { ...plan, days: [{ ...day, exercises: ["Push-up", ...day.exercises.slice(1)] }, ...rest] }), "a push-up is in no list for a gym").toBe(false);
   });
   const invalidPlans: [string, unknown][] = [
     ["null", null], ["bad equipment", { ...db2(), equipment: "barbell" }],

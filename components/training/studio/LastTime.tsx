@@ -7,6 +7,7 @@ import { readPriorPerformance } from "@/lib/training/prior-client";
 import type { DayGuide } from "@/lib/training/program-library";
 import { progressionHint, type ProgressionHint } from "@/lib/training/progression";
 import type { PriorPerformance } from "@/lib/training/schema";
+import { loadStep } from "@/lib/training/strength-program";
 import { Aside } from "../ui";
 
 type PriorState = { state: "loading" } | { state: "failed" } | { state: "read"; prior: PriorPerformance | null };
@@ -31,7 +32,7 @@ export default function LastTime({ h, exercise, sessionId, tz, guide, onUse, onS
   if (answer.state === "loading") return <Aside>Looking up last time…</Aside>;
   if (answer.state === "failed") return <Aside>Last time can&apos;t be shown without a connection. You can record sets as usual.</Aside>;
   if (!answer.prior) return <Aside>No earlier record of this exercise.</Aside>;
-  const { prior } = answer; const hint = progressionHint(prior, guide);
+  const { prior } = answer; const hint = progressionHint(prior, guide, loadStep(exercise));
   return <section aria-label="Last time" className="flex flex-col gap-2">
     <div className="flex items-center justify-between gap-2">
       <p className="m-0 text-caption font-semibold text-charcoal">{`Last time, ${dayText(prior.startedAt, tz)}`}</p>

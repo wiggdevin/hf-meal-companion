@@ -7,7 +7,7 @@ import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
 import { movementGuideFor } from "@/lib/training/movement-guide";
 import { exerciseKey } from "@/lib/training/shared";
-import { allCatalogMovements, movementCategory, type MovementCategory } from "@/lib/training/strength-program";
+import { allCatalogMovements, movementCategory, type Equipment, type MovementCategory } from "@/lib/training/strength-program";
 import { focusAfter } from "../place";
 import { Aside, MovementArt } from "../ui";
 
@@ -15,15 +15,15 @@ const GROUPS: readonly [MovementCategory | "all", string][] = [["all", "All"], [
   ["push", "Push"], ["pull", "Pull"], ["core", "Core"], ["mobility", "Mobility"]];
 const FIRST_LOOK = 8;
 /** Pick a movement by its picture, or type any name: the field narrows the pictures and is also the free entry. */
-export default function ExercisePicker({ ref, first, onChoose }: {
-  ref: Ref<HTMLDivElement>; first: boolean; onChoose: (ex: string) => void;
+export default function ExercisePicker({ ref, first, equipment, onChoose }: {
+  ref: Ref<HTMLDivElement>; first: boolean; /** What they train with: its pictures come first. */ equipment?: Equipment; onChoose: (ex: string) => void;
 }) {
   const [name, setName] = useState("");
   const [group, setGroup] = useState<MovementCategory | "all">("all");
   const [all, setAll] = useState(false);
   const grid = useRef<HTMLUListElement>(null);
   const words = exerciseKey(name).split(" ").filter(Boolean);
-  const found = allCatalogMovements().filter((m) => (group === "all" || movementCategory(m) === group)
+  const found = allCatalogMovements(equipment).filter((m) => (group === "all" || movementCategory(m) === group)
     && words.every((w) => exerciseKey(m).includes(w)));
   const shown = all || words.length > 0 ? found : found.slice(0, FIRST_LOOK);
   const submit = (e: FormEvent) => { e.preventDefault(); if (name.trim()) onChoose(name.trim()); };

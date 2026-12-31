@@ -276,6 +276,13 @@ describe("ExercisePicker", () => {
     await tap(/^Dumbbell bent-over row/); await screen.findByRole("heading", { name: "Dumbbell bent-over row" });
     expect((await live()).status).toBe("active");
   });
+  it("shows what a gym has first to someone on a gym program, and steps the weight as a machine does", async () => {
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("strength-foundation", { today: "2027-03-10", equipment: "gym" })));
+    await openTrain(); await tap("Start lift"); await screen.findByLabelText("Exercise"); await tap("Pull");
+    expect([...screen.getByRole("group", { name: "First exercise" }).querySelectorAll(".lift-grid li")].slice(0, 6).map((li) => li.textContent))
+      .toEqual(["Lat pulldownCable", "Seated cable rowCable", "Barbell rowBarbell", "Cable face pullCable", "Cable biceps curlCable", "Dumbbell bent-over rowDumbbells"]);
+    await tap(/^Lat pulldown/); await screen.findByRole("heading", { name: "Lat pulldown" }); type(/^Weight/, "100"); await tap("More weight"); expect(inputVal(/^Weight/)).toBe("110");
+  });
   it("takes any typed name and never lends it another movement's picture", async () => {
     await openTrain(); await tap("Start lift"); await screen.findByLabelText("Exercise");
     type("Exercise", "Zercher carry"); await sees(/^Not in the library/); await chooseExercise("Zercher carry");

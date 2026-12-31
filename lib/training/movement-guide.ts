@@ -1,7 +1,7 @@
 // Curated movement form cues, equipment metadata, and local SVG art lookup.
 import manifest from "@/public/training-art/manifest.json";
 import { exerciseKey } from "@/lib/training/shared";
-import { movementCategory, type Equipment, type MovementCategory } from "@/lib/training/strength-program";
+import { EQUIPMENT_LABEL, movementCategory, type Equipment, type MovementCategory } from "@/lib/training/strength-program";
 
 export type MovementSide = "both" | "each";
 export type MovementGuide = { cues: readonly [string, string, string]; equipment: Equipment; equipmentLabel: string; side: MovementSide; category: MovementCategory | "cardio" };
@@ -14,6 +14,8 @@ const FALLBACK_ART: Record<Cat, string> = {
   core: "/training-art/_fallback-core.svg", mobility: "/training-art/_fallback-mobility.svg",
   cardio: "/training-art/_fallback-cardio.svg",
 };
+/** The sign of a lift on the calendar. Each drawing above is one movement of its kind, a dumbbell row for all that pull: under "Lat pulldown" it would show the wrong one. */
+const LIFT_SIGN = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 36 36" fill="none" stroke="black" stroke-width="1.9" stroke-linecap="round"><path d="M3 9V15M6 6V18M6 12H18M18 6V18M21 9V15"/></svg>')}`;
 const g = (equipment: Equipment, equipmentLabel: string, side: MovementSide, category: MovementCategory, c1: string, c2: string, c3: string): MovementGuide =>
   ({ cues: [c1, c2, c3], equipment, equipmentLabel, side, category });
 
@@ -58,6 +60,29 @@ const GUIDES: Record<string, MovementGuide> = {
   "dumbbell russian twist": g("dumbbells", "1 dumbbell", "each", "core", "Sit tall, lean back slightly with braced abs, and hold one dumbbell at chest.", "Rotate shoulders side to side with control instead of swinging arms.", "Keep heels grounded or hovering with a steady low back."),
   "weighted dead bug": g("dumbbells", "1 dumbbell", "each", "core", "Hold one dumbbell straight over your chest with both hands.", "Keep low back pressed down as you extend one leg at a time.", "Exhale slowly as you draw each knee back over your hip."),
   "dumbbell side bend": g("dumbbells", "1 dumbbell", "each", "core", "Stand tall holding one dumbbell at your side with ribs stacked over hips.", "Tip slightly to the weighted side, then pull upright using the opposite oblique.", "Avoid twisting forward or backward."),
+  "back squat": g("gym", "Barbell", "both", "squat", "Set the safety bars just under your lowest point and rest the bar on your upper back.", "Brace, then sit down between your hips with your whole foot on the floor.", "Push the floor away so your chest and hips rise together."),
+  "leg press": g("gym", "Machine", "both", "squat", "Set your feet shoulder-width on the plate with your hips and back flat on the pad.", "Lower until your knees are well bent, and stop before your hips lift off the pad.", "Press through your whole foot without locking your knees hard."),
+  "barbell front squat": g("gym", "Barbell", "both", "squat", "Set the safety bars, then rest the bar on the front of your shoulders with elbows high.", "Sit straight down between your knees and keep your chest tall.", "Lead with your elbows on the way up. Go lighter if the bar starts to roll."),
+  "hack squat": g("gym", "Machine", "both", "squat", "Stand on the plate with your back and shoulders flat against the pads.", "Release the stops, then lower slowly as far as your heels stay down.", "Push through your whole foot, and set the stops before you step out."),
+  "leg extension": g("gym", "Machine", "both", "squat", "Line your knees up with the hinge of the machine and the pad with your lower shins.", "Straighten your legs smoothly and pause for a moment at the top.", "Lower slowly without letting the weights drop."),
+  "bench press": g("gym", "Barbell and bench", "both", "push", "Set the safety bars at chest height, or ask someone to spot you.", "Lower the bar to mid-chest with elbows angled ~45° from your ribs.", "Press up over your shoulders with feet flat and shoulder blades pulled back."),
+  "barbell overhead press": g("gym", "Barbell", "both", "push", "Hold the bar at your shoulders with hands just outside them, and brace your glutes.", "Press straight up, and move your head back a little to let the bar pass.", "Finish with the bar over mid-foot without arching your low back."),
+  "incline bench press": g("gym", "Barbell and bench", "both", "push", "Set the bench to about 30° and the safety bars at chest height.", "Lower the bar to your upper chest with your forearms upright.", "Press up over your shoulders while your back stays on the bench."),
+  "machine chest press": g("gym", "Machine", "both", "push", "Set the seat so that the handles are level with your mid-chest.", "Press forward while your shoulders stay back against the pad.", "Come back slowly until you feel a light stretch in your chest."),
+  "cable triceps pushdown": g("gym", "Cable", "both", "push", "Stand close to the cable with your elbows at your sides.", "Push the handle down until your arms are straight, moving only your forearms.", "Let it rise slowly to chest height without your elbows drifting forward."),
+  "barbell romanian deadlift": g("gym", "Barbell", "both", "hinge", "Stand tall with the bar at your thighs, knees soft and back flat.", "Push your hips back with the bar close to your legs until your hamstrings stretch.", "Squeeze your glutes to stand tall without leaning back at the top."),
+  "conventional deadlift": g("gym", "Barbell", "both", "hinge", "Stand with the bar over mid-foot and grip it just outside your legs.", "Flatten your back and pull the bar tight before it leaves the floor.", "Push the floor away with the bar close. Go lighter if your back rounds."),
+  "barbell hip thrust": g("gym", "Barbell and bench", "both", "hinge", "Rest your upper back on the bench with a padded bar across your hips.", "Drive through your heels until shoulders, hips and knees are level.", "Keep your chin tucked and ribs down, then lower with control."),
+  "seated leg curl": g("gym", "Machine", "both", "hinge", "Line your knees up with the hinge of the machine and lock the pad over your thighs.", "Pull your heels down and back while your hips stay on the seat.", "Let the weight return slowly until your legs are almost straight."),
+  "lat pulldown": g("gym", "Cable", "both", "pull", "Hold the bar wider than your shoulders with the pad snug on your thighs.", "Drive your elbows down to bring the bar to your upper chest, never behind your neck.", "Let it rise slowly until your arms are straight."),
+  "seated cable row": g("gym", "Cable", "both", "pull", "Sit tall with soft knees and long arms.", "Pull the handle to your lower ribs and squeeze your shoulder blades together.", "Return slowly without rounding your back or rocking."),
+  "barbell row": g("gym", "Barbell", "both", "pull", "Hinge at the hips with a flat back and the bar hanging under your shoulders.", "Pull the bar to your lower ribs with your elbows close.", "Lower with control. Go lighter if you need to swing."),
+  "cable face pull": g("gym", "Cable", "both", "pull", "Set the rope at face height and step back until your arms are long.", "Pull toward your eyes with your elbows high and your hands apart.", "Pause with your shoulder blades together, then return slowly."),
+  "cable biceps curl": g("gym", "Cable", "both", "pull", "Stand tall with the cable low in front of you and your elbows at your sides.", "Curl the handle to your shoulders without swinging your back.", "Lower slowly until your arms are straight."),
+  "cable crunch": g("gym", "Cable", "both", "core", "Kneel facing the cable and hold the rope beside your head.", "Breathe out and curl your ribs toward your hips, which stay still.", "Come up slowly and keep your arms where they are."),
+  "cable pallof press": g("gym", "Cable", "each", "core", "Stand side-on to the cable with the handle at your chest and feet apart.", "Press your hands straight out without letting the cable turn you.", "Hold for one breath and bring it back. Finish all reps before switching."),
+  "cable woodchop": g("gym", "Cable", "each", "core", "Set the cable high, stand side-on to it and hold the handle with both hands.", "Pull down across your body as your hips and shoulders turn together.", "Return slowly. Finish all reps before switching."),
+  "machine crunch": g("gym", "Machine", "both", "core", "Set the seat so that the pads meet your upper chest.", "Curl your ribs toward your hips instead of pulling with your arms.", "Come back slowly and stop before the weights touch."),
   "world's greatest stretch": g("bodyweight", "Mat / floor", "each", "mobility", "Step into a long lunge and drop your inside elbow toward your front ankle.", "Rotate your chest open and reach that arm tall toward the ceiling.", "Hold for a slow breath, then switch sides."),
   "cat-cow flow": g("bodyweight", "Mat / floor", "both", "mobility", "Start on hands and knees with wrists under shoulders and knees under hips.", "Inhale to drop your belly gently and lift your chest.", "Exhale to press the floor away and round your spine smoothly."),
   "90/90 hip switch": g("bodyweight", "Mat / floor", "each", "mobility", "Sit with both knees bent at 90 degrees, one shin in front and one to the side.", "Keep heels planted as you lift both knees and rotate smoothly to the other side.", "Use fingertips behind you for support if needed."),
@@ -83,12 +108,12 @@ const inferFallbackCategory = (key: string): Cat => CATEGORY_PATTERNS.find(([re]
 
 export function movementArtSrc(name: string): string {
   const key = exerciseKey(name);
-  return (key && ART_MANIFEST[key]) || FALLBACK_ART[movementCategory(name) ?? inferFallbackCategory(key)];
+  return (key && ART_MANIFEST[key]) || (GUIDES[key]?.equipment === "gym" ? LIFT_SIGN : "") || FALLBACK_ART[movementCategory(name) ?? inferFallbackCategory(key)];
 }
 
 export function movementGuideFor(name: string): MovementGuide {
   const key = exerciseKey(name);
   if (key && GUIDES[key]) return GUIDES[key];
-  const equipment: Equipment = /\b(dumbbell|db|kettlebell|goblet|weighted)\b/.test(key) ? "dumbbells" : "bodyweight";
-  return { cues: GENERIC_CUES, equipment, equipmentLabel: equipment === "dumbbells" ? "Dumbbells" : "Bodyweight", side: "both", category: movementCategory(name) ?? inferFallbackCategory(key) };
+  const equipment: Equipment = /\b(dumbbell|db|kettlebell|goblet|weighted)\b/.test(key) ? "dumbbells" : /\b(barbell|cable|machine|smith)\b/.test(key) ? "gym" : "bodyweight";
+  return { cues: GENERIC_CUES, equipment, equipmentLabel: EQUIPMENT_LABEL[equipment], side: "both", category: movementCategory(name) ?? inferFallbackCategory(key) };
 }

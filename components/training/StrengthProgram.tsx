@@ -11,8 +11,8 @@ import type { Refusal, TrainingStore } from "./store";
 import { AccountGate, Aside, BtnRow, H3_CLS, LIST_CLS, RowText, Stack, StatusLine, useStepFocus } from "./ui";
 
 const COUNTS: Plan["count"][] = [2, 3, 4];
-const EQUIPMENT: [Equipment, string][] = [["dumbbells", "Dumbbells only"], ["bodyweight", "Bodyweight only"]];
-const summary = ({ count, equipment }: Plan) => `${count} days a week, ${equipment === "dumbbells" ? "dumbbells" : "bodyweight"} only`;
+const EQUIPMENT: Record<Equipment, string> = { gym: "Gym", dumbbells: "Dumbbells only", bodyweight: "Bodyweight only" };
+const summary = ({ count, equipment }: Plan) => `${count} days a week, ${EQUIPMENT[equipment].toLowerCase()}`;
 /** Device-local strength program; drafts and movement swaps save only on "Save to this device". */
 export default function StrengthProgram({ store, tz }: { store: TrainingStore; tz: string }) {
   return <AccountGate h={store.h}><Program store={store} tz={tz} /></AccountGate>;
@@ -62,8 +62,8 @@ function Program({ store, tz }: { store: TrainingStore; tz: string }) {
       {step === "choose" && <>
         <ChipGroup label="Training days a week">{COUNTS.map((n) => (
           <Chip key={n} aria-label={`${n} days a week`} selected={count === n} onClick={() => setCount(n)}>{n}</Chip>))}</ChipGroup>
-        <ChipGroup label="Equipment">{EQUIPMENT.map(([v, label]) => (
-          <Chip key={v} selected={equipment === v} onClick={() => setEquipment(v)}>{label}</Chip>))}</ChipGroup>
+        <ChipGroup label="Equipment">{(Object.keys(EQUIPMENT) as Equipment[]).map((v) => (
+          <Chip key={v} selected={equipment === v} onClick={() => setEquipment(v)}>{EQUIPMENT[v]}</Chip>))}</ChipGroup>
         <BtnRow>
           <Button variant="secondary" onClick={() => go({ draft: generateProgram(count, equipment), choosing })}>Preview plan</Button>
           {saved && <Button variant="tertiary" onClick={decline}>Keep saved program</Button>}</BtnRow>
@@ -91,7 +91,7 @@ function Program({ store, tz }: { store: TrainingStore; tz: string }) {
             onClick={() => { void start(saved, day); }}>Start</Button>
         </li>)}</ul>
         {refusal && <Notice tone="error" title={refusal.message} />}
-        <Aside>{saved.equipment === "dumbbells"
+        <Aside>{saved.equipment !== "bodyweight"
           ? "Record weight, reps and effort as you lift. Once the finished lift is saved to your account, tap Next time in it for an example of what to try next."
           : "Next time, in a finished lift, gives examples for weighted sets only. For bodyweight sets, compare with Last time as you lift."}</Aside>
         <BtnRow>

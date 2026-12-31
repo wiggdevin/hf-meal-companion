@@ -5,7 +5,7 @@ import { stepped } from "@/components/training/studio/SetConsole";
 import { movementMedia } from "@/lib/training/movement-clips";
 import { progressionHint, repRange } from "@/lib/training/progression";
 import type { PriorPerformance } from "@/lib/training/schema";
-import { allCatalogMovements } from "@/lib/training/strength-program";
+import { allCatalogMovements, loadStep } from "@/lib/training/strength-program";
 import manifest from "@/public/training-clips/manifest.json";
 
 const guide = { mode: "lift" as const, sets: 3, reps: "8–10", restSeconds: 90, rpe: "RPE 6–7" };
@@ -19,6 +19,11 @@ describe("progressionHint", () => {
     expect(progressionHint(prior(set(), set(), set()), guide)).toEqual({ load: 45, unit: "lb", reps: 8, topReps: 10 });
     expect(progressionHint(prior(set({ load: 20, unit: "kg" }), set({ load: 20, unit: "kg" }), set({ load: 20, unit: "kg" })), guide))
       .toMatchObject({ load: 22.5, unit: "kg" });
+  });
+  it("steps up by what the bar, the machine or the dumbbell can take", () => {
+    const next = (exercise: string, unit: "lb" | "kg") => progressionHint(prior(set({ unit }), set({ unit }), set({ unit })), guide, loadStep(exercise))?.load;
+    expect(["Goblet squat", "Bench press", " barbell  ROW ", "Something of their own"].map((x) => [next(x, "lb"), next(x, "kg")])).toEqual(Array(4).fill([45, 42.5]));
+    expect(["Back squat", "Conventional deadlift", "Leg press", "Cable crunch"].map((x) => [next(x, "lb"), next(x, "kg")])).toEqual(Array(4).fill([50, 45]));
   });
   it.each([["a set short of the top", prior(set(), set(), set({ reps: 9 }))], ["too few sets", prior(set(), set())],
     ["mixed loads", prior(set(), set(), set({ load: 35 }))], ["a set that was too hard", prior(set(), set(), set({ rpe: 9 }))],

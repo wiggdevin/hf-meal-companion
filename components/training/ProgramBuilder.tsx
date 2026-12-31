@@ -10,7 +10,7 @@ import { todayIso } from "@/lib/settings/date";
 import { buildProgram, contextChecklist, prefillAnswers, setProgramDayCount, toggleProgramWeekday, WEEKDAY_SHORT,
   type BuilderAnswers, type BuilderContext, type ProgramDayDoc, type ProgramDoc,
   type SessionLengthMinutes } from "@/lib/training/program-builder";
-import { guideSummary, type ProgramGoal, type ProgramLevel } from "@/lib/training/program-library";
+import { equipmentFor, guideSummary, programTemplateForGoal, type ProgramGoal, type ProgramLevel } from "@/lib/training/program-library";
 import { parseSchedule, storedSchedule, type ScheduleCount } from "@/lib/training/schedule";
 import { readProgram, type Equipment } from "@/lib/training/strength-program";
 import { BtnRow, equipLabel, OptionPills, ProgramResult, SheetDialog, Stack, useFocusOnStep, useProgramCommit, WeekdayStrip, type ProgramUndo } from "./ui";
@@ -35,9 +35,6 @@ const LEVELS: readonly { value: ProgramLevel; title: string; subtitle: string }[
 ];
 const LEVEL_COPY = Object.fromEntries(LEVELS.map((l) => [l.value, l.title])) as Record<ProgramLevel, string>;
 const DAY_OPTS = ([2, 3, 4] as const).map((n) => ({ value: n as ScheduleCount, label: `${n} days` }));
-const EQUIP_OPTS: { value: Equipment; label: string }[] = [
-  { value: "dumbbells", label: "Dumbbells" }, { value: "bodyweight", label: "Bodyweight" },
-];
 const LEN_OPTS = ([25, 35, 45] as const).map((m) => ({ value: m as SessionLengthMinutes, label: `${m} min` }));
 const headerFor = (phase: Phase, hasSource: boolean, committing: boolean) => committing
   ? { expression: "think" as const, title: "Fitting your week…" }
@@ -63,7 +60,7 @@ export default function ProgramBuilder({
   const { committing, error, undoNotice, commit, undo } = useProgramCommit(handleProp);
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusOnStep(phase, () => heading.current);
-  const meta = headerFor(phase, Boolean(source?.title), committing);
+  const meta = headerFor(phase, Boolean(source?.title), committing), template = programTemplateForGoal(answers.goal);
   const update = (p: Partial<BuilderAnswers>) => setAnswers((prev) => ({ ...prev, ...p }));
   // A change made in the review counts as an answer, so "Adjust answers" does not undo it.
   const edit = (doc: ProgramDoc) => { setDraftDoc(doc); update({ days: doc.schedule.count, weekdays: doc.schedule.weekdays }); };
@@ -96,8 +93,8 @@ export default function ProgramBuilder({
         {phase === 3 && <Stack gap={4}>
           <h3 className="m-0 text-title font-semibold text-charcoal">Your week</h3>
           <LabeledPills label="Days per week" options={DAY_OPTS} value={answers.days} onChange={(days) => update({ days })} />
-          {answers.goal !== "mobility" && <LabeledPills label="Equipment" options={EQUIP_OPTS}
-            value={answers.equipment} onChange={(equipment) => update({ equipment })} />}
+          {answers.goal !== "mobility" && <LabeledPills label="Equipment" options={template.equipment.map((value) => ({ value, label: equipLabel(value) }))}
+            value={equipmentFor(template, answers.equipment)} onChange={(equipment) => update({ equipment })} />}
           <LabeledPills label="Session length" options={LEN_OPTS} value={answers.lengthMinutes}
             onChange={(lengthMinutes) => update({ lengthMinutes })} />
           <div className="flex gap-2"><Button variant="tertiary" onClick={back}>Back</Button>

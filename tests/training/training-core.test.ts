@@ -16,7 +16,7 @@ import { MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/routines-client"
 import { trainingOpSchema, trainingStartSchema } from "@/lib/training/schema";
 import { activeMs, applyOp, applyOps, startSession } from "@/lib/training/session";
 import { exerciseKey, MAX_SESSION_KCAL, MAX_SESSION_MINUTES, restRemainingMs } from "@/lib/training/shared";
-import { allCatalogMovements, generateProgram } from "@/lib/training/strength-program";
+import { allCatalogMovements, generateProgram, movementCategory, movementsFor } from "@/lib/training/strength-program";
 import { at, ZONE } from "@/tests/fixtures/jados-health/training";
 
 const HOUR = 60, TODAY = "2027-03-10", NY = "America/New_York";
@@ -87,7 +87,7 @@ describe("buildProgram, movement art library, and shared rules", () => {
     for (const goal of ["strength", "muscle", "hybrid", "mobility", "express"] as const) {
       for (const level of ["new", "some", "regular"] as const) {
         for (const days of [2, 3, 4] as const) {
-          for (const equipment of ["dumbbells", "bodyweight"] as const) {
+          for (const equipment of ["dumbbells", "bodyweight", "gym"] as const) {
             for (const lengthMinutes of [25, 35, 45] as const) {
               const a = buildProgram({ goal, level, days, equipment, lengthMinutes }, { today: TODAY });
               expect(a).toEqual(buildProgram({ goal, level, days, equipment, lengthMinutes }, { today: TODAY }));
@@ -113,6 +113,10 @@ describe("buildProgram, movement art library, and shared rules", () => {
       expect([shortNew.days[0].guide.rpe, longReg.days[0].guide.rpe]).toEqual(["RPE 6", "RPE 7–8"]);
     } else throw new Error("expected lift guides");
 
+    // A gym has its big lifts at every level, and what is not made for a gym is done with its dumbbells, or with none.
+    for (const level of ["new", "some", "regular"] as const) expect(buildProgram({ goal: "strength", level, days: 4, equipment: "gym", lengthMinutes: 35 }, { today: TODAY }).days.map((d) => d.exercises)).toEqual(generateProgram(4, "gym").days.map((d) => d.exercises));
+    expect((["muscle", "hybrid", "express", "mobility"] as const).map((goal) => buildProgram({ goal, level: "some", days: 3, equipment: "gym", lengthMinutes: 25 }, { today: TODAY }).equipment)).toEqual(["gym", "gym", "dumbbells", "bodyweight"]);
+
     const base = buildProgramFromTemplate("strength-foundation", { today: TODAY, days: 3 });
     expect(base.schedule.weekdays).toEqual([0, 2, 4]);
     expect([setProgramDayCount(base, 4).schedule.count, setProgramDayCount(base, 4).days.length]).toEqual([4, 4]);
@@ -133,18 +137,28 @@ describe("buildProgram, movement art library, and shared rules", () => {
     const catalog = allCatalogMovements(); expect(catalog.length).toBeGreaterThanOrEqual(40);
     const lib = PROGRAM_LIBRARY.flatMap((t) => t.days.flatMap((d) => [...d.exercisesByEquipment.dumbbells, ...d.exercisesByEquipment.bodyweight]));
     for (const m of new Set([...catalog, ...lib])) {
-      expect((manifest as Record<string, string>)[exerciseKey(m)], `manifest missing ${m}`).toBeTruthy();
-      const src = movementArtSrc(m);
-      expect(src.startsWith("/training-art/") && existsSync(path.join(publicDir, src.slice(1))), `missing ${src}`).toBe(true);
+      // The movements for a gym have no picture yet. They get the sign of a lift, and never the drawing of another movement.
+      const own = (manifest as Record<string, string>)[exerciseKey(m)], src = movementArtSrc(m), gym = movementGuideFor(m).equipment === "gym";
+      if (gym) expect([own, src.startsWith("data:image/svg+xml,"), /["\s]/.test(src)], m).toEqual([undefined, true, false]); else expect(own, `manifest missing ${m}`).toBeTruthy();
+      expect(gym || (src.startsWith("/training-art/") && existsSync(path.join(publicDir, src.slice(1)))), `missing ${src}`).toBe(true);
       const cues = movementGuideFor(m).cues; expect(cues).toHaveLength(3);
       for (const c of cues) expect(c.trim().length).toBeGreaterThan(8);
     }
-    for (const [ex, fb] of [["Barbell back squat", "_fallback-squat"], ["Incline bench press", "_fallback-push"],
+    for (const [ex, fb] of [["Barbell back squat", "_fallback-squat"], ["Decline bench press", "_fallback-push"],
       ["Trap bar deadlift", "_fallback-hinge"], ["Weighted chin-up", "_fallback-pull"], ["Hanging ab crunch", "_fallback-core"],
       ["Couch hip stretch", "_fallback-mobility"], ["Mystery jump rope", "_fallback-cardio"]] as const) {
       const src = movementArtSrc(ex);
       expect([src, existsSync(path.join(publicDir, src.slice(1)))]).toEqual([`/training-art/${fb}.svg`, true]);
     }
+  });
+
+  it("tells how each movement for a gym is done, on what, and on which side", () => {
+    const inGym = movementsFor("gym"), gym = Object.entries(inGym).flatMap(([kind, names]) => names.map((m) => ({ m, kind, guide: movementGuideFor(m) }))).filter((x) => x.guide.equipment === "gym");
+    expect([gym.length, new Set(gym.flatMap((x) => x.guide.cues)).size]).toEqual([23, 69]); // Three each, and none of the general ones.
+    for (const { m, kind, guide } of gym) expect([movementCategory(m), guide.category, /^(Barbell|Machine|Cable)/.test(guide.equipmentLabel)], m).toEqual([kind, kind, true]);
+    expect(gym.filter((x) => x.guide.side === "each").map((x) => x.m)).toEqual(["Cable Pallof press", "Cable woodchop"]);
+    const lifts = PROGRAM_LIBRARY.filter((t) => t.equipment.includes("gym")).flatMap((t) => t.days.flatMap((d) => d.exercisesByEquipment.gym)); expect(lifts.filter((m) => !Object.values(inGym).flat().includes(m))).toEqual([]);
+    expect(movementGuideFor("Smith machine squat")).toMatchObject({ equipment: "gym", equipmentLabel: "Gym", category: "squat" });
   });
 
   it("matches restRemainingMs, DST pastInstantAt, workout limits, and time-zone parity", () => {

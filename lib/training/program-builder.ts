@@ -7,7 +7,7 @@ import type { WorkoutMove } from "@/lib/training/moves";
 import type { Schedule, ScheduleCount } from "@/lib/training/schedule";
 import { exerciseKey } from "@/lib/training/shared";
 import { generateProgram, swapExercise, type Equipment, type StrengthProgram } from "@/lib/training/strength-program";
-import { programTemplateById, programTemplateForGoal, type DayGuide, type ProgramGoal, type ProgramLevel,
+import { equipmentFor, programTemplateById, programTemplateForGoal, type DayGuide, type ProgramGoal, type ProgramLevel,
   type ProgramTemplateId } from "@/lib/training/program-library";
 
 export type SessionLengthMinutes = 25 | 35 | 45;
@@ -128,11 +128,12 @@ const nextOf = (held: ProgramDoc | null | undefined, id: ProgramTemplateId, coun
 };
 export function buildProgram(answers: BuilderAnswers, context: { today: string; createdAt?: string; /** The one that this replaces. */ held?: ProgramDoc | null }): ProgramDoc {
   const template = programTemplateForGoal(answers.goal);
-  const equipment: Equipment = template.equipment.includes(answers.equipment) ? answers.equipment : template.defaultEquipment;
+  const equipment = equipmentFor(template, answers.equipment);
   const weekdays = normalizeWeekdays(answers.days, answers.weekdays);
   const on = dealt(weekdays, context.today, nextOf(context.held, template.id, answers.days, context.today)), cap = answers.lengthMinutes === 25 ? 4 : answers.lengthMinutes === 45 ? 6 : 5;
   const days: ProgramDayDoc[] = template.days.slice(0, answers.days).map((day, index) => {
-    const raw = template.id === "strength-foundation" ? rotatedStrengthDay(answers.days, equipment, answers.level, index) : day.exercisesByEquipment[equipment];
+    // In a gym the big lifts are the program, so they stay at every level.
+    const raw = template.id === "strength-foundation" && equipment !== "gym" ? rotatedStrengthDay(answers.days, equipment, answers.level, index) : day.exercisesByEquipment[equipment];
     const guide = scaleGuide(day.guide, answers.level, answers.lengthMinutes);
     return {
       name: day.name, kind: day.kind, focus: day.focus,
@@ -154,7 +155,7 @@ export function buildProgram(answers: BuilderAnswers, context: { today: string; 
 
 export function buildProgramFromTemplate(templateId: ProgramTemplateId, options: { today: string; equipment?: Equipment; days?: ScheduleCount; weekdays?: number[]; level?: ProgramLevel; /** Else what suits the program. */ lengthMinutes?: number; /** The one that this replaces. */ held?: ProgramDoc | null }): ProgramDoc {
   const template = programTemplateById(templateId);
-  const equipment = options.equipment && template.equipment.includes(options.equipment) ? options.equipment : template.defaultEquipment;
+  const equipment = equipmentFor(template, options.equipment);
   const lengthMinutes: SessionLengthMinutes = options.lengthMinutes !== undefined ? toLength(options.lengthMinutes) : template.id === "express-25" || template.id === "mobility-recovery" ? 25 : template.id === "hypertrophy-split" ? 45 : 35;
   return buildProgram({ goal: template.goal, level: options.level ?? "some", days: options.days ?? template.defaultDays, weekdays: options.weekdays, equipment, lengthMinutes }, { held: options.held, today: options.today });
 }

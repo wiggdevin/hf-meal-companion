@@ -158,9 +158,16 @@ describe("the program", () => {
     expect(readActiveProgram(h)?.days.map((d) => [d.name, d.weekday])).toEqual([["Full Body A", 3], ["Full Body B", 6], ["Full Body C", 1]]); // From a Wednesday on, Thursday comes first.
   });
   it("keeps the length of a session when the equipment is changed", async () => {
-    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("strength-foundation", { today: "2027-02-01", equipment: "bodyweight", lengthMinutes: 25 }))); await openTrain(); await tap("Change days");
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("strength-foundation", { today: "2027-02-01", equipment: "bodyweight", lengthMinutes: 25 }))); await openTrain(); await tap("Days and equipment");
     fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Dumbbells" })); fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Start this program/ }));
     await waitFor(() => expect(readActiveProgram(h)).toMatchObject({ equipment: "dumbbells", minutesPerSession: 25, schedule: { start: "2027-03-10" } }));
+  });
+  it("starts for a gym, and stays with the gym when it goes again", async () => {
+    await openTrain(); await sees("3 days a week, 35 min each, dumbbells"); await tap("Days and equipment");
+    fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Gym" })); fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Start this program/ }));
+    await waitFor(() => expect(readActiveProgram(h)).toMatchObject({ equipment: "gym", days: [{ exercises: ["Back squat", "Bench press", "Barbell Romanian deadlift", "Lat pulldown"] }, {}, {}] }));
+    cleanup(); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("strength-foundation", { today: "2027-02-01", equipment: "gym" })));
+    await openTrain(); await sees("3 days a week, 35 min each, gym"); await tap("Go again"); await screen.findByText(/is your program now/); expect(readActiveProgram(h)).toMatchObject({ equipment: "gym", schedule: { start: "2027-03-10" } });
   });
   it("does not take the bodyweight of a mobility program for the choice of the person", async () => {
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("mobility-recovery", { today: "2027-02-01", weekdays: [1, 3, 6], days: 3 }))); await openTrain(); await tap("Strength Foundation"); await tap("Start this program"); await screen.findByText(/is your program now/);
@@ -179,7 +186,7 @@ describe("the program", () => {
     expect(readActiveProgram(h)?.schedule.weekdays).toEqual([1, 3, 6]); // Tuesday, Thursday and Sunday, counted from Monday.
   });
   it("changes the days in one sheet, with nothing opening over it", async () => {
-    await openTrain(); await tap("Change days"); const sheet = await screen.findByRole("dialog");
+    await openTrain(); await tap("Days and equipment"); const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByRole("group", { name: "Training days in the week" })).toBeTruthy(); expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
   it("is in the list under More too, where the one that runs is named", async () => {

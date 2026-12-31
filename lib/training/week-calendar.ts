@@ -7,9 +7,10 @@ import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { distanceText, kindText } from "@/lib/training/figures";
 import { planSlots, plansOn, runSlots, type Plans, type PlanSlot } from "@/lib/training/plan-slots";
 import type { DayGuide } from "@/lib/training/program-library";
-import { LOAD_STEP, progressionHint, repRange } from "@/lib/training/progression";
+import { progressionHint, repRange } from "@/lib/training/progression";
 import type { LiftedExercise, SessionKind } from "@/lib/training/schema";
 import { exerciseKey } from "@/lib/training/shared";
+import { loadStep } from "@/lib/training/strength-program";
 import type { Trained } from "@/lib/training/trained";
 import { dayStep } from "@/lib/training/week-plan";
 
@@ -116,9 +117,9 @@ export function liftPath(c: Pick<Calendar, "program" | "slots" | "trained" | "to
       : { plan: `${guide.workSeconds} s`, goal: null }) };
     if (done || date < c.today) return { ...base, ...(was ? lifted(was, base.goal?.sets) : { load: null, unit: null, reps: [], did: done?.lifts ? "Skipped" : null }) };
     if (first) {
-      const hint = prior && last && progressionHint({ sessionId: last.id, startedAt: last.startedAt, sets: prior.sets }, guide);
+      const hint = prior && last && progressionHint({ sessionId: last.id, startedAt: last.startedAt, sets: prior.sets }, guide, loadStep(exercise));
       if (hint) next = figure(hint); first = false;
-    } else if (week === 3 && guide.mode === "lift" && c.program?.equipment !== "bodyweight" && next.load !== null && next.unit !== null) next = { load: next.load + LOAD_STEP[next.unit], unit: next.unit };
+    } else if (week === 3 && guide.mode === "lift" && c.program?.equipment !== "bodyweight" && next.load !== null && next.unit !== null) next = { load: next.load + loadStep(exercise)[next.unit], unit: next.unit };
     return { ...base, ...next, reps: [], did: null };
   });
   return path.map((x, i) => ({ ...x, step: i === 0 ? null : stepText(x, path[i - 1], same[i].day.guide, same[i - 1].day.guide) }));

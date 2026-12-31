@@ -189,10 +189,11 @@ describe("the way of one exercise", () => {
     expect(upTo([10, 10, 10])).toEqual([30, 30, 35, 35]); expect(upTo([7, 7, 7])).toEqual([30, 30, 30, 30]);
   });
   it("goes heavier only with weights, and only where sets are counted", () => {
-    const loads = (id: "express-25" | "strength-foundation", equipment: "dumbbells" | "bodyweight") => {
+    const loads = (id: "express-25" | "strength-foundation", equipment: "dumbbells" | "bodyweight" | "gym") => {
       const p = buildProgramFromTemplate(id, { today: "2027-03-01", equipment }), day = p.days.find((d) => d.kind === "lift")!, trained = [did("2027-03-01", day.name, lifts(day, 20, [8, 8, 8]))];
       return liftPath(cal("2027-03-02", trained, { program: p, slots: planSlots(p, trained) }), day.name, day.exercises[0]).map((x) => x.load);
     };
+    expect(loads("strength-foundation", "gym")).toEqual([20, 20, 30, 30]);
     expect([loads("express-25", "dumbbells"), loads("strength-foundation", "bodyweight"), loads("strength-foundation", "dumbbells")]).toEqual([[20, 20, 20, 20], [20, 20, 20, 20], [20, 20, 25, 25]]);
   });
   it("leaves the warm-up out, and says every weight where the sets differ", () => {
