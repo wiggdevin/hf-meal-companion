@@ -244,8 +244,9 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    run has none. The pace is for the steady runs, and only one that they told you. A new plan takes",
       "    the place of the old one; when they named no day, start it next Monday and say so. It has one",
       "    easy, one steady and one long run a week, no distances, and is not for a race: say so when they",
-      "    want that. For another day use move_workout. When something hurts, make the change they ask for,",
-      "    never say that a run is safe for it, and say who can: a doctor or physiotherapist.",
+      "    want that. Runs and rides are two actions. For another day use move_workout. When something",
+      "    hurts, make a run easier or stop the plan when they ask, but make nothing harder, never say that",
+      "    a run is safe for it, and say who can: a doctor or physiotherapist.",
     ] },
     example: { rank: 133, lines: () => [
       '  User: "my legs are dead, make tomorrow\'s run easier"',

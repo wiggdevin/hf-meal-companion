@@ -41,7 +41,7 @@ import type { ProfileInstance } from "@/lib/policy/profiles/types";
 import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
 import { errMsg, logItemsOf, normNameKey } from "@/lib/server/coach-helpers";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
-import { RUNS_CLAIM, RUNS_NOT_CHANGED } from "@/lib/coach/actions/change-runs";
+import { claimsRuns, RUNS_NOT_CHANGED } from "@/lib/coach/actions/change-runs";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { lookupTool } from "@/lib/coach/registry";
 import { checkReply, type ReplyCheckResult } from "@/lib/coach/reply-check";
@@ -92,7 +92,7 @@ export async function modelReply(
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
   let { draft, composed, blocks, actions } = state;
   const said = step.kind === "final" ? sanitiseReply(step.text) : null;
-  let text = claimWithoutAction ? step.kind === "final" && !claimsLog(step.text) && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : step.kind === "final" && RUNS_CLAIM.test(sanitiseReply(step.text)) ? RUNS_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
+  let text = claimWithoutAction ? step.kind === "final" && !claimsLog(step.text) && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : step.kind === "final" && claimsRuns(sanitiseReply(step.text)) ? RUNS_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
     : step.kind === "final" ? withLoggedAmounts(said!, step.actions ?? [], actions) : abortMessage(step.kind === "abort" ? step.reason : "max_tool_calls");
   let scanText: string | null = !claimWithoutAction && step.kind === "final" ? text : null;
   const clarifying = !claimWithoutAction && actionClarifications.length > 0

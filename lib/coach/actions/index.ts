@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { buildActionSchemas } from "@/lib/coach/actions/schemas";
 import { addToShoppingList } from "@/lib/coach/actions/add-to-shopping-list";
 import { changeExercisesOf } from "@/lib/coach/actions/change-exercises";
-import { changeRuns, RUNS_CLAIM } from "@/lib/coach/actions/change-runs";
+import { changeRuns, claimsRuns } from "@/lib/coach/actions/change-runs";
 import { correctAmount } from "@/lib/coach/actions/correct-amount";
 import { deleteEntry } from "@/lib/coach/actions/delete-entry";
 import { addToAvoid, addToEats, removeFromAvoid, removeFromEats } from "@/lib/coach/actions/food-lists";
@@ -71,7 +71,7 @@ const MOVED_WORKOUT_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:swapped|switch
 const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|corrected|marked|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
 /** "Should I set 3 or 5 meals a day?" and "Set a goal of 3 meals a day" are no claims. */
 const MEAL_COUNT_CLAIM = /(?:^\s*|(?<!\b(?:should|shall|can|could|may|would|if|when|once|before|after)\s)\bI(?:['’]ve| have)?\s+)(?:changed|set|switched)\s+(?:(?:it|you|(?:your|the) (?:daily |meal |eating )?(?:plan|days?))\s+(?:from\s+\w+\s+(?:meals\s+)?(?:a day\s+)?)?(?:up\s+)?(?:to|for|with|at)\s+(?:\d|two|three|four|five|six)\s+meals\b|(?:\d|two|three|four|five|six)\s+meals\s+(?:a|per|each|every)\s+day\b)(?![^.!?]*\?)/i;
-export const claimsAction = (text: string): boolean => NOTE_CLAIM.test(text) || RUNS_CLAIM.test(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
+export const claimsAction = (text: string): boolean => NOTE_CLAIM.test(text) || claimsRuns(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 export { LOG_SLOT_IDS } from "@/lib/coach/actions/fields";

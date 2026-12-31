@@ -49,7 +49,7 @@ function runsForCoach({ sport, start, pace, days }: NonNullable<TrainingPlan["ru
   const week = Array.from({ length: RUN_WEEKS }, (_, n) => shiftCalendarDay(start, n * 7)).filter((d) => d <= now).length;
   return {
     plan: `${RUN_WEEKS} weeks, ${day(start)} to ${day(end)}${week > 0 && now <= end ? `, now week ${week}` : ""}`,
-    ...(ahead.length ? { planned: said(ahead) } : { over: "This plan has no more days. They can make a new one on Train." }),
+    ...(ahead.length ? { planned: said(ahead) } : { over: "This plan has no more days. You can make a new one." }),
     ...(ahead.length < days.length ? { was_planned: said(days.filter((d) => d.date < now)) } : {}),
     effort: `Easy and easier: no pace goal. Long: the longest ${sport} of the week, no pace goal. Steady: ${pace === null ? "an effort they can hold" : `${Math.floor(pace / 60)}:${String(pace % 60).padStart(2, "0")} per km, the pace they entered`}.`,
   };
@@ -57,7 +57,7 @@ function runsForCoach({ sport, start, pace, days }: NonNullable<TrainingPlan["ru
 /** What the coach reads. The model is poor at weekdays, so each date says its own. The date in the prompt can be the day on screen, so the plan says which day is today. */
 export function planForCoach({ program, equipment, covers, days, workouts, runs = [] }: TrainingPlan, now: string) {
   const today = day(now), beside = Object.fromEntries(runs.map((r) => [r.sport === "run" ? "running" : "cycling", runsForCoach(r, now)]));
-  if (days.length === 0) return { today, ...beside, none: `No ${runs.length ? "other " : ""}workout is planned on this phone in the next 8 weeks. They can plan one on Train.` };
+  if (days.length === 0) return { today, ...beside, none: `No ${runs.length ? "other " : ""}workout is planned on this phone in the next 8 weeks. They can plan one on Train, and you can make four weeks of runs or of rides.` };
   const said = (list: TrainingPlan["days"]) => list.map((d) => `${day(d.date)}: ${d.workout}${d.exercises ? ` (this day only: ${d.exercises.join(", ")})` : ""}`), ahead = days.filter((d) => d.date >= now);
   const taken = new Set([...days, ...runs.flatMap((r) => r.days)].map((d) => d.date)), off = Array.from({ length: DAYS_OFF_AHEAD }, (_, i) => shiftCalendarDay(now, i)).filter((d) => covers && d >= covers.from && d <= covers.to && !taken.has(d));
   return {

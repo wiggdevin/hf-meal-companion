@@ -67,7 +67,7 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a47", { kind: "delete_reminder", reminders: [STRETCH, { ...STRETCH, text: "Take the chicken out", date: TODAY, days: null }] }),
   act("a48", { kind: "set_meal_count", count: 5 }),
   act("a100", { kind: "change_runs", sport: "run", easier: [{ date: "2026-09-26", workout: "Long run" }] }), act("a101", { kind: "change_runs", sport: "run", planned: [{ date: "2026-09-26", workout: "Long run" }] }),
-  act("a102", { kind: "change_runs", sport: "run", pace: 317, perMile: true }), act("a103", { kind: "change_runs", sport: "run", pace: null }), act("a104", { kind: "change_runs", sport: "ride", stop: true }),
+  act("a102", { kind: "change_runs", sport: "run", pace: 317, perMile: 510 }), act("a103", { kind: "change_runs", sport: "run", pace: null }), act("a104", { kind: "change_runs", sport: "ride", stop: true }),
   act("a105", { kind: "change_runs", sport: "run", start: "2026-09-21", was: "2026-09-07", pace: 330, easier: [{ date: "2026-09-26", workout: "Long run" }] }),
   act("a106", { kind: "change_runs", sport: "ride", easier: [{ date: "2026-09-23", workout: "Steady ride" }, { date: "2026-09-26", workout: "Long ride" }], planned: [{ date: "2026-10-03", workout: "Long ride" }] }),
 ];

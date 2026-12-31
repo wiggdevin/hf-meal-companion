@@ -51,6 +51,11 @@ describe("on the phone", () => {
     await change.undo(); expect(easier()).toEqual([SAT]); expect(now()!.sessions.some((s) => s.date === "2027-03-21")).toBe(true); await moved.undo(); expect(now()!.sessions.some((s) => s.date === NEXT)).toBe(true);
     const paced = await run(action({ pace: 300 })); await run(action({ pace: 290 })); await expect(paced.undo()).rejects.toThrow("Your plan changed since then"); expect(now()!.paceSecondsPerKm).toBe(290);
   });
+  it("stops or replaces no other plan than the one that the coach saw", async () => {
+    const reason = "Your plan changed since then, so nothing changed now. Ask again.", other = makeEndurancePlan("2027-03-15", "run", 300); saveEndurancePlan(h, other);
+    for (const over of [{ stop: true, was: MON }, { start: MON, was: MON, pace: 330 }, { start: MON, pace: null }] as Over[]) expect((await run(action(over))).done).toEqual({ status: "failed", reason });
+    expect(now()).toEqual(other);
+  });
   it("changes nothing when the plan is not the one the coach saw", async () => {
     const before = now();
     for (const [over, reason] of [[{ easier: [{ date: NEXT, workout: "Steady run" }] }, "Your plan changed since then, so nothing changed now. Ask again."], [{ easier: [LONG(SAT)] }, "Long run on Sat, Mar 13 is easier already."], [{ easier: [LONG(SUN)] }, "Your running plan has no run on Sun, Mar 14. Which one do you mean?"], [{ sport: "ride", stop: true }, "You have no cycling plan, so there is nothing to stop."]] as [Over, string][])

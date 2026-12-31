@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { describedEnum, groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { dayLabel, weekdayName } from "@/lib/coach/actions/copy";
+import { afterRuns } from "@/lib/coach/actions/change-runs";
 import { act, clarify } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import { movableIn, type TrainingPlan } from "@/lib/coach/training-plan";
@@ -67,10 +68,10 @@ export const moveWorkout: ActionSpec<Types> = {
   },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("move_workout"), everyWeek: z.boolean().optional(),
     moves: z.array(z.object({ from: z.string().regex(LOCAL_DATE), to: z.string().regex(LOCAL_DATE), workout: z.string().min(1).max(MAX_ROUTINE_NAME) })).min(1).max(MAX_MOVES) }),
-  ground: async (value, { ports: { training } }) => {
+  ground: async (value, { ports: { training }, asked = [] }) => {
     if (!training?.plan) return clarify("I could not see the training plan of your phone just now, so no workout moved.");
     // The days as they stand now, so the phone comes to the same answer. It checks again before it writes.
-    const plans = movableIn(training.plan), meant = value.moves.map((m) => meantBy(plans, m, value.everyWeek)), day = (i: number) => dayLabel(value.moves[i].from);
+    const plans = movableIn(afterRuns(training.plan, asked, training.today)), meant = value.moves.map((m) => meantBy(plans, m, value.everyWeek)), day = (i: number) => dayLabel(value.moves[i].from);
     const open = meant.findIndex((x) => namesOf(x).length > 1), gone = meant.findIndex((x) => !x.length);
     if (open >= 0) return clarify(`Your plan has ${namesOf(meant[open]).join(" and ")} on ${day(open)}, so no workout moved yet. Which one do you mean?`);
     if (gone >= 0) {

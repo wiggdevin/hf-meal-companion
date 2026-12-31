@@ -48,11 +48,11 @@ export async function undoChangeExercises({ kind: _kind, ...receipt }: ChangeTok
 }
 
 /** The runs and the rides are plans of their own, on this phone only. */
-export async function applyChangeRuns({ sport, start, pace, easier = [], planned = [], stop }: RunsAction, ctx: Pick<ApplyContext, "account" | "tz" | "now">): Promise<ApplyResult> {
+export async function applyChangeRuns({ sport, start, was, pace, easier = [], planned = [], stop }: RunsAction, ctx: Pick<ApplyContext, "account" | "tz" | "now">): Promise<ApplyResult> {
   const account = ctx.account ?? accountHandle(); assertCurrent(account);
   const today = dateInZone(ctx.now ?? new Date(), ctx.tz); if (!today) return { status: "failed", reason: "That did not save." };
   const dates = (runs: typeof easier) => runs.map((r) => r.date);
-  const done = changeRuns(account, { sport, start, pace, easier: dates(easier), planned: dates(planned), stop }, [...easier, ...planned], today);
+  const done = changeRuns(account, { sport, start, pace, easier: dates(easier), planned: dates(planned), stop }, [...easier, ...planned], today, was);
   return done.state === "refused" ? { status: "failed", reason: done.reason } : { status: "applied", token: { kind: "change_runs", ...done.receipt } };
 }
 

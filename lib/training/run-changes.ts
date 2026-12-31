@@ -12,8 +12,8 @@ export type NamedRun = { date: string; workout: string };
 /** `pace`: what the plan has after it. */
 export type RunsChange = { pace: number | null; easier: NamedRun[]; planned: NamedRun[] };
 
-/** A new plan starts no later than the coach can see. */
-const START_AHEAD = 56;
+/** The last day that the coach can see. A new plan starts no later. */
+export const SEEN_AHEAD = 55;
 const [FASTEST, SLOWEST] = [120, 1200];
 export const planWord = (sport: Sport) => (sport === "run" ? "running plan" : "cycling plan");
 export const paceWords = (pace: number) => `${clockText(pace)} per km`;
@@ -30,7 +30,7 @@ export function checkRuns(now: RunsView | null, { sport, start, pace, easier = [
   if (start !== undefined) {
     if (shiftCalendarDay(start, 0) !== start) return no("That day is not in the calendar.");
     if (start < today) return no("That day is over. Pick today or a later day for the new plan.");
-    if (start > shiftCalendarDay(today, START_AHEAD)) return no("Pick a day in the next 8 weeks for the new plan.");
+    if (start > shiftCalendarDay(today, SEEN_AHEAD)) return no("Pick a day in the next 8 weeks for the new plan.");
   }
   if (pace && sport === "ride") return no("A cycling plan goes by effort, so it has no pace.");
   if (pace && (pace < FASTEST || pace > SLOWEST)) return no(`A pace of ${paceWords(pace)} cannot be right. Which pace do you mean?`);

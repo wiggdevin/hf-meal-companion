@@ -1551,19 +1551,6 @@
         "flagged": []
       },
       {
-        "kind": "move_workout",
-        "moves": [
-          {
-            "from": "2026-09-21",
-            "to": "2026-09-22",
-            "workout": "Upper Body"
-          }
-        ],
-        "everyWeek": true,
-        "actionId": "g29",
-        "flagged": []
-      },
-      {
         "kind": "change_exercises",
         "workout": "Upper Body",
         "date": "2026-09-21",
@@ -1573,7 +1560,7 @@
             "add": "Pike push-up"
           }
         ],
-        "actionId": "g30",
+        "actionId": "g29",
         "flagged": []
       },
       {
@@ -1587,7 +1574,7 @@
             "workout": "Long run"
           }
         ],
-        "actionId": "g31",
+        "actionId": "g30",
         "flagged": []
       },
       {
@@ -1600,7 +1587,7 @@
         "distanceM": 4828.03,
         "unit": "mi",
         "effort": 6,
-        "actionId": "g32",
+        "actionId": "g31",
         "flagged": []
       },
       {
@@ -1610,7 +1597,7 @@
         "start": "2026-09-18T11:00:00.000Z",
         "end": "2026-09-18T11:45:00.000Z",
         "tz": "America/New_York",
-        "actionId": "g33",
+        "actionId": "g32",
         "flagged": []
       },
       {
@@ -1625,21 +1612,21 @@
             "was": 100
           }
         ],
-        "actionId": "g34",
+        "actionId": "g33",
         "flagged": []
       },
       {
         "kind": "mark_eaten",
         "date": "2026-09-16",
         "slot": "meal-2",
-        "actionId": "g35",
+        "actionId": "g34",
         "flagged": []
       },
       {
         "kind": "mark_not_eaten",
         "date": "2026-09-17",
         "slot": "meal-5",
-        "actionId": "g36",
+        "actionId": "g35",
         "flagged": []
       },
       {
@@ -1661,7 +1648,7 @@
           }
         ],
         "instead": true,
-        "actionId": "g37",
+        "actionId": "g36",
         "flagged": []
       },
       {
@@ -1672,7 +1659,7 @@
           "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1"
         },
         "what": "eggs at 09:00",
-        "actionId": "g38",
+        "actionId": "g37",
         "flagged": []
       },
       {
@@ -1683,7 +1670,7 @@
           "slot": "meal-2"
         },
         "what": "Meal 2 on Fri, Sep 18",
-        "actionId": "g39",
+        "actionId": "g38",
         "flagged": []
       },
       {
@@ -1694,7 +1681,7 @@
             "time": "13:00"
           }
         ],
-        "actionId": "g40",
+        "actionId": "g39",
         "flagged": []
       },
       {
@@ -1719,7 +1706,7 @@
             ]
           }
         ],
-        "actionId": "g41",
+        "actionId": "g40",
         "flagged": []
       },
       {
@@ -1730,7 +1717,7 @@
           1,
           3
         ],
-        "actionId": "g42",
+        "actionId": "g41",
         "flagged": []
       },
       {
@@ -1752,7 +1739,7 @@
           ],
           "zone": "UTC"
         },
-        "actionId": "g43",
+        "actionId": "g42",
         "flagged": []
       },
       {
@@ -1770,13 +1757,13 @@
             "zone": "UTC"
           }
         ],
-        "actionId": "g44",
+        "actionId": "g43",
         "flagged": []
       },
       {
         "kind": "set_meal_count",
         "count": 5,
-        "actionId": "g45",
+        "actionId": "g44",
         "flagged": []
       }
     ],
@@ -1788,6 +1775,7 @@
       "I could not find \"mystery\" — what should I log it as?",
       "I could not find that entry — which one do you mean?",
       "I could not find \"mystery\" — what should I log it as?",
+      "Your plan has Upper Body and Easy run on Mon, Sep 21, so no workout moved yet. Which one do you mean?",
       "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?",
       "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull.",
       "You have no cycling plan, so there is nothing to stop.",

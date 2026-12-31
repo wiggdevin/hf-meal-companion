@@ -1,8 +1,9 @@
 // Changes the plan of runs or rides that this phone holds, and takes that back.
 import type { AccountHandle } from "@/lib/device/account";
+import { shiftCalendarDay } from "@/lib/today/calendar";
 import { clearEndurancePlan, enduranceName, makeEndurancePlan, readEndurancePlan, saveEndurancePlan, type EndurancePlan, type Sport } from "@/lib/training/endurance-plan";
 import { NOT_STORED } from "@/lib/training/moves";
-import { checkRuns, type NamedRun, type RunsAsk, type RunsView } from "@/lib/training/run-changes";
+import { checkRuns, SEEN_AHEAD, type NamedRun, type RunsAsk, type RunsView } from "@/lib/training/run-changes";
 
 export type RunsReceipt = { sport: Sport; before: EndurancePlan | null; after: EndurancePlan | null };
 export type RunsResult = { state: "changed"; receipt: RunsReceipt } | { state: "refused"; reason: string };
@@ -13,11 +14,12 @@ export const viewOf = ({ start, sport, paceSecondsPerKm, sessions }: EndurancePl
 const put = (h: AccountHandle, sport: Sport, plan: EndurancePlan | null) => (plan ? saveEndurancePlan(h, plan) : clearEndurancePlan(h, sport));
 const on = (list: readonly NamedRun[], date: string) => list.some((x) => x.date === date);
 
-/** `told`: what the person was told of each day. Another run there means that this is not the plan that they spoke of. */
-export function changeRuns(h: AccountHandle, ask: RunsAsk, told: readonly NamedRun[], today: string): RunsResult {
+/** `told`: what the person was told of each day. Another run there means that this is not the plan that they spoke of. `was`: the plan that stops or is replaced. */
+export function changeRuns(h: AccountHandle, ask: RunsAsk, told: readonly NamedRun[], today: string, was?: string): RunsResult {
   const before = readEndurancePlan(h, ask.sport), done = checkRuns(before && viewOf(before), ask, today);
   if ("reason" in done) return { state: "refused", reason: done.reason };
-  const { easier, planned, pace } = done;
+  const { easier, planned, pace } = done, seen = before?.sessions.some((s) => s.date >= today && s.date <= shiftCalendarDay(today, SEEN_AHEAD)) ? before.start : undefined;
+  if (ask.stop ? was !== undefined && was !== before?.start : ask.start !== undefined && was !== seen) return { state: "refused", reason: CHANGED };
   if (told.some((t) => ![...easier, ...planned].some((d) => d.date === t.date && d.workout === t.workout))) return { state: "refused", reason: CHANGED };
   const base = ask.stop ? null : ask.start === undefined ? before : makeEndurancePlan(ask.start, ask.sport, null);
   const after = base && { ...base, paceSecondsPerKm: pace, sessions: base.sessions.map((s) => ({ ...s, easier: on(easier, s.date) || (s.easier && !on(planned, s.date)) })) };
