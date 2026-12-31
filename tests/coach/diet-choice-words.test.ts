@@ -114,10 +114,10 @@ describe("the high FODMAP foods in a text", () => {
     ["That is the cherry on top!", []], ["dried apricots and a pineapple", ["dried apricots"]], ["split pea soup", ["split pea"]],
   ])("%s", (text, names) => expect(read(text)).toEqual(names));
 
-  it.each(["Those dates look good.", "Your dates are set.", "Send me the dates and I will plan the week.", "The dates in your plan changed.", "I need the dates of your trip.", "Do you have the dates of your trip?", "Dates and times are in your log.",
+  it.each(["These dates have no meals yet.", "Your dates have changed.", "Those dates have a plan already.", "Skip the date if it does not work.", "Try a date in March.", "Close your Apple rings.", "Apple rings closed!", "Put the dates in your calendar.", "Those dates look good.", "Your dates are set.", "Send me the dates and I will plan the week.", "The dates in your plan changed.", "I need the dates of your trip.", "Do you have the dates of your trip?", "Dates and times are in your log.",
     "Add the date to your log.", "Add a date for the race and I will plan back from it.", "Do those dates work for you?", "Your Apple rings are closed.", "Apple's Health app holds your steps.", "Cherry-pick the days that work for you.",
     "Add calf raise pulses.", "Hold it, then 10 pulses at the top.", "Do pulses for 30 seconds."])("no food in: %s", (text) => expect(read(text)).toEqual([]));
-  it.each(["Dates work well as a quick carb.", "Try a date before training.", "Blend a date into the shake.", "Snack on a date with peanut butter.", "One date has 18 g of carbs.", "Eat dates for the race.", "Chop the dates.", "Soak the dates overnight.",
+  it.each(["The dates are high in sugar.", "Those dates are a sweet snack.", "These dates have 18 g of sugar.", "Put the dates in the blender.", "Dried apple rings.", "Apple rings are a sweet snack.", "Skip the date and have berries.", "Dates work well as a quick carb.", "Try a date before training.", "Blend a date into the shake.", "Snack on a date with peanut butter.", "One date has 18 g of carbs.", "Eat dates for the race.", "Chop the dates.", "Soak the dates overnight.",
     "The dates add sweetness.", "Have the dates with yogurt.", "Pulses for lunch are cheap.", "Pulses at lunch keep you full.", "An apple's skin has fiber."])("a food in: %s", (text) => expect(read(text)).toHaveLength(1));
 
   it("reads a name", () => {
