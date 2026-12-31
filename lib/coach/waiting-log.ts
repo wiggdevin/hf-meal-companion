@@ -25,11 +25,11 @@ function inOwnWords(log: LogAction, question: string, asked: Asked): LogAction {
 /** "celiac-safe oats", "gluten-free oats": the rules judge the food, and nobody judges these words in its name. */
 const CLAIM = /(?:\p{L}+ )?(?<!\p{L})(?:free(?! range)|safe|friendly|certified|approved|suitable|compliant)(?!\p{L})|(?<!\p{L})(?:halal|kosher|vegan|(?:no|without) gluten)(?!\p{L})/gu;
 const NO_RULE = /^(?:fat|sugar|cage) free$/;
-const plain = (text: string) => text.toLowerCase().replace(/[-\s]+/g, " ").replace(/(?<!\p{L})gf(?!\p{L})/gu, "gluten free").replace(/(?<=\p{L}{3})free(?!\p{L})/gu, " free");
-const ONLY_ASKS = /^ ?(?:(?:and|but|so) )?(?:are|is|was|were|does|do|what|which|how|why|(?:can|could|should|would) i)\b(?!.*\b(?:log|track|record)\b)/;
+const plain = (text: string) => text.toLowerCase().replace(/[\p{Pd}\s]+/gu, " ").replace(/(?<!\p{L})gf(?!\p{L})/gu, "gluten free").replace(/(?<=\p{L}{3})free(?!\p{L})/gu, " free");
+const ONLY_ASKS = /^ ?(?:(?:and|but|so) )?(?:are|is|was|were|does|do|what|which|how|why|would|should|will|(?:can|could) i)\b(?!.*\b(?:log|track|record)\b)/;
 /** The claim is in this text if it stands before the food: "gluten-free oats". "Are they gluten-free?", "not gluten-free" and "should I buy gluten-free ones?" are no words for what they ate. */
 function claimed(claim: string, food: readonly string[], text: string): boolean {
-  const parts = text.split(/[.!?;,\n]+/).map(plain).filter((part) => !ONLY_ASKS.test(part));
+  const parts = text.split(/[.!?;:,\n]+/).map(plain).filter((part) => !ONLY_ASKS.test(part));
   return parts.some((part) => part.split(claim).slice(1).some((after) => after.split(/ (?:and|or|but) /)[0].trim().split(" ").slice(0, 4).some((word) => food.includes(word))));
 }
 /** A claim that is not theirs. The names of their own foods are: "Log my usual breakfast" can bring "gluten-free bread". */

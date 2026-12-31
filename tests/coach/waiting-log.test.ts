@@ -116,11 +116,11 @@ describe("which logs may wait", () => {
     expect(of("Log peanut noodles", [act({ items: marked("peanut sauce") })], ["peanut", "dairy"]).logs).toHaveLength(1);
   });
   it.each(["Log overnight oats. Are they gluten-free?", "Log overnight oats\nare they gluten free", "Log oats and tell me if they are gluten free", "Log overnight oats. Should I buy gluten-free ones?",
-    "Log overnight oats, not gluten-free", "Log overnight oats. These aren't gluten free", "Can you log overnight oats and are they gluten-free?", "Log overnight oats. Are gluten-free oats better?", "Log overnight oats",
+    "Log overnight oats, not gluten-free", "Log overnight oats. These aren't gluten free", "Can you log overnight oats and are they gluten-free?", "Log overnight oats. Are gluten-free oats better?", "Log overnight oats. Would gluten-free oats be better?", "Log overnight oats",
   ])("none for a claim that they only ask about, deny or never made: %s", (question) => {
     for (const name of ["Gluten-free oats", "GF oats", "glutenfree oats", "oats without gluten"]) expect(of(question, [act({ items: marked(name) })]).logs, name).toEqual([]);
   });
-  it.each(["Log gluten-free oats", "Could you log gluten free oats for me?", "I had eggs, gluten-free oats and jam. Log it", "Do me a favor and log gluten-free rolled oats", "If possible log GF oats",
+  it.each(["Log gluten-free oats", "Could you log gluten free oats for me?", "I had eggs, gluten-free oats and jam. Log it", "Do me a favor and log gluten-free rolled oats", "If possible log GF oats", "What I had: gluten\u2011free oats. Log it",
     "Is it possible to log gluten-free oats?", "Did 40 g of gluten-free oats, log it"])("one with a claim that is their own: %s", (question) => {
     expect(of(question, [act({ items: marked("Gluten-free oats") })]).logs).toHaveLength(1);
   });
