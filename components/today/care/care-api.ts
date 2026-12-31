@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { accountFetch, accountHandle, accountJson } from "@/lib/device/account";
-import { localIsoDate } from "@/lib/settings/date";
+import { localIsoDate, localIsoDay } from "@/lib/settings/date";
 import { SHOP_ITEMS, itemById, type LedgerRow, type Slot } from "@/components/today/care/shop/catalog";
 import type { EquipOutcome, PurchaseOutcome, ShopState } from "@/components/today/care/shop/shop-state";
 
@@ -22,6 +22,8 @@ const purchaseBody = z.union([
   z.object({ status: z.literal("insufficient"), short: int }),
 ]);
 const equipBody = z.object({ status: z.enum(["ok", "conflict", "not_owned", "wrong_slot"]), equipped: rec, rev: int.min(0) });
+const awardsBody = z.object({ accolades: z.array(z.object({ key: str, earnedAt: z.iso.datetime({ offset: true }),
+  evidence: z.object({ day: z.iso.date() }).nullable().catch(null) })) });
 const messagesBody = z.object({ messages: z.array(z.object({ id: str, type: str, payload: z.unknown(), createdAt: str })) });
 
 export type CareShopSnapshot = { state: ShopState; prices: Record<string, number> };
@@ -70,11 +72,16 @@ export async function equipCareItem(state: ShopState, slot: Slot, itemId: string
     : { ok: false, code: ans.status };
 }
 export const readCareMessages = async (): Promise<CareMessageRow[] | "failed"> => {
-  const ans = await getJson("/api/care/messages?unread=1", messagesBody);
+  const ans = await getJson(`/api/care/messages?unread=1&date=${today()}`, messagesBody);
   return ans === "failed" ? ans : ans.messages;
 };
 export const markCareMessage = async (id: string, action: "read" | "dismiss") => {
   await postJson(`/api/care/messages/${encodeURIComponent(id)}/${action}`, {}, z.unknown());
+};
+/** The awards of the account and the day of each: the day that earned it where the server knows it, else the day it was given. */
+export const readAwards = async (): Promise<Record<string, string> | "failed"> => {
+  const ans = await getJson(`/api/care/accolades?date=${today()}`, awardsBody);
+  return ans === "failed" ? ans : Object.fromEntries(ans.accolades.map((a) => [a.key, a.evidence?.day ?? localIsoDay(a.earnedAt)]));
 };
 export const markAccoladesSeen = async (keys: string[]) => {
   if (keys.length) await postJson("/api/care/accolades/seen", { keys }, z.unknown());
