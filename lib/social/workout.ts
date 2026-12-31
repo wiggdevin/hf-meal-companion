@@ -19,9 +19,10 @@ export const workoutOfProgram = ({ name, templateId, equipment, minutesPerSessio
 });
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const NEEDS: Record<Equipment, string> = { gym: "Gym", dumbbells: "Dumbbells", bodyweight: "No equipment" };
 /** "6 exercises", or "3 days a week · Dumbbells · 35 min". */
 export const workoutSize = ({ days, program }: SharedWorkout): string => program
-  ? `${days.length} days a week · ${program.equipment === "dumbbells" ? "Dumbbells" : "No equipment"} · ${program.minutes} min`
+  ? `${days.length} days a week · ${NEEDS[program.equipment]} · ${program.minutes} min`
   : count(days[0]?.exercises.length ?? 0, "exercise");
 /** Every word of it, one day a line. */
 export const workoutLines = ({ name, days, program }: SharedWorkout): string[] =>
