@@ -79,7 +79,7 @@ describe("onboarding completion", () => {
     expect(deps.saveWeighIn).toHaveBeenCalledOnce();
     expect(deps.saveWeighIn).toHaveBeenCalledWith("2026-09-19", expect.closeTo(132.277, 3));
     expect(deps.saveConstraints).toHaveBeenCalledWith({
-      baseRev: 4, avoidAllergens: ["gluten", "dairy", "apple", "shellfish"],
+      baseRev: 4, avoidAllergens: ["gluten", "dairy", "apple", "shellfish"], dietChoices: { on: ["no_shellfish"], off: [] },
     }, 4);
     expect(result).toEqual({ settings, constraintsSaved: true });
   });
@@ -196,7 +196,7 @@ describe("dietary preference constraint mapping & suggestions", () => {
     const res = await persistCompletedOnboarding(defaultSettings(), { ...completeState(), flags: ["halal", "no_peanuts"] }, NOW, mixed);
     expect(mixed.saveConstraints).toHaveBeenCalledOnce();
     expect(mixed.saveConstraints).toHaveBeenCalledWith({
-      baseRev: 2, avoidAllergens: ["gluten", "dairy", "apple", "peanut"],
+      baseRev: 2, avoidAllergens: ["gluten", "dairy", "apple", "peanut"], dietChoices: { on: ["no_peanuts"], off: [] },
     }, 2);
     expect(res).toMatchObject({ constraintsSaved: true });
   });
@@ -364,7 +364,7 @@ describe("constraint save failures, OnboardingFlow, and body-fat source", () => 
     });
     expect(await persistCompletedOnboarding(defaultSettings(), completeState(), NOW, already))
       .toMatchObject({ constraintsSaved: true });
-    expect(already.saveConstraints).toHaveBeenCalledWith({ baseRev: 4 }, 4);
+    expect(already.saveConstraints).toHaveBeenCalledWith({ baseRev: 4, dietChoices: { on: ["no_shellfish"], off: [] } }, 4);
 
     const put500 = makePersistence({
       loadConstraints: vi.fn(async () => ({ rev: 4, profile: FULL_PROFILE })),

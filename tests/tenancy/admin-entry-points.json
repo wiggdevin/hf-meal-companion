@@ -453,6 +453,10 @@
     "test": "tests/tenancy/admin-jobs.test.ts",
     "via": "@/app/api/jobs/estimate/route"
   },
+  "lib/server/export-all.ts": {
+    "test": "tests/tenancy/admin-export.test.ts",
+    "via": "@/app/api/export/route"
+  },
   "lib/server/feedback.ts": {
     "test": "tests/tenancy/admin-feedback.test.ts",
     "via": "@/app/api/feedback/route"
