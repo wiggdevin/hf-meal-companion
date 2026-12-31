@@ -9,7 +9,7 @@ setupSocialUi();
 it("gives keyboard focus back to the post when the report sheet is closed without a report", async () => {
   mockSocialFetch({}, { me: makeMe(), posts: [makePost({ caption: "Quick lentil soup" })] });
   render(<CommunityWorkspace />);
-  fireEvent.click(await screen.findByRole("button", { name: "Report or block @peer_chef" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Hide, report or block @peer_chef" }));
   const report = screen.getByRole("button", { name: "Report" });
   report.focus();
   fireEvent.click(report);

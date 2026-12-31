@@ -16,7 +16,7 @@ const failed = () => Response.json({ error: "social_unavailable" }, { status: 50
 
 const shown = () => screen.queryAllByRole("article").map((a) => a.getAttribute("data-post-id"));
 const block = (handle: string) => {
-  fireEvent.click(screen.getAllByRole("button", { name: `Report or block @${handle}` })[0]);
+  fireEvent.click(screen.getAllByRole("button", { name: `Hide, report or block @${handle}` })[0]);
   fireEvent.click(screen.getByRole("button", { name: "Block" }));
 };
 const loadMore = () => fireEvent.click(screen.getByRole("button", { name: /Load more/ }));

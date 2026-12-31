@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import Link from "next/link";
+import BlockedPeople from "@/components/social/BlockedPeople";
 import { TribeChips } from "@/components/social/CommunityOptInCard";
 import DmPreferencesCard from "@/components/social/DmPreferencesCard";
 import { leaveSocialCommunity, qualityOrErrMsg, saveSocialProfile, socialErrMsg, toggleCircle,
@@ -65,10 +66,11 @@ export function LeaveCommunityControl({
 }
 
 export default function ProfilePanel({
-  me, circles, onSaved, onCircleToggled, onLeft, onClose,
+  me, circles, onSaved, onCircleToggled, onLeft, onClose, blockChanges, onUnblocked, onYourPosts,
 }: {
   me: SocialMeResponse; circles: SocialCircle[]; onSaved: (next: SocialMeResponse) => void;
   onCircleToggled: (circleId: string, joined: boolean) => void; onLeft?: () => void; onClose?: () => void;
+  onYourPosts?: () => void; blockChanges?: number; onUnblocked?: (profileId: string) => void;
 }) {
   const [draft, setDraft] = useState({
     displayName: me.profile?.displayName ?? "", bio: me.profile?.bio ?? "",
@@ -123,6 +125,7 @@ export default function ProfilePanel({
     >
       {me.reports !== undefined && <Link href="/community/review" className={buttonClasses({ variant: "secondary", block: true, className: "mt-3" })}>
         {me.reports ? `Reports to decide: ${me.reports}` : "Reports"}</Link>}
+      {me.profile && onYourPosts && <Button variant="secondary" size="md" className="mt-3" onClick={onYourPosts}>See your posts</Button>}
       {me.profile && (
         <form onSubmit={(e) => { void handleSave(e); }} className="mt-3 flex flex-col gap-4">
           {error && <Notice tone="error" title={error} />}
@@ -133,6 +136,7 @@ export default function ProfilePanel({
             <Field id="profile-city" label="City (optional)" value={draft.city}
               onChange={(e) => setDraft((d) => ({ ...d, city: e.target.value }))} placeholder="Los Angeles" />
           </div>
+          <p className="m-0 text-tiny text-muted">Members can find you by this name and by your handle.</p>
           <TribeChips value={draft.tribe} onChange={(tribe) => setDraft((d) => ({ ...d, tribe }))}
             label="JADOS Tribe" ariaLabel="Profile tribe" />
           <label htmlFor="profile-bio" className="text-caption text-muted">Bio</label>
@@ -188,6 +192,7 @@ export default function ProfilePanel({
         </form>
       )}
       {me.profile && <div className="mt-4 border-t border-hairline pt-4"><DmPreferencesCard /></div>}
+      {me.profile && <div className="mt-4 border-t border-hairline pt-4"><BlockedPeople changes={blockChanges} onUnblocked={onUnblocked} /></div>}
       {me.socialOptedIn && (
         <div className={me.profile ? "mt-4 border-t border-hairline pt-4" : "mt-3"}>
           <LeaveCommunityControl onLeft={onLeft} disabled={saving} onLeavingChange={setLeaving} />
