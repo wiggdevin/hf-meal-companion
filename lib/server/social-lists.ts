@@ -12,7 +12,7 @@ type Mark = { post_id: string; kind: string; created_at: string };
 const cursorOf = (m: Mark): string => Buffer.from(`${m.created_at}|${m.post_id}`).toString("base64url");
 function readCursor(raw: string): Pick<Mark, "created_at" | "post_id"> {
   const [created_at, post_id, more] = Buffer.from(raw, "base64url").toString("utf8").split("|");
-  if (more !== undefined || !post_id || !/^\d{4}-\d{2}-\d{2}T/.test(created_at)) {
+  if (more !== undefined || !/^[0-9a-f-]{36}$/i.test(post_id ?? "") || !/^\d{4}-\d{2}-\d{2}T/.test(created_at) || !Date.parse(created_at)) {
     throw new HttpError(400, "invalid_cursor", "Invalid list cursor.");
   }
   return { created_at, post_id };
@@ -21,15 +21,16 @@ type Place = Pick<Mark, "created_at" | "post_id">;
 const newestFirst = (a: Place, b: Place): number =>
   Date.parse(b.created_at) - Date.parse(a.created_at) || (a.post_id < b.post_id ? 1 : a.post_id > b.post_id ? -1 : 0);
 
-/** The newest mark first. A post that was taken down, reported by the viewer or written by a blocked person is left out. */
+/** The newest mark first. A post that was taken down, reported by the viewer or written by a blocked person is left out,
+ *  and a hidden post is in the hidden list only. */
 export async function listMarkedPosts(
   admin: SupabaseClient, viewerId: string, list: PostList, { cursor, limit = 20 }: { cursor?: string; limit?: number },
 ): Promise<{ items: SocialPostView[]; nextCursor: string | null }> {
   const after = cursor ? readCursor(cursor) : null;
   const rows = await socAll<Mark>(admin, "post_reactions", (q) => q.select("post_id,kind,created_at")
-    .eq("viewer_profile_id", viewerId).in("kind", [MARKS[list], "report"]).order("post_id").order("kind"), "Could not load your list.");
-  const reported = new Set(rows.filter((r) => r.kind === "report").map((r) => r.post_id));
-  const marks = rows.filter((r) => r.kind !== "report" && !reported.has(r.post_id) && (!after || newestFirst(after, r) < 0)).sort(newestFirst);
+    .eq("viewer_profile_id", viewerId).in("kind", [MARKS[list], "report", "not_interested"]).order("post_id").order("kind"), "Could not load your list.");
+  const away = new Set(rows.filter((r) => r.kind !== MARKS[list]).map((r) => r.post_id));
+  const marks = rows.filter((r) => r.kind === MARKS[list] && !away.has(r.post_id) && (!after || newestFirst(after, r) < 0)).sort(newestFirst);
   const items: SocialPostView[] = [];
   let read = 0;
   while (items.length < limit && read < marks.length) {

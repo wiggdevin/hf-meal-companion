@@ -7,7 +7,10 @@ import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import type { BlockedPerson } from "@/lib/social/types";
 
-export default function BlockedPeople({ onUnblocked }: { onUnblocked?: (profileId: string) => void }) {
+export default function BlockedPeople({ changes = 0, onUnblocked }: {
+  /** Goes up with each block or unblock made outside this list, so an open list is read again. */
+  changes?: number; onUnblocked?: (profileId: string) => void;
+}) {
   const panelId = useId().replace(/:/g, "");
   const [open, setOpen] = useState(false);
   const [people, setPeople] = useState<BlockedPerson[] | null>(null);
@@ -20,7 +23,7 @@ export default function BlockedPeople({ onUnblocked }: { onUnblocked?: (profileI
     getBlockedPeople().then((r) => { if (live) setPeople(r.people); })
       .catch((c) => { if (live) setError(socialErrMsg(c, "Could not load blocked accounts.")); });
     return () => { live = false; };
-  }, [open]);
+  }, [open, changes]);
 
   async function unblock(id: string) {
     setBusy(id); setError(null);

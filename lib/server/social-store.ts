@@ -1295,6 +1295,8 @@ export async function interactWithPost(admin: SupabaseClient, client: SupabaseCl
     case "interested":
       await mustOk(soc(admin, "post_reactions").delete().eq("post_id", postId).eq("viewer_profile_id", viewerId).eq("kind", "not_interested"),
         "Could not show the post again.");
+      // The ranking for everyone counts these events, so the ones of a hide that was taken back go too.
+      await soc(admin, "feed_events").delete().eq("post_id", postId).eq("viewer_profile_id", viewerId).eq("event_type", "not_interested");
       return { ok: true, action: "interested" };
     case "unlike":
       await mustOk(soc(admin, "post_reactions").delete().eq("post_id", postId).eq("viewer_profile_id", viewerId).eq("kind", "like"),

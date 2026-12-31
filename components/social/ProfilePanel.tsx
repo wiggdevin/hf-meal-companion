@@ -64,11 +64,11 @@ export function LeaveCommunityControl({
 }
 
 export default function ProfilePanel({
-  me, circles, onSaved, onCircleToggled, onLeft, onClose, onUnblocked,
+  me, circles, onSaved, onCircleToggled, onLeft, onClose, blockChanges, onUnblocked,
 }: {
   me: SocialMeResponse; circles: SocialCircle[]; onSaved: (next: SocialMeResponse) => void;
   onCircleToggled: (circleId: string, joined: boolean) => void; onLeft?: () => void; onClose?: () => void;
-  onUnblocked?: (profileId: string) => void;
+  blockChanges?: number; onUnblocked?: (profileId: string) => void;
 }) {
   const [draft, setDraft] = useState({
     displayName: me.profile?.displayName ?? "", bio: me.profile?.bio ?? "",
@@ -184,7 +184,7 @@ export default function ProfilePanel({
         </form>
       )}
       {me.profile && <div className="mt-4 border-t border-hairline pt-4"><DmPreferencesCard /></div>}
-      {me.profile && <div className="mt-4 border-t border-hairline pt-4"><BlockedPeople onUnblocked={onUnblocked} /></div>}
+      {me.profile && <div className="mt-4 border-t border-hairline pt-4"><BlockedPeople changes={blockChanges} onUnblocked={onUnblocked} /></div>}
       {me.socialOptedIn && (
         <div className={me.profile ? "mt-4 border-t border-hairline pt-4" : "mt-3"}>
           <LeaveCommunityControl onLeft={onLeft} disabled={saving} onLeavingChange={setLeaving} />

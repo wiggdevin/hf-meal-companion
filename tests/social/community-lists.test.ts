@@ -77,10 +77,20 @@ describe("GET /api/social/feed?list=", () => {
     expect(numbers(await list("list=saved"))).toEqual([4]);
   });
 
+  it("keeps a hidden post in the hidden list only", async () => {
+    mark(3, "save_recipe", 1); mark(3, "like", 1); mark(3, "not_interested", 2); mark(4, "save_recipe", 3);
+    expect(numbers(await list("list=saved"))).toEqual([4]);
+    expect(numbers(await list("list=liked"))).toEqual([]);
+    expect(numbers(await list("list=hidden"))).toEqual([3]);
+  });
+
   it("refuses a list or a cursor that is not one", async () => {
     expect((await list("list=reported")).status).toBe(400);
     expect((await list("list=toString")).status).toBe(400);
-    expect((await list("list=saved&cursor=abc")).status).toBe(400);
+    const cursor = (text: string) => Buffer.from(text).toString("base64url");
+    for (const bad of ["abc", cursor(`2026-12-20Tgarbage|${id(1)}`), cursor("2026-12-20T00:00:00Z|zzz")]) {
+      expect((await list(`list=saved&cursor=${bad}`)).status).toBe(400);
+    }
   });
 });
 
@@ -95,6 +105,16 @@ it("hides a post, lists it, and shows it again in the feed", async () => {
   expect((await interact(30, "interested")).status).toBe(200);
   expect(numbers(await list("list=hidden"))).toEqual([]);
   expect(numbers(await list("limit=50"))).toContain(30);
+});
+
+it("takes back what a hide told the ranking, for this member only", async () => {
+  const counted = () => table("social.feed_events").filter((e) => e.event_type === "not_interested").map((e) => e.viewer_profile_id);
+  state.user = ANN;
+  await interact(1, "not_interested");
+  await interact(30, "not_interested");
+  state.user = BEN;
+  for (let round = 0; round < 3; round += 1) { await interact(30, "not_interested"); await interact(30, "interested"); }
+  expect(counted()).toEqual([ANN_P, ANN_P]);
 });
 
 describe("/api/social/blocks", () => {

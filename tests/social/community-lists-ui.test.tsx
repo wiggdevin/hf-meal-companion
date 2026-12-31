@@ -12,8 +12,9 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("butto
 const listOf = (url: string) => new URL(url, "http://x").searchParams.get("list");
 const MARKED: Record<string, ReturnType<typeof post>[]> = { saved: [post("old-saved")], liked: [post("old-liked", "ben")], hidden: [post("old-hidden")] };
 
-async function open(marked = MARKED) {
+async function open(marked = MARKED, { follows = false, unblockWhen = Promise.resolve() } = {}) {
   const feed = [post("one"), post("two", "ben"), post("three")];
+  feed[1].author.isFollowing = follows;
   const sent: string[] = [], gone: string[] = [];
   const spy = mockSocialFetch({
     feedGet: (url) => Response.json({ items: listOf(url) ? marked[listOf(url)!] : feed, nextCursor: null }),
@@ -22,8 +23,9 @@ async function open(marked = MARKED) {
   spy.mockImplementation(((real) => async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith("/api/social/blocks")) return real(input, init);
-    if (init?.method === "DELETE") { gone.push(url.split("=")[1]); return Response.json({ ok: true }); }
-    return Response.json({ people: [{ publicProfileId: "prof-ben", handle: "ben", displayName: "Ben" }, { publicProfileId: "prof-x", handle: null, displayName: null }] });
+    if (init?.method === "DELETE") { gone.push(url.split("=")[1]); await unblockWhen; return Response.json({ ok: true }); }
+    const ben = gone.length ? [] : [{ publicProfileId: "prof-ben", handle: "ben", displayName: "Ben" }];
+    return Response.json({ people: [...ben, { publicProfileId: "prof-x", handle: null, displayName: null }] });
   })(spy.getMockImplementation()!));
   render(<CommunityWorkspace />);
   await waitFor(() => expect(shown()).toEqual(feed.map((p) => p.id)));
@@ -58,7 +60,10 @@ describe("the member's own lists", () => {
     click("Hide post");
     expect(shown()).toEqual(["one", "three"]);
     expect(await screen.findByText("Post hidden. You find it under Hidden.")).toBeTruthy();
+    // The keyboard goes to the message, and with Undo back to the post.
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("Post hidden."));
     click("Undo");
+    await waitFor(() => expect(document.activeElement?.id).toBe("post-two"));
     expect(shown()).toEqual(["one", "two", "three"]);
     await waitFor(() => expect(sent).toEqual(["two not_interested", "two interested"]));
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -86,6 +91,43 @@ describe("undo a block", () => {
     click("Undo");
     await waitFor(() => expect(shown()).toEqual(["one", "two", "three"]));
     expect(gone).toEqual(["prof-ben"]);
+    expect(await screen.findByText("You unblocked @ben.")).toBeTruthy();
+  });
+
+  it("says that the block ended the follow", async () => {
+    await open(MARKED, { follows: true });
+    const follow = () => within(document.getElementById("post-two")!).getByRole("button", { name: /follow/i }).getAttribute("aria-pressed");
+    expect(follow()).toBe("true");
+    click("Hide, report or block @ben");
+    click("Block");
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("You unblocked @ben. The block ended your follow. Follow them again if you want.")).toBeTruthy();
+    expect(follow()).toBe("false");
+  });
+
+  it("leaves a list alone that was opened before the unblock was done", async () => {
+    let done = () => {};
+    await open(MARKED, { unblockWhen: new Promise<void>((r) => { done = r; }) });
+    click("Hide, report or block @ben");
+    click("Block");
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    click("Your saved, liked and hidden posts");
+    await waitFor(() => expect(shown()).toEqual(["old-saved"]));
+    done();
+    expect(await screen.findByText("You unblocked @ben.")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(shown()).toEqual(["old-saved"]);
+  });
+
+  it("reads the open list of blocked accounts again after Undo", async () => {
+    await open();
+    click("Profile & Flex Chips");
+    click("Blocked accounts");
+    await screen.findByRole("button", { name: "Unblock @ben" });
+    click("Hide, report or block @ben");
+    click("Block");
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Unblock @ben" })).toBeNull());
   });
 
   it("lists blocked accounts in the profile, also one that left", async () => {

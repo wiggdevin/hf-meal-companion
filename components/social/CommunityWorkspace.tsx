@@ -131,7 +131,9 @@ export default function CommunityWorkspace() {
   const [actionErr, setActionErr] = useState<{ msg: string; adaptPost?: SocialPostView } | null>(null);
   const [filter, setFilter] = useState<FilterState>({ section: "feed", tab: "for_you", circle: null, search: "", list: null });
   /** What was just done, with a way back. */
-  const [done, setDone] = useState<{ msg: string; undo: () => void } | null>(null);
+  const [done, setDone] = useState<{ msg: string; undo?: () => void } | null>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  const [blockChanges, setBlockChanges] = useState(0);
   const [blocked, setBlocked] = useState<SocialPostView[]>([]);
   const [showProfile, setShowProfile] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -288,6 +290,12 @@ export default function CommunityWorkspace() {
     return () => { live = false; };
   }, [canLoadFeed, feedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // An answer that arrives later acts on the view that is open then, not on the one that was open when it was asked for.
+  const latest = useRef({ fetchFeed, posts: feed.posts });
+  useEffect(() => { latest.current = { fetchFeed, posts: feed.posts }; }, [fetchFeed, feed.posts]);
+  // The control that was pressed left with its card, so the keyboard goes to the message that holds Undo.
+  useEffect(() => { if (done && document.activeElement === document.body) doneRef.current?.focus({ preventScroll: true }); }, [done]);
+
   const patchPosts = (fn: (prev: SocialPostView[]) => SocialPostView[]) => setFeed((p) => ({ ...p, posts: fn(p.posts) }));
   const patchPost = (id: string, patch: Partial<SocialPostView>) =>
     patchPosts((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -362,12 +370,12 @@ export default function CommunityWorkspace() {
       }).catch(() => {});
     });
   };
+  const setFollowing = (id: string, isFollowing: boolean) => patchPosts((ps) => ps.map((p) => (
+    p.author.publicProfileId === id ? { ...p, author: { ...p.author, isFollowing } } : p
+  )));
   const onFollow = (post: SocialPostView) => {
     const next = !post.author.isFollowing;
-    const id = post.author.publicProfileId;
-    const set = (v: boolean) => patchPosts((ps) => ps.map((p) => (
-      p.author.publicProfileId === id ? { ...p, author: { ...p.author, isFollowing: v } } : p
-    )));
+    const set = (v: boolean) => setFollowing(post.author.publicProfileId, v);
     void runOpt(
       () => set(next), () => thenCount(next ? interactPost(post.id, { action: "follow" })
         : shifting(interactPost(post.id, { action: "unfollow" }))),
@@ -376,22 +384,35 @@ export default function CommunityWorkspace() {
   };
   const unblocked = (id: string) => {
     shiftRef.current += 1;
+    setBlockChanges((n) => n + 1); setDone(null);
     setBlocked((b) => b.filter((x) => x.author.publicProfileId !== id));
-    // Their posts are not in the pages read since the block.
-    void fetchFeed();
+    // Their posts from before the block show again at once. Without one, the view is read again.
+    if (!latest.current.posts.some((p) => p.author.publicProfileId === id)) void latest.current.fetchFeed();
   };
   const onBlock = (post: SocialPostView) => {
-    const { publicProfileId, handle } = post.author;
+    const { publicProfileId, handle, isFollowing } = post.author, session = epochRef.current;
+    const undo = () => unblockPerson(publicProfileId).then(() => {
+      if (epochRef.current !== session) return;
+      unblocked(publicProfileId);
+      setDone({ msg: `You unblocked @${handle}.${isFollowing ? " The block ended your follow. Follow them again if you want." : ""}` });
+    });
     void runOpt(
       // The posts are hidden, not removed: a page that arrives later can hold more of them, and a failed block shows them again.
       () => setBlocked((b) => [...b, post]),
       () => thenCount(shifting(interactPost(post.id, { action: "block" })))
         .catch((c) => { setBlocked((b) => b.filter((x) => x !== post)); throw c; }),
       () => {}, "Could not block account.",
-    ).then((ok) => ok && setDone({ msg: `You blocked @${handle}.`, undo: () => {
-      void runOpt(() => {}, () => unblockPerson(publicProfileId).then(() => unblocked(publicProfileId)), () => {}, "Could not unblock account.");
-    } }));
+    ).then((ok) => {
+      if (!ok) return;
+      setFollowing(publicProfileId, false); setBlockChanges((n) => n + 1);
+      setDone({ msg: `You blocked @${handle}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
+    });
   };
+  const focusPost = (id: string, center = false) => requestAnimationFrame(() => {
+    const card = document.getElementById(`post-${id}`);
+    if (center) card?.scrollIntoView({ block: "center" });
+    card?.focus({ preventScroll: true });
+  });
   const putBack = (post: SocialPostView, idx: number) => patchPosts((ps) => {
     if (ps.some((p) => p.id === post.id)) return ps;
     const n = [...ps]; n.splice(idx >= 0 ? Math.min(idx, n.length) : 0, 0, post); return n;
@@ -403,6 +424,7 @@ export default function CommunityWorkspace() {
     void runOpt(remove, () => send(hide), () => putBack(post, idx), hide ? "Could not hide the post." : "Could not show the post again.")
       .then((ok) => ok && setDone({ msg: hide ? "Post hidden. You find it under Hidden." : "The post is back in the feed.", undo: () => {
         void runOpt(() => putBack(post, idx), () => send(!hide), remove, "Could not undo that.");
+        focusPost(post.id);
       } }));
   };
   const onWithdraw = (post: SocialPostView) => {
@@ -424,11 +446,7 @@ export default function CommunityWorkspace() {
   // The post cards are on the feed only, so Discover and Clubs go there first.
   const showPost = (post: SocialPostView) => {
     updateFilter({ section: "feed" });
-    requestAnimationFrame(() => {
-      const card = document.getElementById(`post-${post.id}`);
-      card?.scrollIntoView({ block: "center" });
-      card?.focus({ preventScroll: true });
-    });
+    focusPost(post.id, true);
   };
   const getEpoch = useCallback(() => epochRef.current, []);
   const skeleton = (
@@ -516,7 +534,7 @@ export default function CommunityWorkspace() {
                   shiftRef.current += 1;
                   setCircles((p) => p.map((c) => (c.id === id ? { ...c, joined } : c)));
                 }}
-                onLeft={handleLeft} onClose={() => setShowProfile(false)} onUnblocked={unblocked}
+                onLeft={handleLeft} onClose={() => setShowProfile(false)} blockChanges={blockChanges} onUnblocked={unblocked}
               />
             )}
 
@@ -530,9 +548,11 @@ export default function CommunityWorkspace() {
                 } : undefined}
               />
             )}
-            {done && (
-              <Notice className="sticky top-[calc(var(--safe-top)+12px)] z-30" tone="success" title={done.msg} onDismiss={() => setDone(null)}
-                action={{ label: "Undo", onClick: done.undo }} />
+            {done && !actionErr && (
+              <div ref={doneRef} tabIndex={-1} className="sticky top-[calc(var(--safe-top)+12px)] z-30 outline-none">
+                <Notice tone="success" title={done.msg} onDismiss={() => setDone(null)}
+                  action={done.undo && { label: "Undo", onClick: done.undo }} />
+              </div>
             )}
             {feed.error && filter.section !== "clubs" && (
               <Notice
@@ -648,7 +668,7 @@ export default function CommunityWorkspace() {
               {sheet?.kind === "composer" && (
                 <PostComposerSheet
                   defaultTribe={me.profile?.tribe ?? "sweet"} defaultCity={me.profile?.city ?? ""}
-                  onClose={closeSheet} onPublished={(c) => patchPosts((ps) => [c, ...ps])}
+                  onClose={closeSheet} onPublished={(c) => (filter.list ? setDone({ msg: "Your post is in the feed." }) : patchPosts((ps) => [c, ...ps]))}
                   onFailed={(msg) => { if (getEpoch() === sessionEpoch) setActionErr({ msg }); }}
                 />
               )}
