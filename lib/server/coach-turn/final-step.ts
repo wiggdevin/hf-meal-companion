@@ -43,6 +43,8 @@ import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO
 import { proposes } from "@/lib/server/coach-turn/reply";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
+/** Not "the action in `actions`" alone: that asks for a mark on their own Avoid list where somebody else has the allergy. */
+const NO_CARD_CORRECTION = "SYSTEM: Your reply says to tap Confirm, but no card with that button comes with it. If they asked for a change of their own, reply again with the action in `actions`. If not, reply again without a word about a card. The allergy of somebody else is no rule of theirs.";
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
 /** What stopped one of these is always said: the words of a reply can claim them in more ways than a list of verbs holds. */
 const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_meal_count"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
@@ -198,14 +200,16 @@ export async function settleFinalStep(
   const claimed = withoutMemoryClaims(reply, learned, turn.question);
   const verdict = !actions.length && !recipeWidget && claimed.trim()
     ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply: claimed, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
-  const noSuchCard = promisesCard(claimed, env.lastCoachMessage ?? null) && !(await proposes(kit, turn.question));
+  // One card fits under a reply, so beside another one no card for a food rule comes.
+  const noSuchCard = promisesCard(claimed, env.lastCoachMessage ?? null) && !state.blocks.some((b) => b.kind === "dietary_profile_proposal") && (state.blocks.length > 0 || !(await proposes(kit, turn.question)));
+  state.noSuchCard = noSuchCard;
   const planClaimed = claimsPlanChange(claimed, turn.question, req.trainingPlan) && (!hasWorkout(claimed, turn.question) || (!state.claimCorrectionRequested && mayMeanThePlan(claimed, turn.question, req.trainingPlan)));
   const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(claimed, actions) : verdict.flagged) || noSuchCard || planClaimed);
   if (state.claimCorrectionRequested) { state.learned = learned; state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
   if (!state.actionClarifications.length && claimFlagged) {
     if (round < TURN_LIMITS.maxToolCalls) {
       state.claimCorrectionRequested = true;
-      state.transcript.push("SYSTEM: Your reply claimed an action but `actions` was empty; reply again with the same final and the action in `actions`.");
+      state.transcript.push(noSuchCard ? NO_CARD_CORRECTION : "SYSTEM: Your reply claimed an action but `actions` was empty; reply again with the same final and the action in `actions`.");
       return "retry";
     }
     state.claimWithoutAction = true;

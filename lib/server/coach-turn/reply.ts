@@ -67,6 +67,9 @@ import type { UiBlock } from "@/lib/coach/ui-blocks";
 const EVENTS_HELD = "I made no card for your calendar, because I could not check the foods in it against your food rules.";
 /** Under a card with names: a food that no list here knows is not on it, and neither is a diet. */
 export const CHECK_THE_CARD = "Check that the card has all you told me. What is missing belongs in your food rules.";
+/** The reply said "tap Confirm" twice, and there is no such card: the allergy is saved already or is somebody else's, or the change never came. */
+export const nothingToConfirm = (message: string): string =>
+  `There is nothing to confirm here, and nothing changed. ${/\b(?:all?erg|intoleran|c(?:o)?eliac)/i.test(message) ? "Your own allergies belong in your food rules, and you can change them there." : "Tell me once more what you want to change."}`;
 /** Can what they wrote bring a card for a new food rule? */
 const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null || allergyNames(text).length > 0;
 /** Does it bring one? That card has a Confirm of its own, and is no action. */
@@ -103,7 +106,7 @@ export async function modelReply(
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
   let { draft, composed, blocks, actions } = state;
   const said = step.kind === "final" ? sanitiseReply(step.text) : null;
-  let text = claimWithoutAction ? step.kind === "final" && !claimsLog(step.text) && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
+  let text = claimWithoutAction ? state.noSuchCard && step.kind === "final" && !claimsLog(step.text) ? nothingToConfirm(turn.question) : step.kind === "final" && !claimsLog(step.text) && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
     : step.kind === "final" ? withLoggedAmounts(said!, step.actions ?? [], actions) : abortMessage(step.kind === "abort" ? step.reason : "max_tool_calls");
   let scanText: string | null = !claimWithoutAction && step.kind === "final" ? text : null;
   const clarifying = !claimWithoutAction && actionClarifications.length > 0

@@ -34,7 +34,7 @@ const EXCEPT = / (?:except|besides|apart from|aside from|other than|excluding|mi
 /** "No food allergies", "allergies: none", "my kiwi allergy is gone", "undo the kiwi allergy", "a recipe for a kiwi allergy", "if I was allergic to kiwi". */
 const NONE = /\b(?:no|zero|without|never had) (?:\w+ )?all?erg|\ball?erg\w* (?:(?:are|is) )?(?:none|nothing|nope|no|na|gone|cured|over|better)\b|\b(?:undo|cancel|clear|drop|off my|off the)\b.*\ball?erg|\bif (?:i|we) (?:was|were|had)\b|\b(?:recipes?|meals?|ideas?) for (?!my|our)/;
 /** They had too much of it, or it was one bad plate: "too much chocolate makes me sick", "the chicken last night made me ill". */
-const ONE_TIME = /\b(?:too (?:much|many)|last night|yesterday|today|tonight|this (?:morning|week)|undercooked|expired|spoiled)\b/, SURE = /\b(?:all?erg\w*|intoleran\w*|hives|rash\w*|swell\w*|swollen|throat|itch\w*|breath\w*|breathe|anaph\w*)\b/;
+const ONE_TIME = /\b(?:too (?:much|many)|last night|yesterday|today|tonight|this (?:morning|week)|undercooked|expired|spoiled)\b/, SURE = /\b(?:always|every time|whenever|all?erg\w*|intoleran\w*|hives|rash\w*|swell\w*|swollen|throat|itch\w*|breath\w*|breathe|anaph\w*)\b/;
 /** A taste, a wish or a habit, and no reaction: "I want eggs", "loves salmon". */
 const LIKES = /\b(?:(?:dis)?lik(?:es?|ed)|lov(?:es?|ing)|prefers?|enjoys?|wants?|needs?|crav\w+|favou?rites?|foods|goals?|diet|fine|ok|okay)\b/;
 
@@ -56,7 +56,7 @@ function namesIn(clause: string): string[] {
   return parts.flatMap(named);
 }
 /** Does it tell of a reaction? "I react badly to kiwi" does too. */
-const ill = (words: string): boolean => tellsIllness(words) || /\b(?:react(?:s|ed)?|upsets? my)\b/.test(words);
+const ill = (words: string): boolean => tellsIllness(words) || /\b(?:react(?:s|ed)?|upsets?(?: my|$))\b/.test(words);
 const JOINS = /^(?:and|or|also|plus|too|as|well|to)$/;
 /** Of "I'm allergic to eggs, kiwi and nuts" the parts after the first comma are only foods. "I have kiwi, mango and nut allergies" starts with one. "Loves salmon" is no food. */
 function onlyFoods(rule: string): boolean {
@@ -67,30 +67,36 @@ function onlyFoods(rule: string): boolean {
 function namesOf(rule: string): string[] {
   if (ONE_TIME.test(rule) && !SURE.test(rule)) return [];
   const halves = halvesOf(rule).filter((half) => !NONE.test(half)), told = halves.filter(ill), names = told.flatMap(namesIn);
-  if (names.length || !told.some(noFood)) return names;
-  return halves.filter((half) => !told.includes(half) && !EXCEPTED.test(half) && !LIKES.test(half)).flatMap(namesIn);
+  // "I love kiwi but it gives me hives", "I like kiwi but I'm allergic": the food they like is the one.
+  const meant = told.some((half) => /\b(?:it|them|they|those|these)\b|\b(?:all?ergic|intolerant)$/.test(half));
+  if (names.length || !(meant || told.some(noFood))) return names;
+  return halves.filter((half) => !told.includes(half) && !EXCEPTED.test(half) && (meant || !LIKES.test(half))).flatMap((half) => namesIn(half.replace(LIKES, "i")));
 }
 const halvesOf = (rule: string): string[] => ` ${rule}`.replace(EXCEPT, " but ~").trim().split(HALVES);
 const noFood = (words: string): boolean => words.split(" ").every((word) => AROUND.has(word) || word === "latex" || tellsIllness(word));
 
 /** "Mia's allergic to kiwi", "they're intolerant", "my wife's allergies: shrimp", up to the end of that sentence or to where they speak of themselves. */
-const ILL = "(?:all?erg\\w*|intoleran\\w*|c(?:o)?eliac)", UP_TO = "(?:(?!\\b(?:i|me|we|us)\\b)[^.!?\\n])*?", TO_END = "[^.!?\\n]*?(?=$|[.!?\\n]|(?:,|\\b(?:and|but|while|though|so))\\s+(?:i|we)\\b)";
-const STARTS = "(?<=^|[.!?,;:\\n(]\\s*|\\b(?:and|but|while|because|since|as|so|for)\\s+)", THEIRS = [
-  new RegExp(`${STARTS}(?:s?he|they|(?:my |our |the |h(?:is|er) |their |an? )?(?:\\w+ )?(?:patients?|guests?|${PEOPLE.source})(?! and (?:i|me)\\b))\\b${UP_TO}\\b${ILL}${TO_END}`, "gim"),
-  // "What if I'm allergic to kiwi?", "forget that I'm allergic": nobody's.
-  new RegExp(`(?<!\\b(?:don['’]?t|never|not) )\\b(?:what if|imagine|pretend|suppose|forget|(?:i|we) thought)\\b[^.!?\\n]*?\\b${ILL}[^.!?\\n]*`, "gi"),
-  new RegExp(`${STARTS}(?!It|That|This|There|What|Who|My|Our)\\p{Lu}\\p{Ll}+(?:['’]s| is| has)(?: \\p{Ll}+){0,3} ${ILL}${TO_END}`, "gmu"),
+const ILL = "(?:all?erg\\w*|intoleran\\w*|c(?:o)?eliac)", SELF = "(?:i['’]?(?:m|ve|d)?|me|we|us|my|mine)", UP_TO = `(?:(?!\\b${SELF}\\b)[^.!?\\n])*?`, TO_END = `[^.!?\\n]*?(?=$|[.!?\\n]|\\b(?:i['’]?(?:m|ve)?|we|mine)\\b)`;
+const STARTS = "(?<=^|[.!?,;:\\n(]\\s*|\\b(?:and|but|while|because|since|as|so|for)\\s+)", ONE = `(?:\\w+ )?(?:patients?|guests?|${PEOPLE.source})\\b`, VERB = "(?:\\s+(?:is|are|was|were|has|have|had|can(?:['’]?t|not)|gets?|got)\\b|['’]?s?\\s+all?erg)";
+const THEIRS: readonly (readonly [RegExp, (told: string, name?: string) => string])[] = [
+  [new RegExp(`${STARTS}(?:s?he|they|(?:my|our|the|h(?:is|er)|their|(?<!\\bas )an?) ${ONE}(?! and (?:i|me)\\b)|${ONE}(?=${VERB}))(?:['’]?s)?\\b(?! (?:found|diagnosed))${UP_TO}\\b${ILL}${TO_END}`, "gim"), () => " "],
+  // "What if I'm allergic to kiwi?", "forget that I'm allergic", "I thought I was allergic": nobody's.
+  [new RegExp(`(?:\\bwhat if (?:i|we)|(?<=^|[.!?,\\n]\\s*|\\bplease |\\bnow )(?:imagine|pretend|suppose|forget)(?: that| about)? (?:i|we|my|the)|\\b(?:i|we) thought(?: that)? (?:i|we) (?:was|were|had))\\b(?:(?!\\bbut\\b)[^,.!?\\n])*?\\b${ILL}[^.!?\\n]*`, "gim"), () => " "],
+  // "Mia's allergic to kiwi", "Tom has a nut allergy". "Kiwi is my worst allergy" is no person.
+  [new RegExp(`${STARTS}(?!It|That|This|There|What|Who|My|Our|Every|No|Some|Any)(\\p{Lu}\\p{Ll}+)(?:(?:['’]s| is)(?: \\p{Ll}+)? (?:all?ergic|intolerant|c(?:o)?eliac)| has (?!given|caused|made|always|my)(?:\\p{Ll}+ ){0,3}${ILL}|['’]s (?!my |an? |the )(?:\\p{Ll}+ )?all?erg)${TO_END}`, "gmu"), (told, name = "") => NAMES.has(normalizeRuleText(name)) ? told : " "],
 ];
 /** What they tell of themselves. An allergy of somebody else is no rule for their food. */
-export const ownWords = (message: string): string => THEIRS.reduce((text, re) => text.replace(re, " "), message.slice(0, 4_000).replace(/\b(?:me and my \w+|my \w+ and (?:i|me))\b/gi, "we"));
+export const ownWords = (message: string): string => THEIRS.reduce((text, [re, to]) => text.replace(re, to as never), message.slice(0, 4_000)
+  .replace(/\b(?:me and my \w+|my \w+ and (?:i|me))\b/gi, "we").replace(/\b(?:same as|like) my \w+,? (?=all?ergic\b)/gi, "I am ").replace(/\b(?:my|our) \w+ is (all?ergic to [^.!?\n]{2,80}?),? (?:and )?(?:so am i|as am i|(?:just )?like me|me too)\b/gi, "we are $1"));
 
 /** "Allergies: 1. kiwi 2. mango", "Allergies: kiwi / mango" on one line as one list. A heading behind it starts something new: "likes: eggs". */
-const HEAD = /(\ball?erg(?:y|ies)\s*[:–—-])([^\n]*)/gi, HEADING = /[,;.]?\s*\b\p{L}+(?: \p{L}+)?\s*:/u, HEAD_ABOVE = /\ball?erg(?:y|ies|ic(?: to)?)\s*[:–—-]?\s*$/im;
+const HEAD = /(\ball?erg(?:y|ies)\s*[:–—-])([^\n]*)/gi, HEAD_ABOVE = /\ball?erg(?:y|ies|ic(?: to)?)\s*[:–—-]?\s*$/im;
 const BUT_FOR = /\bno (?:\w+ )?all?erg(?:y|ies),? (?:except|apart from|aside from|other than|besides)(?: for| to)?(?= )/gi;
-/** "No kiwi please, I'm allergic". */
-const NO_THANKS = /\bno (\p{L}[\p{L} ]{2,30}?)(?: please| for me)?,? (?:because |since |as |cause )?(?:i['’]?m|i am) (?:\p{L}+ )?allergic\b(?! to\b)/giu;
-const asList = (message: string): string => message.replace(/^\s*\d{1,2}[.)]\s+/gm, "").replace(BUT_FOR, "I'm allergic to").replace(NO_THANKS, "I'm allergic to $1").replace(HEAD, (_, head: string, rest: string) => {
-  const end = rest.search(HEADING), own = end < 0 ? rest : rest.slice(0, end);
+/** "No kiwi please, I'm allergic", "drop the shrimp, I'm allergic to it", "I love kiwi but I'm allergic". */
+const NO_THANKS = /\b(?:(?:no|drop|skip|remove|leave out|take out)(?: the| all)?|(?:i|s?he|they|my \w+) (?:really )?(?:loves?|likes?|wants?|misse?s?|enjoys?)) (\p{L}[\p{L} ]{2,30}?)(?: please| for me)?,? (?:but |because |since |as |cause )?(?:i['’]?m|i am) (?:\p{L}+ )?all?ergic\b(?: to (?:it|them|those|that)\b)?(?! to\b)/giu;
+const headingAt = (rest: string): number => { for (const one of rest.matchAll(/[,;.]?\s*\b(\p{L}+(?: \p{L}+)?)\s*:/gu)) if (!NAMES.has(normalizeRuleText(one[1])) && !/^foods?$/i.test(one[1])) return one.index; return -1; };
+const asList = (message: string): string => message.replace(/^\s*\d{1,2}[.)]\s+/gm, "").replace(/[,;]\s*(?=(?:\w+ )?all?erg(?:y|ies)\s*:)/gi, ". ").replace(BUT_FOR, "I'm allergic to").replace(NO_THANKS, "I'm allergic to $1").replace(HEAD, (_, head: string, rest: string) => {
+  const end = headingAt(rest), own = end < 0 ? rest : rest.slice(0, end);
   return `${head}${own.replace(/\s*[,;/]\s*(?=\S)|(?:^|\s)\d{1,2}[.)]\s+/g, " and ")}${end < 0 ? "" : `. ${rest.slice(end).replace(/^[,;.]?\s*/, "")}`}`;
 });
 const HOW_BAD = /^(?:severely|severe|mildly|mild|seriously|serious|badly|bad|deadly|anaphyla\w+)$/;
@@ -98,7 +104,7 @@ const plain = (words: string): string => words.split(" ").filter((word) => !JOIN
 
 /** The allergies that they tell of themselves, by name. */
 export function allergyNames(message: string): string[] {
-  const text = asList(ownWords(message)), rules = foodRulesTold(text), above = HEAD_ABOVE.test(text), all = plain(factWords(text));
+  const text = asList(ownWords(message)), rules = foodRulesTold(text).slice(0, 200), above = HEAD_ABOVE.test(text), all = plain(factWords(text));
   /** Does one stand right behind the other? In "allergic to peanuts, I want eggs, chicken" the chicken is on no list. */
   const next = (at: number): boolean => all.includes(`${plain(rules[at]).split(" ").at(-1)} ${plain(rules[at + 1]).split(" ")[0]}`);
   const joined = (from: number, to: number): boolean => rules.slice(from, to).every((one, i) => (ill(one) || onlyFoods(one)) && (from + i + 1 >= to || next(from + i)));

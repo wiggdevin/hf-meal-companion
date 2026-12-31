@@ -44,7 +44,7 @@ export type ModelState = {
   seenEntries: Map<string, string>; planReads: PlanRead[]; shopping: unknown; busyDays: string[]; step: TurnStep; actions: CoachAction[];
   rules: RulesStamp | null | undefined; actionClarifications: string[]; recipeRefusals: string[]; logPolicyNotices: string[];
   claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean; calendarCorrectionRequested: boolean; postCorrectionRequested: boolean; buyCorrectionRequested: boolean; freeCorrectionRequested: boolean;
-  claimWithoutAction: boolean; replyClaimDropped: boolean; groundingLate: boolean;
+  claimWithoutAction: boolean; /** The reply says "tap Confirm", and no card has that button. */ noSuchCard: boolean; replyClaimDropped: boolean; groundingLate: boolean;
   reminderCorrected: boolean; /** What the reply says about the reminders that are set, or why none is. */ reminderSaid: string | null; reminderRefused: string | null;
   lookupSources: LookupSource[]; suggestMessage: string | null; used: number; modelMs: number; groundMs: number;
   learned: Learned; evidence: EvidenceByName; replyScan: { text: string; scan: Promise<ReplyScan> } | null;
@@ -56,7 +56,7 @@ export const newModelState = (transcript: string[], preGroundMs: number): ModelS
   step: { kind: "abort", reason: "empty_tool_step" }, actions: [], rules: undefined,
   actionClarifications: [], recipeRefusals: [], logPolicyNotices: [],
   claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false, calendarCorrectionRequested: false, postCorrectionRequested: false, buyCorrectionRequested: false, freeCorrectionRequested: false,
-  claimWithoutAction: false, replyClaimDropped: false, groundingLate: false, reminderCorrected: false, reminderSaid: null, reminderRefused: null,
+  claimWithoutAction: false, noSuchCard: false, replyClaimDropped: false, groundingLate: false, reminderCorrected: false, reminderSaid: null, reminderRefused: null,
   lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, learned: NOTHING_LEARNED, evidence: {}, replyScan: null,
 });
 

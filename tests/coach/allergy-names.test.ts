@@ -6,7 +6,7 @@ import { evaluatePolicy, loadProfile } from "@/lib/policy/constraints";
 import { itemLabel } from "@/lib/policy/profiles/confirm-item";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { allergyNames, newAllergies, provesOthers } from "@/lib/server/coach-turn/allergy-names";
-import { CHECK_THE_CARD } from "@/lib/server/coach-turn/reply";
+import { CHECK_THE_CARD, nothingToConfirm } from "@/lib/server/coach-turn/reply";
 import { emptyPorts, finalStep, makeDb, modelSteps, msgWrites, noClassify, stubCoachEnv, turnReq, uid, type Row } from "./_w4c3_turn_harness";
 
 describe("the names of an allergy", () => {
@@ -35,13 +35,26 @@ describe("the names of an allergy", () => {
     // Theirs, next to that of somebody else.
     ["I'm allergic to kiwi and my husband is allergic to eggs", ["kiwi"]], ["My son is allergic to eggs, I'm allergic to kiwi", ["kiwi"]], ["My wife and I are allergic to kiwi", ["kiwi"]], ["My mom says I'm allergic to kiwi", ["kiwi"]], ["Don't forget I'm allergic to kiwi", ["kiwi"]],
     ["I'm allergic to cashew nuts, king prawns and kiwi fruit", ["cashew", "prawn", "kiwi"]],
+    // A person in it, and still their own.
+    ["Mom of two, allergic to peanuts", ["peanut"]], ["Vegan mom, allergic to eggs", ["egg"]], ["35, dad, two kids, allergic to shellfish, want to lose 15 lbs", ["shellfish"]],
+    ["my wife loves eggs im allergic to eggs", ["egg"]], ["Same as my sister, allergic to kiwi", ["kiwi"]], ["My wife is allergic to kiwi and so am I", ["kiwi"]], ["They found a kiwi allergy", ["kiwi"]], ["As a mom I'm allergic to kiwi", ["kiwi"]],
+    ["Shrimp is my worst allergy", ["shrimp"]], ["Gluten is my intolerance", ["gluten"]], ["Kiwi has caused me allergies", ["kiwi"]],
+    ["I thought you knew I'm allergic to peanuts", ["peanut"]], ["I suppose I'm allergic to peanuts", ["peanut"]],
+    // They like it, and cannot have it.
+    ["I love kiwi but it gives me hives", ["kiwi"]], ["I like kiwi but I'm allergic", ["kiwi"]], ["My husband loves kiwi but I'm allergic to it", ["kiwi"]], ["Drop the shrimp, I'm allergic", ["shrimp"]], ["I love eggs but I'm allergic to kiwi", ["kiwi"]], ["I love eggs, but kiwi gives me hives", ["kiwi"]],
+    ["No allergies but eggs upset my stomach", ["egg"]], ["I threw up last night from shrimp, it always makes me sick", ["shrimp"]],
+    // A list with more than one colon.
+    ["Allergies: peanuts: severe, eggs: mild", ["peanut", "egg"]], ["Allergies: food: peanuts, eggs", ["peanut", "egg"]], ["Diet: vegan, allergy: soy", ["soy"]],
   ])("of %s", (text, names) => expect(allergyNames(text)).toEqual(names));
   it.each(["I'm not allergic to kiwi", "My son is allergic to kiwi", "Is kiwi a common allergy?", "Remove my kiwi allergy", "I'm allergic to nickel", "I don't eat pork", "I can't stand mushrooms", "I had a kiwi allergy as a child",
     // No list knows these as one ingredient, so no card says that it leaves them out.
     "I'm allergic to stone fruit", "Pizza makes me sick", "I'm allergic to avocado toast", "Fruit gives me a rash", "What's for dinner?", "I'm allergic to stone fruit but not cherries", "I'm allergic to everything but chicken",
     "No allergies, I like kiwi and mango", "I have no allergies, I eat fish and rice", "No food allergies, just eat eggs and chicken", "Allergies: none, I eat eggs, chicken",
     "She's allergic to kiwi", "Mia's allergic to kiwi", "I cook for my wife. She's allergic to shrimp.", "Wife's allergies: shrimp", "My daughter: kiwi allergy", "I don't eat dairy since baby is allergic",
-    "Take kiwi off my allergies", "Undo the kiwi allergy", "My kiwi allergy is gone", "Recipe for a kiwi allergy", "What if I'm allergic to kiwi?", "Forget that I'm allergic to kiwi", "The chicken last night made me sick", "Too much chocolate makes me sick"])("gives none for %s", (text) => expect(allergyNames(text)).toEqual([]));
+    "Take kiwi off my allergies", "Undo the kiwi allergy", "My kiwi allergy is gone", "Recipe for a kiwi allergy", "What if I'm allergic to kiwi?", "Forget that I'm allergic to kiwi", "Imagine I'm allergic to kiwi", "I thought I was allergic to kiwi", "Tom has a nut allergy", "My wife's allergic to eggs and loves kiwi", "I love eggs but I have allergies", "Drop the shrimp, I'm allergic to cats", "The chicken last night made me sick", "Too much chocolate makes me sick"])("gives none for %s", (text) => expect(allergyNames(text)).toEqual([]));
+  it("reads a list of 500 lines in time", () => {
+    const start = performance.now(); expect(allergyNames(`Allergies:\n${"egg\n".repeat(500)}`)).toEqual(["egg"]); expect(performance.now() - start).toBeLessThan(2_000);
+  });
   it("leaves out what the rules hold, and no allergy is held by a diet", () => {
     expect(newAllergies("I'm allergic to eggs and kiwi", { profiles: [], foods: ["egg"] })).toEqual(["kiwi"]);
     expect(newAllergies("I'm allergic to peanuts and kiwi", { profiles: ["allergy_peanut"], foods: ["kiwi"] })).toEqual([]);
@@ -86,18 +99,22 @@ describe("the card", () => {
   it("keeps the card of a profile for the one allergy that has it, and asks for nothing that is held", async () => {
     expect(await cards("I'm allergic to eggs")).toEqual([["allergy_egg", "contains_egg"]]);
     expect((await cards("I'm vegan"))[0][0]).toBe("vegan");
+    for (const [text, id] of [["Married, two kids, celiac", "celiac"], ["my husband cooks im celiac", "celiac"], ["Before I forget: I have celiac disease", "celiac"], ["My wife knows about my peanut allergy", "allergy_peanut"]]) expect((await cards(text))[0]?.[0], text).toBe(id);
     expect(await cards("I'm allergic to eggs and kiwi", rules(["egg"]))).toEqual([["allergy_other_named", "contains_allergen:kiwi"]]);
     for (const text of ["I'm allergic to eggs, what can I eat?", "I'm allergic to kiwi, what can I eat?"]) expect(await cards(text, rules(["egg", "kiwi"])), text).toEqual([]);
   });
   it("is promised only when it comes, and says that something can be missing", async () => {
-    const said = async (text: string, reply: string, tables: Record<string, Row[]> = {}) => {
+    const said = async (text: string, reply: string, tables: Record<string, Row[]> = {}, again = "Your food rules have that.") => {
       const d = makeDb(tables);
-      await runTurn(d.client, d.client, ME, turnReq(text) as never, { classifyIntent: noClassify(), verifyReply: async () => ({ flagged: false, p: 0 }), generate: modelSteps(finalStep(reply), finalStep("Your food rules have that.")) as never, ports: emptyPorts() as never } as never);
+      await runTurn(d.client, d.client, ME, turnReq(text) as never, { classifyIntent: noClassify(), verifyReply: async () => ({ flagged: false, p: 0 }), generate: modelSteps(finalStep(reply), finalStep(again)) as never, ports: emptyPorts() as never } as never);
       return msgWrites(d.writes).find((w) => w.row.role === "assistant")!.row.content as string;
     };
     const promise = "I put a card below. Tap Confirm to add it to your food rules.";
     expect(await said("I'm allergic to kiwi", promise)).toBe(promise);
     expect(await said("I'm allergic to kiwi", promise, rules(["kiwi"]))).not.toContain("Tap Confirm");
+    // The same promise twice: the words are about the food rules, and not about amounts.
+    for (const [text, tables] of [["I'm allergic to kiwi", rules(["kiwi"])], ["My daughter has a peanut allergy", {}]] as const) expect(await said(text, promise, tables, promise), text).toBe(nothingToConfirm(text));
+    expect(await said("Make my dinner bigger", "It is ready. Tap Confirm to save it.", {}, "It is ready. Tap Confirm to save it.")).toBe("There is nothing to confirm here, and nothing changed. Tell me once more what you want to change.");
     expect(await said("I'm allergic to kiwi and rambutan", promise)).toBe(`${promise}\n\n${CHECK_THE_CARD}`);
   });
 });

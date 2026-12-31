@@ -95,7 +95,7 @@ describe("what the answer says", () => {
     const ask = asked.bind(null, "set my training day calories to 2300");
     const empty = { text: "2,000 kcal is ready. Tap **Confirm** to save it.", actions: [] };
     expect(await ask("u-c7", empty, { ...empty, actions: [TARGETS] })).toEqual({ calls: 2, actions: 1, said: empty.text });
-    expect(await ask("u-c8", empty, empty)).toMatchObject({ calls: 2, actions: 0, said: expect.stringContaining("I have not logged that yet") });
+    expect(await ask("u-c8", empty, empty)).toMatchObject({ calls: 2, actions: 0, said: expect.stringMatching(/^There is nothing to confirm here, and nothing changed\. Tell me once more/) });
     expect([promisesCard(empty.text, "2,000 kcal. Nothing is saved until you tap Confirm."), promisesCard("Please confirm the weight.", null)], "its card is still there").toEqual([false, false]);
     expect(["Press Confirm to save it.", "Hit the Confirm button.", "Click on Confirm."].map((said) => promisesCard(said, null))).toEqual([true, true, true]);
     // A new food rule comes with a card of its own, and the Confirm on that one is no action.
