@@ -174,6 +174,31 @@ describe("Undo of a target or a profile change on another phone", () => {
     await expect(undo(id)).rejects.toThrow("no room"); fail.mockRestore(); expect(open(id)).toBe(true);
     await undo(id); expect(shown()).toEqual(was); expect(open(id)).toBe(false); agree();
   });
+  it.each(["the row fails", "the answer is lost"])("finishes an Undo of a target when %s after the targets went back", async (how) => {
+    const was = shown(), id = await card(act("set_targets", { dayType: "both", kcal: 2100, proteinG: 120 })); await on("b");
+    const store = await import("@/lib/sync/outbox"), fail = how === "the row fails" ? vi.spyOn(store, "mutateUserSettings").mockRejectedValueOnce(new Error("stopped")) : null;
+    if (!fail) vi.stubGlobal("fetch", (async (input, init) => { const res = await server(input, init); if (String(init?.body).includes('"restore"')) throw new TypeError("stopped"); return res; }) as typeof fetch);
+    await expect(undo(id)).rejects.toThrow("stopped"); fail?.mockRestore(); vi.stubGlobal("fetch", server); expect(open(id)).toBe(true); expect(serverRow().training_kcal).toBe(2100);
+    await on("b"); await undo(id); expect(shown()).toEqual(was); expect(open(id)).toBe(false); agree();
+  });
+  it("closes a card that changed nothing", async () => {
+    const was = shown(), id = await card(act("update_profile", { goal: "maintain" })); await on("b"); expect(await undo(id)).toBeUndefined(); expect(shown()).toEqual(was); expect(open(id)).toBe(false); agree();
+  });
+  it.each([["set_targets", () => act("set_targets", { dayType: "both", kcal: 2100 })], ["update_profile", () => act("update_profile", { goal: "lose_fat" })]] as const)(
+    "replaces the targets of %s that a phone made which is a day ahead", async (_kind, make) => {
+      const was = shown(), a = make(), tomorrow = new Date("2026-10-21T00:30:00Z"); vi.setSystemTime(tomorrow);
+      const done = await applyCoachAction(a, { ...ctx, now: tomorrow, rules: STAMP, tz: "UTC", confirmed: true }); await vi.waitFor(() => expect(kept).toHaveLength(1)); await pass();
+      if (done.status !== "applied") throw new Error("not applied"); made.set(a.actionId, { on: "a", token: done.token }); expect(revisions.at(-1)!.effectiveFrom).toBe("2026-10-21");
+      vi.setSystemTime(NOW); await on("b"); await undo(a.actionId); expect(open(a.actionId)).toBe(false); expect(revisions.at(-1)!.effectiveFrom).toBe("2026-10-21");
+      vi.setSystemTime(tomorrow); for (const name of ["a", "b"] as const) { await on(name); expect(shown()).toEqual(was); } agree();
+    });
+  it("reads the newest data on its own phone too, and keeps what another phone set since", async () => {
+    for (const [make, later] of [[() => act("set_targets", { dayType: "both", kcal: 2100 }), () => act("set_targets", { dayType: "both", kcal: 1950 })],
+      [() => act("update_profile", { goal: "lose_fat" }), () => act("update_profile", { goal: "gain_muscle" })]]) {
+      await world(); const id = await card(make()); await on("b"); await card(later()); const now = shown();
+      await on("a", { offline: true }); await expect(undo(id)).rejects.toThrow("changed since"); expect(shown()).toEqual(now); expect(open(id)).toBe(true); agree();
+    }
+  });
   it("changes nothing when the server cannot be reached", async () => {
     const id = await card(act("set_targets", { dayType: "both", kcal: 2100 })), now = shown(); await on("b");
     for (const what of [/targets/, /sync\/changes/]) { down = what; await expect(undoCoachAction(id, null, ctx)).rejects.toThrow(); down = null; expect(shown()).toEqual(now); expect(open(id)).toBe(true); }

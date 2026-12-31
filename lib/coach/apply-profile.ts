@@ -1,12 +1,12 @@
 "use client";
-import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { replayId } from "@/lib/coach/replay";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
 import { NOT_HERE_YET_REASON } from "@/lib/coach/undo-types";
 import { loadStore, saveStore } from "@/lib/store";
 import { isProfileComplete, settingsWithBodyFatProvenance } from "@/lib/profile/energy";
-import { targetSourceFor } from "@/lib/profile/derive";
+import { isOwnTarget, targetSourceFor } from "@/lib/profile/derive";
 import { settingsWithGoalRate } from "@/lib/profile/rate-goal";
 import { announceSettingsChanged } from "@/lib/settings-events";
 import { getRow } from "@/lib/sync/idb";
@@ -68,14 +68,15 @@ function changedSince({ written, previous, fields, made }: SettingsToken): boole
 /**
  * On another phone. The targets come from the server at once, and the choices with the next sync of the phone that made the change. With only
  * the targets there, that phone still has something to send, and it would come after the Undo. The pins of a target show it in the row alone.
+ * When all is as before while the card's own target (`made`) did come, an Undo stopped halfway or the card changed nothing. Pins alone are not waited for then.
  */
-async function reachedHere(h: AccountHandle, { written = [], previous, fields }: SettingsToken): Promise<"all" | "part" | "nothing"> {
-  const now = settingsState(fields), before = settingsState(fields, previous), target = fields.filter((f) => f !== "changedAt").indexOf("activeTargetProfile");
-  if (now.every((v, i) => v === before[i])) return "nothing";
+async function reachedHere(h: AccountHandle, { written = [], previous, fields, made }: SettingsToken): Promise<"all" | "part" | "nothing"> {
+  const names = fields.filter((f) => f !== "changedAt"), target = names.indexOf("activeTargetProfile"), now = settingsState(fields), before = settingsState(fields, previous);
+  const its = before.flatMap((v, i) => (i !== target && v !== written[i] ? [i] : []));
+  if (now.every((v, i) => v === before[i])) return made && its.every((i) => MACRO_FIELDS.some((f) => f === names[i])) && await getRow(h, "target_profiles", made) ? "all" : "nothing";
   const row = (await getRow(h, "user_settings", USER_SETTINGS_KEY) ?? {}) as UserSettingsProfileRow & Record<"training_kcal" | "rest_kcal" | "protein_g", number | null>;
   const sent = settingsState(fields, { ...settingsProfileFromRow(row), trainingKcal: row.training_kcal, restKcal: row.rest_kcal, proteinG: row.protein_g } as Partial<Settings>);
-  const choices = before.flatMap((v, i) => (i !== target && v !== written[i] ? [sent[i] === v] : []));
-  return choices.length > 0 && choices.every(Boolean) && now[target] === written[target] ? "part" : "all";
+  return its.length > 0 && its.every((i) => sent[i] === before[i]) && now[target] === written[target] ? "part" : "all";
 }
 const patchOf = (next: Settings, fields: readonly (keyof Settings)[], revision?: TargetRevision): SettingsPatch => (current) => {
   const merged: Settings = { ...current, ...Object.fromEntries(fields.map((f) => [f, next[f]])) };
@@ -162,7 +163,10 @@ export async function applySetTargets(action: TargetsAction, ctx: TargetWriteCon
 }
 /** `elsewhere`: another phone made the change. */
 export async function undoSettingsAction(token: SettingsToken, ctx: TargetWriteContext & { elsewhere?: true } = {}): Promise<UndoOutcome> {
-  const h = accountHandle(), here = ctx.elsewhere ? await reachedHere(h, token) : "all";
+  const h = accountHandle();
+  // Another phone may have set other targets since. For a card of another phone the newest data was read already.
+  if (!ctx.elsewhere && token.fields.includes("activeTargetProfile")) await import("@/lib/sync/client").then((s) => s.syncOnce(h)).catch(rethrowAccountChanged);
+  const here = ctx.elsewhere ? await reachedHere(h, token) : "all";
   assertCurrent(h);
   if (here === "nothing") return { already: true };
   if (changedSince(token)) {
@@ -170,7 +174,9 @@ export async function undoSettingsAction(token: SettingsToken, ctx: TargetWriteC
   }
   if (here === "part") throw new Error(NOT_HERE_YET_REASON);
   const revisionId = token.fields.includes("activeTargetProfile") ? token.previous.activeTargetProfile?.id : undefined;
-  const revision = revisionId ? await undoRestore(() => restoreTargetRevisionOnline(revisionId, effectiveDate(ctx), ctx.fetchImpl, h)) : null;
+  // The phone that made the change can be a day ahead of this one. Its targets are from its own day, and there they must be replaced.
+  const today = effectiveDate(ctx), its = loadStore().settings.targetHistory?.find((r) => r.id === token.made)?.effectiveFrom, from = its && its > today ? its : today;
+  const revision = revisionId ? await undoRestore(() => restoreTargetRevisionOnline(revisionId, from, ctx.fetchImpl, h)) : null;
   const patch: SettingsPatch = (current) => {
     const restored = restoreFields(current, token.previous, token.fields);
     return revision ? settingsWithTargetRevision(restored, revision) : restored;
@@ -178,4 +184,11 @@ export async function undoSettingsAction(token: SettingsToken, ctx: TargetWriteC
   await syncProfileSettings(patched(h, patch), h, [...token.fields, ...(revision ? MACRO_FIELDS : [])]);
   writeSettings(h, patch);
   if (token.fields.some((f) => UNIT_FIELDS.includes(f))) announceSettingsChanged();
+  if (revision?.id && !isOwnTarget(revision)) await followLaterWeight(h, revision.id, from, ctx.fetchImpl).catch(rethrowAccountChanged);
+}
+/** A weight that was logged after an own target left that target as it was. The targets from before it need that weight now. */
+async function followLaterWeight(h: AccountHandle, id: string, today: string, fetchImpl?: typeof fetch): Promise<void> {
+  const [{ followWeightsLeft }, { readServerDays, weighInsOf }] = await Promise.all([import("@/lib/coach/apply-body"), import("@/lib/coach/undone-weights")]);
+  const days = await readServerDays(h, today, fetchImpl);
+  if (days) await followWeightsLeft(h, id, weighInsOf(days), today, { back: true, fetchImpl });
 }
