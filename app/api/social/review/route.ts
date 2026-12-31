@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const decisionSchema = z.object({
-  targetKind: z.enum(["post", "comment", "message", "club", "profile"]), targetId: z.string().uuid().toLowerCase(),
+  targetKind: z.enum(["post", "comment", "message", "club", "profile", "event", "challenge"]), targetId: z.string().uuid().toLowerCase(),
   action: z.enum(["keep", "remove", "suspend", "restore", "readmit"]), seen: z.string().datetime({ offset: true }).optional(),
 }).strict();
 
