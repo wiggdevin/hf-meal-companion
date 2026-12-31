@@ -845,6 +845,46 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a55",
+      "flagged": [],
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "what": "Lunch at 12:30",
+      "foods": [
+        {
+          "name": "rice",
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000012"
+        }
+      ],
+      "title": {
+        "was": "Chicken and rice",
+        "now": "Chicken"
+      }
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a56",
+      "flagged": [],
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "what": "Lunch at 12:30",
+      "foods": [
+        {
+          "name": "rice",
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000012"
+        },
+        {
+          "name": "Salt",
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000011"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

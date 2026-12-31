@@ -25,7 +25,7 @@ describe("on the server", () => {
   });
   it("asks back, and corrects nothing, when it cannot know", async () => {
     for (const items of [undefined, []]) expect(await asks({ items })).toBe("Which food in Lunch at 12:30 was it, and how much?");
-    for (const grams of [undefined, 0]) expect(await asks({ items: [{ name: "rice", grams: 80 }, { name: "Chicken", grams }] })).toBe("How much Chicken was it? I cannot take a food out of a logged meal: for that, delete Lunch at 12:30 and log it again without it.");
+    for (const grams of [undefined, 0]) expect(await asks({ items: [{ name: "rice", grams: 80 }, { name: "Chicken", grams }] })).toBe("How much Chicken was it? If you did not eat it, I can take it out of Lunch at 12:30.");
     expect(await asks({ entryId: OTHER, items: [{ name: "rice", grams: 80 }] })).toContain("which one do you mean?"); expect(await asks({ items: [{ name: "rice", grams: 80 }] }, { knownEntries: undefined })).toContain("could not check your entries");
   });
   it("asks which food it is, and says it when there is nothing that it can correct", async () => {

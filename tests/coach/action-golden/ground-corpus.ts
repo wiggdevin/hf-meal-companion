@@ -27,7 +27,7 @@ export function groundPorts(over: Partial<GroundActionPorts> = {}): GroundAction
     knownEntries: async () => new Map([[ENTRY, "eggs at 09:00"]]),
     knownReminders: new Map([[STRETCH.id, { ...STRETCH, nextAt: null, lastAt: null, lastResult: null }]]),
     sameNameRefIds: async () => [REF1, REF2, REF3],
-    loggedFoods: async () => ({ title: "Eggs", foods: [{ itemId: REF1, name: "Egg, whole, boiled", grams: 100 }] }),
+    loggedFoods: async () => ({ title: "Eggs", foods: [{ itemId: REF1, name: "Egg, whole, boiled", grams: 100 }, { itemId: REF2, name: "Toast", grams: 40 }] }),
     training: { plan: { days: [{ date: "2026-09-21", workout: "Upper Body" }], workouts: [{ name: "Upper Body", kind: "lift", minutes: 35, guide: null, exercises: ["Push-up", "Superman pull"] }] }, today: TODAY },
     clock: { now: new Date(`${TODAY}T16:00:00Z`), tz: "America/New_York" }, workoutsOn: async () => [], ...over,
   };
@@ -77,4 +77,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 3] },
   { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [1, 3], entryId: STRETCH.id }, { kind: "delete_reminder", ids: [STRETCH.id, STRETCH.id, "3f1b1a2c-0000-4000-8000-000000000778"] },
   { kind: "set_meal_count", count: 5 }, { kind: "set_meal_count", count: 7 },
+  { kind: "remove_logged_food", entryId: ENTRY, items: [{ name: "eggs" }] }, { kind: "remove_logged_food", entryId: ENTRY }, { kind: "remove_logged_food", entryId: REF1, items: [{ name: "eggs" }] },
 ] as CoachActionInput[];

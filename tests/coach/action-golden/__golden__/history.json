@@ -46,5 +46,7 @@
   "[action: set_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\" weekdays 0 09:00]",
   "[action: delete_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\"]",
   "[action: delete_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\", 3f1b1a2c-0000-4000-8000-000000000777 \"Take the chicken out\"]",
-  "[action: set_meal_count 5 every day]"
+  "[action: set_meal_count 5 every day]",
+  "[action: remove_logged_food 3f1b1a2c-0000-4000-8000-0000000000e1 Lunch at 12:30 → without rice]",
+  "[action: remove_logged_food 3f1b1a2c-0000-4000-8000-0000000000e1 Lunch at 12:30 → without rice, Salt]"
 ]

@@ -65,6 +65,8 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a45", { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [0], was: STRETCH }), act("a46", { kind: "delete_reminder", reminders: [STRETCH] }),
   act("a47", { kind: "delete_reminder", reminders: [STRETCH, { ...STRETCH, text: "Take the chicken out", date: TODAY, days: null }] }),
   act("a48", { kind: "set_meal_count", count: 5 }),
+  act("a55", { kind: "remove_logged_food", entryId: ENTRY, what: "Lunch at 12:30", foods: [{ name: "rice", itemId: REF2 }], title: { was: "Chicken and rice", now: "Chicken" } }),
+  act("a56", { kind: "remove_logged_food", entryId: ENTRY, what: "Lunch at 12:30", foods: [{ name: "rice", itemId: REF2 }, { name: "Salt", itemId: REF1 }] }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -135,6 +137,7 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("set_reminder", { entryId: STRETCH.id, weekdays: [2], stringArgs: ["Stretch", "08:00"] }), w("delete_reminder", { stringArgs: [STRETCH.id] }), w("delete_reminder", { stringArgs: ["1"] }), w("delete_reminder"),
   w("set_meal_count", { numericArgs: [5] }), w("set_meal_count", { date: TODAY, slot: "meal-1", numericArgs: [9] }), w("set_meal_count", { numericArgs: [2.5] }), w("set_meal_count"),
   w("set_reminder", { stringArgs: ["x".repeat(141), "08:00"] }), w("set_reminder", { stringArgs: ["Stretch", "5 pm"] }), w("set_reminder", { stringArgs: ["Stretch", "8"] }),
+  w("remove_logged_food", { entryId: ENTRY, items: [{ name: "rice", grams: 0 }] }), w("remove_logged_food", { entryId: ENTRY }), w("remove_logged_food", { items: [{ name: "rice", grams: 0 }] }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -164,6 +167,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Eggs", items: eggs50 }] }, { kind: "plan_meals", meals: [] }, { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", items: eggs50 }] },
   { kind: "set_meal_count", count: 5 }, { kind: "set_meal_count", count: 0 },
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [7] }, { kind: "set_reminder", text: "Stretch", time: "08:00", date: TODAY },
+  { kind: "remove_logged_food", entryId: ENTRY, items: [{ name: "eggs" }] }, { kind: "remove_logged_food", entryId: "lunch", items: [{ name: "eggs" }] },
 ];
 
 export const REPLAY_SAMPLES: Record<string, unknown>[] = [

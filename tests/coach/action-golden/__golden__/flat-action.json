@@ -179,7 +179,8 @@
         "plan_meals",
         "set_reminder",
         "delete_reminder",
-        "set_meal_count"
+        "set_meal_count",
+        "remove_logged_food"
       ],
       "type": "string"
     },

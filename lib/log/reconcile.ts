@@ -9,7 +9,7 @@ import { finishPendingDeletes } from "@/lib/log/delete-entry";
 import { isCommitting } from "@/lib/log/live-commits";
 import { getDay, loadStore, removeExtra } from "@/lib/store";
 import { cardFor, placeCard } from "@/lib/log/card-find";
-import type { LoggedFood } from "@/lib/types";
+import type { LoggedFood, LoggedItem } from "@/lib/types";
 import { deleteRow, getRow, putRow } from "@/lib/sync/idb";
 import { hasQueuedOp, ownWriteQueued, reconcileFromEntity } from "@/lib/log-commit-settle";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
@@ -34,6 +34,11 @@ export const storedRow = (data: Record<string, unknown>): Record<string, unknown
 export const canPatchCard = (incoming: number | null, held: number | null, mirrorRev: number | null) =>
   incoming === null || (held ?? mirrorRev) === null || incoming >= (held ?? mirrorRev)!;
 
+/** What a card says of a meal with these foods. */
+export const mealOf = (items: LoggedItem[], entry: LoggedFood) => ({
+  items: [...items].sort((a, b) => a.seq - b.seq), qty: 1, portionLabel: `${items.length} item${items.length === 1 ? "" : "s"}`,
+  grams: Math.round(entryMass(items).grams), macros: snapshotMacros(items) ?? entry.macros,
+});
 export function entryPatchFromRow(entry: LoggedFood, row: Record<string, unknown>): Partial<LoggedFood> {
   const patch = reconcileFromEntity(entry, row);
   const rows = Array.isArray(row.items) ? (row.items as Record<string, unknown>[]) : [], only = patch.items?.length === 1;
@@ -48,6 +53,9 @@ export function entryPatchFromRow(entry: LoggedFood, row: Record<string, unknown
   if (corrected.length) patch.items = patch.items!.map((item) => corrected.find((c) => c.id === item.id) ?? item);
   if (only && corrected.length) { const [{ grams, qty, macros, portionLabel }] = corrected; Object.assign(patch, { grams, qty, macros, portionLabel }); }
   else if (corrected.some((c) => entry.items?.find((i) => i.id === c.id)?.grams !== c.grams)) Object.assign(patch, { grams: Math.round(entryMass(patch.items!).grams), macros: snapshotMacros(patch.items) ?? entry.macros });
+  // Another phone took a food out of the meal, or put one back.
+  const had = entry.items ?? [], has = patch.items ?? [];
+  if (had.length > 0 && has.length > 0 && entry.foodId === "meal" && (had.length !== has.length || has.some((i) => !had.some((h) => h.id === i.id)))) Object.assign(patch, mealOf(has, entry));
   if (typeof row.eaten_at === "string" && !Number.isNaN(Date.parse(row.eaten_at))) patch.at = row.eaten_at;
   const title = typeof row.title === "string" ? row.title.trim() : "";
   if (title) patch.name = title;

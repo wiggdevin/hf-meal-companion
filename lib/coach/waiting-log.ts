@@ -12,7 +12,7 @@ type LogAction = Extract<CoachAction, { kind: "log_meal" }>;
 type Asked = { date: string; at: string };
 /** Reminders are kept beside a held reply. The others are not, and these belong to the log: without them it would stand twice. */
 const REMINDERS: ReadonlySet<string> = new Set(["set_reminder", "delete_reminder"]);
-const CORRECTS: ReadonlySet<string> = new Set(["delete_entry", "move_entry", "correct_amount", "mark_not_eaten"]);
+const CORRECTS: ReadonlySet<string> = new Set(["delete_entry", "move_entry", "correct_amount", "remove_logged_food", "mark_not_eaten"]);
 const same = (a: string, b: string) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** A title can say "safe for celiacs", so it stays in the person's own words only. A note is not on the card, so none is kept. `asked`: the time of the message, or the entry would get the time of the tap. */

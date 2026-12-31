@@ -3,7 +3,7 @@ import { z } from "zod";
 import { displayName, itemLine } from "@/lib/coach/actions/copy";
 import { foodName, grams, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
-import { foodNamed } from "@/lib/coach/food-names";
+import { foodsMeant, loggedMeal } from "@/lib/coach/actions/logged-meal";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import type { PortionWords } from "@/lib/log/mass";
 
@@ -27,14 +27,12 @@ export const correctAmount: ActionSpec<Types> = {
     if ("clarification" in entry) return clarify(entry.clarification);
     if (!items.length) return clarify(`Which food in ${entry.what} was it, and how much?`);
     const none = items.find((item) => !item.grams);
-    if (none) return clarify(`How much ${none.name} was it? I cannot take a food out of a logged meal: for that, delete ${entry.what} and log it again without it.`);
-    const meal = kit.ports.loggedFoods ? await kit.ports.loggedFoods(kit.userId, entryId).catch((e: unknown) => { console.warn("coach could not read the foods of an entry", e); return undefined; }) : undefined;
-    if (meal === undefined) return clarify(`I could not read the foods of ${entry.what} just now, so I changed nothing. Please ask me again.`);
-    if (!meal) return clarify(`${entry.what} is still being saved, so I changed nothing. Please ask me again in a moment.`);
-    if (meal.fixed) return clarify(`${meal.fixed === "logged_by" ? `${entry.what} was logged from a photo, a label or by voice, so I cannot correct the amounts in it.` : `I cannot correct the amounts in ${entry.what}, because the data of ${meal.fixed.food} is not complete.`} To change it, delete it and log it again.`);
-    const held = items.map((item) => foodNamed(meal.foods, item.name, meal.title)), unclear = held.findIndex((food, i) => !food || held.indexOf(food) !== i);
-    if (unclear >= 0) return clarify(`I could not tell which food is "${items[unclear].name}". ${entry.what} has ${meal.foods.map((f) => `${f.name} (${f.grams} g)`).join(", ")}. Which one do you mean?`);
-    const all = items.map((item, i) => ({ name: held[i]!.name, grams: tenth(item.grams!), itemId: held[i]!.itemId, was: held[i]!.grams })), wanted = all.filter((food) => Math.abs(food.was - food.grams) >= 0.05);
+    if (none) return clarify(`How much ${none.name} was it? If you did not eat it, I can take it out of ${entry.what}.`);
+    const meal = await loggedMeal(kit, entryId, entry.what, "correct the amounts in");
+    if ("question" in meal) return clarify(meal.question);
+    const held = foodsMeant(meal, entry.what, items.map((item) => item.name));
+    if ("question" in held) return clarify(held.question);
+    const all = items.map((item, i) => ({ name: held[i].name, grams: tenth(item.grams!), itemId: held[i].itemId, was: held[i].grams })), wanted = all.filter((food) => Math.abs(food.was - food.grams) >= 0.05);
     if (!wanted.length) return clarify(`${entry.what} has that already: ${all.map(itemLine).join(", ")}.`);
     return act((actionId) => ({ kind: "correct_amount", entryId, what: entry.what, foods: wanted, actionId, flagged: [] }));
   },

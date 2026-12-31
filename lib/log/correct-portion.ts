@@ -1,8 +1,8 @@
-/** Online-only in-place gram correction of foods of a synced entry, under its entry turn. */
+/** Online-only in-place correction of a synced entry, under its entry turn: the grams of its foods, a food out of it, and that food back in. */
 import { accountFetch, accountJson, assertCurrent, isCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { MAX_CAPTURE_GRAMS } from "@/lib/capture/quantity";
 import { findCard } from "@/lib/log/card-find";
-import { logCommitRequestSchema, type LogCommitRequest, type LogCommitResponse } from "@/lib/log/contract";
+import { logCommitRequestSchema, type LogCommitRequest, type LogCommitResponse, type LogItemInput } from "@/lib/log/contract";
 import { canSendAgain, isCompleteEntryRow, isCompleteItem, loggedInWords, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { acquireCommitLock, isCommitting } from "@/lib/log/live-commits";
@@ -10,7 +10,8 @@ import { amountLabel, entryMass, type PortionWords } from "@/lib/log/mass";
 import { isDeleted, recordFor } from "@/lib/log/pending";
 import { hasQueuedOp } from "@/lib/log/queued-ops";
 import { canLogAgain } from "@/lib/log/recent-meals";
-import { canPatchCard, entryPatchFromRow, reconcileFromServer } from "@/lib/log/reconcile";
+import { canPatchCard, entryPatchFromRow, mealOf, reconcileFromServer } from "@/lib/log/reconcile";
+import { flagName } from "@/lib/log-commit-settle";
 import { snapshotMacros } from "@/lib/plan/entry-macros";
 import { loadStore, updateExtra } from "@/lib/store";
 import { syncOnce } from "@/lib/sync/client";
@@ -24,8 +25,13 @@ export type CorrectionOutcome =
   | { status: "removed" | "stale_food" | "refused" | "unconfirmed" } | { status: "not_sent"; reason: NotSentReason };
 /** The food as the card shows it, and its new amount: in grams, or in `words` as Undo needs it. */
 export type AmountChange = { item: LoggedItem; grams: number; words?: PortionWords };
-/** `foods` is how many foods the entry has. The ones that do not change are sent again as they are. */
-export type ShownAmounts = { entryId: string; date: string; foods: number; changes: AmountChange[] };
+/** A food that was taken out: how it was stored, and how the card showed it. */
+export type TakenOut = { sent: LogItemInput; shown: Pick<LoggedItem, "foodId" | "name" | "portionLabel" | "macros"> };
+/** `foods` is how many foods the entry has. The ones that do not change are sent again as they are. `title` goes to a new one only while it is still the old one. */
+export type ShownAmounts = {
+  entryId: string; date: string; foods: number; changes: AmountChange[];
+  out?: LoggedItem[]; back?: TakenOut[]; title?: { was: string; now: string }; flags?: string[];
+};
 export type ShownPortion = { entryId: string; date: string; item: LoggedItem };
 const onlyFood = ({ entryId, date, item }: ShownPortion, grams: number): ShownAmounts => ({ entryId, date, foods: 1, changes: [{ item, grams }] });
 
@@ -34,10 +40,14 @@ const notSent = (reason: NotSentReason): CorrectionOutcome => ({ status: "not_se
 const mirrored = async (h: AccountHandle, entryId: string): Promise<Row | undefined> => {
   try { return (await getRow(h, "log_entries", entryId)) as Row | undefined; } catch (e) { rethrowAccountChanged(e); return undefined; }
 };
-/** The foods to change as the row holds them, in the order of the changes. Null when the row has other foods. */
-const sameFoods = (row: Row | undefined, { foods, changes }: ShownAmounts): Row[] | null => {
-  const items = Array.isArray(row?.items) ? (row.items as Row[]) : [];
-  const held = items.length === foods ? changes.flatMap(({ item }) => items.filter((i) => i.id === item.id && i.food_ref_id === item.food_ref_id)) : [];
+const movesFoods = ({ out = [], back = [] }: ShownAmounts) => out.length + back.length > 0;
+/** The foods to change as the row holds them, in the order of the changes. Null when the row has other foods. `after`: the row as it is once this is saved. */
+const sameFoods = (row: Row | undefined, { foods, changes, out = [], back = [] }: ShownAmounts, after = false): Row[] | null => {
+  const items = Array.isArray(row?.items) ? (row.items as Row[]) : [], find = (item: { id: string; food_ref_id: string }) => items.filter((i) => i.id === item.id && i.food_ref_id === item.food_ref_id);
+  if (items.length !== (after ? foods - out.length + back.length : foods)) return null;
+  if (!(after ? back.every(({ sent }) => find(sent).length === 1) : out.every((item) => find(item).some((i) => same(i.grams, item.grams ?? NaN))))) return null;
+  if ((after ? out : back.map(({ sent }) => sent)).some((item) => items.some((i) => i.id === item.id))) return null;
+  const held = changes.flatMap(({ item }) => find(item));
   return held.length === changes.length ? held : null;
 };
 const hold = (held: Row[], shown: ShownAmounts, amount: (c: AmountChange) => number | null) => held.every((item, i) => same(item.grams, amount(shown.changes[i]) ?? NaN));
@@ -45,7 +55,7 @@ const cardHolds = (card: LoggedFood, grams: number) =>
   typeof card.grams !== "number" || Math.abs(card.grams - grams) < 0.05 || (card.foodId === "meal" && card.grams === Math.round(grams));
 const answersFor = (body: unknown, shown: ShownAmounts): body is LogCommitResponse => {
   const a = body as Partial<LogCommitResponse> | null;
-  return a?.status === "ok" && a.entry_id === shown.entryId && typeof a.rev === "number" && sameFoods(a as Row, shown) !== null && (a.items ?? []).every(isCompleteItem);
+  return a?.status === "ok" && a.entry_id === shown.entryId && typeof a.rev === "number" && sameFoods(a as Row, shown, true) !== null && (a.items ?? []).every(isCompleteItem);
 };
 
 /** The foods of an entry whose amount can be corrected in place. */
@@ -60,22 +70,31 @@ export function parseGrams(text: string): number | null {
   return grams > 0 && grams <= MAX_CAPTURE_GRAMS ? grams : null;
 }
 
+/** A food as it is stored, to send it again. */
+export const asStored = (item: Row) => ({
+  id: item.id, seq: item.seq, food_ref_id: item.food_ref_id, food_revision_id: item.food_revision_id,
+  grams: item.grams, qty: item.qty, unit: item.unit, portion_id: item.portion_id ?? null, was_edited: item.was_edited === true,
+  ...(typeof item.confidence === "number" ? { confidence: item.confidence } : {}),
+}) as LogItemInput;
+/** The marks of the foods that are in the meal now. Undefined when the rules could not be read. */
+const marksOf = (flagged: LogCommitResponse["flagged"] = []): string[] | undefined =>
+  flagged.some(({ message }) => /^unverified:(?:food|profile)_rules:/.test(message)) ? undefined : [...new Set(flagged.map(({ message }) => flagName(message)))];
+
 const amountOf = ({ grams, words }: AmountChange) =>
   ({ grams, ...(words ? { qty: words.qty, unit: words.unit, portion_id: words.portionId, was_edited: words.wasEdited } : { qty: grams, unit: "g", portion_id: null, was_edited: true }) });
 
 function requestFrom(row: Row, shown: ShownAmounts): LogCommitRequest | null {
   const held = sameFoods(row, shown);
   if (!held || !isCompleteEntryRow(row) || row.local_date !== shown.date || !loggedInWords(row) || !("note" in row)) return null;
-  const items = row.items as Row[];
+  const items = row.items as Row[], gone = (item: Row) => shown.out?.some((o) => o.id === item.id), { title } = shown;
   if (!items.every(canSendAgain)) return null;
   const request = {
     entry_id: shown.entryId, base_rev: row.rev, eaten_at: row.eaten_at, tz: row.tz, local_date: row.local_date, slot: row.slot, method: row.method,
-    ...(row.title === undefined ? {} : { title: row.title }), ...(row.note === null ? {} : { note: row.note }),
-    items: items.map((item) => ({
-      id: item.id, seq: item.seq, food_ref_id: item.food_ref_id, food_revision_id: item.food_revision_id,
-      ...(held.includes(item) ? amountOf(shown.changes[held.indexOf(item)]) : { grams: item.grams, qty: item.qty, unit: item.unit, portion_id: item.portion_id ?? null, was_edited: item.was_edited === true }),
-      ...(typeof item.confidence === "number" ? { confidence: item.confidence } : {}),
-    })),
+    ...(row.title === undefined ? {} : { title: title && row.title === title.was ? title.now : row.title }), ...(row.note === null ? {} : { note: row.note }),
+    items: [
+      ...items.filter((item) => !gone(item)).map((item) => ({ ...asStored(item), ...(held.includes(item) ? amountOf(shown.changes[held.indexOf(item)]) : {}) })),
+      ...(shown.back ?? []).map(({ sent }) => sent),
+    ].sort((a, b) => a.seq - b.seq),
   };
   return logCommitRequestSchema.safeParse(request).success ? (request as LogCommitRequest) : null;
 }
@@ -85,17 +104,22 @@ export const canCorrect = async (h: AccountHandle, shown: ShownPortion) => {
   return row !== undefined && typeof shown.item.grams === "number" && requestFrom(row, onlyFood(shown, shown.item.grams)) !== null;
 };
 
+/** The card with the foods that came back, under their old names: the row has none. */
+const withBack = (card: LoggedFood, back: readonly TakenOut[]): LoggedFood => ({ ...card, items: [...(card.items ?? []).filter((item) => !back.some(({ sent }) => sent.id === item.id)),
+  ...back.map(({ sent: { id, seq, food_ref_id, grams, qty, unit }, shown }): LoggedItem => ({ id, seq, food_ref_id, grams, qty, unit, snapshot: {}, ...shown }))].sort((a, b) => a.seq - b.seq) });
+
 async function patchCard(h: AccountHandle, shown: ShownAmounts): Promise<void> {
-  const row = await mirrored(h, shown.entryId);
-  const held = sameFoods(row, shown);
+  const row = await mirrored(h, shown.entryId), moved = movesFoods(shown) && sameFoods(row, shown, true) !== null;
+  const held = sameFoods(row, shown, moved);
   if (!row || !held) return;
   const queued = await hasQueuedOp(h, shown.entryId);
   if (await isDeleted(h, shown.entryId)) return;
   assertCurrent(h);
   const found = findCard(loadStore().days, shown.entryId);
-  if (!found || !canPatchCard(row.rev as number, found.card.rev ?? null, null) || (hold(held, shown, (c) => c.item.grams) && cardHolds(found.card, entryMass(row.items as LoggedItem[]).grams))) return;
-  const patch = entryPatchFromRow(found.card, row);
+  if (!found || !canPatchCard(row.rev as number, found.card.rev ?? null, null) || (!moved && hold(held, shown, (c) => c.item.grams) && cardHolds(found.card, entryMass(row.items as LoggedItem[]).grams))) return;
+  const card = moved ? withBack(found.card, shown.back ?? []) : found.card, patch = entryPatchFromRow(card, row);
   if (queued !== false) { delete patch.note; delete patch.at; }
+  if (moved) { updateExtra(found.date, shown.entryId, { ...patch, ...mealOf(patch.items ?? [], card), ...(shown.flags ? { flags: shown.flags.length ? shown.flags : undefined } : {}) }); return; }
   const items = (patch.items ?? []).map((item) => {
     const change = shown.changes.find((c) => c.item.id === item.id);
     // The row can hold the amount of another phone, and then the words are not about it.
@@ -118,13 +142,14 @@ async function readBack(h: AccountHandle, shown: ShownAmounts, base: number, oth
   await patchCard(h, shown);
   const row = await mirrored(h, shown.entryId);
   if (typeof row?.rev !== "number" || row.rev <= base) return otherwise;
-  const held = sameFoods(row, shown), first = held?.[0].grams;
+  const held = sameFoods(row, shown, true), first = held?.[0]?.grams;
   return held && hold(held, shown, (c) => c.grams) && otherwise.status !== "changed_elsewhere"
-    ? { status: "corrected", grams: shown.changes[0].grams } : { status: "changed_elsewhere", grams: typeof first === "number" ? first : null };
+    ? { status: "corrected", grams: shown.changes[0]?.grams ?? 0 } : { status: "changed_elsewhere", grams: typeof first === "number" ? first : null };
 }
 
 async function submitCorrection(h: AccountHandle, shown: ShownAmounts, row: Row, request: LogCommitRequest): Promise<CorrectionOutcome> {
-  const unclear = () => readBack(h, shown, row.rev as number, { status: "unconfirmed" });
+  let flags = shown.flags;
+  const unclear = () => readBack(h, { ...shown, flags }, row.rev as number, { status: "unconfirmed" });
   let [status, body]: [number, unknown] = [0, null];
   try {
     const res = await accountFetch(h, "/api/log/commit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) }, { budget: "commit" });
@@ -134,6 +159,7 @@ async function submitCorrection(h: AccountHandle, shown: ShownAmounts, row: Row,
   if (status >= 500 || status === 408) return unclear();
   if (status >= 200 && status < 300) {
     if (answersFor(body, shown) && body.replayed !== true) {
+      flags ??= marksOf(body.flagged);
       const held = await mirrored(h, body.entry_id);
       if (!(typeof held?.rev === "number" && held.rev >= body.rev) && !(await isDeleted(h, body.entry_id))) {
         try {
@@ -157,7 +183,7 @@ export async function correctPortions(h: AccountHandle, asked: ShownAmounts): Pr
   // An old amount ("1 oz", 28.35 g) goes back as it was, with more decimals than a person can type.
   if (asked.changes.some((c) => (c.words ? !(c.grams > 0) : parseGrams(String(c.grams)) === null))) return notSent("amount");
   const shown = { ...asked, changes: asked.changes.filter((c) => !same(c.item.grams, c.grams)) };
-  if (shown.changes.length === 0) return { status: "unchanged" };
+  if (shown.changes.length === 0 && !movesFoods(shown)) return { status: "unchanged" };
   assertCurrent(h);
   if (navigator.onLine === false) return notSent("offline");
   for (let pass = 0; pass < 2; pass += 1) {
