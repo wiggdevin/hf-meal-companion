@@ -746,6 +746,14 @@
     "test": "tests/tenancy/admin-household-plan.test.ts",
     "via": "@/app/api/billing/household/route"
   },
+  "app/api/social/review/route.ts": {
+    "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
+    "via": "@/app/api/social/review/route"
+  },
+  "lib/server/social-review.ts": {
+    "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
+    "via": "@/app/api/social/review/route"
+  },
   "lib/server/social-lists.ts": {
     "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
     "via": "@/app/api/social/blocks/route"

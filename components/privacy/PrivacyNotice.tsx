@@ -65,6 +65,11 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         save after that. Other people see your listing once it is approved.
         A chef does not see who asked for their contact or who reported a problem.
       </p>
+      <p className={CAPTION}>
+        If you join Community, other members see your profile and what you post. When someone reports one of them, the app keeps
+        its text as it was at that moment, for the people who act on reports. It keeps that text until they find nothing wrong
+        with it, or until you delete your account.
+      </p>
     </Section>
     <Section title="Health information">
       <ul className={LIST}>{HEALTH_ITEMS.map((item) => <li key={item}>{item}</li>)}</ul>

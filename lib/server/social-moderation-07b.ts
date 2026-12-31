@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { fetchAllChunked, fetchAllRows } from "@/lib/server/paged-read";
+import { keepReportedText } from "@/lib/server/social-review";
 import { createOptInCache, getMutualBlockedIds, resolveVisibleProfileIdsStrict } from "@/lib/server/social-store";
 import type { DmAllowScope, DmPreferencesView, ModerationReportReason, ModerationReportStatus,
   ModerationReportTargetKind, ModerationReportView } from "@/lib/social/types";
@@ -168,7 +169,9 @@ export async function submitModerationReport(
     }
     throw unavail("Could not submit safety report.");
   }
-  return finish(inserted as ReportRow, false);
+  const made = inserted as ReportRow;
+  await keepReportedText(admin, { ...input, id: made.id, at: made.created_at });
+  return finish(made, false);
 }
 export async function listMyModerationReports(admin: SupabaseClient, reporterProfileId: string): Promise<ModerationReportView[]> {
   const { data, error } = await admin.schema("social").from("moderation_reports").select(REPORT_COLS)
