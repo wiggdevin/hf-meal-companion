@@ -7,7 +7,7 @@ import { dayInWeek, programDayInWeek, weekGuide, weekSteps } from "@/lib/trainin
 
 const START = "2027-03-08"; // A Monday.
 const lift = (reps: string, sets = 3): DayGuide => ({ mode: "lift", sets, reps, restSeconds: 90, rpe: "RPE 7" });
-const reps = (g: DayGuide) => (g.mode === "lift" ? `${g.sets} × ${g.reps}` : `${g.rounds} × ${g.workSeconds}/${g.restSeconds}`);
+const reps = (g: DayGuide) => (g.mode === "distance" ? `${g.metres}` : g.mode === "lift" ? `${g.sets} × ${g.reps}` : `${g.rounds} × ${g.workSeconds}/${g.restSeconds}`);
 const weeks = (g: DayGuide, equipment: "dumbbells" | "bodyweight" = "dumbbells") => [1, 2, 3, 4].map((w) => reps(weekGuide(g, w, equipment)));
 const lifted = (load: number, each: number[]): PriorPerformance => ({ sessionId: "s", startedAt: `${START}T09:00:00Z`,
   sets: each.map((n) => ({ load, unit: "lb" as const, reps: n, rpe: null, side: null, bodyweight: false })) });
@@ -51,10 +51,11 @@ describe("the weeks of a program", () => {
     expect(at("hybrid-run-lift", "dumbbells", 1)).toEqual([30, 35]);
   });
   it("says what is new in each week in a few words", () => {
-    const steps = (id: (typeof PROGRAM_LIBRARY)[number]["id"], equipment?: "bodyweight") =>
+    const steps = (id: (typeof PROGRAM_LIBRARY)[number]["id"], equipment?: "bodyweight" | "gym") =>
       weekSteps(buildProgramFromTemplate(id, { today: START, equipment })).map((s) => s.title);
     expect(steps("strength-foundation")).toEqual(["Learn the moves", "2 more reps", "Go heavier", "2 more reps"]);
     expect(steps("strength-foundation", "bodyweight")).toEqual(["Learn the moves", "2 more reps", "One more set", "2 more reps"]);
+    expect(steps("strength-foundation", "gym")).toEqual(steps("strength-foundation"));
     expect(steps("express-25")).toEqual(["Find your pace", "5 s longer", "One more round", "5 s longer"]);
     expect(steps("mobility-recovery")).toEqual(["Find your range", "Hold 5 s longer", "Hold 5 s longer", "Hold 5 s longer"]);
     expect(weekSteps(buildProgramFromTemplate("hybrid-run-lift", { today: START }))[2].detail).toBe("3 sets of 6–8 reps, one step up in weight. Runs are 5 min longer.");
@@ -65,8 +66,8 @@ describe("the weeks of a program", () => {
       for (const day of doc.days) {
         const load = [1, 2, 3, 4].map((w) => {
           const g = weekGuide(day.guide, w, equipment), range = repRange(g);
-          if (g.mode === "interval") return g.rounds * g.workSeconds;
-          return g.sets * (range!.low + (w > 2 && equipment === "dumbbells" ? 4 : 0)); // More weight for fewer reps is no step back.
+          if (g.mode !== "lift") return g.mode === "interval" ? g.rounds * g.workSeconds : g.metres ?? 0;
+          return g.sets * (range!.low + (w > 2 && equipment !== "bodyweight" ? 4 : 0)); // More weight for fewer reps is no step back.
         });
         expect([load[1] >= load[0], load[3] >= load[1], load[3] >= load[2]], `${t.id} ${day.name} ${load}`).toEqual([true, true, true]);
       }

@@ -2,9 +2,10 @@
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { WeightUnit } from "@/lib/health/units";
+import { loadStore } from "@/lib/store";
 
-const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY] =
-  ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date"];
+const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY, NO_SIDES_KEY] =
+  ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date", "training-no-sides"];
 
 export type IntervalPhase = "ready" | "work" | "rest";
 export type IntervalTimerState = {
@@ -19,6 +20,7 @@ export type SetDraft = { exercise: string; load: string; unit: WeightUnit; reps:
 /** What is typed on a live run or ride, with the revision it was typed over: a newer figure from another device is never replaced by it. */
 export type RunDraft = {
   unit: DistanceUnit; distance: { text: string; baseRev: number; before: string; beforeUnit: DistanceUnit } | null; effort: { text: string; baseRev: number } | null;
+  notes?: { text: string; baseRev: number } | null;
 };
 
 const readRecord = (h: AccountHandle, key: string): Record<string, unknown> => {
@@ -45,6 +47,9 @@ export function readTrainingPrefs(h: AccountHandle): TrainingPrefs {
     soundTab: typeof soundTab === "string" ? soundTab : undefined,
   };
 }
+/** The unit picked last on this phone, else the one that goes with the weight unit. */
+export const preferredDistance = (h: AccountHandle | null): DistanceUnit =>
+  (h && readTrainingPrefs(h).distanceUnit) ?? (loadStore().settings.weightUnit === "kg" ? "km" : "mi");
 export const rememberTrainingPrefs = (h: AccountHandle, patch: TrainingPrefs): void => writeIfCurrent(h, PREFS_KEY, { ...readTrainingPrefs(h), ...patch });
 
 export function readSetDraft(h: AccountHandle, sessionId: string): SetDraft | null {
@@ -62,7 +67,7 @@ export function readRunDraft(h: AccountHandle, sessionId: string): RunDraft | nu
   const typed = <T extends { text: string; baseRev: number }>(v: T | null | undefined): T | null =>
     typeof v?.text === "string" && Number.isInteger(v.baseRev) ? v : null;
   const distance = typed(d.distance);
-  return { unit, effort: typed(d.effort),
+  return { unit, effort: typed(d.effort), ...(d.notes && { notes: typed(d.notes) }),
     distance: typeof distance?.before === "string" && oneOf(distance.beforeUnit, ["km", "mi"] as const) ? distance : null };
 }
 export const keepRunDraft = (h: AccountHandle, sessionId: string, draft: RunDraft): void => writeIfCurrent(h, RUN_KEY, { sessionId, draft });
@@ -86,6 +91,10 @@ export function readPlanDate(h: AccountHandle, sessionId: string): string | null
   const { sessionId: of, date } = readRecord(h, PLAN_KEY); return of === sessionId && typeof date === "string" ? date : null;
 }
 export const keepPlanDate = (h: AccountHandle, sessionId: string, date: string): void => writeIfCurrent(h, PLAN_KEY, { sessionId, date });
+
+/** The person does this movement with both sides in one set, although the library has it one side at a time. */
+export const readNoSides = (h: AccountHandle, key: string): boolean => readRecord(h, NO_SIDES_KEY)[key] === true;
+export const rememberNoSides = (h: AccountHandle, key: string, off: boolean): void => writeIfCurrent(h, NO_SIDES_KEY, { ...readRecord(h, NO_SIDES_KEY), [key]: off });
 
 export const readHowToOpen = (h: AccountHandle, key: string): boolean => readRecord(h, HOWTO_KEY)[key] === true;
 export const rememberHowToOpen = (h: AccountHandle, key: string, open: boolean): void => writeIfCurrent(h, HOWTO_KEY, { ...readRecord(h, HOWTO_KEY), [key]: open });

@@ -1,21 +1,21 @@
 // Deterministic 3-step program builder: maps goal/level/days/equipment/length to a curated template.
 import { weekdayIndex } from "@/lib/today/calendar";
-import { activeProgramProgress, programOver, weekdaysNow } from "@/lib/training/active-program";
+import { activeProgramProgress, programOver, weekdaysNow, type ProgramRace } from "@/lib/training/active-program";
 import type { DayExercises } from "@/lib/training/exercise-changes";
 import { MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import type { WorkoutMove } from "@/lib/training/moves";
 import type { Schedule, ScheduleCount } from "@/lib/training/schedule";
 import { exerciseKey } from "@/lib/training/shared";
 import { generateProgram, swapExercise, type Equipment, type StrengthProgram } from "@/lib/training/strength-program";
-import { programTemplateById, programTemplateForGoal, type DayGuide, type ProgramGoal, type ProgramLevel,
+import { equipmentFor, programTemplateById, programTemplateForGoal, type DayGuide, type ProgramGoal, type ProgramLevel,
   type ProgramTemplateId } from "@/lib/training/program-library";
 
 export type SessionLengthMinutes = 25 | 35 | 45;
-export type ProgramDayDoc = { name: string; kind: "lift" | "run"; focus: string; routineId: string | null; exercises: string[]; guide: DayGuide; minutes: number; weekday: number };
+export type ProgramDayDoc = { name: string; kind: "lift" | "run"; focus: string; routineId: string | null; exercises: string[]; guide: DayGuide; /** Null for a run that goes by distance. */ minutes: number | null; weekday: number };
 export type ProgramDoc = {
-  id: string; templateId: ProgramTemplateId; name: string; goal: ProgramGoal; level: ProgramLevel; equipment: Equipment;
-  weeks: 4; minutesPerSession: number; progressionNote: string; days: ProgramDayDoc[];
-  schedule: { count: ScheduleCount; start: string; weekdays: number[] }; moves?: WorkoutMove[]; once?: DayExercises[]; sourceTitle?: string; createdAt: string;
+  id: string; templateId: ProgramTemplateId | "race"; name: string; goal: ProgramGoal; level: ProgramLevel; equipment: Equipment;
+  /** Four that repeat `days`, or those of the race plan. */ weeks: number; minutesPerSession: number; progressionNote: string; days: ProgramDayDoc[];
+  schedule: { count: ScheduleCount; start: string; weekdays: number[] }; moves?: WorkoutMove[]; once?: DayExercises[]; race?: ProgramRace; sourceTitle?: string; createdAt: string;
 };
 export type BuilderAnswers = { goal: ProgramGoal; level: ProgramLevel; days: ScheduleCount; equipment: Equipment; lengthMinutes: SessionLengthMinutes; weekdays?: number[]; sourceTitle?: string };
 export type BuilderContext = { today: string; sessionsLast28Days: number | null; activeProgram: ProgramDoc | null; legacyStrength: StrengthProgram | null; schedule: Schedule | null; healthConnected: boolean };
@@ -75,6 +75,7 @@ export function contextChecklist(context: BuilderContext): string[] {
 }
 
 function scaleGuide(base: DayGuide, level: ProgramLevel, lengthMinutes: SessionLengthMinutes): DayGuide {
+  if (base.mode === "distance") return base;
   if (base.mode === "interval") {
     if (base.workSeconds >= 600) {
       return { ...base, workSeconds: lengthMinutes === 25 ? 1200 : lengthMinutes === 45 ? 2400 : base.workSeconds };
@@ -123,16 +124,17 @@ const dealt = (weekdays: readonly number[], start: string, first = 0): number[] 
   const turn = (d: number) => (d - weekdayIndex(start) + 7) % 7, on = [...weekdays].sort((a, b) => turn(a) - turn(b)); return on.map((_, i) => on[(i - first + on.length) % on.length]);
 };
 /** The same program with other days or equipment goes on with the workout that is next in it. */
-const nextOf = (held: ProgramDoc | null | undefined, id: ProgramTemplateId, count: number, date: string): number => {
+const nextOf = (held: ProgramDoc | null | undefined, id: ProgramDoc["templateId"], count: number, date: string): number => {
   const at = held && held.templateId === id && !programOver(held, date) ? activeProgramProgress(held, date).dayIndex : 0; return at < count ? at : 0;
 };
 export function buildProgram(answers: BuilderAnswers, context: { today: string; createdAt?: string; /** The one that this replaces. */ held?: ProgramDoc | null }): ProgramDoc {
   const template = programTemplateForGoal(answers.goal);
-  const equipment: Equipment = template.equipment.includes(answers.equipment) ? answers.equipment : template.defaultEquipment;
+  const equipment = equipmentFor(template, answers.equipment);
   const weekdays = normalizeWeekdays(answers.days, answers.weekdays);
   const on = dealt(weekdays, context.today, nextOf(context.held, template.id, answers.days, context.today)), cap = answers.lengthMinutes === 25 ? 4 : answers.lengthMinutes === 45 ? 6 : 5;
   const days: ProgramDayDoc[] = template.days.slice(0, answers.days).map((day, index) => {
-    const raw = template.id === "strength-foundation" ? rotatedStrengthDay(answers.days, equipment, answers.level, index) : day.exercisesByEquipment[equipment];
+    // In a gym the big lifts are the program, so they stay at every level.
+    const raw = template.id === "strength-foundation" && equipment !== "gym" ? rotatedStrengthDay(answers.days, equipment, answers.level, index) : day.exercisesByEquipment[equipment];
     const guide = scaleGuide(day.guide, answers.level, answers.lengthMinutes);
     return {
       name: day.name, kind: day.kind, focus: day.focus,
@@ -154,7 +156,7 @@ export function buildProgram(answers: BuilderAnswers, context: { today: string; 
 
 export function buildProgramFromTemplate(templateId: ProgramTemplateId, options: { today: string; equipment?: Equipment; days?: ScheduleCount; weekdays?: number[]; level?: ProgramLevel; /** Else what suits the program. */ lengthMinutes?: number; /** The one that this replaces. */ held?: ProgramDoc | null }): ProgramDoc {
   const template = programTemplateById(templateId);
-  const equipment = options.equipment && template.equipment.includes(options.equipment) ? options.equipment : template.defaultEquipment;
+  const equipment = equipmentFor(template, options.equipment);
   const lengthMinutes: SessionLengthMinutes = options.lengthMinutes !== undefined ? toLength(options.lengthMinutes) : template.id === "express-25" || template.id === "mobility-recovery" ? 25 : template.id === "hypertrophy-split" ? 45 : 35;
   return buildProgram({ goal: template.goal, level: options.level ?? "some", days: options.days ?? template.defaultDays, weekdays: options.weekdays, equipment, lengthMinutes }, { held: options.held, today: options.today });
 }

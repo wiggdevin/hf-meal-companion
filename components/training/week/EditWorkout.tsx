@@ -95,7 +95,7 @@ function Editor({ c, slot, rows, change, move }: Pick<Props, "c" | "rows"> & {
             : <Aside>The library has no other one like this. Remove it and add one you know.</Aside>}
           {exercises.length > 1 && <Button className="self-start" aria-label={`Remove ${name}`} onClick={() => edit(i, { remove: m.exercise })}>Remove</Button>}</LiftRow>;
       })}</ul>
-      {adding ? <><ExercisePicker ref={picker} title="Add an exercise" from={others(Object.values(library).flat())} onChoose={(x) => change(slot, every, { add: x }, () => { at.current = exercises.length; setAdding(false); })} />
+      {adding ? <><ExercisePicker ref={picker} title="Add an exercise" equipment={equipment} from={others(Object.values(library).flat())} onChoose={(x) => change(slot, every, { add: x }, () => { at.current = exercises.length; setAdding(false); })} />
         <Button variant="ghost" onClick={() => { at.current = null; setAdding(false); }}>Back</Button></>
         : exercises.length < MAX_EXERCISES && <Button ref={add} className="self-start" onClick={() => setAdding(true)}>Add an exercise</Button>}</>}
     <Disclosure title="Move to another day" variant="row" divider defaultOpen={over} keepMounted={false}><Days c={c} slot={slot} every={every} onMove={(to) => move(slot, every, to)} /></Disclosure></div>;
@@ -107,7 +107,7 @@ function Days({ c, slot: { date, day }, every, onMove }: { c: Calendar; slot: Pl
   if (days.length === 0) return <Aside>No other day is left in this week.</Aside>;
   return <ul className={LIST_CLS} aria-label={`Move ${day.name} to`}>{days.map((d) => {
     // A program can begin in the middle of a week: a day before that holds its workout from the next week on.
-    const there = c.slots.find((s) => s.date === d.date) ?? c.slots.find((s) => every && !s.done && s.date > c.today && s.day.name !== day.name && weekdayIndex(s.date) === weekdayIndex(d.date)), done = there?.done && d.date >= c.today, stays = there && !every && date < c.today;
+    const there = c.slots.find((s) => s.date === d.date) ?? c.slots.find((s) => every && !s.done && s.date > c.today && s.day.name !== day.name && weekdayIndex(s.date) === weekdayIndex(d.date)), done = there?.done && d.date >= c.today, stays = there && !every && (date < c.today || d.date === c.program!.race?.date);
     return <li key={d.date}><ListRow title={<span className="inline-block first-letter:uppercase">{on(d.date)}</span>} onClick={done || stays ? undefined : () => onMove(d.date)}
       meta={!there ? d.state === "rest" ? "Free" : `${d.title} stays there too` : done ? `${there.day.name} is done` : stays ? `${there.day.name} is on that day` : `${there.day.name} goes to ${on(date)}`} /></li>;
   })}</ul>;

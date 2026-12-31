@@ -29,6 +29,10 @@ describe("the phone's plan", () => {
     expect(plan.covers).toEqual({ from: MONDAY, to: "2027-04-04" }); expect([plan.equipment, readTrainingPlan(h, "2027-03-07")!.equipment, readTrainingPlan(h, "2027-04-05")!.equipment], "until it is over").toEqual(["dumbbells", "dumbbells", undefined]);
     expect(readTrainingPlan(h, "2027-05-01")).toMatchObject({ days: [], workouts: [] });
   });
+  it("holds a program for a gym too, whose equipment the coach does not know yet", () => {
+    const h = bindAccount(A), doc = buildProgram({ goal: "muscle", level: "some", days: 4, equipment: "gym", lengthMinutes: 45 }, { today: MONDAY }); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
+    const plan = readTrainingPlan(h, WEDNESDAY)!; expect(plan.workouts.map((w) => w.exercises)).toEqual(doc.days.map((d) => d.exercises)); expect([plan.days.length, plan.equipment]).toEqual([16, undefined]);
+  });
   it("says of a moved workout what it asks for, on its new day", () => {
     const h = bindAccount(A), doc = program(); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ ...doc, moves: Array.from({ length: 4 }, (_, n) => ({ from: shiftCalendarDay(MONDAY, 7 * n), to: shiftCalendarDay(MONDAY, 7 * n + 1) })) }));
     const plan = readTrainingPlan(h, WEDNESDAY)!; expect(plan.days[0]).toEqual({ date: "2027-03-09", workout: doc.days[0].name });

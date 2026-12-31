@@ -8,6 +8,7 @@ import { PROGRAM_CHANGED, PROGRAM_DOC_KEY } from "@/lib/training/active-program"
 import { dropPlan, keepPlan, keptPlans, keptPlansNow, planName, subscribeKeptPlans, switchPlan } from "@/lib/training/other-plan";
 import { syncTrainingPlan } from "@/lib/training/plan-sync";
 import { buildProgramFromTemplate, type ProgramDoc } from "@/lib/training/program-builder";
+import { raceProgram } from "@/lib/training/race-plan";
 import { SCHEDULE_CHANGED, SCHEDULE_KEY } from "@/lib/training/schedule";
 import { stopPlan } from "@/lib/training/stop-plan";
 import { readTrainingPlan } from "@/lib/coach/training-plan-client";
@@ -67,6 +68,15 @@ describe("one account on several phones", () => {
     phone("one"); await sync(); expect(held()).toEqual([moved(MARCH), MARCH_WEEK]);
     put(null, null); await sync(); expect(stored()).toEqual([[A, 3, null, null]]); phone("two"); await sync(); expect(held()).toEqual([null, null]);
     phone("three"); await sync(); expect([held(), rows[0].rev]).toEqual([[null, null], 3]);
+  });
+  it("brings a race plan to the other phone, with the distance of every date", async () => {
+    const race = raceProgram({ race: "marathon", date: "2027-09-19", weekly: 40_000, longest: 16_000, runs: 4, lifts: 2, unit: "km" }, { start: "2027-04-12", weeks: 23 }, build("2027-04-10", 4)), week = weekOf(race);
+    put(race, week); await sync(); expect(stored()).toEqual([[A, 1, race, week]]); phone("two"); put(MARCH, MARCH_WEEK); await sync(); expect([held(), kept()]).toEqual([[race, week], ["Strength Foundation"]]);
+  });
+  it("brings the workouts that were moved in a week made by hand, also when the account had the week without them", async () => {
+    const swapped = { ...HAND, moves: [{ from: "2027-03-01", to: "2027-03-02" }] };
+    put(null, swapped); await sync(); expect(stored()).toEqual([[A, 1, null, swapped]]); phone("two"); await sync(); expect(held()).toEqual([null, swapped]);
+    rows = [{ ...rows[0], week: HAND }]; await sync(); expect(stored()).toEqual([[A, 2, null, swapped]]); phone("one"); await sync(); expect([held(), kept(), rows[0].rev]).toEqual([[null, swapped], [], 2]);
   });
   it("does not take an empty phone for a removed plan", async () => {
     put(MARCH, MARCH_WEEK); await sync(); localStorage.clear(); await sync(); expect([held(), rows[0].rev]).toEqual([[MARCH, MARCH_WEEK], 1]);
@@ -186,7 +196,7 @@ describe("when the network or the account changes in between", () => {
     rows = [{ ...rows[0], rev: 4, program: MARCH, week: MARCH_WEEK }]; await sync(); expect([held(), rows[0].rev]).toEqual([[MARCH, MARCH_WEEK], 4]);
   });
   it("lets a second pass wait for the first one, so a late answer sets nothing back", async () => {
-    put(MARCH, MARCH_WEEK); await sync(); put(APRIL, weekOf(APRIL)); let second: Promise<void> | undefined;
+    put(MARCH, MARCH_WEEK); await sync(); put(APRIL, weekOf(APRIL)); let second: Promise<boolean> | undefined;
     const slow = net({ after: ({ method }) => { if (method === "POST" && !second) { put(MARCH, MARCH_WEEK); second = syncTrainingPlan(h, { fetchImpl: net(), now: () => now }); } } });
     now += 61_000; calls = []; await syncTrainingPlan(h, { fetchImpl: slow, now: () => now }); await second; expect(calls.map((c) => c.method).join(" ")).toBe("GET POST GET POST");
     expect([stored(), held(), JSON.parse(readAccountItem(h, SAVED)!).rev, kept()], "an Undo while the plan was on its way").toEqual([[[A, 3, MARCH, MARCH_WEEK]], [MARCH, MARCH_WEEK], 3, []]);
@@ -240,6 +250,11 @@ describe("what it leaves alone", () => {
   it("saves over its own revision when the server can't read that any more", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {}); put(MARCH, MARCH_WEEK); await sync(); rows = [{ ...rows[0], program: { broken: true } }]; expect(await methods(() => sync())).toBe("GET");
     put(moved(MARCH), MARCH_WEEK); await sync(); expect(stored()).toEqual([[A, 2, moved(MARCH), MARCH_WEEK]]);
+  });
+  it("says whether the account holds the plan of this phone", async () => {
+    put(MARCH, MARCH_WEEK); expect(await sync(), "sent").toBe(true); expect(await sync(), "the same").toBe(true); phone("two"); expect(await sync(), "taken").toBe(true);
+    down = true; vi.spyOn(console, "error").mockImplementation(() => {}); expect([await sync(), await syncTrainingPlan(h, { fetchImpl: net(), now: () => now })], "no answer").toEqual([false, false]);
+    down = false; rows = [{ ...rows[0], rev: 9, program: { ...MARCH, weeks: 6 } }]; expect(await sync(), "one of a newer app").toBe(false);
   });
   it("asks at once for the next account", async () => {
     await sync(); unbindAccount(); who = B; h = bindAccount(B); rows = [{ user_id: B, rev: 1, program: MARCH, week: null }]; await syncTrainingPlan(h, { fetchImpl: net(), now: () => now }); expect(held()).toEqual([MARCH, null]);

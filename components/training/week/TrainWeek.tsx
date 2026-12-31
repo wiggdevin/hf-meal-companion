@@ -9,6 +9,7 @@ import { programOver } from "@/lib/training/active-program";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import { plannedOn } from "@/lib/training/schedule";
 import { dayCard, liftPath, nextCard, weekCards, type Calendar, type DayCard } from "@/lib/training/week-calendar";
+import { raceNow, raceSteps } from "@/lib/training/race-plan";
 import { weekSteps } from "@/lib/training/week-plan";
 import { focusAfter } from "../place";
 import { AlertLine, plural } from "../ui";
@@ -33,15 +34,15 @@ export default function TrainWeek({ h, c, selected, onSelect, action, mainRef, p
     if (up) top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   };
   const monday = mondayFor(selected), thisMonday = mondayFor(today), days = useMemo(() => weekCards(c, monday), [c, monday]), after = nextCard(c, selected), running = isRunning(c) ? program : null;
-  const first = [c.trained[0]?.date ?? today, program?.schedule.start ?? today].reduce((a, b) => (a < b ? a : b));
+  const first = [c.trained[0]?.date ?? today, program?.schedule.start ?? today, ...c.endurance.map((e) => e.start)].reduce((a, b) => (a < b ? a : b));
   const last = [...(program ? [shiftCalendarDay(program.schedule.start, program.weeks * 7 - 1)] : []), ...c.endurance.map((e) => shiftCalendarDay(e.start, 27)),
     ...(c.schedule ? [shiftCalendarDay(c.schedule.start, 27)] : []), shiftCalendarDay(today, 7)].reduce((a, b) => (a > b ? a : b));
   const turn = (by: number) => { const to = shiftCalendarDay(selected, by); onSelect(mondayFor(to) === thisMonday ? today : to); };
   const chosen = days.find((d) => d.date === selected)!, slot = c.slots.find((s) => s.date === selected && s.day.name === chosen.title), nextText = after && `${after.title}, ${dayName(after.date, today)}`;
   const warmUp = slot?.day.kind === "run" && chosen.state !== "done" ? slot.day.exercises : [];
   const rows = [...chosen.moves.map((move) => ({ move, path: slot?.day.exercises.includes(move.exercise) ? liftPath(c, slot.day.name, move.exercise) : [] })), ...warmUp.map((exercise) => ({ move: { exercise, load: null, unit: null }, path: [] }))];
-  // A workout of this week that was missed can still move. One of an earlier week has no day left in it.
-  const open = running && slot && !slot.done && slot.date >= thisMonday ? slot : null, [editor, setEditor] = useState<"loading" | "ready" | "missing" | null>(null), [changing, setChanging] = useState<string | null>(null);
+  // A workout of this week that was missed can still move. One of an earlier week has no day left in it, and a race stays as it is.
+  const open = running && slot && !slot.done && slot.date >= thisMonday && slot.date !== running.race?.date ? slot : null, [editor, setEditor] = useState<"loading" | "ready" | "missing" | null>(null), [changing, setChanging] = useState<string | null>(null);
   if (changing !== null && changing !== selected) setChanging(null);
   const editing = changing === selected && open !== null;
   const edit = async () => {
@@ -62,7 +63,7 @@ export default function TrainWeek({ h, c, selected, onSelect, action, mainRef, p
       {problem}
       <div hidden={selected !== today} className="flex flex-col gap-3 empty:hidden">{coach}</div>
       <div className="empty:hidden">
-        {open ? <div className="flex items-center justify-between gap-3"><p className="m-0 text-caption text-muted">{warmUp.length > 0 ? "Warm up with these first." : plural(rows.length, "exercise")}</p>
+        {open ? <div className="flex items-center justify-between gap-3"><p className="m-0 text-caption text-muted">{warmUp.length > 0 ? "Warm up with these first." : rows.length > 0 && plural(rows.length, "exercise")}</p>
           <Button variant="ghost" size="sm" aria-expanded={editing} aria-busy={editor === "loading"} onClick={() => { void edit(); }}>{editing ? "Done" : editor === "loading" ? "Opening…" : open.date < today ? "Move workout" : "Change workout"}</Button></div>
           : warmUp.length > 0 && <p className="m-0 text-caption text-muted">Warm up with these first.</p>}
         {editor === "missing" && <AlertLine text="This part is not on your phone yet. Connect once and try again." />}
@@ -72,13 +73,13 @@ export default function TrainWeek({ h, c, selected, onSelect, action, mainRef, p
     </section>
     {running && <section aria-label="Your program" className="flex flex-col gap-4">
       <div className="flex items-center gap-3"><div className="flex-1"><h2 className="m-0 text-title font-semibold text-charcoal">{running.name}</h2>
-        <p className="m-0 text-caption text-muted">{`${c.slots.filter((s) => s.done).length} of ${c.slots.length} workouts done`}</p></div><Button variant="ghost" size="sm" onClick={onChange}>Change</Button></div>
+        <p className="m-0 text-caption text-muted">{running.race ? raceNow(running, today) : `${c.slots.filter((s) => s.done).length} of ${c.slots.length} workouts done`}</p></div><Button variant="ghost" size="sm" onClick={onChange}>Change</Button></div>
       <ProgramWeeks c={c} doc={running} selected={selected} onSelect={(date) => goTo(date, true)} /></section>}
   </>;
 }
 /** Every week of the program: what is new in it, and its days. */
 function ProgramWeeks({ c, doc, selected, onSelect }: { c: Calendar; doc: ProgramDoc; selected: string; onSelect: (date: string) => void }) {
-  const weeks = useMemo(() => weekSteps(doc).map((step) => ({ ...step, days: Array.from({ length: 7 }, (_, n) => dayCard(c, shiftCalendarDay(doc.schedule.start, (step.week - 1) * 7 + n))) })), [c, doc]);
+  const weeks = useMemo(() => (doc.race ? raceSteps(doc, c.distanceUnit) : weekSteps(doc)).map((step) => ({ ...step, days: Array.from({ length: 7 }, (_, n) => dayCard(c, shiftCalendarDay(doc.schedule.start, (step.week - 1) * 7 + n))) })), [c, doc]);
   return <div><div className="week-names" aria-hidden="true">{weeks[0].days.map((d) => <span key={d.date}>{WEEKDAYS[weekdayIndex(d.date)].slice(0, 3)}</span>)}</div>
     <ol className="program-weeks">{weeks.map(({ week, title, detail, days }) => {
     const now = days.some((d) => d.date === c.today);

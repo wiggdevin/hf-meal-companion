@@ -105,6 +105,10 @@ const SHAREABLE_MOVEMENTS = new Map([
   "Forearm plank", "Dead bug", "Hollow body hold", "Mountain climber", "World's greatest stretch", "Cat-cow flow",
   "90/90 hip switch", "Thoracic open book", "Deep squat hold", "Downward dog pedal", "Bench press", "Bench", "Squat",
   "Deadlift", "Overhead press", "Row", "Pull-up", "Barbell row",
+  "Back squat", "Leg press", "Barbell front squat", "Hack squat", "Leg extension", "Barbell overhead press", "Incline bench press",
+  "Machine chest press", "Cable triceps pushdown", "Barbell Romanian deadlift", "Conventional deadlift", "Barbell hip thrust",
+  "Seated leg curl", "Lat pulldown", "Seated cable row", "Cable face pull", "Cable biceps curl", "Cable crunch", "Cable Pallof press",
+  "Cable woodchop", "Machine crunch",
 ].map((name) => [exerciseKey(name), name]));
 async function prepare(ctx: AdultSocialContext, draft: ShareDraft) {
   const me = currentProfile(ctx);

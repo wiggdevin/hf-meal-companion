@@ -5,7 +5,7 @@ import AutoHeight from "@/components/ui/AutoHeight";
 import Button from "@/components/ui/Button";
 import { localIsoDate } from "@/lib/settings/date";
 import { preferredDistance } from "@/components/training/ui";
-import { liftLines, liftTotals } from "@/lib/training/day-brief";
+import { gainText, liftLines, liftTotals } from "@/lib/training/day-brief";
 import { distanceText, titleText } from "@/lib/training/figures";
 import { readRecord } from "@/lib/training/prior-client";
 import type { TrainingSummary } from "@/lib/training/schema";
@@ -33,7 +33,6 @@ function Moment({ h, held, sessions, recent, c, arrived, onClose, endedAt }: Pro
   const lift = session.kind === "lift";
   const totals = lift ? liftTotals(session) : null;
   const lines = useMemo(() => (lift ? liftLines(session, sessions, recent) : []), [lift, session, sessions, recent]);
-  const gains = lines.filter((l) => l.up).length;
   const ms = activeMs(session, new Date(endedAt));
   // Today's own session comes next while it is open: after another activity, or a lift that ran past midnight.
   const { planned, met } = workoutOf(c, c.today), next = nextCard(c, c.today);
@@ -45,7 +44,7 @@ function Moment({ h, held, sessions, recent, c, arrived, onClose, endedAt }: Pro
   return <section aria-label="Session finished" className="day-card finish-card">
     <div className="flex items-center gap-3"><p className="train-mono-overline m-0 min-w-0 flex-1">{`${titleText({ kind: session.kind, title: session.details.title })} · done`}</p>
       <Button variant="secondary" size="sm" onClick={onClose}>Done</Button></div>
-    <div><h2 ref={heading} tabIndex={-1} className="finish-title m-0 outline-none">{gains > 0 ? `Stronger on ${gains === 1 ? lines.find((l) => l.up)!.exercise : `${gains} lifts`}` : "That's in the bank"}</h2><RecordLine h={h} held={held} sessions={sessions} /></div>
+    <div><h2 ref={heading} tabIndex={-1} className="finish-title m-0 outline-none">{gainText(lines)}</h2><RecordLine h={h} held={held} sessions={sessions} /></div>
     <ul className="finish-figures">{figures.map(([n, unit]) => <li key={unit}><strong>{n}</strong><span>{unit}</span></li>)}</ul>
     {lines.length > 0 && <ul className="finish-lines">{lines.slice(0, SHOWN).map((l) => <li key={l.key}>
       <span className="min-w-0 flex-1 break-words">{l.exercise}</span>

@@ -189,10 +189,11 @@ describe("the way of one exercise", () => {
     expect(upTo([10, 10, 10])).toEqual([30, 30, 35, 35]); expect(upTo([7, 7, 7])).toEqual([30, 30, 30, 30]);
   });
   it("goes heavier only with weights, and only where sets are counted", () => {
-    const loads = (id: "express-25" | "strength-foundation", equipment: "dumbbells" | "bodyweight") => {
+    const loads = (id: "express-25" | "strength-foundation", equipment: "dumbbells" | "bodyweight" | "gym") => {
       const p = buildProgramFromTemplate(id, { today: "2027-03-01", equipment }), day = p.days.find((d) => d.kind === "lift")!, trained = [did("2027-03-01", day.name, lifts(day, 20, [8, 8, 8]))];
       return liftPath(cal("2027-03-02", trained, { program: p, slots: planSlots(p, trained) }), day.name, day.exercises[0]).map((x) => x.load);
     };
+    expect(loads("strength-foundation", "gym")).toEqual([20, 20, 30, 30]);
     expect([loads("express-25", "dumbbells"), loads("strength-foundation", "bodyweight"), loads("strength-foundation", "dumbbells")]).toEqual([[20, 20, 20, 20], [20, 20, 20, 20], [20, 20, 25, 25]]);
   });
   it("leaves the warm-up out, and says every weight where the sets differ", () => {
@@ -211,7 +212,11 @@ describe("the way of one exercise", () => {
   it("counts a set for each side once, and gives bodyweight no weight", () => {
     const both = [...sets(20, [8, 7], { side: "left" }), ...sets(20, [9, 9], { side: "right" })];
     const c = cal("2027-03-04", [did("2027-03-01", A.name, { lifts: [{ exercise: squat, sets: both }, { exercise: A.exercises[1], sets: sets(null, [12, 10]) }] })]);
-    expect(liftPath(c, A.name, squat)[0]).toMatchObject({ load: 20, reps: [8, 7] }); expect(liftPath(c, A.name, A.exercises[1])[0]).toMatchObject({ load: null, unit: null, reps: [12, 10] });
+    expect(dayCard(c, "2027-03-01").sets).toBe(4); expect(liftPath(c, A.name, squat)[0]).toMatchObject({ load: 20, reps: [8, 7] }); expect(liftPath(c, A.name, A.exercises[1])[0]).toMatchObject({ load: null, unit: null, reps: [12, 10] });
+  });
+  it("expects no weight from bodyweight or help, whatever comes next is", () => {
+    const next = (load: number | null, reps: number) => liftPath(cal("2027-03-08", [did("2027-03-01", A.name, { lifts: [{ exercise: squat, sets: sets(load, [reps, reps, reps], { bodyweight: true }) }] })]), A.name, squat)[1].load;
+    expect([next(null, 10), next(null, 8), next(-20, 10), next(10, 10), next(10, 8)]).toEqual([null, null, null, 15, 10]);
   });
   it("a missed week has no figure", () => { expect(liftPath(cal("2027-03-10", []), B.name, B.exercises[0])[0]).toMatchObject({ state: "missed", load: null }); expect([C, D]).toHaveLength(2); });
 });

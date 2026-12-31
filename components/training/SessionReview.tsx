@@ -10,15 +10,18 @@ import Notice from "@/components/ui/Notice";
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { rememberTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
-import { dayText, distanceText, fromMetres, kindText, lengthText, loadText, repsText, setText, sideText, timeInput, timeText,
-  titleText, UNKNOWN } from "@/lib/training/figures";
+import { dayText, distanceText, fromMetres, heartText, kindText, lengthText, loadText, pace, paceName, repsText, setText, sideText, timeInput,
+  timeText, titleText, UNKNOWN } from "@/lib/training/figures";
 import { ImportLinkError, importModalityLabel, linkWatchImport, readSessionImportLink, unlinkWatchImport,
   type SessionImportLinkState, type WatchImportItem } from "@/lib/training/import-link-client";
 import type { TrainingConflict } from "@/lib/training/local-entries";
+import { harderThan } from "@/lib/training/movement-guide";
 import { EASY_EFFORT, readNextTime, type Advice, type Ineligible, type NextTimeAnswer } from "@/lib/training/next-time";
 import { pastInstantAt } from "@/lib/training/past-instant";
+import { repRange } from "@/lib/training/progression";
 import type { TrainingSession } from "@/lib/training/schema";
-import { activeMs, DETAILS, exerciseKey, liveSets, refuseChanged } from "@/lib/training/shared";
+import { guideOf } from "@/lib/training/session-guide";
+import { activeMs, countSets, DETAILS, exerciseKey, liftedOf, refuseChanged } from "@/lib/training/shared";
 import { useOnline } from "@/lib/use-online";
 import { dateInZone } from "@/lib/zoned-time";
 import HistoryButton from "./HistoryButton";
@@ -41,8 +44,7 @@ const IMPORT_ERR: Record<string, string> = {
 };
 const WHY_NOT: Record<Ineligible, string> = {
   no_completed_set: "No set of this exercise was completed.",
-  one_sided: "This example covers sets done with both sides together, not one side at a time.",
-  bodyweight: "This example covers weights only, not bodyweight sets.",
+  sides_differ: "The two sides were recorded in different ways, so they can't be compared.",
   no_load: "The last completed set has no weight above zero.",
   no_reps: "The last completed set has no reps recorded.",
   reps_range: "This example covers sets of 1 to 99 reps.",
@@ -77,7 +79,7 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
   const end = session.endedAt;
   const active = end === null ? null : activeMs(session, new Date(end));
   const paused = end === null || active === null ? 0 : Date.parse(end) - Date.parse(session.startedAt) - active;
-  const unit = preferredDistance(store.h);
+  const unit = preferredDistance(store.h), went = pace(session.kind, details.distanceM, active, unit);
   const dc = readOnly ? null : distanceConflictOf(session, conflicts);
   useEffect(() => {
     const wasOff = !prevOnline.current; onlineRef.current = online; prevOnline.current = online;
@@ -117,7 +119,8 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
         <Figure label="Active time" value={active === null ? UNKNOWN : lengthText(active)} />
         {paused >= 1000 && <Figure label="Paused" value={lengthText(paused)} />}
         {session.kind !== "lift" ? <Figure label="Distance" value={distanceText(details.distanceM, unit)} />
-          : <Figure label="Sets done" value={String(liveSets(session).filter((s) => s.done).length)} />}
+          : <Figure label="Sets done" value={String(countSets(liftedOf(session)))} />}
+        {went && <Figure label={paceName(session.kind)} value={went.join(" ")} />}
         <Figure label="Effort" value={details.rpe === null ? UNKNOWN : `${details.rpe} of 10`} />
         <Figure label="Active energy" value={details.activeKcal === null ? UNKNOWN : `${Math.round(details.activeKcal)} kcal`} />
         {details.notes && <Figure label="Notes" value={details.notes} />}</dl>
@@ -212,7 +215,7 @@ function NextTime({ store, session, synced }: { store: TrainingStore; session: T
       setAsk({ about, answer: { state: navigator.onLine === false ? "offline" : "unsent" } }); return;
     }
     const mine = { about, answer: null }; setAsk(mine);
-    try { const next = await readNextTime(h, session); setAsk((cur) => (cur === mine ? { about, answer: next } : cur)); }
+    try { const next = await readNextTime(h, session, repRange(guideOf(h, session)?.base)?.high); setAsk((cur) => (cur === mine ? { about, answer: next } : cur)); }
     catch { setAsk((cur) => (cur === mine ? null : cur)); }
   };
   const retry = () => {
@@ -233,18 +236,20 @@ function NextTime({ store, session, synced }: { store: TrainingStore; session: T
         title={PENDING[answer.state][0]} action={{ label: "Try again", onClick: retry }}>{PENDING[answer.state][1]}</Notice>}
     </Stack></AutoHeight></section>);
 }
+const whyText = (a: Extract<Advice, { eligible: true }>) => a.why === "harder" ? `Every set reached ${repsText(a.next.reps)}, so more reps stop helping.`
+  : a.why === "one_more_rep" ? `Effort was ${EASY_EFFORT} or lower, so the example adds one rep${a.next.load === null ? "" : " at the same weight"}.`
+    : `Effort was above ${EASY_EFFORT}, so the example repeats the same ${a.next.load === null ? "" : "weight and "}reps.`;
 const AdviceList = ({ advice }: { advice: Advice[] }) => advice.length === 0
   ? <Notice tone="neutral" title="No sets were recorded in this lift" />
   : <Stack gap={2}>
     <ul className={LIST_CLS}>{advice.map((a) => <li key={exerciseKey(a.exercise)} className="flex flex-col gap-0.5 py-2">
       <span className="break-words text-caption font-semibold text-charcoal">{a.exercise}</span>
       <span className={a.eligible ? "text-body text-charcoal" : "text-body text-graphite"}>
-        {a.eligible ? `Try ${loadText({ ...a.next, bodyweight: false })}, ${repsText(a.next.reps)}` : "No example for this one"}</span>
+        {!a.eligible ? "No example for this one" : a.why === "harder" ? `Try ${harderThan(a.exercise) ?? "a harder version"}, or add a little weight`
+          : `Try ${loadText(a.next)}, ${repsText(a.next.reps)}`}</span>
       {a.last && <span className="break-words text-caption text-graphite">
-        {`Last completed set: ${[sideText(a.last.side), setText(a.last)].filter(Boolean).join(", ")}`}</span>}
-      <span className="text-caption text-muted">{a.eligible ? (a.why === "one_more_rep"
-        ? `Effort was ${EASY_EFFORT} or lower, so the example adds one rep at the same weight.`
-        : `Effort was above ${EASY_EFFORT}, so the example repeats the same weight and reps.`) : WHY_NOT[a.why]}</span>
+        {`${a.weaker ? "Weaker side" : "Last completed set"}: ${[sideText(a.last.side), setText(a.last)].filter(Boolean).join(", ")}`}</span>}
+      <span className="text-caption text-muted">{a.eligible ? whyText(a) : WHY_NOT[a.why]}</span>
     </li>)}</ul>
     <Aside>A simple example rule, not a training plan. Nothing here is saved or changes what you recorded.</Aside>
   </Stack>;
@@ -291,7 +296,7 @@ function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
     } finally { if (isCurrent(h)) setBusy(null); }
   };
   const itemRow = (item: WatchImportItem, action: "link" | "unlink") => {
-    const label = `${importModalityLabel(item.modality)} · ${item.minutes} min`;
+    const label = [importModalityLabel(item.modality), `${item.minutes} min`, heartText(item.avgHrBpm)].filter(Boolean).join(" · ");
     const when = sameDayTime(item.start, session.startedAt, item.tz, session.tz);
     return <div className="flex items-center justify-between gap-3">
       <div className="min-w-0 flex-1">

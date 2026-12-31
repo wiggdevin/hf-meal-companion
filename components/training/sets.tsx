@@ -7,10 +7,11 @@ import Field from "@/components/ui/Field";
 import Tag from "@/components/ui/Tag";
 import type { WeightUnit } from "@/lib/health/units";
 import { loadStore } from "@/lib/store";
-import { readSetDraft, readTrainingPrefs, type DistanceUnit, type LoadKind, type SetDraft, type TrainingPrefs } from "@/lib/training/device-prefs";
+import { readNoSides, readSetDraft, readTrainingPrefs, type DistanceUnit, type LoadKind, type SetDraft, type TrainingPrefs } from "@/lib/training/device-prefs";
 import { loadText, parseFigure, repsText, setText, sideText, toMetres, type Typed } from "@/lib/training/figures";
+import { isBodyweightMove, isOneSided } from "@/lib/training/movement-guide";
 import type { PriorPerformance, TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { exerciseKey, liveSets, MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber } from "@/lib/training/shared";
+import { exerciseKey, liveSets, MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber, sideCounts } from "@/lib/training/shared";
 import { focusAfter } from "./place";
 import type { Refusal, TrainingStore } from "./store";
 import { AlertLine, BtnRow } from "./ui";
@@ -44,10 +45,22 @@ export const draftOf = (set: Figures & { exercise: string }, fallbackUnit: Weigh
   exercise: set.exercise, load: set.load === null ? "" : str(Math.abs(set.load)), unit: set.unit ?? fallbackUnit,
   reps: str(set.reps), rpe: str(set.rpe), side: set.side,
   kind: !set.bodyweight ? "weight" : set.load !== null && set.load < 0 ? "assisted" : "bodyweight", });
-export const nextDraft = (session: TrainingSession, exercise: string, unit: WeightUnit): SetDraft => {
-  const last = liveSets(session).filter((s) => exerciseKey(s.exercise) === exerciseKey(exercise)).at(-1);
-  return last ? { ...draftOf(last, unit), rpe: "" } : { exercise, load: "", unit, reps: "", rpe: "", side: null, kind: "weight" };
+/** In a timed circuit (`timed`) the clock moves on and not the set, so a movement asks for its sides there only when one is picked by hand. */
+export const nextDraft = (h: TrainingStore["h"], session: TrainingSession, exercise: string, unit: WeightUnit, timed = false): SetDraft => {
+  const last = liveSets(session).findLast((s) => exerciseKey(s.exercise) === exerciseKey(exercise));
+  const next: SetDraft = last ? { ...draftOf(last, unit), rpe: "" } : { exercise, load: "", unit, reps: "", rpe: "", side: null, kind: "weight" };
+  const split = isOneSided(exercise) && !timed, sides = split && !readNoSides(h, exerciseKey(exercise));
+  // Nothing recorded yet, also where a routine put the exercise there: the library says how it is done.
+  if (!last || (!last.done && last.side === null && last.load === null && last.reps === null)) {
+    return { ...next, side: sides ? "left" : null, kind: isBodyweightMove(exercise) ? "bodyweight" : next.kind };
+  }
+  return split ? { ...next, side: sides ? afterSet(next).side : null } : next;
 };
+/** Whether the set is the first of two sides that belong together: the other side follows at once. */
+export function isFirstSide(session: TrainingSession, { exercise, side }: Pick<TrainingSet, "exercise" | "side">): boolean {
+  if (side === null || !isOneSided(exercise)) return false;
+  const { left, right } = sideCounts(liveSets(session).filter((s) => s.done && exerciseKey(s.exercise) === exerciseKey(exercise))); return left === right;
+}
 export const afterSet = (d: SetDraft): SetDraft =>
   ({ ...d, rpe: "", side: d.side === null ? null : d.side === "left" ? "right" : "left" });
 export const draftUnit = (session: TrainingSession, prefs: TrainingPrefs, setting?: WeightUnit): WeightUnit =>
@@ -58,9 +71,12 @@ const unitFor = (h: TrainingStore["h"], session: TrainingSession, set: TrainingS
   ?? readSetDraft(h, session.id)?.unit ?? draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit);
 export const nextSetNumber = (session: TrainingSession, d: Pick<SetDraft, "exercise" | "side">) =>
   liveSets(session).filter((s) => s.side === d.side && exerciseKey(s.exercise) === exerciseKey(d.exercise)).length + 1;
-export function priorFigures(prior: PriorPerformance, side: SetDraft["side"], number: number): Figures {
-  const peers = prior.sets.filter((s) => s.side === side); const of = peers.length > 0 ? peers : prior.sets;
-  return of[Math.min(number, of.length) - 1];
+/** Last time's figures for this set. Where the library says how the movement is done, they turn no sides on or off, and a set without a weight
+ *  turns no bodyweight off. */
+export function priorDraft(prior: PriorPerformance, draft: SetDraft, number: number): SetDraft {
+  const peers = prior.sets.filter((s) => s.side === draft.side); const of = peers.length > 0 ? peers : prior.sets;
+  const was = of[Math.min(number, of.length) - 1], next = draftOf({ ...was, exercise: draft.exercise }, draft.unit);
+  return { ...next, rpe: "", side: isOneSided(draft.exercise) ? draft.side : next.side, kind: isBodyweightMove(draft.exercise) && !was.bodyweight && was.load === null ? draft.kind : next.kind };
 }
 export function setsByExercise(session: TrainingSession): { name: string; sets: TrainingSet[] }[] {
   const groups = new Map<string, { name: string; sets: TrainingSet[] }>();
@@ -102,6 +118,10 @@ export const DistanceField = ({ id, text, unit, valid, onText, onUnit }: {
     error={valid ? null : "Enter a distance, like 5.2."} onChange={(e) => onText(e.target.value)} />
   <div className="w-32 shrink-0"><ChipGroup label="Unit">{(["km", "mi"] as const).map((u) => (
     <Chip key={u} selected={unit === u} onClick={() => onUnit(u)}>{u}</Chip>))}</ChipGroup></div></div>;
+/** A session has no field for where a run was, so its notes say it: the review shows them, and they can be corrected there. */
+export const TREADMILL = "On a treadmill";
+export const TreadmillChip = ({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) =>
+  <div className="flex"><Chip selected={on} className={`flex-none ${on ? "" : "chip-idle"}`} onClick={() => onChange(!on)}>{TREADMILL}</Chip></div>;
 export const EffortField = ({ id, text, onText }: { id: string; text: string; onText: (t: string) => void }) =>
   <Field id={id} label="Effort, 1 to 10 (optional)" className="flex-1" inputMode="numeric" autoComplete="off" value={text}
     error={parseEffort(text).valid ? null : "Enter a whole number, 1 to 10."} onChange={(e) => onText(e.target.value)} />;
