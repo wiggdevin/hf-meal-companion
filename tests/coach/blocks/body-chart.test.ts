@@ -25,7 +25,7 @@ const TABLES: Record<string, Row[]> = {
     steps("a", "2026-09-15", 8000), steps("a", "2026-09-17", 11000), steps("a", TODAY, 2500), steps("b", "2026-09-17", 31337),
     sample("a", "sleep_asleep", 40, "min", "2026-09-14T14:00:00.000Z", "2026-09-14T14:40:00.000Z")],
   manual_sleep_logs: [{ id: "m1", user_id: "a", deleted_at: null, local_date: "2026-09-16", start_time: "2026-09-16T23:00:00.000Z", end_time: "2026-09-17T05:30:00.000Z",
-    duration_minutes: 390, quality: null, notes: null, rev: 1, created_at: "2026-09-17T06:00:00.000Z" }],
+    duration_minutes: 390, quality: null, notes: null, rev: 1, created_at: "2026-09-17T06:00:00.000Z", updated_at: "2026-09-17T06:00:00.000Z" }],
   water_log: [{ user_id: "a", local_date: "2026-09-17", cups: 7 }, { user_id: "a", local_date: TODAY, cups: 2 }, { user_id: "b", local_date: "2026-09-17", cups: 13 }],
   health_workouts: [workout("a", "2026-09-17T17:00:00.000Z", 60), workout("a", "2026-09-17T20:00:00.000Z", 20, { modality: "recovery" }), workout("a", "2026-09-01T17:00:00.000Z", 45),
     // The same lift from a watch: one workout, not two.
