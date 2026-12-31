@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import RuleReviewCard from "@/components/RuleReviewCard";
 import ShoppingView, { type ShoppingViewActions } from "@/components/ShoppingView";
 import { copyOrShare } from "@/components/shopping/share";
@@ -41,6 +42,8 @@ const WeekFlow = lazySheet(() => import("@/components/shopping/flow/WeekFlow"), 
 const KitchenSheet = lazySheet(() => import("@/components/shopping/KitchenSheet"), "Your kitchen");
 const SavedListsSheet = lazySheet(() => import("@/components/shopping/SavedListsSheet"), "Your lists");
 const ReceiptsSheet = lazySheet(() => import("@/components/shopping/receipts/ReceiptsSheet"), "Your receipts");
+/** Looks at the meals once the list is there. The page never waits for it. */
+const WeekChanges = dynamic(() => import("@/components/shopping/flow/WeekFlow").then((m) => m.WeekChanges), { ssr: false });
 const SHEETS = [WeekFlow, KitchenSheet, SavedListsSheet];
 /** The sheets the page can open. Only one is ever open. */
 export type ShopSheet = "week" | "lists" | "kitchen" | "receipts";
@@ -146,6 +149,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const [opening, setOpening] = useState<WeekStep | null>(null);
   /** The step that was asked for while only the copy was there. It begins on the list that was read since. */
   const [next, setNext] = useState<WeekStep | null>(null);
+  /** The meals are other ones than the list was made for, and the person is asked about it. */
+  const [changed, setChanged] = useState(false);
   const s = useRef(freshRefs());
   const serials = useRef({ refresh: 0, selection: 0, newView: 0 });
   const root = useRef<HTMLDivElement>(null), focused = useRef<Element | null>(null);
@@ -153,7 +158,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   useLayoutEffect(() => {
     if (!focused.current || focused.current.isConnected || document.activeElement !== document.body) return;
     root.current?.querySelector<HTMLElement>("[data-primary-card=week] button")?.focus({ preventScroll: true });
-  }, [viewKey, flow]);
+  }, [viewKey, flow, changed]);
   const held = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>());
   const sending = useRef(new Set<string>());
   const mounted = useRef(true);
@@ -664,6 +669,9 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         <Notice tone="error" title="Part of this list didn't load. Ticks still save." action={retryAction} />
       )}
       <ShoppingView key={`${owner.epoch}:${viewKey}`} period={period} lines={lines} pantry={pantry}
+        changed={changed} changes={covers && period && !flow && !copy && !behind && !unread && snapshot.readComplete !== false
+          && <WeekChanges key={period.id} account={owner} period={period} lines={lines} today={today} storePlaceId={store?.placeId ?? null}
+            onShown={setChanged} onDone={(message) => listFeedback.notify({ tone: "success", message })} />}
         recalls={recalls.lines} foods={foods} storeName={store?.name ?? null}
         title={period ? listName(period) : undefined} attention={<>
           <RuleReviewCard />

@@ -193,8 +193,8 @@ onto the six pairing groups in `lib/meals/data/cuisine.ts:19-21`.
 names the reviewer and the diff.
 
 **How commonness is measured.** Revision 3 uses a measured U.S. population prior (D8) from pooled
-NHANES Day 1 recalls (D10). It applies only to accounts that chose the U.S., and only after the NCHS
-gate; otherwise the prior is neutral. The cuisine tiers stay as a separate, stated-cuisine signal. Jev may propose tiers offline from catalog text (data class D0); a
+NHANES Day 1 recalls (D10). It applies only to accounts that chose the U.S. or no country
+(`docs/decisions/2026-12-31-no-country-us-prior.md`), and only after the NCHS gate; otherwise the prior is neutral. The cuisine tiers stay as a separate, stated-cuisine signal. Jev may propose tiers offline from catalog text (data class D0); a
 person reviews every proposal.
 
 **Reasons.** The catalog cannot be ranked by itself (no frequency field). Branded and Open Food Facts
@@ -213,7 +213,7 @@ through the ablation gate in §5. This table is the decision and its test, not a
 | Activity and goal | Reuse them for the target revision and portion sizing (`lib/profile/energy.ts:180-193`). They are not food-prior axes: the brief found no evidence that activity changes which foods people choose (brief §4). |
 | Allergens, Avoid, medical food rules and chosen diet practices | Explicit, editable rule questions. Ask about the food practice, never about religion. The rule review shows kosher meat with dairy as a meal-level rule (D4). |
 | Race or ethnicity | Never asked, inferred or stored for recommendations. No field or proxy enters an account snapshot. The survey field is used only in offline fairness audits (§5). Reason: a new sensitive question needs a clear benefit, and the 2021–2023 96-way split has a median of 35 people per cell (brief §1.7, [LOCAL]). |
-| Country or state | No state question. `country_code` stays an optional field, and onboarding gets no required country screen. The U.S. prior applies only when the user chose the U.S.; otherwise the prior is neutral until a validated country model exists. Never derived from the time zone or geolocation. |
+| Country or state | No state question. `country_code` stays an optional field, and onboarding gets no required country screen. The U.S. prior applies when the user chose the U.S. or no country (`docs/decisions/2026-12-31-no-country-us-prior.md`); for another country the prior is neutral until a validated country model exists. Never derived from the time zone or geolocation. |
 | Favored cuisines | Pilot one optional choice, up to 6. It stays in onboarding only if its ablation passes; otherwise it moves to Settings. |
 | Food likes and taste dislikes | Pilot up to 3 optional familiar chips, or one taste-text field whose Jev-proposed chips the user confirms (D9). A conservative local check ensures any health, symptom, allergy, condition, medicine or rule text is never sent to Jev or any model and offers the rule editor instead; only plain likes and dislikes reach Jev (D9 item 3). A taste dislike stays apart from Avoid and from an occasion's "Not this". |
 
@@ -402,7 +402,7 @@ below national level needs NCHS Research Data Center access (brief §1.1). It ha
 ethnicity node** (D2). The model is labelled **U.S. prior**.
 
 **When the prior is neutral.** `P_f = 0` when the ruling file is missing (the NCHS gate, D10), when the account has
-not chosen the U.S. (D2), and for a food the build could not map.
+chosen another country (D2), and for a food the build could not map.
 
 Within each meal part, the prior is centred and capped, so anchors compete with anchors and sides
 with sides, and a staple's raw frequency cannot overwhelm the plate template:
@@ -649,7 +649,7 @@ The brief's proposed state approach, if it is ever built, has two parts, both [E
 composition effect that re-weights the national cohort prior to a state's age and sex mix from Census
 ACS, and a regional lift from the CE Diary by food category, shrunk toward 1 and clamped to
 [0.67, 1.5]. Neither is in Phase 18. Until a validated country or state model passes the §5 lift test,
-the only prior is the U.S. prior, and only for accounts that chose the U.S. A user's own logs teach
+the only prior is the U.S. prior, and only for accounts that chose the U.S. or no country. A user's own logs teach
 regional foods faster than any public source.
 
 ### D11. Snapshot v3, the phone pool and latency
@@ -1165,12 +1165,13 @@ Acceptance:
    null and round-trip for `cuisines`, `country_code` and `diet_prefs.taste`.
 2. Invalid values fail the database checks or the parser; a seventh cuisine fails.
 3. Every existing `diet_prefs` writer keeps `taste` (a test like the one for `water`).
-4. An account with no `country_code`, or a country other than `US`, gets a neutral prior; an account
-   with `US` gets the U.S. prior (under the owner's NHANES ruling).
+4. An account with a country other than `US` gets a neutral prior; an account with `US`, or with no
+   `country_code` (`docs/decisions/2026-12-31-no-country-us-prior.md`), gets the U.S. prior (under the
+   owner's NHANES ruling).
 5. No AI payload carries `country_code`, sex or birth year.
 
 One-line criterion: the new fields round-trip with the omit and null rule, invalid values fail, no
-writer drops `taste`, and only accounts that chose the U.S. get the U.S. prior.
+writer drops `taste`, and an account that chose another country gets no U.S. prior.
 
 ### W5b. Free-text preference chips
 
@@ -1562,7 +1563,7 @@ with a day-bootstrap 95 % lower bound above 0 and identical exclusions.
 | Health text leaks to Jev through the taste box. | The conservative local check with a zero-send health corpus (W5b). |
 | A pantry photo shows a medicine label. | The W12 boundary: notice, metadata strip, zero-retention lane, no account data. |
 | A rule change on another device is missed. | A trigger-bumped account rules counter and the cross-device tests (D11, W2b, W8). |
-| The U.S. prior does not fit users elsewhere. | It applies only to accounts that chose the U.S., fades with personal evidence, and other countries wait for their own build (question 1). |
+| The U.S. prior does not fit users elsewhere. | It applies only to accounts that chose the U.S. or no country, fades with personal evidence, and other countries wait for their own build (question 1). |
 | The pooled releases differ (the 2021–2023 telephone mode change). | Release-specific estimates beside the pooled one; sex by age is disabled if its gain does not survive the mode-change check. |
 | The prior performs unevenly across groups. | The offline fairness audit by the survey's race and Hispanic-origin field. The fix is never a race node. |
 | A data source turns out not to be licence-safe. | Licence receipts in the manifest, a build-time licence check, FlavorGraph held, and the excluded list (D10). |
@@ -1581,7 +1582,8 @@ ones; none is listed twice. The NCHS questions are closed by the owner's ruling
 1. **Launch geography.** Apply the U.S. prior only to accounts that chose the U.S., and defer Canada,
    Mexico and state priors?
    *Recommendation:* yes. Other accounts get the neutral prior until a validated country model
-   exists. No state or region question.
+   exists. No state or region question. (Changed for accounts with no country by
+   `docs/decisions/2026-12-31-no-country-us-prior.md`.)
 2. **Third-party data rights.** Run a rights check on FlavorGraph's upstream recipe data and on the
    UK Biobank liking files, or ship without them?
    *Recommendation:* ship without FlavorGraph. Add the UK Biobank aggregates only after their reuse

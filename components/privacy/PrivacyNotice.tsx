@@ -103,6 +103,10 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         <li key={p.name} className="flex flex-col gap-1">
           <span className="text-body font-medium text-charcoal">{p.name}</span><span className={CAPTION}>{p.what}</span>
         </li>)}</ul>
+      <p className={CAPTION}>
+        If you turn on a calendar address in Settings, the company behind your calendar and anyone who has the address can read
+        when your meals and planned workouts are. They see names only if you allow it.
+      </p>
     </Section>
     <Section title="Download your data">
       <p className={BODY}>

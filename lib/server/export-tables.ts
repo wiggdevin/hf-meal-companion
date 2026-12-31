@@ -131,7 +131,7 @@ const SYNC = "sync and repeat bookkeeping: what it is about is in the file";
 const UNDO = "the state behind an undo: the result is in the file";
 const TECHNICAL = "a technical record without words of the person";
 export const LEFT_OUT: Readonly<Record<string, string>> = {
-  calendar_connections: SECRET, notification_devices: SECRET, oauth_states: SECRET,
+  calendar_connections: SECRET, calendar_feeds: SECRET, notification_devices: SECRET, oauth_states: SECRET,
   billing_customers: PAYMENT, billing_checkouts: PAYMENT, billing_subscriptions: PAYMENT, billing_transactions: PAYMENT,
   billing_entitlements: PAYMENT, billing_refund_requests: PAYMENT,
   households: PEOPLE, household_members: PEOPLE, household_grants: PEOPLE, household_grant_log: PEOPLE, household_invitations: PEOPLE,

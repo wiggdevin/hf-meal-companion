@@ -24,6 +24,12 @@ export const CATEGORY_LABELS: Record<PolicyCategoryKey, RuleLabel> = {
   simple_sugars: { label: "Simple sugars", help: "Honey, syrups, table sugar, agave and jam." },
 };
 export const CATEGORY_KEYS = Object.keys(CATEGORY_LABELS) as PolicyCategoryKey[];
+/** The diet choices of the setup, by their stored names. */
+export const DIET_LABELS: Record<string, string> = {
+  vegetarian: "Vegetarian", vegan: "Vegan", pescatarian: "Pescatarian", no_pork: "No pork",
+  no_beef: "No beef", halal: "Halal", kosher: "Kosher", no_shellfish: "No shellfish",
+  no_eggs: "No eggs", no_soy: "No soy", no_peanuts: "No peanuts", low_fodmap: "Low FODMAP",
+};
 export const ruleLabel = (key: string): string =>
   ALLERGEN_LABELS[key]?.label ?? CATEGORY_LABELS[key as PolicyCategoryKey]?.label ?? key;
 export const ruleHelp = (key: string): string =>
