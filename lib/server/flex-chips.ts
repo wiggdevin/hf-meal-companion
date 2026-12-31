@@ -5,14 +5,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FOOD_DB } from "@/lib/food-db";
 import { localDateOf } from "@/lib/health/daily";
-import { kgToLb, toCanonical } from "@/lib/health/units";
+import { fromDayNumber, toDayNumber } from "@/lib/expenditure";
+import { toCanonical } from "@/lib/health/units";
 import { addIsoDays } from "@/lib/server/account-day";
 import { readByDateChunks } from "@/lib/server/date-chunks";
 import { fetchAllChunked, fetchAllRows } from "@/lib/server/paged-read";
+import { numOrNull, readUserSettings } from "@/lib/server/query-helpers";
 import { readTargetEligibility } from "@/lib/server/target-eligibility";
 import { foodItemGrams, pickQuote, type PriceBookQuote } from "@/lib/shopping/pricing";
 import { normalizedNameKey } from "@/lib/shopping/name-key";
 import type { FlexChip, FlexMetric } from "@/lib/social/types";
+import { WEIGHT_BADGE_LABEL, WEIGHT_BADGE_LOOKBACK_DAYS, weightChange } from "@/lib/social/weight-badge";
 
 const FOOD_BY_FDC_ID = new Map(FOOD_DB.filter((f) => typeof f.fdcId === "number").map((f) => [f.fdcId as number, f]));
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -95,26 +98,26 @@ function dominantCurrency(quotes: readonly PriceBookQuote[]): string {
 async function computeWeightMilestone(
   admin: SupabaseClient, userId: string, publicProfileId: string, today: string, consentVersion: number,
 ): Promise<BadgeRow | null> {
-  const rows = await readUserDays<WeighInRow>(admin, "weigh_ins", "local_date, value, unit, source_kind",
-    userId, addIsoDays(today, -1825), today, "weigh_ins", { sourceKind: "manual" });
-  const byDate = new Map<string, number>();
-  for (const row of rows) {
-    if (row.source_kind !== "manual") continue; // Defense in depth: manual rows only.
+  const [rows, settings] = await Promise.all([
+    readUserDays<WeighInRow>(admin, "weigh_ins", "local_date, value, unit, source_kind",
+      userId, addIsoDays(today, 1 - WEIGHT_BADGE_LOOKBACK_DAYS), today, "weigh_ins", { sourceKind: "manual" }),
+    readUserSettings<{ height_cm?: number | string | null; weight_unit?: string | null }>(admin, userId, "height_cm, weight_unit"),
+  ]);
+  const readings = rows.flatMap((row) => {
     const date = validDay(row.local_date, today), raw = Number(row.value);
-    if (!date || !Number.isFinite(raw) || raw <= 0) continue;
-    try { const kg = toCanonical("body_mass", raw, row.unit).value; if (Number.isFinite(kg) && kg > 0) byDate.set(date, kg); }
-    catch { /* skip invalid unit */ }
-  }
-  const points = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b));
-  if (points.length < 2) return null;
-  const [earliestDate, earliestKg] = points[0], [latestDate, latestKg] = points[points.length - 1];
-  if ((Date.parse(`${latestDate}T00:00:00Z`) - Date.parse(`${earliestDate}T00:00:00Z`)) / 86_400_000 < 7) return null;
-  const deltaLb = kgToLb(latestKg) - kgToLb(earliestKg), abs = Math.round(Math.abs(deltaLb));
-  const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${earliestDate}T00:00:00Z`));
-  const since = earliestDate.slice(0, 4) === today.slice(0, 4) ? month : `${month} ${earliestDate.slice(0, 4)}`;
-  const display = abs === 0 ? `Maintained weight since ${since}`
-    : `${deltaLb < 0 ? "Lost" : "Gained"} ${abs} ${abs === 1 ? "lb" : "lbs"} since ${since}`;
-  return makeBadge(publicProfileId, "weight_milestone", "Weight milestone", display, `Since ${since}`, today, consentVersion);
+    if (row.source_kind !== "manual" || !date || !Number.isFinite(raw) || raw <= 0) return []; // Defense in depth: manual rows only.
+    try { return [{ day: toDayNumber(date), kg: toCanonical("body_mass", raw, row.unit).value }]; } catch { return []; }
+  });
+  const change = weightChange(readings, {
+    today: toDayNumber(today), heightCm: numOrNull(settings?.height_cm), unit: settings?.weight_unit === "kg" ? "kg" : "lb",
+  });
+  if (!change) return null;
+  const sinceDate = fromDayNumber(change.sinceDay);
+  const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${sinceDate}T00:00:00Z`));
+  const since = sinceDate.slice(0, 4) === today.slice(0, 4) ? month : `${month} ${sinceDate.slice(0, 4)}`;
+  const display = change.direction === "steady" ? `Steady weight since ${since}`
+    : `${change.direction === "down" ? "Down" : "Up"} ${change.amount} ${change.unit} since ${since}`;
+  return makeBadge(publicProfileId, "weight_milestone", WEIGHT_BADGE_LABEL, display, `Since ${since}`, today, consentVersion);
 }
 
 async function computeAvgMealCost(

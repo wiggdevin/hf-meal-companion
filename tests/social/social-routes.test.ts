@@ -153,10 +153,12 @@ describe("JADOS social end-to-end route behavior", () => {
     await setupAdultUsers();
     const db = ctx.db!;
     const refChickenId = "90000000-0000-4000-8000-000000000001";
-    db.tables["public.weigh_ins"].push(
-      { user_id: USER_1, local_date: "2026-03-10", value: 180, unit: "lb", source_kind: "manual" },
-      { user_id: USER_1, local_date: "2026-12-10", value: 164, unit: "lb", source_kind: "manual" },
-    );
+    // Every second day since 1 March, from 180 lb down to 164 lb.
+    for (let i = 0; i <= 143; i += 1) {
+      db.tables["public.weigh_ins"].push({ user_id: USER_1, local_date: new Date(Date.UTC(2026, 2, 1 + i * 2)).toISOString().slice(0, 10),
+        value: Math.round((180 - (i * 16) / 143) * 10) / 10, unit: "lb", source_kind: "manual" });
+    }
+    db.tables["public.user_settings"].push({ user_id: USER_1, height_cm: 178, weight_unit: "lb" });
     db.tables["public.food_refs"].push({ id: refChickenId, kind: "catalog", catalog_food_id: 101, user_food_id: null });
     db.tables["public.catalog_foods"].push({ id: 101, source: "fdc_sr_legacy", source_id: "171077" });
     db.tables["public.catalog_food_revisions"].push({ id: 501, catalog_food_id: 101, description: "Chicken, breast, raw", is_active: true });
@@ -182,10 +184,17 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(enabledRes.status).toBe(200);
     const enabledJson = await enabledRes.json();
     expect(enabledJson.badges).toEqual(expect.arrayContaining([
-      expect.objectContaining({ metric: "weight_milestone", displayValue: "Lost 16 lbs since March" }),
+      expect.objectContaining({ metric: "weight_milestone", displayValue: "Down 15 lb since March" }),
       expect.objectContaining({ metric: "avg_meal_cost", displayValue: "$7.42 / meal" }),
       expect.objectContaining({ metric: "active_streak", displayValue: "3-day active streak" }),
     ]));
+    expect(enabledJson.weightBadgeOff).toBe(false);
+    const answers = db.tables["public.constraint_profiles"];
+    answers.push({ user_id: USER_1, conditions: ["Pregnant"] });
+    const held = await (await profileRoute.GET(req(`${BASE_URL}/profile`))).json();
+    expect(held.weightBadgeOff).toBe(true);
+    expect(held.badges.map((b: { metric: string }) => b.metric)).not.toContain("weight_milestone");
+    answers.pop();
     const serialized = JSON.stringify(enabledJson).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "");
     expect(serialized).not.toContain("180");
     expect(serialized).not.toContain("164");

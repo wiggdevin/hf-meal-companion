@@ -218,7 +218,8 @@ describe("Care accolades, private media isolation, and background lifecycle boun
     const other = "22000000-0000-4000-8000-000000000202";
     const THIRD_USER = "30000000-0000-4000-8000-000000000203";
     const badge = (id: string, metric: string) => ({
-      public_profile_id: id, metric, label: metric, display_value: "x", window_label: "w", as_of: "2026-12-12", consent_version: 1,
+      public_profile_id: id, metric, label: metric === "weight_milestone" ? "Weight trend" : metric, display_value: "x", window_label: "w",
+      as_of: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10), consent_version: 1,
     });
     const prof = (id: string, userId: string) => ({
       public_profile_id: id, user_id: userId, handle: `h_${id.slice(0, 2)}`, display_name: "N", bio: "", tribe: "sweet", city: null, is_adult: true, is_active: true,
@@ -254,20 +255,20 @@ describe("Care accolades, private media isolation, and background lifecycle boun
   });
 
   it("JF-010c: recomputeFlexChips suppresses weight_milestone when account has an eating_disorder rate hold", async () => {
-    state.db!.tables["public.constraint_profiles"].push({ user_id: OTHER_USER, conditions: ["Eating disorder recovery"] });
-    state.db!.tables["public.user_dietary_profiles"].push({ user_id: OTHER_USER, profile_id: "eating_disorder_recovery" });
-    state.db!.tables["public.social_metric_consents"].push({ user_id: OTHER_USER, metric: "weight_milestone", enabled: true, consent_version: 1 });
-    state.db!.tables["public.weigh_ins"].push(
-      { user_id: OTHER_USER, local_date: "2026-06-01", value: 180, unit: "lb", source_kind: "manual" },
-      { user_id: OTHER_USER, local_date: "2026-12-01", value: 165, unit: "lb", source_kind: "manual" },
-    );
-    state.db!.tables["social.profile_badges"].push({
-      public_profile_id: MINOR_PROF, metric: "weight_milestone", label: "Weight milestone",
-      display_value: "Lost 15 lbs since June", window_label: "Since June", as_of: "2026-12-01", consent_version: 1,
-    });
+    const t = state.db!.tables, recompute = () => recomputeFlexChips(state.db!.client as never, OTHER_USER, MINOR_PROF, "2026-12-12");
+    t["public.social_metric_consents"].push({ user_id: OTHER_USER, metric: "weight_milestone", enabled: true, consent_version: 1 });
+    t["public.user_settings"].push({ user_id: OTHER_USER, height_cm: 178, weight_unit: "lb" });
+    // Every second day, 1 lb a week down.
+    for (let i = 0; i <= 70; i += 1) {
+      t["public.weigh_ins"].push({ user_id: OTHER_USER, local_date: new Date(Date.UTC(2026, 11, 12 - i * 2)).toISOString().slice(0, 10),
+        value: 180 + (i * 2) / 7, unit: "lb", source_kind: "manual" });
+    }
+    expect((await recompute()).map((b) => b.displayValue)).toEqual(["Down 15 lb since August"]);
+    expect(t["social.profile_badges"]).toHaveLength(1);
 
-    const badges = await recomputeFlexChips(state.db!.client as never, OTHER_USER, MINOR_PROF, "2026-12-12");
-    expect(badges.some((b) => b.metric === "weight_milestone")).toBe(false);
-    expect(state.db!.tables["social.profile_badges"].some((b) => b.metric === "weight_milestone")).toBe(false);
+    t["public.constraint_profiles"].push({ user_id: OTHER_USER, conditions: ["Eating disorder recovery"] });
+    t["public.user_dietary_profiles"].push({ user_id: OTHER_USER, profile_id: "eating_disorder_recovery" });
+    expect(await recompute()).toEqual([]);
+    expect(t["social.profile_badges"].some((b) => b.metric === "weight_milestone")).toBe(false);
   });
 });
