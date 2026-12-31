@@ -66,6 +66,7 @@ export type ProposeDbOpts = {
   dietPrefs?: unknown;
   /** account_rules_clock; "error" is a failed read. */
   rulesRev?: number | "error";
+  evidenceRev?: number;
 };
 
 export function makeProposeDb(opts: ProposeDbOpts = {}) {
@@ -117,7 +118,7 @@ export function makeProposeDb(opts: ProposeDbOpts = {}) {
       if (table === "account_rules_clock") {
         return opts.rulesRev === "error" ? { data: null, error: { message: "clock down" } } : { data: { rules_rev: opts.rulesRev ?? 1 }, error: null };
       }
-      if (table === "evidence_clock") return { data: { evidence_rev: 1 }, error: null };
+      if (table === "evidence_clock") return { data: { evidence_rev: opts.evidenceRev ?? 1 }, error: null };
       return table === "user_settings" ? { data: opts.timeZone || opts.dietPrefs ? { time_zone: opts.timeZone, diet_prefs: opts.dietPrefs } : null, error: null }
         : { data: null, error: null };
     });

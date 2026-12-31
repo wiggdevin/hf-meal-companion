@@ -20,6 +20,7 @@ import { useCoachUndo } from "@/components/coach/use-coach-undo";
 import { useBroadcastDockComposerState } from "@/components/coach/use-dock-composer-state";
 import { useCoachDockSubmit } from "@/components/coach/use-dock-submit";
 import type { ChatScope } from "@/components/dock/chat-scope";
+import { doubtBlock } from "@/lib/capture/unchecked";
 import { applyCoachAction } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ComposedMeal } from "@/lib/coach/compose";
@@ -89,7 +90,9 @@ function initialShellState({ threadId }: { threadId: string | null; userId: stri
   const base = initialChatState(threadId);
   if (!threadId) return base as CoachShellState;
   const cached = readCache(currentAccountOrNull(), threadId);
-  return nextChatState(base, { type: "restore", messages: cached.messages, actions: cached.actions }) as CoachShellState;
+  // Until the server answers, no food on the phone's saved copy is said to be fine.
+  const messages = cached.messages.map((m) => m.blocks ? { ...m, blocks: m.blocks.map(doubtBlock) } : m);
+  return nextChatState(base, { type: "restore", messages, actions: cached.actions }) as CoachShellState;
 }
 function DraftBubble({ draft }: { draft: string }) {
   const writing = draft.trim() !== "";

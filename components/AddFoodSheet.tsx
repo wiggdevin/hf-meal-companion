@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Sheet, { Pill } from "@/components/Sheet";
 import { addCatalogFood } from "@/components/add-food/catalog-food";
-import { SourceTag, useFavoritesFirst } from "@/components/CatalogSearch";
+import { SourceTag, useFavoritesFirst, useRulesRound } from "@/components/CatalogSearch";
 import AutoHeight from "@/components/add-food/AutoHeight";
 import Button from "@/components/ui/Button";
 import KcalText from "@/components/ui/KcalText";
@@ -74,7 +74,7 @@ export default function AddFoodSheet({
   const customAdded = useRef(false);
   const controller = useRef(createSearchController());
   const mounted = useRef(false);
-  const rows = useFavoritesFirst(existing)(searchState.results);
+  const rows = useFavoritesFirst(existing)(searchState.results), round = useRulesRound();
 
   useEffect(() => { customAdded.current = false; }, [form]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -101,7 +101,7 @@ export default function AddFoodSheet({
       },
     );
     return () => { live = false; sc.cancel(); };
-  }, [query, existing]);
+  }, [query, existing, round]);
 
   async function addRow(row: CatalogRow) {
     if (searchState.savingKey) return;

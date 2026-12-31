@@ -110,6 +110,53 @@ it("repeats a kept draft after a deploy while the food rules are the same, so on
   expect(capture).toHaveBeenCalledTimes(1);
 });
 
+describe("a kept draft after the shared food evidence or the app changed", () => {
+  type Draft = { items: DraftItem[] };
+  const said = (draft: Draft) => [draft.items[0].policy, ...draft.items[0].alternatives.map((a) => a.policy)].map((p) => p?.verdict);
+  const search = (verdict: string, hits: object[] = CERTAIN) => searchOf(hits.map((hit) => ({ ...hit, policy: { verdict } })));
+  const down = () => vi.fn(async () => { throw new Error("search down"); });
+  const kept = async (first = search("allowed"), constraints: Record<string, unknown> = OPEN) => {
+    const opts: Parameters<typeof makeProposeDb>[0] = { ledger: true, constraints }, fake = makeProposeDb(opts);
+    return { opts, fake, draft: await run(fake, first) };
+  };
+
+  it("is judged again as the same draft, without the model", async () => {
+    const { opts, fake, draft } = await kept();
+    expect(said(draft)).toEqual(["allowed"]);
+    opts.evidenceRev = 2;
+    const again = await run(fake, search("blocked"));
+    expect(said(again)).toEqual(["blocked"]);
+    expect({ ...again, items: [], timings: null }).toEqual({ ...draft, items: [], timings: null });
+    expect(said(await run(fake, search("allowed")))).toEqual(["allowed"]);
+    expect(capture).toHaveBeenCalledTimes(1);
+  });
+
+  it("is judged again after a new build, and read back as it was while nothing changed", async () => {
+    const { fake, draft } = await kept(), blocked = search("blocked");
+    expect(await run(fake, blocked)).toEqual(draft);
+    expect(blocked).not.toHaveBeenCalled();
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "build-b");
+    expect(said(await run(fake, blocked))).toEqual(["blocked"]);
+  });
+
+  it("says not verified when the foods cannot be read, and keeps its match and every block", async () => {
+    const { opts, fake, draft } = await kept();
+    opts.evidenceRev = 2;
+    const again = await run(fake, down());
+    expect([said(again), again.draftId, again.items[0].foodRefId]).toEqual([["unverified"], draft.draftId, "ref-70"]);
+    const egg = await kept(search("allowed", [HIT]), { ...RULES, avoid_allergens: ["egg"] });
+    expect(said(egg.draft)).toEqual(["blocked", "allowed"]);
+    egg.opts.evidenceRev = 2;
+    expect(said(await run(egg.fake, down()))).toEqual(["blocked", "unverified"]);
+  });
+
+  it("says not verified when what the model read was not kept with it", async () => {
+    const { draft } = await kept();
+    const old = makeProposeDb({ constraints: OPEN, claim: { claimed: false, state: "ready", draft: { ...draft, rulesVersion: 1 } } });
+    expect(said(await run(old, search("allowed")))).toEqual(["unverified"]);
+  });
+});
+
 describe("the same words after their saved meal was removed and brought back", () => {
   type Row = Record<string, unknown>;
   const ENTRY = "99999999-9999-4999-8999-999999999999";
