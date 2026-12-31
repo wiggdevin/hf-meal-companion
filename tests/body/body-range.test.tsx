@@ -118,12 +118,15 @@ describe("the range on Body", () => {
 
   it("draws 3 months as weekly averages, and names a week with the days behind it", async () => {
     server.nights.set("2026-12-24", 400).set("2026-12-25", 440).set("2026-10-02", 300);
+    for (const [d, kg] of [["2026-12-20", 85], ["2026-12-28", 84], ["2026-12-31", 82]] as const) server.rows.set(d, { ...server.rows.get(d), body_mass_kg: kg });
     await open(); await choose("3 months"); await screen.findByText("Last 3 months");
     expect(server.reads.sort()).toEqual(["/api/health/daily 2026-10-03..2026-12-31", "/api/health/sleep 2026-10-02..2026-12-30"]);
     expect(card("Steps").textContent).toMatch(/Oct 3Dec 3188 of 90 days with data/);
     screen.getByText("Each point is one week's average. Tap one to see it.");
     tap("Steps", 12, 13); expect(said("Steps")).toBe("Week of Dec 25 · 7,000 steps on average · 6 of 7 days");
     expect(card("Steps").textContent).toMatch(/7,000 ?stepsWeek of Dec 25.*6 of 7 days with data/);
+    // The change is between two weigh-ins that were made, as in the 4 weeks, not between two averages.
+    expect(card("Weight").textContent).toMatch(/−3 kg since Dec 20.*82 ?kgThu, Dec 31/); expect(said("Weight")).toBe("Week of Dec 25 · 83 kg on average · 2 of 7 days");
     tap("Sleep", 12, 13); expect(said("Sleep")).toBe("Week of Dec 25 · 7 h 00 m on average · 2 of 7 days");
     fireEvent.keyDown(line("Sleep"), { key: "Home" }); expect(said("Sleep")).toBe("Week of Oct 3 · 5 h 00 m on average · 1 of 6 days");
   });
@@ -141,6 +144,20 @@ describe("the range on Body", () => {
       Object.assign(server, { online: true, status: 200 }); await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
       await screen.findByRole("heading", { name: "Last 3 months" });
     });
+
+  it("reads again when the range that could not be read is tapped once more", async () => {
+    await open(); server.online = false; await choose("4 weeks"); await screen.findByText("Couldn't read the last 4 weeks");
+    server.online = true; await choose("4 weeks"); await screen.findByRole("heading", { name: "Last 4 weeks" });
+    expect(screen.queryByText("Loading the last 4 weeks…")).toBeNull();
+  });
+  it("drops an answer that comes after another range was chosen", async () => {
+    let answer = () => {}; const held = new Promise<void>((done) => { answer = done; });
+    await open(); vi.stubGlobal("fetch", async (input: string) => { if (input.includes("from=2026-12-0")) await held; return serve(input); });
+    await choose("4 weeks"); screen.getByText("Loading the last 4 weeks…"); screen.getByRole("heading", { name: "This week" });
+    await choose("3 months"); await screen.findByRole("heading", { name: "Last 3 months" });
+    await act(async () => { answer(); await new Promise((done) => setTimeout(done, 0)); });
+    screen.getByRole("heading", { name: "Last 3 months" }); expect(card("Steps").textContent).toMatch(/88 of 90 days/);
+  });
 
   it("offers the longer ranges when only the week is empty", async () => {
     for (const d of span("2026-12-25", TODAY)) server.rows.delete(d);

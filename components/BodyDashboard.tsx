@@ -16,7 +16,7 @@ import type { ExpenditureResponse } from "@/lib/api-types";
 import type { ActivityContextV1 } from "@/lib/activity/summary";
 import { lastSeen } from "@/lib/health/last-seen";
 import type { EstimateStatus } from "@/lib/health/body-page";
-import { linePoints, RANGE_SPAN, useBodyRange, type BodyRange } from "@/lib/health/body-range";
+import { RANGE_SPAN, useBodyRange, type BodyRange } from "@/lib/health/body-range";
 import { monthDay } from "@/lib/trends/series";
 import Notice from "@/components/ui/Notice";
 import Segmented, { tabId } from "@/components/ui/Segmented";
@@ -48,10 +48,10 @@ export type BodyDashboardProps = {
 
 const latest = <T,>(pts: (T | null)[]) => { for (let i = pts.length - 1; i >= 0; i -= 1) if (pts[i] !== null) return pts[i]; return null; };
 const round1 = (n: number) => Math.round(n * 10) / 10;
-/** From the first to the last point of the line. In a longer range the first weigh-in can be recent, so its date is said. */
-const changeText = (weight: Metric, dates: string[], range: BodyRange, unit: string) => {
-  const seen = linePoints(dates, weight.points, range, round1).filter((p) => p.value !== null); if (seen.length < 2) return null;
-  const diff = round1(seen[seen.length - 1].value! - seen[0].value!), when = range === "week" ? "this week" : `since ${monthDay(seen[0].date)}`;
+/** From the first weigh-in of the range to the newest, also where the line shows weekly averages. In a longer range the first can be recent, so its date is said. */
+const changeText = ({ points }: Metric, dates: string[], range: BodyRange, unit: string) => {
+  const first = points.findIndex((p) => p !== null), last = points.findLastIndex((p) => p !== null); if (first === last) return null;
+  const diff = round1(points[last]! - points[first]!), when = range === "week" ? "this week" : `since ${monthDay(dates[first])}`;
   return diff === 0 ? `No change ${when}` : `${diff > 0 ? "+" : "−"}${Math.abs(diff)} ${unit} ${when}`;
 };
 

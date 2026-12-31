@@ -74,6 +74,7 @@ export function useBodyRange(week: DailyHealthRow[]) {
   return {
     range, shown, to, status: shown === range ? "ready" as const : failed ? "failed" as const : "loading" as const,
     days: longer ? withPhoneWeights(longer.rows.slice(-RANGE_DAYS[shown]), loadStore().days, to) : week,
-    choose: (next: BodyRange) => { setRange(next); setFailed(false); }, retry: () => { setFailed(false); setAttempt((n) => n + 1); },
+    // The range that failed is still the chosen one: a second tap on it must read again.
+    choose: (next: BodyRange) => { setRange(next); setFailed(false); if (failed) setAttempt((n) => n + 1); }, retry: () => { setFailed(false); setAttempt((n) => n + 1); },
   };
 }
