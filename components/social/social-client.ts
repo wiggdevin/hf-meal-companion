@@ -4,9 +4,9 @@ import type { AdaptPreviewResponse, AdaptSaveRequest, AdaptSaveResponse } from "
 import type { DiscoverPick } from "@/lib/social/discover";
 import { allOps } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
-import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
+import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type ClubMember, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
-  type ReviewAction, type ReviewList, type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
+  type ChallengeCount, type ClubEventView, type ReviewAction, type ReviewList, type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
   type FoundPerson, type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
 
 export class SocialApiError extends Error {
@@ -53,7 +53,8 @@ export type SocialMeResponse = {
 };
 export type FeedTab = "for_you" | "sweet" | "salty" | "following";
 export type PostList = "saved" | "liked" | "hidden";
-export type SocialFeedResponse = { items: SocialPostView[]; nextCursor: string | null; totalEligible?: number; person?: SocialProfilePublic };
+export type SocialFeedResponse = { items: SocialPostView[]; nextCursor: string | null; totalEligible?: number; person?: SocialProfilePublic;
+  club?: SocialClubView; members?: ClubMember[] };
 export type ConversationSummary = {
   conversationId: string; peer: SocialProfilePublic; lastMessage: SocialMessageView | null; updatedAt: string;
 };
@@ -63,7 +64,9 @@ export type PostInteractionInput =
   | { action: "watch_event"; watchMs: number; completed?: boolean };
 export type ClubChallengeInput = {
   clubId: string; title: string; summary?: string; metricKind: ChallengeMetricKind; startsOn: string; endsOn: string;
+  target?: number;
 };
+export type ClubEventInput = { clubId: string; title: string; place: string; note?: string; startsAt: string; timeZone: string };
 type ErrPayload = { error?: string; code?: string; message?: string; reasonCodes?: string[] };
 
 async function parseRes<T>(h: AccountHandle, res: Response): Promise<T> {
@@ -131,13 +134,14 @@ export const saveSocialProfile = (input: {
 export const leaveSocialCommunity = () =>
   req<{ ok: boolean; socialOptedIn: boolean; consents: Record<FlexMetric, boolean> }>("/api/social/profile", "prefs", "DELETE");
 export const getSocialFeed = (p: {
-  author?: string; list?: PostList; filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number;
+  club?: string; author?: string; list?: PostList; filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number;
   q?: string; pick?: DiscoverPick; sort?: "price"; cursor?: string | null; limit?: number;
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
 /** Without a text, the people this member follows. */
 export const findPeople = (q: string) => req<{ people: FoundPerson[]; more: boolean }>(withQuery("/api/social/profiles", { q }), "search");
+/** `left`: the clubs that a block took the viewer out of. */
 export const actOnPerson = (handle: string, action: "follow" | "unfollow" | "block") =>
-  req<{ ok: boolean }>(`/api/social/profiles/${encodeURIComponent(handle)}`, "prefs", "POST", { action });
+  req<{ ok: boolean; left?: string[] }>(`/api/social/profiles/${encodeURIComponent(handle)}`, "prefs", "POST", { action });
 export const getBlockedPeople = () => req<{ people: BlockedPerson[] }>("/api/social/blocks", "prefs");
 export const unblockPerson = (profileId: string) => req<{ ok: boolean }>(withQuery("/api/social/blocks", { profileId }), "prefs", "DELETE");
 /** A media link lives for five minutes. Fails when the post can no longer be seen. */
@@ -145,12 +149,15 @@ export const getFreshMediaUrl = async (post: SocialPostView): Promise<string | n
   (await req<{ post: SocialPostView }>(postPath(post.id), "search")).post.mediaUrl;
 export const requestUploadUrl = (input: { mimeType: string; byteLength: number; durationSec?: number }) =>
   req<{ bucket: string; path: string; signedUrl: string; token: string | null }>("/api/social/media/upload-url", "prefs", "POST", input);
+/** What the author types. */
+export type PostText = {
+  caption: string; tribe: Tribe; city?: string | null; tags?: string[]; mealCostCents?: number | null; recipePayload?: SocialPostView["recipePayload"];
+};
 /** The server reads and stores the whole photo or video here, and has it reviewed. */
-export const createSocialPost = ({ file, ...input }: {
-  kind: PostKind; caption: string; tribe: Tribe; city?: string | null; tags?: string[];
+export const createSocialPost = ({ file, ...input }: PostText & {
+  kind: PostKind;
   mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null; file?: File | null; requestId?: string;
-  durationSec?: number | null; previewFramesBase64?: string[]; mealCostCents?: number | null;
-  recipePayload?: SocialPostView["recipePayload"];
+  durationSec?: number | null; previewFramesBase64?: string[];
 }) => {
   const save = (requestId: string) => req<{ post: SocialPostView }>("/api/social/posts", "publish", "POST", { ...input, requestId });
   // A draft of the coach brings its own id, which stays the same after a reload.
@@ -158,6 +165,8 @@ export const createSocialPost = ({ file, ...input }: {
     // Each try uploads the file under a new name, so the draft goes by the file on the phone.
     JSON.stringify(["post", { ...input, mediaPath: null, previewFramesBase64: null }, file && [file.name, file.size, file.lastModified]]), save);
 };
+/** What is left out stays as it is. */
+export const editSocialPost = (id: string, text: Partial<PostText>) => req<{ post: SocialPostView }>(postPath(id), "publish", "PATCH", text);
 export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
 /** The server wrote the recipe, so the phone pulls it now and not at its next sync. */
 const thenSync = <T>(saved: T): T => { announceQueued(); return saved; };
@@ -210,6 +219,13 @@ export const createClubChallenge = (input: ClubChallengeInput) =>
 export const joinClubChallenge = (challengeId: string) => clubAct<{ challenge: SocialChallengeView }>("join_challenge", { challengeId });
 export const leaveClubChallenge = (challengeId: string) =>
   clubAct<{ ok: boolean; challengeId: string }>("leave_challenge", { challengeId });
+export const createClubEvent = (input: ClubEventInput) => clubCreate<{ event: ClubEventView }>("create_event", input);
+export const joinClubEvent = (eventId: string) => clubAct<{ event: ClubEventView }>("join_event", { eventId });
+export const leaveClubEvent = (eventId: string) => clubAct<{ ok: boolean }>("leave_event", { eventId });
+export const cancelClubEvent = (eventId: string) => clubAct<{ event: ClubEventView }>("cancel_event", { eventId });
+export const showChallengeCount = (challengeId: string, shown: boolean, key?: string) =>
+  clubAct<{ ok: boolean; shown: boolean; showKey: string | null }>("show_count", { challengeId, shown, ...(shown && { key }) });
+export const getChallengeCounts = (challenge: string) => req<{ counts: ChallengeCount[]; more: boolean }>(withQuery("/api/social/clubs", { challenge }), "search");
 export const getDmPreferences = () => req<{ preferences: DmPreferencesView }>("/api/social/dm-preferences", "prefs");
 export const saveDmPreferences = (input: {
   allowDmsFrom: DmPreferencesView["allowDmsFrom"]; dailyCap: number; cooldownSeconds: number;

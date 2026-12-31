@@ -1,33 +1,32 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Flag } from "lucide-react";
+import { ChevronRight, Flag } from "lucide-react";
 import { Kit, Runner } from "@/components/jados/Kit";
+import ChallengeRow, { METRICS } from "@/components/social/ChallengeRow";
 import { localIsoDate, type ClubChallengeInput } from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
 import { resolveClubArt } from "@/lib/social/post-art";
-import type { ChallengeMetricKind, SocialClubView } from "@/lib/social/types";
+import type { ChallengeMetricKind, SocialChallengeView, SocialClubView } from "@/lib/social/types";
 
-const METRICS: Record<ChallengeMetricKind, string> = {
-  sessions: "Completed sessions",
-  consistency_learning: "Consistency & learning",
-  distance_km: "Distance (km)",
-};
 const initDraft = () => ({
-  title: "", summary: "", metric: "sessions" as ChallengeMetricKind,
+  title: "", summary: "", metric: "sessions" as ChallengeMetricKind, target: "",
   startsOn: null as string | null, endsOn: null as string | null,
 });
 
 export default function ClubCard({
-  club, isCreator, busyId, onToggleClub, onToggleChallenge, onCreateChallenge, onReportClub,
+  club, isCreator, busyId, onToggleClub, onToggleChallenge, onShowCount, onCreateChallenge, onReportClub, onOpen,
 }: {
   club: SocialClubView; isCreator: boolean; busyId: string | null;
   onToggleClub: (c: SocialClubView) => void;
   onToggleChallenge: (clubId: string, chId: string, joined: boolean) => void;
+  onShowCount: (clubId: string, ch: SocialChallengeView, shown: boolean) => void;
   onCreateChallenge: (input: ClubChallengeInput) => Promise<boolean>;
   onReportClub?: (c: SocialClubView) => void;
+  /** Opens the page of the club. Without it, the card stands on that page. */
+  onOpen?: (c: SocialClubView) => void;
 }) {
   const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState(initDraft);
@@ -44,7 +43,7 @@ export default function ClubCard({
     try {
       const ok = await onCreateChallenge({
         clubId: club.id, title: draft.title.trim(), summary: draft.summary.trim() || undefined,
-        metricKind: draft.metric, startsOn: startsOn(), endsOn: endsOn(),
+        metricKind: draft.metric, startsOn: startsOn(), endsOn: endsOn(), target: draft.target ? Number(draft.target) : undefined,
       });
       if (ok) { setDraft(initDraft()); setFormOpen(false); }
     } finally { setSaving(false); }
@@ -69,7 +68,13 @@ export default function ClubCard({
       <div className="club-card-body">
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-col gap-1">
-            <h3 className="m-0 text-body-md font-semibold text-charcoal">{club.name}</h3>
+            <h3 className="m-0 text-body-md font-semibold text-charcoal">
+              {onOpen ? (
+                <button type="button" className="tap -my-2 flex min-h-11 items-center gap-1 text-left" onClick={() => onOpen(club)}>
+                  {club.name}<ChevronRight size={16} className="shrink-0" aria-hidden="true" />
+                </button>
+              ) : club.name}
+            </h3>
             {club.description && <p className="m-0 text-caption text-graphite">{club.description}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -83,20 +88,13 @@ export default function ClubCard({
           </div>
         </div>
         {club.challenges.length > 0 && (
-          <div className="flex flex-col gap-2 border-t border-hairline pt-2">
+          <div className="flex flex-col gap-3 border-t border-hairline pt-2">
             {club.challenges.map((ch) => (
-              <div key={ch.id} className="flex items-center justify-between gap-2">
-                <div className="flex flex-col">
-                  <span className="text-caption font-medium text-charcoal">{ch.title}</span>
-                  <span className="text-tiny text-muted">
-                    {METRICS[ch.metricKind]} · {ch.startsOn} → {ch.endsOn} · {ch.participantCount} joined
-                  </span>
-                </div>
-                <Button variant={ch.joined ? "secondary" : "tertiary"} size="sm"
-                  disabled={!club.joined || busyId !== null}
-                  onClick={() => onToggleChallenge(club.id, ch.id, ch.joined)}>{ch.joined ? "Leave" : "Join"}</Button>
-              </div>
+              <ChallengeRow key={ch.id} challenge={ch} canJoin={club.joined} busy={busyId !== null}
+                onToggle={() => onToggleChallenge(club.id, ch.id, ch.joined)} onShowCount={(shown) => onShowCount(club.id, ch, shown)}
+                onSeeCount={onOpen && (() => onOpen(club))} />
             ))}
+            {club.joined && <p className="m-0 text-tiny text-muted">A challenge counts the workouts you log in JADOS. Workouts from Apple Health are not counted.</p>}
           </div>
         )}
         {club.joined && (
@@ -109,7 +107,7 @@ export default function ClubCard({
               <form id={`club-challenge-form-${club.id}`} onSubmit={(e) => { void handleSubmit(e); }} className="flex flex-col gap-2">
                 <Field
                   id={`ch-title-${club.id}`} label="Challenge title" value={draft.title}
-                  onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} placeholder="10 steady sessions in 14 days"
+                  onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} placeholder="10 workouts in 14 days"
                 />
                 <Field
                   id={`ch-summary-${club.id}`} label="Summary (optional)" value={draft.summary}
@@ -117,9 +115,12 @@ export default function ClubCard({
                 />
                 <div role="group" aria-label="Challenge metric" className="flex flex-wrap gap-1.5">
                   {(Object.keys(METRICS) as ChallengeMetricKind[]).map((k) => (
-                    <Chip key={k} selected={draft.metric === k} onClick={() => setDraft((d) => ({ ...d, metric: k }))}>{METRICS[k]}</Chip>
+                    <Chip key={k} selected={draft.metric === k} onClick={() => setDraft((d) => ({ ...d, metric: k }))}>{METRICS[k].label}</Chip>
                   ))}
                 </div>
+                <Field id={`ch-goal-${club.id}`} label="Goal (optional)" type="number" inputMode="decimal" min={draft.metric === "distance_km" ? 0.1 : 1} max={10_000}
+                  step={draft.metric === "distance_km" ? 0.1 : 1} value={draft.target} hint={`How many ${METRICS[draft.metric].many} each person aims for.`}
+                  onChange={(e) => setDraft((d) => ({ ...d, target: e.target.value }))} />
                 <div className="grid grid-cols-2 gap-2">
                   <Field id={`ch-start-${club.id}`} label="Starts" type="date" value={startsOn()}
                     onChange={(e) => setDraft((d) => ({ ...d, startsOn: e.target.value }))} />
