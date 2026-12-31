@@ -1261,7 +1261,8 @@ quantized `z` values.
 
 Acceptance:
 1. With no `z` values, `rankPlates` and `planDay` are byte-identical to `main` on every `lib/meals`
-   test and a new 365-date golden file.
+   test and a new 365-date golden file. (Since 2026-12-31 the plain ranking may change on purpose and
+   regenerates that file: `docs/decisions/2026-12-31-daily-plan-variety.md`.)
 2. Unit tests pin `w(12) = 0.5`, `w(36) = 0.125`, `w(60) = 0`; `z` stays in [−0.8, 0.8]; `G = 0` with
    direct evidence; a dislike spreads only on a sensory edge of 0.7 or more; "Not this" never spreads.
 3. Monotonicity: raising `F`, `H` or `Q` never lowers a food's best plate; raising `L` or `N` never

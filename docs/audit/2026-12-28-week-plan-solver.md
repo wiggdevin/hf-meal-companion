@@ -15,7 +15,7 @@ All three options were scored by one function (`weekCost` in `lib/meals/week-sea
 4. **Foods at home** that no meal uses.
 5. **Plate score** lost against the best plate of each slot, in thousandths.
 
-The plates offered score at least 0.5 of the slot's best main, and 0.8 of the best plate with the same main. Plates that
+The plates offered score at least 0.35 of the slot's best main (0.5 until 2026-12-31), and 0.8 of the best plate with the same main. Plates that
 fit and plates that miss are judged apart, so a miss is never measured against a plate that fits.
 Without the second floor the shopping goal drops the vegetable: 76 of the 336 main meals measured kept one, against 336 with it.
 
@@ -42,6 +42,11 @@ then had 1,097 fits and 571 and 586 repeats, the same as CP-SAT. The change give
 | foods at home not used | 12 | 1 | 1 |
 | score lost per meal | 0.101 | 0.158 | 0.149 |
 | time, median / worst | 18 / 99 ms | 65 / 367 ms | 260 / 5,050 ms |
+
+**After the ranking change of 2026-12-31** (`docs/decisions/2026-12-31-daily-plan-variety.md`), day by day against
+TypeScript: first set 1,084 and 1,089 fitting plates, 963 and 532 repeats, 665 and 346 different foods to buy; second set
+1,079 and 1,092, 972 and 530, 697 and 373. The day plans vary more, so they need more foods; the week still brings the
+list down, and is better in all 72 weeks.
 
 The times of the two searches come on top of ranking the plates, which is most of the `planDay` time. The CP-SAT time
 leaves out the start of Python and any network call.

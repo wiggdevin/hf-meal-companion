@@ -3,12 +3,12 @@ import type { Food } from "@/lib/foods";
 import { affinity, PAIR_FLOOR, pairScore, type Scored } from "@/lib/meals/affinity";
 import { cuisineFactor, type CuisineRanking } from "@/lib/meals/cuisine";
 import type { Occasion } from "@/lib/meals/occasion";
-import { byCode, carriesPart, displayName, foodKey, mealFamily, partsOf, unitBand, type Part } from "@/lib/meals/parts";
+import { byCode, carriesPart, displayName, foodKey, mealFamily, partsOf, proteinKind, unitBand, type Part } from "@/lib/meals/parts";
 import { generationPool, poolAnchors } from "@/lib/meals/pool";
 import { hasTasteValues, tasteMultiplier, tasteZ, type TasteValues } from "@/lib/meals/preference";
 import { fitsTarget, macroFit, proteinFit, shapeFit, sizePlate, totalOf, type PlateRow, type SizedRow } from "@/lib/meals/size";
 import type { MealEvidence } from "@/lib/meals/snapshot";
-import { ANCHORLESS_SNACK, coherentWhole, shortageReason, templateFor, TEMPLATES, unmetRequirements, type Template, type TemplateKey } from "@/lib/meals/templates";
+import { ANCHORLESS_SNACK, appeal, coherentWhole, shortageReason, templateFor, TEMPLATES, unmetRequirements, type Template, type TemplateKey } from "@/lib/meals/templates";
 import { daysSinceEpoch } from "@/lib/rotation";
 import { macroKcal } from "@/lib/scaling";
 import type { FoodComponent, Macros } from "@/lib/types";
@@ -26,14 +26,23 @@ export type PlateInput = {
   foods: readonly Food[] | Readonly<Record<string, Food>>; evidence?: MealEvidence; taste?: TasteValues;
   foodWorld?: "open" | "closed"; open?: OpenRanking; focus?: FocusRanking; cuisine?: CuisineRanking;
 };
-type Candidate = { food: Food; score: number };
+/** `worth` is what a side counts for on this date: those near the best are equally good and take turns. */
+type Candidate = { food: Food; score: number; worth: number };
 type PartPool = { foods: readonly Food[]; id: number };
 type PartPools = ReadonlyMap<Part, PartPool>;
 
 export const OPEN_ANCHOR_LIMIT = 24;
 export const SMALL_SNACK_KCAL = 350;
 export const FIT_FIRST = 10; // Exceeds max plate score (~e^0.8) so fitting plates always outrank misses in open mode.
-const SIDES_PER_PART: Record<Part, number> = { anchor: 1, starch: 2, fruit: 2, veg: 1, fat: 1, protein: 1 };
+const SIDES_PER_PART: Record<Part, number> = { anchor: 1, starch: 2, fruit: 2, veg: 2, fat: 1, protein: 1 };
+/** Sides this close to the best one take turns by date, and the last in the date's order counts for this much less. */
+const SIDE_BAND = 0.25, SIDE_SPREAD = 0.3;
+/** How far the last protein in the date's order falls behind the first. */
+const ANCHOR_SPREAD = 0.45;
+/** Under this share of the meal's fat a plate is dry: plain fish and rice with nothing on it. */
+const DRY_UNDER = 0.45, DRY = 0.85;
+/** Tofu and tempeh step back for a person who eats meat, unless their own meals or marks say otherwise. */
+const MEAT: ReadonlySet<string> = new Set(["poultry", "beef", "pork", "lamb"]), BESIDE_MEAT = 0.75;
 const SIDE_PARTS: readonly Part[] = ["starch", "fruit", "veg", "fat", "protein"];
 const LEAD_WITH_FRUIT = new Set(["greek yogurt", "cottage cheese", "protein shake"]);
 const COOKING_FAT = /\b(?:oil|butter|ghee|lard)\b/i;
@@ -43,6 +52,20 @@ const rotate = <T>(items: readonly T[], by: number): T[] => {
   const start = ((by % items.length) + items.length) % items.length;
   return [...items.slice(start), ...items.slice(0, start)];
 };
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+/** Where a date starts in a list of n: it moves about 0.38 n a day, starts at every place once in each
+ * round of n dates, and never at the same place two days running. */
+export function turn(day: number, n: number): number {
+  if (n < 3) return n < 2 ? 0 : ((day % 2) + 2) % 2;
+  const step = Math.max(1, Math.round(n * 0.382)), lap = n / gcd(n, step);
+  return (((day * step + Math.floor(day / lap)) % n) + n) % n;
+}
+/** One of each kind of protein before the second of any, so neighbours in the order make different meals. */
+function byKind(foods: readonly Food[]): Food[] {
+  const seen = new Map<string, number>();
+  const nth = foods.map((food) => { const kind = proteinKind(food), n = seen.get(kind) ?? 0; seen.set(kind, n + 1); return n; });
+  return foods.map((food, i) => ({ food, i })).sort((a, b) => nth[a.i] - nth[b.i] || a.i - b.i).map((r) => r.food);
+}
 const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 function poolId(foods: readonly Food[]): number {
   const sig = foods.map((f) => f.name).join("\u0001");
@@ -76,10 +99,11 @@ function sideOrder(anchor: Food | null, pool: PartPool, part: Part, template: Te
 function sideCandidates(anchor: Food | null, pools: PartPools, part: Part, template: TemplateKey, occasion: Occasion, day: number, limit = SIDES_PER_PART[part]): Candidate[] {
   const pool = pools.get(part);
   if (!pool) return [];
-  const scored = sideOrder(anchor, pool, part, template, occasion).map(({ at, score }) => ({ food: pool.foods[at], score }));
+  const scored = sideOrder(anchor, pool, part, template, occasion).map(({ at, score }) => ({ food: pool.foods[at], score, worth: score }));
   if (!scored.length) return [];
-  const top = scored.filter((r) => r.score >= scored[0].score - 0.15);
-  return [...rotate(top, day + part.length), ...scored.slice(top.length)].slice(0, limit);
+  const top = scored.filter((r) => r.score >= scored[0].score - SIDE_BAND);
+  const first = rotate(top, turn(day + part.length, top.length)).slice(0, limit).map((r, i) => ({ ...r, worth: scored[0].score * (1 - SIDE_SPREAD * (i / top.length)) }));
+  return [...first, ...scored.slice(top.length)].slice(0, limit);
 }
 
 function plateName(rows: readonly PlateRow[], template: TemplateKey): string {
@@ -108,7 +132,7 @@ function platesFor(anchor: Food | null, pool: PartPools, input: PlateInput, day:
   const cands = new Map(SIDE_PARTS.map((part) => {
     const pin = forced?.get(part);
     // Pinned sides bypass shortlist and PAIR_FLOOR, but still face coherence, policy and honest pairing weight.
-    if (pin) return [part, [{ food: pin, score: pairScore(anchor, pin, part, key, input.occasion).score }]];
+    if (pin) { const { score } = pairScore(anchor, pin, part, key, input.occasion); return [part, [{ food: pin, score, worth: score }]]; }
     return [part, allowed(part) ? sideCandidates(anchor, pool, part, key, input.occasion, day, wide ? 6 : undefined) : []];
   }));
   if (anchor && !forced?.has("protein")) {
@@ -118,6 +142,8 @@ function platesFor(anchor: Food | null, pool: PartPools, input: PlateInput, day:
   const context = { anchorCarriesStarch: !!anchor && partsOf(anchor).includes("starch") };
   const vegPreferred = template.vegIfAvailable && (cands.get("veg") ?? []).length > 0;
   const options = SIDE_PARTS.map((p) => (forced?.has(p) ? (cands.get(p) ?? []) : [null, ...(cands.get(p) ?? [])]));
+  const aff = anchor ? affinity(anchor, input.occasion, input.untimed, input.evidence) : { score: 0.5, source: "neutral" as const };
+  const own = aff.source === "history" || (!!anchor && !!input.cuisine && cuisineFactor([{ food: anchor, part: "anchor", kcal: 1 }], key, input.cuisine) > 1);
   const plates: Plate[] = [];
   for (const combo of combinations(options)) {
     const rows: PlateRow[] = anchor ? [{ food: anchor, part: "anchor" }] : [];
@@ -130,11 +156,12 @@ function platesFor(anchor: Food | null, pool: PartPools, input: PlateInput, day:
     const macros = totalOf(sized);
     const sides = combo.filter((o): o is Candidate => o !== null);
     const pairing = sides.length ? sides.reduce((s, x) => s + x.score, 0) / sides.length : 0.5;
-    const aff = anchor ? affinity(anchor, input.occasion, input.untimed, input.evidence) : { score: 0.5, source: "neutral" as const };
+    // A fat that suits the main food is how it is cooked, so it never counts against the plate.
+    const match = sides.length ? combo.reduce((s, x, i) => s + (!x ? 0 : SIDE_PARTS[i] === "fat" && x.score >= 0.7 ? 1 : x.worth), 0) / sides.length : 0.5;
     const fits = fitsTarget(macros, input.target);
     const shape = shapeFit(macros, input.target);
     const base = proteinFit(macros, input.target) * (fits ? 0.7 + 0.3 * shape : 0.7 * shape)
-      * aff.score * pairing * variety * sides.reduce((p, s) => p * (s.score >= 0.7 ? 1 : 0.97), 1)
+      * aff.score * match * variety * sides.reduce((p, s) => p * (s.score >= 0.7 ? 1 : s.score >= 0.5 ? 0.85 : 0.6), 1) * appeal(key, rows, own) * (macros.fat < input.target.fat * DRY_UNDER ? DRY : 1)
       * (vegPreferred && !rows.some((r) => r.part === "veg") ? 0.6 : 1);
     const taste = hasTasteValues(input.taste) ? tasteMultiplier(sized.map((r) => ({ key: foodKey(r.food), amount: r.qty * macroKcal(r.food.perUnit) })), input.taste, input.occasion) : undefined;
     const cuisine = input.cuisine ? cuisineFactor(sized.map((r) => ({ food: r.food, part: r.part, kcal: r.component.macros.kcal })), key, input.cuisine) : 1;
@@ -181,15 +208,27 @@ function openAnchors(all: readonly Food[], input: PlateInput, limit: number, day
   return all.filter((a) => chosen.has(a));
 }
 
+/** What each protein keeps of its score on this date: all of it for the first in its tier, less for each one after it. */
+function anchorTurns(searched: readonly Food[], input: PlateInput, day: number): ReadonlyMap<Food, number> {
+  const tiers = new Map<number, Food[]>(), kept = new Map<Food, number>();
+  const meatToo = searched.some((a) => MEAT.has(proteinKind(a)));
+  for (const food of searched) {
+    const { score } = affinity(food, input.occasion, input.untimed, input.evidence), key = foodKey(food);
+    const liked = !!input.evidence?.history[key] || tasteZ(input.taste, key, input.occasion) > 0;
+    tiers.set(score, [...(tiers.get(score) ?? []), food]);
+    kept.set(food, meatToo && !liked && proteinKind(food) === "tofu" ? BESIDE_MEAT : 1);
+  }
+  for (const tier of tiers.values()) {
+    rotate(byKind(tier), turn(day, tier.length)).forEach((food, place) => kept.set(food, kept.get(food)! * (1 - ANCHOR_SPREAD * (place / tier.length))));
+  }
+  return kept;
+}
+
 export function rankPlates(input: PlateInput) {
   const { pools, day, anchors } = prepare(input);
   const searched = input.open ? openAnchors(anchors, input, input.open.anchorLimit, day) : anchors;
-  const tierOf = (a: Food) => affinity(a, input.occasion, input.untimed, input.evidence).score;
-  const plates = searched.flatMap((anchor) => {
-    const tier = searched.filter((o) => tierOf(o) === tierOf(anchor));
-    const phase = (((tier.indexOf(anchor) + day) % tier.length) + tier.length) % tier.length;
-    return platesFor(anchor, pools, input, day, 1 - 0.3 * (phase / tier.length));
-  });
+  const turns = anchorTurns(searched, input, day);
+  const plates = searched.flatMap((anchor) => platesFor(anchor, pools, input, day, turns.get(anchor)!));
   if (input.occasion === "snack" && input.target.kcal <= SMALL_SNACK_KCAL) plates.push(...platesFor(null, pools, input, day, 0.9));
   return finish(plates, input, () => shortageFor(anchors, pools, input, day));
 }

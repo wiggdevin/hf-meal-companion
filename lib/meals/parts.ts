@@ -49,6 +49,15 @@ export function carriesPart(food: Food, part: Part): boolean {
   return part === "starch" || part === "fruit" ? carbs > 0 : part === "fat" ? fat > 0 : macroKcal(food.perUnit) > 0;
 }
 
+/** Proteins that make the same kind of meal for the person who eats it. */
+const PROTEIN_KIND: Readonly<Record<string, string>> = {
+  tuna: "fish", salmon: "fish", "white fish": "fish", "smoked salmon": "fish", scallops: "shellfish", shrimp: "shellfish", crab: "shellfish",
+  dal: "legumes", "greek yogurt": "yogurt", "cottage cheese": "yogurt",
+};
+export const proteinKind = (food: Food): string => {
+  const family = mealFamily(food.name)?.key;
+  return family ? PROTEIN_KIND[family] ?? family : foodKey(food);
+};
 export const gramsOf = (food: Food): number | null => accountUnitGrams(food);
 export const unitBand = (food: Food, part: Part): UnitBand | null => remember(bandCache, `${sig(food)}|${part}`, () => {
   const band = part === "starch" && COOKED_PORRIDGE.test(food.name.toLowerCase()) ? { min: 120, typical: 240, max: 350, step: 10 } : portionBand(food.name, part);
