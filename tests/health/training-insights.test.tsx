@@ -6,7 +6,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import TrainingInsights from "@/components/training/TrainingInsights";
 import { summarizeWeeklyTraining as summarize } from "@/lib/training/insights";
-import { makeLocalSession as loc, makeSet, makeSummary } from "./_training_fixtures";
+import { makeLocalSession as loc, makeSet, makeSummary, makeWorkoutRow } from "./_training_fixtures";
 
 afterEach(cleanup);
 const NOW = new Date("2027-03-15T18:00:00.000Z");
@@ -32,6 +32,14 @@ describe("training insights", () => {
       expect.objectContaining({ exercise: "Squat", latestBestLoad: 105, unit: "kg", loadDelta: 5, direction: "up" }),
       expect.objectContaining({ exercise: "Bench press", latestBestLoad: 135, unit: "lb", loadDelta: 0, repsDelta: 2, direction: "up" }),
     ]]);
+  });
+  it("adds the workouts of the log, and says for how many a figure is known", () => {
+    const at = (day: number, over: object) => makeWorkoutRow({ start: `2027-03-${day}T10:00:00.000Z`, end: `2027-03-${day}T10:30:00.000Z`, activeKcal: null, ...over });
+    const logged = [at(13, { modality: "endurance", distanceM: 5000 }), at(12, { modality: "endurance", title: "Easy run", activeKcal: 300 }), at(11, { modality: "recovery" }), at(10, {}), at(1, {})];
+    expect(summarize({ sessions: [], recent: [], logged }, NOW)).toMatchObject({ totalSessions: 4, counts: { lift: 1, run: 1, ride: 0 }, otherCount: 2, totalDistanceM: 5000, distanceCount: 1, distanceKindCount: 2,
+      totalActiveMinutes: 120, recordedActiveKcal: 300, activeKcalKnownCount: 1, volumeKg: null, completedSets: null });
+    render(<TrainingInsights view={{ sessions: [], recent: [] }} logged={logged} unit="km" now={NOW} />);
+    for (const text of [/1 lift · 1 run · 2 other/, "4 sessions", "120 min", "5 km (1 of 2)", "300 kcal (1 of 4)"]) expect(screen.getByText(text)).toBeTruthy();
   });
   it("compares no lift across one that was done on another device or whose saved copy may be old", () => {
     const at = (day: number, load: number) => ({ ...loc({ startedAt: `2027-03-${day}T10:00:00.000Z`, endedAt: `2027-03-${day}T10:40:00.000Z`, sets: [makeSet({ load })] }), sync: "synced" as const });
