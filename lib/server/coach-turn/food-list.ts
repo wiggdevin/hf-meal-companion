@@ -15,16 +15,18 @@ const EMPTY: Record<FoodListName, string> = {
 
 function listed(list: FoodListName, lists: FoodLists): string {
   const names = lists[list], more = list === "avoid" ? lists.avoidMore : lists.eatsMore, count = names.length + more;
-  const all = list === "avoid" ? lists.allAvoided !== null : lists.allNamesComplete !== false;
+  const all = list === "avoid" ? lists.allAvoided !== null : lists.favoredComplete !== false;
   const unread = "I could not read every name, so there can be more.";
   if (!count) return all ? EMPTY[list] : `I could not read your ${LABEL[list]} list just now. Try again, or open your foods.`;
-  return [`${count === 1 ? "1 food is" : `${count} foods are`} on your ${LABEL[list]} list:`, ...names.map((name) => `• ${name}`),
+  return [`${count === 1 ? "1 food is" : `${count} foods are`} on your ${LABEL[list]} list:`, ...[...names].sort((a, b) => a.localeCompare(b, "en")).map((name) => `• ${name.replace(/\s+/g, " ")}`),
     ...(more ? [`And ${more} more. Your foods page has them all.`] : []), ...(all ? [] : [unread])].join("\n");
 }
 
 export async function readOutFoodLists(turn: OpenTurn): Promise<TurnOutcome | null> {
-  const { client, userId, question, req, newId } = turn, asked = question === req.text ? foodListsAsked(question) : [];
+  const { client, userId, question, req, newId } = turn, asked = question === req.text && !req.historySourceThreadId ? foodListsAsked(question) : [];
   if (!asked.length) return null;
+  // On the recipes page, in the plan and on a meal, "show my favorites" is a wish for a meal. "My Favored list" is the list.
+  if ((req.surface || req.scope?.kind === "component") && asked.includes("eats") && !/\blists?\b/i.test(question)) return null;
   const lists = await beforeDeadline(() => foodLists(client, userId), turn.replyDeadlineAt)
     .catch((error: unknown) => { console.error("coach food list failed", { error: errMsg(error) }); return null; });
   const content = lists === LATE || lists === null ? "I could not read your food lists just now. Try again, or open your foods." : asked.map((list) => listed(list, lists)).join("\n\n");
