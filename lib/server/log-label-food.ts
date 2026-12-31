@@ -29,13 +29,16 @@ const CORE_CODES = new Set(["energy_kcal", "protein", "carbohydrate", "fat_total
 export const labelKey = (text: string | null | undefined): string =>
   (text ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const closeEnough = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.5, 0.02 * Math.max(Math.abs(a), Math.abs(b)));
+/** Allergen statements up to a period or an "Ingredients:" heading, and the words before them that name no food. A line break
+ * ends none: "contains tree" can go on with "nuts". */
+const STATEMENT = /\b(?:contains?|allerg\w*|traces|(?:not |un)suitable|(?:(?:made|manufactured|produced|processed|prepared|pack(?:ed|aged)|and|or) )+(?:in|on|at))\b(?:(?!\bingredients? ?:)(?:[^.]|\.(?=\d)))*|\b(?:ingredients?|this|the|product|food|is|was|also|may|can|for|warning)\b/g;
+const listsIngredients = (key: string): boolean => /\p{L}/u.test(key.replace(STATEMENT, " "));
 /** Match repeat scans only when identity, ingredients, core presence, numbers, and allergen tags agree. */
 export function sameLabelFood(label: LabelFoodInput, allergenTags: string[], row: StoredLabelFood): boolean {
   const ingredients = labelKey(label.ingredientsText);
   // Without a list the recipe can differ under one brand and name, and a check of one would count for the other.
-  if (!ingredients) return false;
   if (labelKey(row.name) !== labelKey(label.name) || labelKey(row.brand) !== labelKey(label.brand)
-    || labelKey(row.ingredients_text) !== ingredients) return false;
+    || labelKey(row.ingredients_text) !== ingredients || !listsIngredients(ingredients)) return false;
   const [stored, read] = [row.per_100g ?? {}, label.per100g as Record<string, number | null | undefined>];
   for (const code of new Set([...Object.keys(stored), ...Object.keys(read)])) {
     const [a, b] = [stored[code], read[code]];

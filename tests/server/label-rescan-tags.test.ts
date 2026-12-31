@@ -39,6 +39,28 @@ it.each([
   expect(sameLabelFood(label, labelPolicyEvidence(label).allergenTags, row)).toBe(false);
 });
 
+// Two scans with the same words: only a list of ingredients can say that both are the same recipe.
+const twice = (text: string) => scan(text, scan(text, []).read).same;
+it.each([
+  "Contains: milk", "Contains: milk.", "Contains milk, soy.", "CONTAINS: MILK,\nSOY", "(Contains milk)", "May contain nuts",
+  "MAY CONTAIN\nTREE NUTS", "This product may contain traces of nuts.", "Allergens: milk", "Food allergens: milk, 1.5% soy",
+  "Allergy advice: contains wheat", "Allergy advice: for allergens, see ingredients in bold.", "For allergens, see ingredients in bold.",
+  "Made in a facility that also processes nuts", "MANUFACTURED AND PACKED\nIN A FACTORY THAT HANDLES MILK.",
+  "Produced on shared equipment with peanuts", "Not suitable for people with a milk allergy.", "Ingredients:", "Ingredients: ", "Ingredients: contains milk",
+  "Ingredients:\nContains: milk.\nMay contain nuts.\nMade in a facility that also processes wheat.", "\uff23ontains: milk", ".",
+])("two labels that both read only %j are two foods", (text) => {
+  expect(twice(text)).toBe(false);
+});
+
+it.each([
+  "Peanuts", "Milk", "Ingredients: milk.", "Peanuts\nContains: peanuts", "Almonds. May contain other nuts.", "Processed cheese",
+  "Oats, honey. Contains: oats.", "Water, natural flavor (contains milk), salt", "Peanuts. Made in a facility that also processes milk.",
+  "Contains: milk. Ingredients: skim milk, salt", "Contains: milk\nIngredients: skim milk, salt", "Contains: milk. Skim milk, salt.",
+  "Rice flour, salt\nAllergy advice: may contain nuts", "Milk made in small batches", "Cocoa processed with alkali", "Tuna packed in water",
+])("a second scan of the list %j keeps the saved food", (text) => {
+  expect(twice(text)).toBe(true);
+});
+
 const card = (others: number) => {
   const avoided = Array.from({ length: others }, (_, i) => `custom${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`);
   const text = `Rice, halloumi, ${avoided.join(", ")}.`;
