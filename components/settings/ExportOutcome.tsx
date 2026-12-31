@@ -19,7 +19,8 @@ export function useExport(account: AccountHandle | null) {
     // Some phones never answer when the menu is closed, so "ready" stands until they do.
     setNow({ files, step: opensMenu(files, again) ? "ready" : "getting" });
     const step = await handOver(files, again);
-    setNow((was) => (was?.files === files ? { files, step } : was));
+    // The menu of an earlier tap can answer last. It does not take back a file that is out.
+    setNow((was) => (was?.files === files && !gone(was.step) ? { files, step } : was));
   };
   const get = async (button: ReturnType<typeof useButtonStatus>, read: (h: AccountHandle) => Promise<File[]>) => {
     setNow({ files: [], step: "getting" });
@@ -32,11 +33,11 @@ export function useExport(account: AccountHandle | null) {
 }
 
 export default function ExportOutcome({ of: { now, again } }: { of: ReturnType<typeof useExport> }) {
-  const line = useRef<HTMLParagraphElement>(null), tapped = useRef(false), step = now?.step ?? "getting";
-  // The button leaves the screen when its file is out. Focus goes to the line that says so.
+  const line = useRef<HTMLParagraphElement>(null), button = useRef<HTMLButtonElement>(null), tapped = useRef(false), step = now?.step ?? "getting";
+  // The button leaves the screen when its file is out, and for a moment before a refusal. Focus goes to the line that says so, or back to the button.
   useEffect(() => {
-    if (!gone(step)) return;
-    if (tapped.current && document.activeElement === document.body) line.current?.focus();
+    if (!gone(step) && step !== "refused") return;
+    if (tapped.current && document.activeElement === document.body) (line.current ?? button.current)?.focus();
     tapped.current = false;
   }, [step]);
   if (!now || step === "getting") return null;
@@ -52,6 +53,6 @@ export default function ExportOutcome({ of: { now, again } }: { of: ReturnType<t
   return <>
     {step === "refused" ? <Notice tone="error" title={`This app could not save the ${it}.`}>Try again, or open {APP_NAME} in Safari and download there.</Notice>
       : <p ref={line} tabIndex={-1} role="status" className="m-0 text-caption text-graphite outline-none">{words[step]}</p>}
-    {!gone(step) && <Button variant="primary" block onClick={() => { tapped.current = true; again(); }}>{save}</Button>}
+    {!gone(step) && <Button ref={button} variant="primary" block onClick={() => { tapped.current = true; again(); }}>{save}</Button>}
   </>;
 }

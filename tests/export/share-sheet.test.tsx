@@ -92,9 +92,19 @@ describe("what the card says", () => {
     expect(page()).toContain("Your file is ready."); refuse("InvalidStateError"); await tapSave();
     expect(page()).toContain("The share menu is open already."); await tapSave(); expect(page()).toContain("Shared.");
   });
+  it("does not take a download back when the menu of the first tap answers late", async () => {
+    let close!: (e: Error) => void;
+    phone(ANDROID, true); share.mockReturnValueOnce(new Promise((_, reject) => { close = reject; })); await get(); await tapSave();
+    expect([page().includes("Download started."), links]).toEqual([true, ["meals-all-all.csv"]]);
+    close(new DOMException("closed", "AbortError")); await settle(); expect(page()).toContain("Download started."); expect(page()).not.toContain("Not saved yet.");
+  });
   it("sends them to Safari when the app cannot hand the file over", async () => {
     phone(IPHONE, true); refuse("NotAllowedError"); refuse("NotAllowedError"); await get(); await tapSave();
     expect(screen.getByRole("alert").textContent).toContain("Try again, or open JADOS in Safari and download there."); expect([links, save() !== null]).toEqual([[], true]);
+  });
+  it("keeps keyboard focus on the button when the app refuses the file again", async () => {
+    phone(IPHONE, true); canShare.mockReturnValue(false); await get(); await tapSave();
+    expect(screen.getByRole("alert").textContent).toContain("This app could not save the file."); expect(document.activeElement).toBe(save());
   });
   it("says only that a download started in a browser", async () => {
     phone(ANDROID, false); await get();
