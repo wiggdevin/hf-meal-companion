@@ -7,7 +7,7 @@ export const resetNavMocks = () => {
   mockNav.path = "/"; mockNav.push.mockClear(); mockNav.replace.mockClear(); linkNav.askedInPage = null;
 };
 export const mockNavigation = () => ({
-  usePathname: () => mockNav.path, useRouter: () => ({ push: mockNav.push, replace: mockNav.replace }),
+  useSearchParams: () => new URLSearchParams(), usePathname: () => mockNav.path, useRouter: () => ({ push: mockNav.push, replace: mockNav.replace }),
 });
 export function MockLink({ children, href, onClick, onNavigate, ...rest }: {
   children: ReactNode; href: string;
