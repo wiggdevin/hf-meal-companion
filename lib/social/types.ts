@@ -23,6 +23,8 @@ export type SocialProfilePublic = {
   city: string | null; followerCount: number; followingCount: number; isFollowing?: boolean; badges: FlexChip[];
 };
 
+/** How a meal stands against the food rules of the person who reads the post. `open`: nobody can say. */
+export type MealRuleCheck = { level: "breaks" | "open" | "fits"; text: string };
 export type SocialPostView = {
   id: string; author: SocialProfilePublic; kind: PostKind; caption: string;
   mediaUrl: string | null; posterUrl: string | null; mimeType: string | null; durationSec: number | null;
@@ -36,6 +38,8 @@ export type SocialPostView = {
   mealCostCents: number | null; spectrumScore: number;
   likeCount: number; commentCount: number; saveCount: number;
   viewerLiked: boolean; viewerSaved: boolean; createdAt: string;
+  /** Absent for a post that is not a meal, and for a reader without food rules. */
+  ruleCheck?: MealRuleCheck;
 };
 
 export type SocialCommentView = {
