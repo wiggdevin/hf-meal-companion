@@ -21,7 +21,9 @@ const dropLink = () => { if (HASHES[window.location.hash]) window.history.replac
 const FOOD_LINKS = [["/foods#eats", "Favorites"], ["/foods#avoids", "Avoids"], ["/foods#recipes", "Recipes"]] as const;
 
 export default function ShopView({ kroger = false, receipts = "off" }: { kroger?: boolean; receipts?: ReceiptsMode }) {
-  const { enabled, loading, unavailable, retry } = useRecipeAccess();
+  const { enabled, loading, unavailable: noAnswer, before = false, retry } = useRecipeAccess();
+  // A phone that got a yes before opens the page at once, also without a signal: the list that it kept is there.
+  const unavailable = noAnswer && !before;
   const [accountEpoch, setAccountEpoch] = useState(0);
   const [visited, setVisited] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -29,7 +31,7 @@ export default function ShopView({ kroger = false, receipts = "off" }: { kroger?
   const [back, setBack] = useState<CartReturn | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   if (enabled && !visited) setVisited(true);
-  const mounted = enabled || (visited && (loading || unavailable));
+  const mounted = enabled || ((visited || before) && (loading || noAnswer));
 
   useEffect(() => {
     const read = () => { const linked = HASHES[window.location.hash]; if (linked) setSheet(linked); };
@@ -101,7 +103,7 @@ export default function ShopView({ kroger = false, receipts = "off" }: { kroger?
       {unavailable && <Notice tone="attention" title="Couldn’t open your shopping lists" action={{ label: "Try again", onClick: retry }}>
         Your lists and pantry are unchanged. Check your connection, then try again.
       </Notice>}
-      {!enabled && !loading && !unavailable && <EmptyState title="Shopping isn’t on for your account yet"
+      {!enabled && !loading && !noAnswer && <EmptyState title="Shopping isn’t on for your account yet"
         body="Lists, plan groceries and the pantry will appear here when it is. Until then, your favorites, food rules and recipes are in the links above." />}
       {mounted && <div hidden={unavailable} className="flex flex-col gap-5"><ShoppingRoot key={accountEpoch} sheet={sheet} onSheet={show}
         kroger={kroger} receipts={receipts} back={back} onBackSeen={() => setBack(null)} /></div>}

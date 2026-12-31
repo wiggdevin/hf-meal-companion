@@ -77,9 +77,11 @@ describe("leaving an account keeps its data and offline resources", () => {
     await putMeta(a, TRAINING_SESSIONS_KEY, [entry({ start: { id: "w1" } }), entry({ queue: [{ opId: "1" }, { opId: "2" }] }), entry({}), null]);
     await putMeta(a, deferredKey("e1"), { entryId: "e1" });
     await putMeta(a, deferredKey("e2"), { entryId: "e2", refused: { status: "invalid" } });
+    // A tick on the shopping list that the server has is kept until the list on this phone shows it.
+    writeAccountItem(a, "shopping-ticks", JSON.stringify([{ id: "soap", checked: true }, { id: "rice", checked: true, sent: true }]));
     await closeAllAccountDbs(); unbindAccount();
-    expect(await pendingWork(ids[0])).toMatchObject({ ops: 0, workouts: 2, logRecords: 1 });
-    expect(await signOutNotice(ids[0])).toMatch(/^3 changes are not synced yet/);
+    expect(await pendingWork(ids[0])).toMatchObject({ ops: 0, workouts: 2, logRecords: 1, ticks: 1 });
+    expect(await signOutNotice(ids[0])).toMatch(/^4 changes are not synced yet/);
   });
 
   it("counts pendingWork, reports unknown when unreadable, and skips missing DBs", async () => {

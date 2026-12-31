@@ -4,6 +4,8 @@ import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { useCallback, useEffect, useState } from "react";
 import { BODY_PROFILE_CHANGED_EVENT } from "@/lib/body-profile-client";
 import { storedUser } from "@/lib/device/stored-session";
+import { readAccountItem } from "@/lib/device/account-storage";
+import { ticksToSend, TICKS_ITEM } from "@/lib/shopping/offline/ticks-item";
 import { deferredEntryIds } from "@/lib/log/deferred-store";
 import { readPending } from "@/lib/log/pending";
 import { browserClient } from "@/lib/supabase/client";
@@ -96,7 +98,7 @@ export async function loadSyncStatus(
   // Without a network an expired sign-in gives no session, but the account is still open here.
   const kept = h === null ? null : storedUser();
   const mine = [data.session?.user, kept].find((u) => u && (h === null || u.id === h.userId));
-  return { email: mine?.email ?? null, pending: queued + meals.unqueued.length, lastSync, error, held };
+  return { email: mine?.email ?? null, pending: queued + meals.unqueued.length + (h ? ticksToSend(readAccountItem(h, TICKS_ITEM)) : 0), lastSync, error, held };
 }
 
 /** The sync state of this phone, kept current, with the action that sends what is waiting. */

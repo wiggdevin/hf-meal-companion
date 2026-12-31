@@ -10,6 +10,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import { deferredKey } from "@/lib/log/deferred-store";
 import { drainDeferredPicks, readAllDeferred } from "@/lib/log/picked-deferred";
 import { rememberFoodRef, resetFoodRefCache } from "@/lib/log-client";
+import { writeAccountItem } from "@/lib/device/account-storage";
 import { accountFoodRowId } from "@/lib/log/picked-commit";
 import { getDay, loadStore, saveStore } from "@/lib/store";
 import { getMeta, putMeta } from "@/lib/sync/idb";
@@ -54,6 +55,9 @@ it("counts a meal that only its pending record holds (LOG-W6)", async () => {
   await heldByPendingRecordOnly();
   expect((await loadSyncStatus(undefined, h)).pending).toBe(1);
   expect(statusLine({ ...await loadSyncStatus(undefined, h), syncing: false, loaded: true })).toContain("1 change waiting to send.");
+  // So do the shopping ticks that wait for a connection, and not the ones that the server has.
+  writeAccountItem(h, "shopping-ticks", JSON.stringify([{ id: "soap", checked: true }, { id: "rice", checked: true, sent: true }]));
+  expect((await loadSyncStatus(undefined, h)).pending).toBe(2);
   const other = await resetTestAccount("22222222-2222-4222-8222-222222222222");
   expect((await loadSyncStatus(undefined, other)).pending).toBe(0);
 });

@@ -58,6 +58,7 @@ function Probe() {
   const access = useRecipeAccess();
   const [draft, setDraft] = useState("");
   return <>
+    <p data-testid="before">{String(access.before)}</p>
     <p role="status">{access.loading ? "checking" : access.enabled ? "enabled" : access.unavailable ? "unavailable" : "disabled"}</p>
     {access.unavailable && <button type="button" onClick={access.retry}>Retry</button>}
     {access.enabled && <input aria-label="Recipe draft" value={draft} onChange={(e) => setDraft(e.target.value)} />}
@@ -72,6 +73,15 @@ const draftInput = () => screen.queryByRole("textbox", { name: "Recipe draft" })
 afterEach(() => { hooks.access = hooks.search = null; hooks.postTurn.mockReset(); cleanup(); vi.unstubAllGlobals(); unbindAccount(); });
 
 describe("recipe access", () => {
+  it("remembers the last answer on this phone for its own account, and still says when it could not ask", async () => {
+    const says = () => [screen.getByRole("status").textContent, screen.getByTestId("before").textContent], sign = (who: string) => act(() => { markAccountReady(bindAccount(who)); });
+    const answer = vi.fn(async (): Promise<Response> => Response.json({ enabled: true })); vi.stubGlobal("fetch", answer);
+    sign(A1); render(<Probe />); await waitFor(() => expect(says()).toEqual(["enabled", "true"])); cleanup();
+    answer.mockRejectedValue(new TypeError("Failed to fetch")); render(<Probe />); expect(says()).toEqual(["checking", "true"]); await waitFor(() => expect(says()).toEqual(["unavailable", "true"]));
+    sign(A2); await waitFor(() => expect(says()).toEqual(["unavailable", "false"])); cleanup();
+    sign(A1); answer.mockResolvedValue(Response.json({ enabled: false })); render(<Probe />); await waitFor(() => expect(says()).toEqual(["disabled", "false"])); cleanup();
+    answer.mockRejectedValue(new TypeError("Failed to fetch")); render(<Probe />); await waitFor(() => expect(says()).toEqual(["unavailable", "false"]));
+  });
   it("offers retry on Eats, keeps draft across same-account recheck, and clears on denial", async () => {
     const retry = vi.fn();
     render(<EatsView recipeAccess={{ enabled: false, loading: false, unavailable: true, retry }} />);
