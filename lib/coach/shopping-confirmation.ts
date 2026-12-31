@@ -1,16 +1,35 @@
-// Strips only pure "added X to your list" confirmations before the food-rule scan.
+// Strips only pure confirmations of a change to the shopping list before the food-rule scan: "added X to your list", "ticked off the X".
 const CONFIRMATION = /^\W*(?:(?:done|got it|sure|okay|ok|all set)\W+)?(?:i(?:'ve| have)?\s+)?(?:just\s+)?(?:added|put)\s+(?:(?:and|&|,|both|also)\s*)*(?:on|to|onto)\s+(?:your|the)\s+(?:shopping\s+)?list\W*$/i;
 const ADVICE = /\b(?:safe|fine|ok|okay|good|great|healthy|allowed|recommend\w*|should|perfect|suits?|compliant|free of)\b/i;
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-type ActionLike = { kind: string; names?: unknown };
+type ActionLike = { kind: string; names?: unknown; wishes?: unknown; lines?: unknown };
+type Changed = { name?: unknown; to?: unknown; rename?: unknown; does?: unknown };
+const changes = (actions: readonly ActionLike[]): Changed[] => actions.flatMap((a) => (a.kind === "change_shopping_list" ? [a.wishes, a.lines].flatMap((all) => (Array.isArray(all) ? all as Changed[] : [])) : []));
 
+/** What comes on the list: the items that are added, and the new name of a line. */
 export function shoppingItemNames(actions: readonly ActionLike[]): string[] {
-  const names = actions.flatMap((a) => (a.kind === "add_to_shopping_list" && Array.isArray(a.names) ? a.names : []))
+  const names = [...actions.flatMap((a) => (a.kind === "add_to_shopping_list" && Array.isArray(a.names) ? a.names : [])),
+    ...changes(actions).map((c) => (c.does === "rename" ? c.to : c.rename))]
     .filter((n): n is string => typeof n === "string" && n.trim() !== "");
   return [...new Map(names.map((n) => [n.trim().toLowerCase().replace(/\s+/g, " "), n.trim()])).values()];
 }
 
-export function withoutShoppingConfirmations(text: string, actions: readonly ActionLike[]): string {
+const CHANGED = /\b(?:un)?(?:ticked|checked|crossed)\b|\b(?:removed|took|taken|deleted|renamed|changed|noted|updated|marked)\b|\bno longer on\b/i;
+const ONLY_THAT = new Set(("a added again all also and are as at back both bought cart changed checked crossed deleted done for from got i i've in is it items just list longer marked no not note noted notes now of off ok okay on ones out put removed "
+  + "renamed set shopping sure taken that the them there they this ticked to took too unchecked unticked updated was were with your you'll").split(" "));
+/** "Removed the milk and ticked off the eggs." tells what happened to lines, and offers nobody a food. Any other word in it gets the full check. */
+function withoutLineChanges(text: string, actions: readonly ActionLike[]): string {
+  const said = changes(actions).flatMap((c) => [c.name, c.to, c.rename]).filter((n): n is string => typeof n === "string" && n.trim() !== "").flatMap((n) => [n.trim(), n.split(",")[0].trim()]);
+  if (!said.length) return text;
+  const items = new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...new Set(said)].sort((a, b) => b.length - a.length).map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
+  return text.split(/(?<=[.!?])\s+/).filter((sentence) => {
+    const rest = sentence.replace(/[\u2018\u2019]/g, "'").replace(items, " ").replace(/\bI have\b/g, "I");
+    return !CHANGED.test(rest) || !(rest.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []).every((word) => ONLY_THAT.has(word));
+  }).join(" ");
+}
+
+export function withoutShoppingConfirmations(all: string, actions: readonly ActionLike[]): string {
+  const text = withoutLineChanges(all, actions);
   const names = shoppingItemNames(actions).sort((a, b) => b.length - a.length);
   if (!names.length || names.some((n) => ADVICE.test(n) || /[.!?;:]/.test(n))) return text;
   const items = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");

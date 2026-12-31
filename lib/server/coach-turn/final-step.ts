@@ -44,7 +44,7 @@ import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-tu
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
 /** What stopped one of these is always said: the words of a reply can claim them in more ways than a list of verbs holds. */
-const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
+const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "change_shopping_list"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
 /** A week can lose some of its meals, and that is said too. */
 const wishes = (actions: readonly { kind: string; meals?: unknown; left?: unknown }[]) => actions.filter(mustSay)
   .reduce((n, { meals, left }) => n + (Array.isArray(meals) ? meals.length + (Array.isArray(left) ? left.length : 0) : 1), 0);
@@ -131,6 +131,7 @@ export async function settleFinalStep(
       clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
       workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),
+      shopLines: async (uid) => (await import("@/lib/server/coach-shopping")).shopLinesNow(client, uid, kit.blocks.today),
       plannedMeal: async (uid, date, slot) => {
         const day = context?.day.date === date ? context.day : await (await import("@/lib/server/day-context")).buildDayContext(admin, uid, date, turn.clock.tz);
         return (await import("@/lib/server/planned-meal")).plannedMealOf(day, req.shownDay, slot);

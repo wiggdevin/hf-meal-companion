@@ -1,5 +1,6 @@
-/** What the coach looks up about shopping: today's list with what is left to buy, and what is at home. It writes nothing. */
+/** What the coach looks up about shopping: today's list with what is left to buy, the lines that it can change, and what is at home. It writes nothing. */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ShopLine } from "@/lib/coach/actions/spec";
 import { HttpError } from "@/lib/server/auth";
 import { recipeAccessEnabled } from "@/lib/server/recipe-access";
 import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
@@ -9,6 +10,7 @@ import { getPeriod, listPantry, listPeriods } from "@/lib/shopping/repository";
 import { listName, listSpanDays } from "@/lib/shopping/saved-lists";
 import { netGrams } from "@/lib/shopping/shared";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import { shopRows } from "@/lib/shopping/week/rows";
 import type { RuleMark } from "@/lib/types";
 
 const MAX_LINES = 150, MAX_LISTS = 10;
@@ -50,11 +52,26 @@ async function pantryOf(client: SupabaseClient, userId: string, { tz, today }: {
   }), "pantry");
 }
 
+/** The list of today, or else the next one. */
+const shownList = (periods: ShoppingPeriod[], today: string) => {
+  const current = currentShoppingPeriod(periods, today), later = periods.filter((p) => p.startDate > today).reverse();
+  return { current, later, shown: current ?? later[0] };
+};
+
+/** The lines as the Shop page shows them now. A line can have changed on the phone since, so the phone looks again before it writes. */
+export async function shopLinesNow(client: SupabaseClient, userId: string, today: string): Promise<{ periodId: string; lines: ShopLine[] } | null> {
+  if (!recipeAccessEnabled(userId)) return null;
+  const { shown } = shownList(await listPeriods(client, userId, today), today);
+  if (!shown) return null;
+  const { lines, purchaseWindows, readComplete } = await getPeriod(client, userId, shown.id);
+  if (!readComplete) throw new HttpError(503, "incomplete_list");
+  return { periodId: shown.id, lines: shopRows(shown, lines, purchaseWindows, today).map((r) => ({ id: r.id, name: r.name, manual: r.origin === "manual", checked: r.checked })) };
+}
+
 export async function shoppingNow(client: SupabaseClient, userId: string, clock: { tz: string; today: string }) {
   if (!recipeAccessEnabled(userId)) return { note: SHOPPING_OFF };
   const [periods, pantry] = await Promise.all([listPeriods(client, userId, clock.today), pantryOf(client, userId, clock)]);
-  const current = currentShoppingPeriod(periods, clock.today), later = periods.filter((p) => p.startDate > clock.today).reverse();
-  const shown = current ?? later[0];
+  const { current, later, shown } = shownList(periods, clock.today);
   return {
     ...(shown ? { list: await listOf(client, userId, shown, clock.today) } : { list: null }),
     ...(shown && !current ? { list_starts_later: true } : {}),

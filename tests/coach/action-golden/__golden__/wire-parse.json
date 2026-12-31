@@ -823,6 +823,50 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "change_shopping_list",
+      "wishes": [
+        {
+          "does": "tick",
+          "name": "milk"
+        },
+        {
+          "does": "remove",
+          "name": "bread"
+        },
+        {
+          "does": "rename",
+          "name": "rice",
+          "to": "brown rice"
+        },
+        {
+          "does": "note",
+          "name": "eggs",
+          "to": ""
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "change_shopping_list",
+      "unread": [
+        "got the milk"
+      ],
+      "wishes": [
+        {
+          "does": "tick",
+          "name": "eggs"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {

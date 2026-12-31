@@ -12,7 +12,7 @@ const access = vi.hoisted(() => ({ on: true }));
 vi.mock("@/lib/server/recipe-access", () => ({ recipeAccessEnabled: () => access.on }));
 vi.mock("@/lib/server/shopping-rule-marks", () => ({ markShoppingItems: async (_c: unknown, _u: string, items: { name: string }[]) =>
   items.map((i) => ({ ...i, ruleMark: i.name === "Peanut butter" ? { verdict: "blocked", reason: "Peanut butter contains peanut." } : null })) }));
-const { shoppingNow, SHOPPING_OFF } = await import("@/lib/server/coach-shopping");
+const { shopLinesNow, shoppingNow, SHOPPING_OFF } = await import("@/lib/server/coach-shopping");
 const { defaultPorts } = await import("@/lib/server/coach-ports");
 beforeEach(() => { access.on = true; });
 
@@ -58,6 +58,18 @@ describe("get_shopping", () => {
       shopping_purchase_windows: [window("w1", "l1", "2026-10-05", "2026-10-11", 600, true), window("w2", "l1", "2026-10-12", "2026-10-18", 500, false),
         window("w3", "l2", "2026-10-05", "2026-10-11", 1000, false), window("w4", "l2", "2026-10-12", "2026-10-18", 900, true)] };
     expect(await read(month)).toMatchObject({ list: { to_buy: [{ item: "Eggs", buy_grams: 500, week_from: "2026-10-12" }], ticked_off: [{ item: "Peanut butter", rule_mark: "Peanut butter contains peanut." }, { item: "Rice" }, { item: "Soap" }] } });
+  });
+  it("gives the coach the lines that it can change, ticked as this week is", async () => {
+    const lines = (over?: Record<string, Row[]>) => shopLinesNow(makeFakeDb({ tables: tables(over) }).client, "a", CLOCK.today);
+    expect(await lines()).toMatchObject({ periodId: "p1", lines: expect.arrayContaining([{ id: "l1", name: "Eggs", manual: false, checked: false }, { id: "l2", name: "Oat milk", manual: true, checked: true }]) });
+    expect((await lines())!.lines.map((l) => l.name)).not.toEqual(expect.arrayContaining(["Private food"]));
+    const month = { shopping_periods: [period("p1", "a", "2026-10-05", "2026-11-01")], shopping_lines: [line("l1", "a", "p1", "Eggs", { origin: "plan" }), line("l2", "a", "p1", "Rice", { origin: "plan" })],
+      shopping_purchase_windows: [window("w2", "l1", "2026-10-12", "2026-10-18", 500, true), window("w3", "l2", "2026-10-19", "2026-10-25", 500, false)] };
+    expect(await lines(month)).toEqual({ periodId: "p1", lines: [{ id: "l1", name: "Eggs", manual: false, checked: true }] });
+    expect(await lines({ shopping_periods: [] })).toBeNull();
+    const down = makeFakeDb({ tables: tables(), readErrors: { shopping_lines: { message: "down" } } });
+    await expect(shopLinesNow(down.client, "a", CLOCK.today)).rejects.toBeTruthy();
+    access.on = false; expect(await lines()).toBeNull();
   });
   it("fails when a read fails, so an error is never told as an empty list", async () => {
     for (const table of ["shopping_periods", "shopping_lines", "shopping_purchase_windows", "shopping_pantry"]) {

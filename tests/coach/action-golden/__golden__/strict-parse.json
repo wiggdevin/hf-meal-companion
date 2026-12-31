@@ -322,6 +322,24 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "change_shopping_list",
+      "wishes": [
+        {
+          "does": "tick",
+          "name": "milk"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -673,6 +691,15 @@
         }
       ]
     }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
   },
   {
     "ok": false

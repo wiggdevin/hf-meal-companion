@@ -734,6 +734,49 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a46",
+      "flagged": [],
+      "kind": "change_shopping_list",
+      "periodId": "3f1b1a2c-0000-4000-8000-000000000011",
+      "lines": [
+        {
+          "lineId": "3f1b1a2c-0000-4000-8000-000000000012",
+          "name": "Whole milk",
+          "checked": true
+        },
+        {
+          "lineId": "3f1b1a2c-0000-4000-8000-000000000013",
+          "name": "Bread",
+          "remove": true
+        },
+        {
+          "lineId": "3f1b1a2c-0000-4000-8000-000000000011",
+          "name": "Rice",
+          "rename": "Brown rice",
+          "note": "2 bags"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a47",
+      "flagged": [],
+      "kind": "change_shopping_list",
+      "periodId": "3f1b1a2c-0000-4000-8000-000000000011",
+      "lines": [
+        {
+          "lineId": "3f1b1a2c-0000-4000-8000-000000000012",
+          "name": "Whole milk",
+          "checked": true
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "a43",
       "flagged": [],
       "kind": "set_reminder",

@@ -173,7 +173,8 @@
         "set_meal_times",
         "plan_meals",
         "set_reminder",
-        "delete_reminder"
+        "delete_reminder",
+        "change_shopping_list"
       ],
       "type": "string"
     },
@@ -340,6 +341,14 @@
     "weightUnit": {
       "description": "Allowed values: \"lb\", \"kg\"; \"\" means absent.",
       "type": "string"
+    },
+    "wishes": {
+      "items": {
+        "maxLength": 700,
+        "type": "string"
+      },
+      "maxItems": 8,
+      "type": "array"
     }
   },
   "required": [

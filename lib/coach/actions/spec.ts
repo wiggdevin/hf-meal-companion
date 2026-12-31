@@ -21,6 +21,8 @@ type Loose<D extends SpecTypes> = D["loose"] extends object ? D["loose"] : D["in
 export type LoggedFoods = { title: string; fixed?: "logged_by" | { food: string }; foods: { itemId: string; name: string; grams: number }[] };
 /** A planned meal, for its Eaten mark. `plate` is the open meal that Today showed when they wrote, `none` that it is skipped or showed none. */
 export type PlannedMeal = { eaten: boolean; none?: true; logged: string[]; plate?: { title: string; kcal: number; clear: boolean; recipe?: true } };
+/** A line of today's shopping list. `manual`: they added it themselves, so it can go or get another name. */
+export type ShopLine = { id: string; name: string; manual: boolean; checked: boolean };
 export type GroundActionPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   newActionId: () => string;
@@ -33,6 +35,8 @@ export type GroundActionPorts = {
   clock?: { now: Date; tz: string };
   /** The foods of a logged meal as the server has them. Null when it does not have the meal yet. */
   loggedFoods?: (userId: string, entryId: string) => Promise<LoggedFoods | null>;
+  /** The shopping list of today as the Shop page shows it. Null when there is none. */
+  shopLines?: (userId: string) => Promise<{ periodId: string; lines: ShopLine[] } | null>;
   /** Null when the day could not be read. */
   plannedMeal?: (userId: string, date: string, slot: SlotId) => Promise<PlannedMeal | null>;
   /** The workouts that began on this date, typed in or measured. */

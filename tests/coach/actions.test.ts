@@ -58,7 +58,7 @@ describe("claimsAction, kinds, schemas & wire", () => {
       "remove_from_avoid", "set_slot_meal", "delete_entry", "move_entry", "save_recipe", "shift_schedule",
       "log_water", "log_weight", "update_profile", "set_targets", "add_to_eats", "remove_from_eats",
       "add_to_shopping_list", "skip_slot", "restore_slot", "set_shopping_focus", "log_gut", "move_workout", "change_exercises", "log_workout", "correct_amount",
-      "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_reminder", "delete_reminder",
+      "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_reminder", "delete_reminder", "change_shopping_list",
     ]);
     for (const s of [flatCoachActionSchema, providerActionSchema, coachActionWireSchema]) {
       expect(() => assertSupported(s)).not.toThrow();
@@ -391,6 +391,7 @@ describe("groundActions, act-not-ask & shopping", () => {
       '  Final: { "kind": "final", "text": "Added eggs and oat milk to your list.", '
         + '"actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
       ...ACTION_PROMPTS.set_shopping_focus.prompt!.lines, ...ACTION_PROMPTS.set_shopping_focus.example!.lines({ today: ctx.today }),
+      ...ACTION_PROMPTS.change_shopping_list.prompt!.lines, ...ACTION_PROMPTS.change_shopping_list.example!.lines({ today: ctx.today }),
     ];
     expect(on).toContain(SHOPPING_LOOKUP_PROMPT);
     expect(on.replace(`${SHOPPING_LOOKUP_PROMPT}\n`, "").split("\n").filter((l) => !added.includes(l)).join("\n")).toBe(off);

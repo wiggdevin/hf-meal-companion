@@ -85,11 +85,11 @@ export const acceptShopping = async (previewId: string, requestId: string, accou
 export const getShoppingPeriod = async (periodId: string, account?: AccountHandle): Promise<ShoppingSnapshot> =>
   markSnapshot(await shoppingRequest<ShoppingSnapshot>(`${periodPath(periodId)}?partial=1`, {}, "search", account));
 export async function patchShoppingPurchaseWindow(
-  window: ShoppingPurchaseWindow, patch: Partial<Pick<ShoppingPurchaseWindow, "checked" | "note">>,
+  window: ShoppingPurchaseWindow, patch: Partial<Pick<ShoppingPurchaseWindow, "checked" | "note">>, account?: AccountHandle,
 ): Promise<ShoppingPurchaseWindow> {
   return (await shoppingRequest<{ purchaseWindow: ShoppingPurchaseWindow }>(
     `${periodPath(window.periodId)}/purchase-windows/${encodeURIComponent(window.id)}`,
-    jsonInit("PATCH", { expectedRevision: window.revision, requestId: crypto.randomUUID(), patch }), "commit")).purchaseWindow;
+    jsonInit("PATCH", { expectedRevision: window.revision, requestId: crypto.randomUUID(), patch }), "commit", account)).purchaseWindow;
 }
 export async function createShoppingPeriod(draft: ShoppingDraft, requestId = crypto.randomUUID(), account?: AccountHandle): Promise<ShoppingPeriod> {
   return (await shoppingRequest<{ period: ShoppingPeriod }>("/api/shopping/periods", jsonInit("POST", { period: draft, requestId }), "commit", account)).period;
@@ -123,6 +123,9 @@ async function postManualLine(
     `${periodPath(periodId)}/lines`, jsonInit("POST", { requestId, line }), "commit", account);
   return { line: withRuleMark(result.line), created: result.created === true };
 }
+/** Puts a line back that was removed. The same `requestId` puts it back once. */
+export const restoreShoppingLine = async (periodId: string, line: Omit<ShoppingLine, "id" | "periodId" | "revision">, requestId: string, account?: AccountHandle): Promise<ShoppingLine> =>
+  withRuleMark((await shoppingRequest<{ line: ShoppingLine }>(`${periodPath(periodId)}/lines`, jsonInit("POST", { requestId, line }), "commit", account)).line);
 export async function deleteShoppingLine(line: ShoppingLine, account?: AccountHandle): Promise<void> {
   await shoppingRequest<{ deleted: true }>(`${periodPath(line.periodId)}/lines/${encodeURIComponent(line.id)}`,
     jsonInit("DELETE", { expectedRevision: line.revision, requestId: crypto.randomUUID() }), "commit", account);
