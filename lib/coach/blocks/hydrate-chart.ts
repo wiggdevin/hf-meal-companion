@@ -1,11 +1,13 @@
 import { clampTrendDays } from "@/lib/coach/chart-grammar";
+import { rangeLabel } from "@/lib/coach/blocks/range-label";
 import { LB_PER_KG } from "@/lib/health/units";
 import type { ChartBlockV1 } from "@/lib/coach/ui-blocks";
 import type { Macros } from "@/lib/types";
 
 export const MACRO_TREND_KEYS = ["protein", "carbs", "fat"] as const;
 export type MacroTrendKey = typeof MACRO_TREND_KEYS[number];
-export type ChartArgs = { chart: "weight_trend" | "macros_today" | "kcal_week" | "macros_trend"; days?: number; focus?: MacroTrendKey };
+export type ChartName = ChartBlockV1["chart"];
+export type ChartArgs = { chart: ChartName; days?: number; focus?: MacroTrendKey };
 export type ChartIntake = { value: number | null; partial: boolean };
 export type NutritionChartRow = { date: string; kcal: ChartIntake; protein: ChartIntake; carbs: ChartIntake; fat: ChartIntake; target: Macros | null };
 export type WeightChartRow = { localDate: string; bodyMassKg: number };
@@ -19,6 +21,7 @@ export const KCAL_WEEK_DEFAULT_DAYS = 7;
 export const MACROS_TREND_DEFAULT_DAYS = 14;
 export const DAILY_COLUMN_MAX = 14;
 export { TREND_MAX_DAYS, TREND_MIN_DAYS } from "@/lib/coach/chart-grammar";
+export { rangeLabel };
 export const trendDays = (days: number | undefined, fallback: number): number => clampTrendDays(days, fallback);
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -32,12 +35,6 @@ const macroPoints = (m: Macros) =>
 export function trendByWeek(block: Pick<ChartBlockV1, "chart" | "series">): boolean {
   if (block.chart !== "kcal_week" && block.chart !== "macros_trend") return false;
   return new Set(block.series.flatMap((s) => s.points.map((p) => p.x))).size > DAILY_COLUMN_MAX;
-}
-
-export function rangeLabel(start: string, end: string): string {
-  const fmt = (date: string, year: boolean) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US",
-    { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
-  return start === end ? fmt(end, true) : `${fmt(start, start.slice(0, 4) !== end.slice(0, 4))} – ${fmt(end, true)}`;
 }
 
 function intakeSeries(rows: readonly NutritionChartRow[], key: "kcal" | MacroTrendKey, label: string, targetLabel: string) {
@@ -70,6 +67,7 @@ export function hydrateChart(args: ChartArgs, input: ChartHydrationInput): Chart
       unit: "g / kcal", caption: "Today's macros and calories", ...(input.day.partial ? { partial: true } : {}),
     };
   }
+  if (args.chart !== "kcal_week" && args.chart !== "macros_trend") return null;
   const focus = MACRO_TREND_KEYS.find((k) => k === args.focus);
   const rows = input.nutritionRows ?? [];
   const last = rows.map((r) => r.date).sort().at(-1);

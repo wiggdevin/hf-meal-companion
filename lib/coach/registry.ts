@@ -101,11 +101,11 @@ const SEARCH_FOODS_BLOCK_TOOL = {
 export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
   { name: "show_chart", effect: "read", maxCallsPerTurn: 1,
     input: z.object({
-      chart: z.enum(["weight_trend", "macros_today", "kcal_week", "macros_trend"]),
+      chart: z.enum(["weight_trend", "macros_today", "kcal_week", "macros_trend", "sleep_trend", "steps_trend", "water_trend", "training_trend"]),
       days: z.number().int().min(7).max(90).optional(),
       focus: z.enum(["protein", "carbs", "fat"]).optional(),
     }),
-    description: "Show a server-hydrated chart only when the user asks to see their weight trend, today's macros, calories over recent days (kcal_week; days up to 90), or protein, carbs and fat over recent days (macros_trend; days defaults to 14; focus names the macro asked about). Never supply points, series, values or units." },
+    description: "Show a server-hydrated chart only when the user asks to see their weight trend, today's macros, calories over recent days (kcal_week; days up to 90), protein, carbs and fat over recent days (macros_trend; days defaults to 14; focus names the macro asked about), or their sleep, steps, water or training over recent days (sleep_trend, steps_trend, water_trend, training_trend; days defaults to 14, and to 28 for training). Never supply points, series, values or units." },
   { name: "quick_replies", effect: "read", maxCallsPerTurn: 1,
     input: z.object({ options: z.array(z.string().min(1).max(160)).min(2).max(4) }),
     description: "Offer two to four short reply choices after an open question. The choices are proposals only; choosing one starts a normal user turn and writes nothing by itself." },

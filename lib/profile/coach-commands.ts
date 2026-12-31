@@ -1,4 +1,4 @@
-import { isNutritionTrendCommand } from "@/lib/coach/chart-grammar";
+import { isBodyTrendCommand, isNutritionTrendCommand } from "@/lib/coach/chart-grammar";
 import { FOOD_WORDS } from "@/lib/profile/taste-words";
 
 const words = (s: string) => new Set(s.split(" "));
@@ -66,6 +66,7 @@ const FORMS: readonly ((m: string) => boolean)[] = [
   (m) => /^i(?:'m| am) \d{2}(?: years old)?$/.test(m),
   (m) => /^show (?:me )?(?:my )?(?:weight|macros|calories|kcal)(?: trend| chart| this week| today)?$/.test(m),
   isNutritionTrendCommand,
+  isBodyTrendCommand,
   (m) => {
     const f = /^(?:set|change|plan|make|put) (.+)$/.exec(m);
     return f !== null && /\b(breakfast|lunch|dinner|snack|meal)\b/.test(f[1])

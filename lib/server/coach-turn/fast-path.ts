@@ -2,6 +2,7 @@
 import { actionsInScope } from "@/lib/coach/scope";
 import { groundActions, type CoachAction } from "@/lib/coach/actions";
 import { hydrateRecipeResults, runDirectBlockTool } from "@/lib/coach/blocks";
+import { bodyByWeek, bodyChartReply, isBodyChart } from "@/lib/coach/blocks/hydrate-body-chart";
 import { trendByWeek } from "@/lib/coach/blocks/hydrate-chart";
 import { hydrateFoodIdeas } from "@/lib/coach/blocks/hydrate-food-ideas";
 import type { ComposedMeal } from "@/lib/coach/compose";
@@ -118,7 +119,8 @@ async function chartFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRead, i
     });
     block = hydrated.block; ok = true;
     content = block?.kind === "chart"
-      ? block.chart === "weight_trend" ? "Here is your weight trend."
+      ? isBodyChart(block.chart) ? bodyChartReply(block.chart, bodyByWeek(block))
+        : block.chart === "weight_trend" ? "Here is your weight trend."
         : block.chart === "kcal_week" ? `Here are your calories by ${trendByWeek(block) ? "week (daily averages)" : "logged day"}.`
         : block.chart === "macros_trend" ? `Here are your protein, carbs and fat by ${trendByWeek(block) ? "week (daily averages)" : "logged day"}.`
         : "Here are today's macros."

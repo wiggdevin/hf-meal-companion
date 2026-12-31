@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { z } from "zod";
 import { hydrateChart, KCAL_WEEK_DEFAULT_DAYS, MACROS_TREND_DEFAULT_DAYS, trendDays, type ChartArgs, type NutritionChartRow,
   type WeightChartRow } from "@/lib/coach/blocks/hydrate-chart";
+import { bodyChartSpan, bodyDaysOf, bodySummary, hydrateBodyChart, isBodyChart, noBodyDays } from "@/lib/coach/blocks/hydrate-body-chart";
 import { hydrateFoodIdeas } from "@/lib/coach/blocks/hydrate-food-ideas";
 import { hydrateFoodSearch, type FoodSearchArgs } from "@/lib/coach/blocks/hydrate-food-search";
 import { hydrateCalendarEvents, type calendarCardArgsSchema } from "@/lib/coach/blocks/calendar-events";
@@ -16,6 +17,7 @@ import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { CoachContext } from "@/lib/server/coach-context";
 import { photoChoices } from "@/lib/coach/blocks/post-draft";
 import { searchesOf, type findProductsInput } from "@/lib/coach/blocks/products";
+import { readBodyChart } from "@/lib/server/coach-body-chart";
 import { readIntakeWindow, recentRecordedDates } from "@/lib/server/intake-window";
 import { mealPhotos } from "@/lib/server/meal-photos";
 import { TREND_MAX_DAYS } from "@/lib/coach/chart-grammar";
@@ -81,6 +83,11 @@ async function chartBlock(args: ChartArgs, ctx: BlockHydrationContext): Promise<
     }
     return hydrateChart(args, { id: ctx.newId(), weightUnit: unit, weightRows: await weightRows(ctx, args.days ?? 30) });
   }
+  if (isBodyChart(args.chart)) {
+    const range = { start: shiftDate(ctx.date, -(bodyChartSpan(args.chart, args.days) - 1)), end: ctx.date };
+    const read = await readBodyChart(ctx.admin, ctx.userId, args.chart, range, { tz: ctx.tz, today: ctx.today ?? ctx.date });
+    return hydrateBodyChart(args.chart, { id: ctx.newId(), range, ...read });
+  }
   if (args.chart === "macros_today") {
     const day = ctx.context?.day, targets = day?.targets ?? null;
     return hydrateChart(args, { id: ctx.newId(), day: day && targets ? { consumed: day.consumed, targets, partial: day.consumedPartial || day.nutritionUnchecked === true } : undefined });
@@ -138,13 +145,14 @@ export async function runDirectBlockTool(name: DirectBlockToolName, args: unknow
   if (!block) {
     const chart = (args as ChartArgs).chart;
     const msg = name !== "show_chart" ? "No safe reply options were available."
-      : chart === "weight_trend" ? "No weigh-ins yet." : chart === "macros_today" ? "Today's macro data is unavailable." : "No logged days yet.";
+      : chart === "weight_trend" ? "No weigh-ins yet." : chart === "macros_today" ? "Today's macro data is unavailable." : isBodyChart(chart) ? noBodyDays(chart) : "No logged days yet.";
     return { block: null, data: { available: false, message: msg } };
   }
   return {
     block,
     data: name === "show_chart"
-      ? { ok: true, block: "chart", chart: block.kind === "chart" ? block.chart : "unknown", points: block.kind === "chart" ? block.series.reduce((t, s) => t + s.points.length, 0) : 0 }
+      ? { ok: true, block: "chart", chart: block.kind === "chart" ? block.chart : "unknown", points: block.kind === "chart" ? block.series.reduce((t, s) => t + s.points.length, 0) : 0,
+        ...(block.kind === "chart" && isBodyChart(block.chart) ? { summary: bodySummary(block.chart, bodyDaysOf(block), block.unit) } : {}) }
       : { ok: true, block: "quick_replies", options: block.kind === "quick_replies" ? block.options.length : 0 },
   };
 }

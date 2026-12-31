@@ -6,7 +6,8 @@ import type { Intent as BaseIntent } from "@/lib/coach/intent-types";
 import type { SlotId } from "@/lib/coach/types";
 import { ACTION_SPECS, actionSpecFor, type ActionIntentArgs } from "@/lib/coach/actions";
 import { choiceConfidence, FAST_PATH_ARGUMENT_CONFIDENCE, type ExtractedNumber, type MissingArgs } from "@/lib/coach/intent-args";
-import { chartSpanDays, clampTrendDays, focusMacro, isThisWeekOnly, mentionsMacro, OPEN_TREND_DAYS, OVER_TIME } from "@/lib/coach/chart-grammar";
+import { bodyChartOf, chartSpanDays, clampTrendDays, focusMacro, isThisWeekOnly, mentionsMacro, OPEN_TREND_DAYS, OVER_TIME } from "@/lib/coach/chart-grammar";
+import type { ChartName } from "@/lib/coach/blocks/hydrate-chart";
 
 export { intentQuestions } from "@/lib/coach/intent-questions";
 export { chartSpanDays } from "@/lib/coach/chart-grammar";
@@ -60,7 +61,7 @@ type IntentArgs = ActionIntentArgs & {
   log_food: MissingArgs & { foodsMentioned?: string[] }; plan_meal: MissingArgs;
   suggest_options: MissingArgs & { kind: "meal" | "snack" | "recipe"; count: number; fitRemaining: boolean; slot?: SlotId };
   update_profile: MissingArgs; set_targets: MissingArgs; use_shopping_list: MissingArgs;
-  show_chart: MissingArgs & { chart?: "weight_trend" | "macros_today" | "kcal_week" | "macros_trend"; days?: number; focus?: "protein" | "carbs" | "fat" };
+  show_chart: MissingArgs & { chart?: ChartName; days?: number; focus?: "protein" | "carbs" | "fat" };
   question: MissingArgs; other: MissingArgs;
 };
 type RawIntentAnswers = Answers<ReturnType<typeof baseQuestions>> & { which_number?: ChoiceAnswer<Record<string, string>> };
@@ -73,8 +74,11 @@ export type IntentFallbackReason = "none" | "below_threshold" | "missing_arg" | 
 const noulConfidence = (a: { noul?: number } | undefined) => (typeof a?.noul === "number" ? Math.max(a.noul, 1 - a.noul) : 0);
 
 function chartArgs(message: string): IntentArgs["show_chart"] {
-  if (/\b(?:weight|weigh[- ]?in|body mass)\b/i.test(message)) return { chart: "weight_trend" };
   const span = chartSpanDays(message), days = span === null ? null : clampTrendDays(span, OPEN_TREND_DAYS), overTime = OVER_TIME.test(message);
+  const body = bodyChartOf(message);
+  if (body === "unclear") return { missing: ["chart"] };
+  if (body) return { chart: body, ...(days !== null ? { days } : {}) };
+  if (/\b(?:weight|weigh[- ]?in|body mass)\b/i.test(message)) return { chart: "weight_trend" };
   if (mentionsMacro(message)) {
     const focus = focusMacro(message), withFocus = focus ? { focus } : {};
     if (days !== null) return { chart: "macros_trend", days, ...withFocus };
