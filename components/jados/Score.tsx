@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { fetchWorkouts } from "@/lib/health/workouts-client";
-import { summarizeWorkouts } from "@/lib/health/workouts";
+import { summarizeWorkouts, type Workout } from "@/lib/health/workouts";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { Icon } from "./Kit";
 
+/** The workout log of a date, and its minutes. */
 export function useTraining(date: string, enabled: boolean) {
-  const [result, setResult] = useState<{ date: string; minutes: number }>();
+  const [result, setResult] = useState<{ date: string; minutes: number; workouts: readonly Workout[] }>();
   useEffect(() => {
     const owner = currentAccountOrNull();
     if (!owner || !enabled) return;
@@ -18,13 +19,13 @@ export function useTraining(date: string, enabled: boolean) {
     const read = () => {
       const mine = ++asked;
       void fetchWorkouts(owner, date, date).then(({ value, offline }) => {
-        if (live && (offline ? !shown : mine > shown) && isCurrent(owner) && value) { if (!offline) shown = mine; setResult({ date, minutes: summarizeWorkouts(value).minutes }); }
+        if (live && (offline ? !shown : mine > shown) && isCurrent(owner) && value) { if (!offline) shown = mine; setResult({ date, minutes: summarizeWorkouts(value).minutes, workouts: value }); }
       }).catch(() => {});
     };
     read(); const events = [SYNCED_EVENT, BODY_CHANGED_EVENT]; events.forEach((n) => window.addEventListener(n, read));
     return () => { live = false; events.forEach((n) => window.removeEventListener(n, read)); };
   }, [date, enabled]);
-  return enabled && result?.date === date ? result.minutes : undefined;
+  return enabled && result?.date === date ? result : undefined;
 }
 
 export default function Score({ row, sleep, minutes, protein, partial, onOpen }: {
