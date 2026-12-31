@@ -44,10 +44,10 @@ export default function DmPreferencesCard({ defaultOpen = false }: { defaultOpen
     const cap = Number(vals.dailyCap);
     const cool = Number(vals.cooldown);
     if (!Number.isInteger(cap) || cap < 1 || cap > 100) {
-      setError("Daily cap must be a whole number between 1 and 100."); return;
+      setError("Messages a day must be a whole number between 1 and 100."); return;
     }
     if (!Number.isInteger(cool) || cool < 5 || cool > 3600) {
-      setError("Cooldown must be a whole number between 5 and 3600 seconds."); return;
+      setError("Seconds between must be a whole number between 5 and 3600."); return;
     }
     setSaving(true); setError(null); setSavedNotice(null);
     try {
@@ -61,13 +61,13 @@ export default function DmPreferencesCard({ defaultOpen = false }: { defaultOpen
     <section className="flex flex-col gap-2" data-testid="dm-preferences-card">
       <div className="flex items-center justify-between gap-2">
         <Button variant="ghost" size="md" aria-expanded={open} aria-controls={`${panelId}-dm-prefs`} onClick={() => setOpen((p) => !p)}>
-          Messaging safety (07b)
+          Messaging safety
         </Button>
       </div>
       <DisclosurePanel id={`${panelId}-dm-prefs`} open={open} keepMounted={false}>
         <form onSubmit={(e) => { void handleSave(e); }} className="flex flex-col gap-3 rounded-[16px] bg-fog p-3">
           <p className="m-0 text-tiny text-graphite">
-            Direct messages stay closed until 07b moderation opens. Choose who may message you and your per-sender limits in advance.
+            Direct messages are not open yet. You can already choose who may message you, and how much one person can send you.
           </p>
           {error && <Notice tone="error" title={error} onDismiss={() => setError(null)} />}
           {savedNotice && <Notice tone="info" title={savedNotice} onDismiss={() => setSavedNotice(null)} />}
@@ -90,11 +90,11 @@ export default function DmPreferencesCard({ defaultOpen = false }: { defaultOpen
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Field
-                  id={`${panelId}-daily-cap`} label="Daily cap (1–100)" type="number" min={1} max={100}
+                  id={`${panelId}-daily-cap`} label="Messages a day (1–100)" type="number" min={1} max={100}
                   value={vals.dailyCap} onChange={(e) => setVals((v) => ({ ...v, dailyCap: e.target.value }))}
                 />
                 <Field
-                  id={`${panelId}-cooldown`} label="Cooldown sec (5–3600)" type="number" min={5} max={3600}
+                  id={`${panelId}-cooldown`} label="Seconds between (5–3600)" type="number" min={5} max={3600}
                   value={vals.cooldown} onChange={(e) => setVals((v) => ({ ...v, cooldown: e.target.value }))}
                 />
               </div>
