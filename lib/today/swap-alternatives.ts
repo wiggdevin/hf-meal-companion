@@ -5,7 +5,9 @@ import { focusOf, mealEvidenceOf, openWorldOf } from "@/lib/foods/rule-marks";
 import { accountUnitGrams } from "@/lib/foods/unit-grams";
 import { isUntimed, occasionAt, type Occasion } from "@/lib/meals/occasion";
 import { livePool, plateChips, type MealReasonChip } from "@/lib/meals/open-world";
+import { foodKey, proteinKind } from "@/lib/meals/parts";
 import { bestPerAnchor, rankPlates } from "@/lib/meals/plate";
+import { tellApart } from "@/lib/meals/plate-name";
 import { fitsTarget } from "@/lib/meals/size";
 import type { MealEvidence } from "@/lib/meals/snapshot";
 import { sumComponents } from "@/lib/plan/slot-override";
@@ -88,12 +90,19 @@ export function swapAlternatives(input: {
     foods: open ? livePool(open, foods) : foods, ...(evidence ? { evidence } : {}), ...(open ? { taste: open.taste, open: open.ranking } : {}), ...(focus ? { focus } : {}),
   }) : { plates: [] };
   const firsts = bestPerAnchor(plates);
-  const dishes = new Set<string>();
+  // One title, one row. Two main foods can make a dish of one name (90/10 and 80/20 mince), so the second one says which it is.
+  // Whole eggs with egg whites are eggs, whichever leads the plate.
+  const dishes = new Map<string, Food | null>();
+  const titleOf = (p: (typeof plates)[number]): string | null => {
+    const first = dishes.get(p.name), other = !!first && !!p.anchor && proteinKind(p.anchor) !== "eggs" && foodKey(first) !== p.anchorKey;
+    const mark = other ? tellApart(p.anchor!.name, first.name) : "", title = mark ? `${p.name} (${mark})` : p.name;
+    if (dishes.has(title)) return null;
+    dishes.set(title, p.anchor ?? null); return title;
+  };
   const composed: SwapAlternative[] = [...firsts, ...plates.filter((p) => !firsts.includes(p))].slice(0, 40)
-    .filter((p) => withinTarget(p.macros.kcal, target) && !dishes.has(p.name) && !!dishes.add(p.name))
-    .map((p) => {
-      const reasons = open ? plateChips(p, open.chips) : [];
-      return { id: `plate:${p.key}`, name: p.name, source: "Your foods", components: p.components, macros: p.macros, proteinKey: p.anchor?.id ?? `plate:${p.key}`, foodIds: p.rows.map((r) => r.food.id), ...(reasons.length ? { reasons } : {}) };
+    .flatMap((p) => {
+      const name = withinTarget(p.macros.kcal, target) ? titleOf(p) : null, reasons = open ? plateChips(p, open.chips) : [];
+      return name === null ? [] : { id: `plate:${p.key}`, name, source: "Your foods", components: p.components, macros: p.macros, proteinKey: p.anchor?.id ?? `plate:${p.key}`, foodIds: p.rows.map((r) => r.food.id), ...(reasons.length ? { reasons } : {}) };
     });
   const current = input.currentComponents?.length ? foodsKey(input.currentComponents) : null;
   const fits = (r: SwapAlternative) => fitsTarget(r.macros, target);
