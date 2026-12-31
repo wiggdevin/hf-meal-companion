@@ -405,6 +405,53 @@
   {
     "ok": true,
     "data": {
+      "kind": "build_shopping_list"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "build_shopping_list",
+      "days": 3,
+      "people": 2
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_day_type",
+      "date": "2026-09-21",
+      "dayAs": "rest"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_day_type",
+      "date": "2026-09-21",
+      "through": "2026-09-23",
+      "dayAs": "training"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_day_type",
+      "dayAs": "schedule"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
       "kind": "move_workout",
       "moves": [
         {
@@ -944,6 +991,62 @@
           "name": "eggs"
         }
       ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "change_kitchen",
+      "wishes": [
+        {
+          "does": "have",
+          "name": "2 lb chicken"
+        },
+        {
+          "does": "gone",
+          "name": "milk"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "change_kitchen",
+      "unread": [
+        "ate milk"
+      ],
+      "wishes": [
+        {
+          "does": "gone",
+          "name": "eggs"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": [
+        {
+          "name": "rice"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1"
     }
   },
   {

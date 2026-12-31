@@ -38,6 +38,10 @@
     "date": {
       "type": "string"
     },
+    "dayAs": {
+      "description": "Allowed values: \"rest\", \"training\", \"schedule\"; \"\" means absent.",
+      "type": "string"
+    },
     "dayType": {
       "description": "Allowed values: \"training\", \"rest\", \"both\"; \"\" means absent.",
       "type": "string"
@@ -186,9 +190,18 @@
         "set_meal_count",
         "note_meal",
         "change_shopping_list",
+        "build_shopping_list",
+        "change_kitchen",
+        "set_day_type",
+        "remove_logged_food",
         "change_runs"
       ],
       "type": "string"
+    },
+    "listDays": {
+      "maximum": 400,
+      "minimum": 0,
+      "type": "integer"
     },
     "meals": {
       "items": {
@@ -251,6 +264,11 @@
     "on": {
       "description": "Allowed values: \"on\", \"off\"; \"\" means absent.",
       "type": "string"
+    },
+    "people": {
+      "maximum": 400,
+      "minimum": 0,
+      "type": "integer"
     },
     "proteinG": {
       "anyOf": [

@@ -453,6 +453,56 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a28b",
+      "flagged": [],
+      "kind": "build_shopping_list",
+      "days": 7
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a28c",
+      "flagged": [],
+      "kind": "build_shopping_list",
+      "days": 1,
+      "people": 2
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a28d",
+      "flagged": [],
+      "kind": "set_day_type",
+      "dates": [
+        "2026-09-21"
+      ],
+      "dayAs": "rest",
+      "workouts": [
+        {
+          "date": "2026-09-21",
+          "name": "Upper Body"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a28e",
+      "flagged": [],
+      "kind": "set_day_type",
+      "dates": [
+        "2026-09-21",
+        "2026-09-22"
+      ],
+      "dayAs": "schedule"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "a29",
       "flagged": [],
       "kind": "move_workout",
@@ -805,6 +855,34 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a48",
+      "flagged": [],
+      "kind": "change_kitchen",
+      "typed": [
+        "2 lb chicken",
+        "1 bag rice"
+      ],
+      "have": [
+        {
+          "name": "Chicken",
+          "grams": 907.2
+        },
+        {
+          "name": "Rice",
+          "grams": null
+        }
+      ],
+      "gone": [
+        {
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+          "name": "Whole milk"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "a43",
       "flagged": [],
       "kind": "set_reminder",
@@ -911,6 +989,46 @@
       "flagged": [],
       "kind": "set_meal_count",
       "count": 5
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a55",
+      "flagged": [],
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "what": "Lunch at 12:30",
+      "foods": [
+        {
+          "name": "rice",
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000012"
+        }
+      ],
+      "title": {
+        "was": "Chicken and rice",
+        "now": "Chicken"
+      }
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a56",
+      "flagged": [],
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "what": "Lunch at 12:30",
+      "foods": [
+        {
+          "name": "rice",
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000012"
+        },
+        {
+          "name": "Salt",
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000011"
+        }
+      ]
     }
   },
   {

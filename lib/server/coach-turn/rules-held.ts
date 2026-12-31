@@ -3,7 +3,7 @@ import { factWords } from "@/lib/coach/fact-rules";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { tellsIllness } from "@/lib/coach/rule-told";
 import { allergenKey, namedAllergenHints } from "@/lib/policy/allergens";
-import { NAMED_ALLERGEN_FACET, NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
+import { INGREDIENT_FACET, NAMED_ALLERGEN_FACET, NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
 import { foodNamedFacet } from "@/lib/policy/profiles/food-preference-rule";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 
@@ -56,6 +56,7 @@ export function rulesHold(told: readonly string[], { profiles, foods }: Held): b
 
 const NAMED = foodNamedFacet("");
 const heldName = (item: { facet: string; strength: string }): string[] => item.facet.startsWith(NAMED_ALLERGEN_FACET) ? [item.facet.slice(NAMED_ALLERGEN_FACET.length)]
+  : item.facet.startsWith(INGREDIENT_FACET) ? [item.facet.slice(INGREDIENT_FACET.length)]
   : item.facet.startsWith(NAMED) && item.strength !== "prefer" ? [item.facet.slice(NAMED.length)] : [];
 /** What the cards of this turn ask to save. One with an empty place ("contains_allergen:<name>") says less than the person did, so it takes nothing. */
 export function heldByCards(blocks: readonly UiBlock[]): Held {

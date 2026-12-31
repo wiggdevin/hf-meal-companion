@@ -1,4 +1,4 @@
-// Phase 18 W7 acceptance 1: without taste `z`, rankPlates/planDay match main's 365-date golden.
+// Phase 18 W7 acceptance 1: without taste `z`, rankPlates/planDay match the plain ranking's 365-date golden.
 // Regenerate: UPDATE_PREF2_GOLDEN=1 pnpm vitest run tests/meals/pref2-baseline.test.ts
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -14,7 +14,7 @@ const SLOTS: DaySlot[] = [{ id: "meal-1", clock: "07:30", target: BREAKFAST }, {
   { id: "meal-3", clock: "15:30", target: SNACK }, { id: "meal-4", clock: "19:00", target: MAIN }];
 const EVIDENCE: MealEvidence = { accountId: "acct-golden", computedAt: "2026-01-01T00:00:00.000Z",
   history: { "tofu, firm": { breakfast: 0.9 }, paneer: { lunch: 0.8, dinner: 0.7 } } };
-describe("W7 acceptance 1: no taste values, byte-identical to main", () => {
+describe("W7 acceptance 1: no taste values, byte-identical to the plain ranking", () => {
   it("matches the 365-date golden file", () => {
     const actual = Object.fromEntries(datesFrom("2026-01-01", 365).map((date, i) => {
       const evidence = i % 2 ? EVIDENCE : undefined, taste = i % 3 === 0 ? {} : undefined;
@@ -24,7 +24,7 @@ describe("W7 acceptance 1: no taste values, byte-identical to main", () => {
       return [date, createHash("sha256").update(JSON.stringify({ plan, snack })).digest("hex")];
     }));
     if (process.env.UPDATE_PREF2_GOLDEN === "1") {
-      writeFileSync(GOLDEN, `${JSON.stringify({ source: "main before pref-2", dates: actual }, null, 1)}\n`);
+      writeFileSync(GOLDEN, `${JSON.stringify({ source: "plain ranking, no taste values", dates: actual }, null, 1)}\n`);
     }
     const golden = JSON.parse(readFileSync(GOLDEN, "utf8")) as { dates: Record<string, string> };
     expect([Object.keys(golden.dates).length, actual]).toEqual([365, golden.dates]);

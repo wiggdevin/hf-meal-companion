@@ -644,6 +644,88 @@
     {
       "actions": [
         {
+          "kind": "build_shopping_list",
+          "days": 7,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "build_shopping_list",
+          "days": 3,
+          "people": 2,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "I can put the next 14 days on your shopping list at most, so nothing changed. How many days do you want?"
+      ]
+    },
+    {
+      "actions": [
+        {
+          "kind": "build_shopping_list",
+          "days": 7,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "set_day_type",
+          "dates": [
+            "2026-09-21"
+          ],
+          "dayAs": "rest",
+          "workouts": [
+            {
+              "date": "2026-09-21",
+              "name": "Upper Body"
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "set_day_type",
+          "dates": [
+            "2026-09-21",
+            "2026-09-22",
+            "2026-09-23"
+          ],
+          "dayAs": "schedule",
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "Which day do you mean? I left your days as they are."
+      ]
+    },
+    {
+      "actions": [
+        {
           "kind": "move_workout",
           "moves": [
             {
@@ -776,7 +858,7 @@
     {
       "actions": [],
       "clarifications": [
-        "How much eggs was it? I cannot take a food out of a logged meal: for that, delete eggs at 09:00 and log it again without it."
+        "How much eggs was it? If you did not eat it, I can take it out of eggs at 09:00."
       ]
     },
     {
@@ -971,6 +1053,34 @@
     {
       "actions": [
         {
+          "kind": "change_kitchen",
+          "typed": [
+            "500 g rice"
+          ],
+          "have": [
+            {
+              "name": "500 g rice",
+              "grams": 500
+            }
+          ],
+          "gone": [
+            {
+              "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+              "name": "Whole milk"
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": [
+        "I could not read \"ate it\", so I left that out.",
+        "I could not find butter in your kitchen."
+      ]
+    },
+    {
+      "actions": [
+        {
           "kind": "set_reminder",
           "text": "Stretch",
           "time": "08:00",
@@ -1049,6 +1159,40 @@
       "actions": [],
       "clarifications": [
         "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"
+      ]
+    },
+    {
+      "actions": [
+        {
+          "kind": "remove_logged_food",
+          "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+          "what": "eggs at 09:00",
+          "foods": [
+            {
+              "name": "Egg, whole, boiled",
+              "itemId": "3f1b1a2c-0000-4000-8000-000000000011"
+            }
+          ],
+          "title": {
+            "was": "Eggs",
+            "now": "Toast"
+          },
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "Which food in eggs at 09:00 should I take out?"
+      ]
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "I could not find that entry — which one do you mean?"
       ]
     }
   ],
@@ -1573,6 +1717,45 @@
         "flagged": []
       },
       {
+        "kind": "build_shopping_list",
+        "days": 7,
+        "actionId": "g29",
+        "flagged": []
+      },
+      {
+        "kind": "build_shopping_list",
+        "days": 3,
+        "people": 2,
+        "actionId": "g30",
+        "flagged": []
+      },
+      {
+        "kind": "build_shopping_list",
+        "days": 7,
+        "actionId": "g31",
+        "flagged": []
+      },
+      {
+        "kind": "set_day_type",
+        "dates": [
+          "2026-09-21"
+        ],
+        "dayAs": "rest",
+        "actionId": "g32",
+        "flagged": []
+      },
+      {
+        "kind": "set_day_type",
+        "dates": [
+          "2026-09-21",
+          "2026-09-22",
+          "2026-09-23"
+        ],
+        "dayAs": "schedule",
+        "actionId": "g33",
+        "flagged": []
+      },
+      {
         "kind": "change_exercises",
         "workout": "Upper Body",
         "date": "2026-09-21",
@@ -1582,7 +1765,7 @@
             "add": "Pike push-up"
           }
         ],
-        "actionId": "g29",
+        "actionId": "g34",
         "flagged": []
       },
       {
@@ -1596,7 +1779,7 @@
             "workout": "Long run"
           }
         ],
-        "actionId": "g30",
+        "actionId": "g35",
         "flagged": []
       },
       {
@@ -1609,7 +1792,7 @@
         "distanceM": 4828.03,
         "unit": "mi",
         "effort": 6,
-        "actionId": "g31",
+        "actionId": "g36",
         "flagged": []
       },
       {
@@ -1619,7 +1802,7 @@
         "start": "2026-09-18T11:00:00.000Z",
         "end": "2026-09-18T11:45:00.000Z",
         "tz": "America/New_York",
-        "actionId": "g32",
+        "actionId": "g37",
         "flagged": []
       },
       {
@@ -1634,21 +1817,21 @@
             "was": 100
           }
         ],
-        "actionId": "g33",
+        "actionId": "g38",
         "flagged": []
       },
       {
         "kind": "mark_eaten",
         "date": "2026-09-16",
         "slot": "meal-2",
-        "actionId": "g34",
+        "actionId": "g39",
         "flagged": []
       },
       {
         "kind": "mark_not_eaten",
         "date": "2026-09-17",
         "slot": "meal-5",
-        "actionId": "g35",
+        "actionId": "g40",
         "flagged": []
       },
       {
@@ -1670,7 +1853,7 @@
           }
         ],
         "instead": true,
-        "actionId": "g36",
+        "actionId": "g41",
         "flagged": []
       },
       {
@@ -1681,7 +1864,7 @@
           "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1"
         },
         "what": "eggs at 09:00",
-        "actionId": "g37",
+        "actionId": "g42",
         "flagged": []
       },
       {
@@ -1692,7 +1875,7 @@
           "slot": "meal-2"
         },
         "what": "Meal 2 on Fri, Sep 18",
-        "actionId": "g38",
+        "actionId": "g43",
         "flagged": []
       },
       {
@@ -1703,7 +1886,7 @@
             "time": "13:00"
           }
         ],
-        "actionId": "g39",
+        "actionId": "g44",
         "flagged": []
       },
       {
@@ -1728,7 +1911,7 @@
             ]
           }
         ],
-        "actionId": "g40",
+        "actionId": "g45",
         "flagged": []
       },
       {
@@ -1741,7 +1924,27 @@
             "checked": true
           }
         ],
-        "actionId": "g41",
+        "actionId": "g46",
+        "flagged": []
+      },
+      {
+        "kind": "change_kitchen",
+        "typed": [
+          "500 g rice"
+        ],
+        "have": [
+          {
+            "name": "500 g rice",
+            "grams": 500
+          }
+        ],
+        "gone": [
+          {
+            "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+            "name": "Whole milk"
+          }
+        ],
+        "actionId": "g47",
         "flagged": []
       },
       {
@@ -1752,7 +1955,7 @@
           1,
           3
         ],
-        "actionId": "g42",
+        "actionId": "g48",
         "flagged": []
       },
       {
@@ -1774,7 +1977,7 @@
           ],
           "zone": "UTC"
         },
-        "actionId": "g43",
+        "actionId": "g49",
         "flagged": []
       },
       {
@@ -1792,13 +1995,30 @@
             "zone": "UTC"
           }
         ],
-        "actionId": "g44",
+        "actionId": "g50",
         "flagged": []
       },
       {
         "kind": "set_meal_count",
         "count": 5,
-        "actionId": "g45",
+        "actionId": "g51",
+        "flagged": []
+      },
+      {
+        "kind": "remove_logged_food",
+        "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+        "what": "eggs at 09:00",
+        "foods": [
+          {
+            "name": "Egg, whole, boiled",
+            "itemId": "3f1b1a2c-0000-4000-8000-000000000011"
+          }
+        ],
+        "title": {
+          "was": "Eggs",
+          "now": "Toast"
+        },
+        "actionId": "g52",
         "flagged": []
       }
     ],
@@ -1810,12 +2030,14 @@
       "I could not find \"mystery\" — what should I log it as?",
       "I could not find that entry — which one do you mean?",
       "I could not find \"mystery\" — what should I log it as?",
+      "I can put the next 14 days on your shopping list at most, so nothing changed. How many days do you want?",
+      "Which day do you mean? I left your days as they are.",
       "Your plan has Upper Body and Easy run on Mon, Sep 21, so no workout moved yet. Which one do you mean?",
       "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?",
       "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull.",
       "You have no cycling plan, so there is nothing to stop.",
       "How long did Leg day take? Then I log it.",
-      "How much eggs was it? I cannot take a food out of a logged meal: for that, delete eggs at 09:00 and log it again without it.",
+      "How much eggs was it? If you did not eat it, I can take it out of eggs at 09:00.",
       "Which food in eggs at 09:00 was it, and how much?",
       "I could not find that entry — which one do you mean?",
       "Sat, Sep 19 has not come yet, so I did not mark Meal 2.",
@@ -1826,7 +2048,11 @@
       "I could not read \"got it\", so I left that out.",
       "I could not find butter on your shopping list.",
       "Rice is on the list for the meals that you planned, so I did not remove it. I can tick it off.",
-      "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"
+      "I could not read \"ate it\", so I left that out.",
+      "I could not find butter in your kitchen.",
+      "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?",
+      "Which food in eggs at 09:00 should I take out?",
+      "I could not find that entry — which one do you mean?"
     ]
   },
   "noEntries": {
