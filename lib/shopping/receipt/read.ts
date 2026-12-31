@@ -22,6 +22,14 @@ export type DraftLine = Omit<ReceiptLine, "size" | "unit"> & {
 export type ReceiptDraft = { store: string | null; chain: string | null; state: string | null; date: string | null; lines: DraftLine[];
   /** The receipt has as many lines as one photo can give. There can be more on it. */
   full: boolean };
+/** What the phone sends after the person checked the lines. */
+export type ReceiptToSave = { receiptId: string; store: string; state: string | null; date: string; today: string; share?: boolean; lines: ReceiptLine[] };
+/** `level`: how far the prices are from the US average, or null when too few of the foods have one. */
+export type ReceiptSaved = { receiptId: string; saved: number; removed: boolean; shared: boolean; level: { percent: number; foods: number } | null };
+/** One receipt that the account has. */
+export type ReceiptKept = { receiptId: string; store: string; date: string; foods: number; shared: boolean };
+/** What the page may offer: nothing, prices for the person alone, or also a way to share them. */
+export type ReceiptsMode = "off" | "own" | "shared";
 export type RawReceipt = {
   store: string | null; state: string | null; date: string | null;
   lines: readonly { name: string; paid: number; count: number; size: number | null; unit: PriceUnit | null; weighed: boolean }[];

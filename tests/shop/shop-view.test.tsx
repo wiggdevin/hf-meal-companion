@@ -71,6 +71,12 @@ describe("Shop", () => {
     expect(screen.queryByTestId("shopping")).toBeNull();
   });
 
+  it("offers receipts in the More menu only where they can be read", () => {
+    const { rerender } = render(<ShopView />); fireEvent.click(more());
+    expect(screen.queryByRole("button", { name: "Your receipts" })).toBeNull();
+    rerender(<ShopView receipts="own" />); fireEvent.click(screen.getByRole("button", { name: "Your receipts" })); expect(openSheet()).toBe("receipts");
+  });
+
   it("starts the next person at their own page: no open sheet, no open menu, and no list until their access is known", () => {
     window.history.replaceState(null, "", "/shop#week"); const { rerender } = render(<ShopView />);
     signIn("ann"); expect(openSheet()).toBe("week"); fireEvent.click(more()); signIn("ann"); expect([openSheet(), more().getAttribute("aria-expanded")]).toEqual(["week", "true"]);

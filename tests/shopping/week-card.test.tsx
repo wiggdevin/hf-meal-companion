@@ -29,6 +29,13 @@ describe("WeekCard", () => {
     expect(card(props)).toEqual({ title, buttons, main: 1, calls });
   });
 
+  it("asks for the receipt when all is picked up, and only where one can be read", () => {
+    const onReceipt = vi.fn();
+    expect(card({ total: 5, onReceipt })).toMatchObject({ buttons: ["Get my groceries", "Add your receipt"], main: 1 }); expect(onReceipt).toHaveBeenCalledOnce(); cleanup();
+    expect(card({ total: 5, left: 3, onReceipt }).buttons).not.toContain("Add your receipt"); cleanup();
+    expect(card({ onReceipt }).buttons).toEqual(["Get my groceries"]);
+  });
+
   it("says how much is in the cart, and hides the pictures from a screen reader", () => {
     card({ total: 5, left: 3, art: ["/food-art/broccoli-cooked.webp"] });
     const bar = screen.getByRole("progressbar", { name: "In your cart" });

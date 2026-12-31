@@ -22,6 +22,7 @@ import { cartUrl, krogerBanner } from "@/lib/shopping/kroger/banners";
 import type { CartReturn } from "@/lib/shopping/kroger/cart-result";
 import { listAsText } from "@/lib/shopping/quick-add";
 import { cycleOrder, listName } from "@/lib/shopping/saved-lists";
+import type { ReceiptsMode } from "@/lib/shopping/receipt/read";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import { onStoresChange } from "@/lib/shopping/stores-client";
 import type { PantryItem, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
@@ -35,9 +36,10 @@ import type { WeekStep } from "@/components/shopping/flow/WeekFlow";
 const WeekFlow = lazySheet(() => import("@/components/shopping/flow/WeekFlow"), "This week's foods");
 const KitchenSheet = lazySheet(() => import("@/components/shopping/KitchenSheet"), "Your kitchen");
 const SavedListsSheet = lazySheet(() => import("@/components/shopping/SavedListsSheet"), "Your lists");
+const ReceiptsSheet = lazySheet(() => import("@/components/shopping/receipts/ReceiptsSheet"), "Your receipts");
 const SHEETS = [WeekFlow, KitchenSheet, SavedListsSheet];
 /** The sheets the page can open. Only one is ever open. */
-export type ShopSheet = "week" | "lists" | "kitchen";
+export type ShopSheet = "week" | "lists" | "kitchen" | "receipts";
 const DELETE_HOLD_MS = 6_000, LIST_PAGE = 52, DELETE_HOLD_MARGIN_MS = 4_000;
 const PENDING_DELETE_MAX_MS = 7 * 86_400_000;
 const EMPTY_SNAPSHOT: ShoppingSnapshot = { period: null, lines: [] };
@@ -107,10 +109,11 @@ function CartBack({ back, store, onDone, onRetry }: { back: CartReturn; store: s
   return <Notice tone="attention" title="Nothing was added. You did not finish signing in at Kroger."
     action={onRetry && { label: "Try again", onClick: onRetry }} onDismiss={onDone} />;
 }
-export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, back = null, onBackSeen }: {
+export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, receipts = "off", back = null, onBackSeen }: {
   sheet?: ShopSheet | null; onSheet?: (sheet: ShopSheet | null) => void;
   /** This app is connected to Kroger. `back` is how a trip to its sign-in ended. */
   kroger?: boolean; back?: CartReturn | null; onBackSeen?: () => void;
+  /** Whether a receipt can be read here, and whether its prices can be shared. */ receipts?: ReceiptsMode;
 }) {
   const [owner, setOwner] = useState<AccountHandle | null>(() => currentAccountOrNull());
   const [snapshot, setSnapshot] = useState<ShoppingSnapshot>(EMPTY_SNAPSHOT);
@@ -540,6 +543,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
         </>}
         metric={usesMetric(loadStore().settings)} overrides={extras.overrides} onMoveSection={extras.moveSection} actions={actions}
         onStart={() => press("foods")} onAddFoods={() => press("foods")} onStore={() => press(store ? "ready" : "store")} opening={opening}
+        onReceipt={receipts === "off" ? undefined : () => onSheet?.("receipts")}
         onKitchen={(id) => { setKitchenItem(id); onSheet?.("kitchen"); }}
         onShare={(shown) => void copyOrShare(period ? listName(period) : "Shopping list",
           listAsText(period ? listName(period) : "Shopping list", shown, { stores: extras.stores, includeRuleMarks: false })).then((said) => {
@@ -547,7 +551,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
         })} />
       {open && <WeekFlow key={`${owner.epoch}`} account={owner} country={loadStore().settings.countryCode ?? null} today={today}
         start={open.start} periodId={target} draft={{ ...base, people: period?.people ?? periods[0]?.people ?? 1 }}
-        kroger={kroger} lines={onScreen ? lines : []} later={onScreen ? laterFoods(lines, snapshot.lines, snapshot.purchaseWindows ?? []) : []}
+        kroger={kroger} onReceipts={receipts === "off" ? undefined : () => { closeSheet(); onSheet?.("receipts"); }} lines={onScreen ? lines : []} later={onScreen ? laterFoods(lines, snapshot.lines, snapshot.purchaseWindows ?? []) : []}
         loaded={target === null || (onScreen && unread !== target && snapshot.readComplete !== false)} store={store} stores={extras.stores}
         overrides={extras.overrides} onStoreForLines={(moved, placeId) => setStoreForLines(owner, moved, placeId)} onRecheck={() => recheckList(owner)}
         onSaved={(id) => { expectList(id); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}
@@ -555,6 +559,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
       {!open && sheet === "lists" && <SavedListsSheet periods={periods} currentId={period?.id ?? null}
         today={today} onClose={closeSheet} onOpen={(id) => void openList(owner, id).then((ok) => { if (ok) expectList(null); })}
         onCreate={createList} onRename={renameList} onDelete={deleteList} />}
+      {!open && receipts !== "off" && sheet === "receipts" && <ReceiptsSheet key={owner.epoch} account={owner} today={today} stores={extras.stores.map((s) => s.name)}
+        sharing={receipts === "shared"} onClose={closeSheet} />}
       <ActionFeedbackToast notice={listFeedback.notice} onDismiss={listFeedback.dismiss} />
     </div>
   );
