@@ -7,7 +7,7 @@ export const [SETTINGS_ENTITY, USER_SETTINGS_KEY, BASELINE_KEY, HELD_INTENTS_KEY
   ["user_settings", "settings", "settings_baseline", "settings_held_intents"] as const;
 
 export type SettingsRow = Record<string, unknown>;
-/** `renamed`: the phone lists a rule stored as OLD_NAME under NEW_NAME. The rule is on there, so an earlier take-off of NEW_NAME ends. */
+/** `renamed`: the phone lists a rule stored as OLD_NAME under NEW_NAME. The rule is on there, so an earlier take-off ends. */
 export type SetDelta = { add: string[]; remove: string[]; renamed?: true };
 export type SettingsIntent = { key: string; value: unknown; sub?: string[]; delta?: SetDelta; flags?: SetDelta; fill?: true; unseen?: true };
 export type SettingsGeneration = { intents: SettingsIntent[]; generation: number };
@@ -48,7 +48,7 @@ const OLD_NAME = "no_nuts", NEW_NAME = "no_peanuts";
 const deltaOf = (before: readonly string[], after: readonly string[]): SetDelta => ({ add: after.filter((k) => !before.includes(k)), remove: before.filter((k) => !after.includes(k)) });
 const composeDelta = (a: SetDelta, b: SetDelta): SetDelta => ({
   add: [...new Set([...a.add.filter((k) => !b.remove.includes(k)), ...b.add])],
-  remove: [...new Set([...a.remove.filter((k) => !b.add.includes(k) && !(b.renamed && k === NEW_NAME)), ...b.remove])],
+  remove: [...new Set([...a.remove.filter((k) => !b.add.includes(k) && !(b.renamed && hasRule([k], NEW_NAME))), ...b.remove])],
   ...(a.renamed || b.renamed ? { renamed: true as const } : {}),
 });
 const namesOf = (f: string) => (f === OLD_NAME || f === NEW_NAME ? [OLD_NAME, NEW_NAME] : [f]);
@@ -62,9 +62,13 @@ function ruleDelta(before: readonly string[], after: readonly string[], saved: r
     ...(before.includes(OLD_NAME) && after.includes(NEW_NAME) ? { renamed: true as const } : {}),
   };
 }
-/** The app version before this one took a rule off under the one name it had read. Nobody picks a rule under OLD_NAME, so that one was saved. */
-const withBothNames = (i: SettingsIntent): SettingsIntent => i.flags?.remove.includes(OLD_NAME) && !i.flags.add.includes(NEW_NAME)
-  ? { ...i, flags: { ...i.flags, remove: [...new Set([...i.flags.remove, NEW_NAME])] } } : i;
+/** The app version before this one took a rule off under the one name it had read. Nobody picks a rule under OLD_NAME, so that one was saved.
+ *  A list that still has the rule only lost its second name, so the rule was never taken off. */
+function withBothNames(i: SettingsIntent): SettingsIntent {
+  if (!i.flags?.remove.includes(OLD_NAME)) return i;
+  const { add, remove } = i.flags, on = isObj(i.value) && hasRule(strings(i.value.flags), NEW_NAME);
+  return { ...i, flags: on ? { add, remove: remove.filter((f) => f !== OLD_NAME), renamed: true } : { ...i.flags, remove: [...new Set([...remove, NEW_NAME])] } };
+}
 function applyDelta(base: unknown, delta: SetDelta, cap: number, unseen = false): string[] {
   let out = strings(base).filter((k) => !delta.remove.includes(k));
   // The phone that picked never had this list (no first pull yet), so on a full one its picks replace the oldest others.
