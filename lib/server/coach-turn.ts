@@ -1,4 +1,4 @@
-/** Coach turn orchestrator: flag -> emergency -> replay -> budget -> list of reminders -> deflection -> recall -> health gate -> fast path -> loop -> finish. */
+/** Coach turn orchestrator: flag -> emergency -> replay -> budget -> list of reminders or foods -> deflection -> recall -> health gate -> fast path -> loop -> finish. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateStructured } from "@/lib/ai/adapter";
 import { coachTurnPayload } from "@/lib/ai/gemini-payloads";
@@ -15,6 +15,7 @@ import { emergency, medicineReply, whoAnswers } from "@/lib/server/coach-turn/de
 import { answerEmergency, emergencyClock } from "@/lib/server/coach-turn/emergency";
 import { runFastPath } from "@/lib/server/coach-turn/fast-path";
 import { finish } from "@/lib/server/coach-turn/finish";
+import { readOutFoodLists } from "@/lib/server/coach-turn/food-list";
 import { recallHistory } from "@/lib/server/coach-turn/history-recall";
 import { readIntent } from "@/lib/server/coach-turn/intent";
 import { armTurn } from "@/lib/server/coach-turn/kit";
@@ -65,7 +66,7 @@ export async function runTurn(
   const opened = await openTurn(turn);
   if (opened.kind === "replay") return opened.response;
   const { turn: open, started } = opened;
-  const listed = await listReminders(open); if (listed) return finish(open, listed);
+  const listed = await listReminders(open) ?? await readOutFoodLists(open); if (listed) return finish(open, listed);
   const answers = await whoAnswers(open, started), medicine = answers === "lines";
   if (typeof answers !== "string") return finish(open, answers);
   const recalled = medicine ? null : await recallHistory(open, started, model); if (recalled) return finish(open, recalled);
