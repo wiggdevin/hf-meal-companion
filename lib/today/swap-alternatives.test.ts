@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Food } from "@/lib/foods";
 import type { RecipeRow } from "@/lib/recipes-client";
+import { STARTERS, starterFood } from "@/lib/foods/starter";
 import { swapAlternatives } from "./swap-alternatives";
 
 const target = { kcal: 685, protein: 45, carbs: 70, fat: 20 };
@@ -62,6 +63,26 @@ describe("account-owned swap alternatives", () => {
       const opts = swap({ slot: "meal-1", foods: { ...foods, chicken: { ...foods.chicken, status: "avoid" } } });
       expect([opts.some((r) => r.proteinKey === "chicken"), swap({ slot: "meal-1", target: { ...target, kcal: 0 } })])
         .toEqual([false, []]);
+    }],
+    ["offers every main food, also when two of them make a dish with one name", () => {
+      const pool = Object.fromEntries(([["lean", "Ground beef 90/10", 1], ["rich", "Ground beef 80/20", 2]] as const).map(([id, name, fat]) => [id, { ...make(id, "protein", { protein: 10, carbs: 0, fat }), name }]));
+      const opts = swap({ foods: { ...pool, rice: { ...foods.rice, name: "White rice" }, oil: { ...foods.oil, name: "Olive oil" } } });
+      expect([...new Set(opts.map((r) => r.proteinKey))].sort()).toEqual(["lean", "rich"]);
+      expect(new Set(opts.map((r) => r.name)).size).toBe(opts.length);
+    }],
+    ["says which main food it is when two of them have one menu word", () => {
+      for (const [a, b, said] of [["Ground beef", "Ground beef, lean", /\(lean\)$/], ["Chicken thigh without skin, roasted", "Chicken thigh with skin, roasted", /\(with(?:out)? skin\)$/]] as const) {
+        const pool = Object.fromEntries([a, b].map((name, i) => [`main-${i}`, { ...make(`main-${i}`, "protein", { protein: 10, carbs: 0, fat: 1 + i / 5 }), name }]));
+        const names = swap({ foods: { ...pool, rice: { ...foods.rice, name: "White rice" }, oil: { ...foods.oil, name: "Olive oil" } } }).map((r) => [r.proteinKey, r.name]);
+        expect([new Set(names.map(([key]) => key)).size, new Set(names.map(([, name]) => name)).size, names.some(([, name]) => said.test(name))], names.join(" / ")).toEqual([2, names.length, true]);
+      }
+    }],
+    ["never shows one title twice: whole eggs with egg whites are eggs, whichever leads the plate", () => {
+      const meatless = STARTERS.filter((s) => s.default && !/chicken|turkey|beef|salmon|tuna|cod|shrimp/.test(s.id)).map((s) => starterFood(s.id, "eats"));
+      for (const date of ["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]) {
+        const names = swap({ foods: Object.fromEntries(meatless.map((f) => [f.id, f])), clock: "08:00", date }).map((r) => r.name);
+        expect([names.length, new Set(names).size], names.join(" / ")).toEqual([8, 8]);
+      }
     }],
     ["deduplicates visually identical meals from duplicate Eats rows", () => {
       const opts = swap({ slot: "meal-1", foods: { ...foods, "tofu-copy": { ...foods.tofu, id: "tofu-copy" } } });
