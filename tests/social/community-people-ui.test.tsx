@@ -11,13 +11,14 @@ const post = (id: string, author = ben) => makePost({ id, caption: `Post ${id}`,
 const shown = () => screen.queryAllByRole("article").map((a) => a.getAttribute("data-post-id"));
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
-async function open() {
+async function open({ act, more = null }: { act?: () => Response | Promise<Response>; more?: string | null } = {}) {
   const me = makeMe(), self = makeAuthor({ publicProfileId: me.profile!.publicProfileId, handle: me.profile!.handle });
   const sent: string[] = [], asked: string[] = [];
   const spy = mockSocialFetch({
     feedGet: (url) => {
       const who = new URL(url, "http://x").searchParams.get("author");
-      if (who === "ben") return Response.json({ items: [post("ben-2"), post("ben-1")], nextCursor: null, person: ben });
+      if (who === "ben" && url.includes("cursor=")) return Response.json({ items: [post("ben-0")], nextCursor: null });
+      if (who === "ben") return Response.json({ items: [post("ben-2"), post("ben-1")], nextCursor: more, person: ben });
       if (who === self.handle) return Response.json({ items: [], nextCursor: null, person: self });
       if (who) return Response.json({ error: "profile_not_found", message: "This profile is not here any more." }, { status: 404 });
       return Response.json({ items: [post("one", makeAuthor({ publicProfileId: "prof-ana", handle: "ana" })), post("ben-2")], nextCursor: null });
@@ -26,10 +27,11 @@ async function open() {
   spy.mockImplementation(((real) => async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith("/api/social/profiles")) return real(input, init);
-    if (init?.method === "POST") { sent.push(`${url.split("/").at(-1)} ${JSON.parse(String(init.body)).action}`); return Response.json({ ok: true }); }
+    if (init?.method === "POST") { sent.push(`${url.split("/").at(-1)} ${JSON.parse(String(init.body)).action}`); return act ? act() : Response.json({ ok: true }); }
     const q = new URL(url, "http://x").searchParams.get("q") ?? "";
     asked.push(q);
-    return Response.json({ people: q === "zed" ? [] : [ben] });
+    if (q === "late") await new Promise((done) => setTimeout(done, 60));
+    return Response.json({ people: q === "zed" ? [] : [q === "late" ? { ...ben, displayName: "Late Answer" } : ben], more: q === "many" });
   })(spy.getMockImplementation()!));
   render(<CommunityWorkspace />);
   await waitFor(() => expect(shown()).toEqual(["one", "ben-2"]));
@@ -45,7 +47,9 @@ describe("a person's profile", () => {
     expect(card.textContent).toContain("Ben Cook");
     expect(card.textContent).toContain("Beans and bikes");
     expect(card.textContent).toContain("4 followers");
+    expect(document.activeElement).toBe(card);
     click("All posts");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "JADOS Community feed" })));
     await waitFor(() => expect(shown()).toEqual(["one", "ben-2"]));
     expect(screen.queryByRole("region", { name: "Profile of @ben" })).toBeNull();
   });
@@ -59,6 +63,40 @@ describe("a person's profile", () => {
     expect(card.getByText(/5 followers/)).toBeTruthy();
     expect(within(document.getElementById("post-ben-1")!).getByRole("button", { name: "Following" })).toBeTruthy();
     await waitFor(() => expect(sent).toEqual(["ben follow"]));
+    fireEvent.click(card.getByRole("button", { name: "Following" }));
+    await waitFor(() => expect(sent).toEqual(["ben follow", "ben unfollow"]));
+    expect(card.getByText(/4 followers/)).toBeTruthy();
+  });
+
+  it("takes the follow and the count back when it is refused", async () => {
+    await open({ act: () => Response.json({ error: "x", message: "No luck." }, { status: 503 }) });
+    click("Open the profile of @ben");
+    const card = within(await screen.findByRole("region", { name: "Profile of @ben" }));
+    fireEvent.click(await card.findByRole("button", { name: "Follow" }));
+    expect(await screen.findByText("No luck.")).toBeTruthy();
+    expect(card.getByRole("button", { name: "Follow" })).toBeTruthy();
+    expect(card.getByText(/4 followers/)).toBeTruthy();
+  });
+
+  it("keeps who it is when more posts load", async () => {
+    await open({ more: "next" });
+    click("Open the profile of @ben");
+    fireEvent.click(await screen.findByRole("button", { name: /Load more/ }));
+    await waitFor(() => expect(shown()).toEqual(["ben-2", "ben-1", "ben-0"]));
+    expect(screen.getByRole("region", { name: "Profile of @ben" }).textContent).toContain("Beans and bikes");
+  });
+
+  it("sends one block while the first is on its way, and does not say that there are no posts", async () => {
+    let answer: (res: Response) => void = () => {};
+    const { sent } = await open({ act: () => new Promise<Response>((done) => { answer = done; }) });
+    click("Open the profile of @ben");
+    const card = within(await screen.findByRole("region", { name: "Profile of @ben" }));
+    const button = await card.findByRole("button", { name: "Block" });
+    fireEvent.click(button); fireEvent.click(button);
+    await waitFor(() => expect(sent).toEqual(["ben block"]));
+    expect(screen.queryByText("No posts yet")).toBeNull();
+    answer(Response.json({ ok: true }));
+    expect(await screen.findByText("You blocked @ben.")).toBeTruthy();
   });
 
   it("blocks from the profile, goes back to the feed and offers Undo", async () => {
@@ -96,5 +134,20 @@ describe("Find people", () => {
     expect(await screen.findByRole("region", { name: "Profile of @ben" })).toBeTruthy();
     await waitFor(() => expect(shown()).toEqual(["ben-2", "ben-1"]));
     await waitFor(() => expect(screen.queryByRole("searchbox", { name: "Search people" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Profile of @ben" })));
+  });
+
+  it("drops an answer that is late, reads @ as nothing, and says when there are more", async () => {
+    const { asked } = await open();
+    click("Find people");
+    const field = await screen.findByRole("searchbox", { name: "Search people" });
+    fireEvent.change(field, { target: { value: "@" } });
+    expect(await screen.findByText("People you follow")).toBeTruthy();
+    fireEvent.change(field, { target: { value: "late" } });
+    await waitFor(() => expect(asked).toContain("late"));
+    fireEvent.change(field, { target: { value: "many" } });
+    expect(await screen.findByText("The closest members. Type more to find others.")).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 80));
+    expect(screen.queryByText("Late Answer")).toBeNull();
   });
 });

@@ -167,7 +167,7 @@ export const pushTo = <K, V>(m: Map<K, V[]>, k: K, v: V) => {
   const list = m.get(k);
   if (list) list.push(v); else m.set(k, [v]);
 };
-const assertOptIn = (c: OptInLookupCache) => { if (c.failed) throw fail503(OPTIN_ERR); };
+export const assertOptIn = (c: OptInLookupCache) => { if (c.failed) throw fail503(OPTIN_ERR); };
 export const runPaged = async <T>(fn: () => Promise<T>, msg: string): Promise<T> => {
   try { return await fn(); } catch { throw fail503(msg); }
 };
@@ -638,14 +638,17 @@ async function hydratePosts(admin: SupabaseClient, rows: readonly SocialPostDbRo
   });
   return options.signMedia ? attachSignedUrls(admin, views, new Map(rows.map((r) => [r.id, r]))) : views;
 }
-/** The posts behind these ids that the viewer may see: published, from a visible author, with no block on either side. */
-export async function readVisiblePosts(admin: SupabaseClient, viewerId: string, ids: readonly string[]): Promise<SocialPostView[]> {
+/** The posts behind these ids that the viewer may see: published, from a visible author, with no block on either side.
+ *  `authors` are people that this viewer may see, when all posts are theirs. */
+export async function readVisiblePosts(admin: SupabaseClient, viewerId: string, ids: readonly string[], authors?: Map<string, SocialProfilePublic>,
+): Promise<SocialPostView[]> {
   const [rows, blocked] = await Promise.all([
     socByKeys<SocialPostDbRow>(admin, "posts", ids, (q, b) => q.select(POST_COLS as "*").in("id", b).eq("status", "published"), "Could not load posts."),
     getMutualBlockedIds(admin, viewerId),
   ]);
   const cache = createOptInCache();
-  const posts = await hydratePosts(admin, rows.filter((r) => !blocked.has(r.author_profile_id)), viewerId, { signMedia: true, cache });
+  const posts = await hydratePosts(admin, rows.filter((r) => !blocked.has(r.author_profile_id)), viewerId,
+    { signMedia: true, cache, prehydratedProfiles: authors });
   assertOptIn(cache);
   return posts;
 }

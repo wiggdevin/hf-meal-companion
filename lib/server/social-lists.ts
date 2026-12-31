@@ -1,9 +1,9 @@
 /** A member's own lists (saved, liked, hidden, blocked), and the people of Community: one person's posts, a search, a follow. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
-import { blockProfile, createOptInCache, fail404, followProfile, getMutualBlockedIds, getViewerFollowedIds, hydrateProfiles,
+import { assertOptIn, blockProfile, createOptInCache, fail404, followProfile, getMutualBlockedIds, getViewerFollowedIds, hydrateProfiles,
   loadVisibleHandle, mustData, mustOk, readVisiblePosts, resolveVisibleProfileIdsStrict, soc, socAll, socByKeys } from "@/lib/server/social-store";
-import type { BlockedPerson, SocialPostView, SocialProfilePublic } from "@/lib/social/types";
+import type { BlockedPerson, FoundPerson, SocialPostView, SocialProfilePublic } from "@/lib/social/types";
 
 const MARKS = { saved: "save_recipe", liked: "like", hidden: "not_interested" } as const;
 export type PostList = keyof typeof MARKS;
@@ -24,14 +24,15 @@ const newestFirst = (a: Place, b: Place): number =>
   Date.parse(b.created_at) - Date.parse(a.created_at) || (a.post_id < b.post_id ? 1 : a.post_id > b.post_id ? -1 : 0);
 
 /** One page of the posts at these places, newest place first. A post that this viewer may not see takes no room on it. */
-async function pageOf(admin: SupabaseClient, viewerId: string, places: readonly Place[], cursor: string | undefined, limit: number): Promise<Page> {
+async function pageOf(admin: SupabaseClient, viewerId: string, places: readonly Place[], cursor: string | undefined, limit: number,
+  author?: SocialProfilePublic): Promise<Page> {
   const after = cursor ? readCursor(cursor) : null;
   const marks = places.filter((r) => !after || newestFirst(after, r) < 0).sort(newestFirst);
-  const items: SocialPostView[] = [];
+  const items: SocialPostView[] = [], known = author && new Map([[author.publicProfileId, author]]);
   let read = 0;
   while (items.length < limit && read < marks.length) {
     const batch = marks.slice(read, read + limit);
-    const posts = new Map((await readVisiblePosts(admin, viewerId, batch.map((m) => m.post_id))).map((p) => [p.id, p]));
+    const posts = new Map((await readVisiblePosts(admin, viewerId, batch.map((m) => m.post_id), known)).map((p) => [p.id, p]));
     for (const mark of batch) {
       if (items.length === limit) break;
       read += 1;
@@ -61,7 +62,8 @@ const findPerson = async (admin: SupabaseClient, viewerId: string, handle: strin
   return row.public_profile_id;
 };
 async function readPerson(admin: SupabaseClient, viewerId: string, id: string): Promise<SocialProfilePublic> {
-  const person = (await hydrateProfiles(admin, [id], viewerId)).get(id);
+  const cache = createOptInCache(), person = (await hydrateProfiles(admin, [id], viewerId, cache)).get(id);
+  assertOptIn(cache);
   if (!person) throw noPerson();
   return person;
 }
@@ -75,38 +77,65 @@ export async function listPostsOf(
     socAll<{ id: string; created_at: string }>(admin, "posts", (q) =>
       q.select("id,created_at").eq("author_profile_id", id).eq("status", "published").order("id"), "Could not load posts."),
     readMarks(admin, viewerId, ["report", "not_interested"]),
-    cursor ? undefined : readPerson(admin, viewerId, id),
+    readPerson(admin, viewerId, id),
   ]);
   const gone = new Set(away.map((r) => r.post_id));
   const places = posts.filter((p) => !gone.has(p.id)).map((p) => ({ post_id: p.id, created_at: p.created_at }));
-  return { ...await pageOf(admin, viewerId, places, cursor, limit), ...(person && { person }) };
+  return { ...await pageOf(admin, viewerId, places, cursor, limit, person), ...(!cursor && { person }) };
 }
 
-const MOST_PEOPLE = 20;
-/** People by handle or name, or the ones the viewer follows when nothing is typed. The viewer and blocked people are left out. */
-export async function findPeople(admin: SupabaseClient, viewerId: string, typed: string): Promise<SocialProfilePublic[]> {
-  const q = typed.trim().replace(/^@/, "").toLowerCase(), like = q.replace(/[\\%_]/g, "\\$&");
-  type Row = { public_profile_id: string; handle: string };
-  const named = async (column: "handle" | "display_name", pattern: string) => (await mustData(soc(admin, "profiles")
-    .select("public_profile_id,handle").eq("is_active", true).eq("is_adult", true).ilike(column, pattern).order("handle").limit(100),
-    "Could not search for people.") ?? []) as Row[];
-  const [blocked, rows] = await Promise.all([
-    getMutualBlockedIds(admin, viewerId),
-    q ? Promise.all([named("handle", `${like}%`), named("display_name", `%${like}%`)]).then((r) => r.flat())
-      : getViewerFollowedIds(admin, viewerId).then((ids) => [...ids].map((id) => ({ public_profile_id: id, handle: "" }))),
-  ]);
-  const ids = [...new Set(rows.map((r) => r.public_profile_id))].filter((id) => id !== viewerId && !blocked.has(id));
-  const visible = await resolveVisibleProfileIdsStrict(admin, ids);
-  const people = await hydrateProfiles(admin, ids.filter((id) => visible.has(id)).slice(0, q ? MOST_PEOPLE : 200), viewerId);
-  // The typed handle itself, then handles that start with it, then names.
-  const rank = (p: SocialProfilePublic) => (p.handle === q ? 0 : p.handle.startsWith(q) ? 1 : 2);
-  return [...people.values()].sort((a, b) => rank(a) - rank(b) || a.handle.localeCompare(b.handle));
+const MOST_PEOPLE = 20, MOST_FOLLOWED = 200, ROWS = 100, MOST_ROUNDS = 5;
+type PersonRow = { public_profile_id: string; handle: string; display_name: string; city: string | null };
+const PERSON_COLS = "public_profile_id,handle,display_name,city";
+/** People by handle or name, or the ones the viewer follows when nothing is typed. The viewer and blocked people are left out.
+ *  `more` says that this is not everybody. */
+export async function findPeople(admin: SupabaseClient, viewerId: string, typed: string): Promise<{ people: FoundPerson[]; more: boolean }> {
+  const q = typed.trim().replace(/^@/, "").toLowerCase();
+  const [blocked, followed] = await Promise.all([getMutualBlockedIds(admin, viewerId), getViewerFollowedIds(admin, viewerId)]);
+  const cache = createOptInCache(), seen = new Set([viewerId, ...blocked]), found: PersonRow[] = [];
+  const keep = async (rows: readonly PersonRow[]) => {
+    const fresh = rows.filter((r) => !seen.has(r.public_profile_id) && seen.add(r.public_profile_id));
+    const visible = await resolveVisibleProfileIdsStrict(admin, fresh.map((r) => r.public_profile_id), cache);
+    found.push(...fresh.filter((r) => visible.has(r.public_profile_id)));
+  };
+  let more = false;
+  if (!q) {
+    await keep(await socByKeys<PersonRow>(admin, "profiles", [...followed],
+      (query, b) => query.select(PERSON_COLS).in("public_profile_id", b), "Could not load the people you follow."));
+  } else {
+    // PostgREST reads * as %, also behind a backslash. So the database takes any letter there, and the text is compared again here.
+    const like = q.replace(/[\\%_]/g, "\\$&").replace(/\*/g, "_");
+    const fits = (r: PersonRow) => !q.includes("*") || r.handle.startsWith(q) || r.display_name.toLowerCase().includes(q);
+    let open: ["handle" | "display_name", string][] = [["display_name", like], ["handle", `${like}%`], ["display_name", `%${like}%`]];
+    for (let from = 0; open.length && from < MOST_ROUNDS * ROWS && found.length <= MOST_PEOPLE; from += ROWS) {
+      const pages = await Promise.all(open.map(async ([column, pattern]) => (await mustData(soc(admin, "profiles").select(PERSON_COLS)
+        .eq("is_active", true).eq("is_adult", true).ilike(column, pattern).order("handle").range(from, from + ROWS - 1),
+        "Could not search for people.") ?? []) as PersonRow[]));
+      await keep(pages.flat().filter(fits));
+      open = open.filter((_, i) => pages[i].length === ROWS);
+    }
+    more = open.length > 0;
+  }
+  // The typed handle or name itself, then handles that start with it, then names.
+  const rank = (r: PersonRow) => (r.handle === q ? 0 : r.display_name.toLowerCase() === q ? 1 : r.handle.startsWith(q) ? 2 : 3);
+  found.sort((a, b) => rank(a) - rank(b) || a.handle.localeCompare(b.handle));
+  const most = q ? MOST_PEOPLE : MOST_FOLLOWED;
+  return {
+    people: found.slice(0, most).map((r) => ({ publicProfileId: r.public_profile_id, handle: r.handle, displayName: r.display_name,
+      city: r.city, isFollowing: followed.has(r.public_profile_id) })),
+    more: more || found.length > most,
+  };
 }
 
 export type PersonAction = "follow" | "unfollow" | "block";
 /** The same as from a post, for a person whose posts are not at hand. */
 export async function actOnPerson(admin: SupabaseClient, viewerId: string, handle: string, action: PersonAction): Promise<{ ok: true; profileId: string }> {
-  const id = await findPerson(admin, viewerId, handle);
+  const id = await findPerson(admin, viewerId, handle).catch(async (gone) => {
+    // The answer to the first block can get lost, so the member may block again. That tells them nothing new.
+    const own = action === "block" ? (await listBlockedPeople(admin, viewerId)).find((p) => p.handle === handle.trim().toLowerCase()) : undefined;
+    if (!own) throw gone;
+    return own.publicProfileId;
+  });
   if (action === "block") await blockProfile(admin, viewerId, id);
   else await followProfile(admin, viewerId, id, action === "follow");
   return { ok: true, profileId: id };

@@ -389,9 +389,10 @@ export default function CommunityWorkspace() {
   }));
   const follow = (author: SocialProfilePublic, send: (action: "follow" | "unfollow") => Promise<unknown>) => {
     const next = !author.isFollowing;
-    const set = (v: boolean) => setFollowing(author.publicProfileId, v);
+    const set = (v: boolean) => setFollowing(author.publicProfileId, v), epoch = feedEpochRef.current;
     void runOpt(
-      () => set(next), () => thenCount(next ? send("follow") : shifting(send("unfollow"))),
+      // A profile that was opened before the answer was read without the follow.
+      () => set(next), () => thenCount(next ? send("follow") : shifting(send("unfollow"))).then(() => { if (feedEpochRef.current !== epoch) set(next); }),
       () => set(!next), "Could not update follow status.",
     );
   };
@@ -464,9 +465,13 @@ export default function CommunityWorkspace() {
     updateFilter({ section: "feed", list: filter.list, person: filter.person });
     focusPost(post.id, true);
   };
+  /** The control that was pressed is gone in the next view, so the keyboard goes to the top of that view. */
+  const focusView = () => requestAnimationFrame(() =>
+    (document.getElementById("community-person") ?? document.getElementById("community-feed"))?.focus({ preventScroll: true }));
   const openPerson = (person: string) => {
-    setSheet(null); setShowProfile(false); updateFilter({ section: "feed", person }); scrollTop();
+    setSheet(null); setShowProfile(false); updateFilter({ section: "feed", person }); scrollTop(); focusView();
   };
+  const allPosts = () => { updateFilter({}); focusView(); };
   const getEpoch = useCallback(() => epochRef.current, []);
   const skeleton = (
     <div className="flex flex-col gap-3 px-4" role="status" aria-label="Loading posts"><div className="community-skeleton-hero" /></div>
@@ -549,7 +554,11 @@ export default function CommunityWorkspace() {
               <ProfilePanel
                 key={sessionEpoch} me={me} circles={circles}
                 // Tribe, city and circles also set the order of the feed.
-                onSaved={(u) => { if (getEpoch() === sessionEpoch) { shiftRef.current += 1; applyMe(u); } }}
+                onSaved={(u) => {
+                  if (getEpoch() !== sessionEpoch) return;
+                  shiftRef.current += 1; applyMe(u);
+                  if (u.profile) setFeed((f) => (f.person?.publicProfileId === u.profile!.publicProfileId ? { ...f, person: u.profile } : f));
+                }}
                 onCircleToggled={(id, joined) => {
                   shiftRef.current += 1;
                   setCircles((p) => p.map((c) => (c.id === id ? { ...c, joined } : c)));
@@ -601,7 +610,7 @@ export default function CommunityWorkspace() {
             ) : (
               <>
                 <div
-                  className="flex snap-y snap-mandatory flex-col overflow-y-auto"
+                  id="community-feed" role="region" tabIndex={-1} className="flex snap-y snap-mandatory flex-col overflow-y-auto outline-none"
                   data-testid="community-feed" aria-label="JADOS Community feed"
                 >
                   {filter.list ? (
@@ -609,12 +618,13 @@ export default function CommunityWorkspace() {
                       {LISTS.map((l) => (
                         <Chip key={l.id} selected={filter.list === l.id} onClick={() => updateFilter({ list: l.id })}>{l.label}</Chip>
                       ))}
-                      <Button variant="ghost" size="md" className="ml-auto" onClick={() => updateFilter({})}>All posts</Button>
+                      <Button variant="ghost" size="md" className="ml-auto" onClick={allPosts}>All posts</Button>
                     </div>
                   ) : filter.person ? (
                     <PersonHeader
                       handle={filter.person} person={feed.person} isSelf={feed.person?.publicProfileId === me.profile?.publicProfileId}
-                      onBack={() => updateFilter({})} onFollow={(p) => follow(p, (action) => actOnPerson(p.handle, action))}
+                      blocking={blocked.some((b) => b.publicProfileId === feed.person?.publicProfileId)}
+                      onBack={allPosts} onFollow={(p) => follow(p, (action) => actOnPerson(p.handle, action))}
                       onMessage={(p) => setSheet({ kind: "dm", post: null, recipient: p })}
                       onReport={(p) => setSheet({
                         kind: "report", target: { targetKind: "profile", targetId: p.publicProfileId, label: `@${p.handle}` },
@@ -654,7 +664,7 @@ export default function CommunityWorkspace() {
                   )}
                   {visiblePosts.length === 0 && (feedLoading ? skeleton : list ? (
                     <EmptyState title="Nothing here yet" body={list.empty} />
-                  ) : filter.person ? feed.person && (
+                  ) : filter.person ? feed.person && !blocked.some((b) => b.publicProfileId === feed.person?.publicProfileId) && (
                     <EmptyState title="No posts yet" body={`Posts by @${filter.person} show here.`} />
                   ) : (
                     <EmptyState

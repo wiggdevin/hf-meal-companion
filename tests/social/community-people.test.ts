@@ -27,9 +27,21 @@ const page = async (query: string): Promise<Page & { status: number }> => {
   return { status: res.status, ...(await res.json() as Page) };
 };
 const numbers = (p: Page) => p.items.map((x) => Number(x.id.slice(-12)));
-const find = async (q: string) => {
+const search = async (q: string) => {
   const res = await profilesRoute.GET(req(`http://localhost/api/social/profiles?q=${encodeURIComponent(q)}`));
-  return ((await res.json() as { people: Person[] }).people).map((p) => p.handle);
+  return { status: res.status, ...(await res.json() as { people: Person[]; more: boolean }) };
+};
+const find = async (q: string) => (await search(q)).people.map((p) => p.handle);
+/** More accounts than one page of the search holds. */
+const crowd = (count: number, handle: (n: number) => string, displayName: string, more = {}) => {
+  for (let n = 100; n < 100 + count; n += 1) {
+    seedAccount(state.db!, { userId: `90000000-0000-4000-8000-000000000${n}`, profileId: `90000000-0000-4000-9000-000000000${n}`, handle: handle(n), displayName, birthDate: "1991-04-12", ...more });
+  }
+};
+/** Fails the reads of one table, from the given one on. */
+const failRead = (key: string, nth: number) => {
+  let seen = 0;
+  state.db!.setOnQuery((query) => query.mode === "select" && query.key === key && (seen += 1) >= nth ? { data: null, error: { message: "down" } } : undefined);
 };
 const act = (handle: string, action: string) =>
   personRoute.POST(req(`http://localhost/api/social/profiles/${handle}`, "POST", { action }), handleParam(handle));
@@ -66,6 +78,22 @@ describe("GET /api/social/feed?author=", () => {
     expect(second.person).toBeUndefined();
   });
 
+  it("loses and repeats no post when many are from the same moment", async () => {
+    for (const p of table("social.posts")) p.created_at = "2026-12-01T00:00:00.000Z";
+    const got: number[] = [];
+    for (let cursor: string | null = ""; cursor !== null;) {
+      const next: Page = await page(`author=ann_eats&limit=2${cursor && `&cursor=${cursor}`}`);
+      got.push(...numbers(next)); cursor = next.nextCursor;
+    }
+    expect(got).toEqual([9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  });
+
+  it("says that it could not look, not that the person is gone", async () => {
+    table("social.follows").push({ follower_profile_id: prof(CAT), following_profile_id: prof(ANN) });
+    failRead("public.social_accounts", 3);
+    expect((await page("author=ann_eats")).status).toBe(503);
+  });
+
   it("shows a member their own posts", async () => {
     state.user = uid(CAT);
     const own = await page("author=cat_100");
@@ -93,6 +121,47 @@ describe("GET /api/social/profiles", () => {
     expect(await find("%")).toEqual(["cat_100"]);
     expect(await find("ann_")).toEqual(["ann_eats"]);
     expect(await find("a,b)")).toEqual([]);
+    expect(await find("*")).toEqual([]);
+    expect(await find("a*n")).toEqual([]);
+    expect(await find("\\")).toEqual([]);
+    table("social.profiles").find((p) => p.public_profile_id === prof(CAT))!.display_name = "J*anna \\o/";
+    expect(await find("j*a")).toEqual(["cat_100"]);
+    expect(await find("\\o")).toEqual(["cat_100"]);
+  });
+
+  it("finds a person behind more than a page of people who left", async () => {
+    crowd(105, (n) => `aaa_${n}`, "Zoe Hill", { socialOptedIn: false });
+    seedAccount(state.db!, { userId: uid(7), profileId: prof(7), handle: "zz_top", displayName: "Zoe Hill", birthDate: "1991-04-12" });
+    expect(await search("zoe hi")).toMatchObject({ people: [{ handle: "zz_top" }], more: false });
+  });
+
+  it("puts an exact name before handles that only start with it, and says when there are more", async () => {
+    crowd(25, (n) => `sam_${n}`, "Someone");
+    seedAccount(state.db!, { userId: uid(7), profileId: prof(7), handle: "zed_200", displayName: "Sam", birthDate: "1991-04-12" });
+    const res = await search("sam");
+    expect(res.people).toHaveLength(20);
+    expect(res.people.slice(0, 3).map((p) => p.handle)).toEqual(["zed_200", "sam_100", "sam_101"]);
+    expect(res.more).toBe(true);
+  });
+
+  it("lists the followed people by handle, 200 at most, and says when there are more", async () => {
+    crowd(205, (n) => `fan_${n}`, "Someone");
+    for (const p of table("social.profiles")) if (String(p.handle).startsWith("fan_")) table("social.follows").push({ follower_profile_id: prof(BEN), following_profile_id: p.public_profile_id });
+    const res = await search("");
+    expect([res.people.length, res.people[0].handle, res.people[199].handle, res.more]).toEqual([200, "fan_100", "fan_299", true]);
+  });
+
+  it("does not read the followers of the people it finds", async () => {
+    const reads: string[] = [];
+    state.db!.setOnQuery(({ mode, key }) => { if (mode === "select") reads.push(key); return undefined; });
+    await find("ann");
+    expect(reads.filter((key) => key === "social.follows")).toHaveLength(1);
+    expect(reads.length).toBeLessThan(13);
+  });
+
+  it("says that it could not look, not that nobody is there", async () => {
+    failRead("public.social_accounts", 2);
+    expect((await search("ann")).status).toBe(503);
   });
 
   it("leaves out the viewer and a block on either side", async () => {
@@ -126,6 +195,17 @@ describe("POST /api/social/profiles/[handle]", () => {
     expect(table("social.follows")).toEqual([{ follower_profile_id: prof(CAT), following_profile_id: prof(ANN) }]);
     expect((await page("author=ann_eats")).status).toBe(404);
     expect((await act("ann_eats", "follow")).status).toBe(404);
+    // The first answer can get lost, so blocking again is fine. Someone who blocked the viewer stays out of reach.
+    expect((await act("ann_eats", "block")).status).toBe(200);
+    expect(table("social.blocks")).toHaveLength(1);
+    block(ANNA, BEN);
+    expect((await act("anna", "block")).status).toBe(404);
+  });
+
+  it("stops a flood of searches and of actions", async () => {
+    const last = async (send: () => Promise<{ status: number }>) => { let status = 0; for (let n = 0; n < 61; n += 1) status = (await send()).status; return status; };
+    expect(await last(() => search("zed"))).toBe(429);
+    expect(await last(() => act("anna", "follow"))).toBe(429);
   });
 
   it("refuses the member's own profile, someone who is not there and an unknown action", async () => {

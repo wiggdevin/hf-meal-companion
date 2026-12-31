@@ -6,21 +6,21 @@ import Sheet from "@/components/Sheet";
 import { findPeople, socialErrMsg } from "@/components/social/social-client";
 import Notice from "@/components/ui/Notice";
 import SearchField from "@/components/ui/SearchField";
-import type { SocialProfilePublic } from "@/lib/social/types";
+import type { FoundPerson } from "@/lib/social/types";
 
 const TYPING_MS = 250;
-type Found = { q: string; people: SocialProfilePublic[]; error: string | null };
+type Found = { q: string; people: FoundPerson[]; more?: boolean; error: string | null };
 
 export default function FindPeopleSheet({ onOpen, onClose }: { onOpen: (handle: string) => void; onClose: () => void }) {
   const [typed, setTyped] = useState("");
   const [found, setFound] = useState<Found | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const q = typed.trim();
+  const q = typed.trim().replace(/^@/, "");
 
   useEffect(() => {
     let live = true;
     const wait = setTimeout(() => {
-      findPeople(q).then((r) => { if (live) setFound({ q, people: r.people, error: null }); })
+      findPeople(q).then((r) => { if (live) setFound({ q, people: r.people, more: r.more, error: null }); })
         .catch((c) => { if (live) setFound({ q, people: [], error: socialErrMsg(c, "Could not search for people.") }); });
     }, q ? TYPING_MS : 0);
     return () => { live = false; clearTimeout(wait); };
@@ -36,7 +36,9 @@ export default function FindPeopleSheet({ onOpen, onClose }: { onOpen: (handle: 
         {!found?.error && (
           <p className="m-0 text-caption text-muted" role="status">
             {!found || (!settled && !found.people.length) ? "Loading…"
-              : found.people.length ? (found.q ? "Members" : "People you follow")
+              : found.people.length ? (found.q
+                ? (found.more ? "The closest members. Type more to find others." : "Members")
+                : (found.more ? `The first ${found.people.length} people you follow. Search to find the others.` : "People you follow"))
                 : found.q ? `Nobody found for "${found.q}".` : "You do not follow anyone yet. Search for a handle or a name."}
           </p>
         )}
