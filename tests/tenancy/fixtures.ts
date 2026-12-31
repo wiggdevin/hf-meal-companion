@@ -91,6 +91,7 @@ const DEFS: Record<string, Def> = {
     return mk(t, { household_id, user_id: o }, {}, { joined_at: TS41 }, { user_id: o });
   }),
   calendar_connections: own({ oauth: "sealed" }, { lost_at: TS }),
+  calendar_feeds: key(() => ({}), () => ({ token_hash: hex() }), { show_names: true }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),
   change_log: key(() => ({ seq: randSeq() }), { entity: "water_log", entity_key: "tenancy", rev: 1, op: "create" }, { rev: 2 }),

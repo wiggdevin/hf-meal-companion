@@ -24,8 +24,8 @@ and never admits, excludes or changes a safety verdict (`tests/meals/ranking-bou
 - Build the prior from CCHS Nutrition (Day 1 recalls, adults), mapped to the Canadian Nutrient
   File (CNF) through a crosswalk like the FNDDS one in W1b.
 - Same artifact shape, same `n_eff >= 30` floor, own manifest and hash. Only an account whose
-  stored `country_code = 'CA'` reads it; no or another country is neutral. **Reading `CA` today
-  needs an owner ruling**, because the W5 rule gives only `US` a prior.
+  stored `country_code = 'CA'` reads it; another country is neutral, and no country reads the U.S. prior. **Reading `CA` today
+  needs an owner ruling**, because the W5 rule gives only `US` (or no country) a prior.
 - A province split would need a region field, which AGENTS.md rules out. It is **not proposed**
   here: it needs its own owner ruling first, and without one only the national root is used.
 

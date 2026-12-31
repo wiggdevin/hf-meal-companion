@@ -3,7 +3,7 @@ import type { RecipeIngredient } from "@/lib/recipe-catalog/types";
 import { RECIPE_SLOT } from "@/lib/shopping/labels";
 import { withoutAmount } from "@/lib/shopping/quick-add";
 import type { ShoppingLine, ShoppingSource } from "@/lib/shopping/types";
-import { foodRecord, isShopFood, listNote, noteOf, unitOf, weekFoods, weekKey, type HomeStock, type PlannedPart, type WeekFood } from "@/lib/shopping/week/foods";
+import { foodRecord, isAppsRow, isShopFood, listNote, noteOf, unitOf, weekFoods, weekKey, type HomeStock, type PlannedPart, type WeekFood } from "@/lib/shopping/week/foods";
 
 export type RecipeItem = Pick<RecipeIngredient, "seq" | "name" | "quantity" | "unit" | "grams" | "state" | "purchaseGrams" | "purchaseConversionStatus">
   & Partial<Pick<RecipeIngredient, "foodRefId" | "foodDbId" | "catalogFoodRevisionId">>;
@@ -46,10 +46,9 @@ export const askedOn = (row: Pick<ShoppingLine, "sources">, need: Pick<RecipeNee
 const SOURCES_MAX = 200;
 /** A row once the recipe's need is on it too. Null when it says an amount that the app did not work out from meals: the person's own, or one of a plan. That one is not the app's to change. */
 export function withNeed(row: Pick<ShoppingLine, "origin" | "name" | "note" | "needGrams" | "buyGrams" | "sources">, need: Pick<RecipeNeed, "name" | "sources">, metric: boolean): Pick<ShoppingLine, "note" | "sources"> | null {
-  if (row.origin !== "manual" || row.needGrams !== null || row.buyGrams !== null) return null;
-  const name = row.name.trim(), own = row.note?.trim() ? row.note : null;
+  if (!isAppsRow(row)) return null;
+  const name = row.name.trim();
   if (name.toLowerCase() !== need.name.trim().toLowerCase() && (/\d/.test(name) || withoutAmount(name) !== name)) return null;
-  if (row.sources.length ? own === null || ![true, false].some((m) => noteOf(row.sources, m) === own) : own !== null) return null;
   const sources = together(row.sources, need.sources), note = noteOf(sources, metric);
   return note === null || sources.length > SOURCES_MAX ? null : { note, sources };
 }

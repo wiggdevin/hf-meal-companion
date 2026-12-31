@@ -17,7 +17,7 @@ import { errName, queryData, queryRows } from "@/lib/server/log-shared";
 import { deleteMedia, draftIdFromPath, MEDIA_BUCKET, ownedObjectKey } from "@/lib/server/media";
 import { loadSuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { logCommitPolicyIssues, RULES_UNREADABLE_MESSAGE } from "@/lib/coach/log-policy";
-import { normalizePreferenceFlags, type PreferenceFlag } from "@/lib/profile/onboarding-state";
+import { readDietFlags } from "@/lib/profile/stored-diet-flags";
 import { getProfile } from "@/lib/server/constraints";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 
@@ -106,15 +106,13 @@ async function loadCallerProfile(client: SupabaseClient, userId: string): Promis
     return { profile: (await getProfile(client, userId)).profile, profileRulesReadable: false };
   }
 }
-/** Null means unreadable (error or malformed flags), never "no diet preferences". */
-async function loadCallerPreferenceFlags(client: SupabaseClient): Promise<readonly PreferenceFlag[] | null> {
+/** Not `readable` never means "no diet choices": the ones that can still be read go on blocking. */
+async function loadCallerPreferenceFlags(client: SupabaseClient): Promise<ReturnType<typeof readDietFlags>> {
   try {
     const { data, error } = await client.from("user_settings").select("diet_prefs").maybeSingle();
-    if (error) return null;
-    const raw = (data as { diet_prefs?: { flags?: unknown } } | null)?.diet_prefs?.flags;
-    if (raw !== undefined && raw !== null && (!Array.isArray(raw) || raw.some((f) => typeof f !== "string"))) return null;
-    return normalizePreferenceFlags(Array.isArray(raw) ? raw : []);
-  } catch { return null; }
+    if (!error) return readDietFlags((data as { diet_prefs?: unknown } | null)?.diet_prefs);
+  } catch { /* unread */ }
+  return { flags: [], readable: false };
 }
 async function policyIssues(client: SupabaseClient, userId: string, req: LogCommitRequest, label: LabelFoodInput | null) {
   const { profile, profileRulesReadable } = await loadCallerProfile(client, userId);
@@ -125,15 +123,15 @@ async function policyIssues(client: SupabaseClient, userId: string, req: LogComm
     macros: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, verdict: "unverified" as const,
   })), { needsNoCook: false, facets: profileRuleFacets(profile.profileRules) });
   const ready = facetEvidence.status === "ready";
-  const fallbackFlags = ready ? [] : await loadCallerPreferenceFlags(client);
+  const fallback = ready ? { flags: [], readable: true } : await loadCallerPreferenceFlags(client);
   // The facet facts carry no Avoid marks of their own, so the ones found here go on the avoid list they cannot override.
   const marked = evidence.flatMap((item) => item.onAvoidList && item.foodRefId ? [item.foodRefId] : []);
   const issues = logCommitPolicyIssues({ ...profile, avoid_food_ref_ids: [...profile.avoid_food_ref_ids, ...marked] }, req.items,
-    ready ? evidence : evidence.map((item) => ({ ...item, preferenceFlags: fallbackFlags ?? [] })), facetEvidence);
+    ready ? evidence : evidence.map((item) => ({ ...item, preferenceFlags: fallback.flags })), facetEvidence);
   return [...issues,
     ...evidence.flatMap((item, index) => item.avoidUnread ? [{ path: `items.${index}`, message: RULES_UNREADABLE_MESSAGE }] : [])
       .filter((m) => !issues.some((i) => i.path === m.path && i.message === m.message)),
-    ...(!ready && fallbackFlags === null ? req.items.map((_, index) => ({ path: `items.${index}`, message: RULES_UNREADABLE_MESSAGE }))
+    ...(!fallback.readable ? req.items.map((_, index) => ({ path: `items.${index}`, message: RULES_UNREADABLE_MESSAGE }))
       .filter((m) => !issues.some((i) => i.path === m.path && i.message === m.message)) : []),
     ...(profileRulesReadable ? [] : req.items.map((_, index) => ({ path: `items.${index}`, message: PROFILE_RULES_UNREADABLE })))];
 }

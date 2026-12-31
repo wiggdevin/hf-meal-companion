@@ -6,6 +6,7 @@ import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { holdLogIntent } from "@/lib/log/held-log-intent";
 import { parseLogIntent } from "@/lib/log/log-intent";
 import { withFragment } from "@/lib/return-fragment";
+import { holdClub } from "@/lib/social/held-club";
 import { holdInvite } from "@/lib/training/held-invite";
 import { withoutInvite } from "@/lib/training/limits";
 import { browserClient } from "@/lib/supabase/client";
@@ -135,6 +136,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       holdLogIntentAcross(dest, pathname, window.location.search);
       const opened = openedRef.current; openedRef.current = null;
       if (pathname === "/train" && (opened || dest === "/onboarding")) holdInvite(currentAccountOrNull(), new URLSearchParams(opened ?? window.location.search).get("coach"));
+      if (pathname === "/community" && dest === "/onboarding") holdClub(currentAccountOrNull(), window.location.search);
       if (dest) router.replace(dest);
     };
     const offline = () => navigator.onLine === false;

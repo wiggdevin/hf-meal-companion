@@ -29,9 +29,9 @@ function floatingDateTime(d: Date, minutes: number): string {
   const m = ((minutes % 1440) + 1440) % 1440;
   return `${dateStamp(day)}T${pad2(Math.floor(m / 60))}${pad2(m % 60)}00`;
 }
-const utcDateTime = (d: Date) =>
+export const utcDateTime = (d: Date) =>
   `${dateStamp(d)}T${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}${pad2(d.getUTCSeconds())}Z`;
-const escapeText = (value: string) =>
+export const escapeText = (value: string) =>
   value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 /** No Node Buffer here: for one use, the browser build ships a 23 KB copy of it. */
 const utf8 = new TextEncoder(), text = new TextDecoder("utf-8", { ignoreBOM: true });
@@ -48,8 +48,12 @@ export function foldLine(line: string): string {
   }
   return chunks.join("\r\n ");
 }
-const head = (kind: string) => ["BEGIN:VCALENDAR", "VERSION:2.0", `PRODID:-//${APP_NAME}//${kind}//EN`, "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
-const file = (lines: string[]) => [...lines, "END:VCALENDAR"].map(foldLine).join("\r\n") + "\r\n";
+export const head = (kind: string) => ["BEGIN:VCALENDAR", "VERSION:2.0", `PRODID:-//${APP_NAME}//${kind}//EN`, "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+export const file = (lines: string[]) => [...lines, "END:VCALENDAR"].map(foldLine).join("\r\n") + "\r\n";
+/** When a meal is. It names no time zone, so it stays at its hour for somebody who travels, and when the clocks change. */
+export const mealWhen = (day: Date, time: string): string[] => [`DTSTART:${floatingDateTime(day, parseTime(time))}`,
+  `DTEND:${floatingDateTime(day, parseTime(time) + EVENT_DURATION_MINUTES)}`];
+export const mealAlarm = (summary: string): string[] => ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${summary}`, `TRIGGER:-PT${ALARM_LEAD_MINUTES}M`, "END:VALARM"];
 export function generateMealPlanIcs(options: IcsGenerationOptions = {}): string {
   const dtstamp = utcDateTime(options.now ?? new Date());
   const anchor = anchorDateFor(BYDAY);
@@ -59,16 +63,13 @@ export function generateMealPlanIcs(options: IcsGenerationOptions = {}): string 
     mealsPerDay: options.mealsPerDay, activeTargetProfile: options.activeTargetProfile,
   });
   slots.forEach(({ slot, time }, index) => {
-    const startMinutes = parseTime(time);
     const summary = escapeText(`Meal ${index + 1}`);
     lines.push(
       "BEGIN:VEVENT", `UID:${slot}@meal-companion.local`, `DTSTAMP:${dtstamp}`,
-      `DTSTART:${floatingDateTime(anchor, startMinutes)}`,
-      `DTEND:${floatingDateTime(anchor, startMinutes + EVENT_DURATION_MINUTES)}`,
+      ...mealWhen(anchor, time),
       `RRULE:FREQ=WEEKLY;BYDAY=${BYDAY.join(",")}`,
       `SUMMARY:${summary}`, `DESCRIPTION:${escapeText("A meal from your personal plan.")}`,
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${summary}`,
-      `TRIGGER:-PT${ALARM_LEAD_MINUTES}M`, "END:VALARM", "END:VEVENT",
+      ...mealAlarm(summary), "END:VEVENT",
     );
   });
   return file(lines);
