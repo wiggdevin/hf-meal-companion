@@ -3,8 +3,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { stepped } from "@/components/training/studio/SetConsole";
 import { movementMedia } from "@/lib/training/movement-clips";
-import { progressionHint, repRange } from "@/lib/training/progression";
+import { harderThan, isBodyweightMove, isOneSided, movementGuideFor } from "@/lib/training/movement-guide";
+import { plannedSetsDone, progressionHint, repRange } from "@/lib/training/progression";
 import type { PriorPerformance } from "@/lib/training/schema";
+import { setCount } from "@/lib/training/shared";
 import { allCatalogMovements } from "@/lib/training/strength-program";
 import manifest from "@/public/training-clips/manifest.json";
 
@@ -29,7 +31,46 @@ describe("progressionHint", () => {
     expect(progressionHint(prior(left, left, right), guide)).toBeNull();
     expect(progressionHint(prior(left, right, left, right, left, right), guide)).toMatchObject({ load: 45 });
   });
+  it("lets the weaker side decide", () => {
+    const left = (over = {}) => set({ side: "left", ...over }), right = (over = {}) => set({ side: "right", ...over });
+    const both = (l: object, r: object) => progressionHint(prior(left(l), right(r), left(l), right(r), left(l), right(r)), guide);
+    expect(both({ load: 45 }, { load: 40 })).toEqual({ load: 45, unit: "lb", reps: 8, topReps: 10, side: "right" }); // The left side waits for the right one.
+    expect(both({ reps: 12 }, { reps: 9 })).toBeNull(); expect(both({ load: 45 }, { load: 40, reps: 9 })).toBeNull();
+    expect(both({}, { rpe: 9 })).toBeNull(); expect(both({}, { load: 20, unit: "kg" })).toBeNull();
+    expect(progressionHint(prior(set(), left(), right(), left(), right()), guide)).toMatchObject({ load: 45 }); // One set with both together, two for each side.
+  });
+  it("gives bodyweight one more rep, then something harder, and counts the sides alike", () => {
+    const body = (over = {}) => set({ bodyweight: true, load: null, unit: null, ...over }), three = (over = {}) => progressionHint(prior(body(over), body(over), body(over)), guide);
+    expect(progressionHint(prior(body(), body({ reps: 8 }), body()), guide)).toEqual({ load: null, unit: null, reps: 9, topReps: 10, bodyweight: true, why: "reps" });
+    expect(three()).toEqual({ load: null, unit: null, reps: 8, topReps: 10, bodyweight: true, why: "harder" }); expect(three({ load: 0, unit: "kg" })).toMatchObject({ load: null, why: "harder" });
+    expect(three({ load: 10, unit: "lb" })).toEqual({ load: 15, unit: "lb", reps: 8, topReps: 10, bodyweight: true });
+    expect(three({ load: 10, unit: "lb", reps: 8 })).toMatchObject({ load: 10, unit: "lb", reps: 9, why: "reps" });
+    expect(three({ load: -20, unit: "lb" })).toMatchObject({ load: -15 }); expect(three({ load: -5, unit: "lb" })).toMatchObject({ load: null, bodyweight: true, reps: 8 });
+    expect(three({ rpe: 9 })).toBeNull(); expect(three({ reps: null })).toBeNull(); expect(progressionHint(prior(body(), body()), guide)).toBeNull(); // Too few sets at the top.
+    const sides = (l: number, r: number) => progressionHint(prior(...[1, 2, 3].flatMap(() => [body({ side: "left", reps: l }), body({ side: "right", reps: r })])), guide);
+    expect(sides(10, 7)).toMatchObject({ reps: 8, why: "reps" }); expect(sides(10, 12)).toMatchObject({ why: "harder" });
+    expect(progressionHint(prior(body({ side: "left" }), body({ side: "left" }), body({ side: "left" })), guide)).toBeNull();
+    expect(progressionHint(prior(body(), body({ load: 10, unit: "lb" }), body()), guide)).toBeNull();
+  });
   it("stays quiet without a lift guide", () => expect(progressionHint(prior(set(), set(), set()), undefined)).toBeNull());
+});
+
+describe("sides and bodyweight in the library", () => {
+  it("counts a set for each side as one, and a plan only when both are there", () => {
+    const of = (...sides: ("left" | "right" | null)[]) => sides.map((side) => ({ side })), three = of("left", "right", "left", "right", "left", "right");
+    expect([setCount(three), setCount(three.slice(0, 5)), setCount(of(null, null)), setCount(of(null, "left", "right"))]).toEqual([3, 3, 2, 2]);
+    expect([three, three.slice(0, 5), of("left", "left", "left"), of(null, null, null), of(null, "left", "right", "left", "right")].map((s) => plannedSetsDone(s, 3))).toEqual([true, false, false, true, true]);
+  });
+  it("asks for sides where one set is for one side, and knows no name by likeness", () => {
+    expect(["Dumbbell split squat", " reverse  LUNGE", "Dumbbell suitcase carry"].map(isOneSided)).toEqual([true, true, true]);
+    expect(["Goblet squat", "Mountain climber", "Dumbbell gorilla row", "Bulgarian split squat", "constructor", ""].map(isOneSided)).toEqual(Array(6).fill(false));
+    expect(["Push-up", "Split squat", "Dumbbell split squat", "Pull-up", "constructor"].map(isBodyweightMove)).toEqual([true, true, false, false, false]);
+    expect(movementGuideFor("constructor").cues).toHaveLength(3);
+  });
+  it("names a harder movement of its own library only", () => {
+    const all = allCatalogMovements(), named = all.flatMap((m) => harderThan(m) ?? []);
+    expect(named.length).toBeGreaterThan(0); expect(named.filter((m) => !all.includes(m))).toEqual([]); expect(harderThan("Diamond push-up")).toBeUndefined();
+  });
 });
 
 describe("stepped", () => {

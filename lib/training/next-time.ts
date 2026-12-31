@@ -9,9 +9,12 @@ type DaySession = TrainingDay["training"]["sessions"][number];
 type Figures = Pick<TrainingSet, "load" | "unit" | "reps" | "rpe" | "side" | "bodyweight">;
 export type RuleSet = Figures & Pick<TrainingSet, "exercise" | "done"> & { removedAt?: string | null };
 export const EASY_EFFORT = 8;
-export type Ineligible = "no_completed_set" | "one_sided" | "bodyweight" | "no_load" | "no_reps" | "reps_range" | "no_effort";
-export type Advice = { exercise: string } & (
-  | { eligible: true; last: Figures; next: { load: number; unit: "kg" | "lb"; reps: number }; why: "one_more_rep" | "same_again" }
+/** Without a plan, the reps in every bodyweight set after which one more stops helping. */
+export const TOP_REPS = 15;
+export type Ineligible = "no_completed_set" | "sides_differ" | "no_load" | "no_reps" | "reps_range" | "no_effort";
+/** `last` is the set that decides: the last one, or that of the `weaker` side where one did less. With `harder`, `next.reps` is what every set reached. */
+export type Advice = { exercise: string; weaker?: boolean } & (
+  | { eligible: true; last: Figures; next: Pick<Figures, "load" | "unit" | "bodyweight"> & { reps: number }; why: "one_more_rep" | "same_again" | "harder" }
   | { eligible: false; last: Figures | null; why: Ineligible }
 );
 export type NextTimeAnswer = { state: "advice"; advice: Advice[] } | { state: "changed" | "missing" | "failed" };
@@ -25,45 +28,52 @@ const isSet = (v: unknown) => isObj(v) && typeof v.id === "string" && typeof v.r
 const isSession = (v: unknown): v is DaySession => isObj(v) && typeof v.rev === "number" && typeof v.kind === "string" && typeof v.status === "string" && Array.isArray(v.sets) && v.sets.every(isSet);
 const setRevs = (sets: readonly { id: string; rev: number }[]) => sets.map((s) => `${s.id}:${s.rev}`).join();
 
-function adviseOn(exercise: string, last: RuleSet | undefined): Advice {
-  if (!last) return { exercise, eligible: false, last: null, why: "no_completed_set" };
-  const { load, unit, reps, rpe, side, bodyweight } = last;
-  const figures: Figures = { load, unit, reps, rpe, side, bodyweight };
-  const not = (why: Ineligible): Advice => ({ exercise, eligible: false, last: figures, why });
-  if (side !== null) return not("one_sided");
-  if (bodyweight) return not("bodyweight");
-  if (load === null || load <= 0 || unit === null) return not("no_load");
-  if (reps === null) return not("no_reps");
+/** Bodyweight with no weight on top and no help. */
+const isPlain = (s: Pick<Figures, "load" | "bodyweight">) => s.bodyweight && !s.load;
+function adviseOn(exercise: string, done: readonly RuleSet[], top: number): Advice {
+  const last = done.at(-1); if (!last) return { exercise, eligible: false, last: null, why: "no_completed_set" };
+  // Like with like: the last set of one side stands beside the last one of the other, and the side that did less decides.
+  const other = last.side === null ? undefined : done.findLast((s) => s.side !== null && s.side !== last.side);
+  const less = other ? (other.load ?? 0) - (last.load ?? 0) || (other.reps ?? 0) - (last.reps ?? 0) : 0;
+  const { load, unit, reps, rpe, side, bodyweight } = other && less < 0 ? other : last;
+  const figures = { exercise, last: { load, unit, reps, rpe, side, bodyweight }, weaker: less !== 0 }, plain = isPlain({ load, bodyweight });
+  const not = (why: Ineligible): Advice => ({ ...figures, eligible: false, why });
+  if (other && (other.bodyweight !== last.bodyweight || (other.load && last.load && other.unit !== last.unit))) return { ...not("sides_differ"), weaker: false };
+  if (!plain && (load === null || unit === null || (load <= 0 && !bodyweight))) return not("no_load");
+  if (reps === null || other?.reps === null) return not("no_reps");
   if (reps < 1 || reps > 99) return not("reps_range");
-  if (rpe === null) return not("no_effort");
-  const easy = rpe <= EASY_EFFORT;
-  return { exercise, eligible: true, last: figures, next: { load, unit, reps: easy ? reps + 1 : reps }, why: easy ? "one_more_rep" : "same_again" };
+  // The console starts no rest between two sides, so it asks about the effort of the second one only: what one says stands for both.
+  const effort = Math.max(last.rpe ?? 0, other?.rpe ?? 0), next = { load: plain ? null : load, unit: plain ? null : unit, bodyweight };
+  if (effort === 0) return not("no_effort");
+  if (effort > EASY_EFFORT) return { ...figures, eligible: true, next: { ...next, reps }, why: "same_again" };
+  return plain && done.every((s) => isPlain(s) && s.reps !== null && s.reps >= top) ? { ...figures, eligible: true, next: { ...next, reps: top }, why: "harder" }
+    : { ...figures, eligible: true, next: { ...next, reps: reps + 1 }, why: "one_more_rep" };
 }
 
-export function nextTime(sets: readonly RuleSet[]): Advice[] {
-  const groups = new Map<string, { exercise: string; last?: RuleSet }>();
+/** `top` is the most reps that the plan asks for. */
+export function nextTime(sets: readonly RuleSet[], top = TOP_REPS): Advice[] {
+  const groups = new Map<string, { exercise: string; done: RuleSet[] }>();
   for (const set of sets) {
     if (set.removedAt != null) continue;
-    const key = exerciseKey(set.exercise);
-    const group = groups.get(key) ?? { exercise: set.exercise };
-    groups.set(key, set.done ? { ...group, last: set } : group);
+    const key = exerciseKey(set.exercise), { exercise, done } = groups.get(key) ?? { exercise: set.exercise, done: [] };
+    groups.set(key, { exercise, done: set.done ? [...done, set] : done });
   }
-  return [...groups.values()].map(({ exercise, last }) => adviseOn(exercise, last));
+  return [...groups.values()].map(({ exercise, done }) => adviseOn(exercise, done, top));
 }
 
-export function matchDay(body: unknown, seen: TrainingSession, userId: string, date: string): NextTimeAnswer {
+export function matchDay(body: unknown, seen: TrainingSession, userId: string, date: string, top?: number): NextTimeAnswer {
   if (!isObj(body) || body.accountId !== userId || body.date !== date || !isObj(body.training) || !Array.isArray(body.training.sessions)) return FAILED;
   const found: unknown = body.training.sessions.find((s: unknown) => isObj(s) && s.id === seen.id);
   if (found === undefined) return { state: "missing" };
   if (!isSession(found)) return FAILED;
   if (found.rev !== seen.rev || found.kind !== "lift" || found.status !== "finished" || setRevs(found.sets) !== setRevs(liveSets(seen))) return { state: "changed" };
-  return { state: "advice", advice: nextTime(found.sets) };
+  return { state: "advice", advice: nextTime(found.sets, top) };
 }
 
-export async function readNextTime(h: AccountHandle, seen: TrainingSession): Promise<NextTimeAnswer> {
+export async function readNextTime(h: AccountHandle, seen: TrainingSession, top?: number): Promise<NextTimeAnswer> {
   try {
     const date = localDateOf(seen.startedAt, seen.tz);
     const res = await accountFetch(h, `/api/training/day?date=${date}`, { cache: "no-store" }, { budget: "commit" });
-    return res.ok ? matchDay(await accountJson<unknown>(h, res), seen, h.userId, date) : FAILED;
+    return res.ok ? matchDay(await accountJson<unknown>(h, res), seen, h.userId, date, top) : FAILED;
   } catch (e) { rethrowAccountChanged(e); return FAILED; }
 }

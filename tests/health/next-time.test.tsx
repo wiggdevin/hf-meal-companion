@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SessionReview from "@/components/training/SessionReview";
 import type { TrainingStore } from "@/components/training/store";
 import { bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { writeAccountItem } from "@/lib/device/account-storage";
+import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { matchDay, nextTime, readNextTime, type RuleSet } from "@/lib/training/next-time";
+import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { liveSets } from "@/lib/training/shared";
 import { USER_ID } from "@/tests/fixtures/jados-health";
@@ -48,8 +51,7 @@ describe("the example rule", () => {
     expect(one({ rpe })).toMatchObject({ eligible: true, why, next: { load: 20, unit: "kg", reps }, last: { reps: 8, rpe } });
   });
   it.each<[string, Partial<RuleSet>]>([
-    ["no_completed_set", { done: false }], ["one_sided", { side: "left" }], ["bodyweight", { bodyweight: true }],
-    ["bodyweight", { bodyweight: true, load: null, unit: null }], ["no_load", { load: null, unit: null }],
+    ["no_completed_set", { done: false }], ["no_load", { load: null, unit: null }],
     ["no_load", { load: 0 }], ["no_load", { load: -5 }], ["no_load", { unit: null }], ["no_reps", { reps: null }],
     ["reps_range", { reps: 0 }], ["reps_range", { reps: 100 }], ["no_effort", { rpe: null }],
   ])("says %s and gives no figures for %o", (why, over) => {
@@ -71,6 +73,37 @@ describe("the example rule", () => {
     ]);
     expect(sets).toEqual(before);
     expect(nextTime([set(), set({ rpe: null })])).toMatchObject([{ eligible: false, why: "no_effort" }]);
+  });
+});
+
+describe("the example rule for one side at a time and for bodyweight", () => {
+  const left = (over: Partial<RuleSet> = {}) => set({ side: "left", ...over }), right = (over: Partial<RuleSet> = {}) => set({ side: "right", ...over });
+  const body = (over: Partial<RuleSet> = {}) => set({ bodyweight: true, load: null, unit: null, ...over });
+  it("lets the weaker side decide, whichever was done last", () => {
+    expect(nextTime([left({ reps: 10 }), right({ reps: 8 })])).toMatchObject([{ weaker: true, last: { side: "right" }, next: { load: 20, reps: 9 } }]);
+    expect(nextTime([left({ load: 15 }), right({ reps: 6 })])).toMatchObject([{ weaker: true, last: { side: "left" }, next: { load: 15, reps: 9 } }]);
+    expect(nextTime([left(), right()])).toMatchObject([{ weaker: false, last: { side: "right" }, next: { reps: 9 } }]);
+    expect(nextTime([left()])).toMatchObject([{ weaker: false, last: { side: "left" }, next: { reps: 9 } }]);
+  });
+  it("takes the effort of the second side for both, and the harder of two", () => {
+    expect(nextTime([left({ reps: 6, rpe: null }), right()])).toMatchObject([{ last: { side: "left", rpe: null }, next: { reps: 7 }, why: "one_more_rep" }]);
+    expect(nextTime([left({ rpe: 9.5 }), right({ rpe: 7 })])).toMatchObject([{ next: { reps: 8 }, why: "same_again" }]);
+    expect(nextTime([left({ rpe: null }), right({ rpe: null })])).toMatchObject([{ eligible: false, why: "no_effort" }]);
+  });
+  it("compares no sides that were recorded in different ways", () => {
+    for (const other of [right({ unit: "lb" }), right({ bodyweight: true, load: null, unit: null })]) {
+      expect(nextTime([left(), other])).toMatchObject([{ eligible: false, why: "sides_differ", weaker: false }]);
+    }
+    expect(nextTime([left({ reps: null }), right()])).toMatchObject([{ eligible: false, why: "no_reps" }]);
+  });
+  it("gives bodyweight more reps, and something harder once every set reached the top", () => {
+    expect(nextTime([body()])).toMatchObject([{ next: { load: null, unit: null, bodyweight: true, reps: 9 }, why: "one_more_rep" }]);
+    expect(nextTime([body({ load: 0, unit: "kg", rpe: 9 })])).toMatchObject([{ next: { load: null, reps: 8 }, why: "same_again" }]);
+    expect(nextTime([body({ load: 5, unit: "kg" })])).toMatchObject([{ next: { load: 5, unit: "kg", bodyweight: true, reps: 9 } }]);
+    expect(nextTime([body({ load: -20, unit: "lb" })])).toMatchObject([{ next: { load: -20, reps: 9 } }]);
+    expect(nextTime([body({ reps: 10 }), body({ reps: 11 })], 10)).toMatchObject([{ why: "harder", next: { reps: 10 } }]);
+    expect(nextTime([body({ reps: 9 }), body({ reps: 10 })], 10)).toMatchObject([{ why: "one_more_rep", next: { reps: 11 } }]);
+    expect(nextTime([body({ reps: 14 })])).toMatchObject([{ why: "one_more_rep" }]); expect(nextTime([body({ reps: 15 })])).toMatchObject([{ why: "harder" }]);
   });
 });
 
@@ -179,8 +212,17 @@ describe("the action on the review", () => {
     expect(btn()).not.toBeNull();
     ask();
     await screen.findByText(ADVICE);
-    seesAll([/adds one rep at the same weight/, /not bodyweight sets/, "20 kg, 8 reps, effort 7"]);
+    seesAll([/adds one rep at the same weight\./, "Try bodyweight, 9 reps", /adds one rep\.$/, "20 kg, 8 reps, effort 7"]);
     expect(reads()).toEqual([{ url: `/api/training/day?date=${DATE}`, method: "GET", account: TEST_USER }]);
+  });
+  it("says which side decided, and names the harder movement, by the most reps that the program asks for", async () => {
+    const body = { bodyweight: true, load: null, unit: null, reps: 10 }, doc = buildProgramFromTemplate("strength-foundation", { today: "2027-03-08", equipment: "bodyweight" });
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc)); // Its days ask for 6 to 10 reps, and this first week for 6 to 8.
+    const s = lift({ sets: [set({ side: "left", reps: 6 }), set({ side: "right" }), set({ exercise: "Push-up", ...body }), set({ exercise: "Pull-up", ...body })],
+      details: { ...lift().details, title: doc.days[0].name } });
+    mount(s); ask(); await screen.findByText("Try 20 kg, 7 reps");
+    seesAll(["Weaker side: left, 20 kg, 6 reps, effort 7", "Try Diamond push-up, or add a little weight", "Try a harder version, or add a little weight"]);
+    expect(screen.getAllByText("Every set reached 10 reps, so more reps stop helping.")).toHaveLength(2);
   });
   it.each<[string, TrainingSession, object]>([
     ["a run", lift({ kind: "run", sets: [] }), {}],

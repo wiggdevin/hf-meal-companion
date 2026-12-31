@@ -91,9 +91,7 @@ function Program({ store, tz }: { store: TrainingStore; tz: string }) {
             onClick={() => { void start(saved, day); }}>Start</Button>
         </li>)}</ul>
         {refusal && <Notice tone="error" title={refusal.message} />}
-        <Aside>{saved.equipment === "dumbbells"
-          ? "Record weight, reps and effort as you lift. Once the finished lift is saved to your account, tap Next time in it for an example of what to try next."
-          : "Next time, in a finished lift, gives examples for weighted sets only. For bodyweight sets, compare with Last time as you lift."}</Aside>
+        <Aside>{`Record ${saved.equipment === "dumbbells" ? "weight, reps" : "reps"} and effort as you lift. Once the finished lift is saved to your account, tap Next time in it for an example of what to try next.`}</Aside>
         <BtnRow>
           <Button variant="tertiary" disabled={starting} onClick={() => go({ draft: saved, choosing: false })}>Change movements</Button>
           <Button variant="ghost" disabled={starting} onClick={() => {

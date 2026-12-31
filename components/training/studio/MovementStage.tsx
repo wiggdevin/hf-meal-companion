@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { movementMedia } from "@/lib/training/movement-clips";
 import { movementGuideFor } from "@/lib/training/movement-guide";
 import { guideSummary, type DayGuide } from "@/lib/training/program-library";
+import type { TrainingSet } from "@/lib/training/schema";
 
 export type StageStep = { name: string; state: "done" | "active" | "idle" };
 const lessMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -27,12 +28,12 @@ function Demo({ exercise, dimmed }: { exercise: string; dimmed: boolean }) {
   </div>;
 }
 /** What to do now, shown and said once: the movement, which set, its target, and one thing to think about. */
-export default function MovementStage({ exercise, setNumber, guide, steps, past = false, resting, children }: {
-  exercise: string; setNumber: number; guide?: DayGuide; steps: readonly StageStep[]; past?: boolean; resting: boolean; children?: ReactNode;
+export default function MovementStage({ exercise, setNumber, side, guide, steps, past = false, resting, children }: {
+  exercise: string; setNumber: number; side?: TrainingSet["side"]; guide?: DayGuide; steps: readonly StageStep[]; past?: boolean; resting: boolean; children?: ReactNode;
 }) {
   const info = movementGuideFor(exercise);
   const total = guide?.mode === "lift" ? guide.sets : null;
-  const of = total !== null && setNumber <= total ? `${setNumber} of ${total}` : String(setNumber);
+  const of = `${total !== null && setNumber <= total ? `${setNumber} of ${total}` : setNumber}${side ? `, ${side}` : ""}`;
   return <section className="lift-stage" aria-label="Current exercise">
     <Demo key={exercise} exercise={exercise} dimmed={resting} />
     <div className="lift-stage-top">

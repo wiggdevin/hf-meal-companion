@@ -66,7 +66,7 @@ describe("strength program UI", () => {
     expect([vi.mocked(sv).mock.calls.length, rd(h)]).toEqual([2, swapped]);
     await reopenLane3(); await tap("Strength program"); await sees(swapped.days[0].exercises.join(", "));
   });
-  it.each([["dumbbells", false, /tap Next time in it/], ["bodyweight", true, /examples for weighted sets only/]] as const)(
+  it.each([["dumbbells", false, /tap Next time in it/], ["bodyweight", true, /^Record reps and effort.*tap Next time in it/]] as const)(
     "with %s explains Next time and starts the tapped day once with its movements in order", async (eq, bodyweight, note) => {
       const plan = gen(3, eq); const day = plan.days[1]; await openSaved(plan); await sees(note);
       const start = await button(`Start ${day.name}`); fireEvent.click(start); fireEvent.click(start);

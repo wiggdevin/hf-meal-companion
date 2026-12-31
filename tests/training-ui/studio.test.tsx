@@ -9,7 +9,7 @@ import { localIsoDate } from "@/lib/settings/date";
 import { shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { FakeContext, useFakeMusic } from "@/tests/fixtures/fake-music";
-import { addLater, addSet, button, chooseExercise, clock, db, EFFORT, figures, finishedLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, pickUp, record, reopen, SAVED, seedSession, sees, sets,
+import { addLater, addSet, button, chooseExercise, clock, db, EFFORT, figures, finishedLift, finishLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, pickUp, record, reopen, SAVED, seedSession, sees, sets,
   setUp, signal, sync, tabletBegin, tap, type, USER_ID, wait } from "./_harness";
 
 setUp({ quiet: true });
@@ -97,8 +97,8 @@ describe("two quick answers to how many more reps", () => {
 
 describe("a lift that changed under the screen", () => {
   it("says every recorded set in words of its own, or a screen reader reads out only the first", async () => {
-    const heard = (text: string) => waitFor(() => expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain(`${text} Rest started, 1 min 30 s.`));
-    await lift("Split squat"); await tap("Bodyweight, sides and rest"); await tap("Left"); await tap("Complete set 1, left"); await heard("Split squat, set 1, left recorded.");
+    const heard = (text: string, then = "Rest started, 1 min 30 s.") => waitFor(() => expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain(`${text} ${then}`));
+    await lift("Split squat"); await tap("Complete set 1, left"); await heard("Split squat, set 1, left recorded.", "Now the right side.");
     clock(1); await tap("Complete set 1, right"); await heard("Split squat, set 1, right recorded.");
     await tap("Switch or add exercise"); await chooseExercise("Row"); clock(2); await tap("Complete set 1"); await heard("Row, set 1 recorded.");
     clock(3); await tap("Add for later"); await tap("Complete Set 2 of Row"); await heard("Set recorded: Row, set 2.");
@@ -303,7 +303,76 @@ describe("SetConsole", () => {
   });
 });
 
+describe("a movement that is done one side at a time", () => {
+  const recorded = async () => (await sets()).map((s) => [s.side, s.load, s.reps]);
+  const nextLift = async (exercise: string) => { await finishLift(30); await sees(SAVED); await tap("Close"); await tap("Start lift"); await chooseExercise(exercise); };
+  it("asks for left, then right with the same figures, and rests only after both", async () => {
+    await lift("Dumbbell split squat"); await sees("Set 1, left"); await figures("40", "8"); await tap("Complete set 1, left");
+    await button("Complete set 1, right"); await sees("Set 1, right"); expect([inputVal("Weight"), inputVal("Reps"), (await live()).rest]).toEqual(["40", "8", null]);
+    clock(1); await tap("Complete set 1, right"); await button("Complete set 2, left"); await sees("Next: set 2, left"); expect((await live()).rest?.seconds).toBe(90);
+    // Going on before the rest is over ends it: no clock of the last set runs on beside the next one.
+    clock(2); await tap("Complete set 2, left"); await button("Complete set 2, right"); expect((await live()).rest).toBeNull();
+    expect(await recorded()).toEqual([["left", 40, 8], ["right", 40, 8], ["left", 40, 8]]);
+  });
+  it("goes on with the side that is missing after another exercise, and the list says which", async () => {
+    await lift("Split squat"); type("Reps", "8"); await tap("Complete set 1, left"); await button("Complete set 1, right");
+    await tap("Switch or add exercise"); await chooseExercise("Row"); await sees("right side to do");
+    await tap("Continue Split squat"); clock(1); await tap("Complete set 1, right"); await button("Complete set 2, left");
+    await tap("Switch or add exercise"); await button("Open Split squat"); noText(/side to do/);
+  });
+  it("takes sides off for that exercise only, and keeps them off in the next lift", async () => {
+    await lift("Split squat"); await tap("Bodyweight, sides and rest"); await sees("Rest after both sides"); await tap("Both"); type("Reps", "8"); await tap("Complete set 1"); await button("Complete set 2");
+    expect([(await live()).rest?.seconds, await recorded()]).toEqual([90, [[null, null, 8]]]);
+    await nextLift("Split squat"); await button("Complete set 1"); await tap("Switch or add exercise"); await chooseExercise("Reverse lunge"); await button("Complete set 1, left");
+  });
+  it("keeps its sides over figures of a time when both were one set, and rests after a waiting set of the second side", async () => {
+    await lift("Dumbbell split squat"); await tap("Bodyweight, sides and rest"); await tap("Both"); await figures("40", "8"); await tap("Complete set 1"); await button("Complete set 2");
+    await nextLift("Dumbbell split squat"); await tap("Bodyweight, sides and rest"); await tap("Left"); await tap("Use these figures"); expect([inputVal("Weight"), inputVal("Reps")]).toEqual(["40", "8"]);
+    await tap("Complete set 1, left"); await button("Complete set 1, right"); clock(33); await tap("Add for later"); await button("Complete set 2, left");
+    const now = async () => (await held()).find((e) => e.session.status === "active")!.session; expect((await now()).rest).toBeNull();
+    await tap("Complete Set 1, right of Dumbbell split squat"); await waitFor(async () => expect((await now()).rest?.seconds).toBe(90));
+  });
+  it("leaves a name the library does not know as it was", async () => {
+    await lift("Bulgarian split squat"); await button("Complete set 1"); expect(inputVal("Weight")).toBe("");
+    await tap("Bodyweight, sides and rest"); await sees("Rest after each set"); await tap("Bodyweight"); expect(inputVal("Added weight (optional)")).toBe("");
+    await tap("Left"); await tap("Complete set 1, left"); await button("Complete set 1, right"); expect((await live()).rest?.seconds).toBe(90);
+  });
+});
+
+describe("a bodyweight movement", () => {
+  it("asks for reps only, and one tap adds a weight, which stays while it is typed again", async () => {
+    await lift("Pike push-up"); const add = await button("Add weight"); expect([screen.queryByLabelText(/weight/i), screen.queryByRole("group", { name: "Unit" })]).toEqual([null, null]);
+    type("Reps", "9"); await tap("Complete set 1"); await button("Complete set 2"); await sees("bodyweight, 9 reps");
+    add.focus(); fireEvent.click(add); expect(document.activeElement?.getAttribute("aria-label")).toBe("More weight");
+    await tap("kg"); for (const text of ["5", "", "7.5"]) type("Added weight (optional)", text);
+    clock(2); await tap("Complete set 2"); await button("Complete set 3"); expect((await sets()).map((s) => [s.bodyweight, s.load, s.unit])).toEqual([[true, null, null], [true, 7.5, "kg"]]);
+  });
+});
+
 describe("LiveLift with a plan", () => {
+  it("three sets for each side are the three sets of the plan", async () => {
+    const doc = buildProgramFromTemplate("strength-foundation", { today: localIsoDate(new Date()) }), day = doc.days[1], [split] = day.exercises;
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
+    await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: day.name } }, ...[split, "Row"].map((exercise) => ({ type: "set_add" as const, setId: crypto.randomUUID(), exercise }))]);
+    await openTrain(); await screen.findByRole("heading", { name: split }); await sees("Set 1 of 3, left"); type("Weight", "30");
+    for (let n = 1; n <= 3; n += 1) {
+      await wait(n * 3); await tap(`Complete set ${n}, left`); await button(`Complete set ${n}, right`); noBtn(/^Next up/); noText(/sets done$/);
+      await wait(n * 3 + 1); await tap(`Complete set ${n}, right`); await button(`Complete set ${n + 1}, left`);
+    }
+    await sees("All 3 sets done"); await tap("Next up: Row"); await sees("3 sets done"); await button(`Open ${split}`);
+    await finishLift(45); const figures = await waitFor(() => { const all = document.querySelectorAll(".finish-figures li"); expect(all).toHaveLength(3); return all; });
+    expect([...figures].map((x) => x.textContent)).toEqual(["45min", "3sets", "1,080 lblifted"]); // 6 reps, the least of this week, six times.
+  });
+  it.each([[[8, 9, 8], "Your lowest set was 8 reps. Try 9 in every set.", "Use 9 reps", "9", null], [[10, 10, 10], "You reached 10 reps in every set. Try Single-leg glute bridge, or add 5 lb.", "Add 5 lb", "8", "5"]] as const)(
+    "after bodyweight sets of %s says what to try next, and one tap fills it in", async (reps, words, name, asked, added) => {
+      const doc = buildProgramFromTemplate("strength-foundation", { today: shiftCalendarDay(localIsoDate(new Date()), -8), equipment: "bodyweight" }), exercise = "Glute bridge"; // Week 2 asks for 3 × 8–10.
+      writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc)); const title = { type: "details" as const, baseRev: 1, patch: { title: doc.days[0].name } };
+      const { id } = await seedSession("lift", () => [title, ...reps.flatMap((n) => { const setId = crypto.randomUUID();
+        return [{ type: "set_add" as const, setId, exercise, fields: { reps: n, bodyweight: true } }, { type: "set_complete" as const, setId, baseRev: 1 }]; })]);
+      clock(10); await record(id, { type: "finish", baseRev: 2 }); await sync();
+      await seedSession("lift", () => [title, { type: "set_add" as const, setId: crypto.randomUUID(), exercise, fields: { bodyweight: true } }]);
+      await openTrain(); await sees(words); await tap(name); expect([inputVal("Reps"), added && inputVal("Added weight (optional)")]).toEqual([asked, added]);
+    });
   it("the timer of an exercise that is over is ready again for the next one", async () => {
     const doc = buildProgramFromTemplate("express-25", { today: "2026-12-22" })!, day = doc.days.find((d) => d.guide.mode === "interval")!;
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));

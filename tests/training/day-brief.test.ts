@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { workoutAfter, workoutOn, type PlannedWorkout } from "@/lib/training/active-program";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import type { NextMeal } from "@/lib/today/board";
-import { adjustmentNote, daySentence, easeOff, foodLeft, isUnadjusted, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, type TodaysWorkout } from "@/lib/training/day-brief";
+import { adjustmentNote, daySentence, easeOff, foodLeft, gainText, isUnadjusted, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, type TodaysWorkout } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
@@ -144,6 +144,19 @@ describe("the finished lift", () => {
   it("adds up sets and weight per unit", () => {
     expect(liftTotals(lift("a", "2027-03-08", [set("Squat", 100, 5), set("Squat", 50, 10, { unit: "kg" }), set("Squat", 100, 5, { done: false }), set("Plank", null, 1)]).session))
       .toEqual({ sets: 3, volume: "500 kg + 500 lb" });
+  });
+  it("counts three sets for each side as three sets, with all of the weight", () => {
+    const sided = (n: number) => Array.from({ length: n }, (_, i) => set("Split squat", 20, 10, { side: i % 2 ? "right" : "left" }));
+    expect(liftTotals(lift("a", "2027-03-08", [...sided(6), set("Row", 50, 8)]).session)).toEqual({ sets: 4, volume: "1,600 lb" });
+    expect(liftTotals(lift("b", "2027-03-08", sided(5)).session).sets).toBe(3); // The last one had its left side only.
+  });
+  it("calls a movement that went up on both sides one lift", () => {
+    const sides = (exercise: string, left: number, right: number) => [set(exercise, left, 8, { side: "left" }), set(exercise, right, 8, { side: "right" })];
+    const told = (...sets: TrainingSet[]) => {
+      const now = lift("b", "2027-03-08", sets); return gainText(liftLines(now.session, [now, lift("a", "2027-03-01", [...sides("Split squat", 20, 20), set("Row", 50, 8)])], []));
+    };
+    expect([told(...sides("Split squat", 25, 25)), told(...sides("Split squat", 25, 20)), told(...sides("Split squat", 25, 25), set("Row", 55, 8)), told(...sides("Split squat", 20, 20))])
+      .toEqual(["Stronger on Split squat", "Stronger on Split squat, left", "Stronger on 2 lifts", "That's in the bank"]);
   });
   it("compares each movement with the last lift that had it, gains first", () => {
     const now = lift("c", "2027-03-08", [set("Row", 40, 8), set("Squat", 105, 5), set("Press", 30, 9), set("Curl", 20, 8, { side: "left" })]);

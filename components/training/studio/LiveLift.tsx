@@ -3,23 +3,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
-import { activeProgramProgress, readActiveProgram, routineNameForDay } from "@/lib/training/active-program";
-import { localDateOf } from "@/lib/health/daily";
 import { loadStore } from "@/lib/store";
-import { keepSetDraft, readHowToOpen, readPlanDate, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberTrainingPrefs,
+import { keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberNoSides, rememberTrainingPrefs,
   type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
 import { lengthText, sideText } from "@/lib/training/figures";
-import { movementGuideFor } from "@/lib/training/movement-guide";
+import { isOneSided, movementGuideFor } from "@/lib/training/movement-guide";
 import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber, TrainingRefused } from "@/lib/training/shared";
+import { guideOf } from "@/lib/training/session-guide";
+import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, setCount, setNumber, sideCounts, TrainingRefused } from "@/lib/training/shared";
 import { allowTone, playTone, toneState } from "@/lib/training/tone";
-import { dayInWeek } from "@/lib/training/week-plan";
 import CoachOnStage from "../coach/CoachOnStage";
 import IntervalTimer from "../IntervalTimer";
-import { afterSet, BUSY, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
+import { afterSet, BUSY, checkDraft, draftOf, draftUnit, isFirstSide, nextDraft, nextSetNumber, priorDraft, SetRow, setsByExercise } from "../sets";
 import { focusAfter } from "../place";
-import type { Refusal } from "../store";
+import type { Refusal, TimedOp } from "../store";
 import { AlertLine, CuesList, LIST_CLS, MovementArt, plural } from "../ui";
 import { useWakeLock } from "../useWakeLock";
 import ExercisePicker from "./ExercisePicker";
@@ -51,18 +49,13 @@ function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraf
 /** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
 export default function LiveLift({ store: base, session, planDate = null, onFinished, onDiscarded }: LiveProps & { /** The date of the program it counts for. */ planDate?: string | null }) {
   const { h } = base;
-  const guide = (() => {
-    const title = session.details.title?.trim();
-    const prog = title ? readActiveProgram(h) : null;
-    const day = prog?.days.find((d) => d.name === title || routineNameForDay(prog.name, d.name) === title);
-    return prog && day ? dayInWeek(prog, day, activeProgramProgress(prog, readPlanDate(h, session.id) ?? planDate ?? localDateOf(session.startedAt, session.tz)).week).guide : undefined;
-  })();
+  const guide = guideOf(h, session, planDate)?.week;
   const range = repRange(guide);
   const [draft, setDraft] = useState<SetDraft>(() => {
     const saved = readSetDraft(h, session.id); if (saved) return saved;
     const sets = liveSets(session);
     const first = (sets.find((s) => seeded(session, s)) ?? sets.at(-1))?.exercise ?? "";
-    const base = nextDraft(session, first, draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit));
+    const base = nextDraft(h, session, first, draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit));
     const hasDone = sets.some((s) => s.done && exerciseKey(s.exercise) === exerciseKey(base.exercise));
     return !hasDone && base.exercise && !base.reps && range ? { ...base, reps: String(range.low) } : base; });
   const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (guide?.mode === "lift" ? guide.restSeconds : 90));
@@ -111,12 +104,20 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
   const change = (next: SetDraft) => { newest.current = next; setDraft(next); keepSetDraft(h, session.id, next); };
   const go = (ex: string) => {
     if (storing.current === CONSOLE) return;
-    went.current = true; setRefusal(null); const next = nextDraft(session, ex, draft.unit);
+    went.current = true; setRefusal(null); const next = nextDraft(h, session, ex, draft.unit);
     const fresh = !groups.some((g) => exerciseKey(g.name) === exerciseKey(ex) && g.sets.some((s) => s.done));
     change(ex && fresh && !next.reps && range ? { ...next, reps: String(range.low) } : next);
   };
-  const restText = () => (rest > 0 ? ` Rest started, ${lengthText(rest * 1000)}.` : "");
-  const restOpt = () => (rest > 0 ? { restSeconds: rest } : {});
+  /** Completes a set and starts the rest, or none between two sides: the rest from before is over then too. `then` says which. */
+  const then = useRef("");
+  const completion = (s: TrainingSession, set: Pick<TrainingSet, "exercise" | "side">, setId: string, baseRev: number): TimedOp[] => {
+    if (isFirstSide(s, set)) {
+      then.current = ` Now the ${set.side === "left" ? "right" : "left"} side.`;
+      return [{ type: "set_complete", setId, baseRev }, ...(s.rest ? [{ type: "rest_clear" as const }] : [])];
+    }
+    then.current = rest > 0 ? ` Rest started, ${lengthText(rest * 1000)}.` : "";
+    return [{ type: "set_complete", setId, baseRev, ...(rest > 0 ? { restSeconds: rest } : {}) }];
+  };
   /** One set at a time, whichever button it came from: no tap is made against a set that may yet fail, and no success clears another's error. */
   const storeSet = async (what: string, build: Parameters<typeof store.change>[1]) => {
     storing.current = what; setSaving(what); setRefusal(null); setSaid(""); // Emptied first, or the same words would not be read out twice.
@@ -135,16 +136,16 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
       refuseUnlessActive(s); refuseStaleTap(session, s, draft);
       if (seed) {
         number = 1; const upd = { type: "set_update" as const, setId, baseRev: seed.rev, patch: figures };
-        return done ? [upd, { type: "set_complete", setId, baseRev: seed.rev + 1, ...restOpt() }] : [upd];
+        return done ? [upd, ...completion(s, draft, setId, seed.rev + 1)] : [upd];
       }
       number = nextSetNumber(s, draft);
       const add = { type: "set_add" as const, setId, exercise: draft.exercise, fields: figures };
-      return done ? [add, { type: "set_complete", setId, baseRev: 1, ...restOpt() }] : [add]; });
+      return done ? [add, ...completion(s, draft, setId, 1)] : [add]; });
     // A set that was not stored comes back as it was typed, whatever was typed over it since.
     if (failed) { lastTap.current = null; if (newest.current !== draft) change(draft); return; }
     if (draft.load !== "") rememberTrainingPrefs(h, { loadUnit: draft.unit });
     if (newest.current === draft) change(afterSet(draft));
-    setSaid(`${spoken(draft, number)} ${done ? `recorded.${restText()}` : "added."}`);
+    setSaid(`${spoken(draft, number)} ${done ? `recorded.${then.current}` : "added."}`);
   };
   const complete = async (set: TrainingSet, pressed: Element) => {
     if (storing.current !== null) return;
@@ -152,16 +153,24 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
     const failed = await storeSet(set.id, (s) => {
       const now = s.sets.find((x) => x.id === set.id);
       made = !now?.done; if (made) { refuseUnlessActive(s); refuseChanged(set, now, SET_FIGURES); }
-      return made ? [{ type: "set_complete", setId: set.id, baseRev: set.rev, ...restOpt() }] : []; });
-    if (!failed && made) setSaid(`Set recorded: ${spoken(set, setNumber(session, set.id))}.${restText()}`);
+      return made ? completion(s, set, set.id, set.rev) : []; });
+    if (!failed && made) setSaid(`Set recorded: ${spoken(set, setNumber(session, set.id))}.${then.current}`);
   };
   const rows = (sets: TrainingSet[]) => <ol className={LIST_CLS}>{sets.map((s) => (
     <SetRow key={s.id} store={store} session={session} set={s} live readOnly={paused} busy={saving !== null} onRemoved={goOn}
       onComplete={paused ? undefined : (x, pressed) => { void complete(x, pressed); }} />))}</ol>;
-  // With a plan, a movement is finished when its planned sets are (on both sides, when sides are used); without one, any set counts.
+  // With a plan, a movement is finished when its planned sets are (on both sides, when sides are used); without one, any set counts,
+  // or a set for each side where the library has it one side at a time.
   const planned = guide?.mode === "lift" ? guide.sets : null;
-  const finished = (g: { sets: TrainingSet[] }) => {
-    const done = g.sets.filter((s) => s.done); return planned === null ? done.length > 0 : plannedSetsDone(done, planned);
+  const finished = (g: { name: string; sets: TrainingSet[] }) => {
+    const done = g.sets.filter((s) => s.done); return planned === null && !isOneSided(g.name) ? done.length > 0 : plannedSetsDone(done, planned ?? 1);
+  };
+  /** "2 sets done of 3, right side to do": a set that has one of its sides only is not counted yet. */
+  const doneText = (g: { name: string; sets: TrainingSet[] }) => {
+    const done = g.sets.filter((s) => s.done), { left, right } = sideCounts(done), open = isOneSided(g.name) ? Math.abs(left - right) : 0;
+    const full = setCount(done) - open;
+    return [(full > 0 || open === 0) && `${plural(full, "set")} done${planned !== null && full < planned ? ` of ${planned}` : ""}`,
+      open > 0 && `${left > right ? "right" : "left"} side to do`].filter(Boolean).join(", ");
   };
   const steps = groups.map((g) => ({ name: g.name, state: g === current ? ("active" as const)
     : finished(g) ? ("done" as const) : ("idle" as const) }));
@@ -184,11 +193,11 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
         <div className="flex items-center gap-3">
           <span className="train-breakdown-thumb"><MovementArt exercise={g.name} size="md" decorative /></span>
           <div className="flex min-w-0 flex-1 flex-col"><strong className="break-words text-body font-semibold text-charcoal">{g.name}</strong>
-            <span className="text-caption text-muted">{done > 0 ? `${plural(done, "set")} done${planned !== null && done < planned ? ` of ${planned}` : ""}`
+            <span className="text-caption text-muted first-letter:uppercase">{done > 0 ? doneText(g)
               : planned !== null ? `${plural(planned, "set")} to do` : "Not started"}</span></div>
           <Button variant="ghost" aria-label={`${verb} ${g.name}`} {...held} onClick={() => go(g.name)}>{verb}</Button></div>
         {!waiting && (done === g.sets.length && finished(g)
-          ? <Disclosure variant="row" size="sm" title={plural(done, "set")}>{rows(g.sets)}</Disclosure> : rows(g.sets))}</li>;
+          ? <Disclosure variant="row" size="sm" title={plural(setCount(g.sets), "set")}>{rows(g.sets)}</Disclosure> : rows(g.sets))}</li>;
     })}</ul></CardFrame>;
   return <div className="lift-studio">
     <p role="status" className="sr-only">{said}</p>
@@ -200,7 +209,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
       <ExercisePicker ref={fields} first={groups.length === 0} onChoose={go} />
       {refusal && <AlertLine text={refusal.message} />}</>
       : <>
-        <MovementStage exercise={draft.exercise} setNumber={num} guide={guide} steps={steps} past={past}
+        <MovementStage exercise={draft.exercise} setNumber={num} side={draft.side} guide={guide} steps={steps} past={past}
           resting={session.rest !== null}>
           {restPanel}
           <CoachOnStage h={h} exercise={draft.exercise} resting={session.rest !== null} onAway={goOn} /></MovementStage>
@@ -211,14 +220,16 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
             <span className="truncate">{`Next up: ${nextUp}`}</span></Button>}
           {past && !nextUp && <Button variant="primary" size="lg" block onClick={() => controls.ask("finish")}>That&apos;s the workout. Finish</Button>}
           {paused ? <div ref={fields} tabIndex={-1} className="text-caption text-graphite outline-none">Resume the lift to record the next set.</div>
-            : <SetConsole ref={fields} draft={draft} number={num} rest={rest} past={past} saving={saving !== null} onChange={change}
+            : <SetConsole ref={fields} draft={draft} number={num} rest={rest} past={past} saving={saving !== null}
+              onChange={(next) => {
+                if (isOneSided(draft.exercise) && !next.side !== !draft.side) rememberNoSides(h, key, !next.side); change(next); }}
               onAdd={(done, tapped) => { void addSet(done, tapped); }}
               onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} />}
           {refusal && <AlertLine text={refusal.message} />}
           {current && (!pending || paused) && rows(current.sets)}
-          <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} guide={guide}
-            onUse={(p) => change({ ...draftOf({ ...priorFigures(p, draft.side, num), exercise: draft.exercise }, draft.unit), rpe: "" })}
-            onStepUp={(n) => change({ ...draft, kind: "weight", load: String(n.load), unit: n.unit, reps: String(n.reps) })} />
+          <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
+            onUse={(p) => change(priorDraft(p, draft, num))}
+            onStepUp={(n) => change({ ...draftOf({ ...n, exercise: draft.exercise, side: draft.side, rpe: null, bodyweight: n.bodyweight ?? false }, draft.unit), rpe: draft.rpe })} />
           <Disclosure key={key} variant="row" size="sm" title="How to" divider aside={info.side === "each" ? "Each side" : info.equipmentLabel}
             defaultOpen={readHowToOpen(h, key)} onOpenChange={(o) => rememberHowToOpen(h, key, o)}>
             <CuesList cues={info.cues} className="gap-1.5" /></Disclosure>

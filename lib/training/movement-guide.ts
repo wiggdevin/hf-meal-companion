@@ -66,6 +66,21 @@ const GUIDES: Record<string, MovementGuide> = {
   "downward dog pedal": g("bodyweight", "Mat / floor", "each", "mobility", "Press hands firmly into the floor and lift hips high into an inverted V.", "Alternately bend one knee while easing the opposite heel toward the floor.", "Keep shoulders long away from your ears."),
 };
 
+/** Done per side, but the sides take turns within one set. */
+const TAKES_TURNS = new Set(["dumbbell gorilla row", "dumbbell renegade row", "dead bug", "weighted dead bug", "mountain climber",
+  "dumbbell russian twist", "90/90 hip switch", "downward dog pedal"]);
+const HARDER: Record<string, string> = {
+  "bodyweight squat": "Split squat", "sumo squat": "Split squat", "push-up": "Diamond push-up", "wide push-up": "Diamond push-up",
+  "glute bridge": "Single-leg glute bridge", "bodyweight good morning": "Single-leg hip hinge",
+};
+const own = <T>(from: Record<string, T>, name: string): T | undefined => { const key = exerciseKey(name); return Object.hasOwn(from, key) ? from[key] : undefined; };
+/** The library has this movement without weights. A name it does not know is not one, although the general guide calls it bodyweight. */
+export const isBodyweightMove = (name: string): boolean => own(GUIDES, name)?.equipment === "bodyweight";
+/** One set is for one side, and the next one for the other. */
+export const isOneSided = (name: string): boolean => own(GUIDES, name)?.side === "each" && !TAKES_TURNS.has(exerciseKey(name));
+/** The movement to go on to once more reps stop helping, if the library has one. */
+export const harderThan = (name: string): string | undefined => own(HARDER, name);
+
 const GENERIC_CUES: readonly [string, string, string] = [
   "Set a steady stance and brace your core before starting each rep.",
   "Move through a comfortable, controlled range without rushing.",
@@ -87,8 +102,8 @@ export function movementArtSrc(name: string): string {
 }
 
 export function movementGuideFor(name: string): MovementGuide {
-  const key = exerciseKey(name);
-  if (key && GUIDES[key]) return GUIDES[key];
+  const key = exerciseKey(name), known = own(GUIDES, name);
+  if (known) return known;
   const equipment: Equipment = /\b(dumbbell|db|kettlebell|goblet|weighted)\b/.test(key) ? "dumbbells" : "bodyweight";
   return { cues: GENERIC_CUES, equipment, equipmentLabel: equipment === "dumbbells" ? "Dumbbells" : "Bodyweight", side: "both", category: movementCategory(name) ?? inferFallbackCategory(key) };
 }

@@ -6,7 +6,7 @@ import { loadText, repsText } from "@/lib/training/figures";
 import type { PlannedWorkout } from "@/lib/training/active-program";
 import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
-import { exerciseKey, isLatestCopy, isRefusedSession } from "@/lib/training/shared";
+import { countSets, exerciseKey, isLatestCopy, isRefusedSession, liftedOf } from "@/lib/training/shared";
 import { doneSets, type FinishedWorkout } from "@/lib/training/trained";
 import type { DayType, Macros } from "@/lib/types";
 
@@ -103,7 +103,12 @@ export function liftTotals(s: TrainingSession): { sets: number; volume: string |
   const sum = { kg: 0, lb: 0 }; const sets = doneSets(s);
   for (const x of sets) if (x.load !== null && x.load > 0 && x.reps !== null && x.unit) sum[x.unit] += x.load * x.reps;
   const parts = (["kg", "lb"] as const).filter((u) => sum[u] > 0).map((u) => `${Math.round(sum[u]).toLocaleString("en-US")} ${u}`);
-  return { sets: sets.length, volume: parts.length ? parts.join(" + ") : null };
+  return { sets: countSets(liftedOf(s)), volume: parts.length ? parts.join(" + ") : null };
+}
+/** What went up since last time, in one line. Both sides of a movement are one lift. */
+export function gainText(lines: readonly LiftLine[]): string {
+  const up = lines.filter((l) => l.up), lifts = new Set(up.map((l) => l.key.split("|")[0])).size;
+  return lifts === 0 ? "That's in the bank" : `Stronger on ${lifts > 1 ? `${lifts} lifts` : up.length > 1 ? up[0].exercise.replace(/, (left|right)$/, "") : up[0].exercise}`;
 }
 type SetGroup = { exercise: string; side: string; sets: TrainingSet[] };
 /** Only like is set against like: the same movement, side and unit, and bodyweight apart from a bar. */
