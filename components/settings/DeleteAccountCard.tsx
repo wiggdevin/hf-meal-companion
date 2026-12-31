@@ -14,6 +14,7 @@ import { signInAuth } from "@/lib/sign-in-client";
 import { browserClient } from "@/lib/supabase/client";
 import { DELETED_ITEMS } from "./deleted-items";
 import DownloadAll from "./DownloadAll";
+import { useExport } from "./ExportOutcome";
 import OnPage from "./OnPage";
 import { CAPTION } from "./settings-styles";
 
@@ -29,7 +30,7 @@ export default function DeleteAccountCard() {
   const [account] = useState(currentAccountOrNull), [enabled, setEnabled] = useState(false);
   const [stage, setStage] = useState<"idle" | "explain" | "confirm" | "deleting" | "reauth" | "leaving">("idle");
   const [typed, setTyped] = useState(""), [error, setError] = useState<string | null>(null), [email, setEmail] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(false), copy = useExport(account);
   /** False with memberships switched off: then nothing about them is read or shown. */
   const [membership, setMembership] = useState(false), [running, setRunning] = useState<boolean | "unknown">("unknown");
   useEffect(() => {
@@ -91,7 +92,7 @@ export default function DeleteAccountCard() {
         title={running === true ? "Deleting your account ends your membership at once." : "If you pay for a membership, deleting your account ends it at once."}>
         It also stops further payments. Deleting does not pay anything back by itself.{" "}
         <Link href="/refunds" className="tap font-medium text-charcoal underline">Read about refunds</Link></Notice>}
-      <DownloadAll account={account} disabled={stage !== "explain"} onRunning={setSaving} />
+      <DownloadAll of={copy} disabled={stage !== "explain"} onRunning={setSaving} />
       {saving && <p role="status" className="m-0 text-caption font-normal text-graphite">You can delete your account when the download is done.</p>}
       {stage === "reauth" ? <div className="flex flex-col gap-3">
         <p role="status" className="m-0 text-caption font-normal text-graphite">
@@ -112,6 +113,7 @@ export default function DeleteAccountCard() {
     </div>}
     {stage === "confirm" && <OnPage><ConfirmSheet title="Delete your account?" destructive confirmLabel="Delete forever"
       onConfirm={() => void remove()} onCancel={() => setStage("explain")}>
+      {copy.unsaved && "You asked for a copy of your data. It does not look saved yet. "}
       Your account and everything on the list are deleted for good. This cannot be undone.{membership && " If you ever paid, we keep the records of your payments."}</ConfirmSheet></OnPage>}
   </section>;
 }
