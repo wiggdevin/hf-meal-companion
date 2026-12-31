@@ -2,11 +2,14 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ProposeResponse } from "@/lib/capture/types";
+import type { VerdictStamp } from "@/lib/server/rules-clock";
 
 export type ClaimKey = { userId: string; purpose: string; inputHash: string };
+/** `facts`: the food evidence and the code it was judged under. `read`: what the model read, to judge it again without the model. */
+export type KeptDraft = { draft: ProposeResponse; rulesVersion: number | null; facts: unknown; read: unknown };
 export type Claim =
-  | { kind: "claimed"; claimId: string } | { kind: "ready"; draft: ProposeResponse; rulesVersion: number | null }
-  | { kind: "running" } | { kind: "saved" } | { kind: "unguarded" };
+  | { kind: "claimed"; claimId: string } | ({ kind: "ready" } & KeptDraft)
+  | { kind: "running" } | { kind: "saved"; entryId?: string } | { kind: "unguarded" };
 
 const isDraft = (v: unknown): v is ProposeResponse =>
   typeof v === "object" && v !== null && typeof (v as ProposeResponse).draftId === "string" && Array.isArray((v as ProposeResponse).items);
@@ -24,8 +27,8 @@ export async function claimCapture(admin: SupabaseClient, key: ClaimKey): Promis
     if (row?.claimed === false && row.state === "pending") return { kind: "running" };
     if (row?.claimed === false && row.state === "saved") return { kind: "saved" };
     if (row?.claimed === false && row.state === "ready" && isDraft(row.draft)) {
-      const { rulesVersion, ...draft } = row.draft as ProposeResponse & { rulesVersion?: number | null };
-      return { kind: "ready", draft, rulesVersion: rulesVersion ?? null };
+      const { rulesVersion, facts, read, ...draft } = row.draft as ProposeResponse & Partial<Omit<KeptDraft, "draft">>;
+      return { kind: "ready", draft, rulesVersion: rulesVersion ?? null, facts, read };
     }
     console.error("capture claim: unrecognised answer", { user_id: key.userId });
   } catch (error) { console.error("capture claim failed", { user_id: key.userId, error }); }
@@ -42,6 +45,42 @@ export async function claimUnderRules(admin: SupabaseClient, key: ClaimKey, rule
   const again = await claimCapture(admin, key);
   return old(again) ? { kind: "unguarded" } : again;
 }
+type MealRow = { deleted_at: string | null; local_date: string; eaten_at: string; items: { food_ref_id: string }[] | null };
+const foodsOf = (meal: MealRow) => (meal.items ?? []).map((item) => item.food_ref_id).sort().join();
+/** The coach's Undo brings a removed meal back under a new id, so the same foods at the same moment count as that meal. */
+async function mealIsOff(client: SupabaseClient, userId: string, entryId: string): Promise<boolean> {
+  const meals = (where: Record<string, string>) => client.from("log_entries")
+    .select("deleted_at, local_date, eaten_at, items:log_items(food_ref_id)").match({ user_id: userId, ...where });
+  const saved = await meals({ id: entryId }).maybeSingle();
+  if (saved.error) throw saved.error;
+  const meal = saved.data as MealRow | null;
+  if (!meal?.deleted_at) return false;
+  const live = await meals({ local_date: meal.local_date, eaten_at: meal.eaten_at }).is("deleted_at", null);
+  if (live.error) throw live.error;
+  return !(live.data as MealRow[]).some((other) => foodsOf(other) === foodsOf(meal));
+}
+/** Claims an input that was saved before when its meal is off the log, or when the person had it `again`: the entry they
+ *  were told about, so of two taps only one opens the input. The saved row moves to a key of its own and is not deleted:
+ *  a late save of its draft still finds its meal. */
+export async function claimOrReopen(client: SupabaseClient, admin: SupabaseClient, key: ClaimKey,
+  rules: Promise<number | null>, again?: string): Promise<Claim> {
+  const claim = await claimUnderRules(admin, key, rules);
+  if (claim.kind !== "saved") return claim;
+  const row = { user_id: key.userId, purpose: key.purpose, input_hash: key.inputHash, state: "saved" };
+  let entryId: string | undefined;
+  try {
+    const saved = await admin.from("capture_attempts").select("entry_id").match(row).maybeSingle();
+    if (saved.error) throw saved.error;
+    entryId = (saved.data as { entry_id: string } | null)?.entry_id;
+    if (entryId) {
+      if (entryId !== again && !(await mealIsOff(client, key.userId, entryId))) return { kind: "saved", entryId };
+      const { error } = await admin.from("capture_attempts")
+        .update({ input_hash: `${key.inputHash}:${entryId}` }).match({ ...row, entry_id: entryId });
+      if (error) throw error;
+    }
+    return await claimUnderRules(admin, key, rules);
+  } catch (error) { console.error("capture reopen failed", { user_id: key.userId, error }); return { kind: "saved", entryId }; }
+}
 export async function releaseClaim(admin: SupabaseClient, key: ClaimKey, claimId: string): Promise<void> {
   try {
     const { error } = await admin.from("capture_attempts").delete().match(byClaim(key, claimId));
@@ -49,10 +88,10 @@ export async function releaseClaim(admin: SupabaseClient, key: ClaimKey, claimId
   } catch (error) { console.error("capture claim release failed", { user_id: key.userId, error }); }
 }
 export async function storeDraft(admin: SupabaseClient, key: ClaimKey, claimId: string, draft: ProposeResponse,
-  rulesVersion: number | null): Promise<void> {
+  stamp: VerdictStamp | null, read: unknown): Promise<void> {
   try {
     const { error } = await admin.from("capture_attempts")
-      .update({ state: "ready", draft: { ...draft, rulesVersion }, draft_id: draft.draftId, updated_at: new Date().toISOString() }).match(byClaim(key, claimId));
+      .update({ state: "ready", draft: { ...draft, rulesVersion: stamp?.rulesVersion ?? null, facts: stamp?.facts ?? null, read }, draft_id: draft.draftId, updated_at: new Date().toISOString() }).match(byClaim(key, claimId));
     if (error) throw error;
   } catch (error) { console.error("capture draft store failed", { user_id: key.userId, error }); await releaseClaim(admin, key, claimId); }
 }

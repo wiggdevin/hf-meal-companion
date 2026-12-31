@@ -87,7 +87,7 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   own("Community sign-up", "social_accounts", "tribe, social_opted_in, adult_verified, adult_birth_date, adult_verified_at", "user_id"),
   own("Community sharing choices", "social_metric_consents", "metric, enabled, enabled_at, revoked_at", "metric"),
   social("Community profile", "profiles", "handle, display_name, bio, tribe, city, is_active, created_at", "user_id", "user_id"),
-  member("Community posts", "posts", "kind, caption, tribe, city, tags, recipe_payload, meal_cost_cents, status, created_at",
+  member("Community posts", "posts", "kind, caption, tribe, city, tags, recipe_payload, workout, meal_cost_cents, status, created_at",
     "created_at,id", "author_profile_id"),
   member("Community comments you wrote", "comments", "body, status, created_at", "created_at,id", "author_profile_id"),
   member("Community messages you sent", "messages", "body, created_at", "created_at,id", "sender_profile_id"),
@@ -154,4 +154,5 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "social.circles": "shared by everyone, without account data",
   "social.chef_partner_events": "what the review team did, and who of them",
   "social.moderation_audit": "scores of the automatic check, without an account",
+  "social.report_texts": "a copy of what was reported: its author would learn that someone reported them",
 };

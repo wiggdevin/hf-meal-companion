@@ -10,7 +10,9 @@ import {
   makeProposeDb, nullPer100g, pngHeaderOnly, sizedPng as png, uId, UNREADABLE_LABEL,
 } from "./_helpers";
 
-const captureOk = vi.fn(async () => ({ items: [{ label: "eggs", grams: 100, qty: 2, unit: "whole", confidence: 0.8 }], notes: [] }));
+const READ = { items: [{ label: "eggs", grams: 100, qty: 2, unit: "whole", confidence: 0.8 }], notes: [] };
+const STAMP = { rulesVersion: 1, facts: { evidenceVersion: 1, build: null } };
+const captureOk = vi.fn(async () => READ);
 const captureCup = vi.fn(async () => ({ items: [{ label: "cottage cheese", grams: 227, qty: 1, unit: "cup", confidence: 0.7 }],
   notes: [] }));
 const searchRes = (hits: unknown[]) => vi.fn(async () => ({ hits, queryClass: "generic", autoResolve: null, catalogVersion: "v1" }));
@@ -62,10 +64,10 @@ describe("proposeDraft", () => {
       .toMatchObject({ status: 409, code: "duplicate_request", aiCallId: null });
     expect(pendingDb.attempts).toEqual([]);
     const stored = { draftId: "draft-1", method: "text", items: [] };
-    expect(await runWith(makeProposeDb({ claim: { claimed: false, state: "ready", draft: { ...stored, rulesVersion: 1 } } }), captureOk)).toEqual(stored);
+    expect(await runWith(makeProposeDb({ claim: { claimed: false, state: "ready", draft: { ...stored, ...STAMP } } }), captureOk)).toEqual(stored);
     expect(captureOk).not.toHaveBeenCalled();
     const okDb = makeProposeDb(); const out = await runWith(okDb, captureOk);
-    expect(okDb.attempts).toEqual([{ op: "update", row: expect.objectContaining({ state: "ready", draft: { ...out, rulesVersion: 1 } }),
+    expect(okDb.attempts).toEqual([{ op: "update", row: expect.objectContaining({ state: "ready", draft: { ...out, ...STAMP, read: READ } }),
       match: expect.objectContaining({ user_id: "u1", purpose: "textToItems", claim_id: expect.any(String) }) }]);
     for (const [opts, code, cap] of [
       [{ constraintReads: [RULES, "error"] as const }, "policy_failed", undefined],

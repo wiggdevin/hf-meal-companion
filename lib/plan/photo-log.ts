@@ -1,6 +1,7 @@
 "use client";
 /** Plan-panel photo/text logging through the shared capture pipeline (propose -> review -> commit). */
-import { applyEdits, captureMedia, captureText, commitDraft, type CaptureContext, type CaptureOutcome, type DraftEdits } from "@/lib/capture-client";
+import { applyEdits, captureMedia, captureText, commitDraft, type CaptureContext, type CaptureOutcome, type DraftEdits, type UploadFailure } from "@/lib/capture-client";
+import { DUPLICATE_NO_DRAFT } from "@/lib/capture/drafts";
 import type { ProposeResponse } from "@/lib/capture/types";
 import { AccountChanged, assertCurrent, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { localDateOf } from "@/lib/log-client";
@@ -15,6 +16,10 @@ export type PanelDraft = { draft: ProposeResponse; run?: TimingRun; slot: SlotId
 export type PanelProposal = { ok: true; pending: PanelDraft } | { ok: false; message: string };
 
 const NOTHING_MATCHED = "I couldn’t match that to foods. Try “Log what you ate”.";
+
+/** The panel holds no earlier draft to show again. */
+const refusal = (o: UploadFailure) => o.kind !== "duplicate" ? o.message
+  : o.entryId ? `${o.message} To log it again, use “Log what you ate”.` : DUPLICATE_NO_DRAFT;
 
 export function filing(viewed?: PanelDay, now = new Date()): Filing {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -61,7 +66,7 @@ async function proposeWith(h: AccountHandle, slot: SlotId, factor: number, viewe
   const at = filing(viewed);
   const outcome = await run({ localDate: at.localDate, tz: at.tz, slot, account: h });
   if (!isCurrent(h)) throw new AccountChanged();
-  if (outcome.kind !== "draft") return { ok: false, message: outcome.message };
+  if (outcome.kind !== "draft") return { ok: false, message: refusal(outcome) };
   if (!outcome.draft.items.length) return { ok: false, message: "I couldn’t find any food in that. Try other words or a photo." };
   // End the propose timing span when review opens so user think-time isn't billed to propose.
   if (outcome.run) mark(outcome.run.path, "confirm-shown", outcome.run);
@@ -71,7 +76,7 @@ async function proposeWith(h: AccountHandle, slot: SlotId, factor: number, viewe
 async function logWith(h: AccountHandle, slot: SlotId, factor: number, viewed: PanelDay | undefined, run: (ctx: CaptureContext) => Promise<CaptureOutcome>): Promise<PanelLogResult> {
   const at = filing(viewed);
   const outcome = await run({ localDate: at.localDate, tz: at.tz, slot, account: h });
-  if (outcome.kind !== "draft") return { ok: false, message: outcome.message };
+  if (outcome.kind !== "draft") return { ok: false, message: refusal(outcome) };
   const kept = outcome.draft.items.filter((i) => i.foodRefId !== null);
   if (!kept.length) return { ok: false, message: NOTHING_MATCHED };
   const blocked = blockedMsg(kept, "Use “Log what you ate” to change it.");

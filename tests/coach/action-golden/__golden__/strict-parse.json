@@ -350,6 +350,21 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "change_kitchen",
+      "wishes": [
+        {
+          "does": "gone",
+          "name": "milk"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -622,6 +637,21 @@
     "ok": false
   },
   {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": true,
     "data": {
       "kind": "log_workout",
@@ -734,6 +764,15 @@
         }
       ]
     }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
   },
   {
     "ok": false

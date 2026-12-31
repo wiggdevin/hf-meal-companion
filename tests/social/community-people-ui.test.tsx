@@ -47,7 +47,7 @@ describe("a person's profile", () => {
     expect(card.textContent).toContain("Ben Cook");
     expect(card.textContent).toContain("Beans and bikes");
     expect(card.textContent).toContain("4 followers");
-    expect(document.activeElement).toBe(card);
+    await waitFor(() => expect(document.activeElement).toBe(card)); // the focus moves one frame after the profile shows
     click("All posts");
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "JADOS Community feed" })));
     await waitFor(() => expect(shown()).toEqual(["one", "ben-2"]));

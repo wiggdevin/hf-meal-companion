@@ -198,6 +198,33 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Making your list from the next 7 days of your plan. You find it on the Shop page.", "actions": [{ "kind": "build_shopping_list", "numericArgs": [7, 0] }] }',
     ] },
   },
+  change_kitchen: {
+    prompt: { rank: 123, lines: [
+      "  change_kitchen { stringArgs: [food, …] } — their kitchen, the foods that they keep at home, one",
+      "    string for each: \"have: 2 lb chicken\" with all that is there now, \"have: rice\" when they say no",
+      "    amount, \"gone: milk\" when it is used up or thrown away. For \"12 more eggs\" call get_shopping",
+      "    first and add them up. Only when they ask to keep it, tell what they have so that you know it,",
+      "    or say that something is gone. Never for \"I have eggs, what can I make?\" or a food they ate.",
+    ] },
+    example: { rank: 123, lines: () => [
+      '  User: "put 2 lb of chicken and a bag of rice in my kitchen, the milk is gone"',
+      '  Final: { "kind": "final", "text": "Added the chicken and the rice to your kitchen, and took the milk out.", "actions": [{ "kind": "change_kitchen", "stringArgs": ["have: 2 lb chicken", "have: 1 bag rice", "gone: milk"] }] }',
+    ] },
+  },
+  set_day_type: {
+    prompt: { rank: 44, lines: [
+      "  set_day_type { date, through, stringArgs: [dayAs] } — makes a date a \"rest\" or a \"training\" day for",
+      "    the food: its calories and meal times follow. \"schedule\" puts it back on their usual days. Always",
+      "    write the date, also for today, and through for the last of several days (\"rest until Friday\").",
+      "    For \"every Sunday\" it is update_profile with trainingWeekdays: 0 is Sunday, and it takes the place of",
+      "    all of them, so read get_targets first and send the others too. A planned workout stays on that day:",
+      "    move_workout moves it, and you cannot cancel it. Name no calories: the card has them.",
+    ] },
+    example: { rank: 94, lines: (ctx) => [
+      '  User: "I am not training today, make it a rest day"',
+      `  Final: { "kind": "final", "text": "Set today as a rest day. Your food follows.", "actions": [{ "kind": "set_day_type", "date": "${ctx.today}", "stringArgs": ["rest"] }] }`,
+    ] },
+  },
   skip_slot: {
     prompt: { rank: 45, lines: [
       "  skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.",
