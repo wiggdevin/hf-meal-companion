@@ -188,7 +188,7 @@ async function runCase(
     actual: { ...summaryOf(response, blocks), elapsedMs, persistedBlocks: blocks, unsupportedClaim: res.verification,
       activityContextPresent: ctx.activityContextPresent, ...(jevEv ? { jev: jevEv } : {}) },
     assertions, passed, ...(res.diagnosis ? { diagnosis: res.diagnosis, error: res.error } : {}), response,
-  }, { threadId: response.threadId, ...(res.diagnosis ? { diagnosis: res.diagnosis, error: res.error } : {}) });
+  }, { threadId: response.threadId ?? undefined, ...(res.diagnosis ? { diagnosis: res.diagnosis, error: res.error } : {}) });
 }
 
 async function runStreak(): Promise<void> {

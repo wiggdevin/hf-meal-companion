@@ -235,7 +235,7 @@ export default function CoachShell({
         };
         const res = await runSendFeedback(() => postTurn(request, { onDraft, account: account ?? undefined }),
           carriedCode(state.pendingMessageId, state.errorCode, messageId));
-        if (!alive.current && request.threadId === null) return void (res.ok ? moveBuilderSession(res.value.threadId, chat) : returnToNewChat(chat));
+        if (!alive.current && request.threadId === null) return void (res.ok && res.value.threadId ? moveBuilderSession(res.value.threadId, chat) : returnToNewChat(chat));
         if (!alive.current) return;
         clearDraft(); if (!res.ok) throw res.error;
         followDispatch({ type: "turn", response: res.value }); onThreadSaved(res.value.threadId);
