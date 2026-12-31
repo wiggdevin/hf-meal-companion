@@ -8,7 +8,7 @@ import ShoppingRoot from "@/components/ShoppingRoot";
 import { bindAccount, currentAccountOrNull, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { shoppingChanged } from "@/lib/shopping/changed";
 import { localToday } from "@/lib/shopping/labels";
-import { heldTicks, sendTicks, waitingTicks, withTicks } from "@/lib/shopping/offline/ticks";
+import { heldTicks, holdTick, sendTicks, waitingTicks, withTicks } from "@/lib/shopping/offline/ticks";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { closeAllAccountDbs } from "@/lib/sync/idb";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
@@ -21,8 +21,8 @@ type Shelf = { period: ShoppingPeriod; lines: ShoppingLine[]; purchaseWindows: S
 const server = {
   lists: new Map<string, Shelf>(), signal: true, wrote: [] as string[], refuse: null as null | ((row: string) => number | null),
   /** The next write is saved, and its answer is lost. */ loseAnswer: false, wait: null as Promise<void> | null, partial: false,
-  /** `off`: Shopping is not on for this account. `down`: reads fail. `cut`: nothing answers once something was written. */
-  off: false, down: false, cut: false, /** No new food is saved. */ refuseNew: false, /** Foods that were added, by the list they went on. */ added: [] as string[],
+  /** `broken`: this list cannot be read. `off`: Shopping is not on for this account. `down`: reads fail. `cut`: nothing answers once something was written. */
+  broken: null as string | null, off: false, down: false, cut: false, /** No new food is saved. */ refuseNew: false, /** Foods that were added, by the list they went on. */ added: [] as string[],
   /** Answers that are ready and still on their way, by the end of their address. */ late: new Map<string, Promise<void>>(),
 };
 const list = (id: string, lines: ShoppingLine[], over: Partial<Shelf> = {}) => {
@@ -47,6 +47,7 @@ async function reply(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (url.pathname === "/api/shopping/aisles") return json({ overrides: [{ nameKey: "soap", section: "frozen" }] });
   const shelf = server.lists.get(id ?? "");
   if (!shelf) return json({ error: "not_found" }, 404);
+  if (!kind && id === server.broken) return json({ error: "x" }, 500);
   if (!kind) return json({ ...shelf, readComplete: !server.partial });
   if (init?.method === "POST") {
     if (server.refuseNew) return json({ error: "x" }, 503);
@@ -326,4 +327,12 @@ describe("while only the copy is there", () => {
 it("reads the list again when something else in the app changed it", async () => {
   await open(); await settle(); server.lists.get("p1")!.lines.push(item("Milk", { periodId: "p1" })); expect(qTxt("Milk")).toBeNull();
   act(() => { shoppingChanged(); }); await waitFor(() => expect(chk("Milk, to buy")).toBeTruthy());
+});
+it("shows the first list that is made while the page has none", async () => {
+  server.lists.clear(); await open(); await settle(); list("p1", [item("Kale")]); act(() => { shoppingChanged(); }); await waitFor(() => expect(chk("Kale, to buy")).toBeTruthy());
+});
+it("a list that the server cannot give does not hold up the ticks of another one", async () => {
+  const h = currentAccountOrNull()!; list("p2", [item("Foil")]); holdTick(h, { id: "foil", lineId: "foil", periodId: "p2", name: "Foil", checked: true }); holdTick(h, { id: "soap", lineId: "soap", periodId: "p1", name: "Soap", checked: true });
+  server.broken = "p2"; await expect(sendTicks(h)).rejects.toThrow(); expect([server.wrote, waiting()]).toEqual([["soap true"], ["foil true"]]);
+  server.broken = null; await sendTicks(h); expect([server.wrote, waiting()]).toEqual([["soap true", "foil true"], []]);
 });

@@ -3,7 +3,7 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import type { LineChange, LineWas, OldLine } from "@/lib/coach/actions/change-shopping-list";
 import { acrossTabs } from "@/lib/coach/action-lock";
-import { alreadyDone, dateInZone, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoOutcome, type UndoToken } from "@/lib/coach/apply-shared";
+import { dateInZone, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoOutcome, type UndoToken } from "@/lib/coach/apply-shared";
 import { SHOPPING_UNAVAILABLE_REASON } from "@/lib/coach/apply-shopping";
 import { foodNameKey } from "@/lib/coach/food-names";
 import { replayId } from "@/lib/coach/replay";
@@ -66,6 +66,10 @@ export async function applyShoppingChange(action: Action, ctx: ApplyContext): Pr
   if (navigator.onLine === false) return { status: "failed", reason: OFFLINE };
   return acrossTabs(accountKey(h, "coach-shopping:lock"), () => change(action, h, dateInZone(ctx.now ?? new Date(), ctx.tz) ?? todayIso()));
 }
+const thatWay = (all: readonly { change: LineChange }[]) => {
+  const ticked = all.every(({ change: { checked, rename, note } }) => checked && rename === undefined && note === undefined);
+  return `${names(all.map((f) => f.change.rename ?? f.change.name))} ${one(all.map((f) => f.change.name)) ? "is" : "are"} ${ticked ? "ticked" : "that way"} already. Nothing changed.`;
+};
 async function change(action: Action, h: AccountHandle, today: string): Promise<ApplyResult | AlreadyDone> {
   const { periodId, lines } = action, list = await readList(periodId, h).catch((e: unknown) => { rethrowAccountChanged(e); return null; });
   if (!list) return { status: "failed", reason: UNREAD };
@@ -75,7 +79,8 @@ async function change(action: Action, h: AccountHandle, today: string): Promise<
   const gone = found.filter((f) => !here.some((x) => x.change === f.change)).map((f) => f.change.name);
   const open = here.flatMap((f) => (f.change.remove ? [f] : parts(f.row, f.change).filter((change) => !has(f.row, change)).map((change) => ({ ...f, change }))));
   const goneLine = gone.length ? [`${names(gone)} ${one(gone) ? "is" : "are"} not on your list any more.`] : [];
-  if (!open.length) return here.length ? alreadyDone(goneLine) : { status: "failed", reason: `${goneLine.join("")} Nothing changed.`.trim() };
+  // A tick from this phone can have done it just now, or another phone.
+  if (!open.length) return here.length ? { status: "applied", notices: [...goneLine, thatWay(here)] } : { status: "failed", reason: `${goneLine.join("")} Nothing changed.`.trim() };
   const undo = await Promise.all(open.map(async ({ change, row, line }): Promise<LineWas> => change.remove
     ? { name: change.name, removed: oldLine(line), requestId: await replayId(h, action, `back:${line.id}:${line.revision}`), others: list.lines.filter((l) => l.id !== line.id && sameName(l, line)).map((l) => l.id) } : wasOf(row, line, change)));
   const sent = await each(open, ({ change, row, line }) => (change.remove ? deleteShoppingLine(line, h) : writeLine(row, line, change, h)));

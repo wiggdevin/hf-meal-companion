@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { LineChange } from "@/lib/coach/actions/change-shopping-list";
 import { SHOPPING_UNAVAILABLE_REASON } from "@/lib/coach/apply-shopping";
-import { usedBefore } from "@/lib/coach/apply-shared";
 import { applyShoppingChange, undoShoppingChange } from "@/lib/coach/apply-shopping-lines";
 import * as online from "@/lib/coach/apply-online";
 import { AccountChanged, accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
@@ -128,7 +127,9 @@ describe("a note and a tick on a line that is bought week by week", () => {
 
 describe("a list that changed since", () => {
   it("changes nothing that is that way already, and leaves another food alone", async () => {
-    expect(usedBefore(await apply({ lineId: "bread", name: "Bread", checked: true }))).toBe(true); expect(writes()).toEqual([]);
+    const said = async (...lines: LineChange[]) => (await done(...lines)).notices;
+    expect(await said({ lineId: "bread", name: "Bread", checked: true })).toEqual(["Bread is ticked already. Nothing changed."]); expect(await said({ lineId: "bread", name: "Bread", note: "sliced" }, { lineId: "milk", name: "Whole milk", checked: false })).toEqual(["Bread and Whole milk are that way already. Nothing changed."]);
+    holdTick(accountHandle(), { id: "bread", lineId: "bread", periodId: "p1", name: "Bread", checked: true }); expect(await done({ lineId: "bread", name: "Bread", checked: true })).toEqual({ status: "applied", notices: ["Bread is ticked already. Nothing changed."] }); expect(writes()).toEqual([]);
     expect(await apply({ lineId: "milk", name: "Skim milk", remove: true })).toEqual({ status: "failed", reason: "Skim milk is not on your list any more. Nothing changed." }); expect(writes()).toEqual([]);
   });
   it("does the rest when one line is gone, and says so", async () => {

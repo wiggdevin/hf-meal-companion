@@ -225,7 +225,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       if (next.period) next = { ...next, period: newest(next.period) };
       const changed = refs.selectedId !== (next.period?.id ?? null);
       if (changed) setViewKey(next.period?.id ?? `new:${++serials.current.newView}`);
-      refs.selectedId = next.period?.id ?? null; refs.hasSelection = true; refs.page = "read"; refs.partial = next.readComplete === false;
+      // Without a list there is nothing to stay on: the first one that is made, here or by the coach, is the one to show.
+      refs.selectedId = next.period?.id ?? null; refs.hasSelection = refs.selectedId !== null; refs.page = "read"; refs.partial = next.readComplete === false;
       refs.open = new Set(next.lines.flatMap((l) => (l.checked ? [] : [normalizedNameKey(l.name)])));
       refs.opening = undefined;
       if (next.period) {
