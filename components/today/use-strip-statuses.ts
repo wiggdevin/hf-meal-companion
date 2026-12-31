@@ -21,7 +21,7 @@ export function useStripStatuses(store: Store, live: TodayLive | undefined, toda
       const start = performance.now(), updates: [string, DayCompletionStatus][] = [];
       while (index < queue.length && performance.now() - start < CHUNK_BUDGET_MS) {
         const d = queue[index++];
-        updates.push([d, completionFor(resolveStripDay(store, d, live), today)]);
+        updates.push([d, completionFor(resolveStripDay(store, d, live), today, store.days[d])]);
       }
       if (updates.length) setStatuses((prev) => new Map([...prev, ...updates]));
       timer = index < queue.length ? setTimeout(runChunk, 0) : null;

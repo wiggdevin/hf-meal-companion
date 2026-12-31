@@ -1,6 +1,5 @@
 /** Pantry from a photo: draft-only OpenRouter `photoToIdeas` (never Gemini fallback), then confirm-first writes. */
 import "server-only";
-import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AttestationRefused } from "@/lib/ai/attestation";
 import { SchemaRejection } from "@/lib/ai/call";
@@ -12,10 +11,11 @@ import { inspirePhotoPayload } from "@/lib/ai/openrouter-payloads";
 import { openRouterConfigured } from "@/lib/ai/provider-env";
 import { cleanIngredients } from "@/lib/plan/inspire-types";
 import { HttpError } from "@/lib/server/auth";
+import { itemRequestId, nameIdentity } from "@/lib/server/kitchen-add";
 import type { fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib/server/media";
 import { MAX_PHOTO_BYTES, readStrippedPhoto, throwModelError } from "@/lib/server/plan-shopping-shared";
 import { putPantry } from "@/lib/shopping/repository";
-import type { IngredientIdentity, PantryItem } from "@/lib/shopping/types";
+import type { PantryItem } from "@/lib/shopping/types";
 
 export const MAX_PANTRY_PHOTO_BYTES = MAX_PHOTO_BYTES;
 const PHOTO_TIMEOUT_MS = 8_000;
@@ -47,15 +47,6 @@ export async function draftPantryPhoto(
   }
   return { items: model.kind === "ingredients" ? cleanIngredients(model.ingredients) : [] };
 }
-const photoIdentity = (name: string): IngredientIdentity => ({
-  foodRefId: null, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: name.trim().toLowerCase().slice(0, 120),
-});
-/** Deterministic UUID v4 derived from batch requestId + index so `shopping_pantry.request_id` stays uuid-typed and retry-idempotent. */
-function itemRequestId(requestId: string, index: number): string {
-  const hex = createHash("sha256").update(`${requestId}:${index}`).digest("hex").slice(0, 32);
-  const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16) + hex.slice(17, 20);
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}-${hex.slice(20, 32)}`;
-}
 /** Writes each confirmed item (`source: "photo"`), collecting per-item failures so partial writes remain visible. */
 export async function confirmPantryPhoto(
   client: SupabaseClient, userId: string, items: readonly ConfirmedPantryPhotoItem[], requestId: string,
@@ -64,7 +55,7 @@ export async function confirmPantryPhoto(
   const failed: FailedPantryPhotoItem[] = [];
   for (const [index, item] of items.entries()) {
     try {
-      written.push(await putPantry(client, userId, { name: item.name, identity: photoIdentity(item.name), confirmedGrams: item.grams }, null, itemRequestId(requestId, index), "photo"));
+      written.push(await putPantry(client, userId, { name: item.name, identity: nameIdentity(item.name), confirmedGrams: item.grams }, null, itemRequestId(requestId, index), "photo"));
     } catch (e) {
       if (e instanceof HttpError) failed.push({ name: item.name, status: e.status, code: e.code, message: e.message });
       else {

@@ -44,7 +44,7 @@ export function WorkoutCard({ day, today, next, away: hidden = false, children }
   const done = day.state === "done", resting = day.state === "rest";
   const line = done ? [day.sets ? `${day.sets} sets` : day.line, day.minutes === null ? null : `${day.minutes} min`].filter(Boolean).join(" in ") : day.line;
   return <article className="week-card" aria-label={`${day.date === today ? "Today" : dayName(day.date, today)}, ${day.title}`} aria-hidden={hidden} inert={hidden}>
-    {day.kind !== "run" && day.kind !== "ride" && <div className="week-card-art" aria-hidden="true">
+    {(resting || day.kind === "lift") && <div className="week-card-art" aria-hidden="true">
       <MovementArt exercise={resting ? "90/90 hip switch" : day.moves[0]?.exercise ?? "Goblet squat"} size="stage" decorative /></div>}
     <div className="week-card-in">
       <p className="week-card-top"><b>{day.date === today ? "Today" : dayName(day.date, today)}</b><span>{away(day.date, today)}</span>

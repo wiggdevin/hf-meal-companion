@@ -7,7 +7,7 @@ import { loadStore } from "@/lib/store";
 import { parseUrlDate, viewedDateFromSearch } from "@/lib/url-date";
 
 const WEEK = ["2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10", "2026-09-11", "2026-09-12", "2026-09-13"];
-const renderWeek = () => renderToStaticMarkup(<WeekGrid days={WEEK.map((d) => resolveDay(loadStore(), d))} today="2026-09-09" />);
+const renderWeek = () => renderToStaticMarkup(<WeekGrid days={WEEK.map((d) => resolveDay(loadStore(), d))} stored={{}} today="2026-09-09" />);
 
 describe("WeekGrid links and empty-day indicator", () => {
   it("renders seven /?d= day links with computed labels and neutral unplanned dots", () => {

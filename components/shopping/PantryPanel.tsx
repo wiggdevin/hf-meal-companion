@@ -49,7 +49,7 @@ export default function PantryPanel({
       {onSnapPantry && <Button variant="secondary" size="sm" leading={<Camera size={16} aria-hidden="true" />}
         onClick={onSnapPantry}>Snap your pantry</Button>}</div>
     {children}
-    {!pantry.length ? <p className="ground-muted m-0 text-sm">Nothing in your pantry yet.</p>
+    {!pantry.length ? <p className="ground-muted m-0 text-sm">Nothing here yet.</p>
       : <ul className="shop-divided-list m-0 flex list-none flex-col gap-2 p-0 text-sm">{pantry.map((item) => {
         // More in stock than one pack holds: the kept size is of an older, smaller pack, so ask again.
         const pack = fullMap[item.id] ?? null, stock = item.confirmedGrams ?? 0;

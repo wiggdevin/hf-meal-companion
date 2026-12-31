@@ -5,7 +5,7 @@ import type { MealTimeChange } from "@/lib/coach/actions/set-meal-times";
 import { dateInZone, mealName, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoToken } from "@/lib/coach/apply-shared";
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/foods/rules-epoch";
-import { resolveSlotTimes, shiftTime } from "@/lib/plan";
+import { resolveSlotTimes, shiftTime, type ResolvedSlotTime } from "@/lib/plan";
 import { loadStore, saveStoreFor } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 
@@ -23,6 +23,14 @@ function write(account: AccountHandle, changes: { slot: MealTimeChange["slot"]; 
   return settings;
 }
 
+/** Two meals that are out of order now, when this change touched one of them. */
+export function outOfOrder(meals: readonly ResolvedSlotTime[], touched: (slot: ResolvedSlotTime["slot"]) => boolean): string[] {
+  const late = meals.findIndex((m, i) => i > 0 && m.time <= meals[i - 1].time && [m, meals[i - 1]].some(({ slot }) => touched(slot)));
+  return late > 0 ? [`${mealName(meals[late].slot)} is at ${meals[late].time}, and ${mealName(meals[late - 1].slot)} at ${meals[late - 1].time}. Tell me if one of them should move.`] : [];
+}
+export const remindersFollow = (): string[] => typeof window.jadasNative?.setMealReminders === "function"
+  ? ["If you use meal reminders on this iPhone, they take the new times when you open Settings."] : [];
+
 export async function applyMealTimes({ times }: Action, account: AccountHandle, ctx: Pick<ApplyContext, "now" | "tz">): Promise<ApplyResult | AlreadyDone> {
   assertCurrent(account);
   const { settings, days } = loadStore(), before = resolveSlotTimes("rest", settings), shift = settings.shiftMinutes;
@@ -38,11 +46,9 @@ export async function applyMealTimes({ times }: Action, account: AccountHandle, 
   if (slots.every((s) => s.previous === s.written)) return { status: "applied", notices: ["It was set that way already."] };
   const after = resolveSlotTimes("rest", write(account, next));
   const today = days[dateInZone(ctx.now ?? new Date(), ctx.tz) ?? ""]?.itemOverrides ?? {};
-  const late = after.findIndex((m, i) => i > 0 && m.time <= after[i - 1].time && [m, after[i - 1]].some(({ slot }) => times.some((t) => t.slot === slot)));
   const notices = [
     ...times.flatMap(({ slot }) => { const time = today[slot]?.time; return time && time !== after.find((m) => m.slot === slot)?.time ? [`Today ${mealName(slot)} stays at ${time}, the time that it got for this day.`] : []; }),
-    ...(late > 0 ? [`${mealName(after[late].slot)} is at ${after[late].time}, and ${mealName(after[late - 1].slot)} at ${after[late - 1].time}. Tell me if one of them should move.`] : []),
-    ...(typeof window.jadasNative?.setMealReminders === "function" ? ["If you use meal reminders on this iPhone, they take the new times when you open Settings."] : []),
+    ...outOfOrder(after, (slot) => times.some((t) => t.slot === slot)), ...remindersFollow(),
   ];
   return { status: "applied", token: { kind: "set_meal_times", slots }, ...(notices.length ? { notices } : {}) };
 }
