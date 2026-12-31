@@ -30,21 +30,21 @@ function readCached<T>(h: AccountHandle | null, name: string, key: string): Entr
 }
 
 export async function cachedRead<T>(
-  h: AccountHandle, name: string, key: string, url: string, opts: { fetchImpl?: typeof fetch; now?: () => Date; alsoIn?: string } = {},
+  h: AccountHandle, name: string, key: string, url: string, opts: { fetchImpl?: typeof fetch; now?: () => Date; alsoIn?: string; cache?: boolean } = {},
 ): Promise<CachedRead<T>> {
   const mine = nextQuestion(); let res: Response;
   try {
     res = await accountFetch(h, url, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
   } catch (e) {
     rethrowAccountChanged(e);
-    const cached = readCached<T>(h, name, key) ?? (opts.alsoIn ? readCached<T>(h, opts.alsoIn, key) : null);
+    const cached = opts.cache === false ? null : readCached<T>(h, name, key) ?? (opts.alsoIn ? readCached<T>(h, opts.alsoIn, key) : null);
     return { value: cached?.value ?? null, fetchedAt: cached?.fetchedAt ?? null, offline: true, disabled: false };
   }
   if (await isHealthFeatureOff(res)) return { value: null, fetchedAt: null, offline: false, disabled: true };
   if (!res.ok) throw new HttpStatusError(res.status, (await readErrorBody(res)).code);
   const value = await accountJson<T>(h, res);
   const fetchedAt = (opts.now?.() ?? new Date()).toISOString();
-  storeIfNewest(h, name, mine, () => {
+  if (opts.cache !== false) storeIfNewest(h, name, mine, () => {
     writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>));
     if (opts.alsoIn && readCached<T>(h, opts.alsoIn, key)) removeAccountItem(h, opts.alsoIn); // Superseded: it must not come back once this copy is replaced.
   });
