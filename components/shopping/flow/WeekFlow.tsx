@@ -9,6 +9,7 @@ import StepStore from "@/components/shopping/flow/StepStore";
 import { useAverageCost } from "@/components/shopping/flow/useAverageCost";
 import { useKrogerCart, type CartPort } from "@/components/shopping/flow/useKrogerCart";
 import { usePlanWeek } from "@/components/shopping/flow/usePlanWeek";
+import { useStorePrices } from "@/components/shopping/flow/useStorePrices";
 import { useStoreSearch } from "@/components/shopping/flow/useStoreSearch";
 import { errMsg } from "@/components/shopping/shared";
 import Button from "@/components/ui/Button";
@@ -22,6 +23,7 @@ import type { PlaceStore, ShoppingDraft } from "@/lib/shopping/contracts";
 import { MAX_DINERS } from "@/lib/shopping/diners";
 import { inNorthAmerica } from "@/lib/shopping/distance";
 import { krogerBanner } from "@/lib/shopping/kroger/banners";
+import { STORES_MAX, type readStorePrices, type StorePricesAsk } from "@/lib/shopping/receipt/prices-client";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import { onFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { removeStore, saveStore, StoreRequestFailed } from "@/lib/shopping/stores-client";
@@ -32,6 +34,7 @@ import type { PlanPorts } from "@/lib/shopping/week/save-plan";
 import type { PlacesPort } from "@/lib/shopping/week/places";
 import { stillToBuy } from "@/lib/shopping/week/rows";
 import { newSaveJob, saveWeek, trackSave, type SaveJob, type SavePorts, type WeekPick } from "@/lib/shopping/week/save";
+import { priceOf, storeKey } from "@/lib/shopping/week/store-prices";
 import { pickTrip } from "@/lib/shopping/week/trip";
 import { netGrams } from "@/lib/shopping/shared";
 import type { ShoppingLine } from "@/lib/shopping/types";
@@ -55,7 +58,9 @@ export type WeekFlowProps = {
   onClose: () => void;
   /** True when this app is connected to Kroger. */
   kroger?: boolean;
-  read?: typeof readWeek; places?: PlacesPort; ports?: SavePorts; cartPort?: CartPort; average?: typeof readAverage; planPorts?: PlanPorts;
+  /** Goes to the receipts, in place of this sheet. Set when receipts can be read here: then the stores show what they cost. */
+  onReceipts?: () => void;
+  read?: typeof readWeek; places?: PlacesPort; ports?: SavePorts; cartPort?: CartPort; average?: typeof readAverage; prices?: typeof readStorePrices; planPorts?: PlanPorts;
 };
 /** One press of "Make my list". A second try sends exactly this again, so no food is saved twice or in two shapes. */
 type Attempt = { rows: WeekPick[]; at: PlaceStore | null; draft: ShoppingDraft };
@@ -75,7 +80,7 @@ type Chosen = { id: string; name: string; lat: number | null; lon: number | null
 
 /** One sheet for the whole shop. Its steps take each other's place: nothing ever opens on top of it. */
 export default function WeekFlow({ account, country, today, start, periodId, draft, lines, store, stores, overrides,
-  later = NONE, loaded = true, onStoreForLines, onRecheck, onSaved, onClose, kroger = false, read = readWeek, places, ports, cartPort, average, planPorts }: WeekFlowProps) {
+  later = NONE, loaded = true, onStoreForLines, onRecheck, onSaved, onClose, kroger = false, read = readWeek, places, ports, cartPort, average, prices, planPorts, onReceipts }: WeekFlowProps) {
   const reduce = useReducedMotion(), body = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<WeekStep>(start), [days, setDays] = useState(7), [people, setPeople] = useState(draft.people);
   const [known, setKnown] = useState<WeekKnown | null>(null), [plan, setPlan] = useState<{ days: number; parts: PlannedPart[] } | null>(null);
@@ -278,9 +283,17 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
   const spot = kroger && step === "ready" && periodId && names.length && chosen?.lat != null && chosen.lon !== null && krogerBanner(chosen.name)
     ? { periodId, lat: chosen.lat, lon: chosen.lon } : null;
   const cart = useKrogerCart(account, spot, amounts, cartPort), toCart = cart.picked.length;
+  // From receipts, for the United States only. Foods that are not on the list yet have no total, so the stores are compared by their level then.
+  const spotOf = chosen?.lat != null && chosen.lon !== null ? { lat: chosen.lat, lon: chosen.lon } : null, adding = start === "foods" && !saved;
+  const map = step === "store" && search.phase.kind === "map" ? search.phase : null;
+  // Without a country in the settings the place on the map says it. The server has the last word.
+  const compare: StorePricesAsk | null = !onReceipts || !(shopCountry === "US" || (shopCountry === null && map && inNorthAmerica(map.center.lat, map.center.lon))) ? null
+    : map ? { periodId: adding || !loaded || !names.length ? null : periodId, at: map.center, stores: [...new Set(map.stores.map((s) => storeKey(s.name)))].slice(0, STORES_MAX) }
+    : step === "ready" && periodId && names.length && chosen && cart.phase.kind === "none" ? { periodId, at: spotOf, stores: [storeKey(chosen.name)] } : null;
+  const stands = useStorePrices(account, compare, amounts, prices);
   // Averages are published for the United States only. A store with its own prices needs none.
   const cost = useAverageCost(account, step === "ready" && periodId && names.length && shopCountry === "US" && cart.phase.kind === "none"
-    ? { periodId, at: chosen?.lat != null && chosen.lon !== null ? { lat: chosen.lat, lon: chosen.lon } : null } : null, amounts, average);
+    ? { periodId, at: spotOf } : null, amounts, average);
   const some = left !== null && left.rows.length < left.of;
   const foodsFooter = <div className="flex items-center justify-between gap-3">
     <span className="text-body font-semibold tabular-nums text-charcoal" aria-live="polite">{picks.length} {picks.length === 1 ? "food" : "foods"}</span>
@@ -331,9 +344,10 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
         {step === "store" && <StepStore phase={search.phase} trip={trip} saved={stores} country={shopCountry} area={search.area} full={full} split={splitOver([...lines, ...later], stores)}
           newFoods={start === "foods" && !saved} askCountry={!country} onRetry={() => search.start(false)}
           onPick={(id) => { setWanted(id); setFull(false); setProblem(null); setGone(null); }} onForget={forget} gone={gone} busy={busy}
-          onLocate={search.locate} onFind={search.find} onAsk={search.ask} />}
+          onLocate={search.locate} onFind={search.find} onAsk={search.ask}
+          prices={compare ? stands : undefined} onReceipt={adding || busy ? null : onReceipts} />}
         {step === "ready" && <StepReady count={names.length} country={shopCountry} store={chosen} check={check.state} text={clear.join("\n")} held={held}
-          onCheck={checkAgain} cart={cart} cost={cost} onChangeStore={() => go("store", !chosen)} />}
+          onCheck={checkAgain} cart={cart} cost={cost.answer && stands.waiting ? { waiting: true, answer: null } : cost} here={chosen && priceOf(stands.prices, chosen)} onChangeStore={() => go("store", !chosen)} />}
       </motion.div>}
     </div>
   </Sheet>;

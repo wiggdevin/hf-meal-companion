@@ -20,7 +20,7 @@ import type { AveragePrices } from "@/lib/shopping/average/estimate";
 import raw from "@/lib/shopping/average/prices.json";
 import { chainOf } from "@/lib/shopping/chains";
 import { quoteGramsPerUnit, quoteKeyForLine } from "@/lib/shopping/pricing";
-import { againstAverage, draftOf, foodName, MAX_LINES, quoteOf, receiptDay, receiptLevel, stateCode, storeName, type ReceiptDraft } from "@/lib/shopping/receipt/read";
+import { againstAverage, draftOf, foodName, MAX_LINES, quoteOf, receiptDay, receiptLevel, stateCode, storeName, type ReceiptDraft, type ReceiptKept, type ReceiptSaved } from "@/lib/shopping/receipt/read";
 import { createFingerprint } from "@/lib/shopping/repository";
 
 const PRICES: AveragePrices = raw;
@@ -91,8 +91,6 @@ export const ReceiptBody = z.strictObject({
   }).refine((l) => !l.weighed || (l.count === 1 && ["g", "kg", "oz", "lb"].includes(l.unit)), "a weighed food has a weight")).min(1).max(MAX_LINES),
 });
 export type ReceiptInput = z.infer<typeof ReceiptBody>;
-/** `level`: how far the prices are from the US average, or null when too few of the foods have one. */
-export type ReceiptSaved = { receiptId: string; saved: number; removed: boolean; shared: boolean; level: { percent: number; foods: number } | null };
 
 const fail = (e: unknown): never => unavailable("receipts_unavailable_now", "Your receipt couldn’t be saved. Try again shortly.", e);
 export async function saveReceipt(userId: string, input: ReceiptInput, now = new Date()): Promise<{ created: boolean; receipt: ReceiptSaved }> {
@@ -119,7 +117,6 @@ export async function saveReceipt(userId: string, input: ReceiptInput, now = new
   const level = receiptLevel(lines.flatMap(({ against }) => against ?? []));
   return { created: data.status === "created", receipt: { receiptId, saved: Number(data.saved), removed: data.removed === true, shared: data.shared === true, level } };
 }
-export type ReceiptKept = { receiptId: string; store: string; date: string; foods: number; shared: boolean };
 /** The receipts that the account has, newest first, so that each one can be removed. */
 export async function listReceipts(client: SupabaseClient, userId: string): Promise<ReceiptKept[]> {
   const rows = await fetchAllRows<{ receipt_id: string; store_name: string; observed_at: string; shared: boolean }>((from, to) => client.from("user_price_quotes")

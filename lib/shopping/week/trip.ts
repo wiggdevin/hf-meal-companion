@@ -20,7 +20,7 @@ export function pickTrip(stores: readonly PlaceStore[], savedIds: ReadonlySet<st
     .sort((a, b) => a.away - b.away)[0]?.s ?? null;
   return { main, second, others: near.filter((s) => s.id !== main.id) };
 }
-/** Why this store: only what the app knows. It has no prices to compare, so it never says cheapest or best. */
+/** Why this store: only what the app knows from the map. What it costs is another matter (`store-prices.ts`), so this never says cheapest or best. */
 export const storeReason = (store: PlaceStore, savedIds: ReadonlySet<string>): string =>
   savedIds.has(store.id) ? "One of your stores" : needsMembership(store) ? "Members only" : store.full ? "Full grocery store" : "Smaller shop";
 /** The same for the picked store. It is the closest full one only when no other full one is nearer, a members-only one included. */
