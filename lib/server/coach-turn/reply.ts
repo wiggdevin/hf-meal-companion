@@ -23,12 +23,12 @@ import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { CALENDAR_READY } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
-import { allergyNames, newAllergies, provesOthers } from "@/lib/server/coach-turn/allergy-names";
+import { allergyNames, newAllergies, ownWords, provesOthers } from "@/lib/server/coach-turn/allergy-names";
 import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
 import { reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
 import { waitingLogs } from "@/lib/coach/waiting-log";
 import { asksForPhoto, photoAnswer } from "@/lib/coach/photo-ask";
-import { honest, withoutTastes } from "@/lib/coach/learn";
+import { BELONGS_IN_RULES, honest, withoutTastes } from "@/lib/coach/learn";
 import { foodRulesTold } from "@/lib/coach/rule-told";
 import { accountFoodNames } from "@/lib/coach/memory";
 import { appendLookupSources } from "@/lib/coach/lookup-sources";
@@ -37,6 +37,7 @@ import { abortMessage, listMarkCapNotice, OUT_OF_TIME_GROUNDING, sanitiseReply, 
 import { isOpenRouterModelId } from "@/lib/ai/models";
 import { mayProposeTaste, tasteChipsCard } from "@/lib/server/coach-taste";
 import type { TasteChipsProposal } from "@/lib/coach/taste-chips-card";
+import { NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
 import { FOOD_PREFERENCE_PROFILE_ID, foodNamedFacet } from "@/lib/policy/profiles/food-preference-rule";
 import type { ProfileInstance } from "@/lib/policy/profiles/types";
 import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
@@ -64,14 +65,19 @@ import type { CoachSuggestion } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 
 const EVENTS_HELD = "I made no card for your calendar, because I could not check the foods in it against your food rules.";
-/** What they wrote can bring a card for a new food rule. That one has a Confirm of its own, and is no action. */
-export const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null || allergyNames(text).length > 0;
+/** Under a card with names: a food that no list here knows is not on it, and neither is a diet. */
+export const CHECK_THE_CARD = "Check that the card has all you told me. What is missing belongs in your food rules.";
+/** Can what they wrote bring a card for a new food rule? */
+const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null || allergyNames(text).length > 0;
+/** Does it bring one? That card has a Confirm of its own, and is no action. */
+export const proposes = async ({ profileInstances, profile }: Pick<TurnKit, "profileInstances" | "profile">, text: string): Promise<boolean> =>
+  mayPropose(text) && validatedBlocks(await proposalBlock(profileInstances, profile?.avoid_allergens ?? [], text, () => "card").catch(() => null)).length > 0;
 
-async function proposalBlock(instances: readonly ProfileInstance[], allergens: readonly string[], text: string, newId: () => string): Promise<UiBlock | null> {
+async function proposalBlock(instances: readonly ProfileInstance[], allergens: readonly string[], message: string, newId: () => string): Promise<UiBlock | null> {
   const [{ proposeProfileFromMessage }, hydrate] = await Promise.all([
     import("@/lib/coach/profile-propose"), import("@/lib/coach/blocks/hydrate-dietary-profile"),
   ]);
-  const proposal = detectProfileCandidates(text).length > 0 ? proposeProfileFromMessage(text, instances) : null;
+  const text = ownWords(message), proposal = detectProfileCandidates(text).length > 0 ? proposeProfileFromMessage(text, instances) : null;
   const told = allergyNames(text), names = newAllergies(text, { profiles: instances.map((i) => i.profileId), foods: allergens });
   // One allergy that has a profile keeps that card. The profile holds one food, so two or more go on the card with names.
   const covered = proposal !== null && names.length > 0 && newAllergies(text, { profiles: [proposal.id], foods: allergens }).length === 0;
@@ -287,6 +293,7 @@ export async function modelReply(
     foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
   });
   content = waitingText(honest(content, learned, { message: turn.question, acted: actions.length > 0, card: tasteCard, ruled }), actions);
+  if (!ruled && asked.profiles.includes(NAMED_ALLERGY_PROFILE_ID)) content = `${content.replace(BELONGS_IN_RULES, "").trim()}\n\n${CHECK_THE_CARD}`.trim();
   const rules = state.rules !== undefined || !composed.length ? state.rules
     : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,
       now: turn.now, deadlineAt: turn.replyDeadlineAt, judge: async () => undefined, cards: composed })).rules;

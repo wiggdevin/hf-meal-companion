@@ -30,12 +30,13 @@ const listed = (names: readonly string[], word: "and" | "or"): string =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names.at(-1)}`;
 /** A card for allergies by name. Two or more get a Confirm each. `unproven`: names that the rules cannot rule out for a plain food. */
 export function hydrateNamedAllergies(id: string, keys: readonly string[], unproven: readonly string[]): DietaryProfileProposalBlockV1 {
-  const called = (key: string) => ruleLabel(key).toLowerCase(), names = keys.map(called);
-  const most = unproven.length ? ` That is most food for ${listed(unproven.map(called), "and")}, until you check the labels.` : "";
+  // The card names each food below, so a long list is not said four times.
+  const called = (key: string) => ruleLabel(key).toLowerCase(), names = keys.map(called), many = keys.length > 3, all = listed(names, "and"), any = many ? "these foods" : listed(names, "or");
+  const most = unproven.length ? ` That is nearly all food for ${unproven.length > 3 ? "some of these" : listed(unproven.map(called), "and")}, until you check the labels.` : "";
   return {
-    kind: "dietary_profile_proposal", v: 1, id, profileId: NAMED_ALLERGY_PROFILE_ID, label: `Leave out ${listed(names, "and")}`,
-    do: [`Show “Not verified” on food that I cannot check for ${listed(names, "or")}, and keep it out of your plan.${most}`],
-    dont: [`Suggest food with ${listed(names, "or")}.`], requiresUserConfirmation: keys.length > 1,
+    kind: "dietary_profile_proposal", v: 1, id, profileId: NAMED_ALLERGY_PROFILE_ID, label: all.length > 140 ? `Leave out ${keys.length} foods` : `Leave out ${all}`,
+    do: [`Show “Not verified” on food that I cannot check for ${any}, and keep it out of your plan.${most}`],
+    dont: [`Suggest food with ${any}.`], requiresUserConfirmation: keys.length > 1,
     items: keys.map((key) => ({ facet: `${NAMED_ALLERGEN_FACET}${key}`, strength: "never", hardBasis: "allergy" })),
   };
 }

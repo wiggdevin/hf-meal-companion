@@ -40,7 +40,7 @@ import { besideCalendar, CALENDAR_READY, calendarCorrection, calendarLine, doubt
 import { claimsPlanChange, hasWorkout, mayMeanThePlan } from "@/lib/server/coach-turn/plan-claim";
 import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
 import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, withoutBuying } from "@/lib/server/coach-turn/buy-claim";
-import { mayPropose } from "@/lib/server/coach-turn/reply";
+import { proposes } from "@/lib/server/coach-turn/reply";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
@@ -198,7 +198,7 @@ export async function settleFinalStep(
   const claimed = withoutMemoryClaims(reply, learned, turn.question);
   const verdict = !actions.length && !recipeWidget && claimed.trim()
     ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply: claimed, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
-  const noSuchCard = promisesCard(claimed, env.lastCoachMessage ?? null) && !mayPropose(turn.question);
+  const noSuchCard = promisesCard(claimed, env.lastCoachMessage ?? null) && !(await proposes(kit, turn.question));
   const planClaimed = claimsPlanChange(claimed, turn.question, req.trainingPlan) && (!hasWorkout(claimed, turn.question) || (!state.claimCorrectionRequested && mayMeanThePlan(claimed, turn.question, req.trainingPlan)));
   const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(claimed, actions) : verdict.flagged) || noSuchCard || planClaimed);
   if (state.claimCorrectionRequested) { state.learned = learned; state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }

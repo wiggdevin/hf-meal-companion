@@ -134,7 +134,7 @@ describe("what a turn learns", () => {
     const held = { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: ["egg"], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] }] };
     expect((await told("I can't have eggs, what can I eat?", held)).said, "their rules hold it").not.toContain(own);
     expect((await told("I can't have eggs or kiwi, what can I eat?", held)).said, "the rules hold one of the two").toContain(own);
-    const two = await told("I'm vegan and allergic to kiwi"); expect(two.kinds).toContain("dietary_profile_proposal"); expect(two.said, "the card takes the kiwi alone").toContain(own);
+    const two = await told("I'm vegan and allergic to kiwi"); expect(two.kinds).toContain("dietary_profile_proposal"); expect(two.said, "the card takes the kiwi alone").toContain("What is missing belongs in your food rules.");
     expect((await told("Vegan dinner ideas please")).said).not.toContain(own);
     const pointed = async (text: string, quote: string, tables: Record<string, Row[]> = {}) => replyOf((await say(ME, text, { text: reply, memory: [`rule||${quote}`] }, { tables })).res);
     expect(await pointed("Soy alérgico a los cacahuetes", "Soy alérgico a los cacahuetes"), "the model points at it").toContain(own);

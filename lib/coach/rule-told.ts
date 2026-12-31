@@ -11,7 +11,7 @@ import { ASKS_TO_KEEP, DIET, ORDERS, PEOPLE, QUESTION } from "@/lib/coach/learn-
 /** "I'm" and "we're" in full: without its apostrophe "we're" would read "were". "Since I was a kid" is about no child of theirs. */
 const inFull = (text: string): string => factWords(text.replace(/\b(we)['’]re\b/gi, "$1 are"))
   .replace(/\bi ?m\b/g, "i am").replace(/\bive\b/g, "i have").replace(/\bweve\b/g, "we have").replace(/\bdo not\b/g, "dont").replace(/\bcan ?not\b/g, "cant")
-  .replace(/ (?:ever )?since (?:i was |we were )?(?:(?:a|an|just|very|little|small|young) )*(?:kids?|child|children|baby|babies|toddlers?|infants?)\b/g, "");
+  .replace(/ (?:ever )?since (?:i was |we were )?(?:(?:a|an|just|very|little|small|young) )*(?:kids?|child|children|baby|babies|toddlers?|infants?)\b(?! (?:is|are|was|has|have|got|had|cant|gets?)\b)/g, "");
 const LITTLE = "(?:(?:a|an|the|also|both|all|just|really|very|so|too|still|now|actually|already|always|only|strictly|strict|fully|quite|super|severely|severe|deathly|highly|extremely|seriously|serious|badly|bad|mildly|mild|terribly|bit|little|new|known|got|currently|unfortunately|sadly|ever|even|literally|physically|simply|basically|honestly|absolutely|legally|usually|generally|normally|like|kind of|kinda|sort of|somewhat|life ?long|100|half) )*";
 const ALLERGIC = "(?:all?[ei]r?g[a-z]{0,2}(?:c|ck|k)|intolerant|hypersensitive|c(?:o)?eliac)", ALLERGY = "(?:all?erg(?:y|ies)|intolerances?|sensitivit(?:y|ies)|c(?:o)?eliac(?: disease)?|anaph\\w*|anaf\\w*|epi ?pens?)";
 /** Nobody eats these, or they are a joke: "I'm allergic to cats", "to penicillin", "to mornings". */
