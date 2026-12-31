@@ -18,8 +18,12 @@ export type IngredientIdentity = {
   purchaseState: "raw" | "cooked" | "ready_to_eat" | "as_purchased"; variantKey: string;
 };
 export type ShoppingSource = {
-  localDate: string; slotId: string; recipeId: string; recipeRevisionId: string;
+  localDate: string; slotId: string;
+  /** Null for a planned meal that is no recipe. */
+  recipeId: string | null; recipeRevisionId: string | null;
   ingredientSeq: number; batchId: string | null; requiredGrams: number | null; ingredientName?: string;
+  /** What this meal uses, exactly. The row's note says the sum of them in words, rounded for the shop. */
+  amount?: { qty: number; unit: string; cooked?: true };
 };
 export type ShoppingLine = {
   id: string; periodId: string; origin: "plan" | "manual"; name: string;
