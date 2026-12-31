@@ -45,7 +45,7 @@ describe.skipIf(!LOCAL_READY)("shop together isolation (canary)", () => {
     expect((await ask(c.a, { action: "join", code: "x".repeat(43) })).status).toBe(404);
     expect(await ask(c.b, { action: "join", code })).toMatchObject({ status: 409, error: "own_link" });
     expect(await ask(c.a, { action: "join", code })).toMatchObject({ status: 200, people: { role: "guest" } });
-    expect((await lists(c.a)).map((p) => [p.id, p.shared])).toEqual([[week, "theirs"], [own, undefined]]);
+    expect((await lists(c.a)).map((p) => [p.id, p.shared])).toEqual([[week, "theirs"], [own, "aside"]]);
     expect([await read(c.a, old), await read(c.b, own), await tick(c.a, week, line!), (await add(c.a, week, "Beans")).status]).toEqual([404, 404, 200, 201]);
     expect((await must(c.admin.from("shopping_lines").select("name, checked, user_id").eq("period_id", week).order("name"))).data)
       .toEqual([{ name: "Beans", checked: false, user_id: c.b.id }, { name: "Rice", checked: true, user_id: c.b.id }]);
