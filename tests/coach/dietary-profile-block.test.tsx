@@ -9,13 +9,14 @@ import { captureProposal } from "@/tests/coach/editors/fixtures";
 
 const confirmProfileInstance = vi.fn();
 const confirmFoodPreference = vi.fn();
-const addAllergens = vi.fn();
+const addAllergens = vi.fn(), loadDiet = vi.fn(), saveDiet = vi.fn();
 const seen = vi.hoisted(() => [] as Array<{ block: LogDraftBlockV1; used?: boolean }>);
 vi.mock("@/lib/profile/instances-client", () => ({
   confirmProfileInstance: (...a: unknown[]) => confirmProfileInstance(...a),
   confirmFoodPreference: (...a: unknown[]) => confirmFoodPreference(...a),
 }));
 vi.mock("@/lib/constraints-client", () => ({ addAllergens: (...a: unknown[]) => addAllergens(...a) }));
+vi.mock("@/lib/foods/diet-client", () => ({ loadDiet: (...a: unknown[]) => loadDiet(...a), saveDiet: (...a: unknown[]) => saveDiet(...a) }));
 vi.mock("@/components/coach/blocks", () => ({
   renderBlock: (block: LogDraftBlockV1, ctx: { rerunAsLabel: () => void; rerunAsLabelUsed?: boolean }) => {
     seen.push({ block, used: ctx.rerunAsLabelUsed });
@@ -24,7 +25,7 @@ vi.mock("@/components/coach/blocks", () => ({
 }));
 const { bindAccount, unbindAccount } = await import("@/lib/device/account");
 const { default: Block } = await import("@/components/coach/blocks/dietary_profile");
-const { hydrateDietaryProfileProposal, hydrateFoodPreferenceProposal, hydrateNamedAllergies } =
+const { hydrateDietaryProfileProposal, hydrateFoodPreferenceProposal, hydrateLeaveOut, hydrateNamedAllergies } =
   await import("@/lib/coach/blocks/hydrate-dietary-profile");
 const { profileSummary } = await import("@/lib/policy/profiles/catalog-summary");
 const { profileDefinition } = await import("@/lib/policy/profiles/catalog");
@@ -37,10 +38,30 @@ beforeEach(() => {
   confirmProfileInstance.mockReset().mockResolvedValue({ profileId: "vegan", rules: [] });
   confirmFoodPreference.mockReset().mockResolvedValue({ profileId: "food_preferences", rules: [] });
   addAllergens.mockReset().mockResolvedValue(undefined);
+  loadDiet.mockReset().mockResolvedValue({ dietPrefs: { flags: ["low_fodmap"] }, rev: 4 }); saveDiet.mockReset().mockResolvedValue({ dietPrefs: null, rev: 5 });
   unbindAccount(); bindAccount("u1");
 });
 
 describe("DietaryProfileProposalBlock and label rerun state", () => {
+  it("adds what they leave out in one tap: pork to the diet choices, eggs to the allergens", async () => {
+    render(<Block block={hydrateLeaveOut("b", ["pork", "egg"])} />);
+    await act(async () => click("Yes, add this"));
+    await waitFor(() => hasText("Added to your food rules. You can remove it in Foods › Avoids."));
+    expect(saveDiet.mock.calls).toEqual([[["low_fodmap", "no_pork"], 4]]);
+    expect(addAllergens.mock.calls.map(([names, opts]) => [names, opts.account.userId])).toEqual([[["egg"], "u1"]]);
+    expect(confirmProfileInstance).not.toHaveBeenCalled();
+  });
+  it("saves nothing twice, and nothing over a diet list that it cannot read", async () => {
+    loadDiet.mockResolvedValue({ dietPrefs: { flags: ["no_beef"] }, rev: 4 });
+    render(<Block block={hydrateLeaveOut("b", ["beef"])} />); await act(async () => click("Yes, add this"));
+    await waitFor(() => hasText("Added to your food rules. You can remove it in Foods › Avoids.")); expect(saveDiet).not.toHaveBeenCalled(); cleanup();
+    loadDiet.mockResolvedValue({ dietPrefs: { flags: [] }, rev: 4, unreadable: true });
+    render(<Block block={hydrateLeaveOut("b", ["beef", "fish"])} />); await act(async () => click("Yes, add this"));
+    await waitFor(() => hasText("That did not save. Try again.")); expect([saveDiet.mock.calls, addAllergens.mock.calls]).toEqual([[], []]);
+    // The next tap can still save it.
+    loadDiet.mockResolvedValue({ dietPrefs: null, rev: 0 }); await act(async () => click("Yes, add this"));
+    await waitFor(() => expect(addAllergens).toHaveBeenCalledTimes(1)); expect(saveDiet.mock.calls).toEqual([[["no_beef"], 0]]);
+  });
   it("never writes on render or dismiss, and confirms profile allergies only after resolve with vibrate", async () => {
     const vegan = show("vegan");
     expect(confirmProfileInstance).not.toHaveBeenCalled();

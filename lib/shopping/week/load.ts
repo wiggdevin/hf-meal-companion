@@ -25,6 +25,7 @@ import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { IngredientIdentity } from "@/lib/shopping/types";
 import { foodRecord as record, OZ_G, unitOf, usesMetric, weekKey, type HomeStock, type LikedFood, type PlannedPart } from "@/lib/shopping/week/foods";
 import { homeStock } from "@/lib/shopping/week/home-stock";
+import { mealStamp } from "@/lib/shopping/week/memory";
 import { askedOf, proposeWeek, type WeekProposal } from "@/lib/shopping/week/plan";
 import { loadStore } from "@/lib/store";
 import { foodsAreRead } from "@/lib/sync/client";
@@ -35,6 +36,12 @@ export type WeekKnown = {
   today: string; metric: boolean; liked: LikedFood[]; avoid: string[]; pantry: HomeStock[];
   /** The foods of the first `days` days of the person's own plan, today included. Read once per day. */
   parts: (days: number) => Promise<PlannedPart[]>;
+  /** Of the days that `parts` read: the meals that are eaten. They ask for nothing any more. */
+  eaten: ReadonlySet<string>;
+  /** The plan stands on today's food rules and, of the days that `parts` read, on their targets. Without them a day has fewer meals, and that is no change of the person's. */
+  sure: boolean;
+  /** What these meals stand on (`mealStamp`). Of the planned recipes only once `parts` read them. */
+  stamp: () => string;
   /** Asks for the food rules again. False when they changed, or this read is too old to stand on: then the week has to be read again. */
   holds: () => Promise<boolean>;
   /** The first days planned together, against the foods of the first `days` days. Null when there is nothing to plan. */
@@ -90,6 +97,14 @@ function rulesStamp({ foods, settings }: Store, eligible: StampedEligibleSet): s
     view ? [[...view.ids].sort(), [...view.marks].map(([id, mark]) => `${id} ${mark.verdict}`).sort()] : null, open ? Object.keys(open.foods).sort() : null,
     typeof eligible.boundary === "number" ? eligible.boundary : null, recipeVerdictEpoch()]);
 }
+const readRecipes = (today: string) => loadAcceptedRecipeSelections(today, addDays(today, WEEK_DAYS_MAX - 1));
+/** The stamp of the meals as they are now, without planning them. */
+export async function stampNow(account: AccountHandle, today: string): Promise<string> {
+  if (!await foodsAreRead(account)) throw new Error("Your foods could not be read.");
+  const recipes = await readRecipes(today);
+  assertCurrent(account);
+  return mealStamp(loadStore(), today, recipes);
+}
 class RulesMoved extends Error { constructor() { super("Your food rules changed just now. Try again."); this.name = "RulesMoved"; } }
 /** Throws when the person's foods, the food rules or the planned recipes cannot be read: an unchecked food is never offered as fine. */
 export async function readWeek(account: AccountHandle, today: string): Promise<WeekKnown> {
@@ -142,16 +157,16 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
     ...(taste.status === "ok" ? taste.items : []).map((r) => r.name).map(like("often")),
     ...all.filter((f) => f.status === "eats").sort(newest).map((f) => f.name).map(like("favorite")),
   ];
-  const days = new Map<string, PlannedPart[]>();
-  let recipes: Promise<AcceptedRecipeSelection[]> | null = null;
+  const days = new Map<string, PlannedPart[]>(), eaten = new Set<string>(), untargeted = new Set<string>();
+  let recipes: Promise<AcceptedRecipeSelection[]> | null = null, planned: readonly AcceptedRecipeSelection[] = [];
   const dates = (count: number) => Array.from({ length: Math.min(WEEK_DAYS_MAX, Math.max(1, Math.round(count))) }, (_, i) => addDays(today, i));
-  const readRecipes = () => loadAcceptedRecipeSelections(today, addDays(today, WEEK_DAYS_MAX - 1));
   /** The rows of accepted recipes, and the store that a date is read from. */
   const accepted = async () => {
     // The verdicts are the ones of that read. A day that comes on top later would have been checked by rules that no longer hold.
     if (eligible.revoked) throw new RulesMoved();
-    recipes ??= readRecipes().catch((cause) => { recipes = null; throw cause; });
-    return recipes;
+    recipes ??= readRecipes(today).catch((cause) => { recipes = null; throw cause; });
+    planned = await recipes;
+    return planned;
   };
   const inputsOf = (from: Store, date: string, rows: readonly AcceptedRecipeSelection[]) =>
     todayResolveInputs(from, date, { eligibleFoodIds: eligible, accepted: { date, rows: rows.filter((r) => r.localDate === date) },
@@ -161,7 +176,10 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
     for (const date of dates(count)) {
       if (!days.has(date)) {
         await breathe(); assertCurrent(account);
-        days.set(date, dayParts(resolveDay(...inputsOf(store, date, rows).args), rows, markOf, avoids, recordOf));
+        const day = resolveDay(...inputsOf(store, date, rows).args);
+        for (const slot of day.slots) if (slot.eaten) eaten.add(`${date}:${slot.slot}`);
+        if (!day.targets) untargeted.add(date);
+        days.set(date, dayParts(day, rows, markOf, avoids, recordOf));
       }
       out.push(...days.get(date)!);
     }
@@ -175,7 +193,7 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
   // Starters are safe only when the rules this phone holds are the ones the server checked.
   if (view && !liked.length && !(await parts(7)).length) liked.push(...await orElse(starters(account, store), []));
   const week: WeekKnown = {
-    today, parts, liked, avoid: [...avoids.families].filter((name): name is string => typeof name === "string"),
+    today, parts, eaten, get sure() { return !untargeted.size && !!view && settings.ruleReviewReady === true && (view.ids.size > 0 || !!open); }, stamp: () => mealStamp(store, today, planned), liked, avoid: [...avoids.families].filter((name): name is string => typeof name === "string"),
     metric: usesMetric(settings),
     holds,
     propose: async (count, search) => {
@@ -187,7 +205,7 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
         between: async () => { await breathe(); assertCurrent(account); if (eligible.revoked) throw new RulesMoved(); },
         stands: async (asked) => {
           if (!await holds()) return false;
-          const fresh = await readRecipes(), now = loadStore();
+          const fresh = await readRecipes(today), now = loadStore();
           assertCurrent(account);
           return [...asked].every(([date, slots]) => askedOf(inputsOf(now, date, fresh).store, date, eligible) === slots);
         } });
