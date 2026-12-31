@@ -143,14 +143,9 @@ body:has(.community-top) { padding-bottom: 0 }
 .recipe-panel .kit .specText, .recipe-panel .kit .labelSticker { font-size: min(3.35cqw, 12px) }
 .recipe-panel .printed { background: white }
 .recipe-panel .recipeActions { margin-top: 8px; gap: 10px; border-radius: 24px; padding: 0 4px; background: #090909 }
-.recipe-panel .kit .basket-link { border-radius: 23px; padding-inline: 16px; color: #090909; background: white; font-weight: 650 }
-.recipe-panel .kit .ask-trigger { margin-left: auto }
+.recipe-panel .kit .ask-trigger { margin-inline: auto }
 .recipe-split { gap: 1px; border-radius: 28px; overflow: hidden; background: #aaa }
 .recipe-split>button { border-radius: 0; background: white; color: #0b0b0c; box-shadow: none }
-.shopping-basket .kit .sheet { max-height: none; border-radius: 24px; padding: 18px }
-.shopping-basket .kit .row { min-height: 50px; gap: 10px; overflow-wrap: anywhere }
-.shopping-basket .row input { flex: none; width: 20px; height: 20px; accent-color: var(--hot) }
-.shopping-basket .kit .primary { width: 100%; margin-top: 10px }
 
 /* Shared component roles across food, plan, health, shopping, settings, and sheets. */
 html[data-look] {
@@ -212,7 +207,6 @@ html[data-look] .jados .roundActions button { height: auto; border: none }
 .jados .kit .widget-sheet .lockwall .privacySwitch {
   position: static; transform: none; background: #141416; color: white; border-radius: 26px; padding: 0 14px; margin-top: 24px
 }
-.jados .kit .shopping-basket input[type=checkbox], .shopping-basket .kit .sheet input[type=checkbox] { width: 22px; height: 22px; padding: 0 }
 
 [data-testid="community-feed"]>.feed-post:first-of-type { order: -1 }
 .training-calendar .kit,.training-setup .kit { background:#111214;padding:16px;border-radius:24px;border:1px solid rgb(255 255 255 / 0.12);box-shadow:var(--shadow-card) }

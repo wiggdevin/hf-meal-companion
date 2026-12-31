@@ -1,6 +1,6 @@
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetTestAccount } from "@/tests/helpers/account";
 import OnboardingFlow, { isBodyStepComplete, isNextDisabled, OnboardingNotice } from "@/components/Onboarding/OnboardingFlow";
 import {
@@ -27,6 +27,7 @@ import { EMPTY_PROFILE, FULL_PROFILE, completeState, expectContains, makePersist
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 const NOW = new Date(2026, 8, 19, 9, 30);
+afterEach(() => { vi.useRealTimers(); });
 const PINS_BASE = () => ({ ...defaultSettings(), trainingKcal: 2400, restKcal: 1900, proteinG: 140 });
 const SHELLFISH_PROFILE = { ...FULL_PROFILE, avoid_allergens: [...FULL_PROFILE.avoid_allergens, "shellfish"] };
 const html = <P extends object>(C: ComponentType<P>, props: P) => renderToStaticMarkup(createElement(C, props));
@@ -297,6 +298,8 @@ describe("the five onboarding steps", () => {
   });
 
   it("moves body, activity, goal, preferences, and plan data through the reducer and manages pins", () => {
+    // The plan on the screen reads the clock, and the settings below are made for NOW.
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
     let state = createOnboardingState(defaultSettings());
     const dispatch = (a: Parameters<typeof onboardingReducer>[1]) => { state = onboardingReducer(state, a); };
     for (const a of [
