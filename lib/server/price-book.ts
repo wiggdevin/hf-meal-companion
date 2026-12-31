@@ -43,11 +43,12 @@ function foodDbIdOf(key: string): string | null {
   try { const parts: unknown = JSON.parse(key); return Array.isArray(parts) && typeof parts[1] === "string" ? parts[1] : null; }
   catch { return null; }
 }
+/** The person's own typed prices. What a receipt says (`lib/server/receipts.ts`) has other units, the price of one egg, and is for the store comparison only. */
 export async function listQuotes(client: SupabaseClient, userId: string, now = new Date()): Promise<PriceBookQuote[]> {
   const since = new Date(now.getTime() - QUOTE_WINDOW_DAYS * 86_400_000).toISOString();
   try {
     const rows = await fetchAllRows<Row>((from, to) => client.from("user_price_quotes").select(COLUMNS)
-      .eq("user_id", userId).is("deleted_at", null).gte("observed_at", since).order("id").range(from, to));
+      .eq("user_id", userId).neq("source", "receipt").is("deleted_at", null).gte("observed_at", since).order("id").range(from, to));
     return rows.map(toQuote);
   } catch (error) { return fail(error); }
 }

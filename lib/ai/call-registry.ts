@@ -39,6 +39,7 @@ export const CALL_REGISTRY = {
   "onboarding-extract": { provider: "google", dataClass: "D1", builder: "onboardingExtractPayload" },
   "coach-openrouter": { provider: "openrouter", dataClass: "D2", builder: "coachOpenRouterPayload" },
   photoToIdeas: { provider: "openrouter", dataClass: "D1", builder: "inspirePhotoPayload" },
+  receiptToPrices: { provider: "openrouter", dataClass: "D2", builder: "receiptPayload" },
   documentToPlan: { provider: "openrouter", dataClass: "D2", builder: "documentPlanPayload" },
   "textToItems-openrouter": { provider: "openrouter", dataClass: "D2", builder: "captureOpenRouterPayload" },
   "photoToItems-openrouter": { provider: "openrouter", dataClass: "D1", builder: "captureOpenRouterPayload" },

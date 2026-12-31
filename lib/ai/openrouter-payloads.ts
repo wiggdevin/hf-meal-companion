@@ -5,6 +5,7 @@ import { deepFreeze } from "@/lib/ai/freeze";
 import type { MediaCaptureInput, TextCaptureInput } from "@/lib/ai/gemini-payloads";
 import { DOCUMENT_PROMPT, documentTextBlock } from "@/lib/ai/document";
 import { inspirePhotoPrompt } from "@/lib/ai/inspire";
+import { RECEIPT_PROMPT } from "@/lib/ai/receipt";
 import { MAX_DOCUMENT_TEXT, sniffBytes } from "@/lib/plan/document-files";
 import { PROMPTS, TRANSCRIBE_PROMPT, userPayload } from "@/lib/ai/prompts";
 import { ONBOARDING_EXTRACT_SYSTEM, onboardingExtractUserText } from "@/lib/ai/onboarding-extract-prompt";
@@ -43,6 +44,12 @@ export function inspirePhotoPayload(
   assertOpenRouterAttested();
   if (!/^image\/(jpeg|png)$/.test(media.mimeType)) throw new Error("refused: photoToIdeas takes a JPEG or PNG");
   return openrouter("photoToIdeas", inspirePhotoPrompt(read), dataUrl(media.mimeType, media.bytes));
+}
+/** The prompt is fixed, and nothing of the account goes with the photo. */
+export function receiptPayload(media: { bytes: Uint8Array; mimeType: string }): OpenRouterPayload<"receiptToPrices"> {
+  assertOpenRouterAttested();
+  if (!/^image\/(jpeg|png)$/.test(media.mimeType)) throw new Error("refused: receiptToPrices takes a JPEG or PNG");
+  return openrouter("receiptToPrices", RECEIPT_PROMPT, dataUrl(media.mimeType, media.bytes));
 }
 export type DocumentPayloadInput =
   | { kind: "image"; bytes: Uint8Array } | { kind: "pdf"; bytes: Uint8Array } | { kind: "text"; text: string };

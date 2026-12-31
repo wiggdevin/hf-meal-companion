@@ -164,6 +164,11 @@ describe("JADOS social end-to-end route behavior", () => {
       id: "q1", user_id: USER_1, food_key: `["${refChickenId}"]`, store_id: "s1", store_name: "Market",
       basis: "per_weight", amount: 3.71, quantity: 1, unit: "lb", grams_per_unit: 100, currency: "USD",
       source: "manual", observed_at: "2026-12-01T00:00:00Z", created_at: "2026-12-01T00:00:00Z", deleted_at: null,
+    }, {
+      // A newer price from a receipt: others see this badge, so it stays out.
+      id: "q2", user_id: USER_1, food_key: `["${refChickenId}"]`, store_id: null, store_name: "Market",
+      basis: "per_weight", amount: 9.99, quantity: 1, unit: "lb", grams_per_unit: 100, currency: "USD",
+      source: "receipt", observed_at: "2026-12-05T00:00:00Z", created_at: "2026-12-05T00:00:00Z", deleted_at: null,
     });
     for (const [idx, day] of ["2026-12-10", "2026-12-11", "2026-12-12"].entries()) {
       db.tables["public.log_entries"].push({ id: `log-${idx}`, user_id: USER_1, local_date: day, deleted_at: null });
