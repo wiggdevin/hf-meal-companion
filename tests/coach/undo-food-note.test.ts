@@ -5,6 +5,7 @@ import { applyFoodListMark, undoFoodListMark } from "@/lib/coach/apply-prefs";
 import type { AccountHandle } from "@/lib/device/account";
 import { getFoods, loadStore, saveStore } from "@/lib/store";
 import { resetMembershipIdb } from "@/tests/foods/_world_helpers";
+import { allOps } from "@/lib/sync/idb";
 import { FoodListsServer } from "./fixtures/food-lists-server";
 
 const holder = vi.hoisted(() => ({ server: null as unknown }));
@@ -42,6 +43,17 @@ describe("Undo of a food that the coach took off a list", () => {
     const token = await remove(); await server.sync(h); server.online = false;
     await expect(undoFoodListMark(token)).rejects.toThrow("Milk, whole is on your Avoid list again, but its note is not back yet. Check your connection, and try Undo again."); expect(here()[0]).toBe("avoid");
     server.online = true; await server.sync(h); await undoFoodListMark(token); expect(there()).toEqual(["avoid", "hurt on 9/12"]); await server.sync(h); expect(here()).toEqual(["avoid", "hurt on 9/12"]);
+  });
+  it.each([[1, "the removal"], [2, "the removal and the mark"]])("when %i of the two marks reaches the server while the note goes back (%s)", async (rounds) => {
+    const token = await remove(), client = server.client as unknown as { rpc: (name: string, args: Record<string, unknown>) => Promise<unknown> }, { rpc } = client; let first = true;
+    client.rpc = async (name, args) => {
+      if (name === "save_food_note" && first) {
+        first = false;
+        for (const { op_id, payload: p } of (await allOps(h)).slice(0, rounds)) server.mark({ p_name_norm: p.name_norm, p_status: p.status, p_note: p.note, p_rev: p.rev, p_op_id: op_id });
+      }
+      return rpc(name, args);
+    };
+    await undoFoodListMark(token); expect(there()).toEqual(["avoid", "hurt on 9/12"]); await server.sync(h); expect(here()).toEqual(["avoid", "hurt on 9/12"]);
   });
   it("keeps a note that they wrote since", async () => {
     const token = await remove(); await server.sync(h); await server.client.rpc("set_food_membership", { p_name_norm: "milk", p_status: "avoid", p_note: null, p_rev: 9, p_op_id: "own" });
