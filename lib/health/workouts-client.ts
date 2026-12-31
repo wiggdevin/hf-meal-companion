@@ -3,7 +3,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { todayIso } from "@/lib/settings/date";
 import { cachedRead, sendJson, type CachedRead } from "@/lib/health/cached-read";
-import type { ManualSleep, SleepCreate, SleepNight, Workout, WorkoutCreate, WorkoutPatch } from "@/lib/health/workouts";
+import type { ManualSleep, SleepCreate, SleepNight, SleepPatch, Workout, WorkoutCreate, WorkoutPatch } from "@/lib/health/workouts";
 
 export const WORKOUTS_CACHE_NAME = "health_workouts";
 const SLEEP_CACHE_NAME = "health_sleep";
@@ -39,4 +39,10 @@ export const fetchSleepWeek = (h: AccountHandle, date: string, opts: FetchOpts =
   fetchSleep(h, addDays(date, -7), date, opts, date === todayIso() ? SLEEP_CACHE_NAME : PAST_SLEEP_CACHE_NAME);
 export async function logSleep(h: AccountHandle, body: SleepCreate, opts: FetchOpts = {}): Promise<ManualSleep> {
   return ((await sendJson<{ sleep: ManualSleep }>(h, "/api/health/sleep", "POST", body, opts)) as { sleep: ManualSleep }).sleep;
+}
+export async function editSleep(h: AccountHandle, id: string, patch: SleepPatch, opts: FetchOpts = {}): Promise<void> {
+  await sendJson(h, `/api/health/sleep/${encodeURIComponent(id)}`, "PATCH", patch, opts);
+}
+export async function deleteSleep(h: AccountHandle, id: string, rev: number, opts: FetchOpts = {}): Promise<void> {
+  await sendJson(h, `/api/health/sleep/${encodeURIComponent(id)}?rev=${rev}`, "DELETE", undefined, opts);
 }

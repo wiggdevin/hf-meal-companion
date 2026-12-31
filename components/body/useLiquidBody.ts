@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
-import type { CachedRead } from "@/lib/health/cached-read";
-import { deleteWorkout, editWorkout, fetchSleepWeek, fetchWorkouts, logSleep, logWorkout } from "@/lib/health/workouts-client";
-import { quickLogBody, quickSleepBody, type SentSleep, type SleepNight, type Workout, type WorkoutCreate } from "@/lib/health/workouts";
+import { HttpStatusError, type CachedRead } from "@/lib/health/cached-read";
+import { deleteSleep, deleteWorkout, editSleep, editWorkout, fetchSleepWeek, fetchWorkouts, logSleep, logWorkout } from "@/lib/health/workouts-client";
+import { quickLogBody, quickSleepBody, type ManualSleep, type SentSleep, type SleepNight, type Workout, type WorkoutCreate } from "@/lib/health/workouts";
 import type { WorkoutModality } from "@/lib/health/contract";
 import { fetchDynamic, fetchDynamicPreferences, saveDynamicPreferences } from "@/lib/nutrition/dynamic-client";
 import type { LiquidDynamicResult, LiquidPreferences } from "@/lib/nutrition/liquid-dynamic-types";
@@ -13,6 +13,8 @@ import { useToday } from "@/components/training/useToday";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 export type LoadState = "loading" | "ready" | "error";
+/** `typed` is the entry to change, or null for a new one; `evening` is the night, or null for last night. */
+export type SleepInput = { typed: ManualSleep | null; evening: string | null; minutes: number; quality: number | null };
 export type WorkoutLogInput = { modality: WorkoutModality; minutes: number; activeKcal: number | null; rpe: number | null };
 export function localDate(offsetDays = 0, now = new Date()): string {
   const d = new Date(now.getTime()); d.setDate(d.getDate() + offsetDays);
@@ -86,6 +88,21 @@ export function useLiquidBody() {
     if (!log) removeAccountItem(h, name);
   };
   const refreshW = (h: AccountHandle) => Promise.all([readWorkouts(h), readDynamic(h)]);
+  const refreshS = (h: AccountHandle) => Promise.all([readSleep(h), readDynamic(h)]);
+  /** Sends a quick log, the same one again while it is not known to be saved. */
+  const sendLog = async <K extends keyof Sent>(h: AccountHandle, name: K, make: (sent: Sent[K] | null) => Sent[K], send: (log: Sent[K]) => Promise<{ removed?: true }>, sent = sentLog(h, name)): Promise<void> => {
+    const log = make(sent); keepLog(h, name, log);
+    // Removed on another device since: this tap is a new entry. When it was removed here meanwhile, the log is not kept any more.
+    if ((await send(log)).removed && JSON.stringify(sentLog(h, name)) === JSON.stringify(log)) await sendLog(h, name, make, send, null);
+  };
+  const writeSleep = async (write: (h: AccountHandle) => Promise<unknown>) => {
+    const saved = await withHandle(async (h) => {
+      // Refused: it was changed or removed on another device, so the next try starts from what is there now.
+      try { await write(h); } catch (e) { if (e instanceof HttpStatusError && [404, 409].includes(e.status)) await refreshS(h); throw e; }
+      keepLog(h, "sleep_log_sent"); await refreshS(h);
+    });
+    if (!saved) throw new Error("not saved");
+  };
   const setPreferences = useCallback(async (next: LiquidPreferences) => {
     setSaving(true);
     const ok = await withHandle(async (h) => { setPrefs(await saveDynamicPreferences(h, next)); await readDynamic(h); });
@@ -95,13 +112,8 @@ export function useLiquidBody() {
   return {
     dynamic, dynamicStatus, preferences, savingPreferences, workouts, sleep, setPreferences,
     logWorkout: (input: WorkoutLogInput) => withHandle(async (h) => {
-      const log = async (sent: WorkoutCreate | null): Promise<unknown> => {
-        const body = quickLogBody(sent, input, new Date(), localZone());
-        keepLog(h, "workout_log_sent", body);
-        // Removed on another device since: this tap is a new session. When it was removed here meanwhile, the log is not kept any more.
-        return (await logWorkout(h, body)).removed && sentLog(h, "workout_log_sent")?.requestId === body.requestId && log(null);
-      };
-      await log(sentLog(h, "workout_log_sent")); keepLog(h, "workout_log_sent"); await refreshW(h);
+      await sendLog(h, "workout_log_sent", (sent) => quickLogBody(sent, input, new Date(), localZone()), (body) => logWorkout(h, body));
+      keepLog(h, "workout_log_sent"); await refreshW(h);
     }),
     removeWorkout: (w: Workout) => withHandle(async (h) => {
       const sent = sentLog(h, "workout_log_sent"); // Forgotten first: sent again, it would answer "saved" for the removed session.
@@ -111,11 +123,13 @@ export function useLiquidBody() {
     setWorkoutRpe: (w: Workout, rpe: number | null) => withHandle(async (h) => {
       await editWorkout(h, w.id, { rev: w.rev, rpe }); await refreshW(h);
     }),
-    logSleep: (hours: number, quality: number | null) => withHandle(async (h) => {
-      const log = quickSleepBody(sentLog(h, "sleep_log_sent"), hours, quality, new Date(), localZone());
-      keepLog(h, "sleep_log_sent", log); await logSleep(h, log.body); keepLog(h, "sleep_log_sent");
-      await Promise.all([readSleep(h), readDynamic(h)]);
-    }),
+    saveSleep: ({ typed, evening, minutes, quality }: SleepInput) => writeSleep((h) => typed
+      ? editSleep(h, typed.id, { rev: typed.rev, minutes, quality, tz: localZone() })
+      : sendLog(h, "sleep_log_sent", (sent) => quickSleepBody(sent, minutes / 60, quality, new Date(), localZone(), evening), ({ body }) => logSleep(h, body))),
+    removeSleep: (typed: ManualSleep) => writeSleep((h) => deleteSleep(h, typed.id, typed.rev)),
+    /** Undo after removing: the same hours again, once however often it is sent. */
+    restoreSleep: ({ id, start, end, quality, notes }: ManualSleep) =>
+      writeSleep((h) => logSleep(h, { requestId: `undo:${id}`, start, end, tz: localZone(), quality, notes })),
     retry: () => { if (handle.current) { setDynamicStatus("loading"); void readDynamic(handle.current); } },
   };
 }
