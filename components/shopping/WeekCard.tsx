@@ -31,7 +31,9 @@ export default function WeekCard({ total, left, storeName, art, onStart, onStore
   const shopping = left > 0, done = total - left, share = total ? Math.round((done / total) * 100) : 0;
   const pictures = useMemo(() => art.map((src, i) => (
     // eslint-disable-next-line @next/next/no-img-element -- small bundled pictures with no other size
-    <img key={src} src={src} alt="" width={64} height={64} decoding="async" fetchPriority={i === 0 ? "high" : undefined} />)), [art]);
+    <img key={src} src={src} alt="" width={64} height={64} decoding="async" fetchPriority={i === 0 ? "high" : undefined}
+      // Without a signal a picture that this phone never showed is not there: better none than a broken one.
+      onError={(e) => { e.currentTarget.hidden = true; }} />)), [art]);
   return <section className="week-card" data-primary-card="week" aria-label="This week's groceries">
     {pictures.length > 0 && <div className="week-art" aria-hidden="true">{pictures}</div>}
     {shopping ? <>
