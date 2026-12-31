@@ -165,6 +165,9 @@ describe("what moved off the surface stays in reach", () => {
     expect(container.querySelector<HTMLDetailsElement>("#day-controls")!.open).toBe(true);
     expectFocus(container.querySelector("#day-controls summary"));
   });
+  it("Daily score leads to the address that opens the body data", () => {
+    mount(); clickMoreItem("Daily score"); expect(inSheet("link", "Activity and sleep").getAttribute("href")).toBe("/body");
+  });
   it.each(["Meal details", "Meals logged", "Daily score", "Live widgets", "Share"])(
     "%s opens in the same sheet and keeps the keyboard in it", async (name) => {
       mount(); tap("More"); const row = inSheet("button", name); row.focus();

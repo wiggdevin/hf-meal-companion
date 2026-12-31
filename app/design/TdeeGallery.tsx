@@ -63,5 +63,5 @@ export default function TdeeGallery() {
     {TDEE_FIXTURES.map(({ name, note, est: e }) => <GalleryBlock key={name} title={name} note={note} className="gap-2" titleClass={CLS}>
       <GalleryCard><h3 className="m-0 text-title text-section">What you burn</h3>
         <TdeeLines estimate={e} profile={PROFILE_UNAVAILABLE} days={[]} /></GalleryCard>
-      <WeightTrend status={e.status} weighInCount={e.weighInCount} phase={e.phase} trendKg={e.weightTrendSeriesKg ?? []} unit="kg" />
+      <WeightTrend status={e.status} weighInCount={e.weighInCount} phase={e.phase} trendKg={e.weightTrendSeriesKg ?? []} endsOn={e.localDate} range="month" unit="kg" />
     </GalleryBlock>)}</GalleryMain>; }

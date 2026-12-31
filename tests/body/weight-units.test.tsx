@@ -16,7 +16,7 @@ describe("weight display units", () => {
     expect(bodyMetricSeries([row], "kg")[0]).toMatchObject({ value: "57.6 kg", points: [57.6] });
     expect([toWeightUnit([57.6, null], "kg"), toWeightUnit([57.6, null], "lb")]).toEqual([[57.6, null], [127, null]]);
     expectText(renderToStaticMarkup(createElement(WeightTrend, {
-      status: "estimating", weighInCount: 20, trendKg: [57.6, 57.5], unit: "kg",
+      status: "estimating", weighInCount: 20, trendKg: [57.6, 57.5], endsOn: "2026-09-20", unit: "kg",
     })), ["Weight trend in kilograms", "A 20-day average, in kilograms."]);
     expect([formatWeekWeight(150, "lb"), formatWeekWeight(150, "kg")]).toEqual(["150 lb", "68 kg"]);
   });

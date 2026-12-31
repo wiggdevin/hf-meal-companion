@@ -2,8 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import WeighInField from "@/components/coach/attachments/WeighInField";
-import Sparkline from "@/components/Sparkline";
-import HealthMetricCard, { Figure } from "@/components/HealthMetricCard";
+import HealthMetricCard, { MetricReading, type Metric } from "@/components/HealthMetricCard";
 import { Button, EmptyState } from "@/components/ui";
 import ProfileReadAlert from "@/components/ProfileReadAlert";
 import TdeeLines from "@/components/TdeeLines";
@@ -17,10 +16,14 @@ import type { ExpenditureResponse } from "@/lib/api-types";
 import type { ActivityContextV1 } from "@/lib/activity/summary";
 import { lastSeen } from "@/lib/health/last-seen";
 import type { EstimateStatus } from "@/lib/health/body-page";
+import { linePoints, RANGE_SPAN, useBodyRange, type BodyRange } from "@/lib/health/body-range";
+import { monthDay } from "@/lib/trends/series";
 import Notice from "@/components/ui/Notice";
+import Segmented, { tabId } from "@/components/ui/Segmented";
 import CardFrame from "@/components/ui/CardFrame";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import LiquidBody from "@/components/body/LiquidBody";
+import { hoursText } from "@/components/body/SleepRecoveryCard";
 import { springScrollTo } from "@/lib/dom/spring-scroll";
 
 export { lastSeen };
@@ -30,9 +33,11 @@ export const formatMetric = (v: number | null, unit: string): string => v === nu
 
 const SERIES = { weight: "var(--color-gauge-calories)", sleep: "var(--color-clay)", steps: "var(--color-gauge-water)", energy: "var(--color-gauge-carbs)" };
 const NEUTRAL = "var(--color-text-secondary)", MUTED = "text-tiny font-normal text-muted";
+const RANGES: { value: BodyRange; label: string }[] = [{ value: "week", label: "1 week" }, { value: "month", label: "4 weeks" }, { value: "quarter", label: "3 months" }];
+const RANGE_TITLE: Record<BodyRange, string> = { week: "This week", month: "Last 4 weeks", quarter: "Last 3 months" };
 const BANDS: Record<ActivityContextV1["band"], string> = { lower: "Lower than usual", usual: "Near usual", higher: "Higher than usual", insufficient: "Keep syncing" };
 
-export type MetricCardSpec = { key: string; eyebrow: string; value: string; points: (number | null)[]; stroke: string; footnote: string };
+export type MetricCardSpec = Metric & { key: string };
 export type MovementPattern = { label: string; currentCoverage: string; baselineCoverage: string };
 export type ProfileFailureProps = { profileFailed: true; onRetryProfile: () => void } | { profileFailed?: false; onRetryProfile?: never };
 export type BodyDashboardProps = {
@@ -42,19 +47,21 @@ export type BodyDashboardProps = {
 } & ProfileFailureProps;
 
 const latest = <T,>(pts: (T | null)[]) => { for (let i = pts.length - 1; i >= 0; i -= 1) if (pts[i] !== null) return pts[i]; return null; };
-const weekChange = (pts: (number | null)[], unit: string) => {
-  const seen = pts.filter((p): p is number => p !== null); if (seen.length < 2) return null;
-  const diff = Math.round((seen[seen.length - 1] - seen[0]) * 10) / 10;
-  return diff === 0 ? "No change this week" : `${diff > 0 ? "+" : "−"}${Math.abs(diff)} ${unit} this week`;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+/** From the first to the last point of the line. In a longer range the first weigh-in can be recent, so its date is said. */
+const changeText = (weight: Metric, dates: string[], range: BodyRange, unit: string) => {
+  const seen = linePoints(dates, weight.points, range, round1).filter((p) => p.value !== null); if (seen.length < 2) return null;
+  const diff = round1(seen[seen.length - 1].value! - seen[0].value!), when = range === "week" ? "this week" : `since ${monthDay(seen[0].date)}`;
+  return diff === 0 ? `No change ${when}` : `${diff > 0 ? "+" : "−"}${Math.abs(diff)} ${unit} ${when}`;
 };
 
 export function bodyMetricSeries(days: readonly DailyHealthRow[], weightUnit: WeightUnit = "lb"): MetricCardSpec[] {
-  const s = (eyebrow: string, points: (number | null)[], stroke: string, unit: string, fmt?: (v: number | null) => string): MetricCardSpec =>
-    ({ key: eyebrow, eyebrow, points, stroke, value: fmt ? fmt(latest(points)) : formatMetric(latest(points), unit), footnote: `${daysWithData(points)} of ${days.length} days with data` });
+  const s = (eyebrow: string, points: (number | null)[], stroke: string, unit: string, format = (v: number | null) => formatMetric(v, unit), more: Partial<Metric> = {}): MetricCardSpec =>
+    ({ key: eyebrow, eyebrow, points, stroke, format, value: format(latest(points)), footnote: `${daysWithData(points)} of ${days.length} days with data`, ...more });
   return [
     s("Weight", days.map((d) => d.body_mass_kg === null ? null : Math.round((weightUnit === "lb" ? kgToLb(d.body_mass_kg) : d.body_mass_kg) * 10) / 10),
-      SERIES.weight, weightUnit, (v) => v === null ? "—" : formatWeight(weightUnit === "lb" ? lbToKg(v) : v, weightUnit)),
-    s("Sleep", days.map((d) => d.sleep_minutes), SERIES.sleep, "min", (v) => (v === null ? "—" : sleepText(v))),
+      SERIES.weight, weightUnit, (v) => v === null ? "—" : formatWeight(weightUnit === "lb" ? lbToKg(v) : v, weightUnit), { round: round1 }),
+    s("Sleep", days.map((d) => d.sleep_minutes), SERIES.sleep, "min", (v) => (v === null ? "—" : sleepText(v)), { say: hoursText }),
     s("Steps", days.map((d) => d.steps), SERIES.steps, "steps"),
     s("Device active energy estimate", days.map((d) => d.active_kcal), SERIES.energy, "kcal"),
     s("Resting heart rate", days.map((d) => d.resting_heart_rate ?? null), NEUTRAL, "bpm"),
@@ -80,9 +87,12 @@ export default function BodyDashboard({
   onRetryEstimate, profile = PROFILE_UNAVAILABLE, profileFailed, onRetryProfile,
 }: BodyDashboardProps) {
   const weightUnit = loadStore().settings.weightUnit ?? "lb";
-  const series = bodyMetricSeries(chart, weightUnit), [weight, ...others] = series;
-  const empty = series.every((s) => !daysWithData(s.points)), weighed = daysWithData(weight.points) > 0;
-  const change = weekChange(weight.points, weightUnit);
+  const { range, shown, to, status: reading, days, choose, retry } = useBodyRange(chart), dates = days.map((d) => d.local_date);
+  const series = bodyMetricSeries(days, weightUnit), [weight, ...others] = series;
+  const empty = series.every((s) => !daysWithData(s.points)), change = changeText(weight, dates, shown, weightUnit);
+  // With a source, or with anything in the days before, an empty week is not the whole story.
+  const ranged = !empty || range !== "week" || response.sources.length > 0 || bodyMetricSeries(response.days).some((s) => daysWithData(s.points) > 0);
+  const panelId = useId(), noticeId = useId();
   const [weighing, setWeighing] = useState(false), [draft, setDraft] = useState({ unit: weightUnit, text: "" });
   const logButton = useRef<HTMLButtonElement>(null), weighId = useId();
   const closeWeighIn = () => { setWeighing(false); logButton.current?.focus({ preventScroll: true }); };
@@ -94,37 +104,43 @@ export default function BodyDashboard({
     <div className="flex flex-col gap-4">
       {profileFailed && <ProfileReadAlert onRetry={onRetryProfile} pad />}
       {offline && fetchedAt && <p className={`px-1 ${MUTED}`}>Offline — last synced {lastSeen(fetchedAt)}.</p>}
-      {/* The entry keeps its place when the first weight turns the empty state into cards: its Undo is still open then. */}
-      <div onKeyDown={(e) => { if (e.key === "Escape" && weighing) { e.preventDefault(); closeWeighIn(); } }}>
-        {empty ? (
-          <EmptyState title="No health data yet" body="Connect a source, or log a weight, and the last seven days appear here."
-            action={<div className="flex flex-wrap justify-center gap-2">{logWeight}<Button onClick={onOpenSources}>Connect health sources</Button></div>} />
-        ) : <CardFrame as="section" tone="ink" size="lg" aria-label="Weight">
-          <div className="flex items-center justify-between gap-3">
-            <p className="eyebrow m-0 text-muted">Weight</p>
-            {change && <span className="rounded-full border border-hairline px-3 py-1 text-caption font-medium text-charcoal">{change}</span>}
-          </div>
-          {weighed && <Figure value={weight.value} numeral="text-numeral-xl" />}
-          {daysWithData(weight.points) > 1 && <Sparkline points={weight.points} stroke={weight.stroke} width={300} height={56} label="Weight, last seven days" className="h-auto w-full" />}
-          <div className="flex items-center justify-between gap-3">
-            <p className="m-0 text-tiny font-normal text-muted">{weighed ? weight.footnote : "No weight in the last seven days."}</p>
-            {logWeight}
-          </div>
-        </CardFrame>}
-        <DisclosurePanel id={weighId} open={weighing} keepMounted={false} spring="snappy" className="pt-3">
-          <div ref={upToMiddle}><WeighInField unit={weightUnit} value={draft.unit === weightUnit ? draft.text : ""}
-            onValueChange={(text) => setDraft({ unit: weightUnit, text })} onClose={closeWeighIn} /></div>
-        </DisclosurePanel>
-      </div>
-      {!empty && <>
-        <h2 className="m-0 px-1 pt-2 font-display text-heading-sm font-semibold text-charcoal">This week</h2>
-        <div className="grid grid-cols-2 gap-3 [&>.shell]:h-full [&>.shell>.surface]:h-full">
-          {others.map((c) => (
-            <HealthMetricCard key={c.key} eyebrow={c.eyebrow} value={c.value} points={c.points} stroke={c.stroke} footnote={c.footnote} />
-          ))}
+      {ranged && <div className="flex flex-col gap-2">
+        <Segmented label="Range" panel={panelId} value={range} onChange={choose} options={RANGES} />
+        <p role="status" className={`m-0 px-1 ${MUTED}`}>{reading === "loading" ? `Loading the ${RANGE_SPAN[range]}…`
+          : empty ? "\u00a0" : shown === "quarter" ? "Each point is one week's average. Tap one to see it." : "Tap a line to see one day."}</p>
+        <DisclosurePanel id={noticeId} open={reading === "failed"} keepMounted={false}><Notice tone="attention" title={`Couldn't read the ${RANGE_SPAN[range]}`}
+          action={{ label: "Try again", onClick: retry }}>{`You still see the ${RANGE_SPAN[shown]}.`}</Notice></DisclosurePanel>
+      </div>}
+      <div id={panelId} role={ranged ? "tabpanel" : undefined} aria-labelledby={ranged ? tabId(range) : undefined} className="flex flex-col gap-4">
+        {/* The entry keeps its place when the first weight turns the empty state into cards: its Undo is still open then. */}
+        <div onKeyDown={(e) => { if (e.key === "Escape" && weighing) { e.preventDefault(); closeWeighIn(); } }}>
+          {empty ? (
+            <EmptyState title={ranged ? `No health data in the ${RANGE_SPAN[shown]}` : "No health data yet"}
+              body={ranged ? "Choose another range, connect a source, or log a weight." : "Connect a source, or log a weight, and the last seven days appear here."}
+              action={<div className="flex flex-wrap justify-center gap-2">{logWeight}<Button onClick={onOpenSources}>Connect health sources</Button></div>} />
+          ) : <CardFrame as="section" tone="ink" size="lg" aria-label="Weight">
+            <div className="flex items-center justify-between gap-3">
+              <p className="eyebrow m-0 text-muted">Weight</p>
+              {change && <span className="rounded-full border border-hairline px-3 py-1 text-caption font-medium text-charcoal">{change}</span>}
+            </div>
+            <MetricReading metric={weight} dates={dates} range={shown} numeral="text-numeral-xl" width={300} height={56} none={`No weight in the ${RANGE_SPAN[shown]}.`} aside={logWeight} />
+          </CardFrame>}
+          <DisclosurePanel id={weighId} open={weighing} keepMounted={false} spring="snappy" className="pt-3">
+            <div ref={upToMiddle}><WeighInField unit={weightUnit} value={draft.unit === weightUnit ? draft.text : ""}
+              onValueChange={(text) => setDraft({ unit: weightUnit, text })} onClose={closeWeighIn} /></div>
+          </DisclosurePanel>
         </div>
-      </>}
-      {estimate && <WeightTrend status={estimate.status} weighInCount={estimate.weighInCount} phase={estimate.phase} trendKg={estimate.weightTrendSeriesKg ?? []} unit={weightUnit} />}
+        {!empty && <>
+          <h2 className="m-0 px-1 pt-2 font-display text-heading-sm font-semibold text-charcoal">{RANGE_TITLE[shown]}</h2>
+          <div className="grid grid-cols-2 gap-3 [&>.shell]:h-full [&>.shell>.surface]:h-full">
+            {others.map((c) => (
+              <HealthMetricCard key={c.key} metric={c} dates={dates} range={shown} />
+            ))}
+          </div>
+        </>}
+        {estimate && <WeightTrend status={estimate.status} weighInCount={estimate.weighInCount} phase={estimate.phase} trendKg={estimate.weightTrendSeriesKg ?? []}
+          endsOn={estimate.localDate} to={to} range={shown} unit={weightUnit} />}
+      </div>
       {estimate && <CardFrame as="section" size="sm" title="Movement pattern" meta={pattern.label}><p className={`m-0 ${MUTED}`}>{pattern.currentCoverage} · {pattern.baselineCoverage}</p></CardFrame>}
       <LiquidBody />
       <CardFrame as="section" size="md" title="What you burn">
