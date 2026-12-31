@@ -1,15 +1,22 @@
-// Readers for trends water log, water goal, and uncached health window (null on unreadable).
+// Readers for trends water log, water goal, and the uncached health and workout windows (null on unreadable).
 import { rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { fetchDaily } from "@/lib/health-client";
 import type { DailyHealthRow } from "@/lib/health/contract";
+import { localDateOf } from "@/lib/health/daily";
+import { fetchWorkouts } from "@/lib/health/workouts-client";
+import { MODALITY_LABELS, withoutManualCopies, workoutMinutes, type Workout } from "@/lib/health/workouts";
 import { allRows, getRow } from "@/lib/sync/idb";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
 import { waterGoalWeightKg } from "@/lib/today/water-and-weight";
 import type { WaterGoalSettings } from "@/lib/water";
 import { resolveWaterGoal, waterWeightKg } from "@/lib/water-goal";
 import { waterPrefsOfDietPrefs } from "@/lib/water-prefs";
+import { isRefusedSession } from "@/lib/training/shared";
 import type { DayType, Store } from "@/lib/types";
 
+/** A workout that is over, on the day it began, where it began. */
+export type DoneWorkout = { date: string; name: string; minutes: number };
+export type WorkoutWindow = { status: "ok"; workouts: DoneWorkout[] } | { status: "off" | "unavailable" };
 export type HealthWindow = { status: "ok"; rows: DailyHealthRow[] } | { status: "off" | "unavailable" };
 
 export async function readWaterWindow(h: AccountHandle, dates: readonly string[]): Promise<Map<string, number> | null> {
@@ -39,6 +46,26 @@ export async function readWaterGoal(h: AccountHandle): Promise<((date: string, d
 export async function readHealthWindow(h: AccountHandle, from: string, to: string, opts: { fetchImpl?: typeof fetch } = {}): Promise<HealthWindow> {
   const out = await fetchDaily(h, from, to, { cache: false, fetchImpl: opts.fetchImpl });
   return out.disabled ? { status: "off" } : out.response ? { status: "ok", rows: out.response.days } : { status: "unavailable" };
+}
+
+/** Every finished workout once, the earliest first. The account lists a session from Train as a workout with the id of that session, so one
+ *  that this phone still has to send joins as the workout it will become, and only while that id is not listed. */
+export async function readWorkoutWindow(h: AccountHandle, from: string, to: string, opts: { fetchImpl?: typeof fetch } = {}): Promise<WorkoutWindow> {
+  try {
+    const { landedWorkout, localTrainingSessions } = await import("@/lib/training/sessions-client");
+    const held = await localTrainingSessions(h); // Before the account's list: one that is sent in between is then in both, never in none.
+    const listed = await fetchWorkouts(h, from, to, { cache: false, fetchImpl: opts.fetchImpl });
+    if (listed.value === null) return { status: listed.disabled ? "off" : "unavailable" };
+    const sent = new Set(listed.value.map((w) => w.sessionId));
+    const waiting = held.filter((s) => s.sync !== "synced" && s.session.status === "finished" && !isRefusedSession(s) && !sent.has(s.session.id)).map(({ session }): Workout => {
+      const w = landedWorkout(session);
+      return { id: session.id, sessionId: session.id, source: "manual", rev: 0, modality: w.modality, title: w.title, start: w.start_time, end: w.end_time, tz: w.tz,
+        activeKcal: w.active_kcal, distanceM: w.distance_m, avgHrBpm: null, rpe: w.rpe, notes: w.notes };
+    });
+    return { status: "ok", workouts: withoutManualCopies([...listed.value, ...waiting]).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+      .map((w) => ({ date: localDateOf(w.start, w.tz), name: w.title ?? MODALITY_LABELS[w.modality], minutes: workoutMinutes(w) }))
+      .filter(({ date }) => from <= date && date <= to) };
+  } catch (e) { rethrowAccountChanged(e); return { status: "unavailable" }; }
 }
 
 export const hasHealthField = (rows: readonly DailyHealthRow[], field: "sleep_minutes" | "active_kcal" | "steps" | "body_mass_kg"): boolean =>

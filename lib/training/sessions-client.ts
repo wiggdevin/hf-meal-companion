@@ -10,6 +10,7 @@ import { deviceTagForTab, recordTabActivity } from "@/lib/training/tab-lock";
 
 export { TRAINING_SESSIONS_KEY, type TrainingConflict } from "@/lib/training/local-entries";
 export { TrainingRefused };
+export { landedWorkout } from "@/lib/training/session"; // Today reads both from one chunk.
 
 const ENDPOINT = "/api/training/sessions", MISSING = "session_not_found";
 const TERMINAL: readonly string[] = REFUSED_FOR_GOOD;
