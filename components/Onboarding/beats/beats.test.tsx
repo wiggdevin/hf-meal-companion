@@ -102,7 +102,8 @@ describe("question-set beats", () => {
     const d2 = vi.fn(); render(<YourDayBeat derivedCount={3} initial={null} onDone={d2} />);
     fireEvent.click(screen.getByRole("radio", { name: "4" })); fireEvent.click(screen.getByRole("radio", { name: "7:30 AM" }));
     screen.getByText("4 meals: 7:30 AM, 11:00 AM, 2:30 PM, 6:00 PM. Looks right?");
-    tap("I’m in the U.S."); tap("Looks right");
+    screen.getByText(/suggest foods people here eat/);
+    tap("I’m in the U.S."); screen.getByText(/Until then, food ideas start from what people in the U.S. eat/); tap("Looks right");
     expect(d2).toHaveBeenCalledWith({ mealsPerDay: 4, firstMealTime: "07:30", inUs: false }); cleanup();
     const onBrowse = vi.fn(); render(<MinorStop onBrowse={onBrowse} onChangeAge={vi.fn()} />);
     screen.getByText(/plans are built for adults 18 and over/); tap("Look around"); expect(onBrowse).toHaveBeenCalledTimes(1);

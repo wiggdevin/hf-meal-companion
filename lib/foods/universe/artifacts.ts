@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseManifest, parsePriorRows, parseSubstituteGraph } from "@/lib/foods/universe/artifact-schema";
-import { accountPrior, ARTIFACT_DIR, GRAPH_FILE, MANIFEST_FILE, NHANES_RULING_PATH, NHANES_RULING_SHA256, PRIOR_COUNTRY, PRIOR_FILE, priorFromRows, type AccountPrior, type NeutralReason, type PopulationPrior, type PriorAccount } from "@/lib/foods/universe/prior";
+import { accountPrior, ARTIFACT_DIR, GRAPH_FILE, MANIFEST_FILE, NHANES_RULING_PATH, NHANES_RULING_SHA256, PRIOR_FILE, priorFromRows, usesPrior, type AccountPrior, type NeutralReason, type PopulationPrior, type PriorAccount } from "@/lib/foods/universe/prior";
 import type { SubstituteGraph } from "@/lib/foods/universe/substitutes";
 
 const readJson = (path: string): unknown => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return undefined; } };
@@ -41,6 +41,6 @@ export function loadPopulationPrior(root: string = process.cwd()): PopulationPri
   return priorCache.get(root)!.prior;
 }
 export const loadAccountPrior = (account: PriorAccount, onDate: string, root: string = process.cwd()): AccountPrior =>
-  accountPrior(account.countryCode === PRIOR_COUNTRY ? loadPopulationPrior(root) : { status: "neutral", reason: "country_not_us" }, account, onDate);
+  accountPrior(usesPrior(account) ? loadPopulationPrior(root) : { status: "neutral", reason: "country_not_us" }, account, onDate);
 export const loadSubstituteGraph = (root: string = process.cwd()): SubstituteGraph | null =>
   parseSubstituteGraph(readJson(join(root, ARTIFACT_DIR, GRAPH_FILE)));

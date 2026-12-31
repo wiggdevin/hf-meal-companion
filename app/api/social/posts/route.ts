@@ -3,6 +3,7 @@ import { createPublishedPost, listPosts } from "@/lib/server/social-store";
 import { parseLimit } from "@/lib/server/validate";
 import type { PostKind, Tribe } from "@/lib/social/types";
 import { postTextFields } from "../_post-fields";
+import { workoutField } from "../_workout-field";
 import { enforceRateLimit, HttpError, readJson, readySocial, requireUser, socialRun } from "../_social-route";
 
 export const runtime = "nodejs";
@@ -18,7 +19,8 @@ const postCreateSchema = z.object({
   mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime", "video/webm"]).nullable().optional(),
   durationSec: z.number().min(0).max(65).nullable().optional(),
   previewFramesBase64: z.array(z.string().min(1).max(1_800_000)).max(6).optional(), requestId: z.uuid().optional(),
-});
+  workout: workoutField.nullable().optional(),
+}).refine((p) => !p.workout || p.kind === "routine", { path: ["workout"], message: "Only a routine post holds a workout." });
 
 export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   const auth = await requireUser(req);

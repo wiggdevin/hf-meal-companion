@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
@@ -13,6 +14,7 @@ import { APP_CALENDAR_NAME } from "@/lib/brand";
 import { slotListFor } from "@/lib/plan";
 
 const SHIFT_STEP = 15;
+const CalendarFeed = dynamic(() => import("./CalendarFeed"), { ssr: false });
 
 export default function ScheduleSection({ shiftMinutes, slotTimes, timeZone, mealsPerDay, activeTargetProfile, store,
   onMealsPerDayChange, onShiftChange, onSlotTimeChange }: {
@@ -75,6 +77,7 @@ export default function ScheduleSection({ shiftMinutes, slotTimes, timeZone, mea
           : `${cal === "shared" ? "Shared" : "Downloaded"}. Open it and tap Add All.`}</p>
         <p className={`m-0 ${CAPTION}`}>Time zone of your account: <span className="break-words text-charcoal">{zone}</span></p>
       </div>
+      <CalendarFeed />
     </section>
   </>;
 }

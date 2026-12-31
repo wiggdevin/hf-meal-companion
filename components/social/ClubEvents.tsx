@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { ClubEventInput } from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
@@ -34,9 +34,10 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
   // The question goes away with the event, also when that is only seen on reading the club again.
   const askedIsOff = asking !== null && !events?.some((e) => e.id === asking && !e.cancelled);
   if (askedIsOff) setAsking(null);
-  // The keyboard goes to the list when it was on a button that left, and stays where the person has moved on to.
+  // The keyboard goes to the list when it was on a button that left, and stays where the person has moved on to. It goes there in the same
+  // step, so that no key press falls between the two.
   const asked = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (asked.current && asking === null && document.activeElement === document.body) list.current?.focus();
     asked.current = asking !== null;
   }, [asking]);

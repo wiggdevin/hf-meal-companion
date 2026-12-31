@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { bindAccount, currentAccountOrNull, markAccountReady, unbindAccount } from "@/lib/device/account";
 import ShoppingRoot from "@/components/ShoppingRoot";
+import type { WeekChangesProps } from "@/components/shopping/WeekChanges";
 import type { WeekFlowProps } from "@/components/shopping/flow/WeekFlow";
 import { ShoppingRequestFailed, ShoppingStaleRevision } from "@/lib/shopping-client";
 import { localToday } from "@/lib/shopping/labels";
@@ -23,7 +24,7 @@ const api = vi.hoisted(() => ({
   listShoppingPeriods: vi.fn(), getShoppingPeriod: vi.fn(), listPantry: vi.fn(), createShoppingPeriod: vi.fn(),
   patchShoppingLine: vi.fn(), deleteShoppingLine: vi.fn(), addManualShoppingLine: vi.fn(),
 }));
-const shop = vi.hoisted(() => ({ stores: vi.fn(), flow: null as unknown }));
+const shop = vi.hoisted(() => ({ stores: vi.fn(), flow: null as unknown, changes: null as unknown }));
 vi.mock("@/lib/shopping-client", async (orig) => ({ ...(await orig<typeof import("@/lib/shopping-client")>()), ...api }));
 vi.mock("@/lib/shopping/price-book-client", () => ({ loadOverrides: async () => new Map(), writeOverride: vi.fn() }));
 vi.mock("@/lib/shopping/stores-client", async (orig) => ({
@@ -32,6 +33,7 @@ vi.mock("@/lib/shopping/stores-client", async (orig) => ({
 vi.mock("@/components/RuleReviewCard", () => ({ default: () => null }));
 vi.mock("@/components/shopping/flow/WeekFlow", () => ({
   default: (props: WeekFlowProps) => { shop.flow = props; return <div role="dialog" aria-label="Week flow" />; },
+  WeekChanges: (props: WeekChangesProps) => { shop.changes = props; return null; },
 }));
 
 const today = localToday(), d = (n: number) => addDays(today, n);
@@ -51,7 +53,7 @@ const switchAccount = () => { unbindAccount(); markAccountReady(bindAccount(OTHE
 beforeEach(() => {
   bindReady(USER); for (const m of Object.values(api)) m.mockReset();
   serve(WEEK); api.listPantry.mockResolvedValue([]); api.createShoppingPeriod.mockResolvedValue(WEEK); api.deleteShoppingLine.mockResolvedValue(undefined);
-  shop.stores.mockReset().mockResolvedValue([]); shop.flow = null;
+  shop.stores.mockReset().mockResolvedValue([]); shop.flow = null; shop.changes = null;
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); unbindAccount(); });
 
@@ -298,6 +300,16 @@ describe("where new foods go, and the store of the list", () => {
     serve(WEEK, [item("Oats")]); await act(async () => { flow().onSaved("p1"); });
     await waitFor(() => expect(list()).toContain("Oats"));
     expect([first.isConnected, document.activeElement?.closest("[data-primary-card=week]") !== null && document.activeElement !== document.body]).toEqual([false, true]);
+  });
+  it("asks about changed meals in the place of the week's card, on the list that was read, and never under a sheet", async () => {
+    const asks = () => shop.changes as WeekChangesProps;
+    serve(WEEK, [item("Oats")]); await open(); const first = await waitFor(() => { expect(asks()).not.toBeNull(); return document.querySelector<HTMLElement>("[data-primary-card=week] button")!; });
+    expect([asks().period.id, asks().lines.map((l) => l.name), first.isConnected]).toEqual(["p1", ["Oats"], true]);
+    await act(async () => { asks().onShown(true); }); expect(document.querySelectorAll("[data-primary-card=week]").length).toBe(0);
+    await act(async () => { asks().onShown(false); asks().onDone("Your list fits your meals again."); });
+    expect([document.querySelectorAll("[data-primary-card=week]").length, qTxt("Your list fits your meals again.") !== null]).toEqual([1, true]);
+    cleanup(); shop.changes = null; serve(null); await open(); expect(shop.changes).toBeNull();
+    cleanup(); serve(WEEK, [item("Oats")], { readComplete: false }); await open(); await waitFor(() => expect(list()).toContain("Oats")); expect(shop.changes).toBeNull();
   });
   describe("while the list for the foods is read first", () => {
     const later = mkPeriod("p5", d(9), d(15), "Later"), week = { period: WEEK, lines: [item("Oats")], readComplete: true }, next = { period: later, lines: [item("Rice")], readComplete: true };

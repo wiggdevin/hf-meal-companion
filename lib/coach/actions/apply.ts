@@ -77,6 +77,10 @@ const BINDINGS: Bindings = {
     apply: (a, ctx) => online((m, acc) => m.applyBuildList(a, { ...ctx, account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoBuildList(t, acc)),
   },
+  change_kitchen: {
+    apply: (a, ctx) => online((m, acc) => m.applyKitchenChange(a, { ...ctx, account: acc }), ctx.account),
+    undo: (t) => online((m, acc) => m.undoKitchenChange(t, acc)),
+  },
   skip_slot: { apply: applySkipSlot, undo: undoSkipSlot },
   restore_slot: { apply: applyRestoreSlot, undo: undoSkipSlot },
   set_shopping_focus: {

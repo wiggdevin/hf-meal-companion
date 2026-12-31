@@ -1,7 +1,8 @@
 /** T8 §2 single-save weigh-in client tests (post, refusal, superseding, account changes, offline, unbound). */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountChanged, AccountNotBound } from "@/lib/device/account";
-import { __resetWeighInDrain, drainWeighIns, readPendingWeighIns, saveWeighIn } from "@/lib/health/weigh-in-client";
+import { __resetWeighInDrain, drainWeighIns, readPendingWeighIns, saveWeighIn, WEIGHT_CHANGED } from "@/lib/health/weigh-in-client";
+import { getDay, updateDay } from "@/lib/store";
 import {
   account, bodies, DATE_SEP, expectDrainIdle, fail, ok, okFetch, rec, reqBody,
   resetWeighInWorld, saveOffline, signOut, switchAccount, TZ, USER_A, USER_B,
@@ -37,6 +38,43 @@ describe("a weigh-in the server answers", () => {
     const later = okFetch();
     expect(await drainWeighIns(account(), { fetchImpl: later })).toEqual({ posted: 1, pending: 0 });
     expect(bodies(later)).toEqual([reqBody(DATE_SEP, 170)]);
+  });
+});
+
+describe("an Undo that names the weights it has seen", () => {
+  const undo = (fetchImpl: typeof fetch) => saveWeighIn(DATE_SEP, 170, { fetchImpl, tz: TZ, over: [180, 170] });
+  const changed = () => Response.json({ error: "weight_changed", message: "no" }, { status: 409 });
+  it("sends them, and keeps them while it waits", async () => {
+    const online = okFetch();
+    expect(await undo(online)).toBeNull();
+    expect(bodies(online)).toEqual([{ ...reqBody(DATE_SEP, 170), over: [180, 170] }]);
+    expect(await undo(vi.fn(async () => fail(503)))).toBeNull();
+    __resetWeighInDrain();
+    const later = okFetch();
+    expect(await drainWeighIns(account(), { fetchImpl: later })).toEqual({ posted: 1, pending: 0 });
+    expect(bodies(later)).toEqual([{ ...reqBody(DATE_SEP, 170), over: [180, 170] }]);
+  });
+  it("is over when the server has another weight by now", async () => {
+    expect(await undo(vi.fn(async () => changed()))).toBe(WEIGHT_CHANGED);
+    expect(await readPendingWeighIns(account())).toEqual([]);
+  });
+  it("is over in the queue too, and the phone lets go of its old weight", async () => {
+    await undo(vi.fn(async () => fail(503)));
+    updateDay(DATE_SEP, { weightLb: 170 });
+    __resetWeighInDrain();
+    expect(await drainWeighIns(account(), { fetchImpl: vi.fn(async () => changed()) })).toEqual({ posted: 0, pending: 0, changed: [DATE_SEP] });
+    expect([await readPendingWeighIns(account()), getDay(DATE_SEP)?.weightLb]).toEqual([[], undefined]);
+  });
+  it("lets go of the weight that the Undo was for as well", async () => {
+    await undo(vi.fn(async () => fail(503)));
+    updateDay(DATE_SEP, { weightLb: 180 });
+    __resetWeighInDrain();
+    await drainWeighIns(account(), { fetchImpl: vi.fn(async () => changed()) });
+    expect(getDay(DATE_SEP)?.weightLb).toBeUndefined();
+  });
+  it("waits on any other 409", async () => {
+    expect(await undo(vi.fn(async () => fail(409)))).toBeNull();
+    expect(await readPendingWeighIns(account())).toHaveLength(1);
   });
 });
 
