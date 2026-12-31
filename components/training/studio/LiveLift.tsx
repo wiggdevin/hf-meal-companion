@@ -13,6 +13,7 @@ import { movementGuideFor } from "@/lib/training/movement-guide";
 import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber, TrainingRefused } from "@/lib/training/shared";
+import { allowTone, playTone, toneState } from "@/lib/training/tone";
 import { dayInWeek } from "@/lib/training/week-plan";
 import CoachOnStage from "../coach/CoachOnStage";
 import IntervalTimer from "../IntervalTimer";
@@ -31,6 +32,7 @@ import SetConsole from "./SetConsole";
 
 /** What is being stored: the set in the console, or a waiting set by its id. */
 const CONSOLE = "console";
+const SOUND_LABEL = { on: "Sound on", off: "Sound off", tap: "Tap for sound" };
 const seeded = (session: TrainingSession, set: TrainingSet) =>
   session.details.title !== null && set.addedAt === session.startedAt && set.rev === 1
   && !set.done && set.side === null && set.group === null && set.suggestion === null
@@ -66,6 +68,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
   const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (guide?.mode === "lift" ? guide.restSeconds : 90));
   const [said, setSaid] = useState("");
   const [phase, setPhase] = useState<IntervalTimerState | null>(null);
+  const [sound, setSound] = useState(() => toneState(h));
   const [refusal, setRefusal] = useState<Refusal>(null);
   const [addedByUser, setAddedByUser] = useState<ReadonlySet<string>>(() => new Set());
   const newest = useRef(draft);
@@ -159,7 +162,12 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
   const past = planned !== null && current !== undefined && finished(current);
   const nextUp = (others.find((g) => g.sets.every((s) => !s.done)) ?? others.find((g) => !finished(g)))?.name ?? null;
   const info = movementGuideFor(draft.exercise);
-  const restPanel = <RestPanel store={store} session={session} onSaid={setSaid} onAway={goOn} />;
+  const switchSound = () => {
+    rememberTrainingPrefs(h, { sound: sound !== "on" }); const now = allowTone(h); setSound(now);
+    if (now === "on") void playTone(h, Date.now());
+  };
+  const soundButton = <Button variant="ghost" size="sm" aria-pressed={sound === "on"} onClick={switchSound}>{SOUND_LABEL[sound]}</Button>;
+  const restPanel = <RestPanel store={store} session={session} sound={soundButton} onSaid={setSaid} onAway={goOn} />;
   const restOfWorkout = others.length > 0 && <CardFrame as="section" title="The rest of your workout">
     <ul className={LIST_CLS}>{others.map((g) => {
       const done = g.sets.filter((s) => s.done).length;
@@ -175,7 +183,9 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
         {!waiting && (done === g.sets.length && finished(g)
           ? <Disclosure variant="row" size="sm" title={plural(done, "set")}>{rows(g.sets)}</Disclosure> : rows(g.sets))}</li>;
     })}</ul></CardFrame>;
-  return <div className="lift-studio">
+  // Any tap on the lift lets the sound begin, so the one that starts a set, a rest or the timer always has. Not in the capture phase:
+  // a browser draws the screen between the two, and the switch would then turn off what this had just turned on.
+  return <div className="lift-studio" onClick={() => setSound(allowTone(h))}>
     <p role="status" className="sr-only">{said}</p>
     <LiftBar session={session} controls={controls} />
     <MusicBar h={h} session={session} interval={phase} />
@@ -190,7 +200,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
           {restPanel}
           <CoachOnStage h={h} exercise={draft.exercise} resting={session.rest !== null} onAway={goOn} /></MovementStage>
         {guide?.mode === "interval" && guide.workSeconds < 600 && <IntervalTimer key={key} h={h} sessionId={session.id}
-          workSeconds={guide.workSeconds} restSeconds={guide.restSeconds} totalRounds={guide.rounds} holdOnly={guide.holdOnly} onState={setPhase} />}
+          workSeconds={guide.workSeconds} restSeconds={guide.restSeconds} totalRounds={guide.rounds} holdOnly={guide.holdOnly} onState={setPhase} sound={soundButton} />}
         <CardFrame as="section" aria-label={draft.exercise}>
           {past && nextUp && <Button variant="primary" size="lg" block {...held} onClick={() => go(nextUp)}>
             <span className="truncate">{`Next up: ${nextUp}`}</span></Button>}
