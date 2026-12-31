@@ -1,35 +1,22 @@
 // @vitest-environment jsdom
 // What someone shares of their training, and what others do with it.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PostComposerSheet from "@/components/social/PostComposerSheet";
 import PostMediaCard from "@/components/social/PostMediaCard";
 import { readUnfinished } from "@/components/social/unfinished-post";
-import { accountHandle, assertCurrent, bindAccount, markAccountReady, unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { accountHandle, bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { workoutOfProgram, type SharedWorkout } from "@/lib/social/workout";
-import { PROGRAM_DOC_KEY, readActiveProgram } from "@/lib/training/active-program";
+import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
+import { takeFromPost } from "@/lib/training/from-post";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
-import { TrainingRefused } from "@/lib/training/shared";
 import { makeAuthor, makePost, mockSocialFetch, setupSocialUi, UI_USER_1, UI_USER_2 } from "./_ui-harness";
 
 const nav = vi.hoisted(() => ({ went: [] as string[] }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (to: string) => { nav.went[nav.went.length] = to; } }), useSearchParams: () => new URLSearchParams() }));
-const train = vi.hoisted(() => ({ started: [] as { title: unknown; exercises: string[] }[], refuse: null as (() => Error) | null }));
-vi.mock("@/lib/training/sessions-client", async () => {
-  return {
-    localTrainingSessions: async () => [], drainTrainingSessions: async () => {}, openLiveTrainingSession: async () => ({ unreadable: null, recent: [] }),
-    startTrainingSession: async (h: AccountHandle, session: { title: string }, _o: unknown, sets: () => { exercise: string }[]) => {
-      assertCurrent(h);
-      if (train.refuse) throw train.refuse();
-      train.started[train.started.length] = { title: session.title, exercises: sets().map((s) => s.exercise) };
-      return { session: { id: "s-1" } };
-    },
-  };
-});
-
 setupSocialUi(undefined, { ready: true });
-beforeEach(() => { nav.went = []; train.started = []; train.refuse = null; });
+beforeEach(() => { nav.went = []; });
 
 const LEGS: SharedWorkout = { name: "Leg day", days: [{ name: "Leg day", exercises: ["Goblet squat", "Copenhagen plank"] }] };
 /** A program whose owner put another exercise in. */
@@ -59,42 +46,25 @@ function card(workout: SharedWorkout | undefined, over: { viewer?: string; id?: 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 describe("a workout under a post", () => {
-  it("shows its exercises, starts as a lift and opens Train", async () => {
+  it("shows its exercises, and goes to Train for who presses start", () => {
     serveRoutines(); card(LEGS);
     const text = screen.getByRole("region", { name: "Workout Leg day" }).textContent!;
     for (const part of ["Leg day · 2 exercises", "Goblet squat · Copenhagen plank"]) expect(text).toContain(part);
-    const start = screen.getByRole("button", { name: "Start this workout" });
-    fireEvent.click(start); expect(start.textContent).toBe("Starting…"); fireEvent.click(start);
-    await waitFor(() => expect(nav.went).toEqual(["/train"]));
-    expect(train.started).toEqual([{ title: "Leg day", exercises: ["Goblet squat", "Copenhagen plank"] }]);
-  });
-
-  it.each<[string, () => Error, string]>([
-    ["another session is open", () => new TrainingRefused("active_session", "x"), "Another session is in progress. Finish or discard it in Train first."],
-    ["the phone cannot save it", () => new Error("quota"), "That didn't work. Nothing was changed. Try again."],
-  ])("stays here and says why when %s", async (_why, refuse, text) => {
-    serveRoutines(); train.refuse = refuse; card(LEGS);
+    const h = accountHandle();
     press("Start this workout");
-    expect(await screen.findByText(text)).toBeTruthy();
-    expect(nav.went).toEqual([]);
+    expect(nav.went).toEqual(["/train"]);
+    // Train takes it once. What it does with it: tests/training-ui/from-post.test.tsx.
+    expect([takeFromPost(h), takeFromPost(h)]).toEqual([LEGS, null]);
   });
 
-  it("does nothing for someone else who signs in right after the press", async () => {
+  it("is not there for someone else who signs in on this phone", async () => {
     const server = serveRoutines(); card(LEGS);
-    const other = () => act(() => { unbindAccount(); markAccountReady(bindAccount(UI_USER_2)); });
-    press("Start this workout"); other();
-    expect(await screen.findByText("You are signed in to another account now.")).toBeTruthy();
+    press("Start this workout");
+    act(() => { unbindAccount(); markAccountReady(bindAccount(UI_USER_2)); });
+    expect(takeFromPost(accountHandle())).toBeNull();
     press("Save to my routines"); act(() => { unbindAccount(); markAccountReady(bindAccount(UI_USER_1)); });
     await screen.findByRole("button", { name: "Save to my routines" });
-    expect([train.started, nav.went, server.saves]).toEqual([[], [], []]);
-  });
-
-  it("does not open Train any more when the person has left the page", async () => {
-    serveRoutines(); card(LEGS);
-    press("Start this workout"); cleanup();
-    await waitFor(() => expect(train.started).toHaveLength(1));
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(nav.went).toEqual([]);
+    expect([takeFromPost(accountHandle()), server.saves]).toEqual([null, []]);
   });
 
   it("is saved as one routine for each post", async () => {
@@ -126,49 +96,12 @@ describe("a workout under a post", () => {
   });
 });
 
-describe("a program under a post", () => {
-  it("is set up with the exercises of its author, from today on", async () => {
-    const server = serveRoutines(); card(workoutOfProgram(doc()));
-    expect(screen.getByRole("region", { name: "Workout Strength Foundation" }).textContent).toContain("Strength Foundation · 2 days a week · Dumbbells · 35 min");
-    press("Set up this program");
-    const sheet = await screen.findByRole("dialog", { name: "Strength Foundation" }, { timeout: 5000 });
-    expect(sheet.textContent).toContain("Copenhagen plank");
-    expect(readActiveProgram(accountHandle())).toBeNull();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Start this program" }));
-    await waitFor(() => expect(readActiveProgram(accountHandle())).not.toBeNull());
-    const mine = readActiveProgram(accountHandle())!;
-    expect(mine.days.map((d) => d.exercises)).toEqual(doc().days.map((d) => d.exercises));
-    expect(mine.schedule.start).not.toBe("2026-12-14");
-    expect(server.saves.map((s) => s.exercises)).toEqual(doc().days.map((d) => d.exercises));
-  });
-
-  it("keeps the exercises of its author when other days or equipment were only looked at", async () => {
-    serveRoutines(); card(workoutOfProgram(doc()));
-    press("Set up this program");
-    const sheet = within(await screen.findByRole("dialog", { name: "Strength Foundation" }, { timeout: 5000 }));
-    const tap = (name: string) => fireEvent.click(sheet.getByRole("button", { name })), plank = () => sheet.queryByText(/Copenhagen plank/) !== null;
-    tap("Dumbbells"); expect(plank()).toBe(true);
-    tap("3 days"); expect(plank()).toBe(false);
-    tap("2 days"); expect(plank()).toBe(true);
-    tap("Bodyweight"); expect(plank()).toBe(false);
-    tap("Dumbbells"); expect(plank()).toBe(true);
-  });
-
-  it("is as hard as the program of who sets it up, not as that of its author", async () => {
-    serveRoutines(); writeAccountItem(accountHandle(), PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("mobility-recovery", { today: "2026-12-01", level: "new" })));
-    const shared = workoutOfProgram({ ...doc(), level: "regular" });
-    expect(JSON.stringify(shared)).not.toContain("regular");
-    card(shared); press("Set up this program");
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Strength Foundation" }, { timeout: 5000 })).getByRole("button", { name: "Start this program" }));
-    await waitFor(() => expect(readActiveProgram(accountHandle())).toMatchObject({ templateId: "strength-foundation", level: "new" }));
-  });
-
-  it("says so when this version of the app does not know it", async () => {
-    serveRoutines(); const shared = workoutOfProgram(doc());
-    card({ ...shared, program: { ...shared.program!, templateId: "next-year" as never } });
-    press("Set up this program");
-    expect(await screen.findByText("This program is from a newer version of the app. Close the app and open it again.")).toBeTruthy();
-  });
+it("hands a program under a post to Train too", () => {
+  serveRoutines(); card(workoutOfProgram(doc()));
+  expect(screen.getByRole("region", { name: "Workout Strength Foundation" }).textContent).toContain("Strength Foundation · 2 days a week · Dumbbells · 35 min");
+  expect(screen.queryByRole("button", { name: "Save to my routines" })).toBeNull();
+  press("Set up this program");
+  expect([nav.went, takeFromPost(accountHandle())]).toEqual([["/train"], workoutOfProgram(doc())]);
 });
 
 describe("sharing a workout", () => {
