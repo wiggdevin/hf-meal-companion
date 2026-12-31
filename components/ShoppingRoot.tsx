@@ -355,16 +355,21 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       if (saveRunning(account.userId)) return;
       void refresh(account).catch((cause) => notRead(account, cause, errText(cause, "Shopping could not refresh.")));
     };
+    const onChanged = (event: Event) => {
+      const id = (event as CustomEvent<string | null>).detail, saving = saveRunning(currentAccountOrNull()?.userId ?? "");
+      if (id) expectList(id);
+      if (saving) void saving.then(onReturn); else onReturn();
+    };
     document.addEventListener("visibilitychange", onReturn);
-    window.addEventListener(SHOPPING_CHANGED, onReturn);
+    window.addEventListener(SHOPPING_CHANGED, onChanged);
     window.addEventListener("pagehide", sendHeld);
     return () => {
       document.removeEventListener("visibilitychange", onReturn);
-      window.removeEventListener(SHOPPING_CHANGED, onReturn);
+      window.removeEventListener(SHOPPING_CHANGED, onChanged);
       window.removeEventListener("pagehide", sendHeld);
       sendHeld();
     };
-  }, [refresh, flushDeletes, sendHeld, notRead]);
+  }, [refresh, flushDeletes, sendHeld, notRead, expectList]);
 
   // The server takes a removed store off every food. The page does the same at once, or a food would seem to be at that store still.
   useEffect(() => onStoresChange((change, epoch) => {
@@ -547,13 +552,18 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         "The pantry amount changed elsewhere. Check it and try again.");
     },
     addItems: async (typed: string[]) => {
-      const account = accountHandle(), before = s.current.selectedId;
+      const account = accountHandle(), before = s.current.selectedId, saving = copy || snapshot.period ? null : saveRunning(account.userId);
       if (copy) await newestList(account);
+      else if (saving) {
+        // The coach is making this week's list just now: the foods go on that one, and not on a second one.
+        await saving; assertCurrent(account);
+        const made = s.current.unread ?? s.current.selectedId; if (made && !await showList(account, made)) throw new Error(NOT_YET);
+      }
       else if (!snapshot.period && unread && !await openList(account, unread)) throw new Error(NOT_YET);
       assertCurrent(account);
-      const gen = serials.current.selection, shown = s.current.selectedId, names = copy ? typed.filter((name) => !s.current.open.has(normalizedNameKey(name))) : typed;
+      const gen = serials.current.selection, shown = s.current.selectedId, fresh = copy || saving, names = fresh ? typed.filter((name) => !s.current.open.has(normalizedNameKey(name))) : typed;
       if (!names.length) return;
-      const period = (copy ? shown && { id: shown } : snapshot.period) || (unread ? { id: unread } : await createBlankPeriod(account));
+      const period = (fresh ? shown && { id: shown } : snapshot.period) || (unread ? { id: unread } : await createBlankPeriod(account));
       const seen = new Map<string, number>();
       const keys = names.map((name) => {
         const n = (seen.get(name) ?? 0) + 1; seen.set(name, n); return `${period.id}:${n}:${name}`;
@@ -572,8 +582,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       }
       const failed = names.filter((_, i) => results[i].status === "rejected");
       if (!failed.length) return;
-      // Another list took the place of the copy, and the box with the typed words went with it.
-      if (copy && shown !== before) listFeedback.notify({ tone: "error", message: `Not saved: ${failed.join(", ")}. Try again.` });
+      // Another list took the place of the one on the page, and the box with the typed words went with it.
+      if (fresh && shown !== before) listFeedback.notify({ tone: "error", message: `Not saved: ${failed.join(", ")}. Try again.` });
       throw new Error(failed.length === results.length ? "Those items did not save. Try again." : `${failed.length} of ${results.length} items did not save. Try again.`);
     },
     removeLine: async (line: ShoppingLine) => {
@@ -616,9 +626,11 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const running = covers && (lines.length === 0 || lines.some((l) => !l.checked)) ? period.id : null;
   /** Opens nothing when the list for these foods could not be read. `wanted` says that no other sheet opened meanwhile. */
   const start = async (step: WeekStep, wanted = () => sheetNow.current === null || sheetNow.current === "week") => {
-    const turn = ++asked.current;
-    if (copy) {
+    const turn = ++asked.current, saving = saveRunning(owner.userId);
+    // The coach can still be making the list. Its foods are not offered again after that.
+    if (copy || saving) {
       setOpening(step);
+      await saving;
       const why = await newestList(owner).then(() => null, (cause: Error) => cause.message);
       if (!mounted.current || turn !== asked.current || !sameEpoch(owner)) return;
       setOpening(null);

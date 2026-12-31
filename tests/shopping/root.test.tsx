@@ -8,6 +8,7 @@ import type { WeekChangesProps } from "@/components/shopping/WeekChanges";
 import type { WeekFlowProps } from "@/components/shopping/flow/WeekFlow";
 import { ShoppingRequestFailed, ShoppingStaleRevision } from "@/lib/shopping-client";
 import { localToday } from "@/lib/shopping/labels";
+import { shoppingChanged } from "@/lib/shopping/changed";
 import type { CartReturn } from "@/lib/shopping/kroger/cart-result";
 import { removeStore } from "@/lib/shopping/stores-client";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
@@ -353,6 +354,33 @@ describe("where new foods go, and the store of the list", () => {
     await act(async () => {}); expect([api.listShoppingPeriods.mock.calls.length, txt("Loading shopping…")]).toEqual([0, expect.anything()]);
     await act(async () => { setVisible(); }); expect(api.listShoppingPeriods).not.toHaveBeenCalled();
     await act(async () => { save.resolve(); }); await waitFor(() => expect(list()).toContain("Kale"));
+  });
+  describe("when the coach makes the list", () => {
+    it("shows that list on a page that had none, and one that is finished makes room for it", async () => {
+      serve(null); await open(); serve(WEEK, [item("Kale")]); act(() => { shoppingChanged("p1"); }); await waitFor(() => expect(list()).toContain("Kale")); cleanup();
+      serve(null); await open(); serve(WEEK, [item("Kale")]); act(() => { shoppingChanged(); }); await waitFor(() => expect(list()).toContain("Kale")); cleanup();
+      const old = mkPeriod("p4", d(-3), d(3), "Old"), both = async (id: string) => (id === "p1" ? { period: WEEK, lines: [item("Kale")], readComplete: true } : { period: old, lines: [item("Oats", { checked: true })], readComplete: true });
+      serve(old); api.getShoppingPeriod.mockImplementation(both); await open(); expect(list()).toContain("Oats"); api.listShoppingPeriods.mockResolvedValue([WEEK, old]);
+      act(() => { shoppingChanged("p1"); }); await waitFor(() => expect(list()).toContain("Kale")); expect(list()).not.toContain("Oats");
+    });
+    it("waits for the foods that are still going on it, and then opens the sheet on that list", async () => {
+      serve(null); await open(); const save = held<void>(); void trackSave(USER, save.promise); clickBtn("Get my groceries"); await act(async () => {});
+      expect([qBtn("Opening…") !== null, screen.queryByRole("dialog", { name: "Week flow" })]).toEqual([true, null]);
+      serve(WEEK, [item("Kale")]); act(() => { shoppingChanged("p1"); }); await act(async () => {}); expect(api.getShoppingPeriod).not.toHaveBeenCalled();
+      await act(async () => { save.resolve(); }); await opened(); expect([flow().periodId, flow().loaded, flow().lines.map((l) => l.name)]).toEqual(["p1", true, ["Kale"]]);
+    });
+    it("puts a typed food on that list too, and makes no second one", async () => {
+      api.addManualShoppingLine.mockImplementation(async (periodId: string, name: string) => item(name, { periodId }));
+      serve(null); await open(); const save = held<void>(); void trackSave(USER, save.promise); add("Soap, Kale"); await act(async () => {});
+      expect([api.createShoppingPeriod.mock.calls, api.addManualShoppingLine.mock.calls]).toEqual([[], []]);
+      serve(WEEK, [item("Kale")]); act(() => { shoppingChanged("p1"); }); await act(async () => { save.resolve(); });
+      await waitFor(() => expect(api.addManualShoppingLine.mock.calls.map((c) => [c[0], c[1]])).toEqual([["p1", "Soap"]])); expect(api.createShoppingPeriod).not.toHaveBeenCalled();
+    });
+    it("makes a list for a typed food when the coach made none", async () => {
+      api.addManualShoppingLine.mockImplementation(async (periodId: string, name: string) => item(name, { periodId }));
+      serve(null); await open(); const save = held<void>(); void trackSave(USER, save.promise); add("Soap"); await act(async () => {}); expect(api.createShoppingPeriod).not.toHaveBeenCalled();
+      await act(async () => { save.resolve(); }); await waitFor(() => expect(api.addManualShoppingLine).toHaveBeenCalledTimes(1)); expect(api.createShoppingPeriod).toHaveBeenCalledTimes(1);
+    });
   });
   it("does not open the sheet when this week's list could not be shown", async () => {
     const later = mkPeriod("p5", d(9), d(15), "Later"); api.listShoppingPeriods.mockReset().mockResolvedValue([later, PAST]);
