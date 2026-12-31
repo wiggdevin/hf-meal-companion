@@ -11,6 +11,7 @@ import { SYNCED_EVENT } from "@/lib/sync/client";
 import { makeEndurancePlan } from "@/lib/training/endurance-plan";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import { startTrainingSession } from "@/lib/training/sessions-client";
+import { makeWorkoutRow } from "@/tests/health/_training_fixtures";
 import { clock, h, net, opts, pickUp, record, setUp, sync, ZONE } from "./_harness";
 
 const phone = vi.hoisted(() => ({ broken: false }));
@@ -28,7 +29,10 @@ async function lifted(title: string, from = 0) {
   clock(from); const { session } = await startTrainingSession(h, { kind: "lift", origin: "web", tz: ZONE, title }, opts());
   clock(from + 40); await record(session.id, { type: "finish" }); await sync();
 }
-const show = (date: string, minutes?: number) => { markAccountReady(h); net.requests = []; render(createElement(TrainRow, { date, minutes })); };
+/** `minutes` is a workout of that date in the log, from one o'clock on. */
+const logged = (date: string, minutes: number, over: Parameters<typeof makeWorkoutRow>[0]) => makeWorkoutRow({ start: `${date}T18:00:00.000Z`, end: new Date(Date.parse(`${date}T18:00:00Z`) + minutes * 60_000).toISOString(), tz: ZONE, source: "apple_healthkit", ...over });
+const show = (date: string, minutes?: number, over = {}) => { markAccountReady(h); net.requests = [];
+  render(createElement(TrainRow, { date, training: minutes === undefined ? undefined : { minutes, workouts: [logged(date, minutes, over)] } })); };
 const says = (text: string) => waitFor(() => expect(screen.getByRole("link").textContent).toBe(`Train${text}›`));
 const settled = () => act(async () => { await new Promise((done) => setTimeout(done, 50)); });
 
@@ -51,9 +55,16 @@ describe("the workout row on the home page", () => {
   });
   it("gives an open workout no minutes of another one", async () => {
     program(2); writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan("2027-03-08", "run", null)));
-    show(WED, 40); await says("Lower A40 min today"); cleanup(); // Only a watch knows of them.
+    show(WED, 40, { modality: "recovery" }); await settled(); await says("Lower AAbout 35 min"); cleanup();
     await lifted("Arms"); show(WED, 40); await settled(); await says("Lower AAbout 35 min"); cleanup();
     await lifted("Lower A", 60); show(WED, 80); await says("Steady runOpen");
+  });
+  it("ticks off the workout that a watch recorded or that was logged by hand", async () => {
+    program(2); show(WED, 40); await says("Lower A40 min today"); cleanup(); show(WED, 40, { source: "manual" }); await says("Lower A40 min today"); cleanup();
+    writeAccountItem(h, PROGRAM_DOC_KEY, "null"); writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan("2027-03-08", "run", null)));
+    show(WED, 30, { modality: "endurance", distanceM: 5000 }); await says("Steady run30 min today"); cleanup();
+    show(WED, 30, { modality: "endurance", distanceM: 2000 }); await settled(); await says("Steady runOpen"); cleanup(); // A walk.
+    show(WED, 40); await settled(); await says("Steady runOpen");
   });
   it("keeps what it knew when the phone cannot be read again", async () => {
     program(3); await lifted("Lower A"); clock(DAY); show(THU); await says("Lower ADone Wed"); net.signal = "offline";

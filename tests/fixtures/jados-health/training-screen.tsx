@@ -38,6 +38,10 @@ async function fetchOfDevice(input: RequestInfo | URL, init?: RequestInit): Prom
     if (net.signal === "offline") throw new TypeError("Failed to fetch");
     return routes.getPrior(new Request(`http://app.test${path}`, { headers: init?.headers }));
   }
+  if (path.startsWith("/api/health/workouts?")) {
+    if (net.signal === "offline") throw new TypeError("Failed to fetch");
+    return routes.getWorkouts(new Request(`http://app.test${path}`, { headers: init?.headers }));
+  }
   if (path === "/api/training/coach") return coachAnswer(init);
   if (path.startsWith(coach.audio)) return net.signal === "offline" ? Promise.reject(new TypeError("Failed to fetch")) : new Response("sound");
   if (path.startsWith("/api/nutrition/dynamic?")) return bodyAnswer(body.dynamic);
