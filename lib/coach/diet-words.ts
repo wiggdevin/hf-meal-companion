@@ -7,7 +7,7 @@ import { dietChoiceFinding } from "@/lib/policy/diet-choices";
 
 export type OffDiet = { name: string; reason: string };
 
-/** Why low FODMAP leaves a name out, or `null`. The name is read as a list too: "coffee with black beans" is not only the coffee. */
+/** Why low FODMAP leaves a name out, or `null`. The name is read as a list too: "cocoa with black beans" is not only the cocoa. */
 export function highFodmapName(name: string): string | null {
   const reason = dietChoiceFinding(["low_fodmap"], { foodName: name })?.reason;
   const listed = reason ? null : dietChoiceFinding(["low_fodmap"], { foodName: null, ingredientsText: name })?.reason;
