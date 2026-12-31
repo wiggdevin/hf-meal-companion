@@ -174,6 +174,10 @@ describe("SlotCard compact detail, tray flows, and inline ingredient edits", () 
   };
   const kcal = () => qs("[data-meal-calories]")!.textContent;
 
+  it("shows the note of a meal in its details, also when it is eaten", () => {
+    for (const eaten of [false, true]) { fresh({ ...detailed, eaten, note: "too salty\nless rice" }, {}, true); expect(screen.queryByText(/too salty/)).toBeNull(); tap("Expand Meal 1"); expect(screen.getByRole("region", { name: "Note" }).textContent).toBe("Notetoo salty\nless rice"); }
+    fresh(detailed, {}, true); tap("Expand Meal 1"); expect(screen.queryByText("Note")).toBeNull();
+  });
   it("toggles detail from card tap or expander without firing edit or mutations", () => {
     vi.useFakeTimers(); const { cbs } = det(), surface = qs("[data-card-edit]")!;
     fireEvent.click(surface, { detail: 1 });

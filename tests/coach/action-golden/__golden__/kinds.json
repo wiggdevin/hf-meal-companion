@@ -33,5 +33,6 @@
   "set_reminder",
   "delete_reminder",
   "set_meal_count",
+  "note_meal",
   "build_shopping_list"
 ]

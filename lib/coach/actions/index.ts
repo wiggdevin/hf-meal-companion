@@ -16,6 +16,8 @@ import { markEaten, markNotEaten } from "@/lib/coach/actions/mark-eaten";
 import { moveEntry } from "@/lib/coach/actions/move-entry";
 import { moveSlot } from "@/lib/coach/actions/move-slot";
 import { moveWorkout } from "@/lib/coach/actions/move-workout";
+import { NOTE_CLAIM } from "@/lib/coach/actions/note-claim";
+import { noteMeal } from "@/lib/coach/actions/note-meal";
 import { planMeals } from "@/lib/coach/actions/plan-meals";
 import { saveRecipe } from "@/lib/coach/actions/save-recipe";
 import { deleteReminder } from "@/lib/coach/actions/delete-reminder";
@@ -38,6 +40,7 @@ export const ACTION_SPECS = [
   setTargets, addToEats, removeFromEats, addToShoppingList,
   skipSlot, restoreSlot, setShoppingFocus, logGut, moveWorkout, changeExercisesOf, logWorkoutOf, correctAmount,
   markEaten, markNotEaten, setMealTimes, planMeals, setReminder, deleteReminder, setMealCount,
+  noteMeal,
   buildShoppingList,
 ] as const;
 
@@ -73,7 +76,7 @@ const MADE_LIST_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:(?:built|made|crea
 /** A list in the words themselves ("I made you a shopping list: eggs, rice") is no claim. */
 const ROWS = /^\s*(?:[-*\u2022]|\d+[.)])\s/m;
 const claimsMadeList = (text: string): boolean => MADE_LIST_CLAIM.test(text) && !ROWS.test(text);
-export const claimsAction = (text: string): boolean => claimsMadeList(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
+export const claimsAction = (text: string): boolean => NOTE_CLAIM.test(text) || claimsMadeList(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 export { LOG_SLOT_IDS } from "@/lib/coach/actions/fields";

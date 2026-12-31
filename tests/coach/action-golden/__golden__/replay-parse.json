@@ -694,6 +694,34 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a50",
+      "flagged": [],
+      "kind": "note_meal",
+      "how": "add",
+      "note": "too salty",
+      "what": "Meal 2 on Fri, Sep 18",
+      "at": {
+        "date": "2026-09-18",
+        "slot": "meal-2"
+      }
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a51",
+      "flagged": [],
+      "kind": "note_meal",
+      "how": "remove",
+      "what": "eggs at 09:00",
+      "at": {
+        "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1"
+      }
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "a42",
       "flagged": [
         "cake"
