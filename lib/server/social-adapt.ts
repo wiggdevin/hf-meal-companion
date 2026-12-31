@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FOOD_DB, type DbFood } from "@/lib/food-db";
@@ -76,13 +77,15 @@ function evaluateIngredientForViewer(seq: number, raw: RecipeIngredientInput, ad
   };
 }
 
-function readRecipeFromPost(post: SocialPostDbRow): { title: string; ingredients: RecipeIngredientInput[]; steps: string[]; servings: number } {
+function readRecipeFromPost(post: SocialPostDbRow): { title: string; ingredients: RecipeIngredientInput[]; steps: string[]; servings: number; recipeKey: string } {
   const payload = post.recipe_payload;
   const title = payload?.title?.trim() ?? "";
   if (!payload || !title) throw new HttpError(400, "no_recipe_payload", "This post does not contain a recipe to adapt.");
   if (!Array.isArray(payload.ingredients) || !payload.ingredients.length) throw new HttpError(422, "recipe_unverified", "This meal has no ingredients to adapt yet.");
   const steps = Array.isArray(payload.steps) ? payload.steps.filter((s): s is string => typeof s === "string").map((s) => s.trim()).filter(Boolean) : [];
-  return { title, ingredients: payload.ingredients, steps, servings: servingsOf(payload) };
+  const servings = servingsOf(payload);
+  const recipeKey = createHash("sha256").update(JSON.stringify([title, servings, payload.ingredients.map((i) => [i.name, i.grams ?? null])])).digest("hex").slice(0, 32);
+  return { title, ingredients: payload.ingredients, steps, servings, recipeKey };
 }
 
 export async function previewAdaptRecipe(
@@ -92,7 +95,7 @@ export async function previewAdaptRecipe(
   postId: string,
 ): Promise<AdaptPreviewResponse> {
   const { post, creator } = await readPublishedPostWithCreator(admin, postId, ctx.publicProfileId);
-  const { title, ingredients, steps, servings } = readRecipeFromPost(post);
+  const { title, ingredients, steps, servings, recipeKey } = readRecipeFromPost(post);
   const admission = await loadViewerAdmission(client, ctx.userId, { buildSwapPool: true });
   const token = admission.token!;
   const evaluated = ingredients.map((ing, idx) => evaluateIngredientForViewer(idx, ing, admission));
@@ -121,7 +124,7 @@ export async function previewAdaptRecipe(
   return {
     postId: post.id, title, servings, creator: { handle: creator.handle, displayName: creator.displayName }, steps,
     rulesToken: { rulesVersion: token.rulesVersion, evidenceVersion: token.evidenceVersion },
-    before: computeBeforeMacros(previewIngredients, servings), ingredients: previewIngredients, minIngredientsToOmit: MIN_INGREDIENTS_TO_OMIT,
+    before: computeBeforeMacros(previewIngredients, servings), ingredients: previewIngredients, minIngredientsToOmit: MIN_INGREDIENTS_TO_OMIT, recipeKey,
   };
 }
 
@@ -133,7 +136,7 @@ export async function saveAdaptedRecipe(
   input: AdaptSaveRequest,
 ): Promise<AdaptSaveResponse> {
   const { post, creator } = await readPublishedPostWithCreator(admin, postId, ctx.publicProfileId);
-  const { title, ingredients, servings } = readRecipeFromPost(post);
+  const { title, ingredients, servings, recipeKey } = readRecipeFromPost(post);
   const admission = await loadViewerAdmission(client, ctx.userId, { buildSwapPool: true });
   const token = admission.token!;
   const recipeId = await uuidV5(SOCIAL_RECIPE_ADAPT_NAMESPACE, `${ctx.userId}:${post.id}:${input.requestId}`);
@@ -142,6 +145,9 @@ export async function saveAdaptedRecipe(
     "Could not check your saved recipes."));
   const rulesChanged = () => new HttpError(409, "rules_changed", "Your food rules changed since you opened this meal. Check again before saving.");
   if (!repeated && !sameRulesToken(input.rulesToken, token)) throw rulesChanged();
+  if (!repeated && input.recipeKey !== undefined && input.recipeKey !== recipeKey) {
+    throw new HttpError(409, "recipe_changed", `@${creator.handle} changed this recipe since you opened it. Check it again before saving.`);
+  }
 
   const choiceBySeq = new Map(input.choices.map((c) => [c.seq, c]));
   for (const seq of choiceBySeq.keys()) if (seq < 0 || seq >= ingredients.length) throw new HttpError(400, "invalid_choice", "Unknown ingredient in adaptation choices.");
