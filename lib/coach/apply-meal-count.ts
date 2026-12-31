@@ -3,7 +3,7 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import { outOfOrder, remindersFollow } from "@/lib/coach/apply-meal-times";
 import { syncProfileSettings } from "@/lib/coach/apply-profile";
-import { dateInZone, mealName, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoToken } from "@/lib/coach/apply-shared";
+import { dateInZone, mealName, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoOutcome, type UndoToken } from "@/lib/coach/apply-shared";
 import { dayLabel } from "@/lib/coach/actions/copy";
 import { AccountChanged, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { withinBudget } from "@/lib/fetch-with-deadline";
@@ -83,10 +83,10 @@ export async function applyMealCount({ count }: Action, account: AccountHandle, 
   };
 }
 
-export async function undoMealCount({ previous, written }: Token, account: AccountHandle): Promise<void> {
+export async function undoMealCount({ previous, written }: Token, account: AccountHandle): Promise<UndoOutcome> {
   assertCurrent(account);
   const now = saved();
-  if (now === previous) return;
+  if (now === previous) return { already: true };
   if (now !== written) throw new Error("The number of meals changed since, so Undo left it alone.");
   await write(account, previous);
 }

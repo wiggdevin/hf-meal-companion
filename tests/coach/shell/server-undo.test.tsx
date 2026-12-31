@@ -84,6 +84,10 @@ describe("withServerUndos", () => {
     expect(run([saved], [], [])).toEqual([]); expect(run([], [], [record()])).toEqual([]);
     expect(run([saved], [], [record({ expired: true })])[0].serverUndoable).toBeUndefined();
     expect(run([saved], [], [record({ serverUndoable: false })])[0].serverUndoable).toBeUndefined();
+    const any = record({ serverUndoable: false, phoneUndoable: true }); expect(run([saved], [], [any])[0].serverUndoable).toBe(true);
+    expect(run([saved], [], [{ ...any, expired: true }])[0].serverUndoable).toBeUndefined(); expect(run([saved], [], [{ ...any, undoneAt: "2026-10-05T13:00:00Z" }])[0].serverUndoable).toBeUndefined();
+    const holds = (actions: unknown[], over: Partial<CoachUndoView> = {}) => run([{ ...saved, actions } as ChatMessage], [], [{ ...any, ...over }])[0].server?.what;
+    expect(holds([water])).toBe("Logged 2 cups (16 oz) of water"); expect([holds([]), holds([{ ...water, actionId: "act-9" }]), holds([water], { kind: "move_slot" })]).toEqual([undefined, undefined, undefined]);
     expect(run([saved], [], [receipt("m", UNDO_MESSAGE)])[0].messageId).toBe(UNDO_MESSAGE);
     expect(run([saved], [], [receipt("u", null)])[0].messageId).toBeNull();
     const newer = record({ id: "rec-2", actionId: "act-2", createdAt: "2026-10-05T13:00:00Z" });
@@ -143,9 +147,9 @@ describe("Undo from a second device", () => {
     expect(mocks.undoCoachAction).toHaveBeenCalledWith("act-1", null, expect.anything());
     await findTxt(expected); if (extra) txt(extra);
   });
-  it("draws generic Coach change and receipt cards, placing unmatched receipts after conversation", async () => {
+  it("draws generic and receipt cards, placing unmatched receipts after conversation", async () => {
     mocks.listCoachUndos.mockResolvedValueOnce([record()]); open(); const card = await cardEl("act-1");
-    expect(card.querySelector("h3")?.textContent).toBe("Coach change");
+    expect(card.querySelector("h3")?.textContent, "the answer still has the action").toBe("Logged 2 cups (16 oz) of water");
     expect(card.textContent).toMatch(/\d{1,2} Oct, \d{2}:\d{2}/); expect(QA("[data-action-id]")).toHaveLength(1); cleanup();
     mocks.listCoachUndos.mockResolvedValueOnce([receipt("matched", UNDO_MESSAGE), receipt("unmatched", null)]);
     open(); await waitFor(() => expect(QA("[data-action-id]")).toHaveLength(2));
@@ -217,5 +221,5 @@ it("U1: a legacy composed-card tap shows once on device 2 as Coach change, with 
   expect(card.dataset.actionId).toBe("tap-meal-3"); expect(card.querySelector("h3")?.textContent).toBe("Coach change");
   expect(card.textContent).toMatch(/\d{1,2} Oct, \d{2}:\d{2}/); expect(card.textContent).not.toMatch(/eggs|meal 2|meal 3/i);
   for (const el of QA("[data-action-id]")) expect(el.textContent).not.toMatch(/eggs/i);
-  noBtn("Undo"); txt("Done");
+  txt("Done"); await findTxt("Undo");
 });

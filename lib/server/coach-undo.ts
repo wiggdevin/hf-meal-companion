@@ -1,7 +1,7 @@
 /** Server-recorded coach Undo (`coach_action_undos`, receipts, taste receipts, and avoid/rule guards). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { newLines } from "@/lib/coach/line-diff";
-import { expectedRevOf, inverseOf, isServerUndoable, receiptServerUndoable, tasteServerUndoable,
+import { expectedRevOf, inverseOf, isPhoneUndoable, isServerUndoable, receiptServerUndoable, tasteServerUndoable,
   UNDO_ERRORS, UNDO_INVERSE_MAX_BYTES, type CoachUndoPage, type CoachUndoView, type RecordUndoRequest }
   from "@/lib/coach/undo-types";
 import { genericCard, receiptCard, tasteCard, type ReceiptRow, type TasteReceiptRow } from "@/lib/coach/undo-receipt-card";
@@ -66,8 +66,9 @@ export function toUndoView(row: UndoRow, now: Date = new Date(), receipt: Receip
     return { ...base, card, serverUndoable: receiptServerUndoable(base, card),
       ...mealTarget(row.kind, card.type === "receipt" && card.complete ? receipt?.applied : undefined) };
   }
-  return { ...base, card: genericCard(row.kind), serverUndoable: !expired && isServerUndoable(row.kind, row.inverse),
-    ...mealTarget(row.kind, row.inverse) };
+  const serverUndoable = !expired && isServerUndoable(row.kind, row.inverse);
+  return { ...base, card: genericCard(row.kind), serverUndoable, ...mealTarget(row.kind, row.inverse),
+    ...(!serverUndoable && !expired && row.undone_at === null && isPhoneUndoable(row.kind, row.inverse) ? { phoneUndoable: true } : {}) };
 }
 
 async function fetchReceiptMap<T extends { action_id: string }>(
@@ -216,8 +217,10 @@ export async function listUndos(client: SupabaseClient, userId: string, filter: 
   const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(LIST_LIMIT + 1);
   if (error) throw dbError("Could not read the undo records.", error);
   const fetched = (data as unknown as UndoRow[] | null) ?? [];
-  const rows = fetched.slice(0, LIST_LIMIT);
-  return { undos: await viewsOf(client, userId, rows, now), next: fetched.length > LIST_LIMIT ? encodeCursor(rows[rows.length - 1]) : null };
+  const rows = fetched.slice(0, LIST_LIMIT), views = await viewsOf(client, userId, rows, now);
+  // Only the read of one change carries what a phone needs to undo it.
+  const undos = filter.actionId ? views.map((view, i) => (view.phoneUndoable ? { ...view, token: rows[i].inverse } : view)) : views;
+  return { undos, next: fetched.length > LIST_LIMIT ? encodeCursor(rows[rows.length - 1]) : null };
 }
 
 export async function performUndo(

@@ -14,7 +14,7 @@ import { changesPlan } from "@/lib/coach/training-plan";
 import { undoRefusal } from "@/lib/coach/plan-write";
 import { parseRulesStamp, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { projectServerUndo } from "@/lib/coach/undo-projection";
-import { isUndoneHere, markUndoneLocally, resetUndoRecords, startRecording, undoViaServer } from "@/lib/coach/undo-client";
+import { isUndoneHere, markUndoneLocally, resetUndoRecords, startRecording, UNDO_PHONE_ONLY_REASON, undoViaServer } from "@/lib/coach/undo-client";
 
 export type { ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
 export type UndoSettlement = { status: "undone"; nutritionUnchecked?: true; already?: true; note?: string } | { status: "failed"; reason: string };
@@ -111,7 +111,7 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
       const result = await runApply(action, { ...ctx, account: h, recheck, again });
       await keepReceipt(h, action, result.status); remember(h, action.actionId, result, ctx.rules);
       if (result.status === "applied" && result.token && isCurrent(h)) {
-        void startRecording(h, action, result.token, { threadId: ctx.threadId, source: ctx.source, fetchImpl: ctx.fetchImpl });
+        void startRecording(h, action, ctx.rules ? { ...result.token, appliedUnder: ctx.rules } : result.token, { threadId: ctx.threadId, source: ctx.source, fetchImpl: ctx.fetchImpl });
       }
       return result;
     } catch (error) {
@@ -140,6 +140,22 @@ export const isCoachActionApplying = (actionId: string) => applying.has(actionId
 const performUndo = (token: UndoToken, ctx?: UndoWriteContext): Promise<UndoOutcome> =>
   applyBindingFor(token.kind)?.undo(token, ctx) ?? Promise.resolve(undefined);
 
+/** Undo of a change that another phone made. This phone reads the newest data first, because each Undo looks if something changed since. */
+async function undoOfAnotherPhone(h: AccountHandle, actionId: string, stored: Record<string, unknown>, ctx: UndoContext): Promise<UndoOutcome> {
+  const { appliedUnder, ...rest } = stored, token = rest as unknown as UndoToken;
+  // An app that is older than the one that made the change can lack its kind.
+  if (!applyBindingFor(token.kind)) throw new Error(UNDO_PHONE_ONLY_REASON);
+  const { readNewest } = await import("@/lib/coach/undo-newest");
+  await readNewest(h, token);
+  const held = undoRefusal(h, token, ctx);
+  if (held) throw new Error(held);
+  const outcome = await performUndo(token, { account: h, rules: parseRulesStamp(appliedUnder), now: ctx.now });
+  // Nothing was there to take back. The change can still be on its way from the other phone, so its record stays open.
+  if (outcome?.already) return outcome;
+  await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
+  return outcome;
+}
+
 /** Server record first, local token only when the server did not undo it. */
 async function undoWork(h: AccountHandle | null, actionId: string, token: UndoToken | null, ctx: UndoContext): Promise<UndoOutcome> {
   if (h === null) { if (!token) throw new Error("Undo is not available here."); return performUndo(token); }
@@ -150,6 +166,7 @@ async function undoWork(h: AccountHandle | null, actionId: string, token: UndoTo
   const plan = token && changesPlan(token) ? { via: "local" as const } : await undoViaServer(h, actionId, token !== null, { fetchImpl: ctx.fetchImpl });
   if (plan.via === "server") { await projectServerUndo(h, plan.record, token); return plan.already ? { already: true } : undefined; }
   if (plan.via === "none") return { already: true };
+  if (plan.via === "token") return undoOfAnotherPhone(h, actionId, plan.token, ctx);
   if (!token || isUndoneHere(h, actionId)) return token ? { already: true } : undefined;
   assertCurrent(h);
   const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? null, now: ctx.now });

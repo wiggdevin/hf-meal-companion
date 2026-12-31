@@ -21,6 +21,8 @@ export type CoachUndoCard =
 export type CoachUndoView = {
   id: string; actionId: string; kind: string; threadId: string | null; messageId: string | null;
   createdAt: string; expiresAt: string; undoneAt: string | null; expired: boolean; serverUndoable: boolean;
+  /** Another phone can undo it, with `token`: what the phone that made the change left behind. A list has no token, a read by `actionId` does. */
+  phoneUndoable?: boolean; token?: Record<string, unknown>;
   target?: { date: string; entryId: string }; card: CoachUndoCard;
 };
 export type CoachUndoResult = { undo: CoachUndoView; performed: "server" | "local" };
@@ -83,6 +85,21 @@ export function isServerUndoable(kind: string, inverse: Record<string, unknown>)
     }
     default: return false;
   }
+}
+
+/**
+ * Kinds that any phone of the account can undo. They write only what is synced or on the server, and their Undo looks first if that changed since.
+ * Not here: the training plan, which is on one phone alone, and a kind that nobody checked for this yet.
+ */
+const ANY_PHONE = new Set([
+  "set_slot_meal", "plan_meals", "add_slot_item", "remove_slot_item", "set_slot_item", "move_slot", "shift_schedule", "mark_eaten", "mark_not_eaten", "note_meal",
+  "move_entry", "correct_amount", "log_gut", "log_workout", "save_recipe", "add_to_shopping_list", "set_shopping_focus", "set_reminder", "delete_reminder",
+  "set_meal_times", "set_meal_count",
+]);
+export function isPhoneUndoable(kind: string, inverse: Record<string, unknown>): boolean {
+  // A log that still waited to be sent is on the phone that has it.
+  if (kind === "delete_entry") return inverse.waiting === undefined;
+  return ANY_PHONE.has(kind) || (kind === "log_meal" && isRecord(inverse.instead));
 }
 
 export const receiptServerUndoable = (record: { undoneAt: string | null; expired: boolean }, card: CoachUndoCard) =>

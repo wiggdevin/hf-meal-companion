@@ -2,7 +2,7 @@
 /** The usual times of the meals, as Settings keeps them. A date with a time of its own keeps that one (`resolveDay`). */
 import type { CoachAction } from "@/lib/coach/actions";
 import type { MealTimeChange } from "@/lib/coach/actions/set-meal-times";
-import { dateInZone, mealName, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoToken } from "@/lib/coach/apply-shared";
+import { dateInZone, mealName, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoOutcome, type UndoToken } from "@/lib/coach/apply-shared";
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { resolveSlotTimes, shiftTime, type ResolvedSlotTime } from "@/lib/plan";
@@ -53,9 +53,10 @@ export async function applyMealTimes({ times }: Action, account: AccountHandle, 
   return { status: "applied", token: { kind: "set_meal_times", slots }, ...(notices.length ? { notices } : {}) };
 }
 
-export async function undoMealTimes({ slots }: Token, account: AccountHandle): Promise<void> {
+export async function undoMealTimes({ slots }: Token, account: AccountHandle): Promise<UndoOutcome> {
   assertCurrent(account);
   const { settings } = loadStore(), moved = slots.filter((s) => own(settings, s.slot) !== s.previous);
+  if (!moved.length) return { already: true };
   const left = moved.filter((s) => own(settings, s.slot) !== s.written), back = moved.filter((s) => !left.includes(s));
   if (back.length) write(account, back.map((s) => ({ slot: s.slot, time: s.previous })));
   if (left.length) throw new Error(`${left.map((s) => mealName(s.slot)).join(", ")} got another time since, so Undo left that alone.`);

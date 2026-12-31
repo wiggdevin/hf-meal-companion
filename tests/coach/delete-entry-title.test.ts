@@ -21,7 +21,7 @@ vi.mock("@/lib/sync/idb", () => ({
 vi.mock("@/lib/sync/outbox", () => ({ enqueue: async () => undefined, enqueueWithRow: async () => undefined }));
 vi.mock("@/lib/store", () => ({ loadStore: () => store, getDay: (d: string) => store.days[d],
   addExtra: () => undefined, removeExtra: () => undefined, updateExtra: () => undefined }));
-vi.mock("@/lib/log/delete-entry", () => ({ forgetLoggedEntry: async () => undefined }));
+vi.mock("@/lib/log/delete-entry", () => ({ forgetLoggedEntry: async () => { store.days = {}; } }));
 vi.mock("@/lib/log-commit-client", () => ({
   commitLogEntry: async (req: LogCommitRequest) => { commits.push(req); return { status: "queued" }; },
 }));
@@ -58,6 +58,13 @@ describe("coach delete_entry Undo keeps title, amounts, slot, refs, and unknown-
     expect(commits[0].items[0]).toMatchObject(itemMatch);
   });
 
+  it("puts one entry back when two phones undo it, and none while the first one is still there", async () => {
+    const token = expectAppliedToken(await del(), "delete_entry"); await undoDeleteEntry(token); await undoDeleteEntry(JSON.parse(JSON.stringify(token)));
+    const [first, second] = commits; expect([second.entry_id, second.items[0].id]).toEqual([first.entry_id, first.items[0].id]); expect(new Set([ENTRY, ITEM, undefined, first.entry_id, first.items[0].id]).size).toBe(5);
+    seed(); expect(await undoDeleteEntry(token), "its deletion is not here yet").toEqual({ already: true });
+    seed({ id: first.entry_id }); expect(await undoDeleteEntry(token), "it is back").toEqual({ already: true }); expect(commits).toHaveLength(2);
+  });
+
   it("keeps unknown-mass per-unit numbers, reads wire slots/refs, and grounds knownEntries", async () => {
     idb.rows[`log_entries:${ENTRY}`] = { slot: "meal-2" };
     seed({ foodId: "pouch", name: "Pouch", qty: 2, grams: 0, massUnknown: true, portionLabel: "2 pouch" },
@@ -70,14 +77,13 @@ describe("coach delete_entry Undo keeps title, amounts, slot, refs, and unknown-
     expect(commits[0].items[0]).toMatchObject({ food_ref_id: REF, grams: null, qty: 0.25, unit: "pouch",
       food_revision_id: null, per_unit: { protein: 1.0001, energy_kcal: 73 } });
 
-    seed({ slot: "meal-2" }, { grams: 150, qty: 150, unit: "g", food_revision_id: 77 });
     for (const [row, ops, slot, tz] of [
       [{ id: ENTRY, slot: "meal-1", rev: 3 }, [], "meal-1", "America/Denver"],
       [undefined, [{ seq: 4, entity: "log_entries", entity_id: ENTRY, kind: "create", payload: { slot: "meal-3" },
         base_rev: null }], "meal-3", "UTC"],
       [undefined, [], "snack", "UTC"],
     ] as const) {
-      idb.rows[`log_entries:${ENTRY}`] = row; idb.ops = [...ops];
+      seed({ slot: "meal-2" }, { grams: 150, qty: 150, unit: "g", food_revision_id: 77 }); idb.rows[`log_entries:${ENTRY}`] = row; idb.ops = [...ops];
       const t = expectAppliedToken(await del("Eggs at 09:00", tz), "delete_entry");
       expect(t).toMatchObject({ kind: "delete_entry", slot, eatenAt: `${DATE}T15:00:00.000Z`,
         items: [{ foodRefId: REF, grams: 150, revisionId: 77, name: "Eggs", qty: 150, unit: "g" }] });

@@ -1,6 +1,6 @@
 "use client";
 import type { CoachAction } from "@/lib/coach/actions";
-import { mealName, type ApplyContext, type ApplyResult, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
+import { mealName, type ApplyContext, type ApplyResult, type UndoOutcome, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { resolveSlotTimes, shiftTime } from "@/lib/plan";
 import { targetDayType } from "@/lib/targets";
 import { savePlanDay } from "@/lib/plan-day-client";
@@ -43,25 +43,28 @@ function shifted(action: ShiftAction) {
   }
   return { itemOverrides, slots: tokenSlots };
 }
-export async function undoShiftSchedule(token: ShiftToken, ctx: UndoWriteContext = {}): Promise<void> {
+export async function undoShiftSchedule(token: ShiftToken, ctx: UndoWriteContext = {}): Promise<UndoOutcome> {
   const account = ctx.account ?? accountHandle();
-  await serializePlanDay(token.date, async () => {
+  return serializePlanDay(token.date, async (): Promise<UndoOutcome> => {
     assertCurrent(account);
-    const { itemOverrides, left } = unshifted(token);
-    if (left.length < token.slots.length) await savePlanDay(token.date, { itemOverrides }, { account, held: true });
+    const { itemOverrides, left, back } = unshifted(token);
+    if (!back && !left.length) return { already: true };
+    if (back) await savePlanDay(token.date, { itemOverrides }, { account, held: true });
     if (left.length > 0) throw new Error(`${left.map(mealName).join(", ")} got another time since, so Undo left that alone.`);
   });
 }
 function unshifted(token: ShiftToken) {
   const itemOverrides = { ...(loadStore().days[token.date]?.itemOverrides ?? {}) }, left: SlotId[] = [];
+  let back = 0;
   for (const slot of token.slots) {
     const existing = itemOverrides[slot.slot];
     if ((existing?.time ?? null) === slot.previousTime) continue;
     if (slot.time !== undefined && existing?.time !== slot.time) { left.push(slot.slot); continue; }
+    back += 1;
     const override: SlotOverride = existing ? { ...existing } : { baseMealId: slot.baseMealId, components: slot.planned, followPlan: true };
     if (slot.previousTime === null) delete override.time; else override.time = slot.previousTime;
     if (override.followPlan && override.time === undefined && override.title === undefined && override.mutationId === undefined) delete itemOverrides[slot.slot];
     else itemOverrides[slot.slot] = override;
   }
-  return { itemOverrides, left };
+  return { itemOverrides, left, back };
 }

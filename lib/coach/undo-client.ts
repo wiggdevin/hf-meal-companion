@@ -10,7 +10,9 @@ import { DEADLINES, DeadlineExceeded } from "@/lib/fetch-with-deadline";
 
 export type { CoachUndoPage, CoachUndoView } from "@/lib/coach/undo-types";
 export type CoachUndoFilter = { threadId?: string; messageId?: string; actionId?: string; before?: string };
-export type UndoPlan = { via: "server"; record: CoachUndoView; already?: true } | { via: "local" } | { via: "none" };
+export type UndoPlan = { via: "server"; record: CoachUndoView; already?: true } | { via: "local" } | { via: "none" }
+  /** Another phone made the change, and this is the token that it left. */
+  | { via: "token"; token: Record<string, unknown> };
 type Opts = { fetchImpl?: typeof fetch };
 type Source = { messageId: string; cardIndex: number };
 type Pending = { actionId: string; kind: string; token: object; threadId?: string; source?: Source; undone: boolean; maybeStored?: boolean };
@@ -191,6 +193,7 @@ async function decide(h: AccountHandle, actionId: string, hasLocalToken: boolean
   if (record.undoneAt) return done(record, true);
   // Water is additive: once a record exists, only the server may undo it.
   if (record.kind === "log_water" && !record.serverUndoable) throw new Error("This water entry can no longer be undone here. Edit the count on Today.");
+  if (!record.serverUndoable && !hasLocalToken && record.phoneUndoable && record.token?.kind === record.kind) return { via: "token", token: record.token };
   if (!record.serverUndoable) return local(UNDO_PHONE_ONLY_REASON);
   if (hasLocalToken) await syncCall(h, "flushOutboxNow");
 

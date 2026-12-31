@@ -1,6 +1,7 @@
 import { CUISINE_LABELS, type CuisineKey } from "@/lib/profile/cuisines";
 import type { CoachUndoCard } from "@/lib/coach/undo-types";
-export type ServerCard = { card: CoachUndoCard; createdAt: string };
+/** `what`: the change in words, for a card that has none of its own. */
+export type ServerCard = { card: CoachUndoCard; createdAt: string; what?: string };
 export function changeTime(createdAt: string): string | null {
   const at = new Date(createdAt);
   return Number.isNaN(at.getTime()) ? null : new Intl.DateTimeFormat("en-GB", {

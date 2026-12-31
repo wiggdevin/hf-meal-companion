@@ -1,10 +1,17 @@
-import type { CoachAction } from "@/lib/coach/actions";
+import { actionSpecFor, type CoachAction } from "@/lib/coach/actions";
 import type { ChatAction, ChatMessage } from "@/lib/coach/chat-state";
 import type { CoachUndoView } from "@/lib/coach/undo-client";
 import { readStoredTasteChips } from "@/components/coach/taste-chips-storage";
 import type { AccountHandle } from "@/lib/device/account";
 export type ServerUndoProgress = Record<string, { status: "undoing" | "undone" | "failed"; reason?: string; already?: true }>;
-export const serverCanUndo = (r: CoachUndoView | undefined) => !!r && r.serverUndoable && !r.expired && r.undoneAt === null;
+export const serverCanUndo = (r: CoachUndoView | undefined) => !!r && (r.serverUndoable || r.phoneUndoable === true) && !r.expired && r.undoneAt === null;
+/** What the change was, from the action that its answer carries under the same id. The record itself does not say it. */
+function whatOf(rec: CoachUndoView, msg: ChatMessage | undefined): { what?: string } {
+  if (rec.card.type !== "generic") return {};
+  const issued = (msg as { actions?: CoachAction[] } | undefined)?.actions?.find((a) => a.actionId === rec.actionId && a.kind === rec.kind);
+  const what = issued && actionSpecFor(issued.kind)?.card.title(issued);
+  return what ? { what } : {};
+}
 export const placementOf = (r: CoachUndoView) => (r.card.type === "receipt" ? r.card.messageId : r.messageId);
 function locallyResolvedTaste(account: AccountHandle | null, msg: ChatMessage | undefined, actionId: string): boolean {
   const proposalId = (msg as { tasteChips?: { id?: unknown } } | undefined)?.tasteChips?.id;
@@ -39,7 +46,7 @@ export function withServerUndos(
     const own = progress[rec.actionId];
     merged.push({
       action: { kind: rec.kind, actionId: rec.actionId, flagged: [] } as unknown as CoachAction, messageId,
-      server: { card: rec.card, createdAt: rec.createdAt }, status: own?.status ?? (rec.undoneAt ? "undone" : "applied"),
+      server: { card: rec.card, createdAt: rec.createdAt, ...whatOf(rec, msg) }, status: own?.status ?? (rec.undoneAt ? "undone" : "applied"),
       ...(own?.reason ? { reason: own.reason } : {}), ...(own?.already ? { already: true } : {}),
       ...(serverCanUndo(rec) && own?.status !== "undone" ? { serverUndoable: true } : {}),
     });

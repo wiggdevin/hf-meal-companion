@@ -287,8 +287,14 @@ excluded kind, multi-date slot changes, records an old cached build posts, and a
 legacy record existed before its stamped op arrived (§3.5 step 6).
 
 - **Card.** A generic card (§6.5). The server never reads a message to infer one. The parked
-  `legacyComposedMeal` logic is dropped.
+  `legacyComposedMeal` logic is dropped. The chat puts the title of the action over it when the
+  loaded message has the action with the same id and kind; it never guesses from a name.
 - **Undo.** Today's path, unchanged, except:
+  - **Another phone can undo most of the phone-only kinds** (since 2026-12-31; the list is
+    `isPhoneUndoable` in `lib/coach/undo-types.ts`). The read of one record by its action id carries
+    `token`, the stored inverse. The phone syncs first, runs the kind's own Undo with that token, and
+    closes the record. It refuses when it cannot read the newest data, and leaves the record open
+    when nothing was there to take back.
   - **Legacy `save_recipe` server Undo becomes phone-only.** Its check is the recipe's name
     (`20261210090300_coach_action_undos.sql:365`), so it can delete another same-name recipe.
     `perform_coach_undo` refuses it with `undo_local_only`, and `isServerUndoable`
@@ -379,9 +385,9 @@ type CoachUndoCard =
       complete: boolean }            // the one receipt was read
   | { type: "generic";
       kind: string;
-      title: "Coach change" };       // UI shows it with createdAt and the Undo state
+      title: "Coach change" };       // UI shows it, or the title of the action with this id, with createdAt and the Undo state
 
-type CoachUndoView = /* today's fields */ & { card: CoachUndoCard };
+type CoachUndoView = /* today's fields */ & { card: CoachUndoCard; phoneUndoable?: boolean; token?: object };
 ```
 
 A pure `lib/coach/undo-receipt-card.ts` builds the receipt card from the receipt only, with

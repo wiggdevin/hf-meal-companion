@@ -238,6 +238,29 @@ describe("undoCoachAction", () => {
     expect(mocks.undo).not.toHaveBeenCalled();
   }, 5_000);
 });
+describe("a change that another phone made", () => {
+  const left = { kind: "move_slot", date: "2026-10-05", slot: "meal-1", time: "09:00", previousTime: null }, stamp = { ...STAMP };
+  const other = (over: Record<string, unknown> = {}) => getOnly({ kind: "move_slot", serverUndoable: false, phoneUndoable: true, token: { ...left, appliedUnder: stamp }, ...over }, { [POST_URL]: () => okUndo({ undoneAt: "now" }) });
+  beforeEach(() => { mocks.syncOnce.mockResolvedValue({ pull: { hasMore: false, projectionError: null } }); });
+  it("is undone with the token that it left, under the rules of then, after the newest data", async () => {
+    const api = other(); mocks.undo.mockImplementation(async () => { expect(mocks.syncOnce).toHaveBeenCalledTimes(1); });
+    await undoAct(api, null); expect(mocks.undo).toHaveBeenCalledWith(left, expect.objectContaining({ account: expect.objectContaining({ userId: USER }), rules: STAMP }));
+    await vi.waitFor(() => expect(api.calls.at(-1)).toMatchObject({ method: "POST", url: "/api/coach/undo", body: { actionId: "act-1", kind: "move_slot", token: left, undone: true } }));
+    expect(await undoAct(api, null)).toEqual({ already: true }); expect(mocks.undo).toHaveBeenCalledTimes(1);
+  });
+  it("uses the token of this phone where there is one", async () => {
+    await undoAct(other()); expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
+  });
+  it("stays open when nothing was there to take back, and when the Undo refuses", async () => {
+    const api = other(); mocks.undo.mockResolvedValueOnce({ already: true }); expect(await undoAct(api, null)).toEqual({ already: true });
+    mocks.undo.mockRejectedValueOnce(new Error("Meal 1 has another time since.")); await expect(undoAct(api, null)).rejects.toThrow("another time since");
+    expect(api.routesOf()).not.toContain(POST_URL); expect(isUndoneHere(accountHandle(), "act-1")).toBe(false); await undoAct(api, null); expect(mocks.undo).toHaveBeenCalledTimes(3);
+  });
+  it("refuses without the newest data, without a token, and with one of another kind", async () => {
+    mocks.syncOnce.mockRejectedValue(new Error("offline")); await expectRefused(other(), "could not read your newest data", null);
+    for (const over of [{ token: undefined }, { token: { ...left, kind: "add_slot_item" } }, { phoneUndoable: undefined }]) await expectRefused(other(over), "only be undone on the phone", null);
+  });
+});
 describe("paging", () => {
   it("carries cursor, follows pages, handles 51x100 records, and rejects missing next or runaway pages", async () => {
     const h = accountHandle(); const one = server({ [GET_URL]: () => listRes([view()], CURSOR) });

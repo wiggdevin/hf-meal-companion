@@ -45,7 +45,7 @@ export default function CoachActionCard({
   onRetry?: () => void; onUndo: () => void; onConfirm?: () => void; onDismiss?: () => void;
 }) {
   const totals = server ? null : actionMacroTotals(action), flagged = server ? null : actionFlaggedCopy(action.flagged);
-  const title = server ? server.card.title : status === "proposed" ? "Confirm this change?"
+  const title = server ? server.what ?? server.card.title : status === "proposed" ? "Confirm this change?"
     : status === "dismissed" ? "Change dismissed" : status === "pending" ? pendingTitle(action) : actionTitle(action);
   const lines: CardLine[] = server ? serverLines(server) : cardOf(action)?.lines?.(action) ?? [], preview = lines.some((l) => l.detail), items = preview ? [] : lines;
   const notes = actionCardNotes({ status, already, reason, notices, nutritionUnchecked });
