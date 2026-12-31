@@ -5,6 +5,7 @@
 import { withoutListMarkConfirmations } from "@/lib/coach/list-mark-confirmation";
 import { capitalNames, foodsOfChoice, headingNames, maybeFoods, productsIn } from "@/lib/coach/card-answers";
 import { cardLines, longerNames, namesAround, namesNoFood, readText, spoken, spokenName, spokenNames, withoutHow, wordKey, wordKeys, type CardLine, type CardTexts } from "@/lib/coach/card-words";
+import { highFodmapIn, highFodmapName } from "@/lib/coach/diet-words";
 import { withoutLogConfirmations } from "@/lib/coach/log-confirmation";
 import { foodEvidenceFor } from "@/lib/coach/food-evidence";
 import { catalogFoodNames } from "@/lib/coach/food-names";
@@ -43,7 +44,8 @@ type Settled<T> = { ok: true; value: T } | { ok: false };
 type Entry = EvidenceByName[string];
 /** The confirmed rules of the profile, and the diet choices of the setup. */
 type AccountRules = ProfileRuleSet & { diet: readonly PolicyPreferenceFlag[] };
-type Mention = { name: string; entry: Entry; named: boolean; inProse: boolean; shopping?: boolean; ambiguous?: boolean };
+/** `soundsHigh`: the word is the name of a high FODMAP food, and the sentence means another thing with it ("Apple Watch"). */
+type Mention = { name: string; entry: Entry; named: boolean; inProse: boolean; shopping?: boolean; ambiguous?: boolean; soundsHigh?: boolean };
 
 export type ReplyCheckPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
@@ -294,7 +296,7 @@ function judge(m: Mention, profile: ConstraintProfile, legacyActive: boolean, ru
     const marks = profileMarksFor(rules, m.name, m.entry.ingredientsText, ev);
     const hit = marks.find((mark) => mark.outcome === "present");
     if (hit) return { name: m.name, reason: `rule:${hit.facet}` };
-    const choice = dietChoiceFinding(rules.diet, { ...namedEvidence(m.name, m.entry.ingredientsText, ev), category: ev?.category ?? m.entry.category });
+    const choice = dietChoiceFinding(m.soundsHigh ? rules.diet.filter((flag) => flag !== "low_fodmap") : rules.diet, { ...namedEvidence(m.name, m.entry.ingredientsText, ev), category: ev?.category ?? m.entry.category });
     if (choice?.reason) return { name: m.name, reason: choice.reason };
     if ((!m.shopping || m.ambiguous) && (choice || marks.some((mark) => mark.outcome === "unknown"))) return { name: m.name, reason: null };
   }
@@ -335,6 +337,16 @@ async function judgeAll(
   }
   if (complete) markOfferable(failing, mentions, input.profile, rules);
   return { hardRulesActive: true, complete, failing };
+}
+
+/** What low FODMAP leaves out by its name, also without a hit in the catalog. Marks the swept words that the text uses for another thing. */
+function readHighFodmap(text: string, shopping: readonly string[], mentions: readonly Mention[]): ReplyFailure[] {
+  const swept = mentions.filter((m) => !m.shopping && highFodmapName(m.name)), read = highFodmapIn(text);
+  const means = (said: string, m: Mention) => said.split(" ").some((word) => namesAny(word, new Set(normalizeFoodText(m.name).split(/[ -]/))));
+  for (const m of swept) m.soundsHigh = !read.some(({ name }) => means(name, m));
+  // One food has one name in the answer: "Onion", and not "Onion" and "Onions".
+  return [...read.map(({ name, reason }) => ({ name: swept.find((m) => means(name, m))?.name ?? name, reason })),
+    ...shopping.flatMap((name) => { const reason = highFodmapName(name); return reason ? [{ name, reason }] : []; })];
 }
 
 async function scan(input: ReplyScanInput, said: string, ports: ReplyCheckPorts, deadlineAt: number): Promise<ReplyScan> {
@@ -378,6 +390,7 @@ async function scan(input: ReplyScanInput, said: string, ports: ReplyCheckPorts,
   const advised = { ...input, named: input.named.filter((s) => !mirrorsLog(s)) };
   const held = heldMentions(advised, prose, failing);
   const live = await resolveByCatalog(searching, advised, held, failing);
+  if (rules?.diet.includes("low_fodmap")) failing.push(...readHighFodmap(input.text, searching.shopping, live.mentions));
   return judgeAll(input, ports, { ...live, mentions: [...held, ...live.mentions] }, failing, legacyActive, rules, deadlineAt);
 }
 

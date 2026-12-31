@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CoachAction } from "@/lib/coach/actions";
+import { highFodmapIn, highFodmapName } from "@/lib/coach/diet-words";
 import type { FoodHit } from "@/lib/coach/executors";
 import { isReask } from "@/lib/coach/reask";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
@@ -13,6 +15,7 @@ import { runTurn } from "@/tests/coach/fixtures/run-turn";
 const CATALOG = vi.hoisted((): Record<string, string[] | null> => ({
   "Garlic, raw": ["onion_garlic"], "Onions, raw": null, "Lentils, cooked": ["beans"], "Apple, raw": [], "Rice, white, cooked": null,
   "Chicken, cooked": [], "Carrots, cooked": [], "Beef, cooked": [], "Granola, my own": null,
+  "Dates, medjool": [], "Cherries, sweet, raw": [], "Cherry tomatoes, raw": [], "Tomatoes, raw": [], "Plums, raw": [], "Vinegar, cider": [], "Cucumber, raw": [], "Basil, fresh": [],
 }));
 vi.mock("@/lib/coach/suggest-policy", async (original) => ({
   ...(await original<typeof import("@/lib/coach/suggest-policy")>()),
@@ -29,9 +32,10 @@ afterEach(() => vi.unstubAllEnvs());
 const searchFoods = async (_userId: string, query: string): Promise<FoodHit[]> => Object.entries(CATALOG)
   .filter(([name]) => name.toLowerCase().startsWith(query.toLowerCase().replace(/s$/, "")))
   .map(([name, category]) => foodHit({ name, foodRefId: name, category, allergenTags: [] }));
-const says = async (text: string, ...flags: LegacyPreferenceFlag[]) =>
-  (await liveCheck({ userId: "u1", text, named: [], draft: null, actions: [], evidence: {}, profile: EMPTY_PROFILE },
-    replyCheckPorts(searchFoods, profileInstancesForLegacyFlags(flags, "2026-01-01T00:00:00Z"), flags))).content;
+const checked = (text: string, actions: CoachAction[], flags: LegacyPreferenceFlag[]) =>
+  liveCheck({ userId: "u1", text, named: [], draft: null, actions, evidence: {}, profile: EMPTY_PROFILE },
+    replyCheckPorts(searchFoods, profileInstancesForLegacyFlags(flags, "2026-01-01T00:00:00Z"), flags));
+const says = async (text: string, ...flags: LegacyPreferenceFlag[]) => (await checked(text, [], flags)).content;
 
 describe("the words of the coach under a diet choice of the setup", () => {
   it.each([
@@ -49,6 +53,33 @@ describe("the words of the coach under a diet choice of the setup", () => {
     expect(await says(text, "low_fodmap")).toBe(text);
   });
 
+  it.each([
+    "Your log is up to date.", "Pick a start date for the plan.", "What date did you start?", "Your Apple Watch shows 8,000 steps today.",
+    "Connect Apple Health in Settings.", "Cherry tomatoes with cucumber.", "Plum tomatoes with basil.",
+  ])("low FODMAP keeps words that only sound like a food: %s", async (text) => {
+    expect(await says(text, "low_fodmap")).toBe(text);
+  });
+
+  it.each([
+    ["Sprinkle chives on top.", "Chives"], ["Top it with scallions.", "Scallions"], ["Dates are a quick carb.", "Dates"], ["Try three-bean chili.", "Bean"],
+    ["Cook the rice, add cucumber, carrots and basil, stir gently, taste it, then finish with chopped shallots.", "Shallots"],
+  ])("low FODMAP finds a food that no lookup finds: %s", async (text, name) => {
+    expect(await says(text, "low_fodmap")).toMatch(new RegExp(`^${name} (?:is in a category|contains a high FODMAP fruit)`));
+  });
+
+  it("names the fruit, and not the watch or the tomato beside it", async () => {
+    expect(await says("Wear your Apple Watch and have cherries after it.", "low_fodmap")).toMatch(/^Cherr(?:y|ies) contains? a high FODMAP fruit/);
+    expect(await says("Wear your Apple Watch and have cherries after it.", "low_fodmap")).not.toMatch(/apple/i);
+  });
+
+  it.each([["mango chutney", false], ["garlic naan", false], ["chickpea flour", false], ["carrots", true]])("low FODMAP reads the name on a shopping line: %s", async (name, kept) => {
+    const text = `I added ${name} to your shopping list.`;
+    const actions = [{ kind: "add_to_shopping_list", actionId: "3f1b1a2c-0000-4000-8000-0000000000aa", names: [name] }] as CoachAction[];
+    const { content, actions: left } = await checked(text, actions, ["low_fodmap"]);
+    expect([isReask(content), left.length]).toEqual(kept ? [false, 1] : [true, 0]);
+    expect((await checked(text, actions, [])).actions).toHaveLength(1);
+  });
+
   it("low FODMAP holds a food that nothing can tell about", async () => {
     expect(await says("Granola is a good snack.", "low_fodmap")).toMatch(/couldn’t check granola against your food rules/);
   });
@@ -63,6 +94,22 @@ describe("the words of the coach under a diet choice of the setup", () => {
     expect(dietChoiceFinding(["halal", "vegan"], { foodName: "Granola", category: null })).toBeNull();
     expect(dietChoiceFinding([], { foodName: "Garlic" })).toBeNull();
     expect(dietChoiceFinding(["low_fodmap"], { foodName: "Garlic powder" })).toEqual({ reason: "category:onion_garlic" });
+  });
+});
+
+describe("the high FODMAP foods in a text", () => {
+  const read = (text: string) => highFodmapIn(text).map(({ name }) => name);
+  it.each<[string, string[]]>([
+    ["cherry or plum tomatoes with an apple", ["apple"]], ["Have beans instead of coffee.", ["beans"]], ["- Coffee\n- Beans\n- Rice", ["beans"]],
+    ["Coffee with black beans.", ["beans"]], ["Green beans, bean sprouts and coffee beans", []], ["garlic-free sauce", []], ["refried beans", ["beans"]],
+    ["Have a date before the run, and a date bar after it.", ["date"]], ["Which dates work for you?", []], ["Your race dates are set.", []],
+    ["Ramp up slowly. Your resting pulse is 60. Do 30 squat pulses.", []], ["Pulses like lentils", ["pulses", "lentils"]],
+    ["That is the cherry on top!", []], ["dried apricots and a pineapple", ["dried apricots"]], ["split pea soup", ["split pea"]],
+  ])("%s", (text, names) => expect(read(text)).toEqual(names));
+
+  it("reads a name", () => {
+    for (const name of ["red lentils", "onion powder", "apple cider", "three bean salad", "refried beans"]) expect(highFodmapName(name)).toBeTruthy();
+    for (const name of ["apple cider vinegar", "Tomatoes, cherry", "green beans", "soybean oil", "rice"]) expect(highFodmapName(name)).toBeNull();
   });
 });
 
