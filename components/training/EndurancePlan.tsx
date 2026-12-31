@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import DateField from "@/components/ui/DateField";
@@ -10,6 +10,7 @@ import { shiftCalendarDay } from "@/lib/today/calendar";
 import { enduranceName, makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier, type EndurancePlan as Plan,
   type EnduranceSession, type Sport } from "@/lib/training/endurance-plan";
 import { clockText, dayText, parseFigure } from "@/lib/training/figures";
+import { subscribeSchedule } from "@/lib/training/schedule";
 import RideHint from "./RideHint";
 import { ChipGroup } from "./sets";
 import type { TrainingStore } from "./store";
@@ -53,6 +54,8 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
   const [starting, setStarting] = useState(false);
   const [saved, work] = [plans[sport], works[sport]];
   const { draft } = work;
+  // The coach can move a run while this stands open below it.
+  useEffect(() => (open ? subscribeSchedule(() => setPlans({ run: readEndurancePlan(h, "run"), ride: readEndurancePlan(h, "ride") })) : undefined), [open, h]);
   const step = draft !== null ? "draft" : saved === null || work.choosing ? "choose" : "saved";
   const { heading, markMoved } = useStepFocus(step);
   const tell = (text: string, quiet = false) => { setSaid({ text, quiet }); setProblem(null); };
