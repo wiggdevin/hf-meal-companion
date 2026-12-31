@@ -68,7 +68,7 @@ function namesOf(rule: string): string[] {
   if (ONE_TIME.test(rule) && !SURE.test(rule)) return [];
   const halves = halvesOf(rule).filter((half) => !NONE.test(half)), told = halves.filter(ill), names = told.flatMap(namesIn);
   // "I love kiwi but it gives me hives", "I like kiwi but I'm allergic": the food they like is the one.
-  const meant = told.some((half) => /\b(?:it|them|they|those|these)\b|\b(?:all?ergic|intolerant)$/.test(half));
+  const meant = told.some((half) => !/\b(?:not|never|no longer)\b/.test(half) && /^(?:it|they|those|these)\b|^(?:i|we)\b.*\b(?:it|them|those|these)\b|\b(?:all?ergic|intolerant)$/.test(half));
   if (names.length || !(meant || told.some(noFood))) return names;
   return halves.filter((half) => !told.includes(half) && !EXCEPTED.test(half) && (meant || !LIKES.test(half))).flatMap((half) => namesIn(half.replace(LIKES, "i")));
 }
@@ -87,13 +87,13 @@ const THEIRS: readonly (readonly [RegExp, (told: string, name?: string) => strin
 ];
 /** What they tell of themselves. An allergy of somebody else is no rule for their food. */
 export const ownWords = (message: string): string => THEIRS.reduce((text, [re, to]) => text.replace(re, to as never), message.slice(0, 4_000)
-  .replace(/\b(?:me and my \w+|my \w+ and (?:i|me))\b/gi, "we").replace(/\b(?:same as|like) my \w+,? (?=all?ergic\b)/gi, "I am ").replace(/\b(?:my|our) \w+ is (all?ergic to [^.!?\n]{2,80}?),? (?:and )?(?:so am i|as am i|(?:just )?like me|me too)\b/gi, "we are $1"));
+  .replace(/\b(?:me and my \w+|my \w+ and (?:i|me))\b/gi, "we").replace(/(?<=^|[.!?,;\n]\s*)(?:just )?(?:same as|like) my \w+,? (?=all?ergic\b)/gi, "I am ").replace(/\b(?:my|our) \w+ is (all?ergic to [^.!?\n]{2,80}?),? (?:and )?(?:so am i|as am i|(?:just )?like me|me too)\b/gi, (all, theirs: string) => theirs.split(/,|\band\b|\bor\b/).every((part) => namesIn(factWords(part)).length > 0) ? `we are ${theirs}` : all));
 
 /** "Allergies: 1. kiwi 2. mango", "Allergies: kiwi / mango" on one line as one list. A heading behind it starts something new: "likes: eggs". */
 const HEAD = /(\ball?erg(?:y|ies)\s*[:–—-])([^\n]*)/gi, HEAD_ABOVE = /\ball?erg(?:y|ies|ic(?: to)?)\s*[:–—-]?\s*$/im;
 const BUT_FOR = /\bno (?:\w+ )?all?erg(?:y|ies),? (?:except|apart from|aside from|other than|besides)(?: for| to)?(?= )/gi;
 /** "No kiwi please, I'm allergic", "drop the shrimp, I'm allergic to it", "I love kiwi but I'm allergic". */
-const NO_THANKS = /\b(?:(?:no|drop|skip|remove|leave out|take out)(?: the| all)?|(?:i|s?he|they|my \w+) (?:really )?(?:loves?|likes?|wants?|misse?s?|enjoys?)) (\p{L}[\p{L} ]{2,30}?)(?: please| for me)?,? (?:but |because |since |as |cause )?(?:i['’]?m|i am) (?:\p{L}+ )?all?ergic\b(?: to (?:it|them|those|that)\b)?(?! to\b)/giu;
+const NO_THANKS = /\b(?:(?:no|drop|skip|remove|leave out|take out)(?: the| all)?|(?:i|s?he|they|my \w+) (?:really )?(?:loves?|likes?|wants?|misse?s?|enjoys?)) (\p{L}[\p{L} ]{2,30}?)(?: please| for me)?,? (?:but |because |since |as |cause )?(?:i['’]?m|i am) (?:(?!not\b|never\b)\p{L}+ )?all?ergic\b(?: to (?:it|them|those|that)\b)?(?! to\b)/giu;
 const headingAt = (rest: string): number => { for (const one of rest.matchAll(/[,;.]?\s*\b(\p{L}+(?: \p{L}+)?)\s*:/gu)) if (!NAMES.has(normalizeRuleText(one[1])) && !/^foods?$/i.test(one[1])) return one.index; return -1; };
 const asList = (message: string): string => message.replace(/^\s*\d{1,2}[.)]\s+/gm, "").replace(/[,;]\s*(?=(?:\w+ )?all?erg(?:y|ies)\s*:)/gi, ". ").replace(BUT_FOR, "I'm allergic to").replace(NO_THANKS, "I'm allergic to $1").replace(HEAD, (_, head: string, rest: string) => {
   const end = headingAt(rest), own = end < 0 ? rest : rest.slice(0, end);

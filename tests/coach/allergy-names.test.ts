@@ -51,7 +51,11 @@ describe("the names of an allergy", () => {
     "I'm allergic to stone fruit", "Pizza makes me sick", "I'm allergic to avocado toast", "Fruit gives me a rash", "What's for dinner?", "I'm allergic to stone fruit but not cherries", "I'm allergic to everything but chicken",
     "No allergies, I like kiwi and mango", "I have no allergies, I eat fish and rice", "No food allergies, just eat eggs and chicken", "Allergies: none, I eat eggs, chicken",
     "She's allergic to kiwi", "Mia's allergic to kiwi", "I cook for my wife. She's allergic to shrimp.", "Wife's allergies: shrimp", "My daughter: kiwi allergy", "I don't eat dairy since baby is allergic",
-    "Take kiwi off my allergies", "Undo the kiwi allergy", "My kiwi allergy is gone", "Recipe for a kiwi allergy", "What if I'm allergic to kiwi?", "Forget that I'm allergic to kiwi", "Imagine I'm allergic to kiwi", "I thought I was allergic to kiwi", "Tom has a nut allergy", "My wife's allergic to eggs and loves kiwi", "I love eggs but I have allergies", "Drop the shrimp, I'm allergic to cats", "The chicken last night made me sick", "Too much chocolate makes me sick"])("gives none for %s", (text) => expect(allergyNames(text)).toEqual([]));
+    "Take kiwi off my allergies", "Undo the kiwi allergy", "My kiwi allergy is gone", "Recipe for a kiwi allergy", "What if I'm allergic to kiwi?", "Forget that I'm allergic to kiwi", "Imagine I'm allergic to kiwi", "I thought I was allergic to kiwi", "Tom has a nut allergy", "My wife's allergic to eggs and loves kiwi", "I love eggs but I have allergies", "Drop the shrimp, I'm allergic to cats", "The chicken last night made me sick", "Too much chocolate makes me sick",
+    // They say that they have none, or it is the other food, or the other person.
+    "I love eggs, I'm not allergic", "I like kiwi and I'm not allergic", "I want kiwi, I'm not allergic to it", "Remove the kiwi, I'm not allergic to it", "I love mango but I'm never allergic",
+    "I love mango but pizza gives me hives when I eat it", "I want eggs but stone fruit gives me hives when I eat them", "I like chicken but avocado toast makes me sick when it is old", "I love kiwi but the baby gets hives from it",
+    "My wife is allergic to kiwi and loves mango like me", "My wife is allergic to kiwi and tired, so am I", "My son is allergic to eggs and loves sports like me"])("gives none for %s", (text) => expect(allergyNames(text)).toEqual([]));
   it("reads a list of 500 lines in time", () => {
     const start = performance.now(); expect(allergyNames(`Allergies:\n${"egg\n".repeat(500)}`)).toEqual(["egg"]); expect(performance.now() - start).toBeLessThan(2_000);
   });
@@ -114,7 +118,7 @@ describe("the card", () => {
     expect(await said("I'm allergic to kiwi", promise, rules(["kiwi"]))).not.toContain("Tap Confirm");
     // The same promise twice: the words are about the food rules, and not about amounts.
     for (const [text, tables] of [["I'm allergic to kiwi", rules(["kiwi"])], ["My daughter has a peanut allergy", {}]] as const) expect(await said(text, promise, tables, promise), text).toBe(nothingToConfirm(text));
-    expect(await said("Make my dinner bigger", "It is ready. Tap Confirm to save it.", {}, "It is ready. Tap Confirm to save it.")).toBe("There is nothing to confirm here, and nothing changed. Tell me once more what you want to change.");
+    expect(await said("Make my dinner bigger", "It is ready. Tap Confirm to save it.", {}, "It is ready. Tap Confirm to save it.")).toBe("There is no new card to confirm. Tell me once more what you want to change.");
     expect(await said("I'm allergic to kiwi and rambutan", promise)).toBe(`${promise}\n\n${CHECK_THE_CARD}`);
   });
 });
