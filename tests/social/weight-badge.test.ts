@@ -7,6 +7,9 @@ const LB = 0.45359237, TODAY = 1000;
 const every = (from: number, lb: (daysAgo: number) => number, to = 0): DayWeight[] =>
   Array.from({ length: from - to + 1 }, (_, i) => from - i).filter((ago) => [0, 2, 5].includes(ago % 7))
     .map((ago) => ({ day: TODAY - ago, kg: lb(ago) * LB }));
+/** A weigh-in in kg on each day but those with null, the last one today. */
+const daily = (days: number, kg: (day: number) => number | null): DayWeight[] =>
+  Array.from({ length: days + 1 }, (_, day) => ({ day: TODAY - days + day, kg: kg(day) })).filter((r): r is DayWeight => r.kg !== null);
 const badge = (readings: DayWeight[], over: { heightCm?: number | null; unit?: "lb" | "kg" } = {}) =>
   weightChange(readings, { today: TODAY, heightCm: 178, unit: "lb", ...over });
 
@@ -42,6 +45,20 @@ describe("weightChange", () => {
     const change = badge(every(182, (ago) => 180 + (Math.max(0, ago - 140) * 4) / 7));
     expect(change).toMatchObject({ direction: "steady", amount: 0 });
     expect(change!.sinceDay).toBeGreaterThan(TODAY - 140);
+  });
+
+  it("checks the pace from the first weigh-in on, and not only from the first trend point", () => {
+    // 1.3 kg a week in the first 4 weeks, then flat.
+    expect(badge(daily(80, (day) => 95 - (Math.min(day, 28) * 1.3) / 7))).toMatchObject({ direction: "steady", amount: 0 });
+  });
+
+  it("starts again after a gap, because the pace over it is not known", () => {
+    expect(badge(daily(140, (day) => (day <= 30 ? 95 - (day * 1.8) / 7 : day < 90 ? null : 87.3)))).toMatchObject({ direction: "steady", sinceDay: TODAY - 39 });
+    expect(badge(daily(150, (day) => (day <= 40 ? 95 : day < 75 ? null : 95 - (Math.min(day - 75, 28) * 1.3) / 7)))).toMatchObject({ direction: "steady" });
+  });
+
+  it("says steady only when the weight was steady all the way", () => {
+    expect(badge(daily(300, (day) => 80 + 8 * (1 - Math.abs(day - 150) / 150)))).toBeNull();
   });
 
   it("shows nothing at a low weight for the height, or without a height", () => {

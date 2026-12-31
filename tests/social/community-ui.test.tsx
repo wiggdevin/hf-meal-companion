@@ -161,6 +161,14 @@ describe("ProfilePanel", () => {
     mockRoutes({});
     render(<ProfilePanel me={makeMe({ weightBadgeOff: true })} circles={CIRCLES} onSaved={vi.fn()} onCircleToggled={vi.fn()} />);
     expect(screen.getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["Share Est. avg meal cost", "Share Active streak"]);
+    cleanup();
+    // It was on before the answer, so it can still be switched off, and not on again.
+    render(<ProfilePanel me={makeMe({ weightBadgeOff: true, consents: { weight_milestone: true, avg_meal_cost: false, active_streak: false } })}
+      circles={CIRCLES} onSaved={vi.fn()} onCircleToggled={vi.fn()} />);
+    expect(screen.getByText("Your health answers turn this badge off. Nobody sees it.")).toBeTruthy();
+    const weight = screen.getByRole("switch", { name: "Share Weight trend" }) as HTMLButtonElement;
+    fireEvent.click(weight);
+    expect([weight.getAttribute("aria-checked"), weight.disabled]).toEqual(["false", true]);
   });
 
   it("flex chips: a save from a screen that still shows a chip on does not switch it on again", async () => {

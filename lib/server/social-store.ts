@@ -518,7 +518,7 @@ async function weightSharingProfiles(admin: SupabaseClient, profiles: readonly P
       viewerUserId = data?.length ? viewer.user_id : null;
     }
     const allowed = await readWeightSharingAllowed(admin, [...owners.map((r) => r.user_id), ...(viewerUserId ? [viewerUserId] : [])], today);
-    const seesOthers = !viewerProfileId || (viewerUserId !== null && allowed.has(viewerUserId));
+    const seesOthers = viewerUserId !== null && allowed.has(viewerUserId);
     return new Set(owners.filter((r) => allowed.has(r.user_id) && (seesOthers || r.public_profile_id === viewerProfileId))
       .map((r) => r.public_profile_id));
   } catch (error) {

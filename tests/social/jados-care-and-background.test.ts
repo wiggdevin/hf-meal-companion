@@ -236,7 +236,7 @@ describe("Care accolades, private media isolation, and background lifecycle boun
       [OTHER_USER, "weight_milestone"], [OTHER_USER, "active_streak"], [THIRD_USER, "weight_milestone"],
     ] as const).map(([user_id, metric]) => ({ user_id, metric, enabled: true, consent_version: 1 })));
     const shown = async () => {
-      const map = await hydrateProfiles(state.db!.client as never, [MINOR_PROF, other], null);
+      const map = await hydrateProfiles(state.db!.client as never, [MINOR_PROF, other], other);
       return [MINOR_PROF, other].map((id) => map.get(id)!.badges.map((b) => b.metric));
     };
     expect(await shown()).toEqual([["active_streak", "weight_milestone"], ["weight_milestone"]]);
@@ -263,7 +263,7 @@ describe("Care accolades, private media isolation, and background lifecycle boun
       t["public.weigh_ins"].push({ user_id: OTHER_USER, local_date: new Date(Date.UTC(2026, 11, 12 - i * 2)).toISOString().slice(0, 10),
         value: 180 + (i * 2) / 7, unit: "lb", source_kind: "manual" });
     }
-    expect((await recompute()).map((b) => b.displayValue)).toEqual(["Down 15 lb since August"]);
+    expect((await recompute()).map((b) => b.displayValue)).toEqual(["Down 15 lb since August 2026"]);
     expect(t["social.profile_badges"]).toHaveLength(1);
 
     t["public.constraint_profiles"].push({ user_id: OTHER_USER, conditions: ["Eating disorder recovery"] });

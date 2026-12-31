@@ -184,7 +184,7 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(enabledRes.status).toBe(200);
     const enabledJson = await enabledRes.json();
     expect(enabledJson.badges).toEqual(expect.arrayContaining([
-      expect.objectContaining({ metric: "weight_milestone", displayValue: "Down 15 lb since March" }),
+      expect.objectContaining({ metric: "weight_milestone", displayValue: "Down 15 lb since March 2026" }),
       expect.objectContaining({ metric: "avg_meal_cost", displayValue: "$7.42 / meal" }),
       expect.objectContaining({ metric: "active_streak", displayValue: "3-day active streak" }),
     ]));

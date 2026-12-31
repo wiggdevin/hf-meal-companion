@@ -267,6 +267,6 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
     // The same weigh-ins typed by hand give a badge.
     for (const row of t["public.weigh_ins"]) row.source_kind = "manual";
     expect((await recomputeFlexChips(mocks.db!.client as never, USER_A, PROF_A, "2026-12-12")).map((b) => b.displayValue))
-      .toEqual(["Down 15 lb since August"]);
+      .toEqual(["Down 15 lb since August 2026"]);
   });
 });

@@ -114,7 +114,8 @@ async function computeWeightMilestone(
   if (!change) return null;
   const sinceDate = fromDayNumber(change.sinceDay);
   const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${sinceDate}T00:00:00Z`));
-  const since = sinceDate.slice(0, 4) === today.slice(0, 4) ? month : `${month} ${sinceDate.slice(0, 4)}`;
+  // Always with the year: others can still read the badge after New Year.
+  const since = `${month} ${sinceDate.slice(0, 4)}`;
   const display = change.direction === "steady" ? `Steady weight since ${since}`
     : `${change.direction === "down" ? "Down" : "Up"} ${change.amount} ${change.unit} since ${since}`;
   return makeBadge(publicProfileId, "weight_milestone", WEIGHT_BADGE_LABEL, display, `Since ${since}`, today, consentVersion);
