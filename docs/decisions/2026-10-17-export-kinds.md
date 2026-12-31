@@ -7,3 +7,7 @@ names exactly those ("Your logged meals and your daily totals").
 Decision: keep two for the in-house prototype. The other kinds stay API-only. Coach transcripts and
 a profile export are not exposed: transcripts carry health text and have no reader yet. Revisit
 before anyone outside in-house testing uses the app.
+
+Replaced (2026-12-31): Settings and the delete-account card also offer "Download all my data", one JSON file with everything
+the account holds. Coach chats are in it: the file goes to the person who wrote them, and to nobody else. The two spreadsheets
+stay. What the file leaves out, and why, is `LEFT_OUT` in `lib/server/export-tables.ts`.
