@@ -1,4 +1,6 @@
 // Pure weekly training volume & progression roll-up (types only from schema/sessions-client).
+import type { Workout } from "@/lib/health/workouts";
+import { kindOf } from "@/lib/training/logged";
 import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { activeMs, exerciseKey, isLatestCopy, liveSets } from "@/lib/training/shared";
@@ -6,7 +8,7 @@ import { activeMs, exerciseKey, isLatestCopy, liveSets } from "@/lib/training/sh
 const [WEEK_MS, MAX_TRENDS] = [7 * 86_400_000, 3];
 export type ExerciseProgression = { exercise: string; latestBestLoad: number | null; unit: "kg" | "lb" | null; loadDelta: number | null; latestReps: number | null; repsDelta: number | null; direction: "up" | "steady" | "down" };
 export type WeeklyTrainingInsights = {
-  totalSessions: number; counts: Record<SessionKind, number>; liftDetailCount: number; completedSets: number | null;
+  totalSessions: number; counts: Record<SessionKind, number>; /** Of the workout log: mobility, a walk, or cardio without a name. */ otherCount: number; liftDetailCount: number; completedSets: number | null;
   volumeKg: number | null; volumeLb: number | null; totalDistanceM: number | null; distanceCount: number;
   distanceKindCount: number; totalActiveMinutes: number | null; includesSummaryElapsed: boolean;
   recordedActiveKcal: number | null; activeKcalKnownCount: number; progression: ExerciseProgression[];
@@ -75,14 +77,16 @@ function computeProgression(allCompleted: readonly CompletedRecord[]): ExerciseP
   return trends;
 }
 
-export function summarizeWeeklyTraining(input: { sessions: readonly LocalTrainingSession[] | null; recent: readonly TrainingSummary[] }, now: Date = new Date()): WeeklyTrainingInsights | null {
+/** `logged` are the workouts that no session stands behind (`loggedOnly`). They say nothing about sets, so no lift is compared with them. */
+export function summarizeWeeklyTraining(input: { sessions: readonly LocalTrainingSession[] | null; recent: readonly TrainingSummary[]; logged?: readonly Workout[] }, now: Date = new Date()): WeeklyTrainingInsights | null {
   const allCompleted = mergeCompleted(input.sessions, input.recent);
   const [cutoffMs, nowMs] = [now.getTime() - WEEK_MS, now.getTime()];
-  const weekly = allCompleted.filter((r) => { const stamp = Date.parse(r.endedAt ?? r.startedAt); return Number.isFinite(stamp) && stamp >= cutoffMs && stamp <= nowMs + 60_000; });
-  if (weekly.length === 0) return null;
+  const inWeek = (at: string) => { const stamp = Date.parse(at); return Number.isFinite(stamp) && stamp >= cutoffMs && stamp <= nowMs + 60_000; };
+  const weekly = allCompleted.filter((r) => inWeek(r.endedAt ?? r.startedAt)), logged = (input.logged ?? []).filter((w) => inWeek(w.end));
+  if (weekly.length + logged.length === 0) return null;
 
   const counts: Record<SessionKind, number> = { lift: 0, run: 0, ride: 0 };
-  let [liftDetailCount, distanceCount, activeKcalKnownCount, totalActiveMs] = [0, 0, 0, 0];
+  let [liftDetailCount, distanceCount, activeKcalKnownCount, totalActiveMs, otherCount, unnamedCount] = [0, 0, 0, 0, 0, 0];
   let [completedSets, volumeKg, volumeLb, totalDistanceM, recordedActiveKcal]: (number | null)[] = [null, null, null, null, null];
   let [hasActiveMs, includesSummaryElapsed] = [false, false];
 
@@ -110,11 +114,19 @@ export function summarizeWeeklyTraining(input: { sessions: readonly LocalTrainin
       includesSummaryElapsed = true;
     }
   }
+  for (const w of logged) {
+    const kind = kindOf(w);
+    if (kind) counts[kind] += 1; else otherCount += 1;
+    if (kind === null) unnamedCount += 1;
+    if (kind !== "lift" && kind !== undefined && w.distanceM !== null) { totalDistanceM = (totalDistanceM ?? 0) + w.distanceM; distanceCount += 1; }
+    if (w.activeKcal !== null) { recordedActiveKcal = (recordedActiveKcal ?? 0) + w.activeKcal; activeKcalKnownCount += 1; }
+    totalActiveMs += Date.parse(w.end) - Date.parse(w.start); hasActiveMs = includesSummaryElapsed = true;
+  }
   const roundOrNull = (n: number | null) => (n === null ? null : Math.round(n));
   return {
-    totalSessions: weekly.length, counts, liftDetailCount, completedSets,
+    totalSessions: weekly.length + logged.length, counts, otherCount, liftDetailCount, completedSets,
     volumeKg: roundOrNull(volumeKg), volumeLb: roundOrNull(volumeLb), totalDistanceM, distanceCount,
-    distanceKindCount: counts.run + counts.ride, totalActiveMinutes: hasActiveMs ? Math.round(totalActiveMs / 60_000) : null,
+    distanceKindCount: counts.run + counts.ride + unnamedCount, totalActiveMinutes: hasActiveMs ? Math.round(totalActiveMs / 60_000) : null,
     includesSummaryElapsed, recordedActiveKcal: roundOrNull(recordedActiveKcal), activeKcalKnownCount, progression: computeProgression(allCompleted),
   };
 }
