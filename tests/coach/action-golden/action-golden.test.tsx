@@ -33,7 +33,8 @@ import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 
 const G = "./__golden__";
 const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
-const yearless = (t: string) => t.replaceAll(String(new Date().getFullYear()), "<YEAR>");
+/** The highest birth year follows the clock. The example date of `plan_meals` does not: the golden was written when both read 2026. */
+const yearless = (t: string) => t.replaceAll(String(new Date().getFullYear()), "<YEAR>").replaceAll("2026-12-28", "<YEAR>-12-28");
 const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted)
   : v && typeof v === "object"
     ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
