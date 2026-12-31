@@ -125,11 +125,11 @@ export default function AdaptRecipeSheet({
       reqIdRef.current = { sig, id };
     }
     try {
-      const res = await saveAdaptedMeal(post.id, { requestId: reqIdRef.current.id, rulesToken: preview.rulesToken, choices: list });
+      const res = await saveAdaptedMeal(post.id, { requestId: reqIdRef.current.id, rulesToken: preview.rulesToken, choices: list, recipeKey: preview.recipeKey });
       setSaved(res); onSaved?.(post.id, res);
     } catch (c) {
       if (isSocialRevocationError(c)) return;
-      setStaleRules(c instanceof SocialApiError && (c.code === "rules_changed" || c.code === "rule_review_required"));
+      setStaleRules(c instanceof SocialApiError && ["rules_changed", "rule_review_required", "recipe_changed"].includes(c.code));
       setSaveError(socialErrMsg(c, "Could not save this adapted meal."));
     } finally { setSaving(false); }
   }
@@ -157,7 +157,7 @@ export default function AdaptRecipeSheet({
           <>
             {saved && <Notice tone="success" title={`Saved “${saved.recipe.name}” to your recipes.`} />}
             {saveError && (
-              <Notice tone="error" title={saveError} action={staleRules ? { label: "Re-check rules", onClick: reload } : undefined} />
+              <Notice tone="error" title={saveError} action={staleRules ? { label: "Check again", onClick: reload } : undefined} />
             )}
             <section className="flex flex-col gap-2" aria-label="Per serving">
               <div className="flex items-center justify-between gap-2">
