@@ -166,7 +166,7 @@ describe("when the network or the account changes in between", () => {
     rows = [{ ...rows[0], rev: 4, program: MARCH, week: MARCH_WEEK }]; await sync(); expect([held(), rows[0].rev]).toEqual([[MARCH, MARCH_WEEK], 4]);
   });
   it("lets a second pass wait for the first one, so a late answer sets nothing back", async () => {
-    put(MARCH, MARCH_WEEK); await sync(); put(APRIL, weekOf(APRIL)); let second: Promise<void> | undefined;
+    put(MARCH, MARCH_WEEK); await sync(); put(APRIL, weekOf(APRIL)); let second: Promise<boolean> | undefined;
     const slow = net({ after: ({ method }) => { if (method === "POST" && !second) { put(MARCH, MARCH_WEEK); second = syncTrainingPlan(h, { fetchImpl: net(), now: () => now }); } } });
     now += 61_000; calls = []; await syncTrainingPlan(h, { fetchImpl: slow, now: () => now }); await second; expect(calls.map((c) => c.method).join(" ")).toBe("GET POST GET POST");
     expect([stored(), held(), JSON.parse(readAccountItem(h, SAVED)!).rev, kept()], "an Undo while the plan was on its way").toEqual([[[A, 3, MARCH, MARCH_WEEK]], [MARCH, MARCH_WEEK], 3, []]);
@@ -220,6 +220,11 @@ describe("what it leaves alone", () => {
   it("saves over its own revision when the server can't read that any more", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {}); put(MARCH, MARCH_WEEK); await sync(); rows = [{ ...rows[0], program: { broken: true } }]; expect(await methods(() => sync())).toBe("GET");
     put(moved(MARCH), MARCH_WEEK); await sync(); expect(stored()).toEqual([[A, 2, moved(MARCH), MARCH_WEEK]]);
+  });
+  it("says whether the account holds the plan of this phone", async () => {
+    put(MARCH, MARCH_WEEK); expect(await sync(), "sent").toBe(true); expect(await sync(), "the same").toBe(true); phone("two"); expect(await sync(), "taken").toBe(true);
+    down = true; vi.spyOn(console, "error").mockImplementation(() => {}); expect([await sync(), await syncTrainingPlan(h, { fetchImpl: net(), now: () => now })], "no answer").toEqual([false, false]);
+    down = false; rows = [{ ...rows[0], rev: 9, program: { ...MARCH, weeks: 6 } }]; expect(await sync(), "one of a newer app").toBe(false);
   });
   it("asks at once for the next account", async () => {
     await sync(); unbindAccount(); who = B; h = bindAccount(B); rows = [{ user_id: B, rev: 1, program: MARCH, week: null }]; await syncTrainingPlan(h, { fetchImpl: net(), now: () => now }); expect(held()).toEqual([MARCH, null]);

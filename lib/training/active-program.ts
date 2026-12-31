@@ -122,7 +122,9 @@ export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week
   // Today's day, else the next one. The days stand in the order they are done in, and that need not begin on a Monday.
   const wait = (d: ProgramDayDoc) => (d.weekday - todayWeekday + 7) % 7;
   // In a race plan, or with a workout that was moved or changed for one date, the weekday says too little: the day is what stands today, or the next one that does.
-  const own = (doc.moves || doc.once || doc.race) && Array.from({ length: reach(doc) + 1 }, (_, n) => programDayOn(doc, shiftCalendarDay(todayIso, n))).find((d) => d !== null);
+  // It stops at the first one: a calendar asks this for every date of a plan.
+  let own: ProgramDayDoc | null = null;
+  if (doc.moves || doc.once || doc.race) for (let n = 0; n <= reach(doc) && !own; n++) own = programDayOn(doc, shiftCalendarDay(todayIso, n));
   const todayDay = own || doc.days.reduce((next, d) => (wait(d) < wait(next) ? d : next));
   return { week, dayIndex: doc.days.findIndex((d) => d.weekday === todayDay.weekday), todayDay };
 }

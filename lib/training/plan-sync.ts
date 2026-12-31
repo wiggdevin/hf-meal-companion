@@ -37,43 +37,44 @@ async function ask(h: AccountHandle, body: object | null, fetchImpl?: typeof fet
   return { status: 200, plan };
 }
 
-/** Gives back what this phone held when there was nothing left to do. */
-async function settle(h: AccountHandle, now: number, fetchImpl?: typeof fetch): Promise<RawPlan> {
+/** What this phone held when there was nothing left to do, and whether the account holds the same. */
+type Settled = { mine: RawPlan; same: boolean };
+async function settle(h: AccountHandle, now: number, fetchImpl?: typeof fetch): Promise<Settled> {
   for (let tries = 0; ; tries += 1) {
     const { status, plan: held } = await ask(h, null, fetchImpl);
     // Read after the answer: the person can change the plan while the request runs.
     const mine = planHere(h), sent = planOf(mine);
-    if (status !== 200 || !sent) return mine;
+    if (status !== 200 || !sent) return { mine, same: false };
     const { saved, unsure } = readSaved(h, held, now), changed = !saved || !sameRaw(mine, saved);
-    if (!held && isEmpty(mine)) return mine;
+    if (!held && isEmpty(mine)) return { mine, same: true };
     if (held && (held.unreadable || !planOf(rawOf(held)))) {
       // The server or this phone can't read it, so a newer app wrote it. A phone that never had it sends nothing over it until it can read it too.
-      if (!saved || held.rev > saved.rev || !changed) return mine;
+      if (!saved || held.rev > saved.rev || !changed) return { mine, same: false };
     } else if (held) {
-      if (planText(held) === planText(sent)) { keep(h, held.rev, mine); return mine; }
+      if (planText(held) === planText(sent)) { keep(h, held.rev, mine); return { mine, same: true }; }
       // Two plans that never met: the one in the account stays, so a plan only ever changes on the phone in the hand, where Train says it.
       const met = saved !== null, stays = met ? changed || held.rev <= saved.rev : isEmpty(held);
       // Nobody can know which of the two the person wants, so the other one is kept here, and Train offers it.
-      if ((!met || unsure || (changed && held.rev > saved.rev)) && !keepPlan(h, stays ? rawOf(held) : mine)) return mine;
+      if ((!met || unsure || (changed && held.rev > saved.rev)) && !keepPlan(h, stays ? rawOf(held) : mine)) return { mine, same: false };
       if (!stays) {
         const next = rawOf(held);
-        if (!putPlan(h, next)) return mine;
-        keep(h, held.rev, next); return next;
+        if (!putPlan(h, next)) return { mine, same: false };
+        keep(h, held.rev, next); return { mine: next, same: true };
       }
     }
     writeAccountItem(h, SENDING_KEY, JSON.stringify({ ...mine, at: now }));
     const answer = await ask(h, { baseRev: held?.rev ?? 0, ...sent }, fetchImpl);
     if (answer.plan) keep(h, answer.plan.rev, mine);
     // 409: another phone was faster, so look again, once.
-    if (answer.status !== 409 || tries > 0) return mine;
+    if (answer.status !== 409 || tries > 0) return { mine, same: answer.plan !== null };
   }
 }
 
-let last = { epoch: -1, at: 0, raw: "" };
-/** One pass at a time: an answer that comes late would set back what a later pass noted. */
-export const syncTrainingPlan = (h: AccountHandle, { fetchImpl, now = Date.now }: { fetchImpl?: typeof fetch; now?: () => number } = {}): Promise<void> =>
+let last = { epoch: -1, at: 0, raw: "", same: false };
+/** One pass at a time: an answer that comes late would set back what a later pass noted. True: the account holds the plan of this phone. */
+export const syncTrainingPlan = (h: AccountHandle, { fetchImpl, now = Date.now }: { fetchImpl?: typeof fetch; now?: () => number } = {}): Promise<boolean> =>
   withCrossTabLock(`training-plan:${h.userId}`, async () => {
-    if (last.epoch === h.epoch && last.raw === JSON.stringify(planHere(h)) && Math.abs(now() - last.at) < CHECK_MS) return;
-    const raw = JSON.stringify(await settle(h, now(), fetchImpl));
-    last = { epoch: h.epoch, at: now(), raw };
+    if (last.epoch === h.epoch && last.raw === JSON.stringify(planHere(h)) && Math.abs(now() - last.at) < CHECK_MS) return last.same;
+    const { mine, same } = await settle(h, now(), fetchImpl);
+    last = { epoch: h.epoch, at: now(), raw: JSON.stringify(mine), same }; return same;
   });

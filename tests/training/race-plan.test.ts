@@ -120,6 +120,10 @@ describe("a race plan as the program", () => {
     const path = liftPath({ ...c, trained: [{ ...run("2027-03-01", null, null), kind: "lift", lifts: [{ exercise: "Goblet squat", sets: [{ load: 30, unit: "lb", reps: 8, rpe: null, side: null, bodyweight: false }] }] } as unknown as Trained] }, "Strength A", "Goblet squat");
     expect(new Set(path.map((x) => `${x.load} ${x.plan}`)), "the lifts stay as they are").toEqual(new Set(["30 6–10"]));
   });
+  it("is on the calendar without going through all of its dates for each of them", () => {
+    const doc = plan({ race: "marathon", weekly: 50_000, longest: 20_000, runs: 4, lifts: 2, date: "2027-09-05" }), { dates: all } = doc.race!; let reads = 0;
+    const slots = planSlots({ ...doc, race: { ...doc.race!, get dates() { reads += 1; return all; } } }, []); expect(slots).toHaveLength(all.length + 1); expect(reads).toBeLessThan(doc.weeks * 7 * 5);
+  });
   it("leaves room for a long run before a meal", () => {
     const at = (km: number) => { const doc = plan(), date = "2027-03-14"; doc.race!.dates.find((d) => d.date === date)!.metres = km * 1000;
       return daySentence({ workout: workoutOf(calendar(doc, date), date), meal: { name: "Lunch", time: "13:00" } as never, meals: "ahead" as never, minutes: 10 * 60 }); };
@@ -146,6 +150,12 @@ describe("after a week that was not run", () => {
     expect(km(held)).toEqual([20, 21, 22.5, 17, 22.5, 24.5, 18, 26.5, 28.5, 31, 9]); expect(heldText(held, WEEK4, "km")!.title).toBe("You ran less than half of last week's distance");
     const from = refused({ race: "half" }).from!, last = plan({ race: "half", date: from }), end = shiftCalendarDay(last.schedule.start, 35), late = holdRace(calendar(last, end, ranAll(last, 4)))!;
     expect(heldText(late, end, "km")!.text).toMatch(/Its longest run is now 13\.5 km, less than a half marathon asks for\. A shorter race may suit you better\.$/);
+  });
+  it("counts a run on another day of the week for as far as it went", () => {
+    const doc = plan(), sat = "2027-04-10", rest = ranAll(doc, 5, [LONG5]), logged = (km: number): Trained => ({ ...run(sat, null, km), kind: null, logged: "From Apple Health" });
+    expect(far(doc, LONG5)).toBe(10_500); expect(holdRace(calendar(doc, WEEK6, [...rest, logged(9.8)])), "the long run, a day early and by the watch").toBeNull();
+    expect(heldText(holdRace(calendar(doc, WEEK6, [...rest, logged(6)]))!, WEEK6, "km")!.title).toBe("You missed last week's long run");
+    const other = [...ranAll(doc, 4), run("2027-04-05", null, 7), run("2027-04-07", null, 6), run(LONG5, null, 5)]; expect(holdRace(calendar(doc, WEEK6, other)), "two of the three on another day").toBeNull();
   });
   it("does nothing while it does not know, in the first week, or once the plan rests for the race", () => {
     const doc = plan(), none = (today: string, from: string | null = "2027-01-01") => holdRace(calendar(doc, today, [], from));

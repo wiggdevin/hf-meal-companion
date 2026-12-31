@@ -6,7 +6,7 @@ import { MIN_RACE_WEEKS, RACE_IDS, type ProgramRace, type RaceDate, type RaceId 
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { dayText, distanceText, toMetres } from "@/lib/training/figures";
 import { MAX_PLAN_WEEKS } from "@/lib/training/moves";
-import { daysBetween, type PlanSlot } from "@/lib/training/plan-slots";
+import { daysBetween } from "@/lib/training/plan-slots";
 import { deterministicUuid, type ProgramDayDoc, type ProgramDoc } from "@/lib/training/program-builder";
 import type { ScheduleCount } from "@/lib/training/schedule";
 import type { Trained } from "@/lib/training/trained";
@@ -120,11 +120,17 @@ export function ranLately(trained: readonly Trained[], today: string): Pick<Runn
 export const raceNow = (doc: ProgramDoc, today: string): string =>
   `${today < doc.schedule.start ? `Starts on ${day(doc.schedule.start)}` : `Week ${weekOn(doc, today) + 1} of ${doc.weeks}`}. Race day is ${day(doc.race!.date)}.`;
 
-/** What was not run in a week of the plan: the long run, or more than half of the distance. A run without a distance counts as planned. */
-function missedIn(slots: readonly PlanSlot[], week: number): "long" | "half" | null {
+/** Near enough to a distance that was asked for: a watch measures a little less than the map. */
+const NEAR = 0.9;
+type Weeks = Pick<Calendar, "slots" | "trained">;
+/** What was not run in a week of the plan: the long run, or more than half of the distance. A run without a distance counts as planned, and one on
+ *  another day of the week for as far as it went. */
+function missedIn({ slots, trained }: Weeks, { schedule }: ProgramDoc, week: number): "long" | "half" | null {
   const runs = slots.filter((s) => s.week === week + 1 && s.day.kind === "run").map(({ day, done }) => ({ day, done, metres: (day.guide.mode === "distance" && day.guide.metres) || 0 }));
-  const ran = runs.reduce((sum, r) => sum + (r.done ? r.done.distanceM ?? r.metres : 0), 0);
-  return runs.some((r) => r.day.name === LONG && !r.done) ? "long" : ran * 2 < runs.reduce((sum, r) => sum + r.metres, 0) ? "half" : null;
+  const [from, to] = [week, week + 1].map((n) => shiftCalendarDay(schedule.start, n * 7)), taken = new Set(slots.map((s) => s.done));
+  const others = trained.filter((s) => (s.kind === "run" || s.kind === null) && s.date >= from && s.date < to && !taken.has(s)).map((s) => s.distanceM ?? 0);
+  const ran = [...runs.map((r) => (r.done ? r.done.distanceM ?? r.metres : 0)), ...others], sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+  return runs.some((r) => r.day.name === LONG && !r.done && !ran.some((m) => m >= r.metres * NEAR)) ? "long" : sum(ran) * 2 < sum(runs.map((r) => r.metres)) ? "half" : null;
 }
 /** The plan as it was before `held`, for this week and the ones behind it. */
 export const keepRace = (doc: ProgramDoc, held?: ProgramRace["held"]): ProgramDoc => {
@@ -133,14 +139,14 @@ export const keepRace = (doc: ProgramDoc, held?: ProgramRace["held"]): ProgramDo
 };
 /** After a week that was not run, this one stays at the most that was, and the plan builds up again from there. Null: nothing to change. A run that
  *  a watch sends late puts the plan back. In the last weeks before the race nothing is held: they are easy already. */
-export function holdRace({ program: doc, slots, today, knownFrom, distanceUnit: unit }: Pick<Calendar, "program" | "slots" | "today" | "knownFrom" | "distanceUnit">): ProgramDoc | null {
+export function holdRace({ program: doc, today, knownFrom, distanceUnit: unit, ...done }: Weeks & Pick<Calendar, "program" | "today" | "knownFrom" | "distanceUnit">): ProgramDoc | null {
   const race = doc?.race; if (!doc || !race) return null;
   const week = weekOn(doc, today), from = shiftCalendarDay(doc.schedule.start, week * 7), left = doc.weeks - week;
   if (week < 1 || left <= RACES[race.id].taper || knownFrom === null || knownFrom > shiftCalendarDay(from, -7)) return null;
-  const why = missedIn(slots, week - 1);
+  const why = missedIn(done, doc, week - 1);
   if (race.held?.week === week) return race.held.before && !why ? keepRace(doc) : null;
   if (!why) return null;
-  const finished = Array.from({ length: week - 1 }, (_, n) => n).filter((n) => !missedIn(slots, n)).map((n) => inWeek(doc, n));
+  const finished = Array.from({ length: week - 1 }, (_, n) => n).filter((n) => !missedIn(done, doc, n)).map((n) => inWeek(doc, n));
   const level = finished.reduce((most, runs) => (total(runs) > total(most) ? runs : most), finished[0] ?? inWeek(doc, 0)), now = inWeek(doc, week), next = shiftCalendarDay(from, 7);
   const again = raceDates({ race: race.id, date: race.date, weekly: total(level), longest: farthest(level), runs: doc.days.filter((d) => d.kind === "run").length as ScheduleCount, lifts: 0, unit }, doc.days, left);
   // A lighter week stays as it is.

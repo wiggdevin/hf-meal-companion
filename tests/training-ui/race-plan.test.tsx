@@ -2,7 +2,7 @@
 /** "Train for a race" on Train: the form, every week before anything is saved, an honest no, and a week that is held after one that was missed. Synthetic data only. */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { writeAccountItem } from "@/lib/device/account-storage";
+import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { loadStore, saveStore } from "@/lib/store";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { PROGRAM_CHANGED, PROGRAM_DOC_KEY, programDayOn, readActiveProgram } from "@/lib/training/active-program";
@@ -12,13 +12,18 @@ import { button, db, h, noBtn, openRow, openTrain, sees, setUp, tap, type, USER_
 
 setUp({ ny: true }); // Wednesday, 10 March 2027.
 const profile = (conditions: string[] = []) => ({ avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions, notes: null });
-let asked: number, health: () => Response, instances: { profileId: string }[];
+type Plan = { program: object | null; week: object | null };
+let asked: number, health: () => Response, instances: { profileId: string }[], account: (Plan & { rev: number }) | null, sent: Plan[];
 beforeEach(() => {
   let saved: { id: string; rev: number; name: string; exercises: string[] }[] = []; const real = globalThis.fetch;
-  writeAccountItem(h, "training-prefs", JSON.stringify({ distanceUnit: "km" })); asked = 0; instances = []; health = () => Response.json({ profile: profile(), rev: 1 });
+  writeAccountItem(h, "training-prefs", JSON.stringify({ distanceUnit: "km" })); asked = 0; instances = []; account = null; sent = []; health = () => Response.json({ profile: profile(), rev: 1 });
   vi.stubGlobal("fetch", (async (to: RequestInfo | URL, init?: RequestInit) => {
     if (String(to) === "/api/constraints") { asked += 1; return health(); }
     if (String(to) === "/api/profile/instances") return Response.json({ instances, catalog: [], legacyProfileIds: [] });
+    if (String(to) === "/api/training/plan") {
+      if (init?.method === "POST") { const { baseRev, ...plan } = JSON.parse(String(init.body)) as Plan & { baseRev: number }; if (baseRev !== (account?.rev ?? 0)) return new Response("{}", { status: 409 }); sent = [...sent, plan]; account = { rev: baseRev + 1, ...plan }; }
+      return Response.json({ plan: account });
+    }
     if (String(to) !== "/api/training/routines") return real(to, init);
     if (!init?.method || init.method === "GET") return Response.json({ routines: saved });
     const b = JSON.parse(String(init.body)) as { id: string; baseRev: number; name: string; exercises: string[] }, routine = { id: b.id, rev: b.baseRev + 1, name: b.name, exercises: b.exercises };
@@ -73,10 +78,30 @@ describe("train for a race", () => {
   });
 });
 
-it("holds the week after a missed long run, says why, and keeps the plan as it was on request", async () => {
-  const doc = race("2027-02-22", 9), week = () => readActiveProgram(h)!.race!.dates.filter((d) => d.date >= "2027-03-08" && d.date < "2027-03-15").reduce((sum, d) => sum + (d.metres ?? 0), 0);
-  put(doc); expect(week()).toBe(23_500); // The first week was run as asked, the second was not run at all.
-  for (const { date, metres } of doc.race!.dates.filter((d) => d.date < "2027-03-01")) db.insert("health_workouts", USER_ID, { user_id: USER_ID, modality: "run", start_time: `${date}T15:00:00Z`, end_time: `${date}T16:00:00Z`, tz: "America/New_York", distance_m: metres, request_id: `watch:${date}` });
-  await openTrain(false); await sees("You missed last week's long run"); await sees("This week stays at 20 km, and the plan builds up again from there."); expect(week()).toBe(20_000);
-  await tap("Keep my plan"); await waitFor(() => expect(readActiveProgram(h)!.race!.dates).toEqual(doc.race!.dates)); expect(screen.queryByText("You missed last week's long run")).toBeNull();
+describe("after a week that was not run", () => {
+  const TITLE = "You missed last week's long run", doc = race("2027-02-22", 9), SAVED = "training-plan-saved";
+  const week = () => readActiveProgram(h)!.race!.dates.filter((d) => d.date >= "2027-03-08" && d.date < "2027-03-15").reduce((sum, d) => sum + (d.metres ?? 0), 0);
+  /** The first week was run as asked, the second was not run at all. */
+  const firstWeek = () => { for (const { date, metres } of doc.race!.dates.filter((d) => d.date < "2027-03-01")) db.insert("health_workouts", USER_ID, { user_id: USER_ID, modality: "run", start_time: `${date}T15:00:00Z`, end_time: `${date}T16:00:00Z`, tz: "America/New_York", distance_m: metres, request_id: `watch:${date}` }); };
+  it("holds the next one, says why, and keeps the plan as it was on request", async () => {
+    put(doc); expect(week()).toBe(23_500); firstWeek();
+    await openTrain(false); await sees(TITLE); await sees("This week stays at 20 km, and the plan builds up again from there."); expect(week()).toBe(20_000);
+    (await button("Keep my plan")).focus(); await tap("Keep my plan"); await waitFor(() => expect(readActiveProgram(h)!.race!.dates).toEqual(doc.race!.dates)); expect(screen.queryByText(TITLE)).toBeNull();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Your plan is as it was."));
+  });
+  it("never writes over what the person chose on another phone", async () => {
+    put(doc); firstWeek(); writeAccountItem(h, SAVED, JSON.stringify({ rev: 1, program: JSON.stringify(doc), week: null }));
+    account = { rev: 2, program: LIFTS, week: null }; await openTrain(false); await waitFor(() => expect(readActiveProgram(h)).toEqual(LIFTS)); expect([sent, screen.queryByText(TITLE), readAccountItem(h, "training-plan-other")]).toEqual([[], null, null]);
+  });
+  it("leaves the plan alone while the account can't be asked", async () => {
+    put(doc); firstWeek(); const ask = vi.fn((): Response => { throw new TypeError("Failed to fetch"); }), answers = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (to: RequestInfo | URL, init?: RequestInit) => (String(to) === "/api/training/plan" ? ask() : answers(to, init))) as typeof fetch);
+    await openTrain(false); await waitFor(() => expect(ask).toHaveBeenCalled()); await act(async () => { await new Promise((done) => setTimeout(done, 50)); }); expect([week(), screen.queryByText(TITLE)]).toEqual([23_500, null]);
+  });
+  it("says so when the phone has no room to keep the plan as it was", async () => {
+    put(doc); firstWeek(); await openTrain(false); await sees(TITLE);
+    const write = Storage.prototype.setItem, full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k, v) { if (k.endsWith(PROGRAM_DOC_KEY)) throw new DOMException("full", "QuotaExceededError"); write.call(this, k, v); });
+    await tap("Keep my plan"); await sees(/^This phone could not store the change\. Free some space and try again\. This week stays at 20 km/); expect(week()).toBe(20_000);
+    full.mockRestore(); await tap("Keep my plan"); await waitFor(() => expect(week()).toBe(23_500));
+  });
 });
