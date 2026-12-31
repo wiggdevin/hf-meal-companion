@@ -78,11 +78,12 @@ export type ModerationReportView = {
 };
 
 export type ReviewAction = "keep" | "remove" | "suspend" | "restore" | "readmit";
-/** One reported thing for the reviewer. `up`: people can see it now; null when it cannot be taken down. `gone`: it is no longer there. */
+/** One reported thing for the reviewer. `up`: people can see it now; null when it cannot be taken down. `gone`: it is no longer there.
+ *  `media` without a `mediaUrl`: there is one, and it could not be loaded. */
 export type ReviewItem = {
   targetKind: ModerationReportTargetKind; targetId: string; title: string; text: string;
-  mediaUrl: string | null; posterUrl: string | null; mediaIsVideo: boolean; up: boolean | null; gone: boolean;
+  media: "photo" | "video" | null; mediaUrl: string | null; posterUrl: string | null; up: boolean | null; gone: boolean; urgent: boolean;
   person: { handle: string; name: string; active: boolean; you: boolean } | null;
-  reports: { reason: string; detail: string; at: string }[];
+  reports: { reason: string; detail: string; at: string }[]; decided?: { action: ReviewAction; at: string };
 };
 export type ReviewList = { items: ReviewItem[]; total: number };

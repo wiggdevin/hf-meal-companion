@@ -22,8 +22,8 @@ const as = (userId: string) => { ctx.userId = userId; };
 const report = async (targetKind: string, targetId: string, reason = "spam", detail?: string) =>
   expect((await reportsRoute.POST(req("/api/social/reports", "POST", { targetKind, targetId, reason, detail }))).status).toBeLessThan(300);
 const list = async (show = "open"): Promise<ReviewList> => (await reviewRoute.GET(req(`/api/social/review?show=${show}`))).json();
-const decide = async (targetKind: string, targetId: string, action: string) =>
-  (await reviewRoute.POST(req("/api/social/review", "POST", { targetKind, targetId, action }))).status;
+const decide = async (targetKind: string, targetId: string, action: string, seen?: string) =>
+  (await reviewRoute.POST(req("/api/social/review", "POST", { targetKind, targetId, action, seen }))).status;
 const feed = async (): Promise<string[]> =>
   ((await (await feedRoute.GET(req("/api/social/feed?filter=for_you"))).json()) as { items: { id: string }[] }).items.map((p) => p.id);
 const row = (table: string, id: string, key = "id") => ctx.db!.tables[`social.${table}`].find((r) => r[key] === id)!;
@@ -75,7 +75,7 @@ describe("acting on Community reports", () => {
     expect((await list()).items).toEqual([]);
     expect(ctx.db!.tables["social.moderation_audit"].at(-1)).toMatchObject({ subject_type: "post", subject_id: POST, passed: false,
       policy_version: "review-1", reason_codes: ["review:remove", `by:${REVIEWER}`, "reported:spam"] });
-    expect((await list("closed")).items).toMatchObject([{ targetId: POST, up: false, gone: false }]);
+    expect((await list("closed")).items).toMatchObject([{ targetId: POST, up: false, gone: false, decided: { action: "remove" }, reports: [{ reason: "Spam or scam" }] }]);
     as(AUTHOR); expect(await feed()).not.toContain(POST);
     as(REVIEWER); expect(await decide("post", POST, "restore")).toBe(200);
     as(AUTHOR); expect(await feed()).toContain(POST);
@@ -107,7 +107,7 @@ describe("acting on Community reports", () => {
     as(AUTHOR); expect((await postRoute.DELETE(req(`/api/social/posts/${POST}`, "DELETE"), idParam(POST))).status).toBe(200);
     as(REVIEWER);
     expect((await list()).items).toMatchObject([{ up: null, gone: true }]);
-    await decide("post", POST, "remove"); await decide("post", POST, "restore");
+    expect(await decide("post", POST, "remove")).toBe(200); expect(await decide("post", POST, "restore")).toBe(409);
     expect(row("posts", POST).status).toBe("removed");
   });
 
@@ -124,10 +124,33 @@ describe("acting on Community reports", () => {
   it("refuses what nobody reported, and a decision about the reviewer", async () => {
     as(REVIEWER);
     expect(await decide("post", POST, "remove")).toBe(404);
-    as(MEMBER); await report("post", POST_2);
+    as(MEMBER); await report("post", POST_2, "harassment", "You wrote to me on Tuesday");
     as(REVIEWER);
-    expect(await decide("post", POST_2, "keep")).toBe(403);
-    expect((await list()).items).toMatchObject([{ person: { you: true } }]);
+    for (const id of [POST_2, POST_2.toUpperCase()]) expect(await decide("post", id, "keep")).toBe(403);
+    // The words of a report can give away who wrote it.
+    expect((await list()).items).toMatchObject([{ person: { you: true }, reports: [{ reason: "Harassment", detail: "" }] }]);
+  });
+
+  it("closes only the reports that were on the screen", async () => {
+    await report("post", POST);
+    as(REVIEWER);
+    const [{ reports: [{ at }] }] = (await list()).items;
+    await new Promise((r) => setTimeout(r, 5));
+    as(AUTHOR); ctx.db!.tables["social.posts"][0].author_profile_id = P_MEMBER; await report("post", POST, "minor_safety");
+    ctx.db!.tables["social.posts"][0].author_profile_id = P_AUTHOR; as(REVIEWER);
+    expect(await decide("post", POST, "keep", at)).toBe(200);
+    expect((await list()).items).toMatchObject([{ urgent: true, reports: [{ reason: "Minor safety" }] }]);
+  });
+
+  it("can undo a decision after the people who reported it are gone", async () => {
+    await report("post", POST); await report("club", CLUB);
+    as(REVIEWER);
+    for (const [kind, id] of [["post", POST], ["club", CLUB]]) expect(await decide(kind, id, "remove")).toBe(200);
+    ctx.db!.tables["social.moderation_reports"] = [];
+    expect((await list("closed")).total).toBe(2);
+    for (const [kind, id] of [["post", POST], ["club", CLUB]]) expect(await decide(kind, id, "restore")).toBe(200);
+    expect(row("posts", POST).status).toBe("published"); expect(row("clubs", CLUB).is_active).toBe(true);
+    expect((await list("closed")).items.map((i) => i.decided?.action)).toEqual(["restore", "restore"]);
   });
 
   it("leaves the report open when the record could not be saved", async () => {
@@ -136,7 +159,9 @@ describe("acting on Community reports", () => {
     ctx.db!.failOps.add("insert:social.moderation_audit");
     expect(await decide("post", POST, "remove")).toBe(503);
     ctx.db!.failOps.clear();
-    expect((await list()).total).toBe(1);
+    expect((await list()).items).toMatchObject([{ up: false }]);
+    // Hidden, and the report still waits: "it is fine" would leave it hidden.
+    expect(await decide("post", POST, "keep")).toBe(409);
     expect(await decide("post", POST, "remove")).toBe(200);
     expect((await list()).total).toBe(0);
   });

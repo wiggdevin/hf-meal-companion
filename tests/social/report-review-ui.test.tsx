@@ -7,8 +7,8 @@ import type { ReviewItem } from "@/lib/social/types";
 import { makeMe, setupSocialUi } from "./_ui-harness";
 
 const item = (over: Partial<ReviewItem> = {}): ReviewItem => ({
-  targetKind: "post", targetId: "77777777-4444-4444-8444-121212121212", title: "Post", text: "Buy my tea", mediaUrl: null, posterUrl: null,
-  mediaIsVideo: false, up: true, gone: false, person: { handle: "ada", name: "Ada", active: true, you: false },
+  targetKind: "post", targetId: "77777777-4444-4444-8444-121212121212", title: "Post", text: "Buy my tea", media: null, mediaUrl: null, posterUrl: null,
+  urgent: false, up: true, gone: false, person: { handle: "ada", name: "Ada", active: true, you: false },
   reports: [{ reason: "Spam or scam", detail: "Sells tea", at: "2026-12-30T10:00:00Z" }], ...over,
 });
 let open: ReviewItem[], closed: ReviewItem[], sent: unknown, refuse: boolean;
@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") {
       if (refuse) return Response.json({ error: "own_report", message: "This is about you. Another reviewer has to decide." }, { status: 403 });
-      sent = JSON.parse(String(init.body)); closed = open.map((i) => ({ ...i, up: false })); open = [];
+      sent = JSON.parse(String(init.body)); closed = open.map((i) => ({ ...i, up: false, decided: { action: "remove", at: "2026-12-31T10:00:00Z" } })); open = [];
       return Response.json({ ok: true });
     }
     const items = String(url).includes("closed") ? closed : open;
@@ -34,22 +34,45 @@ describe("the reports screen", () => {
     expect(screen.getByRole("heading", { name: "Post by @ada" })).toBeTruthy();
     expect(screen.getByText("Buy my tea")).toBeTruthy(); expect(screen.getByText(/Sells tea/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Take it down" }));
-    const said = await screen.findByText(/It is taken down/);
-    expect(sent).toEqual({ targetKind: "post", targetId: item().targetId, action: "remove" });
+    const said = await screen.findByText(/It is hidden now/);
+    expect(sent).toEqual({ targetKind: "post", targetId: item().targetId, action: "remove", seen: "2026-12-30T10:00:00Z" });
     await waitFor(() => expect(document.activeElement?.contains(said)).toBe(true));
     expect(screen.getByText("Nothing to decide")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Decided" }));
     expect(await screen.findByRole("button", { name: "Put it back" })).toBeTruthy();
-    expect(names()).not.toContain("It is fine");
+    expect(screen.getByText(/^Taken down · /)).toBeTruthy(); expect(names()).not.toContain("It is fine");
   });
 
   it("keeps a reported photo closed until it is asked for", async () => {
-    open = [item({ mediaUrl: "https://example.test/a.jpg", reports: [{ reason: "Minor safety", detail: "", at: "2026-12-30T10:00:00Z" }] })];
+    open = [item({ media: "photo", mediaUrl: "https://example.test/a.jpg", urgent: true })];
     render(<ReportReview />);
     const show = await screen.findByRole("button", { name: "Show the photo" });
     expect(screen.queryByAltText("What was reported")).toBeNull(); expect(screen.getByText("Look at this first")).toBeTruthy();
     fireEvent.click(show);
     expect(screen.getByAltText("What was reported").getAttribute("src")).toBe("https://example.test/a.jpg");
+    // The link ran out: say so, and ask for a new one.
+    open = [item({ media: "photo", mediaUrl: "https://example.test/b.jpg" })];
+    fireEvent.error(screen.getByAltText("What was reported"));
+    fireEvent.click(await screen.findByRole("button", { name: "Load it again" }));
+    expect(await screen.findByRole("button", { name: "Show the photo" })).toBeTruthy();
+  });
+
+  it("says that a photo could not be loaded", async () => {
+    open = [item({ media: "photo" })];
+    render(<ReportReview />);
+    expect(await screen.findByText("The photo could not be loaded.")).toBeTruthy();
+  });
+
+  it.each<[string, Partial<ReviewItem>, string[]]>([
+    ["a post", {}, ["It is fine", "Take it down", "Pause the account"]],
+    ["a hidden post", { up: false }, ["Keep it hidden", "Put it back", "Pause the account"]],
+    ["a person", { up: null }, ["It is fine", "Pause the account"]],
+    ["a paused person", { up: null, person: { handle: "ada", name: "Ada", active: false, you: false } }, ["Keep it paused", "Let the account back in"]],
+    ["a decided person", { up: null, decided: { action: "suspend", at: "2026-12-31T10:00:00Z" }, person: { handle: "ada", name: "Ada", active: false, you: false } }, ["Let the account back in"]],
+  ])("offers what fits %s", async (_what, over, labels) => {
+    open = [item(over)];
+    render(<ReportReview />);
+    expect([...(await screen.findByRole("article")).querySelectorAll("button")].map((b) => b.textContent)).toEqual(labels);
   });
 
   it("offers what fits: nothing about yourself, and only closing what is gone", async () => {

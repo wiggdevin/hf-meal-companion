@@ -206,8 +206,8 @@ export const saveDmPreferences = (input: {
 export const submitSafetyReport = (input: {
   targetKind: ModerationReportTargetKind; targetId: string; reason: ModerationReportReason; detail?: string;
 }) => req<{ report: ModerationReportView; duplicate: boolean }>("/api/social/reports", "prefs", "POST", input);
-export const getReports = (show: "open" | "closed") => req<ReviewList>(withQuery("/api/social/review", { show }), "search");
-export const sendDecision = (input: { targetKind: ModerationReportTargetKind; targetId: string; action: ReviewAction }) =>
+export const getReports = (show: "open" | "closed", take: number) => req<ReviewList>(withQuery("/api/social/review", { show, take }), "search");
+export const sendDecision = (input: { targetKind: ModerationReportTargetKind; targetId: string; action: ReviewAction; seen?: string }) =>
   req<{ ok: boolean }>("/api/social/review", "prefs", "POST", input);
 const waitVideo = (v: HTMLVideoElement, ev: "onloadedmetadata" | "onseeked", ms: number, run: () => void) =>
   new Promise<boolean>((resolve) => {
