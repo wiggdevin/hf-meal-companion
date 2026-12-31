@@ -5,16 +5,15 @@ import Button from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
-import { useButtonStatus } from "@/components/ui/useButtonStatus";
 import { SignInCodeForm } from "@/components/SignInCodeForm";
 import { verifyOtpCode } from "@/app/sign-in/otp";
 import { readAccountDeletionEnabled, readRunningMembership, requestAccountDeletion, type AccountDeleteOutcome } from "@/lib/account-delete-client";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { eraseDeletedAccountHere } from "@/lib/device/erase";
-import { downloadExport } from "@/lib/export-client";
 import { signInAuth } from "@/lib/sign-in-client";
 import { browserClient } from "@/lib/supabase/client";
 import { DELETED_ITEMS } from "./deleted-items";
+import DownloadAll from "./DownloadAll";
 import OnPage from "./OnPage";
 import { CAPTION } from "./settings-styles";
 
@@ -32,7 +31,6 @@ export default function DeleteAccountCard() {
   const [typed, setTyped] = useState(""), [error, setError] = useState<string | null>(null), [email, setEmail] = useState("");
   /** False with memberships switched off: then nothing about them is read or shown. */
   const [membership, setMembership] = useState(false), [running, setRunning] = useState<boolean | "unknown">("unknown");
-  const [dlFailed, setDlFailed] = useState(false), dl = useButtonStatus();
   useEffect(() => {
     if (!account) return;
     let live = true;
@@ -76,12 +74,6 @@ export default function DeleteAccountCard() {
     }
     setError(FAILURE[out] ?? FAILURE.failed!); setStage("explain");
   };
-  const download = () => {
-    if (!isCurrent(account)) { setDlFailed(true); return; }
-    setDlFailed(false);
-    void dl.run(async () => { await downloadExport(account, "meals", "", ""); await downloadExport(account, "progress", "", ""); })
-      .then((o) => { if (!o.ok) setDlFailed(true); });
-  };
   return <section aria-label="Delete account" className="flex flex-col gap-3 py-3">
     {stage === "idle" ? <div className="flex items-center justify-between gap-3">
       <p className={`m-0 min-w-0 ${CAPTION}`}>Delete your account and everything in it.</p>
@@ -95,10 +87,7 @@ export default function DeleteAccountCard() {
         title={running === true ? "Deleting your account ends your membership at once." : "If you pay for a membership, deleting your account ends it at once."}>
         It also stops further payments. Deleting does not pay anything back by itself.{" "}
         <Link href="/refunds" className="tap font-medium text-charcoal underline">Read about refunds</Link></Notice>}
-      <div className="flex flex-col gap-2">
-        <Button variant="tertiary" block status={dl.status} confirmLabel="Downloaded" onClick={download}>Download my data first</Button>
-        {dlFailed && <Notice tone="error" title="Could not download. Try again." />}
-      </div>
+      <DownloadAll account={account} />
       {stage === "reauth" ? <div className="flex flex-col gap-3">
         <p role="status" className="m-0 text-caption font-normal text-graphite">
           To keep your account safe, confirm it is you. We sent a sign-in code{email ? ` to ${email}` : ""}. Enter it to delete your account.</p>

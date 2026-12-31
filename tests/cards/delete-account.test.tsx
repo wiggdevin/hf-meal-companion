@@ -6,13 +6,15 @@ import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { findBtn } from "./_kit";
 
 const calls = vi.hoisted(() => ({ enabled: vi.fn(async () => ({ enabled: true, membership: false })), running: vi.fn(async (): Promise<boolean | "unknown"> => true),
-  request: vi.fn(async (): Promise<string> => "deleted"), erase: vi.fn(async () => "leaving"), otp: vi.fn(async () => ({ error: null })) }));
+  request: vi.fn(async (): Promise<string> => "deleted"), download: vi.fn(async () => {}), erase: vi.fn(async () => "leaving"), otp: vi.fn(async () => ({ error: null })) }));
 vi.mock("@/lib/account-delete-client", () => ({ readAccountDeletionEnabled: () => calls.enabled(), readRunningMembership: () => calls.running(), requestAccountDeletion: () => calls.request() }));
+vi.mock("@/lib/export-client", async (orig) => ({ ...(await orig<typeof import("@/lib/export-client")>()), downloadEverything: () => calls.download() }));
 vi.mock("@/lib/device/erase", () => ({ eraseDeletedAccountHere: () => calls.erase() }));
 vi.mock("@/lib/sign-in-client", async (orig) => ({ ...(await orig<typeof import("@/lib/sign-in-client")>()),
   signInAuth: () => ({ signInWithOtp: calls.otp, verifyOtp: vi.fn(), signInWithPassword: vi.fn() }) }));
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ auth: { getSession: async () => ({ data: { session: { user: { email: "a@example.test" } } } }) } }) }));
 import DeleteAccountCard from "@/components/settings/DeleteAccountCard";
+import { IncompleteExport } from "@/lib/export-client";
 
 beforeEach(() => {
   unbindAccount();
@@ -20,7 +22,7 @@ beforeEach(() => {
   calls.enabled.mockReset().mockResolvedValue({ enabled: true, membership: false });
   calls.running.mockReset().mockResolvedValue(true);
   calls.request.mockReset().mockResolvedValue("deleted");
-  calls.erase.mockClear();
+  calls.erase.mockClear(); calls.download.mockReset().mockResolvedValue(undefined);
   calls.otp.mockClear();
 });
 afterEach(cleanup);
@@ -56,6 +58,17 @@ describe("DeleteAccountCard", () => {
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "DELETE" } }); fireEvent.submit(document.querySelector("form")!);
   };
 
+  it("downloads everything first: says so only when no part is missing, and names the parts that are", async () => {
+    await open();
+    const said = () => document.querySelector("[role=status].sr-only")?.textContent, press = async () => { fireEvent.click(await findBtn("Download all my data")); await settle(); };
+    await press();
+    expect([calls.download.mock.calls.length, said(), document.querySelector(".notice")]).toEqual([1, "Downloaded", null]);
+    calls.download.mockRejectedValue(new IncompleteExport("Workouts, Weight")); await press();
+    expect([said(), warning()]).toEqual(["That did not work.", "Some parts are missing from your file."
+      + "We could not read: Workouts, Weight. The rest is in the file. Try again in a few minutes."]);
+    calls.download.mockRejectedValue(new Error("offline")); await press();
+    expect([warning(), screen.getByRole("alert").textContent]).toEqual([null, "Could not download. Try again."]);
+  });
   it("memberships off: reads no membership and says nothing about one", async () => {
     await open();
     expect([calls.running.mock.calls.length, warning(), screen.queryByRole("link")]).toEqual([0, null, null]);

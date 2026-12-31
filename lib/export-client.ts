@@ -1,5 +1,6 @@
-/** Account-scoped paginated CSV export download via `accountFetch`. */
-import { accountFetch, accountText, type AccountHandle } from "@/lib/device/account";
+/** Account-scoped export downloads via `accountFetch`: the paginated spreadsheets and the one file with everything. */
+import { APP_NAME } from "@/lib/brand";
+import { accountBlob, accountFetch, accountText, type AccountHandle } from "@/lib/device/account";
 export type ExportKind = "meals" | "progress";
 export type DownloadDeps = {
   fetchImpl?: typeof fetch;
@@ -42,12 +43,26 @@ export async function downloadExport(
   while (pages.at(-1)!.next && pages.length < MAX_EXPORT_PAGES) {
     pages.push(await fetchCsvPage(h, `${first}&${new URLSearchParams({ cursor: pages.at(-1)!.next! })}`, deps));
   }
-  const blob = new Blob([joinCsvPages(pages)], { type: "text/csv;charset=utf-8" });
+  save(new Blob([joinCsvPages(pages)], { type: "text/csv;charset=utf-8" }), `${kind}-${from || "all"}-${to || "all"}.csv`, deps);
+}
+/** The file is saved, but the server could not read all of it. `message` names the parts that are missing. */
+export class IncompleteExport extends Error {}
+/** The server names the missing parts in the last line of the file (lib/server/export-all.ts). A file that was cut off has no such line. */
+const LAST_LINE_BYTES = 6_000;
+export async function downloadEverything(h: AccountHandle, deps: DownloadDeps = {}): Promise<void> {
+  const res = await accountFetch(h, "/api/export?kind=all", {}, { fetchImpl: deps.fetchImpl });
+  if (!res.ok) throw new Error(`export failed with ${res.status}`);
+  const blob = await accountBlob(h, res), end = await blob.slice(-LAST_LINE_BYTES).text();
+  const missing = (JSON.parse(`{${end.slice(end.lastIndexOf("\n") + 1)}`) as { missing: string[] }).missing.join(", ");
+  save(blob, `${APP_NAME.toLowerCase()}-my-data.json`, deps);
+  if (missing) throw new IncompleteExport(missing);
+}
+function save(blob: Blob, name: string, deps: DownloadDeps): void {
   const url = (deps.createObjectURL ?? URL.createObjectURL)(blob);
   try {
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${kind}-${from || "all"}-${to || "all"}.csv`;
+    link.download = name;
     document.body.append(link);
     link.click();
     link.remove();
