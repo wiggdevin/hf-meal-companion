@@ -9,7 +9,7 @@ import { healthIngestBodySchema, healthIngestEnvelopeSchema } from "@/lib/health
 import { localDateOf } from "@/lib/health/daily";
 import { normalizeWorkouts } from "@/lib/health/normalize";
 import {
-  lastNightWake, presetWorkout, sleepCreateSchema, sleepFromHours, summarizeWorkouts,
+  lastNightWake, presetWorkout, quickSleepBody, sleepCreateSchema, sleepFromHours, summarizeWorkouts,
   workoutCreateSchema, workoutPatchSchema,
 } from "@/lib/health/workouts";
 import { deleteWorkout, editWorkout, fetchWorkouts, WORKOUTS_CACHE_NAME } from "@/lib/health/workouts-client";
@@ -70,6 +70,16 @@ describe("workouts contract, helpers, and caches", () => {
       lastNightWake(morningNy, TZ).toISOString(), wakeTokyo.toISOString(),
       localDateOf(sleepFromHours(8, wakeTokyo, "Asia/Tokyo", null, "req-jp").start, "Asia/Tokyo")])
       .toEqual(["2026-09-16T11:00:00.000Z", "2026-09-15", morningNy.toISOString(), "2026-09-15T22:00:00.000Z", "2026-09-15"]);
+  });
+  it("files hours typed for an earlier night under that night, on both sides of a clock change, and sends each night as its own entry", () => {
+    // New York leaves daylight time on 1 November 2026, so 7 am is 11:00Z before it and 12:00Z after.
+    const now = new Date("2026-11-03T14:00:00.000Z"), log = (evening: string | null, sent: Parameters<typeof quickSleepBody>[0] = null) => quickSleepBody(sent, 7.5, null, now, TZ, evening);
+    const [last, before, after] = [log(null), log("2026-10-30"), log("2026-10-31")];
+    expect([last, before, after].map(({ body }) => [body.start, body.end])).toEqual([["2026-11-03T06:30:00.000Z", "2026-11-03T14:00:00.000Z"],
+      ["2026-10-31T03:30:00.000Z", "2026-10-31T11:00:00.000Z"], ["2026-11-01T04:30:00.000Z", "2026-11-01T12:00:00.000Z"]]);
+    expect([log(null, last), log("2026-10-30", before)]).toEqual([last, before]);
+    expect(new Set([last, before, after, log("2026-10-30", last), log(null, before)].map(({ body }) => body.requestId)).size).toBe(5);
+    const stored = { at: last.at, body: last.body }; expect(log(null, stored)).toBe(stored); // Kept by an app version that knew only last night.
   });
   it("caches workouts and dynamic nutrition per account/window and handles errors, 409, delete, and 503", async () => {
     const a = bindAccount(A);

@@ -13,7 +13,8 @@ import ExerciseSection, { parseKcal, type ExerciseSectionProps } from "@/compone
 import SleepRecoveryCard, { hoursText, type SleepRecoveryCardProps } from "@/components/body/SleepRecoveryCard";
 import { COPY } from "@/lib/nutrition/liquid-dynamic";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
-import type { SleepNight, Workout } from "@/lib/health/workouts";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
+import type { ManualSleep, SleepNight, Workout } from "@/lib/health/workouts";
 import { expectText, jsonRes, TEST_UID } from "./_fixtures";
 
 const BASE = { kcal: 2000, protein: 140, carbs: 200, fat: 70 };
@@ -37,14 +38,14 @@ const WORKOUT: Workout = {
 const NIGHT: SleepNight = {
   date: "2026-09-14", minutes: 444, source: "oura", hrv: 45, rhr: 48, readiness: 81, manual: null,
 };
-const ok = async () => true;
+const ok = async () => true, done = async () => {};
 const card = (props: Partial<LiquidDynamicCardProps> = {}) => renderToStaticMarkup(
   <LiquidDynamicCard result={RESULT} status="ready" offline={false} fetchedAt={null}
     preferences={PREFS} saving={false} onChange={() => {}} onRetry={() => {}} {...props} />);
 const exercise = (props: Partial<ExerciseSectionProps> = {}) => renderToStaticMarkup(
   <ExerciseSection workouts={[WORKOUT]} offline={false} loading={false} onLog={ok} onDelete={ok} onRpe={ok} {...props} />);
 const sleep = (props: Partial<SleepRecoveryCardProps> = {}) => renderToStaticMarkup(
-  <SleepRecoveryCard nights={[NIGHT]} today="2026-09-15" recovery="primed" offline={false} loading={false} onLog={ok} {...props} />);
+  <SleepRecoveryCard nights={[NIGHT]} today="2026-09-15" recovery="primed" offline={false} loading={false} onSave={done} onRemove={done} onRestore={done} {...props} />);
 
 function mockLiquidFetch(opts: { shouldFail?: () => boolean; onPost?: (init?: RequestInit) => Response } = {}) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -81,7 +82,7 @@ describe("LiquidDynamicCard, ExerciseSection, and SleepRecoveryCard", () => {
   ])("LiquidDynamicCard %s", (_name, props, present, absent) => { expectText(card(props), present, absent); });
 
   it("calls a night last night only when it is the one the food is eased by", () => {
-    const typed = (date: string, minutes: number) => ({ ...NIGHT, date, minutes: null, source: null, manual: { id: date, localDate: date, start: "", end: "", minutes, quality: null, notes: null, savedAt: "" } });
+    const typed = (date: string, minutes: number) => ({ ...NIGHT, date, minutes: null, source: null, manual: { id: date, localDate: date, start: "", end: "", minutes, quality: null, notes: null, savedAt: "", rev: 1 } });
     expectText(sleep({ nights: [typed("2026-09-14", 300), typed("2026-09-13", 480)] }), ["5 h 00 m", "Last night"]);
     const older = sleep({ nights: [typed("2026-09-13", 480)] }); expectText(older, ["8 h 00 m", "Night of"]); expect(older).not.toContain("Last night ·");
     expectText(sleep({ nights: [{ ...NIGHT, date: "2026-09-15", minutes: 60 }, NIGHT] }), ["7 h 24 m"]);
@@ -106,7 +107,10 @@ describe("LiquidDynamicCard, ExerciseSection, and SleepRecoveryCard", () => {
     expectText(sleep(), [hoursText(444), "45 ms", "48 bpm", "Primed", "never lowers what you eat", "Last night · Oura"]);
     expectText(sleep({ today: "2026-09-14" }), ["Tonight so far · Oura"], ["Last night ·"]);
     expectText(sleep({ today: "2026-09-16" }), ["Night of Mon, Sep 14 · Oura"], ["Last night ·"]);
-    expectText(sleep({ offline: true }), ["Offline"], ["Log last night"]);
+    expectText(sleep(), ["Log or change a night"]); expectText(sleep({ offline: true }), ["Offline"], ["Log or change a night"]);
+    // It says nothing about a night that was not read.
+    expectText(sleep({ nights: [{ ...NIGHT, minutes: null, source: null }] }), ["Mon night to Tue morning.", "Nothing typed yet."]);
+    for (const loading of [true, false]) expectText(sleep({ nights: null, loading }), ["Mon night to Tue morning."], ["Nothing typed yet."]);
   });
 });
 
@@ -282,6 +286,109 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
         vi.setSystemTime(new Date(2026, 11, 11, h, m)); expect(new Date((await tap(6)).end)).toEqual(new Date(2026, 11, 11, h, m));
       }
     } finally { vi.useRealTimers(); }
+  });
+
+  describe("fixing a night", () => {
+    type Sent = { method: string; path: string; body: Record<string, unknown> | null };
+    const typedNight = (id: string, end: string, minutes: number, over: Partial<ManualSleep> = {}): ManualSleep =>
+      ({ id, localDate: "", start: new Date(Date.parse(end) - minutes * 60_000).toISOString(), end, minutes, quality: null, notes: null, savedAt: end, rev: 1, ...over });
+    const noNight = (date: string): SleepNight => ({ date, minutes: null, source: null, hrv: null, rhr: null, readiness: null, manual: null });
+    /** Body on Thursday 10 December 2026 at 9 am, over a server that keeps the typed nights by evening. `answer` may refuse a write. */
+    async function openBody(nights: Record<string, Partial<SleepNight>>, answer: (sent: Sent) => Response | Promise<Response> | void = () => {}) {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 10, 9) });
+      const sent: Sent[] = [], reads = { food: 0 }, told = vi.fn();
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const path = String(url);
+        if (path.includes("/api/nutrition/dynamic")) { if (path.includes("preferences")) return jsonRes(PREFS); reads.food += 1; return jsonRes(RESULT); }
+        if (!init?.method) return jsonRes({ workouts: [], nights: Array.from({ length: 8 }, (_, i) => `2026-12-${String(10 - i).padStart(2, "0")}`).map((d) => ({ ...noNight(d), ...nights[d] })) });
+        const one = { method: init.method, path, body: init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null }; sent.push(one);
+        const refused = answer(one); if (refused) return refused;
+        const [held] = Object.entries(nights).filter(([, n]) => n.manual && path.includes(n.manual.id)).map(([d]) => d);
+        if (one.method === "DELETE") { nights[held].manual = null; return new Response(null, { status: 204 }); }
+        if (one.method === "PATCH") { const m = nights[held].manual!; nights[held].manual = typedNight(m.id, m.end, Number(one.body!.minutes), { quality: one.body!.quality as number | null, rev: m.rev + 1 }); return jsonRes({ sleep: nights[held].manual }); }
+        const { start, end, requestId, quality } = one.body as { start: string; end: string; requestId: string; quality: number | null };
+        const morning = new Date(end); morning.setDate(morning.getDate() - 1);
+        const evening = `${morning.getFullYear()}-${String(morning.getMonth() + 1).padStart(2, "0")}-${String(morning.getDate()).padStart(2, "0")}`;
+        nights[evening] = { ...nights[evening], manual: typedNight(`row-${requestId}`, end, (Date.parse(end) - Date.parse(start)) / 60_000, { quality }) };
+        return jsonRes({ sleep: nights[evening].manual }, 201);
+      });
+      unbindAccount(); bindAccount(TEST_UID); window.addEventListener(BODY_CHANGED_EVENT, told); render(<LiquidBody />);
+      await screen.findByRole("group", { name: "Night" }); await act(async () => {});
+      return { sent, reads, told, tap: (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); }) };
+    }
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("takes half hours for an earlier night, then changes that entry, takes it away and brings it back, and the numbers follow each time", async () => {
+      const nights: Record<string, Partial<SleepNight>> = {}, { sent, reads, told, tap } = await openBody(nights);
+      const group = screen.getByRole("group", { name: "Night" });
+      expect([...group.children].map((c) => c.textContent)).toEqual(["Last night", "Tue", "Mon", "Sun", "Sat", "Fri", "Thu"]);
+      await tap("Night of Mon, Dec 7"); expect(screen.getByText("Mon night to Tue morning. Nothing typed yet.")).toBeTruthy();
+      await tap("6 h"); await tap("Increase Time asleep"); await tap("Good");
+      const before = reads.food; await tap("Save 6.5 h of sleep");
+      const [start, end] = [new Date(2026, 11, 8, 0, 30), new Date(2026, 11, 8, 7)].map((d) => d.toISOString());
+      expect(sent).toEqual([{ method: "POST", path: "/api/health/sleep", body: expect.objectContaining({ start, end, quality: 4 }) }]);
+      expect([screen.getByText("Mon night to Tue morning. You typed 6 h 30 m.") !== null, reads.food, told.mock.calls.length]).toEqual([true, before + 1, 1]);
+      expect(screen.getByText("Night of Mon, Dec 7 · Logged here")).toBeTruthy(); // The card above shows it too.
+      await tap("Decrease Time asleep"); await tap("Decrease Time asleep"); await tap("Save change");
+      const id = nights["2026-12-07"].manual!.id;
+      expect(sent.slice(1)).toEqual([{ method: "PATCH", path: `/api/health/sleep/${encodeURIComponent(id)}`, body: { rev: 1, minutes: 330, quality: 4, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } }]);
+      expect([screen.getByText("Mon night to Tue morning. You typed 5 h 30 m.") !== null, reads.food, told.mock.calls.length]).toEqual([true, before + 2, 2]);
+      await tap("Remove what you typed");
+      expect([sent.length, sent[2].method, sent[2].path]).toEqual([3, "DELETE", `/api/health/sleep/${encodeURIComponent(id)}?rev=2`]);
+      expect([screen.getByText("Mon night to Tue morning. Nothing typed yet.") !== null, screen.queryByRole("button", { name: "Remove what you typed" }), reads.food]).toEqual([true, null, before + 3]);
+      await tap("Undo");
+      expect(sent[3]).toEqual({ method: "POST", path: "/api/health/sleep", body: expect.objectContaining({ requestId: `undo:${id}`, end, quality: 4, start: new Date(2026, 11, 8, 1, 30).toISOString() }) });
+      expect([screen.getByText("Mon night to Tue morning. You typed 5 h 30 m.") !== null, screen.getByText("Your night is back.") !== null, reads.food, told.mock.calls.length]).toEqual([true, true, before + 4, 4]);
+    });
+
+    it("says that a measured night cannot be changed, lets go of what was typed under it, and leaves a night open when only a nap was measured", async () => {
+      const { sent, tap } = await openBody({ "2026-12-09": { minutes: 444, source: "oura", manual: typedNight("m1", "2026-12-10T12:00:00.000Z", 300) }, "2026-12-08": { minutes: 420, source: "apple_healthkit" },
+        "2026-12-07": { minutes: 50, source: "oura", nap: true }, "2026-12-06": { manual: typedNight("nap", "2026-12-07T19:00:00.000Z", 40), nap: true } });
+      const save = () => screen.queryByRole("button", { name: /^Save (.* of sleep|change)/ })?.textContent ?? null;
+      expect(screen.getByText("Wed night to Thu morning. A watch or ring measured 7 h 24 m. That counts, and you can’t change it here. You also typed 5 h 00 m.")).toBeTruthy();
+      expect([save(), screen.queryByRole("group", { name: "Hours slept" })]).toEqual([null, null]);
+      await tap("Remove what you typed"); expect(sent.map((s) => s.path)).toEqual(["/api/health/sleep/m1?rev=1"]);
+      expect(screen.getByText("Wed night to Thu morning. A watch or ring measured 7 h 24 m. That counts, and you can’t change it here.")).toBeTruthy();
+      await tap("Night of Tue, Dec 8"); expect([save(), screen.queryByRole("button", { name: "Remove what you typed" })]).toEqual([null, null]);
+      await tap("Night of Mon, Dec 7"); expect(save()).toContain("Save 7 h of sleep");
+      await tap("Night of Sun, Dec 6"); expect(screen.getByText("Sun night to Mon morning. You typed a nap of 0 h 40 m.")).toBeTruthy();
+      await tap("Save 7 h of sleep"); expect(sent.at(-1)).toMatchObject({ method: "POST", body: { end: new Date(2026, 11, 7, 7).toISOString() } });
+    });
+
+    it("shows what another device made of the night when a change is refused, and keeps the hours for the next try", async () => {
+      const nights: Record<string, Partial<SleepNight>> = { "2026-12-09": { manual: typedNight("m1", "2026-12-10T12:00:00.000Z", 300) } };
+      const { sent, tap } = await openBody(nights, () => { if (sent.length > 1) return; nights["2026-12-09"].manual = typedNight("m1", "2026-12-10T12:00:00.000Z", 360, { rev: 4 }); return jsonRes({ error: "stale" }, 409); });
+      await tap("8 h"); await tap("Save change");
+      expect([screen.getByRole("alert").textContent, screen.getByText("Wed night to Thu morning. You typed 6 h 00 m.") !== null]).toEqual([expect.stringContaining("That did not save. Try again."), true]);
+      await tap("Save change"); expect(sent.map((s) => [s.body!.rev, s.body!.minutes])).toEqual([[1, 480], [4, 480]]);
+      expect([screen.getByText("Wed night to Thu morning. You typed 8 h 00 m.") !== null, screen.queryByRole("alert")]).toEqual([true, null]);
+    });
+
+    it("says that a night was saved on that night only, when the answer comes after another one was opened", async () => {
+      let arrive!: () => void; const { tap } = await openBody({}, () => new Promise((done) => { arrive = () => done(jsonRes({ sleep: {} }, 201)); }));
+      const save = () => { const b = screen.getByRole<HTMLButtonElement>("button", { name: "Save 7 h of sleep" }); return [b.dataset.status, b.disabled]; };
+      await tap("Save 7 h of sleep"); expect(save()).toEqual(["pending", true]);
+      await tap("Night of Tue, Dec 8"); expect(save()).toEqual([undefined, true]);
+      await act(async () => { arrive(); }); await waitFor(() => expect(save()).toEqual([undefined, false]));
+      await tap("Last night"); expect(save()).toEqual(["success", false]);
+    });
+
+    it("offers the way back again when Undo did not reach the server, under the same request", async () => {
+      const nights = { "2026-12-09": { manual: typedNight("m1", "2026-12-10T12:00:00.000Z", 330) } };
+      const { sent, tap } = await openBody(nights, () => { if (sent.length === 2) throw new TypeError("offline"); });
+      await tap("Remove what you typed"); await tap("Undo");
+      expect(screen.getByRole("alert").textContent).toContain("Your night did not come back.");
+      await tap("Try again"); expect(sent.slice(1).map((s) => s.body!.requestId)).toEqual(["undo:m1", "undo:m1"]);
+      expect([screen.getByText("Wed night to Thu morning. You typed 5 h 30 m.") !== null, screen.queryByRole("alert")]).toEqual([true, null]);
+    });
+
+    it("logs the night anew when the entry it sent before was removed since", async () => {
+      const nights: Record<string, Partial<SleepNight>> = {}; let answers = 0;
+      const { sent, tap } = await openBody(nights, () => { answers += 1; if (answers === 1) throw new TypeError("the answer was lost"); return answers === 2 ? jsonRes({ sleep: { removed: true } }, 201) : undefined; });
+      await tap("Save 7 h of sleep"); expect(screen.getByRole("alert").textContent).toContain("That did not save");
+      await tap("Save 7 h of sleep"); const ids = sent.map((s) => s.body!.requestId);
+      expect([ids.length, ids[1] === ids[0], ids[2] === ids[0], nights["2026-12-09"].manual?.minutes]).toEqual([3, true, false, 420]);
+    });
   });
 
   it("renders NativeAppleHealthCard hidden on web, ready actions, connected, and syncing events on iOS", async () => {

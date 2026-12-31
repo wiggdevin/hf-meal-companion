@@ -5,6 +5,7 @@ import type { Workout } from "@/lib/health/workouts";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { distanceText, UNKNOWN } from "@/lib/training/figures";
 import { summarizeWeeklyTraining, type ExerciseProgression } from "@/lib/training/insights";
+import HistoryButton from "./HistoryButton";
 import type { TrainingView } from "./store";
 import { plural, StatCell } from "./ui";
 
@@ -45,11 +46,11 @@ export default function TrainingInsights({ view, logged, unit, now }: {
       <StatCell label="Recorded energy" value={energyVal} /></dl>
     {s.progression.length > 0 && <div className="flex flex-col gap-1.5">
       <p className="m-0 text-caption text-muted">Recent progression</p>
-      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">{s.progression.map((item) => (
-        <li key={item.exercise} className="flex items-center justify-between gap-2 text-caption">
+      <ul className="m-0 flex list-none flex-col p-0">{s.progression.map((item) => (
+        <li key={item.exercise}><HistoryButton exercise={item.exercise} className="flex w-full items-center justify-between gap-2 text-caption">
           <span className="min-w-0 truncate text-charcoal">{item.exercise}</span>
           <span className="flex shrink-0 items-center gap-1.5 text-muted">
             <span className="numeral">{progressionDetail(item)}</span>
-            <Tag tone={TREND[item.direction][0]}>{TREND[item.direction][1]}</Tag></span></li>))}</ul></div>}
+            <Tag tone={TREND[item.direction][0]}>{TREND[item.direction][1]}</Tag></span></HistoryButton></li>))}</ul></div>}
   </CardFrame>;
 }

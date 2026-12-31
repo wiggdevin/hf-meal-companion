@@ -34,6 +34,7 @@ import {JadasQualityGateError, ModerationUnavailableError, moderateSocialMedia, 
 } from "@/lib/social/moderation";
 import { WEIGHT_BADGE_LABEL, WEIGHT_BADGE_MAX_AGE_DAYS } from "@/lib/social/weight-badge";
 import { citiesMatch, decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
+import { servingsOf, type RecipeCredit } from "@/lib/social/recipe";
 import {JADAS_SPECTRUM_PASS_THRESHOLD, type FlexChip, type ModerationResult, type ModerationTextKind, type PostKind,
   type SocialCircle, type SocialCommentView, type SocialMessageView, type SocialPostView, type SocialProfilePublic, type Tribe,
 } from "@/lib/social/types";
@@ -93,7 +94,7 @@ const pickUnique = <T>(xs: T[]): { match: T | null; ambiguous: boolean } =>
 export type RecipeIngredientInput = { name: string; grams?: number | null };
 export type RecipePayload = {
   title: string; kcal?: number | null; proteinG?: number | null; carbsG?: number | null; fatG?: number | null;
-  ingredients?: RecipeIngredientInput[]; steps?: string[];
+  ingredients?: RecipeIngredientInput[]; servings?: number | null; steps?: string[]; credit?: RecipeCredit | null;
 };
 export type SocialPostDbRow = {
   id: string; author_profile_id: string; kind: PostKind; caption: string; media_path: string | null; poster_path: string | null;
@@ -271,7 +272,7 @@ export async function signSocialMediaUrl(admin: SupabaseClient, path: string | n
 const MIME_BY_ENDING: ReadonlyMap<string, string> = new Map([
   ["jpg", "image/jpeg"], ["png", "image/png"], ["webp", "image/webp"], ["mp4", "video/mp4"], ["mov", "video/quicktime"], ["webm", "video/webm"],
 ]);
-const mimeOfPath = (path: string) => MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg";
+export const mimeOfPath = (path: string) => MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg";
 /** Whether the stored file is a video, going by its own ending. Refuses a stated type or kind that says otherwise. */
 function storedVideo(path: string, kind: CreatePostInput["kind"], stated: string | null | undefined): boolean {
   const type = mimeOfPath(path), isVideo = type.startsWith("video/");
@@ -974,7 +975,8 @@ export async function createPublishedPost(
       throw new HttpError(400, "media_frames_required", "Media posts require at least one image frame for safety review.");
     }
     const rp = input.recipePayload;
-    const recipeText = rp ? [rp.title, ...(rp.ingredients ?? []).map((i) => i.name), ...(rp.steps ?? [])] : [];
+    const recipeText = rp ? [rp.title, ...(rp.ingredients ?? []).map((i) => i.name), ...(rp.steps ?? []),
+      rp.credit?.name ?? "", rp.credit?.url ?? ""] : [];
     const textMod = await moderateAndAuditText(admin, {
       subjectType: "post", subjectId: postId, text: [input.caption, ...recipeText].map((s) => s.trim()).filter(Boolean).join("\n"),
       kind: "post", userId: ctx.userId,});
@@ -1198,7 +1200,8 @@ async function hasChangeLogRow(admin: SupabaseClient, userId: string, recipeId: 
 /** Saves through the sync writer: a phone learns of a recipe only from the change log that `apply_sync_op` writes. */
 export async function persistVerifiedRecipeDraft(admin: SupabaseClient, input: {
     client: SupabaseClient; userId: string; recipeId: string; name: string; items: readonly ResolvedRecipeItem[]; totalGrams: number;
-    displayNutrition: AdaptMacros; checkItemsMatch: boolean;
+    /** The items are for all servings, `displayNutrition` is for one. */
+    servings: number; displayNutrition: AdaptMacros; checkItemsMatch: boolean;
   }): Promise<RecipePersistResult> {
   const readExisting = () => readExistingRecipeDraft(
     admin, input.userId, input.recipeId, input.items, input.displayNutrition, input.checkItemsMatch,
@@ -1216,7 +1219,7 @@ export async function persistVerifiedRecipeDraft(admin: SupabaseClient, input: {
     op_id: crypto.randomUUID(), entity: "recipes", entity_id: input.recipeId, kind: existing ? "update" : "create", base_rev: existing?.rev ?? null,
     client_ts: new Date().toISOString(),
     payload: {
-      id: input.recipeId, name: input.name, servings: 1, yield_grams: input.totalGrams > 0 ? input.totalGrams : null,
+      id: input.recipeId, name: input.name, servings: input.servings, yield_grams: input.totalGrams > 0 ? input.totalGrams : null,
       items: input.items.map((it) => ({
         seq: it.seq, food_ref_id: it.foodRefId, qty: it.grams, unit: "g", grams: it.grams, state: "raw", food_revision_id: it.catalogRevisionId,
       })),
@@ -1259,6 +1262,7 @@ export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: stri
   const admission = await loadViewerAdmission(client, userId);
   const [resolvedItems, universeLookups]: [ResolvedRecipeItem[], UniverseItemLookup[]] = [[], []];
   let [p, c, f, k] = [0, 0, 0, 0];
+  const servings = servingsOf(payload);
   for (let idx = 0; idx < payload.ingredients.length; idx += 1) {
     const ing = payload.ingredients[idx];
     const name = typeof ing?.name === "string" ? ing.name.trim() : "";
@@ -1272,7 +1276,7 @@ export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: stri
       throw new HttpError(422, match.code === "avoid" || match.code === "policy" ? "recipe_policy_blocked" : "recipe_unverified",
         `${match.reason}${UNVERIFIED_SUFFIX}`);
     }
-    const s = grams / 100;
+    const s = grams / 100 / servings;
     p += match.per100g.protein * s; c += match.per100g.carbs * s; f += match.per100g.fat * s; k += match.per100g.kcal * s;
     if (match.universeId) universeLookups.push({ seq: idx, grams, universeId: match.universeId, name });
     else resolvedItems.push({ seq: idx, grams, foodRefId: match.foodRefId!, catalogRevisionId: match.catalogRevisionId });
@@ -1289,7 +1293,7 @@ export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: stri
     if (options?.removed?.includes(recipeId)) return { outcome: "conflict", reason: "deleted" };
     return persistVerifiedRecipeDraft(admin, {
       client, userId, recipeId, name: title.slice(0, 120),
-      items: resolvedItems, totalGrams: round2(resolvedItems.reduce((sum, item) => sum + item.grams, 0)),
+      items: resolvedItems, servings, totalGrams: round2(resolvedItems.reduce((sum, item) => sum + item.grams, 0)),
       displayNutrition: { kcal: round2(k), proteinG: round2(p), carbsG: round2(c), fatG: round2(f) }, checkItemsMatch: false,});
   };
   // A recipe that the member removed stays removed. Saving the meal again makes a new one.

@@ -3,6 +3,7 @@ import { evaluatePolicy, type ConstraintProfile, type PolicyEvidence } from "@/l
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { dbFood } from "@/lib/food-db";
 import { baseFoodName } from "@/lib/foods/base-name";
+import { inAvoidFamily } from "@/lib/foods/world/avoid-names";
 import { isCustomRule, matchesRule } from "@/lib/policy/custom-rules";
 import { wholeFoodNameForWording } from "@/lib/recipes/whole-food-wording";
 import { reasonFragment } from "@/lib/policy/reason-words";
@@ -44,8 +45,8 @@ export function recipeEligibility(recipe: CatalogRecipe, input: RecipeEligibilit
     if (!(ing.quantity > 0) || !ing.unit.trim() || ing.grams === null || !(ing.grams > 0)) reasons.push(reason("incomplete_ingredient", `Check the quantity for ${ing.name}.`, ing.seq));
     if (!hasCanonicalIngredientIdentity(ing)) { reasons.push(reason("unknown_identity", `Identify ${ing.name} before recommending this recipe.`, ing.seq)); continue; }
     const supplied = input.evidenceBySeq?.[ing.seq] ?? {};
-    const names = [ing.name, supplied.foodName, ing.foodDbId ? dbFood(ing.foodDbId)?.name : null].filter((n): n is string => Boolean(n)).map(baseFoodName);
-    if ((ing.foodRefId !== null && avoidRefs.has(ing.foodRefId)) || (ing.foodDbId != null && avoidDbIds.has(ing.foodDbId)) || names.some((n) => n && avoidNames.has(n))) {
+    const names = [ing.name, supplied.foodName, ing.foodDbId ? dbFood(ing.foodDbId)?.name : null].filter((n): n is string => Boolean(n));
+    if ((ing.foodRefId !== null && avoidRefs.has(ing.foodRefId)) || (ing.foodDbId != null && avoidDbIds.has(ing.foodDbId)) || inAvoidFamily(names, avoidNames)) {
       reasons.push(reason("avoid_list", `${ing.name} is on your Avoid list.`, ing.seq)); continue;
     }
     if (profile.banned_categories.length && supplied.category == null) reasons.push(reason("category_evidence", `Cannot check your category rules for ${ing.name}.`, ing.seq));

@@ -2,7 +2,7 @@
 /** Phase 9 slice 1 r2 finding 6: export fetches bind the rendered account instead of reading the shared cookie. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountChanged, bindAccount, unbindAccount } from "@/lib/device/account";
-import { downloadExport, exportHref, MAX_EXPORT_PAGES } from "@/lib/export-client";
+import { downloadEverything, downloadExport, exportHref, IncompleteExport, MAX_EXPORT_PAGES } from "@/lib/export-client";
 import { claimsOf, expectJson } from "./_helpers";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", getClaims = vi.fn();
@@ -59,6 +59,24 @@ describe("downloadExport over several CSV pages (W012, A086)", () => {
       .mockResolvedValueOnce(new Response("{}", { status: 429 })), d3 = deps(f3);
     await expect(downloadExport(bindAccount(A), "meals", "", "", d3)).rejects.toThrow(/429/);
     expect(d3.createObjectURL).not.toHaveBeenCalled();
+  });
+});
+describe("downloadEverything (client)", () => {
+  const file = (end: string) => deps(vi.fn(async () => new Response(`{"data":{\n"Workouts":[\n{"title":"Synthetic run, 5 km"}\n]\n},\n${end}`)));
+  it("saves the file, and says so with an error when a part is missing from it", async () => {
+    const whole = file('"complete":true,"missing":[]}'), part = file('"complete":false,"missing":["Workouts","Weight"]}');
+    await expect(downloadEverything(bindAccount(A), whole)).resolves.toBeUndefined();
+    expect((vi.mocked(whole.fetchImpl).mock.calls[0] as unknown as [string])[0]).toBe("/api/export?kind=all");
+    expect(JSON.parse(await savedText(whole.createObjectURL))).toMatchObject({ data: { Workouts: [{ title: "Synthetic run, 5 km" }] }, complete: true });
+    const said = await downloadEverything(bindAccount(A), part).catch((e: unknown) => e);
+    expect([said instanceof IncompleteExport, (said as Error).message, part.createObjectURL.mock.calls.length]).toEqual([true, "Workouts, Weight", 1]);
+  });
+  it("saves nothing when the file was cut off, was refused, or belongs to an account that left", async () => {
+    const refused = deps(vi.fn(async () => new Response("{}", { status: 429 }))), all = [file(""), file('"complete":tr'), file("}"), refused];
+    for (const d of all) await expect(downloadEverything(bindAccount(A), d)).rejects.not.toBeInstanceOf(IncompleteExport);
+    const late = deps(vi.fn(async () => { const res = new Response('\n"complete":true,"missing":[]}'); bindAccount(B); return res; }));
+    await expect(downloadEverything(bindAccount(A), late)).rejects.toBeInstanceOf(AccountChanged);
+    expect([...all, late].map((d) => d.createObjectURL.mock.calls.length)).toEqual([0, 0, 0, 0, 0]);
   });
 });
 describe("GET /api/export account check", () => {

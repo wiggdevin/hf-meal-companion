@@ -4,6 +4,7 @@ import DayNutrients from "@/components/DayNutrients";
 import type { LoggedFood, Macros, ResolvedDay } from "@/lib/types";
 import type { NutrientValue } from "@/lib/nutrients/snapshot";
 
+const WOMAN = { sex: "female" as const, birthYear: 2000 };
 const ZERO: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 const dayWith = (fiber: number | null): ResolvedDay => ({
   date: "2026-09-20", dayType: "rest", isFloorDay: false, targets: null, slots: [], consumed: ZERO, waterCups: 0,
@@ -20,19 +21,20 @@ const dayWith = (fiber: number | null): ResolvedDay => ({
 
 describe("DayNutrients", () => {
   it("stays hidden on a day with nothing measured", () => {
-    expect(html(<DayNutrients day={{ ...dayWith(null), extras: [] }} />)).toBe("");
+    expect(html(<DayNutrients day={{ ...dayWith(null), extras: [] }} profile={WOMAN} />)).toBe("");
   });
   it.each([
-    ["under", 10, "Under the 20–25 g reference range"],
-    ["in band", 22, "In the 20–25 g reference range"],
-    ["over", 40, "Over the 20–25 g reference range"],
+    ["under", 24, "Under the 25 g reference"],
+    ["at", 25, "At or above the 25 g reference"],
+    ["shown as 25.0 g", 24.96, "At or above the 25 g reference"],
+    ["over", 40, "At or above the 25 g reference"],
   ])("reads a %s day off %s g of fibre", (_state, fiber, copy) => {
-    expect(html(<DayNutrients day={dayWith(fiber as number)} />)).toContain(copy as string);
+    expect(html(<DayNutrients day={dayWith(fiber as number)} profile={WOMAN} />)).toContain(copy as string);
   });
   it("reports unknown fibre without zero and counts micro coverage", () => {
-    const unknown = html(<DayNutrients day={dayWith(null)} />);
+    const unknown = html(<DayNutrients day={dayWith(null)} profile={WOMAN} />);
     expect(unknown).toContain("No fibre logged yet");
     expect(unknown).not.toContain("0 g");
-    expect(html(<DayNutrients day={dayWith(22)} />)).toMatch(/\d+ of \d+ nutrients have data today/);
+    expect(html(<DayNutrients day={dayWith(22)} profile={WOMAN} />)).toMatch(/\d+ of \d+ nutrients have data today/);
   });
 });

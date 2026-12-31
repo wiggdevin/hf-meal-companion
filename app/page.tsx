@@ -457,7 +457,7 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
             store: planStore, eligibleIds: eligibleFoodIds ?? undefined, onSelectDate: selectDate,
             body: { ...bodyRead, capability: bodyCapability } }} /></div></details>
     <DuplicateEntryCard date={viewedDate} extras={resolved.extras} feedback={todayFeedback} />
-    <DayNutrients day={resolved} accountId={currentAccountOrNull()?.userId ?? null} />
+    <DayNutrients day={resolved} profile={store.settings} accountId={currentAccountOrNull()?.userId ?? null} />
     <OnboardingInvite localState={{ firstOpenedAt: store.firstOpenedAt, onboardedAt: store.settings.onboardedAt }} now={now} />
     <TodayTour onboardedAt={store.settings.onboardedAt} />
     {elsewhere && <div className="shell"><button type="button" className="tap w-full text-left"
