@@ -3,13 +3,14 @@ import { factWords } from "@/lib/coach/fact-rules";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { tellsIllness } from "@/lib/coach/rule-told";
 import { allergenKey, namedAllergenHints } from "@/lib/policy/allergens";
+import { NAMED_ALLERGEN_FACET, NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
 import { foodNamedFacet } from "@/lib/policy/profiles/food-preference-rule";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 
 /** `profiles`: the ids of their diets and allergies. `foods`: allergies by name, and foods on the Avoid list. */
 export type Held = { profiles: readonly string[]; foods: readonly string[] };
 /** The words around a rule. A word that is not here, and that no rule holds, is something new: one line too many does no harm. */
-const AROUND = new Set(("a an the and or but so because cause since as to of from for with by in on at if when whenever after then now nowadays again also too either any all both just really very super quite severely severe deathly highly badly bad mildly mild seriously serious known new still always "
+export const AROUND: ReadonlySet<string> = new Set(("a an the and or but so because cause since as to of from for with by in on at if when whenever after then now nowadays again also too either any all both just really very super quite severely severe deathly highly badly bad mildly mild seriously serious known new still always "
   + "i we me us my our am are is be been have has had was it they that this these those which no not never dont cant cannot wont longer more anymore only ever even please thanks btw fyi hi hey yes "
   + "allergic allergy allergies intolerant intolerance intolerances sensitive sensitivity anaphylaxis anaphylactic reaction reactions react reacts epipen diagnosed diagnosis disease found out "
   + "eat eating ate drink drinking touch tolerate digest stomach handle do process take avoid avoiding quit stopped gave given up off cut cutting allowed supposed must should need want go going went gone turned become became started doing keep follow living live eater diet food foods products free tree pine brazil cow cows raw fresh whole plus "
@@ -20,7 +21,7 @@ const LEFT_OUT: readonly [diet: RegExp, words: readonly RegExp[]][] = [[/^vegan$
 /** These two are no choice. */
 const ILLNESS = /^(?:celiac|lactose_intolerance)$/;
 /** This one holds an allergy without its name, so it answers for none. */
-const NAMELESS = "allergy_other_named";
+const NAMELESS = NAMED_ALLERGY_PROFILE_ID;
 const KINDS: readonly [group: string, kind: RegExp][] = [[allergenKey("shellfish"), /^(?:crustacean|mollus[ck])/], [allergenKey("gluten"), /^wheat$/]];
 /** Each word is looked up. A message with more rules than this gets the line at once. */
 const TOLD_MAX = 600;
@@ -54,8 +55,10 @@ export function rulesHold(told: readonly string[], { profiles, foods }: Held): b
 }
 
 const NAMED = foodNamedFacet("");
+const heldName = (item: { facet: string; strength: string }): string[] => item.facet.startsWith(NAMED_ALLERGEN_FACET) ? [item.facet.slice(NAMED_ALLERGEN_FACET.length)]
+  : item.facet.startsWith(NAMED) && item.strength !== "prefer" ? [item.facet.slice(NAMED.length)] : [];
 /** What the cards of this turn ask to save. One with an empty place ("contains_allergen:<name>") says less than the person did, so it takes nothing. */
 export function heldByCards(blocks: readonly UiBlock[]): Held {
   const cards = blocks.flatMap((b) => b.kind === "dietary_profile_proposal" && !b.items.some((i) => i.facet.includes("<")) ? [b] : []);
-  return { profiles: cards.map((b) => b.profileId), foods: cards.flatMap((b) => b.items.flatMap((i) => i.facet.startsWith(NAMED) && i.strength !== "prefer" ? [i.facet.slice(NAMED.length)] : [])) };
+  return { profiles: cards.map((b) => b.profileId), foods: cards.flatMap((b) => b.items.flatMap(heldName)) };
 }

@@ -4,6 +4,7 @@
  */
 import { claimsListMark, withoutListMarkMirrors } from "@/lib/coach/list-mark-confirmation";
 import { claimsAction, type CoachAction } from "@/lib/coach/actions";
+import { withoutRename } from "@/lib/coach/actions/change-shopping-list";
 import { waitingText } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
@@ -23,11 +24,12 @@ import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { CALENDAR_READY } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
+import { allergyNames, newAllergies, ownWords, provesOthers } from "@/lib/server/coach-turn/allergy-names";
 import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
 import { reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
 import { waitingLogs } from "@/lib/coach/waiting-log";
 import { asksForPhoto, photoAnswer } from "@/lib/coach/photo-ask";
-import { honest, withoutTastes } from "@/lib/coach/learn";
+import { BELONGS_IN_RULES, honest, withoutTastes } from "@/lib/coach/learn";
 import { foodRulesTold } from "@/lib/coach/rule-told";
 import { accountFoodNames } from "@/lib/coach/memory";
 import { appendLookupSources } from "@/lib/coach/lookup-sources";
@@ -36,6 +38,7 @@ import { abortMessage, listMarkCapNotice, OUT_OF_TIME_GROUNDING, sanitiseReply, 
 import { isOpenRouterModelId } from "@/lib/ai/models";
 import { mayProposeTaste, tasteChipsCard } from "@/lib/server/coach-taste";
 import type { TasteChipsProposal } from "@/lib/coach/taste-chips-card";
+import { NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
 import { FOOD_PREFERENCE_PROFILE_ID, foodNamedFacet } from "@/lib/policy/profiles/food-preference-rule";
 import type { ProfileInstance } from "@/lib/policy/profiles/types";
 import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
@@ -64,19 +67,33 @@ import type { CoachSuggestion } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 
 const EVENTS_HELD = "I made no card for your calendar, because I could not check the foods in it against your food rules.";
-/** What they wrote can bring a card for a new food rule. That one has a Confirm of its own, and is no action. */
-export const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null;
+/** Under a card with names: a food that no list here knows is not on it, and neither is a diet. */
+export const CHECK_THE_CARD = "Check that the card has all you told me. What is missing belongs in your food rules.";
+/** The reply said "tap Confirm" twice, and there is no such card: the allergy is saved already or is somebody else's, or the change never came.
+ *  It does not say that nothing changed: a note can be saved beside it, and an older card can still wait. */
+export const nothingToConfirm = (message: string): string =>
+  `There is no new card to confirm. ${/\b(?:all?erg|intoleran|c(?:o)?eliac)/i.test(message) ? "Your own allergies belong in your food rules, and you can change them there." : "Tell me once more what you want to change."}`;
+/** Can what they wrote bring a card for a new food rule? */
+const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null || allergyNames(text).length > 0;
+/** Does it bring one? That card has a Confirm of its own, and is no action. */
+export const proposes = async ({ profileInstances, profile }: Pick<TurnKit, "profileInstances" | "profile">, text: string): Promise<boolean> =>
+  mayPropose(text) && validatedBlocks(await proposalBlock(profileInstances, profile?.avoid_allergens ?? [], text, () => "card").catch(() => null)).length > 0;
 
-async function proposalBlock(instances: readonly ProfileInstance[], text: string, newId: () => string): Promise<UiBlock | null> {
+async function proposalBlock(instances: readonly ProfileInstance[], allergens: readonly string[], message: string, newId: () => string): Promise<UiBlock | null> {
   const [{ proposeProfileFromMessage }, hydrate] = await Promise.all([
     import("@/lib/coach/profile-propose"), import("@/lib/coach/blocks/hydrate-dietary-profile"),
   ]);
-  const proposal = detectProfileCandidates(text).length > 0 ? proposeProfileFromMessage(text, instances) : null;
-  const catalogCard = proposal ? hydrate.hydrateDietaryProfileProposal(newId(), proposal) : null;
-  // Unfilled template facets ("contains_ingredient:<name>") say less than the food the user named.
-  if (catalogCard && !catalogCard.items.some((item) => item.facet.includes("<"))) return catalogCard;
+  const text = ownWords(message), proposal = detectProfileCandidates(text).length > 0 ? proposeProfileFromMessage(text, instances) : null;
+  const told = allergyNames(text), names = newAllergies(text, { profiles: instances.map((i) => i.profileId), foods: allergens });
+  // One allergy that has a profile keeps that card. The profile holds one food, so two or more go on the card with names.
+  const covered = proposal !== null && names.length > 0 && newAllergies(text, { profiles: [proposal.id], foods: allergens }).length === 0;
+  if (names.length && !covered) return hydrate.hydrateNamedAllergies(newId(), names, names.filter((name) => !provesOthers(name)));
+  if (told.length && !names.length && proposal?.id.startsWith("allergy_")) return null;
+  // An empty place ("contains_ingredient:<name>") is no rule: saved, it would leave every food unchecked.
+  const items = proposal?.items.filter((item) => !item.facet.includes("<")) ?? [];
+  if (proposal && items.length) return hydrate.hydrateDietaryProfileProposal(newId(), { ...proposal, items });
   const pref = detectFoodPreference(text);
-  if (!pref) return catalogCard;
+  if (!pref) return null;
   const facet = foodNamedFacet(pref.foodName);
   const stated = instances.find((i) => i.profileId === FOOD_PREFERENCE_PROFILE_ID)?.rules
     .some((r) => r.facet === facet && r.strength === pref.strength);
@@ -92,7 +109,7 @@ export async function modelReply(
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
   let { draft, composed, blocks, actions } = state;
   const said = step.kind === "final" ? sanitiseReply(step.text) : null;
-  let text = claimWithoutAction ? step.kind === "final" && !claimsLog(step.text) && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : step.kind === "final" && claimsRuns(sanitiseReply(step.text)) ? RUNS_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
+  let text = claimWithoutAction ? state.noSuchCard && step.kind === "final" && !claimsLog(step.text) ? nothingToConfirm(turn.question) : step.kind === "final" && !claimsLog(step.text) && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : step.kind === "final" && claimsRuns(sanitiseReply(step.text)) ? RUNS_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
     : step.kind === "final" ? withLoggedAmounts(said!, step.actions ?? [], actions) : abortMessage(step.kind === "abort" ? step.reason : "max_tool_calls");
   let scanText: string | null = !claimWithoutAction && step.kind === "final" ? text : null;
   const clarifying = !claimWithoutAction && actionClarifications.length > 0
@@ -109,15 +126,17 @@ export async function modelReply(
       const failed = new Set(verdict.failing.map((f) => normNameKey(f.name)));
       const blocked = (name: string) => !verdict.complete || failed.has(normNameKey(name));
       named = named.filter((card) => !blocked(card.name));
+      const dropped = shoppingItemNames(actions.filter((a) => a.kind === "add_to_shopping_list")).filter(blocked);
+      const kept = actions.flatMap((a) => (a.kind === "change_shopping_list" ? a.lines.flatMap((l) => (l.rename && blocked(l.rename) ? [`${l.name} to ${l.rename}`] : [])) : []));
       actions = actions.flatMap((a): typeof actions => {
+        if (a.kind === "change_shopping_list") { const lines = a.lines.flatMap((l) => (l.rename && blocked(l.rename) ? withoutRename(l) : [l])); return lines.length ? [{ ...a, lines }] : []; }
         if (a.kind !== "add_to_shopping_list") return [a];
         const names = a.names.filter((n) => !blocked(n));
         return names.length ? [{ ...a, names }] : [];
       });
-      const dropped = items.filter(blocked);
-      if (dropped.length) {
-        shoppingNotice = `I did not add ${dropped.join(", ")} to your shopping list: I could not confirm ${dropped.length === 1 ? "it fits" : "they fit"} your food rules.`;
-      }
+      const unsure = (n: number) => `I could not confirm ${n === 1 ? "it fits" : "they fit"} your food rules.`;
+      shoppingNotice = [...(dropped.length ? [`I did not add ${dropped.join(", ")} to your shopping list: ${unsure(dropped.length)}`] : []),
+        ...(kept.length ? [`I did not rename ${kept.join(" or ")}: ${unsure(kept.length)}`] : [])].join(" ") || null;
     }
   }
 
@@ -140,7 +159,7 @@ export async function modelReply(
   // "I hate goblet squats, swap them" is about a workout: no food rule comes of it.
   const forPlan = step.kind === "final" && step.actions?.some(changesPlan);
   if (!blocks.length && !groundingLate && !forPlan && mayPropose(turn.question)) {
-    try { const p = await proposalBlock(profileInstances, turn.question, newId); if (p) blocks = validatedBlocks(p); }
+    try { const p = await proposalBlock(profileInstances, profile?.avoid_allergens ?? [], turn.question, newId); if (p) blocks = validatedBlocks(p); }
     catch (error) { console.error("dietary profile proposal failed", { error: errMsg(error) }); }
   }
 
@@ -284,6 +303,7 @@ export async function modelReply(
     foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
   });
   content = waitingText(honest(content, learned, { message: words, acted: actions.length > 0, card: tasteCard, ruled }), actions);
+  if (!ruled && asked.profiles.includes(NAMED_ALLERGY_PROFILE_ID)) content = `${content.replace(BELONGS_IN_RULES, "").trim()}\n\n${CHECK_THE_CARD}`.trim();
   const rules = state.rules !== undefined || !composed.length ? state.rules
     : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,
       now: turn.now, deadlineAt: turn.replyDeadlineAt, judge: async () => undefined, cards: composed })).rules;

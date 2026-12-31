@@ -42,12 +42,14 @@ import { besideCalendar, CALENDAR_READY, calendarCorrection, calendarLine, doubt
 import { claimsPlanChange, hasWorkout, mayMeanThePlan } from "@/lib/server/coach-turn/plan-claim";
 import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
 import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, withoutBuying } from "@/lib/server/coach-turn/buy-claim";
-import { mayPropose } from "@/lib/server/coach-turn/reply";
+import { proposes } from "@/lib/server/coach-turn/reply";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
+/** Not "the action in `actions`" alone: that asks for a mark on their own Avoid list where somebody else has the allergy. */
+const NO_CARD_CORRECTION = "SYSTEM: Your reply says to tap Confirm, but no card with that button comes with it. If they asked for a change of their own, reply again with the action in `actions`. If not, reply again without a word about a card. The allergy of somebody else is no rule of theirs.";
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
 /** What stopped one of these is always said: the words of a reply can claim them in more ways than a list of verbs holds. */
-const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_meal_count", "note_meal"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
+const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_meal_count", "note_meal", "change_shopping_list"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
 /** A week can lose some of its meals, and that is said too. */
 const wishes = (actions: readonly { kind: string; meals?: unknown; left?: unknown }[]) => actions.filter(mustSay)
   .reduce((n, { meals, left }) => n + (Array.isArray(meals) ? meals.length + (Array.isArray(left) ? left.length : 0) : 1), 0);
@@ -136,6 +138,7 @@ export async function settleFinalStep(
       clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
       workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),
+      shopLines: async (uid) => (await import("@/lib/server/coach-shopping")).shopLinesNow(client, uid, kit.blocks.today),
       plannedMeal: async (uid, date, slot) => {
         const day = context?.day.date === date ? context.day : await (await import("@/lib/server/day-context")).buildDayContext(admin, uid, date, turn.clock.tz);
         return (await import("@/lib/server/planned-meal")).plannedMealOf(day, req.shownDay, slot);
@@ -202,14 +205,16 @@ export async function settleFinalStep(
   const claimed = withoutMemoryClaims(reply, learned, turn.question);
   const verdict = !actions.length && !recipeWidget && claimed.trim()
     ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply: claimed, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
-  const noSuchCard = promisesCard(claimed, env.lastCoachMessage ?? null) && !mayPropose(turn.question);
+  // One card fits under a reply, so beside another one no card for a food rule comes.
+  const noSuchCard = promisesCard(claimed, env.lastCoachMessage ?? null) && !state.blocks.some((b) => b.kind === "dietary_profile_proposal") && (state.blocks.length > 0 || !(await proposes(kit, turn.question)));
+  state.noSuchCard = noSuchCard;
   const planClaimed = claimsPlanChange(claimed, turn.question, req.trainingPlan) && (!hasWorkout(claimed, turn.question) || (!state.claimCorrectionRequested && mayMeanThePlan(claimed, turn.question, req.trainingPlan)));
   const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(claimed, actions) : verdict.flagged) || noSuchCard || planClaimed);
   if (state.claimCorrectionRequested) { state.learned = learned; state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
   if (!state.actionClarifications.length && claimFlagged) {
     if (round < TURN_LIMITS.maxToolCalls) {
       state.claimCorrectionRequested = true;
-      state.transcript.push("SYSTEM: Your reply claimed an action but `actions` was empty; reply again with the same final and the action in `actions`.");
+      state.transcript.push(noSuchCard ? NO_CARD_CORRECTION : "SYSTEM: Your reply claimed an action but `actions` was empty; reply again with the same final and the action in `actions`.");
       return "retry";
     }
     state.claimWithoutAction = true;

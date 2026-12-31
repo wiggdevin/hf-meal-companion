@@ -61,6 +61,8 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a41", { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }, { slot: "meal-4", time: null }] }),
   act("a50", { kind: "note_meal", how: "add", note: "too salty", at: { date: TODAY, slot: "meal-2" }, what: "Meal 2 on Fri, Sep 18" }), act("a51", { kind: "note_meal", how: "remove", at: { entryId: ENTRY }, what: "eggs at 09:00" }),
   act("a42", { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [chicken] }, { date: "2026-09-19", slot: "meal-4", title: "Chicken & cake", items: [chicken, cake] }] }, ["cake"]),
+  act("a46", { kind: "change_shopping_list", periodId: REF1, lines: [{ lineId: REF2, name: "Whole milk", checked: true }, { lineId: REF3, name: "Bread", remove: true }, { lineId: REF1, name: "Rice", rename: "Brown rice", note: "2 bags" }] }),
+  act("a47", { kind: "change_shopping_list", periodId: REF1, lines: [{ lineId: REF2, name: "Whole milk", checked: true }] }),
   act("a43", { kind: "set_reminder", text: "Take the chicken out", time: "17:00", date: TODAY }),
   act("a44", { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 2, 3, 4, 5] }),
   act("a45", { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [0], was: STRETCH }), act("a46", { kind: "delete_reminder", reminders: [STRETCH] }),
@@ -143,6 +145,7 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("set_reminder", { entryId: STRETCH.id, weekdays: [2], stringArgs: ["Stretch", "08:00"] }), w("delete_reminder", { stringArgs: [STRETCH.id] }), w("delete_reminder", { stringArgs: ["1"] }), w("delete_reminder"),
   w("set_meal_count", { numericArgs: [5] }), w("set_meal_count", { date: TODAY, slot: "meal-1", numericArgs: [9] }), w("set_meal_count", { numericArgs: [2.5] }), w("set_meal_count"),
   w("set_reminder", { stringArgs: ["x".repeat(141), "08:00"] }), w("set_reminder", { stringArgs: ["Stretch", "5 pm"] }), w("set_reminder", { stringArgs: ["Stretch", "8"] }),
+  w("change_shopping_list", { stringArgs: ["tick: milk", "remove: bread", "rename: rice > brown rice", "note: eggs >"] }), w("change_shopping_list", { stringArgs: ["got the milk", "tick: eggs"] }), w("change_shopping_list"),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -172,6 +175,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }] }, { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }, { slot: "meal-2", time: null }] }, { kind: "set_meal_times", times: [] },
   { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Eggs", items: eggs50 }] }, { kind: "plan_meals", meals: [] }, { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", items: eggs50 }] },
   { kind: "set_meal_count", count: 5 }, { kind: "set_meal_count", count: 0 },
+  { kind: "change_shopping_list", wishes: [{ does: "tick", name: "milk" }] }, { kind: "change_shopping_list", wishes: [] }, { kind: "change_shopping_list", wishes: [{ does: "buy", name: "milk" }] },
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [7] }, { kind: "set_reminder", text: "Stretch", time: "08:00", date: TODAY },
 ];
 

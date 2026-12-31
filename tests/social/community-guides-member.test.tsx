@@ -22,12 +22,14 @@ describe("the learning guides for a member", () => {
     expect(guides()).toBeNull();
   });
   it("fill a feed that has no posts yet, but not one that is still loading", async () => {
-    let answer = (_res: Response) => {};
-    mockSocialFetch({ feedGet: () => new Promise<Response>((done) => { answer = done; }) });
+    // Every request waits for this. The page can ask after the skeleton is there, or ask twice, on a slow machine.
+    let answer = () => {};
+    const waiting = new Promise<void>((done) => { answer = done; });
+    mockSocialFetch({ feedGet: async () => { await waiting; return Response.json({ items: [], nextCursor: null }); } });
     render(<CommunityWorkspace />);
     await screen.findByLabelText("Loading posts");
     expect(guides()).toBeNull();
-    answer(Response.json({ items: [], nextCursor: null }));
+    answer();
     await screen.findByText("No posts in this view yet");
     await waitFor(() => expect(guides()).toBeTruthy());
   });

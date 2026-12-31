@@ -1191,11 +1191,11 @@
       "ownerModule": "lib/shopping/repository.ts:294",
       "entryPoints": {
         "ui": "app/api/shopping/periods/[id]/lines/[lineId]/route.ts:22",
-        "dash": "none",
+        "dash": "lib/coach/actions/change-shopping-list.ts:1 -> lib/coach/apply-shopping-lines.ts:56",
         "mcp": "lib/mcp/shopping-tools.ts:45 (set_shopping_checked)",
         "native": "apple/MealCompanion/Sources/MealAPI/MealAPIClient.swift:344 (PATCH /api/shopping/periods/{id}/lines/{lineId})"
       },
-      "dashActionKinds": [],
+      "dashActionKinds": ["change_shopping_list"],
       "dashInteractiveBlocks": [],
       "mcpTools": ["set_shopping_checked"],
       "accountScopeAndAuth": "requireRecipeAccess (app/api/shopping/periods/[id]/lines/[lineId]/route.ts:22); MCP authenticateConnector + shopping:write + recipeAccessEnabled (lib/mcp/shopping-tools.ts:14,48)",
@@ -1204,10 +1204,10 @@
       "confirmation": "none",
       "idempotencyKey": "yes (lib/mcp/shopping-tools.ts:51 checks line.checked === args.checked on duplicate requestId -> 409 idempotency_conflict)",
       "revisionOrStalenessCheck": "yes (lib/mcp/shopping-tools.ts:47 expectedRevision on MCP; app/api/shopping/periods/[id]/lines/[lineId]/route.ts:14 expectedRev on HTTP)",
-      "undo": "none (reversible by toggling checked)",
+      "undo": "Dash: yes (lib/coach/apply-shopping-lines.ts:87 undoShoppingChange; a line that changed since stays); else none (reversible by toggling checked)",
       "policyOrAllergyCheckAtExecution": "none",
       "offlineBehaviour": "Requires network",
-      "existingTest": "tests/mcp/expanded.test.ts, tests/shopping/line-store-route.test.ts",
+      "existingTest": "tests/coach/shopping-lines-action.test.ts, tests/coach/shopping-lines-phone.test.ts, tests/mcp/expanded.test.ts, tests/shopping/line-store-route.test.ts",
       "authorityClass": "direct request"
     },
     {
@@ -1216,11 +1216,11 @@
       "ownerModule": "lib/shopping/repository.ts:340",
       "entryPoints": {
         "ui": "app/api/shopping/periods/[id]/lines/[lineId]/route.ts:36",
-        "dash": "none",
+        "dash": "lib/coach/actions/change-shopping-list.ts:1 -> lib/coach/apply-shopping-lines.ts:56",
         "mcp": "none",
         "native": "apple/MealCompanion/Sources/MealAPI/MealAPIClient.swift:351 (DELETE /api/shopping/periods/{id}/lines/{lineId})"
       },
-      "dashActionKinds": [],
+      "dashActionKinds": ["change_shopping_list"],
       "dashInteractiveBlocks": [],
       "mcpTools": [],
       "accountScopeAndAuth": "requireRecipeAccess (app/api/shopping/periods/[id]/lines/[lineId]/route.ts:36)",
@@ -1229,10 +1229,10 @@
       "confirmation": "none",
       "idempotencyKey": "none",
       "revisionOrStalenessCheck": "none",
-      "undo": "none",
+      "undo": "Dash: yes (lib/coach/apply-shopping-lines.ts:87 undoShoppingChange writes the old line again, once); else none",
       "policyOrAllergyCheckAtExecution": "none",
       "offlineBehaviour": "Requires network",
-      "existingTest": "tests/shopping/list-client.test.ts",
+      "existingTest": "tests/coach/shopping-lines-action.test.ts, tests/coach/shopping-lines-phone.test.ts, tests/shopping/list-client.test.ts",
       "authorityClass": "direct request"
     },
     {
