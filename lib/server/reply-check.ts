@@ -144,7 +144,8 @@ function heldMentions(input: ReplyScanInput, prose: string, failing: ReplyFailur
 /** A name that is against the account's rules by itself: it names an allergen, or something that a rule leaves out. */
 const namesRuled = (name: string, profile: ConstraintProfile, rules: AccountRules | null): boolean =>
   namedAllergenHints(name, profile.avoid_allergens).some((key) => withCrustaceanAllowance(profile.avoid_allergens).includes(key))
-  || (rules !== null && (profileMarksFor(rules, name, null).some((mark) => mark.outcome === "present") || !!dietChoiceFinding(rules.diet, { foodName: name })?.reason))
+  || (rules !== null && (profileMarksFor(rules, name, null).some((mark) => mark.outcome === "present") || !!dietChoiceFinding(rules.diet.filter((flag) => flag !== "low_fodmap"), { foodName: name })?.reason
+    || (rules.diet.includes("low_fodmap") && !!highFodmapName(name) && highFodmapIn(name).length > 0)))
   || checkItem({ foodRefId: null, name, grams: null, allergenTags: null, category: null, onEatsList: false, onAvoidList: false },
     profile, true).verdict === "blocked";
 
@@ -370,7 +371,9 @@ async function scan(input: ReplyScanInput, said: string, ports: ReplyCheckPorts,
   if (input.card && (legacyActive || rules || hasAvoid())) {
     const held = heldMentions(input, normalizeFoodText(input.card.said.join("\n")), failing);
     const found = await cardMentions(input, input.card, held.map((m) => m.name), ports, rules, failing, deadlineAt);
-    return judgeAll(input, ports, { ...found, mentions: [...held, ...found.mentions] }, failing, legacyActive || hasAvoid(), rules, deadlineAt);
+    const mentions = [...held, ...found.mentions], { said, joined, planned } = input.card;
+    if (rules?.diet.includes("low_fodmap")) failing.push(...readHighFodmap([...said, ...joined, ...planned].join("\n"), [], mentions));
+    return judgeAll(input, ports, { ...found, mentions }, failing, legacyActive || hasAvoid(), rules, deadlineAt);
   }
   const cache = new Map<string, Promise<Settled<FoodHit[]>>>();
   let searching = legacyActive || rules || hasAvoid() ? startCatalogSearch(input, ports, deadlineAt, cache) : null;

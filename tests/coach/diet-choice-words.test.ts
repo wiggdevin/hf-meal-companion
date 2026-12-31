@@ -80,6 +80,13 @@ describe("the words of the coach under a diet choice of the setup", () => {
     expect((await checked(text, actions, [])).actions).toHaveLength(1);
   });
 
+  it.each([["Which race dates do you have?", true], ["Do you wear an Apple Watch?", true], ["Is your log up to date?", true], ["Do you like garlic?", false], ["Which do you like, dates or rice?", false]])("low FODMAP keeps a card whose words only sound like a food: %s", async (question, kept) => {
+    const said = [question, "Yes", "No"], text = said.join("\n"), card = { said, choices: said.slice(1), joined: [], planned: [], avoided: [] };
+    const { content } = await liveCheck({ userId: "u1", text, named: [], draft: null, actions: [], evidence: {}, profile: EMPTY_PROFILE, card },
+      { ...replyCheckPorts(searchFoods, profileInstancesForLegacyFlags(["low_fodmap"], "2026-01-01T00:00:00Z"), ["low_fodmap"]), hasAvoidFoods: async () => false });
+    expect(content === text).toBe(kept);
+  });
+
   it("low FODMAP holds a food that nothing can tell about", async () => {
     expect(await says("Granola is a good snack.", "low_fodmap")).toMatch(/couldn’t check granola against your food rules/);
   });
@@ -106,6 +113,12 @@ describe("the high FODMAP foods in a text", () => {
     ["Ramp up slowly. Your resting pulse is 60. Do 30 squat pulses.", []], ["Pulses like lentils", ["pulses", "lentils"]],
     ["That is the cherry on top!", []], ["dried apricots and a pineapple", ["dried apricots"]], ["split pea soup", ["split pea"]],
   ])("%s", (text, names) => expect(read(text)).toEqual(names));
+
+  it.each(["Those dates look good.", "Your dates are set.", "Send me the dates and I will plan the week.", "The dates in your plan changed.", "I need the dates of your trip.", "Do you have the dates of your trip?", "Dates and times are in your log.",
+    "Add the date to your log.", "Add a date for the race and I will plan back from it.", "Do those dates work for you?", "Your Apple rings are closed.", "Apple's Health app holds your steps.", "Cherry-pick the days that work for you.",
+    "Add calf raise pulses.", "Hold it, then 10 pulses at the top.", "Do pulses for 30 seconds."])("no food in: %s", (text) => expect(read(text)).toEqual([]));
+  it.each(["Dates work well as a quick carb.", "Try a date before training.", "Blend a date into the shake.", "Snack on a date with peanut butter.", "One date has 18 g of carbs.", "Eat dates for the race.", "Chop the dates.", "Soak the dates overnight.",
+    "The dates add sweetness.", "Have the dates with yogurt.", "Pulses for lunch are cheap.", "Pulses at lunch keep you full.", "An apple's skin has fiber."])("a food in: %s", (text) => expect(read(text)).toHaveLength(1));
 
   it("reads a name", () => {
     for (const name of ["red lentils", "onion powder", "apple cider", "three bean salad", "refried beans"]) expect(highFodmapName(name)).toBeTruthy();

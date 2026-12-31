@@ -22,7 +22,7 @@ export const evEntry = (over: Partial<EvidenceByName[string]> = {}): EvidenceByN
   foodRefId: refId(1), allergenTags: [], category: [], onEatsList: true, onAvoidList: false, ...over,
 });
 export type LiveCheckInput = Parameters<typeof checkReplyLive>[0]
-  & Pick<ReplyScanInput, "userId" | "blockFoods" | "pendingActions" | "planReads" | "groundedLogged">;
+  & Pick<ReplyScanInput, "userId" | "card" | "blockFoods" | "pendingActions" | "planReads" | "groundedLogged">;
 export const liveCheck = (input: LiveCheckInput, ports: ReplyCheckPorts, budgetMs = 1_000) =>
   checkReplyLive(input, startReplyScan(input, ports, Date.now() + budgetMs));
 export const scanNow = (input: ReplyScanInput, ports: ReplyCheckPorts, budgetMs = 1_000) =>

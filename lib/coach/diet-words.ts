@@ -15,16 +15,22 @@ export function highFodmapName(name: string): string | null {
   return reason ?? (listed?.startsWith("category:") ? listed : null);
 }
 
-const EATEN = "(?:eat|eating|have|having|had|add|adding|chop|chopped|pitted|stuffed|dried|fresh|medjool)";
+const EATING = "(?:eat|eating|try|trying|blend|blending|chop|chopped|pit|pitted|soak|soaked|stuff|stuffed|roll|mash|mix|swap|use|skip|slice|snack on|snacking on|bring|pack|grab|dried|fresh|medjool)";
+const EATEN = EATING.replace(")", "|have|having|had|add|adding)"), BEFORE = "(?:(?:a|an|another|one|two|the|these|those|your|pitted|fresh) )*";
+const words = (...ways: string[]) => new RegExp(ways.join("|"), "g");
 /** Said about a phone, a day or a training, and not a food. */
 const NOT_A_FOOD: readonly RegExp[] = [
-  /\bapple (?:app|calendar|fitness|health|maps|music|pay|podcasts|store|tv|wallet|watch(?:es)?)\b/g,
-  new RegExp(`(?<!\\b${EATEN} (?:(?:a|an|another|one|the|pitted|fresh) )*)\\bdate\\b(?! (?:balls?|bars?|bites?|cake|energy|loaf|paste|pudding|squares?|sugar|syrup)\\b)`, "g"),
-  /\b(?:both|calendar|due|end|exact|new|other|race|session|start|training|travel|trip|what|which) dates\b|\bdates (?=(?:are you|did you|do you|for (?:the|your) (?:plan|race|trip)|on (?:the|your) calendar|work)\b)/g,
+  words("\\bapple(?:'s)? (?:account|app|calendar|devices?|fitness|health|id|maps|music|pay|phone|podcasts|rings|store|tv|wallet|watch(?:es)?)\\b"),
+  words(`(?<!\\b${EATEN} ${BEFORE})\\bdate\\b(?! (?:balls?|bars?|bites?|cake|energy|loaf|paste|pudding|squares?|sugar|syrup|has g)\\b)`,
+    "\\bdate (?=(?:night|for (?:the|your) (?:event|goal|plan|race|trip)|to (?:the|your) (?:calendar|log|plan))\\b)"),
+  words("\\b(?:both|calendar|due|end|exact|new|other|race|session|start|training|travel|trip|what|which) dates\\b", "\\bdates and times\\b",
+    `(?<!\\b${EATEN} ${BEFORE})\\b(?:the|these|those|your) dates\\b(?! (?:add|bring|contain|give|have|keep|make|sweeten|taste|with)\\b)`,
+    `(?<!\\b${EATING} ${BEFORE})\\bdates (?=(?:are you|did you|do you|for (?:the|your) (?:plan|race|trip)|of (?:the|your)|on (?:the|your) calendar)\\b)`,
+    "\\bdates work(?= for you\\b|$)"),
   // A ramp and a pulse are plants on a list, and a pace and a heartbeat in a sentence.
-  /(?<!\b(?:chopped|fresh|grilled|pickled|sauteed|wild) )\bramps?\b/g,
-  /\bpulse\b|\b(?:glute|lunge|mini|plank|quick|short|slow|small|squat) pulses\b|\bpulses (?=(?:at|for)\b)/g,
-  /\bthe cherry on (?:the cake|top)\b|\bspill(?:ed|ing)? the beans\b/g,
+  words("(?<!\\b(?:chopped|fresh|grilled|pickled|sauteed|wild) )\\bramps?\\b"),
+  words("\\bpulse\\b", "\\b(?:glute|lunge|mini|plank|quick|raise|short|slow|small|squat) pulses\\b", "\\bpulses (?=(?:at the (?:bottom|end|top)|for (?:each|minutes?|reps?|seconds?|the last))\\b)"),
+  words("\\bthe cherry on (?:the cake|top)\\b", "\\bcherry pick(?:ed|ing|s)?\\b", "\\bspill(?:ed|ing)? the beans\\b"),
 ];
 
 /** The high FODMAP foods that a text names, each with the shortest words that name it. */
