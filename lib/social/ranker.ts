@@ -15,6 +15,8 @@ export type CandidateBucket = "followed" | "tribe_or_circle" | "city_or_topic" |
 export type RankFeedInput = {
   viewer: RankViewerContext; candidates: readonly CandidatePost[]; nowMs: number;
   tribeFilter?: Tribe | "following" | "for_you"; cityFilter?: string; tagFilter?: string; cursor?: string; limit?: number;
+  /** A search fills its pages even when one person wrote most of the answer. "cheapest" goes by price alone. */
+  search?: "best" | "cheapest";
 };
 export type RankedSocialItem = { post: SocialPostView; score: number; bucket: CandidateBucket; isFresh: boolean };
 export type RankFeedResult = { items: SocialPostView[]; ranked: RankedSocialItem[]; nextCursor: string | null; totalEligible: number };
@@ -186,15 +188,18 @@ export function rankSocialFeed(input: RankFeedInput): RankFeedResult {
     const jitter = ageHours < FRESH_WINDOW_HOURS ? (u < 0.05 ? 0.05 : 0.01 * u) : 0;
     scored.push({ candidate, score: decayedEngagement + affinity + jitter, bucket, isFresh, createdAtMs });
   }
-  scored.sort((a, b) => b.score - a.score || b.createdAtMs - a.createdAtMs || a.candidate.post.id.localeCompare(b.candidate.post.id));
-  const maxPerAuthor = Math.max(2, Math.ceil((2 * limit) / 20)), pool = [...scored], offset = decodedCursor?.offset ?? 0;
+  const byPrice = input.search === "cheapest";
+  const price = (e: ScoredCandidate) => e.candidate.post.mealCostCents ?? Number.MAX_SAFE_INTEGER;
+  scored.sort((a, b) => (byPrice ? price(a) - price(b) : b.score - a.score) || b.createdAtMs - a.createdAtMs || a.candidate.post.id.localeCompare(b.candidate.post.id));
+  const maxPerAuthor = input.search ? limit : Math.max(2, Math.ceil((2 * limit) / 20)), offset = decodedCursor?.offset ?? 0;
+  const pool = byPrice ? scored.slice(offset) : [...scored];
   let skipped = 0, streamPrevAuthorId: string | null = null;
-  while (skipped < offset && pool.length > 0) {
+  while (!byPrice && skipped < offset && pool.length > 0) {
     const step = selectPageFromPool(pool, Math.min(limit, offset - skipped), maxPerAuthor, streamPrevAuthorId);
     if (step.selected.length === 0) break;
     skipped += step.selected.length; streamPrevAuthorId = step.lastAuthorId;
   }
-  const { selected } = selectPageFromPool(pool, limit, maxPerAuthor, decodedCursor?.tailAuthors.at(-1) ?? streamPrevAuthorId);
+  const selected = byPrice ? pool.splice(0, limit) : selectPageFromPool(pool, limit, maxPerAuthor, decodedCursor?.tailAuthors.at(-1) ?? streamPrevAuthorId).selected;
   const ranked: RankedSocialItem[] = selected.map((e) => ({ post: e.candidate.post, score: e.score, bucket: e.bucket, isFresh: e.isFresh }));
   const items = ranked.map((r) => r.post);
   const nextCursor = pool.length > 0 && items.length > 0 ? encodeCursor({
