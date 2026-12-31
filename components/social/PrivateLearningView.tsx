@@ -104,7 +104,7 @@ export default function PrivateLearningView({ eyebrow = "Private learning hub" }
               <article key={g.id} className="learning-guide-card">
                 <div className="relative">
                   <GuideArt guideId={g.id} />
-                  <div className="learning-guide-topic"><Tag tone="neutral">{g.topicLabel}</Tag></div>
+                  <div className="learning-guide-topic"><Tag tone="olive">{g.topicLabel}</Tag></div>
                 </div>
                 <div className="learning-guide-body">
                   <div className="flex flex-col gap-1">
