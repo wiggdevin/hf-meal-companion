@@ -32,18 +32,21 @@ const HEALTH_ITEMS = [
     + "(OpenRouter's \u201cdeny data collection\u201d and \u201czero data retention\u201d settings).",
 ];
 
-/** What `delete_account` and the billing and Community tables leave behind. Name no time limit: the code sets none. */
+/** What `delete_account` and the billing and Community tables leave behind. Name no time limit: the daily export is never removed. */
 const KEPT_ITEMS = [
-  "If you ever paid: the dates and amounts, the payment provider's reference numbers and the partner whose link brought you, "
+  "If you ever paid: your plan, the dates and amounts, the payment provider's reference numbers and the partner whose link brought you, "
     + "for our bookkeeping. They hold no name, email address or card number. Stripe also keeps its own record of you and your payments.",
-  "Reports other people sent about your Community profile or what you shared there, and the results of safety checks. What you shared is deleted.",
+  "Reports other people sent about your Community profile or what you shared there, what was decided, and the results of safety checks. What you shared is deleted.",
   "What somebody else already copied from you, such as a workout or a recipe they saved.",
   "If an email to you could not be delivered or was marked as spam: a scrambled form of your address, so we do not write to it again.",
+  "Copies on another phone or browser where you signed in. We can only clear the one you use to delete your account.",
+  "If you connected Oura or signed in with Google: the permission you gave there. We delete our side of it and do not cancel it there.",
+  "Lines in the log of our server that name your account by a random number.",
   "Backup copies of the database and of your photos and voice notes. We do not edit them, so your data can stay in them after you delete your account.",
 ];
 
 const Section = ({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) => (
-  <CardFrame as="section" id={id} size="md" title={title} titleAs="h2"><div className="flex flex-col gap-3">{children}</div></CardFrame>
+  <CardFrame as="section" id={id} className="scroll-mt-[calc(var(--safe-top)+16px)]" size="md" title={title} titleAs="h2"><div className="flex flex-col gap-3">{children}</div></CardFrame>
 );
 
 export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: boolean }) {
@@ -73,6 +76,7 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         The app also keeps technical records with your account: how long a step takes and on what kind of device, which
         suggestions you picked, and when an AI model was asked and what that cost.
         If you buy a membership, it keeps what you bought, your payments and which emails we sent you about it.
+        If the link of a campaign or a partner brought you, it keeps which one.
         The person who pays for a household sees part of the email address of each member, and nothing they do in the app.
       </p>
       <p className={CAPTION}>

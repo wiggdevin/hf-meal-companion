@@ -5,7 +5,7 @@ export const DELETED_ITEMS = [
   "Workouts, private routes, training plans, sleep and other health data",
   "Coach chats, what the coach remembers about you, photos and voice recordings",
   "Links with a training coach, and voice notes you recorded as one",
-  "Your Community profile, posts, photos, videos, comments and messages, and reports you sent",
+  "Your Community profile, posts, photos, videos, comments and messages, clubs you started, and reports you sent",
   "Your profile, targets, health connections, reminders and settings, and feedback you sent",
   "A chef application, from the first answer you save, and the chefs you asked about or reported",
 ];

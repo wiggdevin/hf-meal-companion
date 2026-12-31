@@ -1,11 +1,13 @@
 /** Who handles a person’s data. The privacy page shows this list. */
 export const PROCESSORS: readonly { name: string; what: string }[] = [
-  { name: "Supabase", what: "Signs you in and stores your account: logs, plans, settings, photos, videos and voice notes." },
+  { name: "Supabase", what: "Signs you in and stores your account: logs, plans, settings, photos, videos and voice notes. Its sign-in emails go out through a mail service, which sees your email address." },
   { name: "Vercel", what: "Runs the app's servers." },
-  { name: "Google Gemini", what: "Reads coach messages and what the coach looks up for them (such as sleep, weight, workouts, your shopping list or your pantry), meals you describe, what you tell the app when you set it up, voice notes, photos and plan documents, and writes the weekly review. It checks what people share and write in Community for safety. When the coach looks up a food, Gemini searches Google for its name." },
+  { name: "GitHub", what: "Only when the nightly backup is on: one of its machines copies the database and your photos and voice notes, encrypts the copy and stores it at Supabase." },
+  { name: "Google Gemini", what: "Reads coach messages and what the coach looks up for them (such as sleep, weight, workouts, your shopping list or your pantry), meals you describe, what you tell the app when you set it up (without your age and sex), voice notes, photos and plan documents, and writes the weekly review. It checks what people share and write in Community for safety. When the coach looks up a food, Gemini searches Google for its name." },
   { name: "OpenRouter", what: "Reads meals you describe, what you tell the app when you set it up (without your age and sex), photos of meals, labels and your pantry, and plan documents, and can answer the coach. It gets a voice note only when Gemini fails, and a photo of a receipt only when reading receipts is on. It passes each request to the model it names." },
   { name: "TypeSafe (Jev)", what: "Sorts short text: what a coach message asks for, your likes and dislikes, food facts, the order of suggestions, and whether a coach reply matches what it did." },
   { name: "USDA FoodData Central and Open Food Facts", what: "Receive the barcode number when you scan a product." },
+  { name: "The website of a recipe", what: "Only when you paste its link: our server opens that page. The request does not say who asks." },
   { name: "OpenStreetMap", what: "The area and country you type, and rounded coordinates, go through our server. Map tiles load straight from OpenStreetMap, which sees your IP address and the part of the map you are looking at." },
   { name: "overpass-api.de", what: "Only when you look for stores near you: finds them on the map of OpenStreetMap. It receives rounded coordinates, through our server." },
   { name: "openFDA", what: "Our server reads its public list of food recalls. Nothing about you is sent." },
