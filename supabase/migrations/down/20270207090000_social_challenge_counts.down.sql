@@ -3,6 +3,6 @@
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
-alter table social.challenge_participants drop column if exists shares_count;
+alter table social.challenge_participants drop column if exists shares_key, drop column if exists shares_count;
 alter table social.challenges drop constraint if exists challenges_target_range;
 alter table social.challenges drop column if exists target;

@@ -46,6 +46,8 @@ export type SocialMeResponse = {
   adultVerified: boolean; hasProfile: boolean; tribe: Tribe | null; socialOptedIn: boolean;
   profile: SocialProfilePublic | null; avatarUrl: string | null;
   consents: Record<FlexMetric, boolean>; badges: FlexChip[];
+  /** A health answer turns the weight badge off, so its switch is not offered. */
+  weightBadgeOff?: boolean;
 };
 export type FeedTab = "for_you" | "sweet" | "salty" | "following";
 export type PostList = "saved" | "liked" | "hidden";
@@ -135,8 +137,9 @@ export const getSocialFeed = (p: {
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
 /** Without a text, the people this member follows. */
 export const findPeople = (q: string) => req<{ people: FoundPerson[]; more: boolean }>(withQuery("/api/social/profiles", { q }), "search");
+/** `left`: the clubs that a block took the viewer out of. */
 export const actOnPerson = (handle: string, action: "follow" | "unfollow" | "block") =>
-  req<{ ok: boolean }>(`/api/social/profiles/${encodeURIComponent(handle)}`, "prefs", "POST", { action });
+  req<{ ok: boolean; left?: string[] }>(`/api/social/profiles/${encodeURIComponent(handle)}`, "prefs", "POST", { action });
 export const getBlockedPeople = () => req<{ people: BlockedPerson[] }>("/api/social/blocks", "prefs");
 export const unblockPerson = (profileId: string) => req<{ ok: boolean }>(withQuery("/api/social/blocks", { profileId }), "prefs", "DELETE");
 /** A media link lives for five minutes. Fails when the post can no longer be seen. */
@@ -218,8 +221,8 @@ export const createClubEvent = (input: ClubEventInput) => clubCreate<{ event: Cl
 export const joinClubEvent = (eventId: string) => clubAct<{ event: ClubEventView }>("join_event", { eventId });
 export const leaveClubEvent = (eventId: string) => clubAct<{ ok: boolean }>("leave_event", { eventId });
 export const cancelClubEvent = (eventId: string) => clubAct<{ event: ClubEventView }>("cancel_event", { eventId });
-export const showChallengeCount = (challengeId: string, shown: boolean) =>
-  clubAct<{ ok: boolean; shown: boolean }>("show_count", { challengeId, shown });
+export const showChallengeCount = (challengeId: string, shown: boolean, key?: string) =>
+  clubAct<{ ok: boolean; shown: boolean; showKey: string | null }>("show_count", { challengeId, shown, ...(shown && { key }) });
 export const getChallengeCounts = (challenge: string) => req<{ counts: ChallengeCount[]; more: boolean }>(withQuery("/api/social/clubs", { challenge }), "search");
 export const getDmPreferences = () => req<{ preferences: DmPreferencesView }>("/api/social/dm-preferences", "prefs");
 export const saveDmPreferences = (input: {

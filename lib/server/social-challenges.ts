@@ -1,10 +1,11 @@
 /** What people did for a challenge, counted from the workouts they logged in the app. Read each time, stored nowhere. */
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { localDateOf } from "@/lib/health/daily";
 import { HttpError } from "@/lib/server/auth";
 import { addIsoDays } from "@/lib/server/account-day";
 import { chunk, fetchAllRows } from "@/lib/server/paged-read";
-import { fail503, mustData, mustOk, pushTo, resolveVisibleProfileIdsStrict, soc, socAll, socByKeys, type OptInLookupCache } from "@/lib/server/social-store";
+import { fail503, getMutualBlockedIds, mustData, mustOk, pushTo, resolveVisibleProfileIdsStrict, soc, socAll, socByKeys, type OptInLookupCache } from "@/lib/server/social-store";
 import type { ChallengeCount, SocialChallengeView } from "@/lib/social/types";
 
 type Did = { user_id: string; start_time: string; tz: string | null; distance_m: number | string | null };
@@ -54,13 +55,15 @@ export async function withDone(admin: SupabaseClient, userId: string, challenges
 }
 
 /** The counts that other people in this challenge show, the highest first. The caller has checked that the viewer is in the club.
- *  Someone counts here while they show it, are in the club and in Community, and no block stands between them and the viewer. */
-export async function countsOfOthers(admin: SupabaseClient, viewerProfileId: string, challenge: Counted, blockedIds: ReadonlySet<string>,
+ *  Someone counts here while they show it, are in the club and in Community, and no block stands between them and the viewer. One between
+ *  them and `hosts`, who started the club and the challenge, has closed it to them: they are on their way out and cannot hide it here. */
+export async function countsOfOthers(admin: SupabaseClient, viewerProfileId: string, challenge: Counted, hosts: readonly string[], blockedIds: ReadonlySet<string>,
   optInCache: OptInLookupCache, now = new Date()): Promise<{ counts: ChallengeCount[]; more: boolean }> {
   const parts = await socAll<{ profile_id: string; shares_count: boolean; joined_at: string }>(admin, "challenge_participants", (q) =>
     q.select("profile_id,shares_count,joined_at").eq("challenge_id", challenge.id).order("profile_id"), UNREAD);
   if (!parts.some((p) => p.profile_id === viewerProfileId)) throw new HttpError(409, "not_in_challenge", "Join this challenge first.");
-  const showing = parts.filter((p) => p.shares_count === true && p.profile_id !== viewerProfileId && !blockedIds.has(p.profile_id));
+  const closed = await Promise.all([...new Set(hosts)].filter((id) => id !== viewerProfileId).map((id) => getMutualBlockedIds(admin, id)));
+  const showing = parts.filter((p) => p.shares_count === true && p.profile_id !== viewerProfileId && ![blockedIds, ...closed].some((ids) => ids.has(p.profile_id)));
   const ids = showing.map((p) => p.profile_id);
   const [visible, inClub] = await Promise.all([resolveVisibleProfileIdsStrict(admin, ids, optInCache),
     socByKeys<{ profile_id: string }>(admin, "club_members", ids, (q, b) => q.select("profile_id").eq("club_id", challenge.clubId).in("profile_id", b), UNREAD)]);
@@ -76,13 +79,16 @@ export async function countsOfOthers(admin: SupabaseClient, viewerProfileId: str
     done: countOf(challenge, byUser.get(p.user_id) ?? []) })).sort((a, b) => b.done - a.done || a.handle.localeCompare(b.handle)) };
 }
 
-/** Shows or hides the viewer's count. False when they are not in the challenge. */
-export async function saveShown(admin: SupabaseClient, viewerProfileId: string, challengeId: string, shown: boolean): Promise<boolean> {
-  const rows = await mustData(soc(admin, "challenge_participants").update({ shares_count: shown })
-    .eq("challenge_id", challengeId).eq("profile_id", viewerProfileId).select("challenge_id"), "Could not save that. Try again.");
-  return ((rows ?? []) as unknown[]).length > 0;
+export type ShownChoice = { shown: true; key: string } | { shown: false };
+/** Shows the viewer's count when `key` is still the one of their last choice, or else hides it. The answer is the next key. Null: they are
+ *  not in the challenge, or a newer choice stands. */
+export async function saveShown(admin: SupabaseClient, viewerProfileId: string, challengeId: string, choice: ShownChoice): Promise<string | null> {
+  const next = randomUUID(), mine = soc(admin, "challenge_participants").update({ shares_count: choice.shown, shares_key: next })
+    .eq("challenge_id", challengeId).eq("profile_id", viewerProfileId);
+  const rows = await mustData((choice.shown ? mine.eq("shares_key", choice.key) : mine).select("challenge_id"), "Could not save that. Try again.");
+  return ((rows ?? []) as unknown[]).length ? next : null;
 }
 /** Who comes back to Community shows no count until they turn it on again. While they were away, nobody saw it. */
 export const hideCounts = (admin: SupabaseClient, profileId: string): Promise<void> =>
-  mustOk(soc(admin, "challenge_participants").update({ shares_count: false }).eq("profile_id", profileId).eq("shares_count", true),
+  mustOk(soc(admin, "challenge_participants").update({ shares_count: false, shares_key: randomUUID() }).eq("profile_id", profileId),
     "Could not hide your challenge counts.");

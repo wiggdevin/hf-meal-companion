@@ -9,7 +9,7 @@ import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
 import { resolveClubArt } from "@/lib/social/post-art";
-import type { ChallengeMetricKind, SocialClubView } from "@/lib/social/types";
+import type { ChallengeMetricKind, SocialChallengeView, SocialClubView } from "@/lib/social/types";
 
 const initDraft = () => ({
   title: "", summary: "", metric: "sessions" as ChallengeMetricKind, target: "",
@@ -22,7 +22,7 @@ export default function ClubCard({
   club: SocialClubView; isCreator: boolean; busyId: string | null;
   onToggleClub: (c: SocialClubView) => void;
   onToggleChallenge: (clubId: string, chId: string, joined: boolean) => void;
-  onShowCount: (clubId: string, chId: string, shown: boolean) => void;
+  onShowCount: (clubId: string, ch: SocialChallengeView, shown: boolean) => void;
   onCreateChallenge: (input: ClubChallengeInput) => Promise<boolean>;
   onReportClub?: (c: SocialClubView) => void;
   /** Opens the page of the club. Without it, the card stands on that page. */
@@ -91,7 +91,7 @@ export default function ClubCard({
           <div className="flex flex-col gap-3 border-t border-hairline pt-2">
             {club.challenges.map((ch) => (
               <ChallengeRow key={ch.id} challenge={ch} canJoin={club.joined} busy={busyId !== null}
-                onToggle={() => onToggleChallenge(club.id, ch.id, ch.joined)} onShowCount={(shown) => onShowCount(club.id, ch.id, shown)}
+                onToggle={() => onToggleChallenge(club.id, ch.id, ch.joined)} onShowCount={(shown) => onShowCount(club.id, ch, shown)}
                 onSeeCount={onOpen && (() => onOpen(club))} />
             ))}
             {club.joined && <p className="m-0 text-tiny text-muted">A challenge counts the workouts you log in JADOS. Workouts from Apple Health are not counted.</p>}

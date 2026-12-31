@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { chunk, fetchAllRows, fetchByKeyChunks, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
-import { countsOfOthers, saveShown, withDone, YEAR_DAYS } from "@/lib/server/social-challenges";
+import { countsOfOthers, saveShown, type ShownChoice, withDone, YEAR_DAYS } from "@/lib/server/social-challenges";
 import { eventsOf, leaveEvents, partEvents } from "@/lib/server/social-events";
 import { listPostsBy } from "@/lib/server/social-lists";
 import {createId, createOptInCache, errCodeOf, fail404, fail503, getMutualBlockedIds, moderateAndAuditText,
@@ -20,7 +20,7 @@ type ClubMemberRow = { club_id: string; profile_id: string; role: ClubMemberRole
 type ChallengeRow = {id: string; club_id: string; title: string; summary: string; metric_kind: ChallengeMetricKind;
   starts_on: string; ends_on: string; created_by: string; is_active: boolean; created_at: string; target: number | string | null;
 };
-type ChallengeParticipantRow = { challenge_id: string; profile_id: string; joined_at: string; shares_count: boolean };
+type ChallengeParticipantRow = { challenge_id: string; profile_id: string; joined_at: string; shares_count: boolean; shares_key: string };
 type CreatorSummary = { publicProfileId: string; handle: string; displayName: string };
 const CLUB_COLS = "id,slug,name,description,focus,creator_profile_id,is_active,created_at,updated_at";
 const CHALLENGE_COLS = "id,club_id,title,summary,metric_kind,starts_on,ends_on,created_by,is_active,created_at,target";
@@ -72,7 +72,7 @@ async function hydrateClubViews(admin: SupabaseClient, clubs: readonly ClubRow[]
       "Could not load club challenges."),]);
   const rawChallenges = allChallenges.filter((ch) => !blockedIds.has(ch.created_by));
   const rawParticipants = await socChunked<ChallengeParticipantRow>(admin, "challenge_participants", rawChallenges.map((c) => c.id),
-    (q, b) => q.select("challenge_id,profile_id,joined_at,shares_count").in("challenge_id", b).order("challenge_id").order("profile_id"),
+    (q, b) => q.select("challenge_id,profile_id,joined_at,shares_count,shares_key").in("challenge_id", b).order("challenge_id").order("profile_id"),
     "Could not load challenge participants.");
   const creatorIds = [...new Set([...clubs.map((c) => c.creator_profile_id), ...rawChallenges.map((c) => c.created_by)])];
   const countOnlyIds = [...new Set([...rawMembers.map((m) => m.profile_id), ...rawParticipants.map((p) => p.profile_id)])]
@@ -95,7 +95,7 @@ async function hydrateClubViews(admin: SupabaseClient, clubs: readonly ClubRow[]
     if (!creator) continue;
     const parts = participantsByChallenge.get(ch.id) ?? [], me = parts.find((p) => p.profile_id === viewerProfileId);
     pushTo(challengesByClub, ch.club_id, { ...challengeView(ch, creator.handle, parts.length, me !== undefined),
-      ...(me && { shown: me.shares_count === true, othersShown: parts.filter((p) => p !== me && p.shares_count === true).length }) });
+      ...(me && { shown: me.shares_count === true, showKey: me.shares_key, othersShown: parts.filter((p) => p !== me && p.shares_count === true).length }) });
   }
   return clubs.flatMap((club) => {
     const creator = creators.get(club.creator_profile_id);
@@ -243,6 +243,11 @@ export async function joinClub(admin: SupabaseClient, viewerProfileId: string, c
   if (!existing) {
     await upsertMem(admin, "club_members", { club_id: clubId, profile_id: viewerProfileId, role: "member",
       joined_at: new Date().toISOString() }, "club_id,profile_id", "Could not join club.");
+    // A block that was saved since the check above has looked for this membership too early to end it.
+    if ((await getMutualBlockedIds(admin, viewerProfileId)).has(club.creator_profile_id)) {
+      await leaveClub(admin, viewerProfileId, clubId);
+      throw clubNotFound();
+    }
   }
   const found = (await hydrateClubViews(admin, [club], viewerProfileId, blockedIds, optInCache))[0];
   if (!found) throw clubNotFound();
@@ -261,11 +266,13 @@ export async function leaveClub(admin: SupabaseClient, viewerProfileId: string, 
   return { clubId };
 }
 /** After a block, each of the two is out of the other's clubs, challenges and events. Those are closed to them from then on, so they could not
- *  leave them any more, while the people inside would still see their name and what they show. */
-export async function partClubTies(admin: SupabaseClient, a: string, b: string): Promise<void> {
-  const pair = [a, b], failed = "The block is saved, but not everything could be cleaned up. Block them again.", other = (id: string) => (id === a ? b : a);
+ *  leave them any more, while the people inside would still see their name and what they show. `left` names the clubs that `viewer` left. */
+export async function partClubTies(admin: SupabaseClient, viewer: string, blocked: string): Promise<{ left: string[] }> {
+  const pair = [viewer, blocked], failed = "The block is saved, but not everything could be cleaned up. Block them again.";
+  const other = (id: string) => (id === viewer ? blocked : viewer);
+  let left: string[] = [];
   const [clubs, challenges] = await Promise.all([
-    socAll<{ id: string; creator_profile_id: string }>(admin, "clubs", (q) => q.select("id,creator_profile_id").in("creator_profile_id", pair).order("id"), failed),
+    socAll<{ id: string; name: string; creator_profile_id: string }>(admin, "clubs", (q) => q.select("id,name,creator_profile_id").in("creator_profile_id", pair).order("id"), failed),
     socAll<{ id: string; created_by: string }>(admin, "challenges", (q) => q.select("id,created_by").in("created_by", pair).order("id"), failed)]);
   for (const owner of pair) {
     for (const batch of chunk(challenges.filter((c) => c.created_by === owner).map((c) => c.id), IN_CHUNK_SIZE)) {
@@ -275,7 +282,9 @@ export async function partClubTies(admin: SupabaseClient, a: string, b: string):
     const inside = await socByKeys<{ club_id: string }>(admin, "club_members", clubs.filter((c) => c.creator_profile_id === owner).map((c) => c.id), (q, ids) =>
       q.select("club_id").in("club_id", ids).eq("profile_id", other(owner)), failed);
     for (const { club_id } of inside) await leaveClub(admin, other(owner), club_id);
+    if (owner === blocked) left = clubs.filter((c) => inside.some((m) => m.club_id === c.id)).map((c) => c.name);
   }
+  return { left };
 }
 export async function createChallenge(admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string },
   input: { clubId: string; title: string; summary?: string; metricKind: ChallengeMetricKind; startsOn: string; endsOn: string;
@@ -343,14 +352,21 @@ export async function joinChallenge(admin: SupabaseClient, viewerProfileId: stri
   return view;
 }
 /** Nothing is read after the choice is saved, so an answer always says what is saved. Hiding is possible always, also when a block or
- *  leaving the club has closed the challenge to this person. */
-export async function setCountShown(admin: SupabaseClient, viewerProfileId: string, challengeId: string, userId: string, shown: boolean): Promise<void> {
-  if (shown) await enterChallenge(admin, viewerProfileId, challengeId, userId, "Join this club first.");
-  if (!(await saveShown(admin, viewerProfileId, challengeId, shown)) && shown) throw new HttpError(409, "not_in_challenge", "Join this challenge first.");
+ *  leaving the club has closed the challenge to this person. Showing holds only while no other choice came after the one that `key` is of. */
+export async function setCountShown(admin: SupabaseClient, viewerProfileId: string, challengeId: string, userId: string, choice: ShownChoice) {
+  if (choice.shown) await enterChallenge(admin, viewerProfileId, challengeId, userId, "Join this club first.");
+  const key = await saveShown(admin, viewerProfileId, challengeId, choice);
+  if (key === null && choice.shown) {
+    const inIt = await mustData(soc(admin, "challenge_participants").select("profile_id").eq("challenge_id", challengeId)
+      .eq("profile_id", viewerProfileId).maybeSingle(), "Could not save that. Try again.");
+    throw inIt ? new HttpError(409, "count_changed", "You changed this in the meantime. Open the club again to see how it stands.")
+      : new HttpError(409, "not_in_challenge", "Join this challenge first.");
+  }
+  return { ok: true, shown: choice.shown, showKey: key };
 }
 export async function readChallengeCounts(admin: SupabaseClient, viewerProfileId: string, challengeId: string, userId: string) {
-  const { challenge, blockedIds, optInCache } = await enterChallenge(admin, viewerProfileId, challengeId, userId, "Join this club first.");
-  return countsOfOthers(admin, viewerProfileId, challengeView(challenge, "", 0, true), blockedIds, optInCache);
+  const { challenge, club, blockedIds, optInCache } = await enterChallenge(admin, viewerProfileId, challengeId, userId, "Join this club first.");
+  return countsOfOthers(admin, viewerProfileId, challengeView(challenge, "", 0, true), [club.creator_profile_id, challenge.created_by], blockedIds, optInCache);
 }
 export async function leaveChallenge(
   admin: SupabaseClient, viewerProfileId: string, challengeId: string,

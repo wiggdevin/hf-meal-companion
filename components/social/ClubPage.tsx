@@ -49,7 +49,7 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
           club={club} isCreator={viewerHandle !== null && viewerHandle === club.creatorHandle} busyId={busyId}
           onToggleClub={(c) => { void toggleClub(c).then((ok) => { if (ok) onMembership(); }); }}
           onToggleChallenge={(cId, chId, joined) => { void toggleChallenge(cId, chId, joined); }}
-          onShowCount={(cId, chId, shown) => { void showCount(cId, chId, shown); }} onCreateChallenge={createChallenge} onReportClub={onReport}
+          onShowCount={(cId, ch, shown) => { void showCount(cId, ch, shown); }} onCreateChallenge={createChallenge} onReportClub={onReport}
         />
         {club.joined && club.events !== undefined && <ClubEvents clubId={club.id} events={club.events} busy={plans.busyId !== null} error={plans.error} onErrorSeen={() => plans.setError(null)}
           onCreate={plans.createEvent} onGo={(id, going) => { void plans.toggleEvent(club.id, id, going); }} onCancel={(id) => plans.cancelEvent(club.id, id)} />}

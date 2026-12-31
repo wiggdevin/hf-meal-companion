@@ -207,7 +207,7 @@ export function createMockDb(opts: MockDbOptions = {}) {
             store[idx] = { ...store[idx], ...obj };
             outRows.push({ ...store[idx] });
           } else {
-            const next: Row = { created_at: nowIso, updated_at: nowIso, ...obj };
+            const next: Row = { created_at: nowIso, updated_at: nowIso, ...(key === "social.challenge_participants" && { shares_count: false, shares_key: crypto.randomUUID() }), ...obj };
             store.push(next);
             outRows.push({ ...next });
           }

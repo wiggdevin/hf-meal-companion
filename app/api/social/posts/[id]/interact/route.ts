@@ -23,6 +23,5 @@ export const POST = (req: Request, ctx: IdContext): Promise<Response> => socialR
   const social = await readySocial(req, auth);
   const input = await readJson(req, interactSchema, 8192);
   const done = await interactWithPost(social.admin, social.client, social, postId, input);
-  if (typeof done.blockedProfileId === "string") await partClubTies(social.admin, social.publicProfileId, done.blockedProfileId);
-  return done;
+  return typeof done.blockedProfileId === "string" ? { ...done, ...await partClubTies(social.admin, social.publicProfileId, done.blockedProfileId) } : done;
 });

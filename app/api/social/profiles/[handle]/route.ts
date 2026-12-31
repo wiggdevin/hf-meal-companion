@@ -27,6 +27,5 @@ export const POST = (req: Request, ctx: Context): Promise<Response> => socialRun
   const social = await readySocial(req, auth);
   const { action } = await readJson(req, actionSchema, 1024);
   const done = await actOnPerson(social.admin, social.publicProfileId, (await ctx.params).handle, action);
-  if (action === "block") await partClubTies(social.admin, social.publicProfileId, done.profileId);
-  return done;
+  return action === "block" ? { ...done, ...await partClubTies(social.admin, social.publicProfileId, done.profileId) } : done;
 });

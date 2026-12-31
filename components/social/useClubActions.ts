@@ -3,7 +3,7 @@ import { cancelClubEvent, createClubChallenge, createClubEvent, joinClubChalleng
   type ClubChallengeInput, type ClubEventInput } from "@/components/social/social-client";
 import type { ClubEventView, SocialChallengeView, SocialClubView } from "@/lib/social/types";
 
-const leaveCh = (ch: SocialChallengeView) => ({ ...ch, joined: false, shown: undefined, othersShown: undefined, done: undefined, participantCount: Math.max(0, ch.participantCount - 1) });
+const leaveCh = (ch: SocialChallengeView) => ({ ...ch, joined: false, shown: undefined, showKey: undefined, othersShown: undefined, done: undefined, participantCount: Math.max(0, ch.participantCount - 1) });
 
 /** What a member does with a club, in the list of clubs and on its own page. One thing at a time: `busyId` is the club or challenge that waits.
  *  `patchClub` changes the club where it is shown. `readAgain` is for a change without an answer, which can be saved all the same. */
@@ -40,11 +40,11 @@ export function useClubActions(patchClub: (id: string, fn: (c: SocialClubView) =
       patchChallenge(clubId, chId, leaveCh);
     });
 
-  const showCount = (clubId: string, chId: string, shown: boolean) =>
-    runBusy(chId, "Could not save that. Try again.", async () => {
-      const say = (now: boolean | null) => patchChallenge(clubId, chId, (x) => ({ ...x, shown: now }));
+  const showCount = (clubId: string, { id, showKey }: SocialChallengeView, shown: boolean) =>
+    runBusy(id, "Could not save that. Try again.", async () => {
+      const say = (now: Partial<SocialChallengeView>) => patchChallenge(clubId, id, (x) => ({ ...x, ...now }));
       // Without an answer it can be saved all the same, so the row must not say that nobody sees the count.
-      try { await showChallengeCount(chId, shown); say(shown); } catch (c) { say(null); throw c; }
+      try { say({ shown, showKey: (await showChallengeCount(id, shown, showKey)).showKey ?? undefined }); } catch (c) { say({ shown: null }); throw c; }
     });
 
   const patchEvent = (clubId: string, id: string, fn: (e: ClubEventView) => ClubEventView) =>

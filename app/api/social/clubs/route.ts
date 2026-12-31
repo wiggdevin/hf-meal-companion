@@ -39,7 +39,8 @@ const clubsPostSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("join_event"), eventId: uuid }),
   z.object({ action: z.literal("leave_event"), eventId: uuid }),
   z.object({ action: z.literal("cancel_event"), eventId: uuid }),
-  z.object({ action: z.literal("show_count"), challengeId: uuid, shown: z.boolean() }),
+  z.discriminatedUnion("shown", [z.object({ action: z.literal("show_count"), challengeId: uuid, shown: z.literal(false) }),
+    z.object({ action: z.literal("show_count"), challengeId: uuid, shown: z.literal(true), key: uuid })]),
 ]);
 
 export const GET = (req: Request): Promise<Response> => socialRun(async () => {
@@ -66,7 +67,7 @@ export const POST = (req: Request): Promise<Response> => socialRun(async () => {
     case "leave_club": return { ok: true, ...(await leaveClub(social.admin, social.publicProfileId, input.clubId)) };
     case "create_challenge": return socialJson({ challenge: await createChallenge(social.admin, social, input) }, { status: 201 });
     case "join_challenge": return { challenge: await joinChallenge(social.admin, social.publicProfileId, input.challengeId, social.userId) };
-    case "show_count": await setCountShown(social.admin, social.publicProfileId, input.challengeId, social.userId, input.shown); return { ok: true, shown: input.shown };
+    case "show_count": return setCountShown(social.admin, social.publicProfileId, input.challengeId, social.userId, input);
     case "create_event": return socialJson({ event: await createEvent(social.admin, social, input) }, { status: 201 });
     case "join_event": return { event: await joinEvent(social.admin, social, input.eventId) };
     case "leave_event": await leaveEvent(social.admin, social, input.eventId); return { ok: true };
