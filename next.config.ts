@@ -24,6 +24,10 @@ const nextConfig: NextConfig = {
   // Keep the development toolbar away from the phone dock and the header avatar (top-right).
   devIndicators: { position: "top-left" },
   turbopack: {
+    rules: {
+      // The phone gets the bundled food table by column, which is a quarter smaller. The server reads the JSON itself.
+      "**/lib/food-db.json": { condition: "browser", loaders: ["./scripts/build/pack-food-db.cjs"], as: "*.js" },
+    },
     resolveAlias: {
       // Parts of supabase-js that only the server uses. The browser gets a small stand-in, in development too.
       "@supabase/functions-js": { browser: "./lib/supabase/not-in-browser.ts" },

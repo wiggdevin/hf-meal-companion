@@ -69,9 +69,9 @@ export function useCoachUndo({ account, threadId, ready, reloadKey, alive, dispa
           const out = await undoCoachAction(id, null, {
             owner: account?.userId ?? null,
             onSettled: (r) => report(id, r.status === "undone"
-              ? { status: "undone", ...(r.already ? { already: true } : {}) } : { status: "failed", reason: r.reason }),
+              ? { status: "undone", reason: r.note, ...(r.already ? { already: true } : {}) } : { status: "failed", reason: r.reason }),
           });
-          return { status: "undone", ...(out?.already ? { already: true } : {}) };
+          return { status: "undone", reason: out?.note, ...(out?.already ? { already: true } : {}) };
         }, true);
       }
     } finally { inFlight.current.delete(id); }

@@ -4,7 +4,7 @@ import { browserClient } from "@/lib/supabase/client";
 import { withAccount } from "@/lib/device/account-supabase";
 import { withinBudget } from "@/lib/fetch-with-deadline";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
-import { baseRevOf, claimForUser, clearPending, confirmEntry, countAttempt, deletedFor, isDeleted, markCapped, markNeedsReconcile, readPending, readyNow, recordFor, retirePending } from "@/lib/log/pending";
+import { baseRevOf, claimForUser, clearPending, confirmEntry, countAttempt, deletedFor, isDeleted, markCapped, markNeedsReconcile, readPending, readyNow, recordFor, releasePending, retirePending } from "@/lib/log/pending";
 import { finishPendingDeletes } from "@/lib/log/delete-entry";
 import { isCommitting } from "@/lib/log/live-commits";
 import { getDay, loadStore, removeExtra } from "@/lib/store";
@@ -105,9 +105,13 @@ export async function reconcileFromServer(h: AccountHandle, entryId: string, use
   return "settled";
 }
 
-export async function retryPendingReconciles(h: AccountHandle, now: () => number = Date.now): Promise<void> {
+const REFUSED: readonly string[] = ["invalid", "stale_revision", "refused"];
+/** `all`: the person asked for it, so nothing waits for its next try. Answers how many meals the server refused. */
+export async function retryPendingReconciles(h: AccountHandle, now: () => number = Date.now, all = false): Promise<number> {
   const userId = h.userId;
-  if (!isCurrent(h)) return;
+  let refused = 0;
+  if (!isCurrent(h)) return refused;
+  if (all) await releasePending(h);
   for (const record of await readPending(h)) {
     if (record.state !== "in_flight" || (record.userId !== userId && record.userId !== null) || (await isCommitting(record.entryId))) continue;
     const row = await getRow(h, "log_entries", record.entryId).catch(() => undefined);
@@ -116,7 +120,7 @@ export async function retryPendingReconciles(h: AccountHandle, now: () => number
   }
   await finishPendingDeletes(h, await deletedFor(h, userId), now());
   for (const record of await claimForUser(h, userId)) {
-    if (!isCurrent(h)) return;
+    if (!isCurrent(h)) return refused;
     if (!(await readyNow(h, record.entryId, userId, now()))) continue;
     const outcome = await reconcileFromServer(h, record.entryId, userId);
     if (outcome === "settled" || outcome === "deleted") continue;
@@ -128,10 +132,12 @@ export async function retryPendingReconciles(h: AccountHandle, now: () => number
         const date = held.request.local_date;
         const entry = getDay(date)?.extras?.find((extra) => extra.id === held.entryId) ?? cardFromRequest(held.request, held.card);
         const { commitLogEntry } = await import("@/lib/log-commit-client");
-        await commitLogEntry(held.request, { account: h, automatic: true, optimistic: { date, entry } }).catch(() => undefined);
+        const result = await commitLogEntry(held.request, { account: h, automatic: true, optimistic: { date, entry } }).catch(() => undefined);
+        if (result && REFUSED.includes(result.status)) refused += 1;
         continue;
       }
     }
     await countAttempt(h, record.entryId, now());
   }
+  return refused;
 }
