@@ -22,7 +22,7 @@ import { rememberFoodRef, resetFoodRefCache } from "@/lib/log-client";
 import { saveExtraNote } from "@/lib/log-note-client";
 import { saveExtraTime } from "@/lib/log-time-client";
 import { TICKS_ITEM } from "@/lib/shopping/offline/ticks-item";
-import { getDay, loadStore, saveStore } from "@/lib/store";
+import { getDay, loadStore, saveStore, updateExtra } from "@/lib/store";
 import { resetSyncPasses } from "@/lib/sync/client";
 import { allOps, getMeta, putMeta, putRow } from "@/lib/sync/idb";
 import { drainOutbox } from "@/lib/sync/outbox";
@@ -32,7 +32,7 @@ import { makeFood } from "@/tests/today/_fixtures";
 type Row = Record<string, unknown>;
 type Op = { op_id: string; entity_id: string; kind: string; base_rev: number | null; payload: Row };
 /** Answers as apply_sync_op does: an op applies once, an edit only on the revision it was made on. `lose` drops the answer of a commit. */
-const server = vi.hoisted(() => ({ rows: new Map<string, Record<string, unknown>>(), seen: new Set<string>(), posts: 0, lose: false, online: true }));
+const server = vi.hoisted(() => ({ rows: new Map<string, Record<string, unknown>>(), seen: new Set<string>(), posts: 0, lose: false, online: true, unread: false }));
 const apply = (op: Op): Row => {
   const { op_id, entity_id: id, kind, payload } = op, held = server.rows.get(id), rev = Number(held?.rev ?? 0) + 1, at = new Date().toISOString();
   if (server.seen.has(op_id)) return { op_id, status: "duplicate" };
@@ -62,7 +62,7 @@ const web = (async (url: unknown, init?: RequestInit) => {
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({
   auth: { getSession: async () => ({ data: { session: null } }) },
   from: (table: string) => ({
-    select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: async () => server.online && table === "log_entries"
+    select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: async () => server.online && !server.unread && table === "log_entries"
       ? { data: server.rows.get(id) ?? null, error: null } : { data: null, error: { message: "TypeError: Failed to fetch" } } }) }),
     upsert: () => ({ select: () => ({ single: async () => ({ data: null, error: { message: "TypeError: Failed to fetch" } }) }) }),
   }),
@@ -107,10 +107,18 @@ const sentWithoutAnswer = async (full: (value: unknown, key: unknown) => boolean
   expect([onServer().length, (await readAllDeferred(h)).map((r) => r.entryId)]).toEqual([1, [id]]);
 };
 
+const refuses = (async () => Response.json({ status: "stale_revision" }, { status: 409 })) as unknown as typeof fetch;
+/** A sync brings the row of the server, and its note on the card, while the meal still waits here. */
+const pulled = async (over: Row = {}) => {
+  const row = { ...server.rows.get(id), ...over, updated_at: new Date().toISOString() } as Row;
+  server.rows.set(id, row); await putRow(h, "log_entries", id, row); updateExtra(DATE, id, { note: (row.note as string | null) ?? undefined });
+};
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
 let h: AccountHandle, id: string;
 beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory(); reopen(); resetSyncPasses();
-  Object.assign(server, { posts: 0, lose: false, online: true }); server.rows.clear(); server.seen.clear();
+  Object.assign(server, { posts: 0, lose: false, online: true, unread: false }); server.rows.clear(); server.seen.clear();
   localStorage.clear(); h = await resetTestAccount(); resetFoodRefCache(); saveStore({ ...loadStore(), days: {} });
   vi.stubGlobal("fetch", web); vi.spyOn(console, "warn").mockImplementation(() => {});
   await logLabelFood(OATS, "meal-1", new Date(2026, 10, 2, 12, 0));
@@ -159,6 +167,49 @@ it("joins the edit with a note from another phone, and sends only the last of tw
   expect(String(server.rows.get(id)?.note).split("\n").sort()).toEqual(["felt good", "from the other phone"]);
 });
 
+it.each([["cleared", "", null], ["changed", "from the other phone, and mine", "from the other phone, and mine"]])(
+  "sends a note from another phone as the person %s it on a meal that still waits", async (_name, typed, stored) => {
+    await sentWithoutAnswer();
+    await pulled({ rev: 2, note: "from the other phone" });
+    await saveExtraNote(DATE, id, typed);
+    await syncAll();
+    expect([server.rows.get(id)?.note, extras().map((e) => e.note ?? null), await allOps(h)]).toEqual([stored, [stored], []]);
+  });
+
+it("sends the newer of two notes when a refused meal is tried again", async () => {
+  await sentWithoutAnswer();
+  await saveExtraNote(DATE, id, "first try");
+  await drainDeferredPicks(h, { mint: async () => REF, fetchImpl: refuses });
+  await pulled();
+  await saveExtraNote(DATE, id, "felt good");
+  await retryDeferred(h, id);
+  await syncAll();
+  expect([server.rows.get(id)?.note, extras().map((e) => e.note)]).toEqual(["felt good", ["felt good"]]);
+});
+
+it("clears a note that went already, also when the waiting record could not be removed", async () => {
+  await sentWithoutAnswer();
+  await saveExtraNote(DATE, id, "felt good");
+  const kept = stuck();
+  await drain();
+  await saveExtraNote(DATE, id, "");
+  kept.mockRestore();
+  await syncAll();
+  expect([server.rows.get(id)?.note, extras().map((e) => e.note ?? null), await readAllDeferred(h)]).toEqual([null, [null], []]);
+});
+
+it("keeps the newer of two times when a note comes after them", async () => {
+  await sentWithoutAnswer();
+  await saveExtraTime(DATE, id, "13:30"); await tick();
+  await pulled();
+  await saveExtraTime(DATE, id, "14:45");
+  const at = extras()[0].at;
+  await drainOutbox(h, send); await tick();
+  await saveExtraNote(DATE, id, "felt good");
+  await syncAll();
+  expect([server.rows.get(id)?.eaten_at, server.rows.get(id)?.note, extras()[0].at]).toEqual([at, "felt good", at]);
+});
+
 it("lets go of a delete when the tab closed before the meal was sent", async () => {
   await takeDeferred(h, id);
   reopen();
@@ -204,7 +255,7 @@ it.each([["the delete is written", false], ["nothing can be written", true]])("d
 
 it("keeps the delete of a refused meal when an earlier send of it can have arrived", async () => {
   await sentWithoutAnswer();
-  await drainDeferredPicks(h, { mint: async () => REF, fetchImpl: (async () => Response.json({ status: "stale_revision" }, { status: 409 })) as unknown as typeof fetch });
+  await drainDeferredPicks(h, { mint: async () => REF, fetchImpl: refuses });
   expect(extras()[0].notSaved).toContain("Not saved");
   await forgetLoggedEntry(DATE, id, h);
   await syncAll();
@@ -264,4 +315,14 @@ it("does not say Synced while the delete of a synced meal is not sent", async ()
   expect((await syncNow()).syncStatus).toBe("error");
   server.online = true;
   expect([(await syncNow()).syncStatus, onServer()]).toEqual(["success", []]);
+});
+
+it("does not say Synced while nobody could check whether a deleted meal arrived", async () => {
+  await sentWithoutAnswer();
+  server.online = false; reopen(); await forgetLoggedEntry(DATE, id, h); server.online = true;
+  server.unread = true;
+  const { syncStatus, state } = await syncNow();
+  expect([syncStatus, state.pending, onServer().length]).toEqual(["error", 1, 1]);
+  server.unread = false;
+  expect([(await syncNow()).syncStatus, onServer(), await states()]).toEqual(["success", [], []]);
 });

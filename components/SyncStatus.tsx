@@ -82,10 +82,9 @@ export function listenForSyncStatusRefresh(target: EventTarget, refresh: () => v
 /** Changes this phone has not sent: queued, or a meal or a tick that is kept outside the queue. The line and the button both read this. */
 async function waitingChanges(h: AccountHandle): Promise<number> {
   const [ops, queued, waiting, records] = await Promise.all([pendingCount(h), queuedEntityIds(h, "log_entries"), deferredEntryIds(h), readPending(h)]);
-  const deleted = new Set(records.filter((r) => r.state === "deleted").map((r) => r.entryId));
-  // A request the server has not confirmed may be held by its pending record alone, and so may the delete of a meal that the server has.
-  const held = records.filter((r) => (r.userId === h.userId || r.userId === null) && (r.state === "deleted" ? r.confirmed : !r.confirmed && r.request !== undefined));
-  const meals = new Set([...waiting.filter((id) => !deleted.has(id)), ...held.map((r) => r.entryId)].filter((id) => !queued.has(id)));
+  // A request the server has not confirmed may be held by its pending record alone, and so may a delete that is not sent yet.
+  const held = records.filter((r) => (r.userId === h.userId || r.userId === null) && (r.state === "deleted" || (!r.confirmed && r.request !== undefined)));
+  const meals = new Set([...waiting, ...held.map((r) => r.entryId)].filter((id) => !queued.has(id)));
   return ops + meals.size + ticksToSend(readAccountItem(h, TICKS_ITEM));
 }
 

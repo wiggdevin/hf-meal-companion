@@ -18,15 +18,13 @@ export type DeferredPickedCommit = {
   sending?: true;
   /** The edits of the first send. Each later send carries these again, so the phone knows what the server has whichever one arrived. */
   sent?: DeferredEdits;
-  editedAt?: string;
+  /** Of the last edit, and of the last one that changed the time. */
+  editedAt?: string; movedAt?: string;
 };
 
 export const deferredKey = (entryId: string) => `${DEFERRED_KEY_PREFIX}${entryId}`;
 export const readDeferred = (h: AccountHandle, entryId: string) =>
   getMeta<DeferredPickedCommit>(h, deferredKey(entryId));
-
-/** Its next send takes an edit along. A refused entry is not sent before the person tries again. */
-export const stillWaits = (h: AccountHandle, entryId: string) => readDeferred(h, entryId).then((r) => r !== undefined && !r.refused);
 
 /** Reads and writes in one transaction, so a waiting entry removed meanwhile never comes back. False once it is gone. */
 export async function patchDeferred(h: AccountHandle, entryId: string, build: (r: DeferredPickedCommit) => DeferredPickedCommit): Promise<boolean> {
@@ -57,9 +55,11 @@ export async function takeDeferred(h: AccountHandle, entryId: string): Promise<D
 }
 
 /** The drain rebuilds a waiting entry from its record, so an edit must reach the record, not only the card. */
-export const editDeferred = (h: AccountHandle, entryId: string, edits: DeferredEdits): Promise<boolean> =>
+export function editDeferred(h: AccountHandle, entryId: string, edits: DeferredEdits): Promise<boolean> {
+  const editedAt = new Date().toISOString();
   // A time put back without its zone belongs to the zone the entry was logged in.
-  patchDeferred(h, entryId, (r) => ({ ...r, edits: { ...r.edits, ...(edits.at ? { tz: undefined } : {}), ...edits }, editedAt: new Date().toISOString() }));
+  return patchDeferred(h, entryId, (r) => ({ ...r, edits: { ...r.edits, ...(edits.at ? { tz: undefined } : {}), ...edits }, editedAt, ...(edits.at ? { movedAt: editedAt } : {}) }));
+}
 
 export async function readAllDeferred(h: AccountHandle): Promise<DeferredPickedCommit[]> {
   try {

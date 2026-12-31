@@ -107,9 +107,14 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
     const wanted = withEdits(waits?.edits), late = waits && lateEdits(req, wanted);
     if (waits && late) {
       assertCurrent(h); updateExtra(record.localDate, record.entryId, late);
-      if (!await queueLateEdits(h, req, wanted, waits.editedAt ?? waits.createdAt)) return waitLonger(h, record.entryId, now, report);
+      if (!await queueLateEdits(h, req, wanted, waits.editedAt ?? waits.createdAt, waits.movedAt)) return waitLonger(h, record.entryId, now, report);
     }
-    try { await deleteMeta(h, keyFor(record.entryId)); dropSpare(h, SPARE_SENDING, record.entryId); } catch (e) { rethrowAccountChanged(e); }
+    try { await deleteMeta(h, keyFor(record.entryId)); dropSpare(h, SPARE_SENDING, record.entryId); }
+    catch (e) {
+      rethrowAccountChanged(e);
+      // The queue has these edits now, so the next one is made on them.
+      if (waits) await patchDeferred(h, record.entryId, (r) => ({ ...r, sent: waits.edits ?? r.sent })).catch(rethrowAccountChanged);
+    }
     assertCurrent(h);
     if (removed) removeExtra(record.localDate, record.entryId);
     // A refusal that could not be saved leaves its words on the card, and the card merge keeps them.

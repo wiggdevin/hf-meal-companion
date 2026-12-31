@@ -15,13 +15,14 @@ export function lateEdits(first: LogCommitRequest, now: LogCommitRequest): Parti
 }
 
 /** Based on the revision the first send made, so a newer change from another phone is merged, not replaced. False when the outbox has no room. */
-export async function queueLateEdits(h: AccountHandle, first: LogCommitRequest, now: LogCommitRequest, editedAt: string): Promise<boolean> {
+export async function queueLateEdits(h: AccountHandle, first: LogCommitRequest, now: LogCommitRequest, editedAt: string, movedAt = editedAt): Promise<boolean> {
   try {
     await enqueue(h, {
       // The same edits keep the same id, so a second pass over them cannot write them twice.
       op_id: opIdFor(`${first.entry_id}:${editedAt}`, 1), entity: "log_entries", entity_id: first.entry_id, kind: "update", base_rev: 1,
       payload: { ...now, id: first.entry_id, note: noteOf(now) }, client_ts: editedAt, note_base: noteOf(first),
-      ...(moved(first, now) ? { base_fields: { eaten_at: first.eaten_at, local_date: first.local_date, tz: first.tz } } : {}),
+      // The time has its own stamp: a note written later must not make an old move win over a newer one.
+      ...(moved(first, now) ? { base_fields: { eaten_at: first.eaten_at, local_date: first.local_date, tz: first.tz }, field_stamps: { eaten_at: movedAt } } : {}),
     });
     return true;
   } catch (e) { rethrowAccountChanged(e); return false; }
