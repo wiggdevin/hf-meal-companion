@@ -17,6 +17,11 @@ const DESCRIPTOR = /^(?:cooked|raw|fresh|frozen|drained|peeled|boiled|baked|roas
 const COMMA = /(?!(?<=(?<![\p{L}\d.])[1-9]\d{0,2}),0\d{2}(?!\d)),/u;
 const THOUSANDS = /(?<=(?<![\p{L}\d.])[1-9]\d{0,2}),(?=0\d{2}(?!\d))/gu;
 const ITEM_BREAK = new RegExp(`(?:;|${COMMA.source})+`, "u");
+/** "1,5 kg rice" is one item, as no item is a bare "1". */
+const DECIMAL = /(?<=(?:^|[;,\n])\s*\d{1,3}),(?=\d{1,2}\s?(?:kg|kilos?|g|grams?|l|lit(?:er|re)s?|ml|cl|dl|lbs?|pounds?|oz|ounces?)\b)/giu;
+const AMOUNT_ONLY = /^(?!0)(?:(?:about|around)\s+)?(?:\d+(?:[.\/]\d+)?|an?|one|two|three|four|five|six|half(?:\s+an?)?)\s*(?:lbs?|pounds?|oz|ounces?|kgs?|kilos?|kilograms?|g|grams?|ml|l|lit(?:er|re)s?|gal|gallons?|qts?|quarts?|pints?|cups?|dozen|ct|count|cans?|tins?|bags?|box(?:es)?|bunch(?:es)?|packs?|packages?|jars?|bottles?|cartons?|loaf|loaves|heads?|pieces?|slices?)?$/i;
+/** "1 kg", "a dozen", "12": how much, and of no food. */
+export const isAmountOnly = (text: string) => AMOUNT_ONLY.test(text.trim());
 const key = (n: string) => n.trim().toLocaleLowerCase().replace(/\s+/g, " ");
 const withoutWeightNote = (b: string) => b.endsWith(RAW_WEIGHT_UNKNOWN) ? b.slice(0, -RAW_WEIGHT_UNKNOWN.length) : b;
 
@@ -30,7 +35,9 @@ export function quickAddParts(text: string): { name: string; text: string }[] {
   return text.replace(/[\s,;]*([☐☑])/g, "\n$1").split("\n").flatMap((row) => {
     const copied = ITEM_LINE.exec(row.trim());
     if (copied) { const name = tidy(readItemBody(copied[2]).name); return name ? [{ name, text: `☐ ${name}` }] : []; }
-    return row.split(ITEM_BREAK).map((p) => tidy(withoutWeightNote(p.trim()))).filter(Boolean).map((name) => ({ name, text: name }));
+    // "Oats, 1 kg" is one item: an amount belongs to the food before it.
+    return row.replace(DECIMAL, ".").split(ITEM_BREAK).map((p) => tidy(withoutWeightNote(p.trim()))).filter(Boolean).reduce<string[]>((all, name) =>
+      all.length && isAmountOnly(name) && !isAmountOnly(all[all.length - 1]) ? [...all.slice(0, -1), tidy(`${all[all.length - 1]} ${name}`)] : [...all, name], []).map((name) => ({ name, text: name }));
   });
 }
 export function planQuickAdd(text: string, existing: readonly ShoppingLine[] = []): QuickAddPlan {

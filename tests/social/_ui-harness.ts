@@ -121,6 +121,8 @@ export function mockSocialFetch(handlers: FetchHandlers = {}, defaults?: { me?: 
 
 export function setupSocialUi(userId = UI_USER_1, opts?: { ready?: boolean; after?: () => void }) {
   beforeEach(() => {
+    // jsdom has none, and a post is scrolled to in the next frame, which can come after the test.
+    Element.prototype.scrollIntoView ??= () => {};
     if (opts?.ready) {
       window.localStorage.clear();
       unbindAccount();
