@@ -11,11 +11,11 @@ import { TEST_USER } from "@/tests/helpers/account";
 const uuid = (n: number) => `${String(n).repeat(8)}-4444-4444-8444-121212121212`;
 const message = (n: number, over: Partial<SupportMessage> = {}): SupportMessage => ({ id: uuid(n), text: `Message ${n}`, at: "2027-03-01T10:00:00Z",
   kind: "unknown", urgent: false, screen: null, caseRef: null, closed: null, ...over });
-let open: SupportMessage[], closed: SupportMessage[], asked: string[], sent: unknown[], refuse: number;
+let open: SupportMessage[], closed: SupportMessage[], asked: string[], sent: unknown[], refuse: number, late: Promise<void> | undefined;
 
 beforeEach(() => {
   open = [message(1, { kind: "restricted", urgent: true }), message(2, { kind: "billing", screen: "/foods", caseRef: "case_2" })];
-  closed = [message(3, { closed: { at: "2027-03-01T12:00:00Z", by: "email" } })]; asked = []; sent = []; refuse = 0;
+  closed = [message(3, { closed: { at: "2027-03-01T12:00:00Z", by: "email" } })]; asked = []; sent = []; refuse = 0; late = undefined;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "https://app.test"), show = url.searchParams.get("show");
     if (refuse) return Response.json({ error: refuse === 404 ? "not_found" : "support_unavailable", message: "The messages could not be reached. Try again." }, { status: refuse });
@@ -29,8 +29,9 @@ beforeEach(() => {
     }
     asked = [...asked, show ?? ""];
     if (show === "count") return Response.json({ open: open.length });
-    const items = show === "closed" ? closed : open;
-    return Response.json({ items, total: items.length });
+    const all = show === "closed" ? closed : open, items = all.slice(0, Number(url.searchParams.get("take")));
+    await late;
+    return Response.json({ items, total: all.length });
   }));
   unbindAccount(); markAccountReady(bindAccount(TEST_USER));
 });
@@ -80,10 +81,29 @@ describe("the messages screen", () => {
     await screen.findAllByRole("article");
     refuse = 503;
     fireEvent.click(screen.getAllByRole("button", { name: "Done" })[0]!);
-    expect(await screen.findByRole("alert")).toBeTruthy(); expect(cards()).toHaveLength(2);
+    const alert = await screen.findByRole("alert");
+    expect(cards()).toHaveLength(2);
+    expect(document.activeElement?.contains(alert) && document.activeElement !== document.body, "a long list hides it otherwise").toBe(true);
     refuse = 0; open = [];
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("No open messages")).toBeTruthy(); expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("moves nothing while a longer list is on its way, so that no closed message comes back with it", async () => {
+    open = Array.from({ length: 40 }, (_, i) => message(i + 100));
+    const { promise, resolve } = Promise.withResolvers<void>(), done = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "Done" })[0]!;
+    render(<SupportInbox />);
+    expect(await screen.findAllByRole("article")).toHaveLength(30);
+    late = promise;
+    fireEvent.click(screen.getByRole("button", { name: "Show more of 40" }));
+    fireEvent.click(done());
+    expect([done().disabled, sent]).toEqual([true, []]);
+    await act(async () => resolve());
+    await waitFor(() => expect(cards()).toHaveLength(40));
+    fireEvent.click(done());
+    expect(await screen.findByText("Marked as done.")).toBeTruthy();
+    await waitFor(() => expect(cards()).toHaveLength(39));
+    expect(cards()[0]!.textContent).toContain("Message 101");
   });
 
   it("drops the words when the account goes", async () => {
