@@ -131,6 +131,7 @@ export const getFoods = (): Record<string, Food> => currentStore().foods;
 type SyncedFoodRow = {
   id?: unknown; name?: unknown; per_100g?: unknown; unit?: unknown; per_unit?: unknown;
   catalog_food_id?: unknown; deleted_at?: unknown; note?: unknown; updated_at?: unknown;
+  kind?: unknown; brand?: unknown; ingredients_text?: unknown; allergen_tags?: unknown;
 };
 type SyncedFoodRefRow = { id?: unknown; user_food_id?: unknown };
 type SyncedFoodPrefRow = {
@@ -167,6 +168,8 @@ function catalogLink(value: unknown): number | undefined {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) ? parsed : undefined;
 }
+const hasOwnLabel = (row: SyncedFoodRow): boolean => (typeof row.kind === "string" && row.kind !== "custom")
+  || Boolean(row.brand) || Boolean(row.ingredients_text) || (Array.isArray(row.allergen_tags) && row.allergen_tags.length > 0);
 export function foodsFromSyncRows(
   foodRows: readonly SyncedFoodRow[], prefRows: readonly SyncedFoodPrefRow[], refRows: readonly SyncedFoodRefRow[] = [],
 ): Record<string, Food> {
@@ -207,7 +210,7 @@ export function foodsFromSyncRows(
       }),
       status, noCook: pref?.no_cook === true, ...(note ? { note } : {}),
       updatedAt: typeof pref?.updated_at === "string" ? pref.updated_at : typeof row.updated_at === "string" ? row.updated_at : new Date(0).toISOString(),
-      ...(link !== undefined ? { catalogFoodId: link } : {}),
+      ...(link !== undefined ? { catalogFoodId: link } : {}), ...(hasOwnLabel(row) ? { ownLabel: true as const } : {}),
     };
   }
   return foods;
