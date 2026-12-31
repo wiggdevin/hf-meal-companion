@@ -14,6 +14,7 @@ import { FAVORITES_CHANGED_EVENT, favoritesFirst } from "@/lib/favorites";
 import { listFavorites } from "@/lib/favorites-client";
 import type { Food } from "@/lib/foods";
 import { readPrefRefCache } from "@/lib/foods/prefs-client";
+import { onFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { cachedFoodRef } from "@/lib/log-client";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
@@ -63,6 +64,16 @@ export function useFavoritesFirst(mine: Record<string, Food>): (rows: CatalogRow
   });
 }
 
+/** Grows when the food rules change: the rows on screen were judged before that, so the same words are searched again. */
+export function useRulesRound(): number {
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    const off = onFoodRulesChanged(() => setRound((n) => n + 1));
+    return () => { off(); };
+  }, []);
+  return round;
+}
+
 export default function CatalogSearch({ mine, autoFocus, onPick, maxResults, initialQuery = "" }: {
   mine: Record<string, Food>; autoFocus?: boolean; initialQuery?: string; onPick: (row: CatalogRow) => void; maxResults?: number;
 }) {
@@ -70,17 +81,19 @@ export default function CatalogSearch({ mine, autoFocus, onPick, maxResults, ini
   const [result, setResult] = useState<SearchResult>({ kind: "empty" });
   const [failed, setFailed] = useState(false);
   const controller = useMemo(() => createSearchController(), []), rankFavorites = useFavoritesFirst(mine);
-  const latest = useRef(mine);
+  const latest = useRef(mine), asked = useRef("");
   useEffect(() => { latest.current = mine; });
   useEffect(() => () => controller.cancel(), [controller]);
 
   const onChange = (next: string) => {
-    setQuery(next); setFailed(false);
+    asked.current = next; setQuery(next); setFailed(false);
     controller.search(next, { mine: latest.current }).then((r) => { if (r !== null) setResult(r); }, () => { setFailed(true); setResult({ kind: "empty" }); });
   };
   // A search that came with the screen runs once, as if it had just been typed.
   const first = useRef(onChange);
   useEffect(() => { if (initialQuery) first.current(initialQuery); }, [initialQuery]);
+  const round = useRulesRound();
+  useEffect(() => { if (round > 0 && asked.current.trim()) first.current(asked.current); }, [round]);
   const rows = rankFavorites(toRows(result));
 
   return (

@@ -27,6 +27,8 @@ export const favorRefusedLine = (name: string): string =>
 const GOAL = { lose_fat: "fat loss", recomp: "recomposition", maintain: "maintenance", gain_muscle: "muscle gain" } as const;
 const ALSO: Partial<Record<string, string>> = { heightCm: "height", weightKg: "weight", birthYear: "birth year", sex: "sex", bodyFatPct: "body fat",
   trainingWeekdays: "training days", weightUnit: "weight unit", heightUnit: "height unit" };
+/** What a change of the profile touches, in words, without the goal and the activity. */
+export const profileParts = (a: Extract<CoachAction, { kind: "update_profile" }>): string[] => Object.keys(a).flatMap((k) => ALSO[k] ?? []);
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** What the card proposes, where the title of a saved change does not say it. */
 export function proposalTitle(a: CoachAction): string | null {
@@ -53,7 +55,7 @@ export function proposalLines(action: CoachAction, settings?: Pick<Settings, "ac
   }
   if (action.kind === "set_targets") return targetsNow(settings);
   if (action.kind === "update_profile") {
-    const also = Object.keys(action).flatMap((k) => ALSO[k] ?? []);
+    const also = profileParts(action);
     return setsTargets(action) ? ["Your calorie and macro targets are worked out again from this.", ...targetsNow(settings), ...(also.length ? [`It also saves your ${also.join(", ")}.`] : [])] : [];
   }
   if (action.kind === "set_slot_meal") return isSeries(action) ? [datesLine(action), "It takes the place of what is planned there."] : [];

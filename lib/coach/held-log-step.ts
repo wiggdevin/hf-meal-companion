@@ -14,6 +14,8 @@ const NOT_NOW = /\b(?:don['’]?t|do not|never|not)\b[^.!?]*\b(?:log|track|recor
 const END = /[.!?,;:\n]|\s+(?:for|as|to|at|in)\s+(?:my\s+|a\s+)?(?:breakfast|brunch|lunch|dinner|supper|snack|log|diary|meal)\b|\s+(?:today|tonight|this (?:morning|afternoon|evening)|just now|right now|please|pls|thanks|for me|if you can|(?:and|then) (?:log|track|record)|(?:can|could|would|will) you)\b/i;
 const LEAD = /^(?:(?:some|a|an|my|the)\s+|\d+(?:\.\d+)?\s*(?:g|grams?|oz|ml|x)?\s+(?:of\s+)?|(?:bowl|cup|plate|slice|glass(?:e)?|serving|handful|piece)s?\s+of\s+)/i;
 const NO_DISH = /^(?:that|it|this|these|those|them|one|same|what|how|something|anything|everything|food|meal|breakfast|brunch|lunch|dinner|supper|snack|weight|water|workout|walk|run|steps|reminder|kg|lbs?|nothing|medications?|meds|pills?|sleep|blood (?:pressure|sugar|glucose)|periods?)\b/i;
+/** "A 30 minute run", "45 minutes of yoga" and "5 km" are no dish. */
+const MEASURED = /\b\d+(?:[.,]\d+)?[\s-]*(?:min(?:ute)?s?|h(?:ou)?rs?|km|kilomet(?:er|re)s?|miles?|steps)\b/i;
 /** After a comma only the ask may go on. Anything else may be a second food. */
 const LISTS_ON = /^,(?!\s*(?:(?:please|pls|thanks|thank you|log|track|record|can|could|would|will|for|today|tonight|if)\b|$))/i;
 /** A condition told now is not saved yet. */
@@ -21,7 +23,7 @@ const CONDITION = /\b(?:c(?:o)?eliac|pregnan\w*|breast[- ]?feeding|nursing|diabe
 
 function dishIn(rest: string): string | null {
   const head = rest.split(END)[0];
-  if (LISTS_ON.test(rest.slice(head.length))) return null;
+  if (LISTS_ON.test(rest.slice(head.length)) || MEASURED.test(head)) return null;
   let dish = head.trim();
   while (LEAD.test(dish)) dish = dish.replace(LEAD, "");
   dish = dish.replace(/\s+/g, " ");

@@ -549,8 +549,7 @@ export default function CommunityWorkspace() {
   };
   const openClub = (club: string) => { updateFilter({ section: "feed", club }); scrollTop(); focusView(); };
   const allClubs = () => { updateFilter({ section: "clubs" }); scrollTop(); focusView(); };
-  const reportClub = (c: SocialClubView) =>
-    setSheet({ kind: "report", target: { targetKind: "club", targetId: c.id, label: `club "${c.name}"` } });
+  const report = (target: ReportTarget) => setSheet({ kind: "report", target });
   const allPosts = () => { updateFilter({}); focusView(); };
   const backToDiscover = () => {
     updateFilter({ section: "discover" });
@@ -694,7 +693,7 @@ export default function CommunityWorkspace() {
             {filter.section === "clubs" ? (
               <ClubsPanel
                 viewerHandle={me.profile?.handle ?? null}
-                onReportClub={reportClub} onOpenClub={(c) => openClub(c.slug)}
+                onReportClub={(c) => report({ targetKind: "club", targetId: c.id, label: `club "${c.name}"` })} onOpenClub={(c) => openClub(c.slug)}
               />
             ) : filter.section === "discover" ? (
               <Discover
@@ -731,7 +730,7 @@ export default function CommunityWorkspace() {
                     <ClubPage
                       key={filter.club} slug={filter.club} viewerHandle={me.profile?.handle ?? null} members={clubMembers}
                       club={feed.club && { ...feed.club, memberCount: feed.club.memberCount - (feed.members.length - clubMembers.length) }}
-                      onBack={allClubs} onOpenPerson={openPerson} onReport={reportClub} onDoubt={clubChanged}
+                      onBack={allClubs} onOpenPerson={openPerson} onReport={report} onDoubt={clubChanged}
                       onChange={(id, fn) => { clubEditsRef.current += 1; setFeed((f) => (f.club?.id === id ? { ...f, club: fn(f.club) } : f)); }}
                       onMembership={() => {
                         // The club can be open again by now, with an answer on its way from before the change.
@@ -872,7 +871,8 @@ export default function CommunityWorkspace() {
               )}
               {sheet?.kind === "report" && (
                 <ReportSheet
-                  target={sheet.target} onClose={closeSheet}
+                  // Opened for the next thing while it closes, it would still say that the last report is received.
+                  key={`${sheet.target.targetKind}:${sheet.target.targetId}`} target={sheet.target} onClose={closeSheet}
                   onSubmitted={() => {
                     if (sheet.target.targetKind === "post") patchPosts((ps) => ps.filter((p) => p.id !== sheet.target.targetId));
                   }}

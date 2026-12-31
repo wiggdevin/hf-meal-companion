@@ -7,6 +7,7 @@ import { unbindAccount, type AccountHandle } from "@/lib/device/account";
 import { scanRulesStamp } from "@/lib/barcode/client";
 import { getFoodDetail } from "@/lib/catalog-client";
 import { dbFood, searchFoods } from "@/lib/food-db";
+import { noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import type { Food } from "@/lib/foods";
 import type { LogCommitRequest } from "@/lib/log/contract";
 import { mealCard } from "@/lib/log/meal-card";
@@ -138,8 +139,8 @@ describe("LogFoodSheet says what the food rules make of a picked food", () => {
     ["a favourite without a signal", "Star bread", cached({ verdict: "allowed" }), CHECK],
     ["a search row that said not verified, without a signal", "Unverified bread", cached(undefined), CHECK],
     ["a block in search that the opened food could not repeat", "Blocked bread", detail({ verdict: "unverified" }), BOTH],
-    ["a block in search that the opened food does not name", "Blocked bread", detail({ verdict: "allowed" }), OFF_PLAN],
-    ["a search row that said not verified, though the opened food is allowed", "Unverified bread", detail({ verdict: "allowed" }), CHECK],
+    ["a block in search whose rule is gone when the food opens", "Blocked bread", detail({ verdict: "allowed" }), null],
+    ["a search row that said not verified, though the opened food is allowed", "Unverified bread", detail({ verdict: "allowed" }), null],
     ["an allowed search row that the last scan blocked, without a signal", "Catalog bread", cached({ verdict: "blocked", reason: "allergen:dairy" }), OFF_PLAN],
     ["an allowed search row that the last scan left open, without a signal", "Catalog bread", cached({ verdict: "unverified" }), CHECK],
     ["an allowed search row with a scan from before newer rules, without a signal", "Catalog bread",
@@ -157,6 +158,17 @@ describe("LogFoodSheet says what the food rules make of a picked food", () => {
     await waitFor(() => expect(spies.commit).toHaveBeenCalledOnce());
     expect(commitCall().opts.optimistic.entry.flags ?? []).toEqual(line === OFF_PLAN || line === BOTH ? ["dairy"] : []);
   });
+});
+
+it("LogFoodSheet keeps a block from search when the food rules change while the food opens", async () => {
+  process.env.NEXT_PUBLIC_CATALOG_SEARCH = "1";
+  vi.mocked(getFoodDetail).mockImplementationOnce(async () => {
+    noteFoodRulesChanged();
+    return { kind: "ok", detail: { catalogFoodId: 7, revisionId: 910, description: "Bread", brand: null, source: "fdc_sr_legacy",
+      catalogVersion: "v1", per100g: {}, portions: [], policy: { verdict: "allowed" } } } as never;
+  });
+  await sheet(); click("Blocked bread"); await readyBtn(/^Log it · /);
+  expect(txt("Off-plan: dairy. Logging it is still the right call. Not verified — check the pack")).toBeTruthy();
 });
 
 describe("LogFoodSheet picks, meals, signed-out local cards, and UI audit copy", () => {
