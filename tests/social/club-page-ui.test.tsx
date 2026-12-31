@@ -224,6 +224,25 @@ describe("the page of a club", () => {
     expect(screen.getByText("The others in this challenge see your count and your name.")).toBeTruthy();
   });
 
+  it("keeps what was done in it while the whole page was read again after an unblock", async () => {
+    let reads = 0, answerOld: (res: Response) => void = () => {};
+    const view = (shown: boolean) => Response.json({ items: [makePost({ id: "tempo", caption: "Easy miles today" })], nextCursor: null, members: MEMBERS,
+      club: { ...CLUB, joined: true, viewerRole: "member", challenges: [{ ...CLUB.challenges[0], joined: true, done: 1, shown, showKey: "k", othersShown: 0 }] } });
+    serve(true, { interactPost: () => Response.json({ ok: true }), clubsPost: () => Response.json({ ok: true, shown: true, showKey: "k2" }),
+      feedGet: () => { reads += 1; return reads === 3 ? new Promise<Response>((done) => { answerOld = done; }) : view(reads > 3); } });
+    visit("?club=austin-tempo");
+    await screen.findByText("Easy miles today");
+    fireEvent.click(screen.getByRole("button", { name: "Hide, report or block @peer_chef" }));
+    fireEvent.click(screen.getByRole("button", { name: "Block" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(reads).toBe(3));
+    fireEvent.click(screen.getByRole("button", { name: /^Show my count/ }));
+    expect(await screen.findByText("The others in this challenge see your count and your name.")).toBeTruthy();
+    await act(async () => { answerOld(view(false)); });
+    await waitFor(() => expect(reads).toBe(4));
+    expect(screen.getByText("The others in this challenge see your count and your name.")).toBeTruthy();
+  });
+
   it("closes the counts of the others after a block when the club cannot be read again", async () => {
     let reads = 0;
     serve(true, { interactPost: () => Response.json({ ok: true }), feedGet: () => (reads += 1) > 1 ? Response.json({ error: "social_unavailable" }, { status: 503 })
