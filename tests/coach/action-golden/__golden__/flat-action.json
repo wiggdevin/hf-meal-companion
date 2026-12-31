@@ -216,7 +216,7 @@
     },
     "moves": {
       "items": {
-        "maxLength": 40,
+        "maxLength": 120,
         "type": "string"
       },
       "maxItems": 7,

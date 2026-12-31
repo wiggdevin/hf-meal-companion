@@ -5,6 +5,7 @@ import { isAccountClosing, isCurrent, type AccountHandle } from "@/lib/device/ac
 import { readAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { activeProgramProgress, programDayOn, programOver, readActiveProgram, workoutOn } from "@/lib/training/active-program";
+import { enduranceName, readEndurancePlan } from "@/lib/training/endurance-plan";
 import { guideSummary } from "@/lib/training/guide-text";
 import { parseSchedule, plannedOn, SCHEDULE_KEY, SCHEDULE_WEEKS } from "@/lib/training/schedule";
 
@@ -25,7 +26,11 @@ export function readTrainingPlan(account: AccountHandle, today: string): Trainin
     const spans = [...(program ? [{ from: program.schedule.start, weeks: program.weeks }] : []), ...(schedule ? [{ from: schedule.start, weeks: SCHEDULE_WEEKS }] : [])];
     const covers = spans.length ? { from: spans.map((s) => s.from).sort()[0], to: spans.map((s) => shiftCalendarDay(s.from, s.weeks * 7 - 1)).sort().at(-1)! } : null;
     const runs = program && today >= program.schedule.start && !programOver(program, today);
-    const plan = trainingPlanSchema.safeParse({ ...(runs ? { program: { name: program.name, week: activeProgramProgress(program, today).week, weeks: program.weeks } } : {}), ...(covers ? { covers } : {}), ...(program && !programOver(program, today) ? { equipment: program.equipment } : {}), days: planned.map((p) => ({ date: p.date, workout: p.workout.name, ...(p.date >= today ? ownList(p.workout) : {}) })), workouts: [...each.values()] }).data;
+    const beside = (["run", "ride"] as const).flatMap((sport) => {
+      const own = readEndurancePlan(account, sport), sessions = own?.sessions.filter((s) => dates.includes(s.date)) ?? [];
+      return own && sessions.length ? [{ sport, start: own.start, pace: own.paceSecondsPerKm, days: sessions.map((s) => ({ date: s.date, workout: enduranceName({ kind: s.kind, easier: false }, sport), ...(s.easier ? { easier: true } : {}) })) }] : [];
+    });
+    const plan = trainingPlanSchema.safeParse({ ...(runs ? { program: { name: program.name, week: activeProgramProgress(program, today).week, weeks: program.weeks } } : {}), ...(covers ? { covers } : {}), ...(program && !programOver(program, today) ? { equipment: program.equipment } : {}), days: planned.map((p) => ({ date: p.date, workout: p.workout.name, ...(p.date >= today ? ownList(p.workout) : {}) })), workouts: [...each.values()], ...(beside.length ? { runs: beside } : {}) }).data;
     return plan && JSON.stringify(plan).length <= PLAN_MAX_CHARS ? plan : undefined;
   } catch { return undefined; }
 }

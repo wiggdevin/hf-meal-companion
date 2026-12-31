@@ -34,6 +34,16 @@ describe("the coach's plan", () => {
     expect(planForCoach(PLAN, "2027-03-13")).toMatchObject({ over: expect.any(String), was_planned: expect.any(Array) });
     expect(planForCoach({ days: [], workouts: [] }, WEDNESDAY)).toEqual({ today: "Wed 2027-03-10", none: expect.stringContaining("next 8 weeks") });
   });
+  it("says the runs and the rides beside the program, each with its own days", () => {
+    const run = { sport: "run" as const, start: MONDAY, pace: 330, days: [{ date: MONDAY, workout: "Easy run" }, { date: "2027-03-11", workout: "Steady run" }, { date: "2027-03-13", workout: "Long run", easier: true as const }] };
+    const running = { plan: "4 weeks, Mon 2027-03-08 to Sun 2027-04-04, now week 1", planned: ["Thu 2027-03-11: Steady run", "Sat 2027-03-13: Long run (easier)"], was_planned: ["Mon 2027-03-08: Easy run"], effort: expect.stringContaining("Steady: 5:30 per km, the pace they entered.") };
+    expect(planForCoach({ ...PLAN, covers: { from: "2027-03-09", to: "2027-03-14" }, runs: [run] }, WEDNESDAY), "a day with a run is no day off").toMatchObject({ program: "Strong, week 1 of 4", running, days_off: ["Sun 2027-03-14"] });
+    expect(planForCoach({ days: [], workouts: [], runs: [run] }, WEDNESDAY)).toEqual({ today: "Wed 2027-03-10", running, none: expect.stringContaining("No other workout") });
+    const ride = { sport: "ride" as const, start: "2027-03-15", pace: null, days: [{ date: "2027-03-15", workout: "Easy ride" }] };
+    expect(planForCoach({ ...PLAN, runs: [ride] }, WEDNESDAY)).toMatchObject({ cycling: { plan: "4 weeks, Mon 2027-03-15 to Sun 2027-04-11", effort: expect.stringMatching(/longest ride.*Steady: an effort they can hold/) } });
+    expect(planForCoach({ ...PLAN, runs: [ride] }, "2027-04-12")).toMatchObject({ cycling: { plan: "4 weeks, Mon 2027-03-15 to Sun 2027-04-11", over: expect.any(String), was_planned: ["Mon 2027-03-15: Easy ride"] } });
+    expect(coachTurnRequestSchema.parse({ ...base, trainingPlan: { ...PLAN, runs: [run, ride] } }).trainingPlan).toEqual({ ...PLAN, runs: [run, ride] });
+  });
   it("comes with get_training for the day it is there, and is not said when the phone sent none", async () => {
     const { client } = makeFakeDb({ tables: { health_workouts: [], training_sessions: [], training_import_links: [], training_routines: [], user_settings: [] } });
     const ask = (over: object) => makeExecutors(defaultPorts(client, client, () => MSG, accountClock({ ...base, ...over }, 0))).get_training("a", { from: WEDNESDAY, to: FRIDAY });
@@ -46,7 +56,7 @@ describe("the coach's plan", () => {
   });
   it("tells the model what the plan is, and stays out of the prompt", async () => {
     const { description } = lookupTool("get_training")!;
-    for (const said of ["`plan` is their training plan", "`today`", "`days_off`", "is a rest day", "for that day only", "`library`", "no weights", "With no `plan` you cannot see it"]) expect(description).toContain(said);
+    for (const said of ["`plan` is their training plan", "`today`", "`days_off`", "is a rest day", "`running` and `cycling`", "for that day only", "`library`", "no weights", "With no `plan` you cannot see it"]) expect(description).toContain(said);
     const { client } = makeFakeDb({ tables: {} });
     expect(await buildCoachContext(client, client, "a", accountClock({ ...base, trainingPlan: PLAN }, 0))).not.toHaveProperty("training");
   });

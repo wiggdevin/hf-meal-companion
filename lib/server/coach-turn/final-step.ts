@@ -50,7 +50,7 @@ const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_e
 /** A week can lose some of its meals, and that is said too. */
 const wishes = (actions: readonly { kind: string; meals?: unknown; left?: unknown }[]) => actions.filter(mustSay)
   .reduce((n, { meals, left }) => n + (Array.isArray(meals) ? meals.length + (Array.isArray(left) ? left.length : 0) : 1), 0);
-const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string) => marksFirst(countFirst(chainWorkouts(joinChanges(joinMoves(joinMeals(actions, today))), today)));
+const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string, plan: OpenTurn["req"]["trainingPlan"]) => marksFirst(countFirst(chainWorkouts(joinChanges(joinMoves(joinMeals(actions, today), plan)), today)));
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(
@@ -61,7 +61,7 @@ export async function settleFinalStep(
   const { profile, turnAbort, turnPorts } = kit, { context } = env;
   const recipeWidget = req.surface === "recipes";
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
-  let scopeDropped: string | null = null, reminderDropped = false; const asks = wishes(askedFor(finalStep.actions ?? [], kit.blocks.today));
+  let scopeDropped: string | null = null, reminderDropped = false; const asks = wishes(askedFor(finalStep.actions ?? [], kit.blocks.today, req.trainingPlan));
   if (req.scope && finalStep.actions) {
     // Each mark on its own: one action can name the meal of this card and another one.
     const each = marksFirst(finalStep.actions), kept = actionsInScope(each, req.scope);
@@ -117,7 +117,7 @@ export async function settleFinalStep(
   // Only an answer that is final keeps what it learned: a second try and one that comes too late keep nothing.
   const learned = env.memory ? learnFrom(finalStep.memory, { message: turn.question, lastCoach: env.lastCoachMessage ?? null, facts: env.memory }, newId) : NOTHING_LEARNED;
   state.learned = NOTHING_LEARNED;
-  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today)
+  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today, req.trainingPlan)
     // Without its text the coach asks what the note should say.
     .map((a) => (a.kind === "note_meal" && a.how !== "remove" && a.note && unsaidClaim(a.note, turn.question) ? { ...a, note: undefined } : a));
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;

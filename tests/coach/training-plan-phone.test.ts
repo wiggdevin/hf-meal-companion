@@ -6,6 +6,7 @@ import { bindAccount, closeAccount, unbindAccount } from "@/lib/device/account";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
+import { makeEndurancePlan, saveEndurancePlan, toggleEasier } from "@/lib/training/endurance-plan";
 import { guideSummary } from "@/lib/training/guide-text";
 import { MAX_EXERCISES } from "@/lib/training/limits";
 import { buildProgram } from "@/lib/training/program-builder";
@@ -44,6 +45,14 @@ describe("the phone's plan", () => {
     expect(readTrainingPlan(h, WEDNESDAY)).toEqual(named);
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-01-04")));
     expect(readTrainingPlan(h, WEDNESDAY)).toEqual({ ...named, covers: { from: "2027-01-04", to: "2027-04-04" } });
+  });
+  it("holds the runs and the rides beside the program, as long as they are near", () => {
+    const h = bindAccount(A), run = toggleEasier(makeEndurancePlan(MONDAY, "run", 330), "run-w1-long"); saveEndurancePlan(h, run); saveEndurancePlan(h, makeEndurancePlan("2027-04-26", "ride", null));
+    const plan = readTrainingPlan(h, WEDNESDAY)!; expect(plan).toMatchObject({ days: [], workouts: [] });
+    expect(plan.runs).toEqual([{ sport: "run", start: MONDAY, pace: 330, days: expect.any(Array) }, { sport: "ride", start: "2027-04-26", pace: null, days: [{ date: "2027-04-26", workout: "Easy ride" }, { date: "2027-04-28", workout: "Steady ride" }, { date: "2027-05-01", workout: "Long ride" }, { date: "2027-05-03", workout: "Easy ride" }] }]);
+    expect(plan.runs![0].days).toHaveLength(12); expect(plan.runs![0].days.slice(0, 4)).toEqual([{ date: MONDAY, workout: "Easy run" }, { date: WEDNESDAY, workout: "Steady run" }, { date: "2027-03-13", workout: "Long run", easier: true }, { date: "2027-03-15", workout: "Easy run" }]);
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); expect(readTrainingPlan(h, WEDNESDAY)).toMatchObject({ days: { length: 12 }, runs: { length: 2 } });
+    expect(readTrainingPlan(h, "2027-06-01"), "both are over").not.toHaveProperty("runs"); expect(readTrainingPlan(h, "2027-02-20")!.runs, "the rides start too late").toMatchObject([{ sport: "run" }]);
   });
   it("holds all of a plan that starts in four weeks, and no plan that is too long to send", () => {
     const h = bindAccount(A); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-04-07")));

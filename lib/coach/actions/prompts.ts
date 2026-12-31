@@ -204,7 +204,9 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     prompt: { rank: 130, lines: [
       "  move_workout { stringArgs: [repeat, ...moves] } — move planned workouts to other days.",
       "    Each move is \"YYYY-MM-DD to YYYY-MM-DD\". Call get_training first and take the dates from its",
-      "    `plan`. Put every workout that moves in this one action: all of them move, or none. repeat",
+      "    `plan`, the runs and rides too. When that day has a run or ride beside another workout, put the",
+      "    name behind the dates: \"YYYY-MM-DD to YYYY-MM-DD Long run\".",
+      "    Put every workout that moves in this one action: all of them move, or none. repeat",
       "    is \"weekly\" only when they mean every week from now on, else \"once\". A workout that is not",
       "    in the action but stands on the new day changes places: say so. A missed workout needs a",
       "    free day. It moves a day in the plan, never a clock time or a workout they did.",

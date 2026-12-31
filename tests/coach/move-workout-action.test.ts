@@ -38,12 +38,33 @@ describe("on the server", () => {
     expect((await ground(every, { plan: { days, workouts: [] }, today: MON })).actions).toEqual([expect.objectContaining({ moves: [{ ...m(MON, TUE), workout: FIRST }], everyWeek: true })]);
     expect((await ground({ ...every, everyWeek: undefined }, { plan: { days, workouts: [] }, today: MON })).clarifications[0], "one time means this day").toContain("no workout on Mon, Mar 8");
   });
+  describe("with runs beside the program", () => {
+    const SAT = "2027-03-13", runs = [{ sport: "run", start: MON, pace: null, days: [{ date: MON, workout: "Easy run" }, { date: THU, workout: "Steady run" }, { date: SAT, workout: "Long run", easier: true }, { date: "2027-03-20", workout: "Long run" }] }], both = { ...plan, runs };
+    const ask = async (moves: object[], over = {}) => { const { actions, clarifications } = await ground({ moves, ...over }, { plan: both, today: MON }); return (actions as { moves?: object[] }[])[0]?.moves ?? clarifications[0]; };
+    it("finds the run by its day, and by its name on a day that has two", async () => {
+      expect(await ask([m(SAT, SUN)])).toEqual([{ ...m(SAT, SUN), workout: "Long run" }]); expect(await ask([m(WED, SAT)]), "a lift can stand on the day of a run").toEqual([{ ...m(WED, SAT), workout: SECOND }]);
+      for (const [workout, found] of [["Easy run", "Easy run"], ["my easy run", "Easy run"], ["run", "Easy run"], ["upper body", FIRST]]) expect(await ask([{ ...m(MON, TUE), workout }]), workout).toEqual([{ ...m(MON, TUE), workout: found }]);
+      expect(await ask([{ ...m(SAT, SUN), workout: "Easier long run" }], { everyWeek: true })).toEqual([{ ...m(SAT, SUN), workout: "Long run" }]);
+      expect(await ask([m(SAT, "2027-03-21")]), "to the end of its own plan").toEqual([{ ...m(SAT, "2027-03-21"), workout: "Long run" }]);
+    });
+    it("asks which one, and moves nothing that they did not name", async () => {
+      expect(await ask([m(MON, TUE)])).toBe(`Your plan has ${FIRST} and Easy run on Mon, Mar 8, so no workout moved yet. Which one do you mean?`);
+      expect(await ask([{ ...m(WED, SAT), workout: "Long run" }])).toBe(`Your plan has ${SECOND} on Wed, Mar 10, not Long run, so no workout moved. Which one do you mean?`);
+      expect(await ask([m(TUE, WED)])).toBe("Your plan has no workout on Tue, Mar 9, so no workout moved. Which one do you mean?"); expect(await ask([m(SAT, "2027-04-05")])).toBe("I did not move Long run. Your training plan does not cover that day.");
+    });
+    it("makes one action for each plan", () => {
+      const a = (...moves: object[]) => ({ kind: "move_workout", moves }), lift = { ...m(MON, TUE), workout: FIRST }, run = { ...m(MON, TUE), workout: "Easy run" };
+      expect(joinMoves<{ kind: string }>([a(lift, run), { kind: "log_water" }, a(m(SAT, SUN))], both as never)).toEqual([a(lift), a(run, m(SAT, SUN)), { kind: "log_water" }]);
+      expect(joinMoves([a(m(MON, TUE), m(WED, THU))], both as never)).toEqual([a(m(MON, TUE), m(WED, THU))]);
+    });
+  });
   it("reads the provider's shape, and no other word for how often", () => {
     const read = (...stringArgs: string[]) => coachActionWireSchemaFor(MON).safeParse({ kind: "move_workout", stringArgs }).data, pair = `${MON} to ${TUE}`;
     expect(read("once", pair)).toEqual({ kind: "move_workout", moves: [m(MON, TUE)] }); expect(read(pair), "no word is one time").toEqual(read(" once ", ` ${pair} `)); expect(read("Once", pair, "", " "), "blanks and capitals").toEqual(read(pair));
     expect(read(`Mon ${MON} to Tue ${TUE}`, `Wednesday, ${WED} to ${THU}`), "as the plan writes its days").toEqual(read(pair, `${WED} to ${THU}`));
     expect(read("weekly", pair, `${WED} -> ${THU}`)).toEqual({ kind: "move_workout", moves: [m(MON, TUE), m(WED, THU)], everyWeek: true });
-    for (const bad of [["monthly", pair], ["once"], ["once", "weekly", pair], ["once", "Monday to Tuesday"], ["once", TUE], ["once", ...Array<string>(8).fill(pair)]]) expect(read(...bad), bad.join()).toBeUndefined();
+    for (const said of [`${pair} Long run`, `${pair}: Long run`, `${pair} (Long run)`, `${pair}, Long run`, `Mon ${MON} -> Tue ${TUE} — Long run`]) expect(read("once", said), said).toEqual({ kind: "move_workout", moves: [{ ...m(MON, TUE), workout: "Long run" }] });
+    for (const bad of [["once", `${pair} weekly`], ["monthly", pair], ["once"], ["once", "weekly", pair], ["once", "Monday to Tuesday"], ["once", TUE], ["once", ...Array<string>(8).fill(pair)]]) expect(read(...bad), bad.join()).toBeUndefined();
   });
   it("makes one of several in one answer, so that none swaps another on the way", () => {
     const one = { kind: "move_workout", moves: [m(THU, WED)] }, two = { kind: "move_workout", moves: [m(WED, TUE)] }, water = { kind: "log_water" }, weekly = { ...two, everyWeek: true };

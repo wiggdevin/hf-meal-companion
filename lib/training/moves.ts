@@ -39,7 +39,7 @@ export type PlannedMoves = { after: WorkoutMove[]; names: string[]; weeks: numbe
 /** `name`: the workout that cannot go there. `day`: the day that holds none. */
 export type NoMove = { reason: string; name?: string; day?: string };
 
-export const NO_WORKOUT = "No workout is planned on that day.";
+export const NO_WORKOUT = "No workout is planned on that day.", PLAN_CHANGED = "Your training plan changed since then, so nothing moved. Ask again.";
 export const NOT_STORED = "This phone could not store the change. Free some space and try again.";
 const OWN_DAY = "Each workout needs a day of its own.", ALREADY = "The workout is on that day already.";
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
@@ -63,7 +63,7 @@ export function planMoves(plan: MovablePlan, ask: MoveAsk, today: string): Plann
       return [originOf(plan.moves, date), ...(ask.everyWeek ? [date] : [])].flatMap((own) => { const name = own && plan.planned(own); return name ? [{ name, origin: shiftCalendarDay(own, -days) }] : []; });
     });
     if (!found.length) return { reason: NO_WORKOUT, day: from };
-    const mine = found.find((f) => workout === undefined || f.name === workout.trim()); if (!mine) return { reason: "Your training plan changed since then, so nothing moved. Ask again." };
+    const mine = found.find((f) => workout === undefined || f.name === workout.trim()); if (!mine) return { reason: PLAN_CHANGED };
     if (wanted.some((w) => (ask.everyWeek ? weekday(w.origin) === weekday(mine.origin) : w.origin === mine.origin))) return { reason: OWN_DAY };
     wanted.push({ ...mine, from, to });
   }
