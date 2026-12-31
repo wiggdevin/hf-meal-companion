@@ -170,6 +170,19 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Added eggs and oat milk to your list.", "actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
     ] },
   },
+  build_shopping_list: {
+    prompt: { rank: 122, lines: [
+      "  build_shopping_list { numericArgs: [days, people] } — make their shopping list from their plan:",
+      "    every food that the next days need and that is not on the list or at home. days counts from",
+      "    today: 7 for a week, 14 at most, 0 when they name none; people is 0 unless they say how many",
+      "    eat. The phone reads the foods and the card names them, so look nothing up first and name no",
+      "    food in your text. Use add_to_shopping_list for foods that they name themselves.",
+    ] },
+    example: { rank: 122, lines: () => [
+      '  User: "build my shopping list for this week"',
+      '  Final: { "kind": "final", "text": "Making your list from the next 7 days of your plan. You find it on the Shop page.", "actions": [{ "kind": "build_shopping_list", "numericArgs": [7, 0] }] }',
+    ] },
+  },
   skip_slot: {
     prompt: { rank: 45, lines: [
       "  skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.",
