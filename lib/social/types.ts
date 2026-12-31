@@ -77,6 +77,8 @@ export type SocialChallengeView = {
   /** For a challenge that the viewer is in: whether the others in it see the viewer's count, and how many others show theirs. Null on the
    *  phone only, when a change was not answered: then the count may be seen. */
   shown?: boolean | null; othersShown?: number;
+  /** Goes along when the viewer shows their count. It is another one after each change. */
+  showKey?: string;
   /** What the viewer did, on the page of a club. Null when it could not be read. Absent for a challenge that has not begun or ended long ago. */
   done?: number | null;
 };

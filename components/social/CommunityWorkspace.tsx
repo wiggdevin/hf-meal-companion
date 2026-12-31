@@ -184,6 +184,8 @@ export default function CommunityWorkspace() {
   const publishedRef = useRef(0);
   // An unlike, block, unfollow or withdrawal changes the ranking that the cursor's offset counts.
   const shiftRef = useRef(0);
+  /** Counts what the viewer did in the club that is open. */
+  const clubEditsRef = useRef(0);
   const mountedRef = useRef(true);
   const leftNoticeRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef(new Map<string, HTMLElement>());
@@ -304,6 +306,7 @@ export default function CommunityWorkspace() {
     const epoch = cursor ? feedEpochRef.current : ++feedEpochRef.current;
     if (cursor) setFeed((p) => ({ ...p, loadingMore: true, error: null }));
     const shift = shiftRef.current;
+    let edits = clubEditsRef.current;
     try {
       // After a change in the ranking the old offset skips posts, so the pages are read again from the first
       // until one holds a post that is not here yet.
@@ -313,6 +316,11 @@ export default function CommunityWorkspace() {
       while (again && res.nextCursor && res.items.every((x) => feed.posts.some((y) => y.id === x.id))) {
         if (!isLive() || feedEpochRef.current !== epoch) return;
         res = await get(res.nextCursor);
+      }
+      // What was done in the club in the meantime is newer than this answer.
+      while (!cursor && filter.club && clubEditsRef.current !== edits) {
+        if (!isLive() || feedEpochRef.current !== epoch) return;
+        edits = clubEditsRef.current; res = await get();
       }
       if (!isLive() || feedEpochRef.current !== epoch) return;
       setFeed((p) => ({
@@ -387,7 +395,7 @@ export default function CommunityWorkspace() {
 
   // Following hides the search box, so a tag tapped there opens For You, where the filter can be seen and cleared.
   /** Counted when the answer is in, also a lost one: the server can have applied it. */
-  const shifting = (sent: Promise<unknown>) => sent.finally(() => { shiftRef.current += 1; });
+  const shifting = <T,>(sent: Promise<T>) => sent.finally(() => { shiftRef.current += 1; });
 
   const onTag = (tag: string) => updateFilter({ tab: filter.tab === "following" ? "for_you" : filter.tab, search: `#${tag}` });
   const onLike = (post: SocialPostView) => {
@@ -414,7 +422,7 @@ export default function CommunityWorkspace() {
   };
   const countReadRef = useRef(0);
   // "Following (N)" is read from the server again after each request, so no order of failures can leave it off.
-  const thenCount = (sent: Promise<unknown>) => {
+  const thenCount = <T,>(sent: Promise<T>) => {
     const session = epochRef.current;
     return sent.finally(() => {
       if (epochRef.current !== session) return;
@@ -451,20 +459,26 @@ export default function CommunityWorkspace() {
   };
   /** The numbers of a club still hold someone who was just blocked. Its posts stay as they are, with the place the viewer is at. */
   const readClubAgain = async (club: string) => {
-    const epoch = feedEpochRef.current, res = await getSocialFeed({ club, limit: 1 }).catch(() => null);
-    if (res?.club && feedEpochRef.current === epoch) setFeed((f) => ({ ...f, club: res.club!, members: res.members ?? [] }));
+    const epoch = feedEpochRef.current, edits = clubEditsRef.current, res = await getSocialFeed({ club, limit: 1 }).catch(() => null);
+    if (feedEpochRef.current !== epoch) return;
+    if (clubEditsRef.current !== edits) { await readClubAgain(club); return; }
+    if (res?.club) setFeed((f) => ({ ...f, club: res.club!, members: res.members ?? [] }));
+    // The lists of counts close, because an open one can hold that person still.
+    else if (!res) setFeed((f) => ({ ...f, club: f.club && { ...f.club, challenges: f.club.challenges.map((c) => (c.othersShown ? { ...c, othersShown: 0 } : c)) } }));
   };
-  const block = (author: SocialProfilePublic, send: () => Promise<unknown>) => {
+  const block = (author: SocialProfilePublic, send: () => Promise<Record<string, unknown>>) => {
     const { publicProfileId, handle, isFollowing } = author, session = epochRef.current;
+    let left = "";
     const undo = () => unblockPerson(publicProfileId).then(() => {
       if (epochRef.current !== session) return;
       unblocked(publicProfileId);
-      setDone({ msg: `You unblocked @${handle}.${isFollowing ? " The block ended your follow. Follow them again if you want." : ""}` });
+      setDone({ msg: `You unblocked @${handle}.${isFollowing ? " The block ended your follow. Follow them again if you want." : ""}${left ? ` You are still out of ${left}. Join again if you want.` : ""}` });
     });
     void runOpt(
       // The posts are hidden, not removed: a page that arrives later can hold more of them, and a failed block shows them again.
       () => setBlocked((b) => [...b, author]),
       () => thenCount(shifting(send()))
+        .then((r) => { const names = Array.isArray(r.left) ? r.left : []; left = names.length > 2 ? `${names.length} clubs` : names.join(" and "); })
         .catch((c) => { setBlocked((b) => b.filter((x) => x !== author)); throw c; }),
       () => {}, "Could not block account.",
     ).then((ok) => {
@@ -473,8 +487,9 @@ export default function CommunityWorkspace() {
       if (filter.person) updateFilter({});
       // The club of a blocked person is closed to the viewer.
       const theirClub = filter.club && feed.club?.creatorHandle === handle ? feed.club : null;
-      if (theirClub) updateFilter({ section: "clubs" }); else if (filter.club) void readClubAgain(filter.club);
-      setDone({ msg: `You blocked @${handle}${theirClub?.joined ? ` and left ${theirClub.name}` : ""}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
+      if (theirClub) updateFilter({ section: "clubs" });
+      else if (filter.club) void readClubAgain(filter.club);
+      setDone({ msg: `You blocked @${handle}${left ? ` and left ${left}` : ""}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
     });
   };
   const onBlock = (post: SocialPostView) => block(post.author, () => interactPost(post.id, { action: "block" }));
@@ -711,7 +726,7 @@ export default function CommunityWorkspace() {
                       key={filter.club} slug={filter.club} viewerHandle={me.profile?.handle ?? null} members={clubMembers}
                       club={feed.club && { ...feed.club, memberCount: feed.club.memberCount - (feed.members.length - clubMembers.length) }}
                       onBack={allClubs} onOpenPerson={openPerson} onReport={reportClub}
-                      onChange={(id, fn) => setFeed((f) => (f.club?.id === id ? { ...f, club: fn(f.club) } : f))}
+                      onChange={(id, fn) => { clubEditsRef.current += 1; setFeed((f) => (f.club?.id === id ? { ...f, club: fn(f.club) } : f)); }}
                       onMembership={() => {
                         // The club can be open again by now, with an answer on its way from before the change.
                         if (latest.current.filter.club !== filter.club) return;

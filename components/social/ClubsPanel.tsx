@@ -134,7 +134,7 @@ export default function ClubsPanel({
                   key={club.id} club={club} isCreator={viewerHandle !== null && viewerHandle === club.creatorHandle}
                   busyId={busyId} onToggleClub={(t) => { void toggleClub(t); }}
                   onToggleChallenge={(cId, chId, j) => { void toggleChallenge(cId, chId, j); }}
-                  onShowCount={(cId, chId, shown) => { void showCount(cId, chId, shown); }}
+                  onShowCount={(cId, ch, shown) => { void showCount(cId, ch, shown); }}
                   onCreateChallenge={createChallenge} onReportClub={onReportClub} onOpen={onOpenClub}
                 />
               ))}

@@ -11,7 +11,7 @@ setupSocialUi();
 
 const BASE = makeClub().challenges[0];
 const counted = (over: Partial<SocialChallengeView> = {}): SocialChallengeView =>
-  ({ ...BASE, title: "Ten runs", target: 10, joined: true, startsOn: "2026-12-10", endsOn: "2026-12-16", done: 4, shown: false, othersShown: 0, ...over });
+  ({ ...BASE, title: "Ten runs", target: 10, joined: true, startsOn: "2026-12-10", endsOn: "2026-12-16", done: 4, shown: false, showKey: "key-1", othersShown: 0, ...over });
 const ALONE = "Only you see your count. If you show it, everyone in this challenge sees it with your name, also who joins later.";
 const SEEN = "The others in this challenge see your count and your name.", UNSURE = "That may not have been saved. The others may see your count.";
 
@@ -54,7 +54,7 @@ it("stops the bar at the goal and says that it is reached", () => {
 });
 
 it("shows the count to the others when asked, and hides it again", async () => {
-  const bodies = open(counted(), [() => Response.json({ ok: true, shown: true }), () => Response.json({ ok: true, shown: false })]);
+  const bodies = open(counted(), [() => Response.json({ ok: true, shown: true, showKey: "key-2" }), () => Response.json({ ok: true, shown: false, showKey: "key-3" }), () => Response.json({ ok: true, shown: true, showKey: "key-4" })]);
   const show = screen.getByRole<HTMLButtonElement>("button", { name: "Show my count in Ten runs" });
   fireEvent.click(show); fireEvent.click(show);
   // It keeps the keyboard while it is saved, and a second tap asks nothing.
@@ -62,7 +62,11 @@ it("shows the count to the others when asked, and hides it again", async () => {
   expect(await screen.findByText(SEEN)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Hide my count in Ten runs" }));
   expect(await screen.findByText(ALONE)).toBeTruthy();
-  expect(bodies).toEqual([{ action: "show_count", challengeId: BASE.id, shown: true }, { action: "show_count", challengeId: BASE.id, shown: false }]);
+  fireEvent.click(screen.getByRole("button", { name: "Show my count in Ten runs" }));
+  expect(await screen.findByText(SEEN)).toBeTruthy();
+  // Each "Show" goes with the key of the choice before it, so one that is late changes nothing.
+  const asked = { action: "show_count", challengeId: BASE.id };
+  expect(bodies).toEqual([{ ...asked, shown: true, key: "key-1" }, { ...asked, shown: false }, { ...asked, shown: true, key: "key-3" }]);
 });
 
 it.each([[false, "Show my count in Ten runs"], [true, "Hide my count in Ten runs"]])("never says that nobody sees the count when a change was not answered (shown: %s)", async (shown, name) => {

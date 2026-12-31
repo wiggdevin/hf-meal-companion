@@ -30,7 +30,7 @@ let made = 0;
 const workout = (n: number, start_time: string, over: Row = {}) => add("public.health_workouts", {
   id: `w-${String(made += 1).padStart(4, "0")}`, user_id: uid(n), source_id: null, vendor_workout_id: null, deleted_at: null, start_time, tz: "UTC", distance_m: null, ...over });
 const enter = (n: number, challenge: string, shares_count = false) =>
-  add("social.challenge_participants", { challenge_id: challenge, profile_id: prof(n), joined_at: at(n), shares_count });
+  add("social.challenge_participants", { challenge_id: challenge, profile_id: prof(n), joined_at: at(n), shares_count, shares_key: crypto.randomUUID() });
 
 const dates = (starts_on: string, ends_on: string) => { state.db!.tables["social.challenges"] = state.db!.tables["social.challenges"].map((c) => (c.id === RUNS ? { ...c, starts_on, ends_on } : c)); };
 
@@ -41,13 +41,16 @@ async function challenges(user: number): Promise<SocialChallengeView[]> {
   return ((await res.json()) as { club: SocialClubView }).club.challenges;
 }
 const mine = async (user: number, id = RUNS) => { const { done, shown, othersShown } = (await challenges(user)).find((c) => c.id === id)!; return { done, shown, othersShown }; };
-type Answer = { status: number; challenge?: SocialChallengeView; counts?: ChallengeCount[]; more?: boolean; shown?: boolean; error?: string; message?: string };
+type Answer = { status: number; challenge?: SocialChallengeView; counts?: ChallengeCount[]; more?: boolean; shown?: boolean; showKey?: string; error?: string; message?: string };
 const answer = async (res: Response): Promise<Answer> => ({ status: res.status, ...await res.json() as Omit<Answer, "status"> });
 async function send(user: number, body: Record<string, unknown>) {
   state.user = uid(user);
   return answer(await POST(req("http://localhost/api/social/clubs", "POST", body)));
 }
-const show = (user: number, shown = true, challengeId = RUNS) => send(user, { action: "show_count", challengeId, shown });
+const row = (n: number, id = RUNS) => state.db!.tables["social.challenge_participants"].find((p) => p.profile_id === prof(n) && p.challenge_id === id);
+/** The key is the one that the page of the club gave this person. */
+const show = (user: number, shown = true, challengeId = RUNS, key: unknown = row(user, challengeId)?.shares_key ?? CLUB) =>
+  send(user, { action: "show_count", challengeId, shown, ...(shown && { key }) });
 /** What the list of the others' counts holds for this person. */
 async function others(user: number, id = RUNS) {
   state.user = uid(user);
@@ -57,7 +60,7 @@ async function block(user: number, other: string) {
   state.user = uid(user);
   expect((await ACT(req(`http://localhost/api/social/profiles/${other}`, "POST", { action: "block" }), { params: Promise.resolve({ handle: other }) })).status).toBe(200);
 }
-const stored = (n: number, id = RUNS) => state.db!.tables["social.challenge_participants"].find((p) => p.profile_id === prof(n) && p.challenge_id === id)?.shares_count;
+const stored = (n: number, id = RUNS) => row(n, id)?.shares_count;
 const failWorkouts = () => state.db!.setOnQuery((q) => (q.key === "public.health_workouts" ? { data: null, error: { message: "down" } } : undefined));
 
 beforeEach(() => {
@@ -152,7 +155,7 @@ describe("showing a count to the others in the challenge", () => {
     workout(BEN, "2026-12-11T10:00:00Z"); workout(BEN, "2026-12-12T10:00:00Z"); workout(CAT, "2026-12-12T10:00:00Z");
     expect([await mine(CAT), await others(CAT)]).toMatchObject([{ done: 1, shown: false, othersShown: 0 }, { status: 200, counts: [], more: false }]);
 
-    expect(await show(BEN)).toEqual({ status: 200, ok: true, shown: true });
+    expect(await show(BEN)).toEqual({ status: 200, ok: true, shown: true, showKey: row(BEN)!.shares_key });
     expect([await mine(CAT), await others(CAT)]).toMatchObject([{ othersShown: 1 }, { counts: [{ publicProfileId: prof(BEN), handle: "ben", displayName: "BEN", done: 2 }] }]);
     // One challenge at a time, and never one's own count in the list of the others.
     expect([await mine(BEN), await mine(BEN, KM), (await others(BEN)).counts]).toMatchObject([{ shown: true, othersShown: 0 }, { shown: false }, []]);
@@ -165,6 +168,42 @@ describe("showing a count to the others in the challenge", () => {
     enter(BEN, RUNS); failWorkouts();
     expect(await show(BEN)).toMatchObject({ status: 200, shown: true });
     expect(await show(BEN, false)).toMatchObject({ status: 200, shown: false });
+    expect(stored(BEN)).toBe(false);
+  });
+
+  it("never comes back with a late request, once the person has hidden it", async () => {
+    enter(BEN, RUNS); enter(CAT, RUNS);
+    const { showKey } = (await challenges(BEN)).find((c) => c.id === RUNS)!;
+    const hidden = await show(BEN, false);
+    expect(hidden).toMatchObject({ status: 200, shown: false });
+    // The tap on "Show" from before, which was slower than the tap on "Hide".
+    expect(await show(BEN, true, RUNS, showKey)).toMatchObject({ status: 409, error: "count_changed", message: "You changed this in the meantime. Open the club again to see how it stands." });
+    expect([stored(BEN), (await others(CAT)).counts]).toEqual([false, []]);
+    // Hidden while the server is still checking a "Show".
+    state.db!.setOnQuery((q) => { if (q.key === "social.clubs") Object.assign(row(BEN)!, { shares_count: false, shares_key: CLUB }); return undefined; });
+    expect((await show(BEN, true, RUNS, hidden.showKey)).status).toBe(409);
+    state.db!.setOnQuery(null);
+    expect(stored(BEN)).toBe(false);
+    expect(await show(BEN, true, RUNS, CLUB)).toMatchObject({ status: 200, shown: true });
+  });
+
+  it("does not come back with a late request after leaving and joining the challenge, or Community, again", async () => {
+    enter(BEN, RUNS);
+    const old = row(BEN)!.shares_key;
+    await send(BEN, { action: "leave_challenge", challengeId: RUNS });
+    expect(await show(BEN, true, RUNS, old)).toMatchObject({ status: 409, error: "not_in_challenge" });
+    await send(BEN, { action: "join_challenge", challengeId: RUNS });
+    expect((await show(BEN, true, RUNS, old)).error).toBe("count_changed");
+    const again = row(BEN)!.shares_key; state.user = uid(BEN);
+    await DELETE(req("http://localhost/api/social/profile", "DELETE"));
+    await PUT(req("http://localhost/api/social/profile", "PUT", { handle: "ben", displayName: "BEN", tribe: "salty", birthDate: "1990-06-18" }));
+    expect((await show(BEN, true, RUNS, again)).error).toBe("count_changed");
+    expect(stored(BEN)).toBe(false);
+  });
+
+  it("cannot be shown without the key", async () => {
+    enter(BEN, RUNS);
+    expect((await send(BEN, { action: "show_count", challengeId: RUNS, shown: true })).status).toBe(400);
     expect(stored(BEN)).toBe(false);
   });
 
@@ -226,7 +265,7 @@ describe("showing a count to the others in the challenge", () => {
       const id = String(n).padStart(12, "0"), profileId = `b1000000-0000-4000-8000-${id}`;
       seedAccount(state.db!, { userId: `b2000000-0000-4000-8000-${id}`, profileId, handle: `many_${n}`, displayName: `M${n}`, birthDate: "1990-06-18" });
       add("social.club_members", { club_id: CLUB, profile_id: profileId, role: "member", joined_at: at(5) });
-      add("social.challenge_participants", { challenge_id: RUNS, profile_id: profileId, joined_at: new Date(Date.UTC(2026, 11, 10, 0, n)).toISOString(), shares_count: true });
+      add("social.challenge_participants", { challenge_id: RUNS, profile_id: profileId, joined_at: new Date(Date.UTC(2026, 11, 10, 0, n)).toISOString(), shares_count: true, shares_key: crypto.randomUUID() });
       if (n === 7 || n === 31) for (let k = 0; k < 3; k += 1) workout(0, "2026-12-12T10:00:00Z", { user_id: `b2000000-0000-4000-8000-${id}` });
     }
     const { counts, more } = await others(CAT);
@@ -244,6 +283,36 @@ describe("a block between a member and who started the club or the challenge", (
     expect([(await others(CAT)).counts, (await challenges(CAT)).find((c) => c.id === RUNS)!.participantCount]).toEqual([[], 1]);
     state.user = uid(CAT);
     expect(await (await GET(req("http://localhost/api/social/feed?club=tempo-crew"))).text()).not.toContain(prof(BEN));
+  });
+
+  it.each([["the club", "social.clubs", CAT, ANN], ["the challenge", "social.challenges", ANN, CAT]])("hides the count from everybody at once, also when the way out of %s could not be saved", async (_, down, startedChallenge, startedClub) => {
+    state.db!.tables["social.challenges"].find((c) => c.id === RUNS)!.created_by = prof(startedChallenge);
+    state.db!.tables["social.clubs"][0].creator_profile_id = prof(startedClub);
+    add("social.club_members", { club_id: CLUB, profile_id: prof(DAN), role: "member", joined_at: at(4) });
+    enter(BEN, RUNS, true); enter(DAN, RUNS);
+    const blocker = down === "social.clubs" ? startedClub : startedChallenge;
+    expect((await others(DAN)).counts).toHaveLength(1);
+    state.db!.setOnQuery((q) => (q.key === "social.challenge_participants" && q.mode === "delete" ? { data: null, error: { message: "down" } } : undefined));
+    state.user = uid(blocker);
+    expect((await ACT(req("http://localhost/api/social/profiles/ben", "POST", { action: "block" }), { params: Promise.resolve({ handle: "ben" }) })).status).toBe(503);
+    state.db!.setOnQuery(null);
+    expect([stored(BEN), (await others(DAN)).counts]).toEqual([true, []]);
+    // The same block again finishes it.
+    await block(blocker, "ben");
+    expect(stored(BEN)).toBeUndefined();
+  });
+
+  it("ends a membership that was on its way when the block was saved", async () => {
+    state.db!.setOnQuery((q) => { if (q.key === "social.club_members" && q.mode === "upsert") add("social.blocks", { blocker_profile_id: prof(ANN), blocked_profile_id: prof(DAN) }); return undefined; });
+    expect((await send(DAN, { action: "join_club", clubId: CLUB })).status).toBe(404);
+    expect(state.db!.tables["social.club_members"].map((m) => m.profile_id)).toEqual([ANN, BEN, CAT].map(prof));
+  });
+
+  it("tells who blocks which clubs they left, and nothing about the clubs that the other one left", async () => {
+    const answer = async (who: number, handle: string) => { state.user = uid(who);
+      return (await ACT(req(`http://localhost/api/social/profiles/${handle}`, "POST", { action: "block" }), { params: Promise.resolve({ handle }) })).json(); };
+    expect(await answer(BEN, "ann")).toMatchObject({ ok: true, left: ["Tempo Crew"] });
+    expect(await answer(ANN, "cat")).toMatchObject({ ok: true, left: [] });
   });
 
   it("takes them out of that person's challenge only, when the club is someone else's", async () => {

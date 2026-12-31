@@ -46,7 +46,7 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
           club={club} isCreator={viewerHandle !== null && viewerHandle === club.creatorHandle} busyId={busyId}
           onToggleClub={(c) => { void toggleClub(c).then((ok) => { if (ok) onMembership(); }); }}
           onToggleChallenge={(cId, chId, joined) => { void toggleChallenge(cId, chId, joined); }}
-          onShowCount={(cId, chId, shown) => { void showCount(cId, chId, shown); }} onCreateChallenge={createChallenge} onReportClub={onReport}
+          onShowCount={(cId, ch, shown) => { void showCount(cId, ch, shown); }} onCreateChallenge={createChallenge} onReportClub={onReport}
         />
         {club.joined ? members.length > 0 && (
           <Disclosure title="Members" count={club.memberCount}>
