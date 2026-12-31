@@ -276,6 +276,58 @@ describe("Undo of a coach weigh-in", () => {
       expect((await waiting()).weights).toEqual([]);
     });
   });
+  describe("when another phone logged a newer weight, and something still waited here", () => {
+    const NEWER = 126, DAY_BEFORE = "2026-09-18", other = { kind: "log_weight" as const, actionId: "day-before", flagged: [], date: DAY_BEFORE, kg: WRONG_KG };
+    it.each([["no earlier weight", null], ["an earlier weight", 129]])("still undoes today when the newer one is of another day, with %s", async (_label, earlier) => {
+      const yesterday = expectAppliedToken(await applyLogWeight(other, { tz: "UTC", fetchImpl }), "log_weight");
+      server.beforeWrite = async () => { server.online = false; throw new TypeError("Failed to fetch"); };
+      await expect(undoLogWeight({ ...yesterday, fetchImpl })).rejects.toThrow(KEPT);
+      server.weights.set(DAY_BEFORE, NEWER); server.online = true;
+      if (earlier) { updateDay(DATE, { weightLb: earlier }); server.weights.set(DATE, earlier); }
+      await undoLogWeight(await log(WRONG_KG));
+      expect(held()).toEqual(both(earlier));
+      expect([server.weights.get(DAY_BEFORE), getDay(DAY_BEFORE)?.weightLb]).toEqual([NEWER, undefined]);
+    });
+    it.each([["no earlier weight", null], ["an earlier weight", 129]])("does not send a weight that was logged offline over it, with %s", async (_label, earlier) => {
+      if (earlier) { updateDay(DATE, { weightLb: earlier }); server.weights.set(DATE, earlier); }
+      server.online = false;
+      const card = await log(WRONG_KG);
+      server.online = true; server.weights.set(DATE, NEWER);
+      await expect(undoLogWeight(card)).rejects.toThrow(LEFT_ALONE);
+      expect(held()).toEqual({ phone: null, server: NEWER });
+      expect((await waiting()).weights).toEqual([]);
+    });
+    it("still undoes a weight that was logged offline when nobody else logged one", async () => {
+      server.online = false;
+      await log(RIGHT_KG); const card = await log(WRONG_KG);
+      server.online = true;
+      await undoLogWeight(card);
+      expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+    });
+    it("puts back the weight before it when both were logged offline, over one that the server had", async () => {
+      updateDay(DATE, { weightLb: 129 }); server.weights.set(DATE, 129);
+      server.online = false;
+      await log(RIGHT_KG); const card = await log(WRONG_KG);
+      server.online = true;
+      await undoLogWeight(card);
+      expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+    });
+    it("drops the targets that wait for the old weight", async () => {
+      withProfile();
+      server.online = false;
+      const card = await log(WRONG_KG);
+      await reconnect(); server.weights.set(DATE, NEWER);
+      expect((await waiting()).targets).toHaveLength(1);
+      await expect(undoLogWeight(card)).rejects.toThrow(LEFT_ALONE);
+      expect((await waiting()).targets).toEqual([]);
+    });
+    it("leaves it alone for a card from before the token kept its weight", async () => {
+      const card = { ...await log(WRONG_KG), lb: undefined };
+      server.weights.set(DATE, NEWER);
+      await expect(undoLogWeight(card)).rejects.toThrow(LEFT_ALONE);
+      expect(held()).toEqual({ phone: null, server: NEWER });
+    });
+  });
   it("has the phone in step with the server before it cancels the targets that wait", async () => {
     withProfile();
     server.online = false;
