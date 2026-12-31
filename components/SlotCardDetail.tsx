@@ -189,8 +189,8 @@ function Ingredients({ id, components, editor, marked }: {
   </section>;
 }
 
-function MealDetail({ id, label, components, macros, dayTotals, prepMinutes, editor, marked, onAsk }: {
-  id: string; label: string; components: FoodComponent[]; macros: Macros; dayTotals?: DayTotals;
+function MealDetail({ id, label, note, components, macros, dayTotals, prepMinutes, editor, marked, onAsk }: {
+  id: string; label: string; note?: string; components: FoodComponent[]; macros: Macros; dayTotals?: DayTotals;
   prepMinutes?: number; editor?: IngredientEditor; marked?: MarkedSlot; onAsk?: () => void;
 }) {
   const reduceMotion = useReducedMotion(), targets = dayTotals?.targets, present = useIsPresent();
@@ -205,6 +205,10 @@ function MealDetail({ id, label, components, macros, dayTotals, prepMinutes, edi
     className="relative z-10 flow-root w-full basis-full overflow-clip">
     <div className="meal-detail-tray space-y-3">
       <Ingredients id={id} components={components} editor={editor} marked={marked} />
+      {note && <section aria-labelledby={`${id}-note`} className="space-y-1">
+        <h4 id={`${id}-note`} className={`m-0 ${CARD_SECTION}`}>Note</h4>
+        <p className="m-0 whitespace-pre-line break-words text-caption leading-snug text-on-charcoal">{note}</p>
+      </section>}
       <div>
         <Disclosure variant="row" size="sm" divider bodyClassName="" spring="gentle" title="Preparation" titleClassName={CARD_SECTION}
           aside={prepMinutes != null && prepMinutes > 0 ? `${prepMinutes} min` : undefined}>
@@ -288,7 +292,7 @@ export function useMealDetail(slot: ResolvedSlot, onOpenEdit: (() => void) | und
     footer: <MealCardFooter label={slot.label} expanded={expanded} controls={id} onToggle={toggle}
       onSearch={onOpenEdit} onAsk={onAsk} onAteElse={onAteElse} inlineSearch={Boolean(editor)} focusOnMount={footerFocus}
       eatenControl={strip?.eatenControl} onSwap={strip?.onSwap} returnTo={strip?.returnTo} />,
-    detail: expanded ? <MealDetail key="detail" id={id} label={slot.label} components={slot.components}
+    detail: expanded ? <MealDetail key="detail" id={id} label={slot.label} note={slot.note} components={slot.components}
       macros={previewMacros ?? slot.macros} dayTotals={dayTotals} prepMinutes={slot.meal?.prepMinutes} editor={editor} marked={slot} onAsk={onAsk} /> : null,
     ruleMark: slotRuleMark(slot, expanded),
   };

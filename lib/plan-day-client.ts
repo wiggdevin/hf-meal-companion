@@ -219,8 +219,8 @@ const withNote = (notes: StoredDay["notes"], slot: SlotId, note: string) => {
   if (note.trim()) next[slot] = note.trim(); else delete next[slot];
   return next;
 };
-export const saveSlotNote = (date: string, slot: SlotId, note: string): Promise<StoredDay> =>
-  patchPlanDay(date, (day) => ({ notes: withNote(day?.notes, slot, note) }));
+export const saveSlotNote = (date: string, slot: SlotId, note: string, opts?: PlanWriteOpts): Promise<StoredDay> =>
+  patchPlanDay(date, (day) => ({ notes: withNote(day?.notes, slot, note) }), opts);
 export function saveMealEdit(
   date: string, slot: SlotId, baseMealId: string | null,
   edit: { components?: FoodComponent[] | null; planned: FoodComponent[]; note?: string; time?: string | null; title?: string | null },
