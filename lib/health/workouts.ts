@@ -6,7 +6,7 @@ import { ianaTimeZoneSchema, MAX_WORKOUT_KCAL, WORKOUT_MODALITIES, type WorkoutM
 export const WORKOUT_PRESET_MINUTES = [20, 30, 45, 60] as const;
 export const SLEEP_QUALITIES = [1, 2, 3, 4, 5] as const;
 export const MAX_WORKOUT_MINUTES = 24 * 60;
-const MAX_SLEEP_MINUTES = 24 * 60;
+export const MAX_SLEEP_MINUTES = 24 * 60;
 export const VENDOR_EDITABLE_FIELDS = ["rpe", "notes"] as const;
 export const MODALITY_LABELS: Record<WorkoutModality, string> = { strength: "Strength", endurance: "Cardio", hiit: "Intervals", recovery: "Mobility", other: "Other" };
 
@@ -19,9 +19,11 @@ export type Workout = {
   /** Only in the answer to a repeated request: it was saved, and removed since. */
   removed?: true;
 };
-export type ManualSleep = { id: string; localDate: string; start: string; end: string; minutes: number; quality: number | null; notes: string | null; savedAt: string };
-/** `manual` is the night typed in for the evening of `date`, whichever side of midnight it began. */
-export type SleepNight = { date: string; minutes: number | null; source: string | null; hrv: number | null; rhr: number | null; readiness: number | null; manual: ManualSleep | null };
+export type ManualSleep = { id: string; localDate: string; start: string; end: string; minutes: number; quality: number | null; notes: string | null; savedAt: string; rev: number;
+  /** Only in the answer to a repeated request: it was saved, and removed since. */
+  removed?: true };
+/** `manual` is the night typed in for the evening of `date`, whichever side of midnight it began. `nap`: only a nap is on record, so the night itself is still open. */
+export type SleepNight = { date: string; minutes: number | null; source: string | null; hrv: number | null; rhr: number | null; readiness: number | null; manual: ManualSleep | null; nap?: true };
 type WorkoutWeek = { sessions: number; minutes: number; kcal: number | null; modalities: { modality: WorkoutModality; sessions: number; minutes: number }[] };
 
 const iso = z.iso.datetime({ offset: true });
@@ -51,6 +53,8 @@ export const sleepCreateSchema = z.object({
   quality: z.number().int().min(1).max(5).nullable().optional(), notes: notes.optional(),
 }).refine(windowWithin(MAX_SLEEP_MINUTES), { message: "end must be after start, within a day", path: ["end"] });
 export type SleepCreate = z.infer<typeof sleepCreateSchema>;
+/** A typed night keeps the time it ended; the minutes say when it began. */
+export type SleepPatch = { rev: number; minutes: number; quality: number | null; tz: string };
 
 export const workoutMinutes = (w: Pick<Workout, "start" | "end">): number =>
   Math.max(0, Math.round((Date.parse(w.end) - Date.parse(w.start)) / 60_000));
@@ -134,11 +138,11 @@ function localWallParts(instant: Date, tz: string) {
   return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day), hour: Number(parts.hour) % 24, minute: Number(parts.minute) };
 }
 
-/** Anchors evening "Last night" logs to 07:00 local instead of treating them as daytime naps. */
-export function lastNightWake(now: Date, tz: string): Date {
+/** Anchors evening "Last night" logs to 07:00 local instead of treating them as daytime naps, and so the night of an earlier `evening`. */
+export function lastNightWake(now: Date, tz: string, evening: string | null = null): Date {
   const p = localWallParts(now, tz);
-  if (p.hour < 12) return now;
-  const targetMs = Date.UTC(p.year, p.month - 1, p.day, 7, 0, 0);
+  if (!evening && p.hour < 12) return now;
+  const targetMs = evening ? Date.parse(`${evening}T07:00:00Z`) + 86_400_000 : Date.UTC(p.year, p.month - 1, p.day, 7, 0, 0);
   let guess = targetMs;
   for (let i = 0; i < 2; i += 1) {
     const s = localWallParts(new Date(guess), tz);
@@ -151,10 +155,10 @@ export const sleepFromHours = (hours: number, wake: Date, tz: string, quality: n
   requestId, start: new Date(wake.getTime() - Math.round(hours * 60) * 60_000).toISOString(), end: wake.toISOString(), tz, quality,
 });
 
-export type SentSleep = { at: number; body: SleepCreate };
-/** Within three hours (the shortest night is five) the same tap sends the same night again. After midnight "last night" would name another one. */
-export function quickSleepBody(sent: SentSleep | null, hours: number, quality: number | null, now: Date, tz: string): SentSleep {
-  const at = now.getTime(), again = sent && at >= sent.at && at - sent.at < 10_800_000 && sent.body.quality === quality
+export type SentSleep = { at: number; evening?: string | null; body: SleepCreate };
+/** Within three hours the same tap sends the same night again: `evening` is null for "last night", which would name another one after midnight. */
+export function quickSleepBody(sent: SentSleep | null, hours: number, quality: number | null, now: Date, tz: string, evening: string | null = null): SentSleep {
+  const at = now.getTime(), again = sent && at >= sent.at && at - sent.at < 10_800_000 && sent.body.quality === quality && (sent.evening ?? null) === evening
     && Date.parse(sent.body.end) - Date.parse(sent.body.start) === hours * 3_600_000;
-  return again ? sent : { at, body: sleepFromHours(hours, lastNightWake(now, tz), tz, quality, freshRequestId()) };
+  return again ? sent : { at, evening, body: sleepFromHours(hours, lastNightWake(now, tz, evening), tz, quality, freshRequestId()) };
 }

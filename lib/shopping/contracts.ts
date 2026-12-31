@@ -7,7 +7,7 @@ export type ShoppingDraft = Pick<ShoppingPeriod, "startDate" | "endDate" | "time
   "budgetAmount" | "currency" | "locale" | "lockMode"> & {
   title?: string | null; mealPeople?: MealPeople; priceMode?: PriceMode;
 };
-export type ShoppingLinePatch = Partial<Pick<ShoppingLine, "name" | "checked" | "pinned" | "note" | "storePlaceId">>;
+export type ShoppingLinePatch = Partial<Pick<ShoppingLine, "name" | "checked" | "pinned" | "note" | "storePlaceId" | "sources">>;
 export type ShoppingPreviewInput = { draft: ShoppingDraft; basket: IngredientIdentity[]; excludeRecipeIds?: string[] };
 /** `full`: a store with a whole grocery floor, not a deli or a butcher. Absent when the source did not say. */
 export type PlaceStore = { id: string; name: string; lat: number; lon: number; distanceM: number; full?: boolean };
