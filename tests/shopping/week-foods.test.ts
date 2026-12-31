@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AISLES, aisleRank, type Aisle } from "@/lib/foods/aisle";
 import { normalizedNameKey } from "@/lib/shopping/name-key";
 import {
-  amountText, gramsText, LIKES_MAX, MORE_MAX, usesMetric, weekFoods, weekKey, weekNote,
+  amountText, gramsText, LIKES_MAX, MORE_MAX, noteOf, usesMetric, weekFoods, weekKey, weekNote,
   type HomeStock, type LikedFood, type PlannedPart, type WeekInput,
 } from "@/lib/shopping/week/foods";
 import type { RuleMark } from "@/lib/types";
@@ -74,6 +74,28 @@ describe("amounts", () => {
   it("reads weights the way the country does", () => {
     expect([usesMetric({ countryCode: "US", weightUnit: "kg" }), usesMetric({ countryCode: "GB", weightUnit: "lb" }),
       usesMetric({ countryCode: null, weightUnit: "kg" }), usesMetric({ countryCode: null })]).toEqual([false, true, true, false]);
+  });
+});
+
+it("never says that a little is nothing", () =>
+  expect([amountText([{ name: "salt", qty: 0.2, unit: "g" }], 1, false), amountText([{ name: "salt", qty: 0.1, unit: "g" }], 1, true), amountText([{ name: "oil", qty: 0.001, unit: "tsp" }], 1, false)])
+    .toEqual(["About 1 oz", "About 10 g", "About 0.5 tsp"]));
+
+describe("the meals that a row is for", () => {
+  const of = (localDate: string, slotId: string, ingredientSeq = 1) => ({ localDate, slotId, recipeId: null, recipeRevisionId: null, ingredientSeq });
+  const at = (slotId: string, name: string, qty: number, unit: string, over: Partial<PlannedPart> = {}) => part(name, { mealKey: `2026-12-07:${slotId}`, of: of("2026-12-07", slotId), qty, unit, ...over });
+  it("keeps the exact amount of each meal, for everybody who eats, and gives the row's own note back", () => {
+    const parts = [at("meal-1", "rice, cooked", 100, "g"), at("meal-2", "rice, cooked", 3.3, "oz"), at("meal-2", "rice, cooked", 0.3, "cup", { of: of("2026-12-07", "meal-2", 2) })];
+    for (const [people, metric] of [[1, false], [3, true]] as const) {
+      const [rice] = week({ parts, people, metric }).foods;
+      expect(rice.sources.map((s) => [s.slotId, s.amount])).toEqual([["meal-1", { qty: 100 * people, unit: "g", cooked: true }], ["meal-2", { qty: 3.3 * people, unit: "oz", cooked: true }], ["meal-2", { qty: 0.3 * people, unit: "cup", cooked: true }]]);
+      expect([noteOf(rice.sources, metric), rice.meals]).toEqual([weekNote(rice), 2]);
+    }
+  });
+  it("says nothing of its meals when one of them is not known, or does not say how much", () => {
+    expect(week({ parts: [at("meal-1", "rice", 4, "oz"), part("rice")] }).foods[0].sources).toEqual([]);
+    const [salt] = week({ parts: [at("meal-1", "salt", 4, "g"), at("meal-2", "salt", 0, "g")] }).foods;
+    expect([salt.sources.map((s) => s.amount), noteOf(salt.sources, false), noteOf([], false)]).toEqual([[{ qty: 4, unit: "g" }, undefined], null, null]);
   });
 });
 

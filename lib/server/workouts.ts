@@ -2,15 +2,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { WorkoutModality } from "@/lib/health/contract";
 import { localDateOf } from "@/lib/health/daily";
-import { MAX_WORKOUT_MINUTES, VENDOR_EDITABLE_FIELDS, withoutManualCopies, type ManualSleep, type SleepCreate, type Workout, type WorkoutCreate, type WorkoutPatch } from "@/lib/health/workouts";
+import { MAX_WORKOUT_MINUTES, VENDOR_EDITABLE_FIELDS, withoutManualCopies, type ManualSleep, type SleepCreate, type SleepPatch, type Workout, type WorkoutCreate, type WorkoutPatch } from "@/lib/health/workouts";
 import { addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { failDb, finiteNum, isMissingSchema, ok, toIso } from "@/lib/server/training-shared";
 
 export const MAX_RANGE_DAYS = 92;
+const HALF_DAY_MS = 12 * 3_600_000;
 const UNAVAILABLE = "Workouts are not available yet.", TRAINING_REQ_PREFIX = "training:";
 const WORKOUT_COLS = "id, source_id, request_id, modality, title, start_time, end_time, tz, active_kcal, distance_m, avg_hr_bpm, rpe, notes, rev, vendor_workout_id, created_at, health_sources(kind)";
-const SLEEP_COLS = "id, local_date, start_time, end_time, duration_minutes, quality, notes, rev, created_at";
+const SLEEP_COLS = "id, local_date, start_time, end_time, duration_minutes, quality, notes, rev, updated_at";
 const PATCH_COLS = { modality: "modality", title: "title", start: "start_time", end: "end_time", activeKcal: "active_kcal", rpe: "rpe", notes: "notes" } as const;
 type WorkoutRow = {
   id: string; source_id: string | null; request_id?: string | null; modality: string; title: string | null;
@@ -19,10 +20,10 @@ type WorkoutRow = {
   vendor_workout_id?: string | null; created_at?: string; copyIds?: string[];
 };
 type LinkRow = { session_id: string; workout_id: string; status: "linked" | "unlinked" };
-type SleepRow = { id: string; local_date: string; start_time: string; end_time: string; duration_minutes: number; quality: number | null; notes: string | null; rev: number; created_at: string };
+type SleepRow = { id: string; local_date: string; start_time: string; end_time: string; duration_minutes: number; quality: number | null; notes: string | null; rev: number; updated_at: string; deleted_at?: string | null };
 const q = <T,>(res: { data: T; error: { code?: string; message?: string } | null }, what: string) => ok(res, what, UNAVAILABLE);
 const fail = (what: string, error: { code?: string; message: string }): never => failDb(what, error, UNAVAILABLE);
-const stale = () => new HttpError(409, "stale", "This workout changed. Refresh and try again.");
+const stale = (what = "workout") => new HttpError(409, "stale", `This ${what} changed. Refresh and try again.`);
 const chunksOf = <T,>(items: T[], size = 150) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 const sessionIdOf = (r: Pick<WorkoutRow, "source_id" | "request_id">) =>
   r.source_id === null && typeof r.request_id === "string" && r.request_id.startsWith(TRAINING_REQ_PREFIX) ? r.request_id.slice(TRAINING_REQ_PREFIX.length) : null;
@@ -36,7 +37,7 @@ const toWorkout = (r: WorkoutRow, sessionId?: string | null): Workout => ({
 });
 const toSleep = (r: SleepRow): ManualSleep => ({
   id: r.id, localDate: String(r.local_date).slice(0, 10), start: toIso(r.start_time), end: toIso(r.end_time),
-  minutes: r.duration_minutes, quality: r.quality, notes: r.notes, savedAt: toIso(r.created_at),
+  minutes: r.duration_minutes, quality: r.quality, notes: r.notes, savedAt: toIso(r.updated_at), rev: r.rev,
 });
 export function checkRange(from: string, to: string): void {
   const span = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
@@ -197,7 +198,40 @@ export async function createManualSleep(client: SupabaseClient, userId: string, 
     user_id: userId, local_date: localDateOf(input.start, input.tz), start_time: input.start, end_time: input.end,
     duration_minutes: Math.round((Date.parse(input.end) - Date.parse(input.start)) / 60_000), quality: input.quality ?? null, notes: input.notes ?? null, request_id: input.requestId,
   }).select(SLEEP_COLS).single();
-  if (error?.code === "23505") return toSleep(await replayByRequestId<SleepRow>(client, "manual_sleep_logs", SLEEP_COLS, userId, input.requestId, input, () => true));
+  if (error?.code === "23505") {
+    const row = await replayByRequestId<SleepRow>(client, "manual_sleep_logs", `${SLEEP_COLS}, deleted_at`, userId, input.requestId, input, () => true);
+    return { ...toSleep(row), ...(row.deleted_at ? { removed: true } : {}) };
+  }
   if (error) fail("manual_sleep_logs insert", error);
   return toSleep(data as SleepRow);
+}
+async function sleepRow(client: SupabaseClient, userId: string, id: string): Promise<SleepRow> {
+  const data = q(await client.from("manual_sleep_logs").select(`${SLEEP_COLS}, deleted_at`).eq("user_id", userId).eq("id", id).maybeSingle(), "manual_sleep_logs read");
+  if (!data) throw new HttpError(404, "not_found", "Night not found.");
+  return data as unknown as SleepRow;
+}
+/** Other hours for a typed night: it keeps the time it ended, and stays the one entry of that night. A repeat whose first answer was lost changes nothing. */
+export async function updateManualSleep(client: SupabaseClient, userId: string, id: string, { rev, minutes, quality, tz }: SleepPatch): Promise<ManualSleep> {
+  const row = await sleepRow(client, userId, id);
+  if (row.deleted_at) throw new HttpError(404, "not_found", "Night not found.");
+  if (row.duration_minutes === minutes && row.quality === quality) return toSleep(row);
+  if (row.rev !== rev) throw stale("night");
+  const start = new Date(Date.parse(row.end_time) - minutes * 60_000).toISOString();
+  const data = q(await client.from("manual_sleep_logs").update({
+    start_time: start, local_date: localDateOf(start, tz), duration_minutes: minutes, quality, rev: row.rev + 1, updated_at: new Date().toISOString(),
+  }).eq("user_id", userId).eq("id", id).eq("rev", row.rev).is("deleted_at", null).select(SLEEP_COLS).maybeSingle(), "manual_sleep_logs update");
+  if (!data) throw stale("night");
+  return toSleep(data as SleepRow);
+}
+export async function deleteManualSleep(client: SupabaseClient, userId: string, id: string, rev: number | null): Promise<void> {
+  const row = await sleepRow(client, userId, id);
+  if (row.deleted_at) return;
+  if (rev !== null && row.rev !== rev) throw stale("night");
+  const now = new Date().toISOString(), [start, end] = [row.start_time, row.end_time].map(Date.parse), at = (ms: number) => new Date(ms).toISOString();
+  // Earlier saves of the same hours go first: they are not shown, and one would take this one's place. The night before or after ends 12 h away or more.
+  q(await client.from("manual_sleep_logs").update({ deleted_at: now, updated_at: now }).eq("user_id", userId).neq("id", id).is("deleted_at", null)
+    .lt("start_time", at(end)).gt("end_time", at(Math.max(start, end - HALF_DAY_MS))).lt("end_time", at(end + HALF_DAY_MS)).select("id"), "manual_sleep_logs copies delete");
+  const data = q(await client.from("manual_sleep_logs").update({ deleted_at: now, updated_at: now, rev: row.rev + 1 })
+    .eq("user_id", userId).eq("id", id).eq("rev", row.rev).is("deleted_at", null).select("id"), "manual_sleep_logs delete");
+  if (!data?.length) throw stale("night");
 }

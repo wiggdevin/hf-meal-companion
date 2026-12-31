@@ -4,7 +4,7 @@ import type { OpenWorldInputs } from "@/lib/meals/open-world";
 import { focusRankingOn, type FocusState } from "@/lib/shopping/focus";
 import type { FocusRanking } from "@/lib/meals/plate";
 import type { Food } from "@/lib/foods";
-import { sameBaseName } from "@/lib/foods/base-name";
+import { sameBaseName, sameFamily } from "@/lib/foods/base-name";
 import { namedRuleMark } from "@/lib/foods/rule-reason";
 import { recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
@@ -53,7 +53,7 @@ export const worstRuleMark = (marks: readonly (RuleMark | null)[]) => marks.find
 
 function resolveFoodMatches(label: string, rawName: string, foods: Record<string, Food>, view: EligibleView | undefined) {
   const matches = Object.values(foods).filter((food) => sameBaseName(food.name, rawName));
-  if (matches.some((food) => food.status === "avoid")) return { matches, mark: avoidMark(label) };
+  if (Object.values(foods).some((food) => food.status === "avoid" && sameFamily(food.name, rawName))) return { matches, mark: avoidMark(label) };
   const worst = view ? worstRuleMark(matches.map((f) => view.marks.get(f.id) ?? null)) : null;
   return { matches, mark: worst ? namedRuleMark(label, worst) : null };
 }

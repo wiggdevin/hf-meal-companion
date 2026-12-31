@@ -72,6 +72,7 @@ import { signInAuth } from "@/lib/sign-in-client";
 import { readBodyCapability } from "@/lib/health/capability";
 import { useCalendar } from "@/components/training/useCalendar";
 import { loadTaste } from "@/lib/foods/taste-client";
+import { loadDiet } from "@/lib/foods/diet-client";
 import { MotionConfig } from "motion/react";
 
 // The bundler drops an import when nothing uses it and the module does nothing by itself, so these are named here.
@@ -80,4 +81,4 @@ Object.freeze([OnboardingSignOutButton, isSavableText, readStashedTribePreferenc
   canCorrect, parseAmount, PAPERS, FIELDS, useMascot, useHiddenCompanions, PhotoCapture, RuleReviewCard, FirstRun, recentMeals, ErrorScreen,
   SignInCodeForm, FoodWorldSection, fetchSleep, useTodayBody, chartDays, useNights, planHere, useOnline, PhotoPrivacyNotice, SettingsSection, MotionConfig,
   Card, NoticeTurn, useReminders, persistProfilePatch, nextMealKey, useAcceptedRecipes, rateLabel, TourLayer, signInAuth, readBodyCapability,
-  useCalendar, loadTaste]);
+  useCalendar, loadTaste, loadDiet]);
