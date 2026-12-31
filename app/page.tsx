@@ -82,6 +82,7 @@ import TodayTour from "@/components/tour/TodayTour";
 import ActivityMismatchPrompt from "@/components/ActivityMismatchPrompt";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import DayCompleteControl from "@/components/today/DayCompleteControl";
+import { saveDayComplete } from "@/lib/plan-day-mark";
 import { useRelogBatches } from "@/components/today/useRelogBatches";
 import RelogReceipts from "@/components/today/RelogReceipts";
 import SameAsYesterday from "@/components/today/SameAsYesterday";
@@ -523,7 +524,8 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
     {isToday && <InstallPrompt store={store} />}
     {nextMealSlot(store, viewedDate, resolved.dayType) && <button type="button" onClick={() => void addMeal()}
       {...addMealCtrl} className={`tap ${addCls}`}>+ Add a meal</button>}
-    <DayCompleteControl date={viewedDate} today={todayIso} />
+    <DayCompleteControl date={viewedDate} today={todayIso}
+      save={(d, done) => saveDayComplete(d, done).then((saved) => { refresh(); return saved; })} />
     <ActionFeedbackToast notice={todayFeedback.notice} onDismiss={todayFeedback.dismiss} />
     <RelogReceipts batches={relogs.batches} isRunning={relogs.isRunning}
       onUndo={(id) => void relogs.undo(id)} onRetry={(id) => void relogs.retry(id)} onDismiss={relogs.dismiss} />

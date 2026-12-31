@@ -7,12 +7,13 @@ import TodayDayStrip, {
   completionFor, mondayFor, resolveStripDay, shiftCalendarDay, weekCaption, weekFlickOffset,
 } from "./TodayDayStrip";
 import TodayMonthCalendar from "./TodayMonthCalendar";
+import WeekGrid from "./week/WeekGrid";
 import { attr, btn, hasAll, lacksAll, pressKey, qbtn, qrole, qs, role } from "@/tests/helpers/coloc/components/_helpers-b";
 import { defaultStore } from "@/lib/store";
 import { resolveDay } from "@/lib/resolve";
 import { starterChoices, starterDefaultIds, starterFood } from "@/lib/foods/starter";
 import { todayResolveInputs, type TodayLive } from "@/lib/today/resolve-inputs";
-import type { Store } from "@/lib/types";
+import type { LoggedFood, SlotOverride, Store, StoredDay } from "@/lib/types";
 
 const stripResolves = vi.hoisted(() => ({ dates: [] as string[] }));
 vi.mock("@/lib/today/resolve-strip-day", async (orig) => {
@@ -81,8 +82,8 @@ describe("TodayDayStrip calendar navigation", () => {
       : { id: s.slot, name: s.label, slot: s.slot, components: [], macros: s.macros, prepMinutes: 0, tags: [] } })) };
     const done = { ...planned, slots: planned.slots.map((s) => ({ ...s, eaten: s.slot !== "hot-chocolate" })) };
     const partial = { ...planned, slots: planned.slots.map((s, i) => ({ ...s, eaten: i === 0 })) };
-    expect([completionFor(day, "2026-09-15"), completionFor(day, "2026-09-13"), completionFor(done, "2026-09-15"),
-      completionFor(done, "2026-09-12"), completionFor(partial, "2026-09-15")])
+    expect([[day, "2026-09-15"], [day, "2026-09-13"], [done, "2026-09-15"], [done, "2026-09-12"], [partial, "2026-09-15"]]
+      .map(([d, today]) => completionFor(d as typeof day, today as string, undefined)))
       .toEqual(["unplanned", "unplanned", "all done", "not due yet", "partially done"]);
   });
 
@@ -101,6 +102,48 @@ describe("TodayDayStrip calendar navigation", () => {
       expect(html).toMatch(new RegExp(`class="[^"]*${cls}[^"]*">${day}</span>`));
     }
     expect(html).not.toMatch(/class="[^"]*\bground(-muted)?\b[^"]*">(Mon|14)<\/span>/);
+  });
+});
+
+describe("a day is done when every meal place is eaten (strip and Week grid)", () => {
+  const DATE = "2026-09-14", TODAY = "2026-09-15", AT = `${DATE}T12:00:00.000Z`;
+  const comp = { name: "Rice", qty: 100, unit: "g" as const, role: "carb" as const, macros: { kcal: 130, protein: 3, carbs: 28, fat: 0 } };
+  const meal: SlotOverride = { baseMealId: null, title: "Rice bowl", components: [comp] };
+  const cleared: SlotOverride = { baseMealId: null, components: [], cleared: true };
+  const log = (slot?: LoggedFood["slot"]): LoggedFood => ({ id: `log-${slot}`, foodId: "f", name: "Soup", slot, portionLabel: "bowl",
+    qty: 1, grams: 300, macros: comp.macros, at: AT });
+  const one: Omit<StoredDay, "date"> = { itemOverrides: { "meal-1": meal }, eaten: { "meal-1": AT } };
+  const cases: [string, Omit<StoredDay, "date">, string][] = [
+    ["one meal eaten, two places empty", one, "partially done"],
+    ["all three eaten", { itemOverrides: { "meal-1": meal, "meal-2": meal, "meal-3": meal },
+      eaten: { "meal-1": AT, "meal-2": AT, "meal-3": AT } }, "all done"],
+    ["the empty places cleared on purpose", { ...one, itemOverrides: { "meal-1": meal, "meal-2": cleared, "meal-3": cleared } }, "all done"],
+    ["one place cleared, one still empty", { ...one, itemOverrides: { "meal-1": meal, "meal-2": cleared } }, "partially done"],
+    ["one place deleted from the day, one still empty", { ...one,
+      itemOverrides: { "meal-1": meal, "meal-2": { ...cleared, removed: true } } }, "partially done"],
+    ["the empty places filled by logs of their own", { ...one, extras: [log("meal-2"), log("meal-3")] }, "all done"],
+    ["a snack is no meal place", { ...one, extras: [log("snack")] }, "partially done"],
+    ["only a note in an old extra place", { ...one, itemOverrides: { "meal-1": meal, "meal-2": cleared, "meal-3": cleared },
+      notes: { "hot-chocolate": "with milk", coffee: "black" } }, "all done"],
+    ["marked fully logged with places empty", { ...one, dayCompleteAt: AT }, "all done"],
+    ["marked fully logged with a planned meal not eaten", { ...one, itemOverrides: { "meal-1": meal, "meal-2": meal }, dayCompleteAt: AT },
+      "partially done"],
+    ["nothing planned", {}, "unplanned"], ["everything cleared", { itemOverrides: { "meal-1": cleared, "meal-2": cleared, "meal-3": cleared } }, "unplanned"],
+    ["only a log", { extras: [log()], dayCompleteAt: AT }, "partially done"],
+    ["planned, nothing eaten", { itemOverrides: { "meal-1": meal } }, "missed"],
+  ];
+  beforeEach(stubEnv); afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+  it.each(cases)("%s", (_name, stored, status) => {
+    const days = { [DATE]: { ...stored, date: DATE } }, day = resolveDay({ ...store, days }, DATE);
+    expect(completionFor(day, TODAY, days[DATE])).toBe(status);
+    expect(renderToStaticMarkup(<WeekGrid days={[day]} stored={days} today={TODAY} />)).toContain(`14 Sep, ${status}"`);
+  });
+  it("shows on the strip, and changes when the day is marked fully logged", async () => {
+    const withDay = (day: Omit<StoredDay, "date">): Store => ({ ...store, days: { [DATE]: { ...day, date: DATE } } });
+    const strip = (s: Store) => <TodayDayStrip date={DATE} today={TODAY} store={s} onSelect={() => {}} />;
+    const label = (status: string) => waitFor(() => expect(attr(btn(/^Monday 14 September 2026/), "aria-label")).toContain(status));
+    const { rerender } = render(strip(withDay(one))); await label("partially done");
+    rerender(strip(withDay({ ...one, dayCompleteAt: AT }))); await label("all done");
   });
 });
 

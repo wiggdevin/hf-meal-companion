@@ -52,7 +52,7 @@ describe("pantry levels", () => {
       .map(([l, g]) => [gramsForLevel(400, l as never), g])).toEqual([[400, 400], [300, 300], [200, 200], [100, 100], [32, 32]]);
     expect([nearestLevel(200, 400), gramsForLevel(400, nearestLevel(half, 400)!), formatLevelSummary(200, 400),
       formatLevelSummary(500, null), formatLevelSummary(null, null), aFull, getFullGrams(bindAccount(USER_B), "item-1")])
-      .toEqual(["half", 200, "Half · 200 g", "500 g", "quantity not confirmed", 400, null]);
+      .toEqual(["half", 200, "Half · 200 g", "500 g", "how much?", 400, null]);
     unbindAccount(); const activeA = bindAccount(USER_A); markAccountReady(activeA);
     const onSelectLevel = vi.fn();
     render(<PantryLevelChips itemName="Yogurt" grams={null} fullGrams={null} onSelectLevel={onSelectLevel} />);
