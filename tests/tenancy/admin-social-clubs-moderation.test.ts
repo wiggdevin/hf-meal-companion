@@ -105,14 +105,18 @@ describe("JADOS social clubs & 07b moderation tenancy canary", () => {
     T["social.challenge_participants"] = [{ challenge_id: CHALLENGE_B, profile_id: PROF_B, joined_at: t1, shares_count: false }];
     T["public.health_workouts"] = [1, 2, 3].map((n) => ({ id: `w${n}`, user_id: USER_B, source_id: null, vendor_workout_id: null, deleted_at: null, start_time: t1, tz: "UTC", distance_m: 1000 }));
     const act = async (body: Record<string, unknown>) => (await clubsRoute.POST(req("/clubs", "POST", body))).json();
+    const others = async () => (await clubsRoute.GET(req(`/clubs?challenge=${CHALLENGE_B}`))).json();
     await act({ action: "join_club", clubId: CLUB_B });
-    expect(await act({ action: "join_challenge", challengeId: CHALLENGE_B })).toMatchObject({ challenge: { count: { done: 0, shown: false, others: [] } } });
-    expect(await act({ action: "show_count", challengeId: CHALLENGE_B, shown: true })).toMatchObject({ challenge: { count: { done: 0, shown: true, others: [] } } });
+    expect(await others()).toMatchObject({ error: "not_in_challenge" });
+    expect(await act({ action: "join_challenge", challengeId: CHALLENGE_B })).toMatchObject({ challenge: { done: 0, shown: false, othersShown: 0 } });
+    expect(await others()).toEqual({ counts: [], more: false });
+    await act({ action: "show_count", challengeId: CHALLENGE_B, shown: true });
     expect(T["social.challenge_participants"].map((p) => [p.profile_id, p.shares_count])).toEqual([[PROF_B, false], [PROF_A, true]]);
     mocks.authMode = "userB";
-    expect(await act({ action: "show_count", challengeId: CHALLENGE_B, shown: true })).toMatchObject({ challenge: { count: { done: 3, others: [{ handle: "canary_alpha", done: 0 }] } } });
+    expect(await others()).toMatchObject({ counts: [{ handle: "canary_alpha", done: 0 }] });
+    await act({ action: "show_count", challengeId: CHALLENGE_B, shown: true });
     mocks.authMode = "userA";
-    const seen = JSON.stringify(await act({ action: "join_challenge", challengeId: CHALLENGE_B }));
+    const seen = JSON.stringify(await others());
     expect(seen).toContain('"handle":"canary_beta","displayName":"Canary Beta","done":3'); noneOf(seen, USER_B, t1);
   });
 

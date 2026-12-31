@@ -5,7 +5,7 @@ import { HttpError } from "@/lib/server/auth";
 import { addIsoDays } from "@/lib/server/account-day";
 import { chunk, fetchAllRows } from "@/lib/server/paged-read";
 import { fail503, mustData, mustOk, pushTo, resolveVisibleProfileIdsStrict, soc, socAll, socByKeys, type OptInLookupCache } from "@/lib/server/social-store";
-import type { ChallengeCount, ChallengeMetricKind, SocialChallengeView } from "@/lib/social/types";
+import type { ChallengeCount, SocialChallengeView } from "@/lib/social/types";
 
 type Did = { user_id: string; start_time: string; tz: string | null; distance_m: number | string | null };
 type Counted = Pick<SocialChallengeView, "id" | "clubId" | "metricKind" | "startsOn" | "endsOn">;
