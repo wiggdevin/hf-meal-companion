@@ -40,6 +40,7 @@ describe("what the food rules hold already", () => {
     const card = (profileId: string, facet: string, strength: "never" | "avoid" | "prefer" = "never") => ({ kind: "dietary_profile_proposal", v: 1, id: "c", profileId, label: "x", do: [], dont: [], requiresUserConfirmation: true, items: [{ facet, strength, hardBasis: null }] }) as Parameters<typeof heldByCards>[0][number];
     expect(heldByCards([card("vegan", "animal_product")])).toEqual({ profiles: ["vegan"], foods: [] });
     expect(heldByCards([card("allergy_other_named", "contains_allergen:<name>")])).toEqual({ profiles: [], foods: [] });
+    expect(heldByCards([card("allergy_other_named", "contains_allergen:kiwi")]).foods).toEqual(["kiwi"]);
     expect(heldByCards([card("food_preferences", "food_named:kiwi", "avoid"), card("food_preferences", "food_named:rice", "prefer")]).foods).toEqual(["kiwi"]);
   });
 });

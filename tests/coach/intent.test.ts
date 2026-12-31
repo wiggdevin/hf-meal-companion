@@ -161,6 +161,8 @@ describe("intent pre-pass", () => {
     ["calories over the last 200 days", { chart: "kcal_week", days: 90 }, false],
     ["protein over the last 2 days", { chart: "macros_trend", days: 7, focus: "protein" }, false],
     ["show my macros today", { chart: "macros_today" }, false],
+    ["chart my training by day", { chart: "training_trend", days: 14 }, true],
+    ["chart my training", { chart: "training_trend" }, true],
     ["show my carbs chart", { chart: "macros_trend", days: 14, focus: "carbs" }, false],
     ["protein chart", { chart: "macros_trend", days: 14, focus: "protein" }, false],
     ["fat chart", { chart: "macros_trend", days: 14, focus: "fat" }, false],
