@@ -13,10 +13,10 @@ import { Aside, equipLabel, MovementArt, OptionPills, ProgramResult, SheetDialog
 import StopPlan from "./week/StopPlan";
 
 export type ProgramSheetProps = {
-  h: AccountHandle; template: ProgramTemplate; /** The program as it was offered. */ start: ProgramDoc; /** The name of this program, while it is the one that runs. */ running?: string | null; onClose: () => void;
+  h: AccountHandle; template: ProgramTemplate; /** The program as it was offered. */ start: ProgramDoc; /** The name of this program, while it is the one that runs. */ running?: string | null; onStopped?: () => void; onClose: () => void;
   onCommitted?: (doc: ProgramDoc) => void; onStartDay?: (day: ProgramDayDoc, equipment: Equipment) => void;
 };
-export default function ProgramSheet({ h, template, start, running = null, onClose, onCommitted, onStartDay }: ProgramSheetProps) {
+export default function ProgramSheet({ h, template, start, running = null, onStopped, onClose, onCommitted, onStartDay }: ProgramSheetProps) {
   const titleId = useId();
   const [equipment, setEquipment] = useState<Equipment>(start.equipment);
   const [doc, setDoc] = useState<ProgramDoc>(start);
@@ -55,7 +55,7 @@ export default function ProgramSheet({ h, template, start, running = null, onClo
       <Button variant="primary" size="lg" block status={committing ? "pending" : "idle"}
         onClick={() => { void (async () => setPhase(await commit(doc, onCommitted) ? "committed" : "partial"))(); }}>
         {phase === "partial" ? "Retry adding program" : "Start this program"}</Button>
-      <StopPlan h={h} plan="program" name={running} />
+      <StopPlan h={h} plan="program" name={running} onStopped={onStopped} />
     </> : <ProgramResult doc={doc}
       body={`Added to your week. Routines are saved to your account${today ? " and today's session is ready on Train." : first ? `. ${first.name} is first, ${first.when}.` : "."}`}
       primaryLabel={today && onStartDay ? `Start ${today.name}` : undefined}

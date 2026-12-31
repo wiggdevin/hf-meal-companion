@@ -88,7 +88,8 @@ const dropFocus = () => { const gone = document.body.appendChild(document.create
 
 describe("deleting a saved route", () => {
   const asked = () => stub.calls.filter((c) => c.method === "DELETE").map((c) => c.url), ids = () => store[ACCOUNT_A].map((r) => r.workoutId);
-  const remove = async (yes = "Delete route") => { fireEvent.click(await screen.findByRole("button", { name: "Delete route" })); const sheet = await screen.findByRole("dialog"); clickIn(sheet, yes); return sheet.textContent; };
+  const remove = async (yes = "Delete route") => { fireEvent.click(await screen.findByRole("button", { name: "Delete route" })); const sheet = await screen.findByRole("dialog");
+    expect(sheet.closest(".shell")).toBeNull(); clickIn(sheet, yes); return sheet.textContent; }; // Inside the card, the next card would lie over it.
   const openRide = async () => { seed(ACCOUNT_A, makeRideTrack(), ID_B); seed(ACCOUNT_A, exampleTrack(), ID_C); await openTracks(/Ride/); clickBtn(/Preview Ride route/i); await screen.findByRole("img", { name: /Ride route trace/i }); };
   it("asks first and says what goes and what stays, then the route is gone", async () => {
     await openRide(); const text = await remove("Keep it"); for (const part of ["every GPS point are deleted", "The ride stays in your history", "If you shared this route, that card is deleted too"]) expect(text).toContain(part); expect(asked()).toEqual([]);

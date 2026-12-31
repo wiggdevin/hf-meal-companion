@@ -27,6 +27,6 @@ export default function StopPlan({ h, plan, name, onStopped }: { h: AccountHandl
 }
 export const sportPlanName = (sport: keyof typeof SPORTS): string => SPORTS[sport].name;
 /** Under the week on Train: one for each plan that still has days to come. */
-export const StopPlans = ({ h, c, program }: { h: AccountHandle; c: Pick<Plans, "runs" | "today">; /** The name of the one that runs. */ program: string | null }) => <>
-  <StopPlan h={h} plan="program" name={program} />
+export const StopPlans = ({ h, c, program, onStopped }: { h: AccountHandle; c: Pick<Plans, "runs" | "today">; /** The name of the one that runs. */ program: string | null; onStopped: () => void }) => <>
+  <StopPlan h={h} plan="program" name={program} onStopped={onStopped} />
   {(["run", "ride"] as const).map((sport) => <StopPlan key={sport} h={h} plan={sport} name={c.runs.some((r) => r.sport === sport && r.date >= c.today) ? sportPlanName(sport) : null} />)}</>;

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { loadStore, saveStore } from "@/lib/store";
-import { PROGRAM_DOC_KEY, programDayOn, readActiveProgram } from "@/lib/training/active-program";
+import { PROGRAM_CHANGED, PROGRAM_DOC_KEY, programDayOn, readActiveProgram } from "@/lib/training/active-program";
 import { makeEndurancePlan, readEndurancePlan } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import type { TrainingView } from "@/components/training/store";
@@ -283,10 +283,17 @@ describe("stopping a plan", () => {
     await tap("Undo"); await day("Today, Lower A"); expect(readActiveProgram(h)?.name).toBe("Strong"); expect(screen.queryByText("Strong is stopped")).toBeNull();
   });
   it("keeps what was done, and the next program starts as it does for someone new", async () => {
-    await finishedLift(45, true); await tap("Done"); program(); act(() => { window.dispatchEvent(new Event("training-program-changed")); }); await day("Today, Lower A");
+    await finishedLift(45, true); await tap("Done"); program(); act(() => { window.dispatchEvent(new Event(PROGRAM_CHANGED)); }); await day("Today, Lower A");
     await answer(await ask("Stop this program"), "Stop program"); await tap("Dismiss"); expect(screen.queryByText("Strong is stopped")).toBeNull(); expect(db.sessions(USER_ID)).toHaveLength(1);
     await openRow("History"); expect(within((await screen.findByText("Recent sessions")).closest("section")!).getAllByRole("listitem")).toHaveLength(1);
     await tap("Start this program"); await screen.findByText("Strength Foundation is your program now"); await button("Stop this program");
+  });
+  it.each(["under the week", "in its sheet"])("takes back that a program was just added when it is stopped %s", async (where) => {
+    await openTrain(); await tap("Start this program"); await screen.findByText("Strength Foundation is your program now"); if (where === "in its sheet") await openRow("Programs");
+    const at = where === "in its sheet" ? (fireEvent.click(within(await screen.findByRole("list", { name: "Program library" })).getByRole("button", { name: /^Strength Foundation/ })), within(await screen.findByRole("dialog"))) : screen;
+    fireEvent.click(await at.findByRole("button", { name: "Stop this program" })); const yes = await screen.findByRole("button", { name: "Stop program" });
+    expect(yes.closest("dialog, body")).toBe(where === "in its sheet" ? document.querySelector("dialog") : document.body); // An open dialog lies over everything else.
+    fireEvent.click(yes); await screen.findByText("Strength Foundation is stopped"); expect(readActiveProgram(h)).toBeNull(); expect(screen.queryByText("Strength Foundation is your program now")).toBeNull();
   });
   it("says so when Undo finds a full phone, and the program stays stopped", async () => {
     program(); await openTrain(); await answer(await ask("Stop this program"), "Stop program"); const undo = await button("Undo"); const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });

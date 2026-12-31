@@ -127,7 +127,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     return { main: isMain, label: !isMain ? "Do it today" : kind === "run" ? "Log this run" : day.title.length <= LONG_NAME ? `Start ${day.title}` : kind === "ride" ? "Start this ride" : "Start this workout",
       onPress: () => { if (slot) void startDay(slot.day, activeProgram!.equipment, slot.date); else if (kind === "run") log("run", day.title); else void start(kind, day.title); } };
   };
-  const running = isRunning(calendar), week = hasWeek(calendar);
+  const running = isRunning(calendar), week = hasWeek(calendar), stopped = () => setAdded(null); // "Is your program now" is over.
   const held = useRef<Element | null>(null); // The last thing here that had the keyboard.
   // A closed sheet, or a week that is finished, can take that away: the keyboard then goes to the page's next button.
   useEffect(() => { if (!sheet && !builderOpen && held.current?.isConnected === false) focusAfter(document.body, main.current ?? pickHeading.current); }, [running, sheet, builderOpen]);
@@ -169,13 +169,13 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {!shown && !logging && <>
         {week ? <TrainWeek h={h} c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => setBuilderOpen(true)}
           problem={problem(false)} coach={coach} food={food} /> : coach}
-        <StopPlans h={h} c={calendar} program={running ? activeProgram!.name : null} />{picker}{!week && food}
+        <StopPlans h={h} c={calendar} program={running ? activeProgram!.name : null} onStopped={stopped} />{picker}{!week && food}
       </>}
       <div hidden={shown !== null || logging !== null}>
         <MoreTraining h={h} store={store} view={view} workouts={workoutLog.workouts} tz={tz} runningId={running ? activeProgram!.templateId : null} startLift={startLift} problem={problem(true)} onStart={(kind, from) => { void start(kind, null, from); }}
           onLog={(kind, from) => log(kind, null, from)} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately, activeProgram) })} onHelp={() => setBuilderOpen(true)}
           onOpenSession={(id) => { void open(id); }} /></div>
-      {sheet && <ProgramSheet h={h} {...sheet} running={running && activeProgram!.templateId === sheet.template.id ? activeProgram!.name : null} onClose={() => setSheet(null)} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}
+      {sheet && <ProgramSheet h={h} {...sheet} running={running && activeProgram!.templateId === sheet.template.id ? activeProgram!.name : null} onStopped={stopped} onClose={() => setSheet(null)} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}
       {builderOpen && <ProgramBuilder variant="sheet" h={h} sessionsLast28Days={lately} onDone={() => { setAdded(null); setPicked(null); }} onClose={() => setBuilderOpen(false)}
         onStartDay={(d, e) => { void startDay(d, e); }} />}</section>);
 }
