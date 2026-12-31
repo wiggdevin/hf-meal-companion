@@ -10,6 +10,7 @@ import { promisesCard } from "@/lib/coach/actions/confirm";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
 import { chainWorkouts } from "@/lib/coach/actions/log-workout";
 import { marksFirst } from "@/lib/coach/actions/mark-eaten";
+import { countFirst } from "@/lib/coach/actions/set-meal-count";
 import { joinMeals, markSeries } from "@/lib/coach/actions/plan-meals";
 import { joinMoves } from "@/lib/coach/actions/move-workout";
 import { changesPlan } from "@/lib/coach/training-plan";
@@ -45,11 +46,11 @@ import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-tu
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
 /** What stopped one of these is always said: the words of a reply can claim them in more ways than a list of verbs holds. */
-const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "note_meal"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
+const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_meal_count", "note_meal"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
 /** A week can lose some of its meals, and that is said too. */
 const wishes = (actions: readonly { kind: string; meals?: unknown; left?: unknown }[]) => actions.filter(mustSay)
   .reduce((n, { meals, left }) => n + (Array.isArray(meals) ? meals.length + (Array.isArray(left) ? left.length : 0) : 1), 0);
-const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string) => marksFirst(chainWorkouts(joinChanges(joinMoves(joinMeals(actions, today))), today));
+const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string) => marksFirst(countFirst(chainWorkouts(joinChanges(joinMoves(joinMeals(actions, today))), today)));
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(

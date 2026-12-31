@@ -32,5 +32,6 @@
   "plan_meals",
   "set_reminder",
   "delete_reminder",
+  "set_meal_count",
   "note_meal"
 ]

@@ -14,7 +14,7 @@ import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { errMsg } from "@/lib/server/log-shared";
 import { postMedia, UnreadableMedia, type PostMedia } from "@/lib/media/post-media";
 import { macroKcal } from "@/lib/scaling";
-import { isoDateIn } from "@/lib/server/account-day";
+import { addIsoDays, isoDateIn } from "@/lib/server/account-day";
 import { afterResponse } from "@/lib/server/after-response";
 import { HttpError } from "@/lib/server/auth";
 import { readAvoidListNames } from "@/lib/server/avoid-list";
@@ -31,6 +31,7 @@ import { universeFoodRefs } from "@/lib/server/universe-refs";
 import type { AdaptMacros } from "@/lib/social/adapt-types";
 import {JadasQualityGateError, ModerationUnavailableError, moderateSocialMedia, moderateSocialText, type ModerateMediaImage,
 } from "@/lib/social/moderation";
+import { WEIGHT_BADGE_LABEL, WEIGHT_BADGE_MAX_AGE_DAYS } from "@/lib/social/weight-badge";
 import { citiesMatch, decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
 import {JADAS_SPECTRUM_PASS_THRESHOLD, type FlexChip, type ModerationResult, type ModerationTextKind, type PostKind,
   type SocialCircle, type SocialCommentView, type SocialMessageView, type SocialPostView, type SocialProfilePublic, type Tribe,
@@ -136,7 +137,7 @@ export type CreatePostInput = {
   tags?: string[]; recipePayload?: RecipePayload | null; mealCostCents?: number | null; requestId?: string;
 };
 export type PublishedPostCreator = { handle: string; displayName: string };
-export type PostInteractionInput = | { action: "like" | "unlike" | "follow" | "unfollow" | "not_interested" | "block" }
+export type PostInteractionInput = | { action: "like" | "unlike" | "follow" | "unfollow" | "not_interested" | "interested" | "block" }
   /** `removed`: recipes that the phone has removed while the removal itself is still on its way. */
   | { action: "save_recipe"; removed?: string[] }
   | { action: "report"; reason?: string } | { action: "watch_event"; watchMs: number; completed?: boolean };
@@ -167,7 +168,7 @@ export const pushTo = <K, V>(m: Map<K, V[]>, k: K, v: V) => {
   const list = m.get(k);
   if (list) list.push(v); else m.set(k, [v]);
 };
-const assertOptIn = (c: OptInLookupCache) => { if (c.failed) throw fail503(OPTIN_ERR); };
+export const assertOptIn = (c: OptInLookupCache) => { if (c.failed) throw fail503(OPTIN_ERR); };
 export const runPaged = async <T>(fn: () => Promise<T>, msg: string): Promise<T> => {
   try { return await fn(); } catch { throw fail503(msg); }
 };
@@ -204,7 +205,7 @@ const msgViewFor = (r: MessageDbRow, profiles: Map<string, SocialProfilePublic>,
 const loadFollowsBy = (admin: SupabaseClient, ids: readonly string[], col: string, msg: string) =>
   socChunked<{ follower_profile_id: string; following_profile_id: string }>(admin, "follows", ids,
     (q, b) => q.select(FOLLOW_COLS).in(col, b).order("follower_profile_id").order("following_profile_id"), msg);
-async function loadVisibleHandle(
+export async function loadVisibleHandle(
   admin: SupabaseClient, viewerId: string, handle: string, blockedIds?: Set<string>, cache?: OptInLookupCache,
 ): Promise<ProfileVisibilityRow | null> {
   const row = await readProfileByHandle(admin, handle, VIS_COLS, "Could not load author profile.");
@@ -495,15 +496,31 @@ async function sharedBadges(admin: SupabaseClient, profiles: readonly ProfileRow
     return [];
   }
 }
-async function weightSharingProfiles(
-  admin: SupabaseClient, profiles: readonly ProfileRow[], badges: readonly BadgeRow[],
-): Promise<Set<string>> {
-  const withWeight = new Set(badges.filter((b) => b.metric === "weight_milestone").map((b) => b.public_profile_id));
+/**
+ * Whose weight badge this viewer can see. The owner must be allowed to show one, and it must be recent. Another person
+ * sees it only when they share their own and have no health answer that turns it off.
+ */
+async function weightSharingProfiles(admin: SupabaseClient, profiles: readonly ProfileRow[], badges: readonly BadgeRow[],
+  viewerProfileId?: string | null): Promise<Set<string>> {
+  const today = isoDateIn("Etc/GMT+12"), oldest = addIsoDays(today, -WEIGHT_BADGE_MAX_AGE_DAYS);
+  const withWeight = new Set(badges.filter((b) => b.metric === "weight_milestone" && b.label === WEIGHT_BADGE_LABEL && b.as_of >= oldest)
+    .map((b) => b.public_profile_id));
   const owners = profiles.filter((r) => withWeight.has(r.public_profile_id));
   if (!owners.length) return new Set();
   try {
-    const allowed = await readWeightSharingAllowed(admin, owners.map((r) => r.user_id), isoDateIn("Etc/GMT+12"));
-    return new Set(owners.filter((r) => allowed.has(r.user_id)).map((r) => r.public_profile_id));
+    let viewerUserId: string | null = null;
+    if (viewerProfileId && owners.some((r) => r.public_profile_id !== viewerProfileId)) {
+      const [viewer] = await socByKeys<{ user_id: string }>(admin, "profiles", [viewerProfileId],
+        (q, b) => q.select("user_id").in("public_profile_id", b), "Could not load the viewer.");
+      const { data, error } = await admin.from("social_metric_consents").select("user_id")
+        .eq("user_id", viewer?.user_id ?? "").eq("metric", "weight_milestone").eq("enabled", true);
+      if (error) throw error;
+      viewerUserId = data?.length ? viewer.user_id : null;
+    }
+    const allowed = await readWeightSharingAllowed(admin, [...owners.map((r) => r.user_id), ...(viewerUserId ? [viewerUserId] : [])], today);
+    const seesOthers = viewerUserId !== null && allowed.has(viewerUserId);
+    return new Set(owners.filter((r) => allowed.has(r.user_id) && (seesOthers || r.public_profile_id === viewerProfileId))
+      .map((r) => r.public_profile_id));
   } catch (error) {
     console.error("weight badge check failed; hidden", { error: errMsg(error) });
     return new Set();
@@ -562,7 +579,7 @@ async function hydrateProfilesCore(admin: SupabaseClient, profileIds: readonly s
   const visibleIds = await visibleOptedInProfileIds(admin, [...profileRows, ...extraVis], options?.cache);
   const visibleRows = profileRows.filter((r) => visibleIds.has(r.public_profile_id));
   const shared = await sharedBadges(admin, visibleRows, badgeRows);
-  const weightAllowed = await weightSharingProfiles(admin, visibleRows, shared);
+  const weightAllowed = await weightSharingProfiles(admin, visibleRows, shared, viewerProfileId);
   const badgesByProfile = new Map<string, FlexChip[]>();
   for (const r of shared) {
     if (r.metric === "weight_milestone" && !weightAllowed.has(r.public_profile_id)) continue;
@@ -637,6 +654,20 @@ async function hydratePosts(admin: SupabaseClient, rows: readonly SocialPostDbRo
     return author ? [buildPostShell(row, author, countsFor(counts, row.id))] : [];
   });
   return options.signMedia ? attachSignedUrls(admin, views, new Map(rows.map((r) => [r.id, r]))) : views;
+}
+/** The posts behind these ids that the viewer may see: published, from a visible author, with no block on either side.
+ *  `authors` are people that this viewer may see, when all posts are theirs. */
+export async function readVisiblePosts(admin: SupabaseClient, viewerId: string, ids: readonly string[], authors?: Map<string, SocialProfilePublic>,
+): Promise<SocialPostView[]> {
+  const [rows, blocked] = await Promise.all([
+    socByKeys<SocialPostDbRow>(admin, "posts", ids, (q, b) => q.select(POST_COLS as "*").in("id", b).eq("status", "published"), "Could not load posts."),
+    getMutualBlockedIds(admin, viewerId),
+  ]);
+  const cache = createOptInCache();
+  const posts = await hydratePosts(admin, rows.filter((r) => !blocked.has(r.author_profile_id)), viewerId,
+    { signMedia: true, cache, prehydratedProfiles: authors });
+  assertOptIn(cache);
+  return posts;
 }
 async function fetchPublishedFeedCandidateRows(
   admin: SupabaseClient, targetCount: number, asOfIso: string | null,
@@ -1256,6 +1287,21 @@ export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: stri
   if (result.outcome === "unavailable") throw new HttpError(503, "recipe_clone_failed", result.message);
   return { recipeId: result.recipeId, revisionId: result.revisionId, name: result.name, ingredientCount: result.ingredientCount };
 }
+export async function blockProfile(admin: SupabaseClient, viewerId: string, targetId: string): Promise<void> {
+  if (targetId === viewerId) throw new HttpError(400, "cannot_block_self", "You cannot block your own profile.");
+  await mustOk(soc(admin, "blocks").upsert({ blocker_profile_id: viewerId, blocked_profile_id: targetId },
+    { onConflict: "blocker_profile_id,blocked_profile_id" }), "Could not block account.");
+  const orExpr = `and(follower_profile_id.eq.${viewerId},following_profile_id.eq.${targetId}),` +
+    `and(follower_profile_id.eq.${targetId},following_profile_id.eq.${viewerId})`;
+  await mustOk(soc(admin, "follows").delete().or(orExpr), "Could not clear follow relationship.");
+}
+export async function followProfile(admin: SupabaseClient, viewerId: string, targetId: string, on: boolean): Promise<void> {
+  if (on && targetId === viewerId) throw new HttpError(400, "cannot_follow_self", "You cannot follow yourself.");
+  await mustOk(on ? soc(admin, "follows").upsert({ follower_profile_id: viewerId, following_profile_id: targetId },
+    { onConflict: "follower_profile_id,following_profile_id" })
+    : soc(admin, "follows").delete().eq("follower_profile_id", viewerId).eq("following_profile_id", targetId),
+  on ? "Could not follow author." : "Could not unfollow author.");
+}
 export async function interactWithPost(admin: SupabaseClient, client: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string },
   postId: string, input: PostInteractionInput): Promise<Record<string, unknown>> { const viewerId = ctx.publicProfileId;
   if (input.action === "block") {
@@ -1263,13 +1309,8 @@ export async function interactWithPost(admin: SupabaseClient, client: SupabaseCl
       "Could not load post.") as { author_profile_id?: string; status?: string } | null;
     const targetId = rawPost?.status === "published" ? rawPost.author_profile_id : undefined;
     if (!targetId) throw postNotFound();
-    if (targetId === viewerId) throw new HttpError(400, "cannot_block_self", "You cannot block your own profile.");
-    if (!(await resolveVisibleProfileIdsStrict(admin, [targetId])).has(targetId)) throw postNotFound();
-    await mustOk(soc(admin, "blocks").upsert({ blocker_profile_id: viewerId, blocked_profile_id: targetId },
-      { onConflict: "blocker_profile_id,blocked_profile_id" }), "Could not block account.");
-    const orExpr = `and(follower_profile_id.eq.${viewerId},following_profile_id.eq.${targetId}),` +
-      `and(follower_profile_id.eq.${targetId},following_profile_id.eq.${viewerId})`;
-    await mustOk(soc(admin, "follows").delete().or(orExpr), "Could not clear follow relationship.");
+    if (targetId !== viewerId && !(await resolveVisibleProfileIdsStrict(admin, [targetId])).has(targetId)) throw postNotFound();
+    await blockProfile(admin, viewerId, targetId);
     return { ok: true, action: "block", blockedProfileId: targetId };
   }
   const { post } = await readPublishedPostWithCreator(admin, postId, viewerId);
@@ -1281,6 +1322,12 @@ export async function interactWithPost(admin: SupabaseClient, client: SupabaseCl
   switch (input.action) {
     case "like": return recordAndOk("like", { liked: true });
     case "not_interested": return recordAndOk("not_interested");
+    case "interested":
+      await mustOk(soc(admin, "post_reactions").delete().eq("post_id", postId).eq("viewer_profile_id", viewerId).eq("kind", "not_interested"),
+        "Could not show the post again.");
+      // The ranking for everyone counts these events, so the ones of a hide that was taken back go too.
+      await soc(admin, "feed_events").delete().eq("post_id", postId).eq("viewer_profile_id", viewerId).eq("event_type", "not_interested");
+      return { ok: true, action: "interested" };
     case "unlike":
       await mustOk(soc(admin, "post_reactions").delete().eq("post_id", postId).eq("viewer_profile_id", viewerId).eq("kind", "like"),
         "Could not remove like.");
@@ -1290,14 +1337,11 @@ export async function interactWithPost(admin: SupabaseClient, client: SupabaseCl
       await markRecipeSaved(admin, viewerId, postId); await recordFeedEventNonFatal(admin, viewerId, postId, "save_recipe");
       return { ok: true, action: "save_recipe", saved: true, cloned };
     }
-    case "follow": if (post.author_profile_id === viewerId) throw new HttpError(400, "cannot_follow_self", "You cannot follow yourself.");
-      await mustOk(soc(admin, "follows").upsert({ follower_profile_id: viewerId, following_profile_id: post.author_profile_id },
-        { onConflict: "follower_profile_id,following_profile_id" }), "Could not follow author.");
+    case "follow": await followProfile(admin, viewerId, post.author_profile_id, true);
       await recordFeedEventNonFatal(admin, viewerId, postId, "follow");
       return { ok: true, action: "follow", following: true, targetProfileId: post.author_profile_id };
     case "unfollow":
-      await mustOk(soc(admin, "follows").delete().eq("follower_profile_id", viewerId).eq("following_profile_id", post.author_profile_id),
-        "Could not unfollow author.");
+      await followProfile(admin, viewerId, post.author_profile_id, false);
       return { ok: true, action: "unfollow", following: false, targetProfileId: post.author_profile_id };
     case "report": await upsertRx("report", input.reason?.trim().slice(0, 200) || null); return { ok: true, action: "report" };
     case "watch_event": {

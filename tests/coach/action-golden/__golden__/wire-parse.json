@@ -842,6 +842,26 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "set_meal_count",
+      "count": 5
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_meal_count",
+      "count": 9
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {

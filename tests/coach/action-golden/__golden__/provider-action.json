@@ -37,6 +37,7 @@
         "plan_meals",
         "set_reminder",
         "delete_reminder",
+        "set_meal_count",
         "note_meal"
       ]
     },
@@ -129,7 +130,7 @@
       "items": {
         "type": "number"
       },
-      "description": "Positional numbers: shift_schedule [minutes]; log_water [ml]; log_weight [kg]; update_profile [heightCm, weightKg, birthYear, bodyFatPct, ...trainingWeekdays] with zero placeholders; set_targets [kcal, proteinG]; set_shopping_focus [days] with zero placeholders; log_workout [minutes, effort, burned] with zero placeholders. Use [] otherwise."
+      "description": "Positional numbers: shift_schedule [minutes]; log_water [ml]; log_weight [kg]; update_profile [heightCm, weightKg, birthYear, bodyFatPct, ...trainingWeekdays] with zero placeholders; set_targets [kcal, proteinG]; set_shopping_focus [days] with zero placeholders; log_workout [minutes, effort, burned] with zero placeholders; set_meal_count [count]. Use [] otherwise."
     },
     "stringArgs": {
       "maxItems": 8,
