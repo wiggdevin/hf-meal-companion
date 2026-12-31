@@ -4,7 +4,7 @@ import { accountUnitGrams } from "@/lib/foods/unit-grams";
 
 const MACROS = ["protein", "carbs", "fat"] as const;
 const nameKey = (name: string) => name.trim().toLowerCase();
-export const sameName = (a: string, b: string): boolean => nameKey(a) === nameKey(b);
+const sameName = (a: string, b: string): boolean => nameKey(a) === nameKey(b);
 
 /** Saved rows keep 0.1 g per 100 g, or four decimals for a unit without a known weight. */
 function sameNumbers(a: Food, b: Food): boolean {

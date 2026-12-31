@@ -83,13 +83,14 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); visibilit
 describe("MyFoods gestures, footers, star and drag style", () => {
   it("takes each food of the name off Favorites at once when one goes on Avoid", async () => {
     vi.mocked(saveFoodEdits).mockResolvedValue({ saved: { note: false, role: false, nutrition: false }, syncing: false, membership: null });
-    seed(mk("label-bar", "Protein bar", { ownLabel: true, note: "Fine" }), mk("rice", "Rice"));
+    seed(mk("label-bar", "Protein bar", { ownLabel: true, note: "Fine" }), mk("mint-bar", "Protein bar, mint"), mk("rice", "Rice"));
     render(<AvoidFoods />); tap("Add a food to avoid"); tap("Something else…");
     fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Protein bar" } });
     fireEvent.change(screen.getByLabelText("Protein g"), { target: { value: "20" } });
     tap("Add to my foods"); await flush();
     const bars = Object.values(seeded.foods).filter((f) => f.name === "Protein bar");
     expect(bars.map((f) => [f.status, f.note])).toEqual([["avoid", "Fine"], ["avoid", undefined]]);
+    expect(seeded.foods["mint-bar"].status).toBe("avoid");
     expect([seeded.foods.rice.status, vi.mocked(saveFoodEdits).mock.lastCall?.[0]]).toEqual(["eats", expect.objectContaining({ id: bars[1].id })]);
   });
 

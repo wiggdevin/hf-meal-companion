@@ -6,7 +6,7 @@ import { accountHandle, type AccountHandle } from "@/lib/device/account";
 import { eligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { markFoodLabelChecked } from "@/lib/foods/label-check-client";
 import type { Food } from "@/lib/foods";
-import { FOOD_PREF_REFS_KEY, foodRefsFor, legacyFoodRowId, readFoodMembership, readPrefRefCache, resetPrefsState, setFoodMembership,
+import { FOOD_PREF_REFS_KEY, foodRefsFor, legacyFoodRowId, readFoodMembership, readPrefRefCache, resetPrefsState, saveFoodEdits, setFoodMembership,
   syncFoodPref } from "@/lib/foods/prefs-client";
 import { starterFood } from "@/lib/foods/starter";
 import { allOps } from "@/lib/sync/idb";
@@ -187,6 +187,15 @@ describe("a food typed on this phone, where another product already has its name
       localStorage.removeItem(FOOD_PREF_REFS_KEY); // Another phone, or a retry after the answer was lost.
       expect([await refFor(again), net.foods.length]).toEqual([first, 1]);
     }
+  });
+
+  it("makes one food of a starter's name in a unit that the starter has no weight for", async () => {
+    net.foods = [];
+    const pouch = typed({ id: "almonds-pouch-6-6-14", name: "Almonds", role: "fat", unit: "pouch", perUnit: { protein: 6, carbs: 6, fat: 14 } });
+    await saveFoodEdits(pouch, "", pouch.role, pouch.perUnit, { ensureMembership: true });
+    expect(net.foods.map((f) => [f.name, f.unit])).toEqual([["Almonds", "pouch"]]);
+    localStorage.removeItem(FOOD_PREF_REFS_KEY);
+    expect([await refFor(pouch), net.foods.length]).toEqual([refOf(String(net.foods[0].id)), 1]);
   });
 
   it("compares the numbers for the same weight", async () => {

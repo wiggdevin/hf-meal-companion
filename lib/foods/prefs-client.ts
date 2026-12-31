@@ -444,8 +444,10 @@ export function per100gFor(food: Food): Record<string, number> {
   return grams === null ? {} : omitUnmeasured(food, perUnitTo100g(food.perUnit, grams, food.kcalPerUnit));
 }
 export const legacyFoodRowId = (userId: string, foodId: string) => uuidV5(LEGACY_FOOD_NAMESPACE, `legacy-food:${userId}:${foodId}`);
-/** A food made on this phone has no row id yet. Its name only narrows the search: the saved row has to be the same food. */
-const isRowOf = (row: Record<string, unknown>, food: Food) => Object.values(foodsFromSyncRows([row], [])).some((saved) => isSameFood(saved, food));
+/** A food made on this phone has no row id yet. Its name only narrows the search: the saved row has to be the same food.
+ * The row is read without its name, because a starter's name hides numbers that are kept for another unit. */
+const isRowOf = (row: Record<string, unknown>, food: Food) => Object.values(foodsFromSyncRows([{ ...row, name: "" }], []))
+  .some((saved) => isSameFood({ ...saved, name: String(row.name) }, food));
 async function findUserFoodRow(h: AccountHandle, supabase: SupabaseClient, food: Food, userFoodId = rowIdOf(food),
 ): Promise<{ data: UserFoodRow | null; error: unknown }> {
   if (userFoodId) {

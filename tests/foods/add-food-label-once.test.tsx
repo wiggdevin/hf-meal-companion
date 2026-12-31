@@ -46,10 +46,10 @@ it("adds a typed label food once per double tap, again on edit, retries on refus
 const saved = (id: string, over: Record<string, unknown> = {}, status: Food["status"] = "neutral"): Food => ({ ...foodsFromSyncRows([{
   id, name: "Protein bar", kind: "custom", brand: null, ingredients_text: null, allergen_tags: [], catalog_food_id: null, note: "Note of the first",
   per_100g: {}, unit: "whole", per_unit: { energy_kcal: 231, protein: 20, carbohydrate: 22, fat_total: 7 }, ...over }], [])[id], status });
-const typeBar = (existing: Food[], protein = "20", targetStatus?: "avoid") => {
+const typeBar = (existing: Food[], protein = "20", targetStatus?: "avoid", name = "protein bar") => {
   const onAdd = vi.fn();
   draw(<AddFoodSheet existing={Object.fromEntries(existing.map((f) => [f.id, f]))} startCustom targetStatus={targetStatus} onAdd={onAdd} onClose={NOOP} />);
-  typeIn(screen.getByLabelText("Food name"), "protein bar");
+  typeIn(screen.getByLabelText("Food name"), name);
   clickBtn("1 each");
   for (const [label, value] of [["Protein g", protein], ["Carbs g", "22"], ["Fat g", "7"]]) typeIn(screen.getByLabelText(label), value);
   clickBtn(addLabel);
@@ -86,4 +86,19 @@ it("asks first when any food of the name is on Avoid", () => {
   clickBtn("Add back to Favorites");
   expect(added(onAdd)).toMatchObject({ status: "eats", perUnit: { protein: 21 } });
   expect(added(onAdd).note).toBeUndefined();
+});
+
+it("gives a name that differs only by a sign its own id, so it never writes over the first food", () => {
+  const first = added(typeBar([]));
+  const second = added(typeBar([{ ...first, status: "avoid" }], "20", undefined, "Protein-bar"));
+  expect([second.name, second.id === first.id, second.status]).toEqual(["Protein-bar", false, "eats"]);
+});
+
+it("asks first for each name that shares the Avoid mark", () => {
+  const held = saved("held", { name: "Prot\u00e9in bar, mint" }, "avoid");
+  for (const name of ["Protein bar, nut", "protein  bar"]) {
+    const onAdd = typeBar([held], "21", undefined, name);
+    expect([onAdd.mock.calls, screen.queryByText(/This food is on Avoid/) !== null]).toEqual([[], true]);
+  }
+  expect(typeBar([held], "21", undefined, "Protein shake")).toHaveBeenCalledOnce();
 });
