@@ -339,6 +339,8 @@ AGENTS.md, DESIGN.md Day card.
 
 The date picker now lives on Today as a swipeable week strip. Week and Coach do not occupy bottom-navigation tabs. One 56 px FAB on every primary route opens Coach directly; there is no quick-actions menu or double-tap, and Coach renders without the tab bar or FAB.
 
+The day strip and the Week grid mark a day by one rule (`lib/today/calendar.ts`). A day is all done only when every meal place is eaten. An empty place makes it partially done, unless the person cleared it, logged a food in it, or marked the day fully logged. A planned meal that was not eaten keeps the day partially done, marked or not.
+
 Calories and the three macro gauges share a compact card. Tap a meal card to edit portions, its note, and its time together. Hold and drag the card vertically to preview a time in 15-minute increments, then release to save for that date. Ordinary scrolling, eaten marks and swaps remain independent. Details and validation: [Today UI simplification](plans/2026-09-15-today-ui-simplification.md).
 
 ## Foods: Favorites and Avoids (recipe pilot merged 2026-09-27)
