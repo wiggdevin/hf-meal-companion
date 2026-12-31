@@ -1,11 +1,13 @@
 // The week planner: never worse than seven day plans, and only plates that `rankPlates` allows.
 import { describe, expect, it } from "vitest";
 import { baseFoodName } from "@/lib/foods/base-name";
+import { STARTERS, starterFood } from "@/lib/foods/starter";
 import { planDay, rankDay } from "@/lib/meals/day";
 import { livePool } from "@/lib/meals/open-world";
+import { isDry } from "@/lib/meals/plate";
 import { QUICK_PLATES } from "@/lib/foods/layout-plan";
 import { quickFit } from "@/lib/meals/day";
-import { MAX_PER_MAIN, planWeek, weekProblem, type WeekPlan, type WeekPlanInput } from "@/lib/meals/week";
+import { MAX_PER_MAIN, planWeek, poorer, weekProblem, type WeekPlan, type WeekPlanInput } from "@/lib/meals/week";
 import { searchWeek, weekCost, weekTotal, weekWeights, type WeekProblem } from "@/lib/meals/week-search";
 import { familyKey, weekKey } from "@/lib/shopping/week/foods";
 import { closedEligible, openInputsFor, slotsFor } from "@/scripts/ranking/jados-core";
@@ -63,15 +65,39 @@ describe("planWeek", () => {
     expect(planWeek({ ...input, maxPerMain: 1 }).cost.repeats).toBeGreaterThan(0);
   });
 
+  it("never serves one plate twice in a day, or takes the fat or the vegetable off a meal, to buy less", () => {
+    const all = STARTERS.filter((s) => s.default).map((s) => starterFood(s.id, "eats")), first = [0, 0, 0], after = [0, 0, 0];
+    for (const [count, start, eggs] of [[3, "2027-01-04", true], [3, "2027-01-04", false], [4, "2027-01-04", true], [5, "2027-01-04", true], [4, "2027-02-01", true]] as const) {
+      const starters = all.filter((f) => eggs || !/\begg/i.test(f.name)), days = week(count, start), plan = planWeek({ days, foods: starters });
+      const alone = days.map((d) => planDay(d.date, d.slots, starters));
+      for (const [sums, list] of [[first, alone], [after, plan.days]] as const) list.forEach((day, i) => {
+        const plates = day.plates.map((p) => p.plate);
+        sums[0] += plates.length - new Set(plates.map((p) => p.key)).size;
+        sums[1] += plates.filter((p) => isDry(p.macros, days[i].slots[0].target)).length;
+        sums[2] += plates.filter((p) => p.template !== "snack" && !p.rows.some((r) => r.part === "veg" || r.part === "fruit")).length;
+      });
+    }
+    expect(after[0]).toBe(0);
+    expect([after[1] <= first[1], after[2] <= first[2]]).toEqual([true, true]);
+  });
+
+  it("keeps the choice of main foods for a meal with no clock time and a list with no vegetable", () => {
+    const foods = ["egg-whole-large", "chicken-breast-roasted", "ground-beef-90-10-cooked", "salmon-wild-sockeye-cooked", "white-rice-cooked", "potato-baked-with-skin", "whole-wheat-bread", "olive-oil", "avocado"].map((id) => starterFood(id, "eats"));
+    const days = week(5).map(({ date, slots }) => ({ date, slots: slots.map((slot) => ({ ...slot, clock: null })) }));
+    const { problem } = weekProblem({ days, foods }), mains = problem.meals.map((m) => new Set(m.options.map((o) => o.main)).size);
+    expect(Math.min(...mains)).toBeGreaterThanOrEqual(3);
+  });
+
   it("offers each main food's best plate that fits and best near miss, when it is close to the best of that kind", () => {
     let checked = 0;
     for (const input of [closed("vegan", 3), closed("vegan", 5), closed("open-control", 5)]) {
       const { problem, plates } = weekProblem(input);
       const ranked = input.days.flatMap((d) => rankDay(d.date, d.slots, input.foods, undefined, input.evidence)).filter((r) => r.plates.length);
       plates.forEach((own, i) => {
-        if (own[problem.meals[i].start].fits) return;
+        const usual = own[problem.meals[i].start];
+        if (usual.fits) return;
         for (const fits of [true, false]) {
-          const kind = ranked[i].plates.filter((p) => p.fits === fits), best = Math.max(...kind.map((p) => p.score));
+          const kind = ranked[i].plates.filter((p) => p.fits === fits && !poorer(p, usual, ranked[i].slot.target)), best = Math.max(...kind.map((p) => p.score));
           for (const key of new Set(kind.map((p) => p.anchorKey))) {
             const top = kind.filter((p) => p.anchorKey === key).reduce((a, p) => (p.score > a.score ? p : a));
             if (top.score < best * 0.5) continue;
@@ -141,7 +167,7 @@ describe("planWeek", () => {
 });
 
 describe("week search", () => {
-  const option = (main: number, foods: number[], loss = 0, fits = true) => ({ main, foods, loss, fits });
+  const option = (main: number, foods: number[], loss = 0, fits = true, plate = -1) => ({ main, plate, foods, loss, fits });
   it("counts each goal once", () => {
     // Two days of two meals. Food 0 is fresh, food 1 is at home, food 4 is at home and in no picked plate.
     const problem: WeekProblem = { mains: 2, maxPerMain: 2, fresh: [true, false, false, false, false], atHome: [false, true, false, false, true],
@@ -151,6 +177,9 @@ describe("week search", () => {
     // Main 0 has three meals (one over), and two neighbour pairs share it; foods 0, 2 and 3 are bought and food 0 has one use.
     expect(weekCost(problem, [0, 0, 0, 0])).toEqual({ repeats: 3, misses: 1, shopping: 4, unusedAtHome: 1, loss: 5 });
     expect(weekCost(problem, [1, 0, 0, 0])).toEqual({ repeats: 2, misses: 1, shopping: 2, unusedAtHome: 0, loss: 12 });
+    // The very same plate counts once more than the same main food.
+    const twice: WeekProblem = { ...problem, meals: problem.meals.map((m, i) => (i % 2 ? { ...m, options: [option(1, [3], 0, true, 5)] } : m)) };
+    expect(weekCost(twice, [0, 0, 0, 0]).repeats).toBe(3);
     const w = weekWeights(problem);
     expect([w.unusedAtHome > 12, w.shopping > 2 * w.unusedAtHome, w.misses > 6 * w.shopping, w.repeats > 4 * w.misses]).toEqual([true, true, true, true]);
   });

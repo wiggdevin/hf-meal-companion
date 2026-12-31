@@ -3,10 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { HttpError } from "@/lib/server/auth";
 import { chunk, fetchAllRows } from "@/lib/server/paged-read";
-import { fetchActiveRevisions } from "@/lib/server/query-helpers";
+import { errMsg } from "@/lib/server/log-shared";
+import { cancellableWait, fetchActiveRevisions } from "@/lib/server/query-helpers";
 import { PANTRY_BOX_DAYS } from "@/lib/shopping/focus";
 import { eatenSlotsSchema } from "@/lib/sync/plan-days-schema";
-import { buildAlerts, identityKeys, singleGtinFoods, windowEndDate, windowStartDate, type CatalogLookup, type OwnFood, type OwnFoodReport,
+import { buildAlerts, identityKeys, scannedAlerts, singleGtinFoods, windowEndDate, windowStartDate, type CatalogLookup, type OwnFood, type OwnFoodReport,
   type RecallReportAlert, type RecallRowInput, type StoredRecall } from "@/lib/shopping/recall-alerts";
 
 const CHUNK = 50;
@@ -46,10 +47,18 @@ export async function readRecallAlerts(client: SupabaseClient, rows: RecallRowIn
   const gtinByFood = singleGtinFoods(barcodes.map((b) => ({ gtin14: String(b.gtin14), catalog_food_id: Number(b.catalog_food_id) })));
   const gtins = [...new Set(gtinByFood.values())];
   if (gtins.length === 0) return [];
-  const recalls = await readAll<StoredRecall>(chunk(gtins, CHUNK), (codes) => client.from("food_recalls")
-    .select("recall_number, gtin14, reason, classification, status, code_info, report_date", { count: "exact" })
-    .overlaps("gtin14", codes).gte("report_date", windowStartDate(now)).lte("report_date", windowEndDate(now)));
-  return buildAlerts(rows, lookup, gtinByFood, recalls, now);
+  return buildAlerts(rows, lookup, gtinByFood, await readReports(client, gtins, now), now);
+}
+const readReports = (client: SupabaseClient, gtins: string[], now: Date) => readAll<StoredRecall>(chunk(gtins, CHUNK), (codes) => client.from("food_recalls")
+  .select("recall_number, gtin14, reason, classification, status, code_info, report_date", { count: "exact" })
+  .overlaps("gtin14", codes).gte("report_date", windowStartDate(now)).lte("report_date", windowEndDate(now)));
+
+const SCAN_MS = 1_000;
+/** The reports on a barcode that is being scanned. A scan never waits long for them, and never fails for them: then it says nothing about reports. */
+export async function readScannedReports(client: SupabaseClient, gtin14: string, now = new Date()): Promise<RecallReportAlert[]> {
+  const timer = cancellableWait(SCAN_MS);
+  try { return scannedAlerts(gtin14, await Promise.race([readReports(client, [gtin14], now), timer.done.then(() => { throw new Error("it took too long"); })])); }
+  catch (error) { console.error("barcode: recall reports could not be read", { error: errMsg(error) }); return []; } finally { timer.cancel(); }
 }
 
 const everyRow = async <T>(page: () => unknown): Promise<T[]> => {
