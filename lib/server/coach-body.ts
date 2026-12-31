@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { nightMinutes, nightReach, nightsIn, onlyANap } from "@/lib/health/night";
+import type { ManualSleep } from "@/lib/health/workouts";
 import { kgToLb } from "@/lib/health/units";
 import { addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
@@ -30,6 +31,13 @@ export function checkDays(from: string, to: string): void {
   const span = isCalendarDate(from) && isCalendarDate(to) ? spanDays(from, to) : 0;
   if (span < 1 || span > MAX_BODY_DAYS) throw new HttpError(400, "bad_range", `Ask for 1 to ${MAX_BODY_DAYS} days, from before to.`);
 }
+/** The nights of a range by the morning they ended. A nap is never the night. */
+export const nightsByMorning = (merged: readonly DailyHealthRow[], typed: readonly ManualSleep[], tz: string, from: string, to: string) =>
+  new Map(nightsIn(merged, typed, tz, addIsoDays(from, -1), addIsoDays(to, -1)).map((night) => {
+    const slept = nightMinutes(night), nap = onlyANap(night, night.date, tz);
+    return [addIsoDays(night.date, 1), { night, slept: nap ? null : slept, nap: nap ? slept : null }] as const;
+  }));
+export const sleepReach = (from: string, to: string) => nightReach(addIsoDays(from, -1), addIsoDays(to, -1));
 export type BodyDays = { days: Record<string, unknown>[]; averages: Record<string, { average: string | number; days: number }>; weight_unit: "kg" | "lb" };
 
 /** Each day of the range that holds something. A night counts for the morning it ended, so last night is in today's row. */
@@ -37,7 +45,7 @@ export async function bodyDays(
   client: SupabaseClient, userId: string, { from, to }: { from: string; to: string }, clock: { tz: string; today: string },
 ): Promise<BodyDays> {
   checkDays(from, to);
-  const [first, last] = [addIsoDays(from, -1), addIsoDays(to, -1)], reach = nightReach(first, last);
+  const reach = sleepReach(from, to);
   const [merged, typed, water, settings] = await Promise.all([
     mergedDays(client, userId, reach.from, reach.to), listManualSleep(client, userId, reach.from, reach.to),
     client.from("water_log").select("local_date, cups").eq("user_id", userId).gte("local_date", from).lte("local_date", to),
@@ -46,19 +54,19 @@ export async function bodyDays(
   const failed = water.error ?? settings.error;
   if (failed) throw failed;
   const unit = (settings.data as { weight_unit?: string } | null)?.weight_unit === "kg" ? "kg" : "lb";
-  const nights = new Map(nightsIn(merged, typed, clock.tz, first, last).map((n) => [addIsoDays(n.date, 1), n]));
+  const nights = nightsByMorning(merged, typed, clock.tz, from, to);
   const cups = new Map(((water.data ?? []) as { local_date: string; cups: number | string }[]).map((w) => [w.local_date, Number(w.cups)]));
   const seen = new Map<Field, number[]>();
   const days = merged.filter((d) => d.local_date >= from && d.local_date <= to).flatMap((day) => {
-    const date = day.local_date, night = nights.get(date), slept = nightMinutes(night), nap = !!night && onlyANap(night, night.date, clock.tz), weight = day.body_mass_kg;
+    const date = day.local_date, held = nights.get(date), night = held?.night, weight = day.body_mass_kg;
     const values: Record<Field, number | null | undefined> = {
-      sleep_minutes: nap ? null : slept, nap_minutes: nap ? slept : null, hrv_ms: heart(day, night?.body, "hrv_sdnn"),
+      sleep_minutes: held?.slept, nap_minutes: held?.nap, hrv_ms: heart(day, night?.body, "hrv_sdnn"),
       resting_heart_rate: heart(day, night?.body, "resting_heart_rate"), readiness: day.readiness_score, steps: day.steps, active_kcal_estimate: day.active_kcal,
       weight: weight !== null && unit === "lb" ? kgToLb(weight) : weight, water_cups: cups.get(date),
     };
-    const held = FIELDS.flatMap((f) => { const v = values[f]; return typeof v === "number" && Number.isFinite(v) ? [[f, v] as const] : []; });
-    for (const [f, v] of held) if (date !== clock.today || !RUNNING.has(f)) seen.set(f, [...(seen.get(f) ?? []), v]);
-    return held.length ? [{ date, ...(date === clock.today ? { so_far: true } : {}), ...Object.fromEntries(held.map(([f, v]) => said(f, v))) }] : [];
+    const figures = FIELDS.flatMap((f) => { const v = values[f]; return typeof v === "number" && Number.isFinite(v) ? [[f, v] as const] : []; });
+    for (const [f, v] of figures) if (date !== clock.today || !RUNNING.has(f)) seen.set(f, [...(seen.get(f) ?? []), v]);
+    return figures.length ? [{ date, ...(date === clock.today ? { so_far: true } : {}), ...Object.fromEntries(figures.map(([f, v]) => said(f, v))) }] : [];
   });
   const averages = Object.fromEntries([...seen].map(([f, all]) => {
     const [name, average] = said(f, all.reduce((sum, v) => sum + v, 0) / all.length);
