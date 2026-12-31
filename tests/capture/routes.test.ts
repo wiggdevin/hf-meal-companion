@@ -8,7 +8,7 @@ import { DuplicateRequest, proposeDraft } from "@/lib/server/capture";
 import { POST as sign } from "@/app/api/media/sign/route";
 import { POST as propose } from "@/app/api/log/propose/route";
 import { TEST_USER } from "@/tests/helpers/account";
-import { BASE_REQ } from "./_helpers";
+import { BASE_REQ, uId } from "./_helpers";
 
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
 vi.mock("@/lib/server/media", async (orig) => ({ ...(await orig<typeof import("@/lib/server/media")>()), signUpload: vi.fn() }));
@@ -65,7 +65,11 @@ describe("POST /api/log/propose", () => {
     mockedPropose.mockRejectedValue(new DuplicateRequest("call-1"));
     const dup = await propose(post("log/propose", BASE_REQ));
     expect(dup.status).toBe(409);
-    expect(await dup.json()).toMatchObject({ error: "duplicate_request", aiCallId: "call-1" });
+    expect(await dup.json()).toEqual({ error: "duplicate_request", message: expect.any(String), aiCallId: "call-1" });
+    mockedPropose.mockRejectedValue(new DuplicateRequest(null, uId(1)));
+    const again = await propose(post("log/propose", { ...BASE_REQ, again: uId(1) }));
+    expect(mockedPropose.mock.lastCall?.[3]).toEqual({ ...BASE_REQ, again: uId(1) });
+    expect([again.status, await again.json()]).toEqual([409, { error: "duplicate_request", message: "You logged this a few minutes ago.", aiCallId: null, entryId: uId(1) }]);
     expect((await propose(post("log/propose", { ...BASE_REQ, text: "a".repeat(9000) }))).status).toBe(413);
   });
   it.each([
