@@ -8,11 +8,13 @@ import { Avatar, Icon, Kit } from "@/components/jados/Kit";
 import PostLike from "@/components/jados/PostLike";
 import PostArt from "@/components/social/PostArt";
 import PostRecipe from "@/components/social/PostRecipe";
+import PostWorkout from "@/components/social/PostWorkout";
 import Button from "@/components/ui/Button";
 import KcalText from "@/components/ui/KcalText";
 import Tag from "@/components/ui/Tag";
 import { servingsOf } from "@/lib/social/recipe";
 import type { SocialPostView } from "@/lib/social/types";
+import { workoutLines } from "@/lib/social/workout";
 
 const FeedVideoPlayer = dynamic(() => import("@/components/social/FeedVideoPlayer"), { ssr: false });
 const RULE_TONE = { breaks: "bg-red-wash text-red-ink", open: "bg-fog text-graphite", fits: "bg-sage-wash text-sage-ink" };
@@ -52,6 +54,7 @@ export default function PostMediaCard({
     servings > 1 ? `Makes ${servings} servings, with these ingredients together:` : null,
     ings.map((i) => i.name + (i.grams == null ? "" : ` ${i.grams} g`)).join(", "),
     post.mealCostCents === null ? null : `${fmtPrice(post.mealCostCents)} / meal`,
+    ...(post.workout ? workoutLines(post.workout) : []),
   ].filter(Boolean).join("\n");
 
   return (
@@ -155,6 +158,7 @@ export default function PostMediaCard({
         </div>
         {post.ruleCheck && <p className={`m-0 rounded-[16px] p-3 text-tiny ${RULE_TONE[post.ruleCheck.level]}`}>{post.ruleCheck.text}</p>}
         <PostRecipe post={post} />
+        {post.workout && <PostWorkout postId={post.id} workout={post.workout} own={isSelf} />}
         {((confirm === "safety" && !isSelf) || (confirm === "withdraw" && isSelf)) && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-fog p-3">
             <span className="text-tiny text-graphite">
