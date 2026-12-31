@@ -6,7 +6,7 @@ why in its pull request. The owner asked on 2026-12-31 why the meal recommendati
 feature to be finished; the byte-identical rule was what kept JC-004 and the faults below open.
 
 ## What was wrong
-Measured on `main` with the 29 foods a new account starts with, 2,200 kcal, 4 meals, 60 dates:
+Measured on `main` with the 29 foods a new account starts with, 2,200 kcal, 4 meals, 60 dates from 2026-12-31:
 
 | | before | after |
 |---|---|---|
@@ -25,7 +25,8 @@ Calories and protein stay on target on all 60 dates, and no slot lost its meal.
 - Sides within 0.25 of the best pair score, and the proteins of one affinity tier, take turns by date, and none comes
   first two days running.
 - A day's second meal of the same kind of protein counts 0.8. Each meal then takes the sides the day has not used,
-  and a plate the day had already is the last choice (JC-004: 0 repeats in 30 dates at 3, 4 and 5 meals).
+  and a plate the day had already is the last choice (JC-004: 0 repeats in 30 dates at 3, 4 and 5 meals). A day of
+  quick meals keeps the meals that are quick already and may repeat one; so may a day that uses up chosen foods.
 - `appeal` (`lib/meals/templates.ts`) lowers whole plates nobody would want. It never removes one, so a short food
   list still fills every slot.
 - Tofu and tempeh count 0.75 beside meat, and lentils in the morning 0.6, unless the person's own meals, marks or

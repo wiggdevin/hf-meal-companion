@@ -111,8 +111,8 @@ Read the rows for the area you touch before you change it. Entry points:
   still uses another admitted food when that makes the better day (`tests/meals/favored-never-limits.test.ts`).
 - A calorie change never moves the protein portion.
 - The daily plan varies: sides near the best take turns by date, the day's sides and kinds of protein
-  differ where the food list allows it, and a plate the day had already is the last choice. `appeal`
-  (`lib/meals/templates.ts`) lowers a plate nobody would want (oil on fruit, peanut butter on rice, dry
+  differ where the food list allows it, and a plate the day had already is the last choice (a day of quick
+  meals, or one that uses up chosen foods, may repeat one). `appeal` (`lib/meals/templates.ts`) lowers a plate nobody would want (oil on fruit, peanut butter on rice, dry
   protein powder) and never removes it (`tests/meals/day-variety.test.ts`).
 - Any date renders a complete day; there is no start date and no end date.
 - Jev is never on the allergy path (Phase 18 W2a). Allergy decisions read deterministic evidence

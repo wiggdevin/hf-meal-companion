@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Food } from "@/lib/foods";
 import { STARTERS, starterFood } from "@/lib/foods/starter";
+import { cuisineRanking } from "@/lib/meals/cuisine";
 import { planDay } from "@/lib/meals/day";
 import { proteinKind } from "@/lib/meals/parts";
 import { rankPlates, turn, type Plate } from "@/lib/meals/plate";
@@ -66,6 +67,8 @@ describe("a day of plates from a new account's foods", () => {
     expect(soy(plan(starters(), evidence).flat())).toBeGreaterThan(soy(meals));
     const untimed = (own?: MealEvidence) => DATES.flatMap((date) => planDay(date, SLOTS.slice(0, 2).map(({ id, target }) => ({ id, target })), starters(), undefined, own).plates.map((p) => p.plate));
     expect(soy(untimed(evidence))).toBeGreaterThan(soy(untimed()));
+    const named = (cuisine: string) => DATES.flatMap((date) => planDay(date, SLOTS, starters(), undefined, undefined, undefined, undefined, undefined, cuisineRanking([cuisine])).plates.map((p) => p.plate));
+    expect(soy(named("chinese"))).toBeGreaterThan(2 * soy(meals));
   });
 });
 

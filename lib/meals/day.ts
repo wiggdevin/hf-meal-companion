@@ -116,7 +116,8 @@ function quickDay(usual: readonly (Plate | null)[], rankings: readonly { plates:
     const choice: Choice = new Map();
     for (const p of r.plates) if (isQuick(p) && !choice.has(keyOf(p))) choice.set(keyOf(p), p);
     const prev = usual[i];
-    if (prev && !choice.has(keyOf(prev))) choice.set(keyOf(prev), prev);
+    // A meal that is quick already stays as it is, with the sides the day gave it.
+    if (prev && (isQuick(prev) || !choice.has(keyOf(prev)))) choice.set(keyOf(prev), prev);
     return choice;
   });
   if (choices.every((c, i) => [...c.values()].every((p) => p === usual[i]))) return [...usual];

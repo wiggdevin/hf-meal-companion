@@ -57,6 +57,8 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
 const today = () => resolveDay(...todayResolveInputs(loadStore(), DATE, { eligibleFoodIds: eligible, accepted: { date: DATE, rows: [] }, recipeAccessEnabled: true, ruleReviewReady: true }).args);
 const slotNow = (slot: SlotId = LUNCH) => today().slots.find((s) => s.slot === slot)!;
 const plate = () => { const { meal, components, eaten } = slotNow(); return { name: meal?.name, eaten, lines: components.map((c) => `${c.qty} ${c.unit} ${c.name}`) }; };
+/** The card still shows the plan's own meal, whatever foods the plan gave it that day. */
+const planStands = () => { const now = plate(); expect(now).toMatchObject({ eaten: false }); expect(now.name).not.toBe(EATEN_LOGGED_NAME); expect(now.lines.length).toBeGreaterThan(1); };
 const kcal = () => Math.round(today().consumed.kcal), logged = () => (getDay(DATE)?.extras ?? []).map((e) => e.name);
 const burger = (over: object = {}) => ({ actionId: crypto.randomUUID(), kind: "log_meal", date: DATE, slot: LUNCH, title: "Burger", at: "12:30", flagged: [], items: [BURGER], instead: true, ...over }) as CoachAction;
 const run = (a: CoachAction, owner = A) => applyCoachAction(a, { owner, rules: STAMP, tz: "UTC", fetchImpl });
@@ -75,7 +77,7 @@ describe("I had a burger instead", () => {
     await takeBack(a, done); expect(plate()).toEqual(before); expect([logged(), kcal(), getDay(DATE)?.itemOverrides?.[LUNCH], getDay(DATE)?.eaten?.[LUNCH]]).toEqual([[], 0, undefined, undefined]);
   });
   it("leaves the plan when the food was on top of it", async () => {
-    const done = await run(burger({ instead: undefined })); expect(done).not.toHaveProperty("notices", [SAID]); expect(plate()).toMatchObject({ eaten: false, lines: { length: 3 } }); expect(kcal()).toBe(500);
+    const done = await run(burger({ instead: undefined })); expect(done).not.toHaveProperty("notices", [SAID]); planStands(); expect(kcal()).toBe(500);
   });
   it("takes the place of a meal that was marked as eaten, and Undo puts that back with its time", async () => {
     await saveItemOverride(DATE, LUNCH, OWN as never); const at = `${DATE}T12:10:00.000Z`; await saveEatenSlot(DATE, LUNCH, at, at); expect(kcal()).toBe(180);
@@ -132,7 +134,7 @@ describe("what stays as it is", () => {
   });
   it("keeps the log and says so when the plan did not save", async () => {
     mocks.both.mockRejectedValueOnce(new Error("full")).mockRejectedValueOnce(new Error("full")); const a = burger(), done = await run(a);
-    expect(done).toMatchObject({ status: "applied", notices: [COUNT_LOG_FAILURE] }); expect(tokenOf(done)).not.toHaveProperty("instead"); expect(plate()).toMatchObject({ eaten: false, lines: { length: 3 } }); await takeBack(a, done); expect(logged()).toEqual([]);
+    expect(done).toMatchObject({ status: "applied", notices: [COUNT_LOG_FAILURE] }); expect(tokenOf(done)).not.toHaveProperty("instead"); planStands(); await takeBack(a, done); expect(logged()).toEqual([]);
   });
   it("says so too when that part of the app did not load, and leaves a meal that was changed after it was logged", async () => {
     mocks.place.mockRejectedValueOnce(new Error("chunk")); expect(await run(burger({ slot: "meal-3" }))).toMatchObject({ status: "applied", notices: [COUNT_LOG_FAILURE] }); expect(slotNow("meal-3").eaten).toBe(false);

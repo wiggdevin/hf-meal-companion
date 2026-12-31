@@ -41,7 +41,7 @@ const SIDE_BAND = 0.25, SIDE_SPREAD = 0.3;
 const ANCHOR_SPREAD = 0.45;
 /** Under this share of the meal's fat a plate is dry: plain fish and rice with nothing on it. */
 const DRY_UNDER = 0.45, DRY = 0.85;
-/** Tofu and tempeh step back for a person who eats meat, unless their own meals or marks say otherwise. */
+/** Tofu and tempeh step back for a person who eats meat, unless their own meals, marks or cuisine say otherwise. */
 const MEAT: ReadonlySet<string> = new Set(["poultry", "beef", "pork", "lamb"]), BESIDE_MEAT = 0.75;
 const SIDE_PARTS: readonly Part[] = ["starch", "fruit", "veg", "fat", "protein"];
 const LEAD_WITH_FRUIT = new Set(["greek yogurt", "cottage cheese", "protein shake"]);
@@ -52,6 +52,8 @@ const rotate = <T>(items: readonly T[], by: number): T[] => {
   const start = ((by % items.length) + items.length) % items.length;
   return [...items.slice(start), ...items.slice(0, start)];
 };
+/** A cuisine the person named has this protein. */
+const inCuisine = (food: Food, cuisine?: CuisineRanking) => !!cuisine && cuisineFactor([{ food, part: "anchor", kcal: 1 }], "main", cuisine) > 1;
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 /** Where a date starts in a list of n: it moves about 0.38 n a day, starts at every place once in each
  * round of n dates, and never at the same place two days running. */
@@ -143,7 +145,7 @@ function platesFor(anchor: Food | null, pool: PartPools, input: PlateInput, day:
   const vegPreferred = template.vegIfAvailable && (cands.get("veg") ?? []).length > 0;
   const options = SIDE_PARTS.map((p) => (forced?.has(p) ? (cands.get(p) ?? []) : [null, ...(cands.get(p) ?? [])]));
   const aff = anchor ? affinity(anchor, input.occasion, input.untimed, input.evidence) : { score: 0.5, source: "neutral" as const };
-  const own = aff.source === "history" || (!!anchor && !!input.cuisine && cuisineFactor([{ food: anchor, part: "anchor", kcal: 1 }], key, input.cuisine) > 1);
+  const own = aff.source === "history" || (!!anchor && inCuisine(anchor, input.cuisine));
   const plates: Plate[] = [];
   for (const combo of combinations(options)) {
     const rows: PlateRow[] = anchor ? [{ food: anchor, part: "anchor" }] : [];
@@ -214,7 +216,7 @@ function anchorTurns(searched: readonly Food[], input: PlateInput, day: number):
   const meatToo = searched.some((a) => MEAT.has(proteinKind(a)));
   for (const food of searched) {
     const { score } = affinity(food, input.occasion, input.untimed, input.evidence), key = foodKey(food);
-    const liked = !!input.evidence?.history[key] || tasteZ(input.taste, key, input.occasion) > 0;
+    const liked = !!input.evidence?.history[key] || tasteZ(input.taste, key, input.occasion) > 0 || inCuisine(food, input.cuisine);
     tiers.set(score, [...(tiers.get(score) ?? []), food]);
     kept.set(food, meatToo && !liked && proteinKind(food) === "tofu" ? BESIDE_MEAT : 1);
   }
