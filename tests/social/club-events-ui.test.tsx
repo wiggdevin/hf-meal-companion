@@ -31,8 +31,8 @@ it("says when by a clock at the place, where, who planned it and how many go", (
   const text = section().textContent!;
   // 14:00 UTC is 8:00 in Chicago. The zone is named when this phone is in another one.
   expect(text).toMatch(/Sat, Dec 26,? (at )?8:00\sAM/);
-  for (const part of ["Easy run", "North gate", "Slow pace", "Planned by @rae · 2 go"]) expect(text).toContain(part);
-  expect(text).toContain("Members of this club see the time and the place. Who goes sees the names of the others who go.");
+  for (const part of ["Easy run", "North gate", "Slow pace", "Planned by @rae · 2 going"]) expect(text).toContain(part);
+  expect(text).toContain("Members of this club see the time and the place. People who go see each other's names.");
   expect(screen.queryByRole("button", { name: "Cancel event: Easy run" })).toBeNull();
 });
 
@@ -42,7 +42,7 @@ it("lets a member go, shows who else goes, and lets them drop out", async () => 
   expect(await screen.findByText("Going with you: Rae, Sam")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "I can't go: Easy run" }));
   await screen.findByRole("button", { name: "I'll go: Easy run" });
-  expect(section().textContent).toContain("2 go");
+  expect(section().textContent).toContain("2 going");
   expect(screen.queryByText(/Going with you/)).toBeNull();
   expect(bodies).toEqual([{ action: "join_event", eventId: "e-1" }, { action: "leave_event", eventId: "e-1" }]);
 });

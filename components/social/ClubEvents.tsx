@@ -56,7 +56,7 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
               <p className="m-0 text-caption text-charcoal"><time dateTime={e.startsAt}>{when(e)}</time></p>
               <p className="m-0 break-words text-caption text-graphite">{e.place}</p>
               {e.note && <p className="m-0 break-words text-caption text-graphite">{e.note}</p>}
-              <p className="m-0 text-tiny text-muted">Planned by {e.mine ? "you" : `@${e.hostHandle}`} · {e.goingCount} {e.goingCount === 1 ? "goes" : "go"}</p>
+              <p className="m-0 text-tiny text-muted">Planned by {e.mine ? "you" : `@${e.hostHandle}`} · {e.goingCount} going</p>
               {e.with.length > 0 && <p className="m-0 break-words text-tiny text-muted">Going with you: {e.with.join(", ")}</p>}
               {!e.cancelled && (asking === e.id ? (
                 <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`Cancel ${e.title}?`}>
@@ -76,7 +76,7 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
           ))}
         </ul>}
         {error && <Notice tone="error" title={error} onDismiss={onErrorSeen} />}
-        <p className="m-0 text-tiny text-muted">Members of this club see the time and the place. Who goes sees the names of the others who go.</p>
+        <p className="m-0 text-tiny text-muted">Members of this club see the time and the place. People who go see each other&apos;s names.</p>
         <Button variant="ghost" size="md" className="self-start" aria-expanded={open} aria-controls={`club-event-form-${clubId}`} onClick={() => setOpen((p) => !p)}>
           {open ? "Close" : "+ Plan an event"}
         </Button>
