@@ -79,26 +79,26 @@ export function listenForSyncStatusRefresh(target: EventTarget, refresh: () => v
   return () => { for (const s of signals) target.removeEventListener(s, refresh); };
 }
 
-/** Meals this phone has not sent: queued, waiting, or held by a pending record alone. Count and result both read this. */
-async function unsentMeals(h: AccountHandle) {
-  const [queued, waiting, records] = await Promise.all([queuedEntityIds(h, "log_entries"), deferredEntryIds(h), readPending(h)]);
-  // A request the server has not confirmed may be held by its pending record alone.
-  const unsent = records.filter((r) => !r.confirmed && r.state !== "deleted" && r.request !== undefined && (r.userId === h.userId || r.userId === null));
-  const unqueued = [...new Set([...waiting, ...unsent.map((r) => r.entryId)])].filter((id) => !queued.has(id));
-  return { queued, unqueued };
+/** Changes this phone has not sent: queued, or a meal or a tick that is kept outside the queue. The line and the button both read this. */
+async function waitingChanges(h: AccountHandle): Promise<number> {
+  const [ops, queued, waiting, records] = await Promise.all([pendingCount(h), queuedEntityIds(h, "log_entries"), deferredEntryIds(h), readPending(h)]);
+  const deleted = new Set(records.filter((r) => r.state === "deleted").map((r) => r.entryId));
+  // A request the server has not confirmed may be held by its pending record alone, and so may the delete of a meal that the server has.
+  const held = records.filter((r) => (r.userId === h.userId || r.userId === null) && (r.state === "deleted" ? r.confirmed : !r.confirmed && r.request !== undefined));
+  const meals = new Set([...waiting.filter((id) => !deleted.has(id)), ...held.map((r) => r.entryId)].filter((id) => !queued.has(id)));
+  return ops + meals.size + ticksToSend(readAccountItem(h, TICKS_ITEM));
 }
 
 export async function loadSyncStatus(
   client: SyncIdentityClient = browserClient(), h: AccountHandle | null = currentAccountOrNull(),
 ): Promise<Pick<SyncStatusState, "email" | "pending" | "lastSync" | "error" | "held">> {
   const { data } = await client.auth.getSession();
-  const [queued, meals, lastSync, error] = h === null ? [0, { unqueued: [] }, null, null]
-    : await Promise.all([pendingCount(h), unsentMeals(h), lastSyncAt(h), lastError(h)]);
+  const [pending, lastSync, error] = h === null ? [0, null, null] : await Promise.all([waitingChanges(h), lastSyncAt(h), lastError(h)]);
   const held = await legacyHeldCount().catch(() => 0);
   // Without a network an expired sign-in gives no session, but the account is still open here.
   const kept = h === null ? null : storedUser();
   const mine = [data.session?.user, kept].find((u) => u && (h === null || u.id === h.userId));
-  return { email: mine?.email ?? null, pending: queued + meals.unqueued.length + (h ? ticksToSend(readAccountItem(h, TICKS_ITEM)) : 0), lastSync, error, held };
+  return { email: mine?.email ?? null, pending, lastSync, error, held };
 }
 
 /** The sync state of this phone, kept current, with the action that sends what is waiting. */
@@ -128,11 +128,14 @@ export function useSyncStatus(): { state: SyncStatusState; onSync: () => void; s
     await button.run(async () => {
       if (h === null) return;
       await retryParked(h).catch(() => undefined);
-      const { push } = await syncOnce(h);
-      // A waiting meal goes now, whatever its next try was set to.
-      const meals = await (await import("@/lib/log/picked-deferred")).drainDeferredPicks(h, { all: true });
-      const left = await unsentMeals(h);
-      if (push.failed || meals.refused.length || left.queued.size || left.unqueued.length) throw new Error("some changes could not be sent");
+      let { push } = await syncOnce(h);
+      // What is kept outside the queue goes now, whatever its next try was set to.
+      const [{ drainDeferredPicks }, { retryPendingReconciles }] = await Promise.all([import("@/lib/log/picked-deferred"), import("@/lib/log/reconcile")]);
+      const refused = await retryPendingReconciles(h, Date.now, true) + (await drainDeferredPicks(h, { all: true })).refused.length;
+      if (ticksToSend(readAccountItem(h, TICKS_ITEM))) await import("@/lib/shopping/offline/ticks").then((t) => t.sendTicks(h)).catch(() => undefined);
+      // That can queue a delete or a later edit. A pass that ran already does not take it, so there are two tries.
+      for (let i = 0; i < 2 && (await pendingCount(h)); i += 1) push = (await syncOnce(h)).push;
+      if (push.failed || refused || await waitingChanges(h)) throw new Error("some changes could not be sent");
     });
     setState((s) => ({ ...s, syncing: false }));
     await refresh();
