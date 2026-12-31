@@ -20,7 +20,8 @@ U.S."**, so the U.S. population prior can apply. Settings can change it.
 - The chip is the user's explicit, editable choice. It is **not inference**: the value never comes
   from the time zone, the IP address, the locale, the phone's region, geolocation or any model.
   An account that never saw the chip (an older onboarding, a skipped flow) keeps `null` and the
-  neutral prior until the user picks a country.
+  neutral prior until the user picks a country. (Since `docs/decisions/2026-12-31-no-country-us-prior.md` it keeps `null`
+  and reads the U.S. prior.)
 
 ## What does not change
 
@@ -29,6 +30,7 @@ U.S."**, so the U.S. population prior can apply. Settings can change it.
   stop on it).
 - The U.S. prior applies only to `country_code = 'US'`, and only under the NCHS gate
   (`docs/decisions/2026-10-05-nhanes-aggregate-use.md`). Every other value, and `null`, is neutral.
+  (Changed for `null` by `docs/decisions/2026-12-31-no-country-us-prior.md`.)
 - No AI payload carries `country_code` (`tests/ai/no-demographics-payload.test.ts`).
 - Existing accounts are not backfilled. A U.S. value reaches an existing account only when its user
   sets one in Settings.
