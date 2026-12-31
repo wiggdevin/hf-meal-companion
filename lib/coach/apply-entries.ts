@@ -1,10 +1,12 @@
 "use client";
 import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
+import { uuidV5 } from "@/lib/foods/uuid5";
 import type { CoachAction } from "@/lib/coach/actions";
 import { editDeferred, readDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
+import { OP_NAMESPACE } from "@/lib/log/op-id";
 import { standInAgain, stoodForMeal, unlogEntry } from "@/lib/log/plan-again";
 import { deferAgain } from "@/lib/log/picked-deferred";
 import { joinCommit } from "@/lib/log/live-commits";
@@ -97,7 +99,11 @@ export async function undoDeleteEntry(token: Extract<UndoToken, { kind: "delete_
     return undefined;
   }
   if (token.items.length === 0) throw new Error("That entry cannot be put back.");
-  const entryId = crypto.randomUUID(), itemIds = token.items.map(() => crypto.randomUUID());
+  // The same ids on every phone, so an Undo that runs on two of them puts one entry back.
+  const id = (part: string) => uuidV5(OP_NAMESPACE, `coach-undelete:${h.userId.toLowerCase()}:${entry.id}:${part}`);
+  const entryId = await id(""), itemIds = await Promise.all(token.items.map((_, i) => id(`item:${i}`)));
+  // It is back already, or its deletion has not reached this phone.
+  if (dateOf(entryId) || dateOf(entry.id)) return { already: true };
   const request = { ...buildCommitRequest({
     entryId, eatenAt: new Date(token.eatenAt), tz: entry.tz ?? "UTC", slot: token.slot,
     note: entry.note, method: "text", ...(token.title !== undefined ? { title: token.title } : {}),
