@@ -1,5 +1,7 @@
 "use client";
 
+import { useId, useRef, useState } from "react";
+import WeighInField from "@/components/coach/attachments/WeighInField";
 import Sparkline from "@/components/Sparkline";
 import HealthMetricCard, { Figure } from "@/components/HealthMetricCard";
 import { Button, EmptyState } from "@/components/ui";
@@ -17,7 +19,9 @@ import { lastSeen } from "@/lib/health/last-seen";
 import type { EstimateStatus } from "@/lib/health/body-page";
 import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
+import { DisclosurePanel } from "@/components/ui/Disclosure";
 import LiquidBody from "@/components/body/LiquidBody";
+import { springScrollTo } from "@/lib/dom/spring-scroll";
 
 export { lastSeen };
 export const kgToLb = (kg: number): number => kilogramsToPounds(kg);
@@ -64,36 +68,58 @@ export const movementPattern = (ctx?: ActivityContextV1): MovementPattern => ({
   currentCoverage: `${ctx?.currentDays ?? 0} of 7 recent days`, baselineCoverage: `${ctx?.baselineDays ?? 0} of 28 usual-range days`,
 });
 
+/** The entry opens under its button, which can be at the end of the screen. The middle of the screen is still above a phone's keyboard.
+ * Not `scrollIntoView`: the field takes the focus in the same moment, and a browser then drops a smooth scroll. */
+const upToMiddle = (el: HTMLElement | null) => {
+  const box = el?.getBoundingClientRect(), below = box ? box.top + box.height / 2 - window.innerHeight / 2 : 0;
+  return below > 0 ? springScrollTo(window.scrollY + below, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) : undefined;
+};
+
 export default function BodyDashboard({
   response, chart, fetchedAt, offline, onOpenSources, estimate = null, estimateStatus,
   onRetryEstimate, profile = PROFILE_UNAVAILABLE, profileFailed, onRetryProfile,
 }: BodyDashboardProps) {
   const weightUnit = loadStore().settings.weightUnit ?? "lb";
-  const series = bodyMetricSeries(chart, weightUnit);
-  const hero = series.find((c) => c.key === "Weight" && daysWithData(c.points) > 0);
-  const change = hero ? weekChange(hero.points, weightUnit) : null;
+  const series = bodyMetricSeries(chart, weightUnit), [weight, ...others] = series;
+  const empty = series.every((s) => !daysWithData(s.points)), weighed = daysWithData(weight.points) > 0;
+  const change = weekChange(weight.points, weightUnit);
+  const [weighing, setWeighing] = useState(false), [draft, setDraft] = useState({ unit: weightUnit, text: "" });
+  const logButton = useRef<HTMLButtonElement>(null), weighId = useId();
+  const closeWeighIn = () => { setWeighing(false); logButton.current?.focus({ preventScroll: true }); };
+  const logWeight = <Button ref={logButton} variant={empty ? "primary" : "secondary"} aria-expanded={weighing} aria-controls={weighId}
+    onClick={() => setWeighing((open) => !open)}>Log weight</Button>;
   const status = estimateStatus ?? (estimate ? "ready" : "loading"), pattern = movementPattern(estimate?.activityContext);
 
   return (
     <div className="flex flex-col gap-4">
       {profileFailed && <ProfileReadAlert onRetry={onRetryProfile} pad />}
       {offline && fetchedAt && <p className={`px-1 ${MUTED}`}>Offline — last synced {lastSeen(fetchedAt)}.</p>}
-      {series.every((s) => !daysWithData(s.points)) ? (
-        <EmptyState title="No health data yet" body="Connect a source, or log a weight, and the last seven days appear here."
-          action={<Button onClick={onOpenSources}>Connect health sources</Button>} />
-      ) : <>
-        {hero && <CardFrame as="section" tone="ink" size="lg" aria-label="Weight">
+      {/* The entry keeps its place when the first weight turns the empty state into cards: its Undo is still open then. */}
+      <div onKeyDown={(e) => { if (e.key === "Escape" && weighing) { e.preventDefault(); closeWeighIn(); } }}>
+        {empty ? (
+          <EmptyState title="No health data yet" body="Connect a source, or log a weight, and the last seven days appear here."
+            action={<div className="flex flex-wrap justify-center gap-2">{logWeight}<Button onClick={onOpenSources}>Connect health sources</Button></div>} />
+        ) : <CardFrame as="section" tone="ink" size="lg" aria-label="Weight">
           <div className="flex items-center justify-between gap-3">
             <p className="eyebrow m-0 text-muted">Weight</p>
             {change && <span className="rounded-full border border-hairline px-3 py-1 text-caption font-medium text-charcoal">{change}</span>}
           </div>
-          <Figure value={hero.value} numeral="text-numeral-xl" />
-          <Sparkline points={hero.points} stroke={hero.stroke} width={300} height={56} label="Weight, last seven days" className="h-auto w-full" />
-          <p className="m-0 text-tiny font-normal text-muted">{hero.footnote}</p>
+          {weighed && <Figure value={weight.value} numeral="text-numeral-xl" />}
+          {daysWithData(weight.points) > 1 && <Sparkline points={weight.points} stroke={weight.stroke} width={300} height={56} label="Weight, last seven days" className="h-auto w-full" />}
+          <div className="flex items-center justify-between gap-3">
+            <p className="m-0 text-tiny font-normal text-muted">{weighed ? weight.footnote : "No weight in the last seven days."}</p>
+            {logWeight}
+          </div>
         </CardFrame>}
+        <DisclosurePanel id={weighId} open={weighing} keepMounted={false} spring="snappy" className="pt-3">
+          <div ref={upToMiddle}><WeighInField unit={weightUnit} value={draft.unit === weightUnit ? draft.text : ""}
+            onValueChange={(text) => setDraft({ unit: weightUnit, text })} onClose={closeWeighIn} /></div>
+        </DisclosurePanel>
+      </div>
+      {!empty && <>
         <h2 className="m-0 px-1 pt-2 font-display text-heading-sm font-semibold text-charcoal">This week</h2>
         <div className="grid grid-cols-2 gap-3 [&>.shell]:h-full [&>.shell>.surface]:h-full">
-          {series.filter((c) => c !== hero).map((c) => (
+          {others.map((c) => (
             <HealthMetricCard key={c.key} eyebrow={c.eyebrow} value={c.value} points={c.points} stroke={c.stroke} footnote={c.footnote} />
           ))}
         </div>

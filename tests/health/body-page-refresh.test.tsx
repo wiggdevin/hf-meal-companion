@@ -40,7 +40,7 @@ const revision: TargetRevision = {
 
 beforeEach(() => {
   setupDomTest(TEST_USER);
-  mocks.store = { settings: defaultSettings() } as unknown as Store;
+  mocks.store = { settings: defaultSettings(), days: {} } as unknown as Store;
   mocks.saved = [];
   mocks.daily.mockReset().mockResolvedValue({ response: { days: [] } });
   mocks.fetchTargets.mockReset();
