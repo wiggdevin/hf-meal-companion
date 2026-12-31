@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 35,
+    "routes": 36,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 134,
+    "total": 135,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -136,6 +136,21 @@
       "featureFlags": [],
       "a11yNotes": "JB-012: role='tablist' wraps Chip buttons (aria-pressed) instead of role='tab'",
       "evidence": ["app/community/page.tsx:1-11", "components/social/CommunityWorkspace.tsx:77-712"]
+    },
+    {
+      "id": "UI-135",
+      "category": "route",
+      "path": "app/community/review/page.tsx",
+      "route": "/community/review",
+      "howReached": "Community -> profile -> Reports, for reviewers only",
+      "statesPresent": ["loading", "empty", "error", "access-off"],
+      "verificationStatus": "present",
+      "targetHome": "Community",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "For the accounts in SOCIAL_REVIEWER_USER_IDS; anyone else reads that there is nothing here. A reported photo shows only on a tap",
+      "featureFlags": ["SOCIAL_REVIEWER_USER_IDS"],
+      "a11yNotes": "Two tabs, one card per reported thing; after a decision the focus moves to its answer",
+      "evidence": ["app/community/review/page.tsx", "components/social/ReportReview.tsx"]
     },
     {
       "id": "UI-007",

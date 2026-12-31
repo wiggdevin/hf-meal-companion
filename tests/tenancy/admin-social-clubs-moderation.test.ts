@@ -29,6 +29,7 @@ import * as peopleRoute from "@/app/api/social/profiles/route";
 import * as personRoute from "@/app/api/social/profiles/[handle]/route";
 import * as reportsRoute from "@/app/api/social/reports/route";
 import * as messagesRoute from "@/app/api/social/messages/route";
+import * as reviewRoute from "@/app/api/social/review/route";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 
 const req = socialReq;
@@ -143,5 +144,20 @@ describe("JADOS social clubs & 07b moderation tenancy canary", () => {
       "Canary Beta Secret Club", "Canary Beta Secret Challenge", USER_B, "1990-07-07");
     expect((await clubsRoute.POST(req("/clubs", "POST", { action: "join_club", clubId: CLUB_B }))).status).toBe(404);
     expect((await messagesRoute.POST(req("/messages", "POST", { recipientProfileId: PROF_B, body: "hi" }))).status).toBe(403);
+  });
+
+  it("shows a report to a named reviewer only, without the account behind it", async () => {
+    const decide = () => reviewRoute.POST(req("/review", "POST", { targetKind: "club", targetId: CLUB_B, action: "remove" }));
+    vi.stubEnv("SOCIAL_REVIEWER_USER_IDS", USER_B);
+    for (const [mode, status] of [["unauth", 401], ["mismatch", 409], ["userA", 404]] as const) {
+      mocks.authMode = mode;
+      for (const run of [() => reviewRoute.GET(req("/review")), decide]) {
+        const res = await run(); expect(res.status).toBe(status); noneOf(await res.text(), "CANARY_SECRET_REPORT_B");
+      }
+    }
+    expect(mocks.adminCalls).toBe(0);
+    vi.stubEnv("SOCIAL_REVIEWER_USER_IDS", USER_A);
+    const text = await (await reviewRoute.GET(req("/review"))).text();
+    expect(text).toContain("CANARY_SECRET_REPORT_B"); noneOf(text, USER_B, PROF_B, "1990-07-07", "CANARY_PRIVATE_DM_B");
   });
 });
