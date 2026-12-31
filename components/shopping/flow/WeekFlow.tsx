@@ -27,7 +27,7 @@ import { STORES_MAX, type readStorePrices, type StorePricesAsk } from "@/lib/sho
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import { onFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { removeStore, saveStore, StoreRequestFailed } from "@/lib/shopping/stores-client";
-import { weekFoods, weekNote, type PlannedPart, type WeekFood } from "@/lib/shopping/week/foods";
+import { listNote, weekFoods, type PlannedPart, type WeekFood } from "@/lib/shopping/week/foods";
 import { readWeek, WEEK_DAYS_MAX, type WeekKnown } from "@/lib/shopping/week/load";
 import { PLAN_DAYS_MAX } from "@/lib/shopping/week/plan";
 import type { PlanPorts } from "@/lib/shopping/week/save-plan";
@@ -251,7 +251,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
       if (at && !stores.some((s) => s.placeId === at.id)) await keep(at);
       if (start === "foods" && saved === null) {
         const now = tried.current ??= { at, draft: { ...draft, startDate: today, endDate: addDays(today, days - 1), people },
-          rows: picks.map((f): WeekPick => ({ name: f.name, note: weekNote(f), suggested: f.ticked, identity: f.identity })) };
+          rows: picks.map((f): WeekPick => ({ name: f.name, note: listNote(f, known?.metric ?? false), suggested: f.ticked, identity: f.identity, sources: f.sources })) };
         const send = () => saveWeek({ account, job: job.current ??= newSaveJob(periodId), picks: now.rows, storePlaceId: now.at?.id ?? null,
           ports, draft: now.draft, onProgress: (n) => { if (mounted.current) setProgress([n, now.rows.length]); } });
         let result: Awaited<ReturnType<typeof saveWeek>>;
