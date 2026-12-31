@@ -27,7 +27,7 @@ import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
 import { allergyNames, newAllergies, ownWords, provesOthers } from "@/lib/server/coach-turn/allergy-names";
 import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
 import { keptMarks } from "@/lib/server/coach-turn/kept-marks";
-import { reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
+import { OTHERS_NOT_DONE, reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
 import { waitingLogs } from "@/lib/coach/waiting-log";
 import { asksForPhoto, photoAnswer } from "@/lib/coach/photo-ask";
 import { BELONGS_IN_RULES, honest, withoutTastes } from "@/lib/coach/learn";
@@ -172,7 +172,7 @@ export async function modelReply(
   const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile }, scan);
   const { draftChecks, textChecks } = checked;
   let { suggestions, content } = checked;
-  const { marks, said: marked, others } = keptMarks(groundingLate ? [] : state.actions, checked);
+  const { marks, said: marked, others, undone: notDone, withLogs } = keptMarks(groundingLate ? [] : state.actions, checked);
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.actions;
   if (checked.replaced && !groundingLate) {
@@ -187,7 +187,7 @@ export async function modelReply(
         asked: { date: localDateIn(turn.clock.tz, new Date(turn.clock.now)), at: clockIn(turn.clock.now, turn.clock.tz) } });
       if (logs.length) {
         actions = logs; suggestions = [];
-        content = [waitingLogMessage(others, logs.length, undone), ...actionClarifications, ...logPolicyNotices].join(" ");
+        content = [waitingLogMessage(withLogs(logs), logs.length, undone), ...actionClarifications, ...logPolicyNotices].join(" ");
       }
     }
   }
@@ -217,7 +217,7 @@ export async function modelReply(
   if (!content.includes(ready)) content = `${ready} ${content}`;
 
   // What did not pass was the food talk. The change of a list is what they asked for, so it stays and is said first.
-  if (marks.length) { actions = [...actions, ...marks]; content = [marked, capNotice, content].filter(Boolean).join(" ").trim(); }
+  if (marks.length) { actions = [...actions, ...marks]; content = [marked, capNotice, ...(retainedRecord ? [] : [notDone ? OTHERS_NOT_DONE : null, ...actionClarifications.filter((c) => !marked.includes(c))]), content].filter(Boolean).join(" ").trim(); }
   // A reminder has their own words, so it stays and is still said.
   if (checked.replaced && !groundingLate && state.reminderSaid) {
     actions = [...actions, ...state.actions.filter((a) => a.kind === "set_reminder" || a.kind === "delete_reminder")];
