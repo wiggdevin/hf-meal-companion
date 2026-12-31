@@ -35,6 +35,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     prompt: { rank: 100, lines: [
       "  add_to_avoid / remove_from_avoid / add_to_eats / remove_from_eats { name } — your two",
       "    exclusive food lists. Use the action whose words match your request; never invert one.",
+      "    \"I don't eat olives\" is add_to_avoid too.",
     ] },
     example: { rank: 10, lines: () => [
       '  User: "Add watermelon to my avoid list"',
