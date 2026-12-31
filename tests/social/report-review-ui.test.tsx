@@ -8,7 +8,7 @@ import { makeMe, setupSocialUi } from "./_ui-harness";
 
 const item = (over: Partial<ReviewItem> = {}): ReviewItem => ({
   targetKind: "post", targetId: "77777777-4444-4444-8444-121212121212", title: "Post", text: "Buy my tea", media: null, mediaUrl: null, posterUrl: null,
-  urgent: false, up: true, gone: false, person: { handle: "ada", name: "Ada", active: true, you: false },
+  urgent: false, up: true, gone: false, earlier: [], person: { handle: "ada", name: "Ada", active: true, you: false },
   reports: [{ reason: "Spam or scam", detail: "Sells tea", at: "2026-12-30T10:00:00Z" }], ...over,
 });
 let open: ReviewItem[], closed: ReviewItem[], sent: unknown, refuse: boolean;
@@ -41,6 +41,24 @@ describe("the reports screen", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Decided" }));
     expect(await screen.findByRole("button", { name: "Put it back" })).toBeTruthy();
     expect(screen.getByText(/^Taken down · /)).toBeTruthy(); expect(names()).not.toContain("It is fine");
+  });
+
+  it("shows what it said when it was reported, and what it says now", async () => {
+    open = [item({ text: "Lovely tea", earlier: [{ text: "Buy my tea", at: "2026-12-30T10:00:00Z" }] })];
+    const { unmount } = render(<ReportReview />);
+    const said = (await screen.findByRole("article")).textContent!, day = new Date("2026-12-30T10:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    expect(said).toContain("It was changed after a report. The newest text:Lovely tea");
+    expect(said).toContain(`When it was reported on ${day}, it said:Buy my tea`);
+    unmount();
+    open = [item({ text: "", up: null, gone: true, person: null, earlier: [{ text: "Buy my tea", at: "2026-12-30T10:00:00Z" }] })];
+    const { unmount: close } = render(<ReportReview />);
+    expect((await screen.findByRole("article")).textContent).toContain("it said:Buy my tea");
+    expect(screen.queryByText(/It was changed/)).toBeNull();
+    close();
+    open = [item()];
+    render(<ReportReview />);
+    await screen.findByText("Buy my tea");
+    expect(screen.queryByText(/It was changed|it said/)).toBeNull();
   });
 
   it("keeps a reported photo closed until it is asked for", async () => {

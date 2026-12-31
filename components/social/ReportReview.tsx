@@ -54,7 +54,13 @@ function Report({ item, busy, decide, reload }: {
     aside={decided ? <Tag tone="neutral" size="md">{`${WAS[decided.action]} · ${dayText(decided.at)}`}</Tag>
       : item.urgent ? <Tag tone="red" size="md">Look at this first</Tag> : undefined}>
     <div className="mt-2 flex flex-col gap-3">
+      {item.earlier.length > 0 && (item.text || !item.gone) && <p className="m-0 text-caption text-muted">
+        {`It was changed after a report. ${item.text ? "The newest text:" : "It has no text now."}`}</p>}
       {item.text && <p className="m-0 whitespace-pre-line break-words text-body text-charcoal">{item.text}</p>}
+      {item.earlier.map((e) => <div key={e.at} className="flex flex-col gap-1 rounded-[16px] bg-fog p-3">
+        <p className="m-0 text-caption text-muted">{`When it was reported on ${dayText(e.at)}, it said:`}</p>
+        <p className="m-0 whitespace-pre-line break-words text-body text-charcoal">{e.text}</p>
+      </div>)}
       <Media item={item} reload={reload} />
       <ul aria-label="Reports" className="m-0 flex list-none flex-col gap-1 p-0">
         {item.reports.map((r, i) => <li key={`${r.at}-${i}`} className="break-words text-caption text-charcoal"><span className="font-semibold">{r.reason}</span>

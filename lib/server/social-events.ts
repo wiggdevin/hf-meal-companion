@@ -59,10 +59,10 @@ async function stay(admin: SupabaseClient, events: readonly { id: string }[], gu
 export async function eventsOf(admin: SupabaseClient, viewer: EventReader, club: Club, now = Date.now()): Promise<ClubEventView[]> {
   const from = new Date(now - STAYS_MS).toISOString();
   const [planned, mine] = await Promise.all([
-    mustData(soc(admin, "club_events").select(EVENT_COLS).eq("club_id", club.id).is("cancelled_at", null).gte("starts_at", from).order("starts_at").order("id").limit(MOST_READ), UNREAD),
+    mustData(soc(admin, "club_events").select(EVENT_COLS).eq("club_id", club.id).eq("is_active", true).is("cancelled_at", null).gte("starts_at", from).order("starts_at").order("id").limit(MOST_READ), UNREAD),
     socAll<{ event_id: string }>(admin, "club_event_guests", (q) => q.select("event_id").eq("profile_id", viewer.profileId).order("event_id"), UNREAD)]);
   const off = await socByKeys<EventRow>(admin, "club_events", mine.map((g) => g.event_id), (q, b) =>
-    q.select(EVENT_COLS).in("id", b).eq("club_id", club.id).not("cancelled_at", "is", null).gte("starts_at", from), UNREAD);
+    q.select(EVENT_COLS).in("id", b).eq("club_id", club.id).eq("is_active", true).not("cancelled_at", "is", null).gte("starts_at", from), UNREAD);
   // One that is cancelled between the two reads is in both.
   const gone = new Set(off.map((e) => e.id));
   const views = await eventViews(admin, viewer, club, [...((planned ?? []) as EventRow[]).filter((e) => !gone.has(e.id)), ...off]);

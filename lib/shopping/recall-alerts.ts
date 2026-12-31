@@ -3,16 +3,20 @@ import { DAY_MS } from "@/lib/shopping/shared";
 import type { IngredientIdentity } from "@/lib/shopping/types";
 
 export const REPORT_WINDOW_DAYS = 365;
-export type RecallRowInput = { kind: "line" | "pantry"; id: string; identity: IngredientIdentity | null };
+export type RecallRowInput = { kind: "line" | "pantry" | "food"; id: string; identity: IngredientIdentity | null };
 export type CatalogLookup = { refs: Map<string, { kind: "catalog" | "user"; catalogFoodId: number | null }>; revisions: Map<number, number> };
 export type StoredRecall = {
   recall_number: string; gtin14: string[]; reason: string | null; classification: string | null;
   status: string | null; code_info: string | null; report_date: string | null;
 };
 export type RecallReportAlert = {
-  kind: "line" | "pantry"; id: string; identityKey: string; recallNumber: string; reason: string | null;
+  kind: RecallRowInput["kind"]; id: string; identityKey: string; recallNumber: string; reason: string | null;
   classification: string | null; status: string | null; codeInfo: string | null; reportDate: string | null; link: string;
 };
+
+/** A product the person ate or saved, by its food reference. `ateOn`: the last day they ate it, null when they only saved it. */
+export type OwnFood = { id: string; ateOn: string | null };
+export type OwnFoodReport = OwnFood & { name: string; alerts: RecallReportAlert[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const canonicalUuid = (value: string) => { const lower = value.toLowerCase(); return UUID.test(lower) ? lower : null; };

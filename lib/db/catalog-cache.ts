@@ -1,5 +1,6 @@
 /** Account-scoped IndexedDB cache of touched catalog revisions for offline snapshots. */
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { toGtin14 } from "@/lib/search/gtin";
 import { CATALOG_STORE, openAccountDb } from "@/lib/sync/idb";
 import type { Portion } from "@/lib/foods/portions";
 import type { PolicyVerdict } from "@/lib/policy/constraints";
@@ -22,11 +23,14 @@ export async function getRevision(id: number, h: AccountHandle = accountHandle()
   assertCurrent(h);
   return row;
 }
+/** The one form of a barcode on this phone, saved or asked for: 14 digits. A code that fails its check digit stays as it came. */
+export const savedCode = (code: string): string => toGtin14(code) ?? code;
 /** Pick highest `revision_id` for a GTIN so a newer scan always supersedes an older verdict. */
-export async function getByGtin(gtin14: string, h: AccountHandle = accountHandle()): Promise<CachedRevision | undefined> {
+export async function getByGtin(code: string, h: AccountHandle = accountHandle()): Promise<CachedRevision | undefined> {
   const rows = (await (await openAccountDb(h)).getAll(CATALOG_STORE)) as CachedRevision[];
   assertCurrent(h);
-  return rows.filter((r) => r.gtin14 === gtin14)
+  const gtin14 = savedCode(code);
+  return rows.filter((r) => r.gtin14 !== undefined && savedCode(r.gtin14) === gtin14)
     // Details read over a scan keep its code only while no other scan of it is later.
     .filter((r, _, all) => !r.scanned_at || all.every((o) => (o.scanned_at ?? o.cached_at) <= r.scanned_at!))
     .reduce<CachedRevision | undefined>((best, r) => (!best || r.revision_id > best.revision_id ? r : best), undefined);
@@ -34,7 +38,7 @@ export async function getByGtin(gtin14: string, h: AccountHandle = accountHandle
 export async function putRevision(row: CachedRevision, h: AccountHandle = accountHandle()): Promise<void> {
   const db = await openAccountDb(h);
   assertCurrent(h);
-  await db.put(CATALOG_STORE, row);
+  await db.put(CATALOG_STORE, row.gtin14 === undefined ? row : { ...row, gtin14: savedCode(row.gtin14) });
 }
 /** Read and write in one transaction, so a scan saved in between is not written over. */
 export async function updateRevision(id: number, next: (old?: CachedRevision) => CachedRevision, h: AccountHandle = accountHandle()): Promise<CachedRevision> {

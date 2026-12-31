@@ -3,6 +3,7 @@ import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/acco
 import { BarcodeRejected, ScanUnavailable, offlineMatch, rulesStand, scanGtin, scanRulesStamp, toCachedRevision,
   type BarcodeMatch, type BarcodeResponse, type ScanRulesStamp } from "@/lib/barcode/client";
 import { addPendingScan, rememberScan, resolveOffline } from "@/lib/barcode/scan-cache";
+import { savedCode } from "@/lib/db/catalog-cache";
 import type { TimingRun } from "@/lib/timing";
 
 export type ScanOutcome =
@@ -35,7 +36,7 @@ export async function resolveScan(
     if (e instanceof AccountChanged || !isCurrent(h)) return { kind: "gone" };
     if (e instanceof BarcodeRejected) return { kind: "unreadable" };
     if (!(e instanceof ScanUnavailable)) throw e;
-    return offline(h, e.gtin14);
+    return offline(h, savedCode(e.gtin14));
   }
 }
 
