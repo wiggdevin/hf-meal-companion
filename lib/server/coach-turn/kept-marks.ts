@@ -7,7 +7,7 @@ import type { ReplyCheckResult } from "@/lib/coach/reply-check";
 
 const MARKS: ReadonlySet<string> = new Set(["add_to_avoid", "remove_from_avoid", "add_to_eats", "remove_from_eats"]);
 /** These name no food, so no food rule speaks about them. A change of the log is not here: it can belong to a log that waits. */
-const PLAIN: ReadonlySet<string> = new Set(["log_water", "log_weight", "log_gut", "log_workout", "move_slot", "shift_schedule", "skip_slot", "set_meal_times", "set_meal_count",
+const PLAIN: ReadonlySet<string> = new Set(["log_water", "log_weight", "log_workout", "move_slot", "shift_schedule", "skip_slot", "set_meal_times", "set_meal_count",
   "set_shopping_focus", "set_targets", "update_profile", "move_workout", "change_exercises"]);
 /** A reminder is kept as well, and told apart. */
 const REMINDERS: ReadonlySet<string> = new Set(["set_reminder", "delete_reminder"]);
