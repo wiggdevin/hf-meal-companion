@@ -3,6 +3,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import Discover from "@/components/jados/Discover";
+import { DISCOVER_ALL } from "@/lib/social/discover";
 import PostMediaCard from "@/components/social/PostMediaCard";
 import { makePost, setupSocialUi } from "./_ui-harness";
 
@@ -27,7 +28,7 @@ describe("a tip with a video in Discover", () => {
     const { container } = render(<Discover posts={[
       makePost({ id: "a", kind: "tip", mediaIsVideo: true, mediaUrl: clip }),
       makePost({ id: "b", kind: "recipe", mediaIsVideo: true, mediaUrl: clip, posterUrl: poster }),
-    ]} />);
+    ]} query={DISCOVER_ALL} onQuery={() => {}} />);
     expect(Array.from(container.querySelectorAll("img.media-card-bg"), (img) => img.getAttribute("src"))).toEqual([poster]);
   });
 });
