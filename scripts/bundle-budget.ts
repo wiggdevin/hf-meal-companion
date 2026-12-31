@@ -1,4 +1,6 @@
 // Build job bundle gate (W079): checks gzipped first-load JS and total chunks vs scripts/perf-budget.json.
+// Next's stand-ins for browsers without JavaScript modules do not count: no browser that Next 16 supports loads
+// them (a noModule script), and public/sw.js leaves them out. They are printed on their own line.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +9,7 @@ import { gzipSync } from "node:zlib";
 
 export type Budget = { firstLoadKb: number; totalKb: number };
 export type RouteSize = { route: string; kb: number };
+export type Measured = { routes: RouteSize[]; totalKb: number; oldBrowserKb: number };
 export type BudgetVerdict = { ok: boolean; routes: RouteSize[]; totalKb: number; errors: string[] };
 
 // Next 16.5 writes the manifest as a script with string tables, no longer as one JSON literal. So run it
@@ -35,10 +38,10 @@ const walk = (dir: string, name: string): string[] => existsSync(dir)
   }) : [];
 const kb = (bytes: number) => Math.round((bytes / 1024) * 10) / 10;
 
-export function measure(nextDir: string): { routes: RouteSize[]; totalKb: number } {
+export function measure(nextDir: string): Measured {
   const gz = new Map<string, number>();
   const size = (f: string) => gz.get(f) ?? gz.set(f, gzipSync(readFileSync(path.join(nextDir, f))).length).get(f)!;
-  const manifest = JSON.parse(readFileSync(path.join(nextDir, "build-manifest.json"), "utf8")) as { rootMainFiles?: string[] };
+  const manifest = JSON.parse(readFileSync(path.join(nextDir, "build-manifest.json"), "utf8")) as { rootMainFiles?: string[]; polyfillFiles?: string[] };
   const [root, appDir] = [manifest.rootMainFiles ?? [], path.join(nextDir, "server", "app")];
   const routes = walk(appDir, "page_client-reference-manifest.js").map((file) => {
     const files = new Set([...root, ...entryFiles(readFileSync(file, "utf8"))]);
@@ -48,15 +51,18 @@ export function measure(nextDir: string): { routes: RouteSize[]; totalKb: number
   const totalBytes = readdirSync(path.join(nextDir, "static", "chunks"), { recursive: true, withFileTypes: true })
     .filter((d) => d.isFile() && d.name.endsWith(".js"))
     .reduce((n, d) => n + size(path.relative(nextDir, path.join(d.parentPath, d.name))), 0);
-  return { routes, totalKb: kb(totalBytes) };
+  // A file that a page needs always counts, whatever else it is.
+  const old = (manifest.polyfillFiles ?? []).filter((f) => !root.includes(f)).reduce((n, f) => n + size(f), 0);
+  return { routes, totalKb: kb(totalBytes - old), oldBrowserKb: kb(old) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
   const budget = JSON.parse(readFileSync(path.join(repo, "scripts", "perf-budget.json"), "utf8")).bundle as Budget;
-  const v = checkBudget(...Object.values(measure(path.join(repo, ".next"))) as [RouteSize[], number], budget);
+  const { routes, totalKb, oldBrowserKb } = measure(path.join(repo, ".next")), v = checkBudget(routes, totalKb, budget);
   for (const r of v.routes) console.log(`${String(r.kb).padStart(8)} KB  ${r.route}`);
   console.log(`${String(v.totalKb).padStart(8)} KB  (all client chunks)`);
+  console.log(`${String(oldBrowserKb).padStart(8)} KB  (only for browsers that the app does not support, not counted)`);
   console.log(`budget: ${budget.firstLoadKb} KB per route, ${budget.totalKb} KB in all (gzipped)`);
   if (!v.ok) { for (const e of v.errors) console.error(`over budget: ${e}`); process.exit(1); }
 }
