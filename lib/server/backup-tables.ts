@@ -43,7 +43,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("care_inventory", "user_id", "item_id"), table("care_equipped", "user_id"),
   table("care_accolades", "user_id", "key", "version"), table("care_messages"),
   table("food_signal_events"), table("onboarding_events"), table("coach_intent_events"),
-  table("client_timings"), table("feedback"),
+  table("client_timings"), table("feedback"), table("support_message_log"),
   table("health_workouts"), table("workout_tracks", "user_id", "workout_id"), table("manual_sleep_logs"),
   table("training_sessions", "user_id", "id"), table("training_routines", "user_id", "id"),
   table("training_plans", "user_id"), table("training_import_links", "user_id", "session_id", "workout_id"),

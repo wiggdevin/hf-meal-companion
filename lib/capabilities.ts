@@ -10,6 +10,8 @@ export type AppCapabilities = {
   /** Only there while switched on: without them Settings asks the server nothing about membership. */
   membership?: true;
   household?: true;
+  /** Only there while somebody is named to read support messages. Settings then asks the server whether it is this account. */
+  support?: true;
 };
 type CapabilityEnv = Record<string, string | undefined>;
 function enabled(value: string | undefined): boolean {
@@ -37,5 +39,6 @@ export function readAppCapabilities(env: CapabilityEnv): AppCapabilities {
       env.OURA_CLIENT_ID && env.OURA_CLIENT_SECRET && env.OURA_REDIRECT_URI), ...siteToKeep(env) },
     ...(membershipEnabled(env) && { membership: true as const }),
     ...(householdEnabled(env) && { household: true as const }),
+    ...(env.SUPPORT_REVIEWER_USER_IDS?.trim() && { support: true as const }),
   };
 }

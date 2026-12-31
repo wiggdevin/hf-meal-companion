@@ -106,6 +106,7 @@ const DEFS: Record<string, Def> = {
     entity_id: uid(), source_check: "none", applied: {} }), { source_check: "match" }),
   support_cases: raw(async (t, o) => mk(t, { feedback_id: await par("feedback", o) },
     { category: "billing", status: "open", priority: "normal" }, { priority: "urgent" })),
+  support_message_log: raw(async (t, o) => mk(t, { feedback_id: await par("feedback", o) }, { actor: uid(), action: "read" }, { action: "closed" })),
   support_replies: raw(async (t, o) => mk(t, { operation_key: uid() }, { case_id: await caseOf(o), case_revision: 1,
     template: "tenancy.v1", state: "sent", lease_until: TS }, { error_code: "touched" })),
   taste_chip_receipts: id((o) => tasteRow(o), { added_dislikes: [] }),

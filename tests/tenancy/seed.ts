@@ -13,7 +13,7 @@ export type ProbeResult = { affected: number; error: string | null };
 const owners = manifest as Record<string, { owner: "user_id" | { parent: string; fk: string } }>;
 // No API role may delete these: clear/purge as database owner like account cascade.
 const OWNER_DELETE = new Set(["coach_action_receipts", "taste_chip_receipts", "taste_chip_holds",
-  "care_points_ledger", "care_inventory", "care_equipped", "care_purchase_receipts", "care_accolades", "care_messages"]);
+  "care_points_ledger", "care_inventory", "care_equipped", "care_purchase_receipts", "care_accolades", "care_messages", "support_message_log"]);
 const [lit, admin] = [(v: unknown) => `'${String(v).replaceAll("'", "''")}'`, () => adminClient()];
 const mustDb = async (p: PromiseLike<{ error: { message: string } | null }>, label: string) => {
   const { error } = await p;

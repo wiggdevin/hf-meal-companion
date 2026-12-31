@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 36,
+    "routes": 37,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 135,
+    "total": 136,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -486,6 +486,21 @@
       "featureFlags": ["CHEF_PARTNERS_ENABLED", "CHEF_REVIEWER_USER_IDS"],
       "a11yNotes": "A list of buttons, one sheet per chef; focus moves to the note when words are asked for",
       "evidence": ["app/chefs/review/page.tsx", "components/chefs/ChefReview.tsx"]
+    },
+    {
+      "id": "UI-136",
+      "category": "route",
+      "path": "app/support/review/page.tsx",
+      "route": "/support/review",
+      "howReached": "Settings -> Account -> Messages from people, for reviewers only",
+      "statesPresent": ["loading", "empty", "error", "access-off"],
+      "verificationStatus": "present",
+      "targetHome": "Settings",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "For the accounts in SUPPORT_REVIEWER_USER_IDS; the server answers everybody else with a page that does not exist",
+      "featureFlags": ["SUPPORT_REVIEWER_USER_IDS"],
+      "a11yNotes": "Two tabs, one card per message; after Done the focus moves to the answer, which holds Undo",
+      "evidence": ["app/support/review/page.tsx", "components/support/SupportInbox.tsx"]
     },
     {
       "id": "UI-025",
