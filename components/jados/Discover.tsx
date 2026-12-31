@@ -8,10 +8,12 @@ import PostArt from "@/components/social/PostArt";
 import type { SocialPostView } from "@/lib/social/types";
 
 const fmtPrice = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const breaksRules = (post: SocialPostView) => post.ruleCheck?.level === "breaks";
 function postCardLabel(post: SocialPostView): string {
   const title = post.recipePayload?.title?.trim() || post.caption.trim().replace(/\s+/g, " ").slice(0, 80);
   const author = post.author.displayName?.trim(), subject = title || (author ? `${author}’s ${post.kind} post` : "Community post");
-  return [subject, title && author ? `by ${author}` : null, post.mealCostCents == null ? null : fmtPrice(post.mealCostCents)]
+  return [subject, title && author ? `by ${author}` : null, post.mealCostCents == null ? null : fmtPrice(post.mealCostCents),
+    breaksRules(post) && "breaks your food rules"]
     .filter(Boolean).join(", ");
 }
 export default function Discover({ posts, onSelectPost }: {
@@ -40,6 +42,7 @@ export default function Discover({ posts, onSelectPost }: {
             : document.getElementById(`post-${post.id}`)?.scrollIntoView({ block: "center" })}>
           {/* eslint-disable-next-line @next/next/no-img-element -- signed user media */}
           {image ? <img className="media-card-bg" alt="" src={image} /> : <PostArt post={post} compact />}
+          {breaksRules(post) && <span className="discover-tile-pill top-2! bottom-auto!">Breaks your rules</span>}
           <span className="discover-tile-pill">
             {post.mealCostCents == null ? post.author.displayName : fmtPrice(post.mealCostCents)}<Icon name="arrow" size={14} /></span>
         </button>;
