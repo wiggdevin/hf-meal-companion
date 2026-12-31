@@ -53,9 +53,12 @@ describe("the lines that it finds", () => {
     const ask = { lines: [], said: [`I could not find ${said.replace("the ", "")} on your shopping list. Do you mean ${name}?`] };
     expect(await ground([`remove: ${said}`], [row(1, name)])).toEqual(ask); expect(await ground([`rename: ${said} > ghee`], [row(1, name)])).toEqual(ask);
   });
-  it.each([["milk", "Whole milk"], ["bread", "Sliced white bread"], ["milk", "2% milk"], ["almonds", "Nuts, almonds"], ["eggs", "Large eggs"]])("but takes %s for %s", async (said, name) => { expect((await ground([`remove: ${said}`], [row(1, name)])).lines).toEqual([{ lineId: idOf(1), name, remove: true }]); });
+  it.each([["milk", "Whole milk"], ["bread", "Sliced white bread"], ["milk", "2% milk"], ["almonds", "Nuts, almonds"], ["eggs", "Free-range eggs"], ["rice", "Basmati rice"], ["olive oil", "Extra virgin olive oil"]])("but takes %s for %s", async (said, name) => { expect((await ground([`remove: ${said}`], [row(1, name)])).lines).toEqual([{ lineId: idOf(1), name, remove: true }]); });
   it("does what it can, and says the rest", async () => {
     expect(await ground(["tick: bread", "tick: butter"])).toEqual({ lines: [{ lineId: idOf(4), name: "Bread", checked: true }], said: ["I could not find butter on your shopping list."] });
+  });
+  it("says so when two wishes take each other back", async () => {
+    expect(await ground(["tick: bread", "untick: bread"])).toEqual({ lines: [], said: ["Those wishes take each other back, so nothing changed on your list."] });
   });
   it("says when there is no list, when it cannot be read, and when it is too much at once", async () => {
     for (const none of [null, []]) expect(await ground(["tick: milk"], none)).toEqual({ lines: [], said: ["There is nothing on your shopping list for today, so there is nothing to change."] });
@@ -68,14 +71,17 @@ describe("the lines that it finds", () => {
 
 describe("the words of the answer", () => {
   const actions = [{ kind: "change_shopping_list", wishes: [{ does: "tick", name: "milk" }, { does: "remove", name: "bread" }, { does: "rename", name: "butter", to: "vegan butter" }] }];
-  it.each(["Ticked off the milk and removed the bread.", "Done, I have ticked the milk.", "The bread is no longer on your list, and I\u2019ve crossed off the milk!", "Renamed butter to vegan butter."])(
+  it.each(["Ticked off the milk and removed the bread.", "Done, I have ticked the milk.", "The bread is no longer on your list, and I\u2019ve crossed off the milk!", "Renamed butter to vegan butter.", "I\u2019ve ticked off the milk now.", "Ticked off the milk for you.", "The bread is off your list.", "Everything except the bread is ticked."])(
     "tell only what happened, so a food rule does not hold them: %s", (text) => { expect(withoutShoppingConfirmations(text, actions)).toBe(""); });
   it("know a line by its short name", () => { expect(withoutShoppingConfirmations("Ticked off the milk.", [{ kind: "change_shopping_list", lines: [{ name: "Whole milk", checked: true }] }])).toBe(""); });
+  it.each(["Noted 2 cartons on the milk.", "I added a note to the milk: 2 cartons."])("know an amount that is noted: %s", (text) => {
+    for (const change of [{ wishes: [{ does: "note", name: "milk", to: "2 cartons" }] }, { lines: [{ name: "Whole milk", note: "2 cartons" }] }]) expect(withoutShoppingConfirmations(text, [{ kind: "change_shopping_list", ...change }])).toBe("");
+  });
   it.each(["Ticked off the milk. I checked, and the milk is okay.", "Put milk on the bread, as noted.", "Noted: have it with cheese.", "OK, noted: milk is fine."])("are checked when they call a food okay, or tell a note: %s", (text) => {
     const all = [{ kind: "change_shopping_list", wishes: [{ does: "tick", name: "milk" }, { does: "tick", name: "bread" }, { does: "note", name: "bread", to: "have it with cheese" }] }];
     expect(withoutShoppingConfirmations(text, all)).toContain(text.split(". ").at(-1));
   });
-  it.each(["Have the milk.", "Ticked off the milk, and cheese is a good snack.", "Milk is fine for you.", "Removed the cheese."])(
+  it.each(["Have the milk.", "Ticked off the milk, and cheese is a good snack.", "Milk is fine for you.", "Removed the cheese.", "The milk is for you, noted.", "The milk is marked for you."])(
     "are checked when they say more: %s", (text) => { expect(withoutShoppingConfirmations(text, actions)).toBe(text); });
   it("a new name is a food that comes on the list", () => { expect(shoppingItemNames(actions)).toEqual(["vegan butter"]); expect(shoppingItemNames([{ kind: "change_shopping_list", lines: [{ name: "Butter", rename: "ghee" }] }])).toEqual(["ghee"]); });
   it("are a claim when nothing is done", () => { for (const text of ["Ticked off the milk.", "I've renamed the bread."]) expect(claimsAction(text), text).toBe(true); for (const text of ["I checked your list.", "Ticked off: milk and eggs. Still to buy: bread.", "Checked off another week of training, great job!"]) expect(claimsAction(text), text).toBe(false); });

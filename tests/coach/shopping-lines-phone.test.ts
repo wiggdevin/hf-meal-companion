@@ -76,6 +76,12 @@ describe("a change to the list", () => {
     server.lines = [mk("e1", "Eggs"), mk("e2", "eggs", { note: "large" })];
     const eggs = await done({ lineId: "e1", name: "Eggs", remove: true }); expect(await undo(eggs)).toBeUndefined(); expect(server.lines).toHaveLength(2);
   });
+  it("a second Undo brings back the other one of two lines with one name", async () => {
+    server.lines = [mk("b1", "Bread"), mk("b2", "Bread", { note: "rye" })]; const out = await done({ lineId: "b1", name: "Bread", remove: true }, { lineId: "b2", name: "Bread", remove: true });
+    let posts = 0; server.before = (c) => { if (c.method === "POST" && (posts += 1) === 2) throw new TypeError("Failed to fetch"); };
+    await expect(undo(out)).rejects.toThrow("Bread did not go back. Try Undo again."); expect(server.lines).toHaveLength(1);
+    await undo(out); expect(server.lines.map((l) => l.note).sort()).toEqual([null, "rye"].sort());
+  });
   it("a new name is a new food, and Undo gives the first one its record back", async () => {
     const out = await done({ lineId: "milk", name: "Whole milk", rename: "Oat drink" });
     expect(live("Oat drink")).toMatchObject({ identity: null, purchaseConversionStatus: "unknown" });

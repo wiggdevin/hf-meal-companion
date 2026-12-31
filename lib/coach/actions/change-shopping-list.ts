@@ -39,7 +39,7 @@ const quoted = (names: readonly string[], last = "and") => { const all = [...new
 const isAre = (names: readonly string[]) => (new Set(names).size === 1 ? "is" : "are");
 
 /** Words that leave a food what it is. "Peanut butter" is no butter, and "Whole milk" is milk. */
-const SAME_FOOD = new Set("baby big black brown canned dried fat free fresh frozen greek green ground large lean light low medium organic plain raw red ripe rolled rye salted skim skimmed sliced small sourdough unsalted wheat white whole wholegrain wholemeal yellow".split(" "));
+const SAME_FOOD = new Set("baby basmati bell big black boneless brown canned cheddar cherry dried extra fat feta free fresh frozen gold gouda greek green ground iceberg jasmine large lean light low medium mozzarella olive organic parmesan plain plum range raw red ripe rolled roma romaine russet rye salted skim skimmed skinless sliced small sourdough swiss unsalted virgin wheat white whole wholegrain wholemeal yellow yukon".split(" "));
 const isThat = (line: string, said: string): boolean => {
   if (foodNameKey(line) === foodNameKey(said) || catalogNameMatches(line, said)) return true;
   const more = foodNameKey(line.split(",")[0]).split(/[ -]+/); return more.slice(0, more.length - foodNameKey(said).split(/[ -]+/).length).every((word) => SAME_FOOD.has(word) || /^\d/.test(word));
@@ -123,6 +123,7 @@ export const changeShoppingList: ActionSpec<Types> = {
     if (same.length && !lines.size) said.push(`${quoted(same)} ${isAre(same)} that way already.`);
     if (planned.length) said.push(`${quoted(planned)} ${isAre(planned)} on the list for the meals that you planned, so I did not remove ${new Set(planned).size === 1 ? "it" : "them"}. I can tick ${new Set(planned).size === 1 ? "it" : "them"} off.`);
     if (keepsName.length) said.push(`${quoted(keepsName)} ${isAre(keepsName)} on the list for the meals that you planned, so the name stays. I can put a note on it.`);
+    if (!lines.size && !said.length) said.push("Those wishes take each other back, so nothing changed on your list.");
     if (lines.size > MAX_LINES) return clarify(`That is ${lines.size} lines, and I can change ${MAX_LINES} at once. Tell me which ones, or do it on the Shop page.`);
     return { clarifications: [...new Set(said)], ...(lines.size ? { action: (actionId) => ({ kind: "change_shopping_list", periodId: list.periodId, lines: [...lines.values()], actionId, flagged: [] }) } : {}) };
   },

@@ -101,7 +101,8 @@ export async function undoShoppingChange({ periodId, lines }: Token, account?: A
       if ("removed" in undo) {
         // They can have put it there again themselves, and an Undo whose answer got lost can have done it.
         const old = undo.removed, again = list.lines.filter((l) => l.origin === "manual" && sameName(l, old) && !undo.others.includes(l.id));
-        if (!again.length) await restoreShoppingLine(periodId, old, undo.requestId, h);
+        // Two lines can have one name, and one of them can be back. A request that ran before writes nothing twice.
+        if (again.length < lines.filter((l) => "removed" in l && sameName(l.removed, old)).length) await restoreShoppingLine(periodId, old, undo.requestId, h);
         else if (!again.some((l) => (l.note || null) === (old.note || null) && l.checked === old.checked)) back[back.length] = old.name;
         return;
       }
