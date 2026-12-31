@@ -9,10 +9,13 @@ that is bought. This is how prices of one person may help another.
 
 1. **A choice, off by itself.** A person shares when they say so, for one receipt or for all of them. Leaving
    it out means no. A no always counts, and a late repeat of an old yes never undoes a later no. Without
-   sharing a person still sees the shared prices.
-2. **It can be taken back at any time**, also without Shopping access and while the feature is off. Nothing is
-   copied: when a person stops sharing, removes a receipt or deletes the account, the next answer is worked
-   out without them.
+   sharing a person still sees the shared prices. On the screen the switch stands above the foods. It starts
+   on only when all earlier receipts of the person are shared, the button then says "Save and share", and it
+   never moves by itself.
+2. **It can be taken back at any time.** The server allows it also without Shopping access and while the
+   feature is off; the screen for it, "Your receipts", is there while receipts are on. Nothing is copied:
+   when a person stops sharing, removes a receipt or deletes the account, the next answer is worked out
+   without them.
 3. **At least three different people** stand behind every number, for a chain and for a food. Below that there
    is no number at all.
 4. **What others see:** a known chain, about how far it is from the published US average (in steps of 5%), "at
@@ -27,6 +30,7 @@ that is bought. This is how prices of one person may help another.
    Only `source = 'receipt'` counts, and nothing writes a price of the Kroger API into that table.
 7. **A store without enough receipts shows no price.** The app says how many foods of the list have a real
    price from that store. The rest follow the store's level, so the total always says "about".
+   It also says for how many foods it is when some have no published average, and with most of them there is none.
 
 ## What is worked out
 

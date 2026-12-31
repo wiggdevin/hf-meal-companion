@@ -190,6 +190,15 @@ describe("where new foods go, and the store of the list", () => {
     clickBtn("Add this week's foods"); await opened();
     expect([flow().periodId, flow().lines.map((l) => l.name), list().includes("Oats")]).toEqual(["p1", ["Oats"], true]);
   });
+  it("knows no receipts while they are off: no button, no sheet and no request", async () => {
+    const calls = vi.fn(async () => Response.json({ receipts: [] })); vi.stubGlobal("fetch", calls); onTestFinished(() => { vi.unstubAllGlobals(); });
+    const asked = () => calls.mock.calls.map((call: unknown[]) => String(call[0])).filter((url) => url.includes("receipts"));
+    serve(WEEK, [item("Oats", { checked: true })]);
+    render(<ShoppingRoot receipts="own" sheet="receipts" />); await screen.findByRole("dialog", { name: "Your receipts" }); await waitFor(() => expect(asked()).toEqual(["/api/shopping/receipts"])); cleanup();
+    calls.mockClear(); const v = await open(); expect(qBtn("Add your receipt")).toBeNull();
+    v.rerender(<ShoppingRoot sheet="receipts" />); await act(async () => {}); expect([screen.queryByRole("dialog"), asked()]).toEqual([null, []]);
+    v.rerender(<ShoppingRoot sheet="week" />); await opened(); expect(flow().onReceipts).toBeUndefined();
+  });
   it("reads this week's list first from /shop#week too, and opens nothing when that did not work or another sheet opened", async () => {
     const later = mkPeriod("p5", d(9), d(15), "Later"), onSheet = vi.fn(), page = (sheet: "week" | "kitchen" | null) => <ShoppingRoot sheet={sheet} onSheet={onSheet} />;
     const behind = async () => {
