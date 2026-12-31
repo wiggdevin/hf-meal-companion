@@ -7,7 +7,7 @@ import { announceQueued } from "@/lib/sync/outbox";
 import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
   type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
-  type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
+  type FoundPerson, type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
 
 export class SocialApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly reasonCodes: string[] = []) {
@@ -131,7 +131,7 @@ export const getSocialFeed = (p: {
   q?: string; pick?: DiscoverPick; sort?: "price"; cursor?: string | null; limit?: number;
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
 /** Without a text, the people this member follows. */
-export const findPeople = (q: string) => req<{ people: SocialProfilePublic[] }>(withQuery("/api/social/profiles", { q }), "search");
+export const findPeople = (q: string) => req<{ people: FoundPerson[]; more: boolean }>(withQuery("/api/social/profiles", { q }), "search");
 export const actOnPerson = (handle: string, action: "follow" | "unfollow" | "block") =>
   req<{ ok: boolean }>(`/api/social/profiles/${encodeURIComponent(handle)}`, "prefs", "POST", { action });
 export const getBlockedPeople = () => req<{ people: BlockedPerson[] }>("/api/social/blocks", "prefs");

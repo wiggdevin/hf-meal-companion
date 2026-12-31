@@ -8,14 +8,14 @@ import type { SocialProfilePublic } from "@/lib/social/types";
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Who the posts below are from. Until the answer is in, or when the person is gone, it holds the way back only. */
-export default function PersonHeader({ handle, person, isSelf, onBack, onFollow, onMessage, onReport, onBlock }: {
-  handle: string; person: SocialProfilePublic | null; isSelf: boolean; onBack: () => void;
+export default function PersonHeader({ handle, person, isSelf, blocking, onBack, onFollow, onMessage, onReport, onBlock }: {
+  handle: string; person: SocialProfilePublic | null; isSelf: boolean; blocking: boolean; onBack: () => void;
   onFollow: (p: SocialProfilePublic) => void; onMessage: (p: SocialProfilePublic) => void;
   onReport: (p: SocialProfilePublic) => void; onBlock: (p: SocialProfilePublic) => void;
 }) {
   return (
-    <div className="order-first px-3.5 pb-3"><CardFrame
-      as="section" size="md" aria-label={`Profile of @${handle}`}
+    <div id="community-person" role="region" aria-label={`Profile of @${handle}`} tabIndex={-1} className="order-first px-3.5 pb-3 outline-none"><CardFrame
+      size="md"
       title={person?.displayName ?? `@${handle}`}
       meta={person && [`@${handle}`, person.tribe === "sweet" ? "Sugar" : "Salt", person.city].filter(Boolean).join(" · ")}
       aside={<Button variant="ghost" size="sm" onClick={onBack}>All posts</Button>}
@@ -37,7 +37,7 @@ export default function PersonHeader({ handle, person, isSelf, onBack, onFollow,
                 onClick={() => onFollow(person)}>{person.isFollowing ? "Following" : "Follow"}</Button>
               <Button variant="secondary" size="sm" onClick={() => onMessage(person)}>Message</Button>
               <Button variant="ghost" size="sm" onClick={() => onReport(person)}>Report</Button>
-              <Button variant="ghost" size="sm" onClick={() => onBlock(person)}>Block</Button>
+              <Button variant="ghost" size="sm" disabled={blocking} onClick={() => onBlock(person)}>Block</Button>
             </div>
           )}
         </div>
