@@ -74,7 +74,7 @@ describe("the lane table (Phase 13 §3)", () => {
       "America/Denver", "America/Los_Angeles", "America/New_York", "n/a", "docs/evals", "docs/features.md",
       "supabase/migrations", "tools/call", "tools/list", "io.modelcontextprotocol/protocolVersion",
       "io.modelcontextprotocol/clientInfo", "io.modelcontextprotocol/clientCapabilities", "application/json", "application/octet-stream", "application/pdf", "application/x-ndjson",
-      "application/x-www-form-urlencoded", "audio/aac", "audio/mp4", "audio/mpeg", "audio/wav", "image/gif", "image/jpeg",
+      "application/x-www-form-urlencoded", "application/xml", "audio/aac", "audio/mp4", "audio/mpeg", "audio/wav", "image/gif", "image/jpeg",
       "image/png", "image/webp", "text/calendar", "text/csv", "text/event-stream", "text/plain",
       "video/mp4", "video/quicktime", "video/webm",
     ]);

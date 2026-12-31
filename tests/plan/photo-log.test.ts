@@ -14,6 +14,15 @@ const noFetch = (async () => new Response(null, { status: 202 })) as typeof fetc
 afterEach(() => { unbindAccount(); resetTimings(); vi.useRealTimers(); vi.mocked(commitDraft).mockReset(); });
 
 describe("Plan panel photo log", () => {
+  it("says that a meal is logged already and where to log it again, and never points at a draft it does not show", async () => {
+    const h = bindAccount("user-a");
+    vi.mocked(captureText).mockResolvedValueOnce({ kind: "duplicate", message: "You logged this a few minutes ago.", entryId: "e1" })
+      .mockResolvedValueOnce({ kind: "duplicate", message: "You just sent this. Here it is again." });
+    expect(await logDescribed(h, "two eggs", "meal-2"))
+      .toEqual({ ok: false, message: "You logged this a few minutes ago. To log it again, use “Log what you ate”." });
+    expect(await proposeDescribed(h, "two eggs", "meal-2")).toEqual({ ok: false, message: "You just sent this. Try again in a moment." });
+    expect(commitDraft).not.toHaveBeenCalled();
+  });
   it("commits as capture account, detects switches, reviews before commit, scales drafts/swaps and blocks", async () => {
     const h1 = bindAccount("user-a");
     vi.mocked(captureText).mockResolvedValue(draftOut);

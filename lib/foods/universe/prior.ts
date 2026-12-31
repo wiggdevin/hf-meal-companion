@@ -27,9 +27,10 @@ export const ageOn = (birthYear: number | null | undefined, onDate: string): num
   const m = /^(\d{4})-\d{2}-\d{2}$/.exec(onDate);
   return m && typeof birthYear === "number" && Number.isInteger(birthYear) && Number(m[1]) - birthYear >= 0 ? Number(m[1]) - birthYear : null;
 };
+/** No country set reads as the U.S. (docs/decisions/2026-12-31-no-country-us-prior.md): with no prior, rare foods come up as often as common ones. */
+export const usesPrior = (account: PriorAccount): boolean => (account.countryCode ?? PRIOR_COUNTRY) === PRIOR_COUNTRY;
 export function accountPrior(loaded: PopulationPrior, account: PriorAccount, onDate: string): AccountPrior {
-  const country = account.countryCode ?? null;
-  if (country !== PRIOR_COUNTRY) return { prior: { status: "neutral", reason: country === null ? "country_unset" : "country_not_us" }, cohort: NATIONAL_COHORT };
+  if (!usesPrior(account)) return { prior: { status: "neutral", reason: "country_not_us" }, cohort: NATIONAL_COHORT };
   return { prior: loaded, cohort: priorCohort(loaded, account.sex === "female" || account.sex === "male" ? account.sex : null, ageOn(account.birthYear, onDate)) };
 }
 export function priorFromRows(rows: readonly PriorRow[]): PopulationPrior {

@@ -76,7 +76,9 @@ Mac; in a cloud thread these rules replace it:
 - Run `pnpm lint`, `pnpm exec tsc --noEmit` and the targeted `vitest` specs locally. The full
   suite, the integration tests (local Supabase) and the build run in CI; read CI, don't rerun it all.
 - Never apply a migration, touch Vercel env, or call production Supabase. A PR that needs a
-  migration in production says so in its first line; a Mac session applies it.
+  migration in production says so in its first line; a Mac session applies it. If the migration
+  must come before the code, the PR **stays a draft with the label `no-autopickup`** even when CI is
+  green: the auto-merger takes every ready, green PR. Comment "READY FOR MIGRATION" instead.
 - Second opinion: before marking a non-trivial PR ready, have a Claude reviewer subagent check
   the diff (BLOCK/WARN/NIT) and fix the verified findings. Say in the PR that Sol did not review it.
 - Parallel threads: one thread per branch, never two threads on the same files. A new migration

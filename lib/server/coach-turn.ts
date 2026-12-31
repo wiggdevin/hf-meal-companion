@@ -1,4 +1,4 @@
-/** Coach turn orchestrator: flag -> emergency -> replay -> budget -> list of reminders -> deflection -> recall -> health gate -> fast path -> loop -> finish. */
+/** Coach turn orchestrator: flag -> emergency -> replay -> budget -> list of reminders, foods or rules -> deflection -> recall -> health gate -> fast path -> loop -> finish. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateStructured } from "@/lib/ai/adapter";
 import { coachTurnPayload } from "@/lib/ai/gemini-payloads";
@@ -15,6 +15,8 @@ import { emergency, medicineReply, whoAnswers } from "@/lib/server/coach-turn/de
 import { answerEmergency, emergencyClock } from "@/lib/server/coach-turn/emergency";
 import { runFastPath } from "@/lib/server/coach-turn/fast-path";
 import { finish } from "@/lib/server/coach-turn/finish";
+import { readOutFoodLists } from "@/lib/server/coach-turn/food-list";
+import { readOutFoodRules } from "@/lib/server/coach-turn/food-rules";
 import { recallHistory } from "@/lib/server/coach-turn/history-recall";
 import { readIntent } from "@/lib/server/coach-turn/intent";
 import { armTurn } from "@/lib/server/coach-turn/kit";
@@ -65,7 +67,7 @@ export async function runTurn(
   const opened = await openTurn(turn);
   if (opened.kind === "replay") return opened.response;
   const { turn: open, started } = opened;
-  const listed = await listReminders(open); if (listed) return finish(open, listed);
+  const listed = await listReminders(open) ?? await readOutFoodLists(open) ?? await readOutFoodRules(open); if (listed) return finish(open, listed);
   const answers = await whoAnswers(open, started), medicine = answers === "lines";
   if (typeof answers !== "string") return finish(open, answers);
   const recalled = medicine ? null : await recallHistory(open, started, model); if (recalled) return finish(open, recalled);
@@ -73,7 +75,7 @@ export async function runTurn(
   const fast = medicine ? { kind: "miss" as const, intentReason: intent.intentReason, preGroundMs: 0 } : await runFastPath(open, kit, intent);
   if (fast.kind !== "miss") return finish(open, fast);
   const { env, transcript } = await prepareModelTurn(open, kit, intent, fast.intentReason);
-  const state = newModelState(transcript, fast.preGroundMs);
+  const lists = env.context?.lists, state = newModelState(transcript, fast.preGroundMs, lists?.allAvoided ?? lists?.avoid ?? null);
   if (medicine) {
     // Nobody reads what the model writes about a medicine, so no preview of it goes out either.
     await runModelLoop({ ...open, deps: { ...open.deps, draft: undefined } }, kit, env, state, model);

@@ -95,6 +95,7 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   ai_spend_reservations: "spend-cap accounting: holds expire, days are pruned after 40 days",
   oauth_states: "short-lived OAuth handshake state",
   calendar_connections: "tokens of another service, sealed: the person connects again",
+  calendar_feeds: "the hash of a private address: the person makes a new one",
   notification_devices: "where to send to a phone: the person turns it on there again",
   capture_attempts: "short-lived capture repeat guard: the next capture prunes rows over ten minutes old",
   billing_checkouts: "short-lived checkout attempts: the provider holds the result",

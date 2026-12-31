@@ -14,7 +14,9 @@ import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { sendTicks } from "@/lib/shopping/offline/ticks";
 import type { ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 import { newShoppingDraft } from "@/lib/shopping/week/draft";
+import { rememberWeek } from "@/lib/shopping/week/follow";
 import { listNote, weekFoods, type WeekFood, type WeekFoods } from "@/lib/shopping/week/foods";
+import { keepWeek, keptWeek } from "@/lib/shopping/week/memory";
 import { shopRows } from "@/lib/shopping/week/rows";
 import { newSaveJob, saveRunning, saveWeek, trackSave, type WeekPick } from "@/lib/shopping/week/save";
 
@@ -45,14 +47,15 @@ async function openList(h: AccountHandle, today: string): Promise<OpenList> {
 }
 class NoList extends Error {}
 /** The foods of these days, under the rules of this moment. They are read again when the rules changed meanwhile, and `null` when they do not hold still.
- * The list is read last: they can add a food to it while the plan is read. */
-async function foodsFor(h: AccountHandle, today: string, days: number, asked: number | undefined): Promise<{ week: WeekFoods; list: OpenList; metric: boolean } | null> {
+ * The list is read last: they can add a food to it while the plan is read. `follow`: from here on the list follows these meals, as one of the Shop page does. */
+async function foodsFor(h: AccountHandle, today: string, days: number, asked: number | undefined): Promise<{ week: WeekFoods; list: OpenList; metric: boolean; follow: (periodId: string, people: number) => void } | null> {
   const { readWeek } = await import("@/lib/shopping/week/load");
   for (let round = 0; round < 2; round += 1) {
     const known = await readWeek(h, today), parts = await known.parts(days);
     if (!await known.holds()) continue;
     const list = await openList(h, today).catch((e: unknown) => { rethrowAccountChanged(e); throw new NoList(); });
-    return { list, metric: known.metric, week: weekFoods({ parts, liked: known.liked, avoid: known.avoid, pantry: known.pantry, listed: list.lines.map((l) => l.name), people: asked ?? list.people, metric: known.metric }) };
+    const follow = (periodId: string, people: number) => keepWeek(h, { ...rememberWeek(parts, people, addDays(today, days - 1), keptWeek(h, periodId)), periodId, stamp: known.stamp() });
+    return { list, metric: known.metric, follow, week: weekFoods({ parts, liked: known.liked, avoid: known.avoid, pantry: known.pantry, listed: list.lines.map((l) => l.name), people: asked ?? list.people, metric: known.metric }) };
   }
   return null;
 }
@@ -104,6 +107,7 @@ async function build({ days, people }: Action, h: AccountHandle, today: string):
   const add: typeof addManualShoppingLine = async (...args) => { const line = await addManualShoppingLine(...args); made.push(line); return line; };
   const saved = await saveWeek({ account: h, job, picks, storePlaceId: null, ports: { create: createShoppingPeriod, add },
     draft: { ...newShoppingDraft(), startDate: today, endDate: addDays(today, days - 1), people: eaters } }).catch((e: unknown) => { rethrowAccountChanged(e); return null; });
+  if (job.periodId && made.length) read.follow(job.periodId, eaters);
   if (job.periodId) shoppingChanged(job.periodId);
   let failed = saved?.failed ?? picks.filter((p) => !job.done.has(p.name)), known = true;
   if (failed.length && job.periodId) {
@@ -112,6 +116,7 @@ async function build({ days, people }: Action, h: AccountHandle, today: string):
     // A line that they added themselves meanwhile has no amount of ours.
     const landed = (now?.lines ?? []).filter((l) => !before.has(l.id) && l.purchaseConversionStatus === "estimated" && failed.some((p) => p.name === l.name && p.note === (l.note ?? null)));
     known = now !== null && now.readComplete !== false; made.push(...landed); failed = failed.filter((p) => !landed.some((l) => l.name === p.name));
+    if (landed.length) read.follow(job.periodId, eaters);
   }
   assertCurrent(h);
   if (!made.length || !job.periodId) {
