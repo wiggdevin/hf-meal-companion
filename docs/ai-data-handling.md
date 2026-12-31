@@ -377,6 +377,18 @@ On a provider failure, the registered `photoToIdeas-gemini` twin uses the pinned
 model within the same 20 s reader budget. It uses the same prompt, schema and D1 class. The
 Gemini attestation gate still applies; a schema or governance refusal does not trigger fallback.
 
+## Receipt photos (2026-12-31)
+
+`receiptToPrices` (D2) reads one photo of a grocery receipt for `POST /api/shopping/receipts`. It is D2
+because a receipt can show a name, card digits, a loyalty number or something from the pharmacy. It goes
+through `lib/ai/openrouter.ts` with the `plan` lane pin, under `OPENROUTER_ATTESTED=1` and the same `deny` +
+`zdr` + `require_parameters` routing, and has no Gemini fallback. The prompt is fixed: nothing of the account
+goes with the photo, whose hidden data is stripped first. The prompt forbids names and numbers, the answer
+has no field for them, and the server keeps a food's name only in words from a fixed list. The photo
+is deleted as soon as the call ends, also when it fails; the daily sweep has what is left. The route is off
+until `RECEIPT_SCAN_ENABLED` is set. The boundary, and what the owner still has to accept, is
+`docs/decisions/2026-12-31-receipt-photo-privacy-boundary.md`.
+
 ## Capture on OpenRouter first (2026-10-03)
 
 Owner request 2026-10-02 ("Gemini calls go through OpenRouter"), backed by the 7-day `ai_calls`

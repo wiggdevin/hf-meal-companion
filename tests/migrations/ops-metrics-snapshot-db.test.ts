@@ -1,11 +1,11 @@
-// Migration 20270114090300 (ops_metrics_snapshot): static contract and rolled-back DB checks.
+// Migration 20270205090100 (ops_metrics_snapshot): static contract and rolled-back DB checks.
 import "../tenancy/local-only";
 import { describe, expect, it } from "vitest";
 import { CALL_REGISTRY } from "@/lib/ai/call-registry";
 import { HAS_DB, runSql } from "../helpers/supabase";
 import { expectSvcOnly, fnExec, ins, readDown, readMig, seq, sqlCode, txLines } from "./_mig-b-helpers";
 
-const [UP, DOWN] = [readMig("20270114090300_ops_metrics_jadas.sql"), readDown("20270114090300_ops_metrics_jadas.down.sql")].map(sqlCode);
+const [UP, DOWN] = [readMig("20270205090100_ops_metrics_receipts.sql"), readDown("20270205090100_ops_metrics_receipts.down.sql")].map(sqlCode);
 const purposes = (s: string) =>
   [...(s.match(/v_purposes text\[\] := array\[([\s\S]*?)\];/)?.[1] ?? "").matchAll(/'([^']+)'/g)].map((m) => m[1]);
 const FN_HDR = "create or replace function public.ops_metrics_snapshot(p_days int default 30)";
@@ -18,11 +18,11 @@ describe("ops_metrics_snapshot (static)", () => {
       expect([UP.match(/\bgrant\b/g)?.length, /\b(create (role|schema|view)|password)\b/i.test(UP)]).toEqual([1, false]);
     }],
     ["allowlists exactly the purposes in CALL_REGISTRY", () => expect([...purposes(UP)].sort()).toEqual(Object.keys(CALL_REGISTRY).sort())],
-    ["selects no sensitive column and the down restores the prior 33-purpose function and grants", () => {
+    ["selects no sensitive column and the down restores the prior 35-purpose function and grants", () => {
       for (const col of ["email", "media_ref", "message", "snapshot", "input_hash", "\\berror\\b", "\\bnote\\b"])
         expect(UP).not.toMatch(new RegExp(`(select|from)[^;]*${col}`, "i"));
-      const PRIOR = sqlCode(readMig("20270109090000_ops_metrics_snapshot.sql"));
-      expect([purposes(PRIOR).length, purposes(DOWN), DOWN.trim()]).toEqual([33, purposes(PRIOR), PRIOR.trim()]);
+      const PRIOR = sqlCode(readMig("20270114090300_ops_metrics_jadas.sql"));
+      expect([purposes(PRIOR).length, purposes(DOWN), DOWN.trim()]).toEqual([35, purposes(PRIOR), PRIOR.trim()]);
       expect(DOWN).not.toMatch(/drop\s+function/i); expect(DOWN).toContain(FN_HDR); expectSvcOnly(DOWN, "public.ops_metrics_snapshot(int)");
     }],
   ])("%s", (_n, fn) => fn());

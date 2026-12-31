@@ -1,0 +1,41 @@
+# Receipt photo privacy boundary
+
+Date: 2026-12-31. Status: **built, switched off, waiting for the owner's yes** (see "To accept").
+
+On 2026-12-27 the owner chose to build the store price comparison from prices the app's own users add, and
+to pay nobody for prices. A photo of a receipt is how a person adds them.
+
+## Boundary
+
+1. The person starts every photo. Before the first one the app says what happens to it, and the server
+   reads no photo without that yes (`agreed: true`).
+2. The phone makes the photo smaller and drops its hidden data. The server strips what is left and refuses a
+   file it cannot parse.
+3. One call reads it: OpenRouter, `receiptToPrices`, with `data_collection: "deny"` and `zdr: true`. When that
+   fails the person tries again later. No other provider is asked.
+4. The prompt is fixed and nothing of the account goes with it. The prompt forbids names, card, loyalty,
+   phone and receipt numbers and street addresses, and the answer has no field for them.
+5. The server deletes the photo as soon as the call ends, also when it fails or was one too many. If the
+   deletion fails, or the person never sends the photo they uploaded, or it arrives late, the daily sweep
+   deletes it (up to about 48 hours).
+6. The answer is a draft that only goes back to the person's phone. Nothing is saved until they confirm it.
+7. Saved are the food names, prices, sizes, the store name, the chain, the US state and the day. The name of
+   a food is made only of words from a fixed list (`lib/shopping/receipt/words.ts`): any other word is left
+   out, and a line whose last word is not on the list is dropped. So a medicine, a brand, a card or a
+   person's name has no way in, whatever the model or the person writes. Two words of food are never told
+   from a name ("Basil Brown"). For a known chain only the chain's name is saved. For another shop its name as
+   the person confirmed it, without a street that begins with a number of two digits or more.
+8. The rows belong to the account: it alone can read them, they feed no budget and no badge, and they go with
+   the account. A person can list and remove receipts at any time, also while the feature is off or without
+   Shopping access. Removing overwrites the foods, prices, store, state and day. An empty mark with the times
+   and a fingerprint stays, so that a late repeat does not bring the receipt back. Backups keep their own time.
+
+Showing prices to other people is not part of this. It needs its own opt-in, at least three different people
+behind a price, and its own review.
+
+## To accept
+
+As with pantry photos (`2026-10-05-pantry-photo-privacy-boundary.md`), what is visible on the paper reaches
+the provider: it can be a name, the last digits of a card, a loyalty number, or a medicine. The routing above
+keeps the provider from storing it or training on it. `RECEIPT_SCAN_ENABLED` stays unset until the owner
+accepts this in writing.

@@ -415,3 +415,10 @@ shows on the list and in "Your kitchen", with no list open too. The app never sa
 recalled, or that nothing is. A daily job (`/api/cron/food-recalls`) reads new and corrected
 reports from openFDA and writes them in one transaction; a failed, cut-off or short read changes
 nothing, and a failed read on the phone shows nothing.
+
+Prices from a photo of a grocery receipt are built on the server and switched off
+(`RECEIPT_SCAN_ENABLED`); no screen offers them yet. They are the first part of the app's own store
+comparison, made from what its users paid. One photo is read once and deleted, the person checks the
+lines, and only food names, prices, sizes, the store, the US state and the day are kept, on that
+account alone. Each line can stand next to the published US average for the food. Prices from the
+Kroger API are never part of it. Boundary: `docs/decisions/2026-12-31-receipt-photo-privacy-boundary.md`.

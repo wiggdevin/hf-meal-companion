@@ -580,6 +580,10 @@
     "test": "tests/tenancy/admin-recipes.test.ts",
     "via": "@/lib/server/recipe-plan"
   },
+  "lib/server/receipts.ts": {
+    "test": "tests/tenancy/admin-receipts.test.ts",
+    "via": "@/app/api/shopping/receipts/route"
+  },
   "lib/server/price-book.ts": {
     "test": "tests/tenancy/admin-price-book.test.ts",
     "via": "@/app/api/shopping/prices/route"
@@ -631,6 +635,10 @@
   "lib/social/moderation.ts": {
     "test": "tests/tenancy/admin-social-moderation.test.ts",
     "via": "@/lib/social/moderation"
+  },
+  "app/api/shopping/receipts/route.ts": {
+    "test": "tests/tenancy/admin-receipts.test.ts",
+    "via": "@/app/api/shopping/receipts/route"
   },
   "app/api/social/posts/[id]/route.ts": {
     "test": "tests/tenancy/admin-social.test.ts"

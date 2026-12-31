@@ -121,9 +121,10 @@ async function computeAvgMealCost(
   admin: SupabaseClient, userId: string, publicProfileId: string, today: string, consentVersion: number,
 ): Promise<BadgeRow | null> {
   const quoteCutoff = new Date(Date.parse(`${addIsoDays(today, -90)}T00:00:00Z`)).toISOString();
+  // Other people see this badge, and nothing of a receipt is for them.
   const quoteRows = await fetchAllRows<QuoteRow>((f, t) => admin.from("user_price_quotes")
     .select("id,food_key,store_id,store_name,basis,amount,quantity,unit,grams_per_unit,currency,source,observed_at,created_at")
-    .eq("user_id", userId).is("deleted_at", null).gte("observed_at", quoteCutoff).order("id").range(f, t));
+    .eq("user_id", userId).neq("source", "receipt").is("deleted_at", null).gte("observed_at", quoteCutoff).order("id").range(f, t));
   const quotes = quoteRows.map(toQuote).filter((q) => Number.isFinite(q.amount) && q.amount > 0);
   if (!quotes.length) return null;
   const entries = await readUserDays<LogEntryCostRow>(admin, "log_entries",
