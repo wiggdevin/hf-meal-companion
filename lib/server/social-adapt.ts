@@ -18,6 +18,7 @@ import { MAX_RECIPE_INGREDIENT_GRAMS, loadViewerAdmission, markRecipeSaved, must
 import { computeBeforeMacros, formatAdaptedRecipeName, type AdaptIngredientPreview, type AdaptIngredientReasonCode,
   type AdaptMacros, type AdaptPreviewResponse, type AdaptReplacement, type AdaptSaveRequest,
   type AdaptSaveResponse } from "@/lib/social/adapt-types";
+import { servingsOf } from "@/lib/social/recipe";
 
 const SOCIAL_RECIPE_ADAPT_NAMESPACE = "5f4e8c92-3b61-4d7a-9e21-8c1a6d4b7f03";
 const MAX_ADAPT_REPLACEMENTS = 3;
@@ -75,13 +76,13 @@ function evaluateIngredientForViewer(seq: number, raw: RecipeIngredientInput, ad
   };
 }
 
-function readRecipeFromPost(post: SocialPostDbRow): { title: string; ingredients: RecipeIngredientInput[]; steps: string[] } {
+function readRecipeFromPost(post: SocialPostDbRow): { title: string; ingredients: RecipeIngredientInput[]; steps: string[]; servings: number } {
   const payload = post.recipe_payload;
   const title = payload?.title?.trim() ?? "";
   if (!payload || !title) throw new HttpError(400, "no_recipe_payload", "This post does not contain a recipe to adapt.");
   if (!Array.isArray(payload.ingredients) || !payload.ingredients.length) throw new HttpError(422, "recipe_unverified", "This meal has no ingredients to adapt yet.");
   const steps = Array.isArray(payload.steps) ? payload.steps.filter((s): s is string => typeof s === "string").map((s) => s.trim()).filter(Boolean) : [];
-  return { title, ingredients: payload.ingredients, steps };
+  return { title, ingredients: payload.ingredients, steps, servings: servingsOf(payload) };
 }
 
 export async function previewAdaptRecipe(
@@ -91,7 +92,7 @@ export async function previewAdaptRecipe(
   postId: string,
 ): Promise<AdaptPreviewResponse> {
   const { post, creator } = await readPublishedPostWithCreator(admin, postId, ctx.publicProfileId);
-  const { title, ingredients, steps } = readRecipeFromPost(post);
+  const { title, ingredients, steps, servings } = readRecipeFromPost(post);
   const admission = await loadViewerAdmission(client, ctx.userId, { buildSwapPool: true });
   const token = admission.token!;
   const evaluated = ingredients.map((ing, idx) => evaluateIngredientForViewer(idx, ing, admission));
@@ -118,9 +119,9 @@ export async function previewAdaptRecipe(
   });
 
   return {
-    postId: post.id, title, servings: 1, creator: { handle: creator.handle, displayName: creator.displayName }, steps,
+    postId: post.id, title, servings, creator: { handle: creator.handle, displayName: creator.displayName }, steps,
     rulesToken: { rulesVersion: token.rulesVersion, evidenceVersion: token.evidenceVersion },
-    before: computeBeforeMacros(previewIngredients), ingredients: previewIngredients, minIngredientsToOmit: MIN_INGREDIENTS_TO_OMIT,
+    before: computeBeforeMacros(previewIngredients, servings), ingredients: previewIngredients, minIngredientsToOmit: MIN_INGREDIENTS_TO_OMIT,
   };
 }
 
@@ -132,7 +133,7 @@ export async function saveAdaptedRecipe(
   input: AdaptSaveRequest,
 ): Promise<AdaptSaveResponse> {
   const { post, creator } = await readPublishedPostWithCreator(admin, postId, ctx.publicProfileId);
-  const { title, ingredients } = readRecipeFromPost(post);
+  const { title, ingredients, servings } = readRecipeFromPost(post);
   const admission = await loadViewerAdmission(client, ctx.userId, { buildSwapPool: true });
   const token = admission.token!;
   const recipeId = await uuidV5(SOCIAL_RECIPE_ADAPT_NAMESPACE, `${ctx.userId}:${post.id}:${input.requestId}`);
@@ -152,7 +153,7 @@ export async function saveAdaptedRecipe(
   let totalProtein = 0; let totalCarbs = 0; let totalFat = 0; let totalKcal = 0; let omittedCount = 0;
 
   const pushSelection = (seq: number, name: string, grams: number, per100: ValidPer100g, plate: PlateFoodEvidence, target: { universeId?: string | null; foodRefId?: string | null; catalogRevisionId?: number | null }) => {
-    const s = grams / 100;
+    const s = grams / 100 / servings;
     totalProtein += per100.protein * s; totalCarbs += per100.carbs * s; totalFat += per100.fat * s; totalKcal += per100.kcal * s;
     finalPlates.push(plate);
     if (target.universeId) universeLookups.push({ seq, grams, universeId: target.universeId, name });
@@ -191,7 +192,7 @@ export async function saveAdaptedRecipe(
   const renumbered = resolvedItems.map((item, idx) => ({ ...item, seq: idx }));
 
   const saved = await persistVerifiedRecipeDraft(admin, {
-    client, userId: ctx.userId, recipeId, name: formatAdaptedRecipeName(title, creator.handle), items: renumbered,
+    client, userId: ctx.userId, recipeId, name: formatAdaptedRecipeName(title, creator.handle), items: renumbered, servings,
     totalGrams: round2(renumbered.reduce((sum, item) => sum + item.grams, 0)),
     displayNutrition: { kcal: round2(totalKcal), proteinG: round2(totalProtein), carbsG: round2(totalCarbs), fatG: round2(totalFat) },
     checkItemsMatch: true,

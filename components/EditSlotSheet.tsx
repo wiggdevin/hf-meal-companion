@@ -39,7 +39,8 @@ export default function EditSlotSheet({
   const [pending, setPending] = useState<{ name: string; per100g: Per100g; grams: number; offPlan: string[]; unverified?: boolean } | null>(null);
   const [ui, setUi] = useState({ note: note ?? "", time: time ?? "", wheel: false, lookupFailed: false, saving: false, saveError: null as string | null });
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
-  const timeId = useId(), markId = useId(), dismissed = useRef(false);
+  // The note that was there when the sheet opened. One that nobody touched here is not sent: the coach can have changed it since.
+  const timeId = useId(), markId = useId(), dismissed = useRef(false), [opened] = useState((note ?? "").trim());
   const marks = lineRuleMarks({ components: planned, componentRuleMarks: ruleMarks, eaten: replaced !== undefined }, working);
   const dismiss = () => { dismissed.current = true; onClose(); };
 
@@ -47,7 +48,7 @@ export default function EditSlotSheet({
     if (ui.saving) return;
     if (time !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(ui.time)) { setUi((u) => ({ ...u, saveError: "Choose a valid meal time." })); return; }
     setUi((u) => ({ ...u, saving: true, saveError: null }));
-    try { await onSave(components, ui.note.trim(), time === undefined ? undefined : ui.time); if (!dismissed.current) afterSave(); }
+    try { await onSave(components, ui.note.trim() === opened ? undefined : ui.note.trim(), time === undefined ? undefined : ui.time); if (!dismissed.current) afterSave(); }
     catch { setUi((u) => ({ ...u, saveError: "Your changes could not be saved. Try again." })); }
     finally { setUi((u) => ({ ...u, saving: false })); }
   }

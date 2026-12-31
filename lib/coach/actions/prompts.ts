@@ -276,6 +276,20 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     ] },
   },
   mark_not_eaten: {},
+  note_meal: {
+    prompt: { rank: 12, lines: [
+      "  note_meal { entryId or date and slot, stringArgs: [how, note] } — a note on one meal, in their words. Use entryId",
+      "    for a meal in the log, and date and slot for a planned one. how is \"add\", \"replace\" (the whole note",
+      "    changes) or \"remove\" (all of it, or only the part that you give as note). YOUR DAY shows the note",
+      "    that is there. A meal that you log in the same answer has a note of its own in log_meal. A note changes",
+      "    no food, amount, rule or plan: when they want one of those, do that. An allergy or a food they do not",
+      "    eat never goes only in a note, and you add no words of your own, such as that a food is safe.",
+    ] },
+    example: { rank: 86, lines: (ctx) => [
+      '  User: "add a note to my lunch: too salty" (YOUR DAY has lunch as Meal 2, planned)',
+      `  Final: { "kind": "final", "text": "Added a note to Meal 2.", "actions": [{ "kind": "note_meal", "date": "${ctx.today}", "slot": "meal-2", "stringArgs": ["add", "too salty"] }] }`,
+    ] },
+  },
   set_meal_times: {
     prompt: { rank: 41, lines: [
       "  set_meal_times { stringArgs: [...times] } — the usual time of a meal, every day from now on: \"I always eat",
