@@ -73,7 +73,8 @@
               "change_shopping_list",
               "build_shopping_list",
               "change_kitchen",
-              "set_day_type"
+              "set_day_type",
+              "remove_logged_food"
             ]
           },
           "date": {
