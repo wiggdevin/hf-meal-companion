@@ -51,9 +51,9 @@ const EXTRA_MOVEMENT_POOLS: Record<"core" | "mobility", Record<Equipment, readon
 const withIts = (eq: Equipment, of: (eq: Equipment) => readonly string[]): readonly string[] => (eq === "gym" ? [...of("gym"), ...of("dumbbells")] : of(eq));
 const poolOf = (eq: Equipment, category: Category) => withIts(eq, (e) => CATALOG[e][category]);
 
-type CatalogEntry = { canonical: string; category: Category; index: number };
+type CatalogEntry = { canonical: string; category: Category };
 const buildLookup = (eq: Equipment): ReadonlyMap<string, CatalogEntry> =>
-  new Map(CATEGORIES.flatMap((category) => poolOf(eq, category).map((canonical, index) => [exerciseKey(canonical), { canonical, category, index }] as const)));
+  new Map(CATEGORIES.flatMap((category) => poolOf(eq, category).map((canonical) => [exerciseKey(canonical), { canonical, category }] as const)));
 const LOOKUP: Record<Equipment, ReadonlyMap<string, CatalogEntry>> = { dumbbells: buildLookup("dumbbells"), bodyweight: buildLookup("bodyweight"), gym: buildLookup("gym") };
 
 const EXTENDED_LOOKUP = (() => {
@@ -127,10 +127,11 @@ export function swapExercise(plan: StrengthProgram, dayIndex: number, exerciseIn
   if (!Number.isInteger(exerciseIndex) || exerciseIndex < 0 || exerciseIndex >= day.exercises.length) return next;
   const entry = LOOKUP[next.equipment].get(exerciseKey(day.exercises[exerciseIndex]));
   if (!entry) return next;
-  const pool = poolOf(next.equipment, entry.category);
+  // Around from the movement that the day began with, so that a gym runs out of its own before the dumbbells come.
+  const own = CATALOG[next.equipment][entry.category], pool = [...own.slice(dayIndex), ...own.slice(0, dayIndex), ...poolOf(next.equipment, entry.category).slice(own.length)];
   const used = new Set(day.exercises.filter((_, i) => i !== exerciseIndex).map(exerciseKey));
   for (let step = 1; step < pool.length; step += 1) {
-    const candidate = pool[(entry.index + step) % pool.length];
+    const candidate = pool[(pool.indexOf(entry.canonical) + step) % pool.length];
     if (!used.has(exerciseKey(candidate))) { day.exercises[exerciseIndex] = candidate; break; }
   }
   return next;

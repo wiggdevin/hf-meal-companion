@@ -87,6 +87,13 @@ describe("strength programs", () => {
     const mixed = sw(sw(plan, 0, 0), 1, 1), [day, ...rest] = plan.days; expect([sv(h, mixed), rd(h)]).toEqual([true, mixed]);
     expect(sv(h, { ...plan, days: [{ ...day, exercises: ["Push-up", ...day.exercises.slice(1)] }, ...rest] }), "a push-up is in no list for a gym").toBe(false);
   });
+  it("offers every movement of the gym before the first dumbbells, on whichever day the swap is made", () => {
+    const pools = Object.values(movementsFor("gym")).slice(0, 4), weights = Object.values(movementsFor("dumbbells")).flat();
+    for (const day of [0, 1, 2, 3]) pools.forEach((pool, at) => {
+      let p = gen(4, "gym"); const seen = [p.days[day].exercises[at], ...pool.slice(1).map(() => { p = sw(p, day, at); return p.days[day].exercises[at]; })];
+      expect(new Set(seen)).toEqual(new Set(pool)); expect(seen.map((m) => weights.includes(m)), `${day}: ${seen}`).toEqual(pool.map((m) => weights.includes(m)));
+    });
+  });
   const invalidPlans: [string, unknown][] = [
     ["null", null], ["bad equipment", { ...db2(), equipment: "barbell" }],
     ["extra gear", d0(["Goblet squat", "Dumbbell bench press", "Dumbbell Romanian deadlift", "Dumbbell bent-over row"])],
