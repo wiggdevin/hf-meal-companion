@@ -6,6 +6,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import { loadStore } from "@/lib/store";
 import { keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberNoSides, rememberTrainingPrefs,
   type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
+import { readActiveProgram } from "@/lib/training/active-program";
 import { lengthText, sideText } from "@/lib/training/figures";
 import { isOneSided, movementGuideFor } from "@/lib/training/movement-guide";
 import { plannedSetsDone, repRange } from "@/lib/training/progression";
