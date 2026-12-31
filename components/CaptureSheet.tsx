@@ -53,7 +53,7 @@ function TextCapture({ text, onChangeText, busy, onSubmit }: { text: string; onC
     <div className="relative">
       <label className="flex flex-col gap-1.5">
         <span className="pl-1.5 text-tiny font-normal text-graphite">What you ate</span>
-        <textarea value={text} onChange={(e) => onChangeText(e.target.value)} readOnly={locked} rows={3}
+        <textarea value={text} onChange={(e) => onChangeText(e.target.value)} readOnly={locked || busy} rows={3}
           aria-label="What you ate" aria-describedby={line ? "capture-dictation-line" : undefined}
           placeholder={micReady ? "Tap the mic, or type: a turkey sandwich with cheese" : "two eggs, half an avocado, a bowl of white rice"}
           className="well tap w-full px-4 py-3 text-body font-medium text-charcoal outline-none placeholder:text-muted"

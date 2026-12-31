@@ -67,6 +67,16 @@ describe("a meal that was typed again", () => {
     expect([again(), screen.queryByText("You logged this a few minutes ago.")]).toEqual([null, null]);
     expect(screen.getByText("You just sent this. Try again in a moment.")).toBeTruthy();
   });
+  it("keeps the words as they were sent until the answer is here, so the offer is about the words in the box", async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => { answer = r; })));
+    render(<CaptureSheet open initialMode="text" slot="meal-2" onClose={noop} onLogged={noop} onOpenSearch={noop} />);
+    const box = screen.getByLabelText<HTMLTextAreaElement>("What you ate");
+    await type("two eggs");
+    expect([box.readOnly, again()]).toEqual([true, null]);
+    await act(async () => { answer(json(409, { error: "duplicate_request", message: "", aiCallId: null, entryId: E1 })); });
+    expect([box.readOnly, box.value, again() !== null]).toEqual([false, "two eggs", true]);
+  });
 });
 
 describe("CaptureSheet and CaptureConfirm UI", () => {
