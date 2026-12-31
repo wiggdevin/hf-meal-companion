@@ -95,4 +95,19 @@ describe("DeleteAccountCard", () => {
     expect(document.body.textContent).toContain("Your account was not deleted.");
     await waitFor(() => expect(warning()).toBeNull());
   });
+  it("a closed share menu on an iPhone is no copy: says so, and says it again before the last question", async () => {
+    const share = vi.fn<(data: { files: File[] }) => Promise<void>>().mockRejectedValueOnce(new DOMException("closed", "AbortError")).mockResolvedValue();
+    vi.stubGlobal("navigator", { userAgent: "iPhone", platform: "", maxTouchPoints: 5, standalone: true, share, canShare: () => true });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("local_date,note\r\n")));
+    try {
+      const missing = "You asked for a copy of your data. It does not look saved yet.", lastQuestion = async () => { typeAndSubmit(); await findBtn("Delete forever"); };
+      await open(); await lastQuestion(); expect(document.body.textContent).not.toContain(missing); fireEvent.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
+      fireEvent.click(await findBtn("Download my data first")); await settle();
+      expect(share.mock.lastCall![0].files.map((f) => f.name)).toEqual(["meals-all-all.csv", "progress-all-all.csv"]);
+      expect(document.body.textContent).toContain("Not saved yet. Tap Save the files to try again."); expect(document.body.textContent).not.toMatch(/Downloaded|Shared/);
+      await lastQuestion(); expect(document.body.textContent).toContain(missing); fireEvent.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
+      fireEvent.click(await findBtn("Save the files")); await settle(); expect(document.body.textContent).toContain("Shared. Check that the files are where you sent them.");
+      await lastQuestion(); expect(document.body.textContent).not.toContain(missing); expect(calls.request).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
 });

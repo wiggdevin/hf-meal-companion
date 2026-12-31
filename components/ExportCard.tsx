@@ -1,23 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
+import { currentAccountOrNull } from "@/lib/device/account";
 import { downloadExport, type ExportKind } from "@/lib/export-client";
+import AutoHeight from "@/components/ui/AutoHeight";
 import Button from "@/components/ui/Button";
 import DateField from "@/components/ui/DateField";
 import Disclosure from "@/components/ui/Disclosure";
-import Notice from "@/components/ui/Notice";
 import { useButtonStatus } from "@/components/ui/useButtonStatus";
+import ExportOutcome, { useExport } from "@/components/settings/ExportOutcome";
 
 export default function ExportCard() {
   const [from, setFrom] = useState(""), [to, setTo] = useState("");
-  const [account] = useState(currentAccountOrNull), [failed, setFailed] = useState(false);
+  const [account] = useState(currentAccountOrNull), out = useExport(account);
   const meals = useButtonStatus(), progress = useButtonStatus();
-  const download = (kind: ExportKind) => {
-    if (!account || !isCurrent(account)) { setFailed(true); return; }
-    setFailed(false);
-    void (kind === "meals" ? meals : progress).run(() => downloadExport(account, kind, from, to)).then((o) => !o.ok && setFailed(true));
-  };
+  const download = (kind: ExportKind) => void out.get(kind === "meals" ? meals : progress, async (h) => [await downloadExport(h, kind, from, to)]);
   return (
     <Disclosure variant="row" heading={3} title="Download your data" titleClassName="text-body font-normal text-charcoal" bodyClassName="flex flex-col gap-3 pb-4 pt-1">
       <p className="m-0 text-caption font-normal text-graphite">Your logged meals and your daily totals, as spreadsheets. Leave the dates empty for the whole log.</p>
@@ -29,11 +26,11 @@ export default function ExportCard() {
           </label>
         ))}
       </div>
-      <div className="flex flex-col gap-2">
-        <Button variant="secondary" block status={meals.status} confirmLabel="Downloaded" onClick={() => download("meals")}>Download meals CSV</Button>
-        <Button variant="tertiary" block status={progress.status} confirmLabel="Downloaded" onClick={() => download("progress")}>Download daily progress CSV</Button>
-      </div>
-      {failed && <Notice tone="error" title="Could not download. Try again." />}
+      <AutoHeight><div className="flex flex-col gap-2">
+        <Button variant="secondary" block status={meals.status} disabled={progress.status === "pending"} confirmLabel="Ready" onClick={() => download("meals")}>Download meals CSV</Button>
+        <Button variant="tertiary" block status={progress.status} disabled={meals.status === "pending"} confirmLabel="Ready" onClick={() => download("progress")}>Download daily progress CSV</Button>
+        <ExportOutcome of={out} />
+      </div></AutoHeight>
     </Disclosure>
   );
 }

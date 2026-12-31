@@ -1,11 +1,7 @@
-/** Account-scoped paginated CSV export download via `accountFetch`. */
+/** Account-scoped paginated CSV export, read into one file. `handOver` in lib/share-files.ts gives it to the person. */
 import { accountFetch, accountText, type AccountHandle } from "@/lib/device/account";
 export type ExportKind = "meals" | "progress";
-export type DownloadDeps = {
-  fetchImpl?: typeof fetch;
-  createObjectURL?: (blob: Blob) => string;
-  revokeObjectURL?: (url: string) => void;
-};
+export type DownloadDeps = { fetchImpl?: typeof fetch };
 type CsvPage = { lines: string[]; notices: string[]; next: string | null };
 const NEXT_CURSOR_HEADER = "x-export-next-cursor";
 const NOTICE_LINES_HEADER = "x-export-notice-lines";
@@ -36,20 +32,11 @@ async function fetchCsvPage(h: AccountHandle, href: string, deps: DownloadDeps):
 }
 export async function downloadExport(
   h: AccountHandle, kind: ExportKind, from: string, to: string, deps: DownloadDeps = {},
-): Promise<void> {
+): Promise<File> {
   const first = exportHref(kind, from, to);
   const pages = [await fetchCsvPage(h, first, deps)];
   while (pages.at(-1)!.next && pages.length < MAX_EXPORT_PAGES) {
     pages.push(await fetchCsvPage(h, `${first}&${new URLSearchParams({ cursor: pages.at(-1)!.next! })}`, deps));
   }
-  const blob = new Blob([joinCsvPages(pages)], { type: "text/csv;charset=utf-8" });
-  const url = (deps.createObjectURL ?? URL.createObjectURL)(blob);
-  try {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${kind}-${from || "all"}-${to || "all"}.csv`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-  } finally { (deps.revokeObjectURL ?? URL.revokeObjectURL)(url); }
+  return new File([joinCsvPages(pages)], `${kind}-${from || "all"}-${to || "all"}.csv`, { type: "text/csv" });
 }

@@ -10,55 +10,50 @@ vi.mock("@/lib/supabase/server", () => ({
   createRequestClient: () => ({ auth: { getClaims }, from: () => { throw new Error("no query may run"); } }),
 }));
 beforeEach(() => { unbindAccount(); getClaims.mockResolvedValue(claimsOf(B)); });
-const deps = (fetchImpl: unknown) =>
-  ({ fetchImpl: fetchImpl as typeof fetch, createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+const deps = (fetchImpl: unknown) => ({ fetchImpl: fetchImpl as typeof fetch });
 const page = (rows: string[], notices: string[], next: string | null) => {
   const headers = new Headers({ "x-export-notice-lines": String(notices.length) });
   if (next) headers.set("x-export-next-cursor", next);
   return new Response(["local_date,note", ...rows, ...notices.map((n) => `# ${n}`)].join("\r\n") + "\r\n", { status: 200, headers });
 };
-const savedText = (create: ReturnType<typeof vi.fn>) => (create.mock.calls[0][0] as Blob).text();
 describe("downloadExport (client)", () => {
   it("builds query, rejects stale handle, aborts on mid-flight switch, and attaches account header", async () => {
     expect(exportHref("meals", "2026-09-01", "")).toBe("/api/export?kind=meals&format=csv&from=2026-09-01");
     const stale = bindAccount(A), d1 = deps(vi.fn());
     bindAccount(B);
     await expect(downloadExport(stale, "meals", "", "", d1)).rejects.toBeInstanceOf(AccountChanged);
-    expect([d1.fetchImpl, d1.createObjectURL].every((fn) => vi.mocked(fn).mock.calls.length === 0)).toBe(true);
+    expect(d1.fetchImpl).not.toHaveBeenCalled();
     let answer!: (r: Response) => void;
     const d2 = deps(vi.fn(() => new Promise<Response>((r) => { answer = r; })));
     const pending = downloadExport(bindAccount(A), "meals", "", "", d2);
     bindAccount(B);
     answer(new Response("id,grams\n", { status: 200 }));
     await expect(pending).rejects.toBeInstanceOf(AccountChanged);
-    expect(d2.createObjectURL).not.toHaveBeenCalled();
     const fetchImpl = vi.fn(async () => new Response("id,grams\n", { status: 200 })), d3 = deps(fetchImpl);
-    await downloadExport(bindAccount(A), "progress", "2026-09-01", "2026-09-22", d3);
+    const file = await downloadExport(bindAccount(A), "progress", "2026-09-01", "2026-09-22", d3);
     expect(new Headers((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].headers).get("x-smc-account")).toBe(A);
-    expect([d3.createObjectURL.mock.calls.length, d3.revokeObjectURL.mock.calls]).toEqual([1, [["blob:x"]]]);
+    expect([file.name, file.type]).toEqual(["progress-2026-09-01-2026-09-22.csv", "text/csv"]);
   });
 });
 describe("downloadExport over several CSV pages (W012, A086)", () => {
-  it("follows cursors, merges header and notices once, caps pages, and saves nothing on error", async () => {
+  it("follows cursors, merges header and notices once, caps pages, and makes no file on error", async () => {
     const f1 = vi.fn()
       .mockResolvedValueOnce(page(["2026-09-01,a", '2026-09-02,"two\r\n# lines"'],
         ["ODbL", "Export truncated: more rows exist. Re-request with cursor=c1 to get the rest."], "c1"))
       .mockResolvedValueOnce(page(["2026-09-03,c"], ["ODbL"], null)), d1 = deps(f1);
-    await downloadExport(bindAccount(A), "meals", "", "", d1);
+    const whole = await downloadExport(bindAccount(A), "meals", "", "", d1);
     expect([f1.mock.calls.length, (f1.mock.calls[1] as unknown as [string])[0]])
       .toEqual([2, "/api/export?kind=meals&format=csv&cursor=c1"]);
-    expect(await savedText(d1.createObjectURL)).toBe(
+    expect(await whole.text()).toBe(
       ["local_date,note", "2026-09-01,a", '2026-09-02,"two', '# lines"', "2026-09-03,c", "# ODbL"].join("\r\n") + "\r\n");
     let n = 0;
     const d2 = deps(vi.fn(async () => page([`row-${++n}`], [`Export truncated: cursor=c${n}`], `c${n}`)));
-    await downloadExport(bindAccount(A), "meals", "", "", d2);
-    const text = await savedText(d2.createObjectURL);
+    const text = await (await downloadExport(bindAccount(A), "meals", "", "", d2)).text();
     expect([vi.mocked(d2.fetchImpl).mock.calls.length, text.trimEnd().split("\r\n").at(-1),
       text.match(/Export truncated/g)?.length]).toEqual([MAX_EXPORT_PAGES, `# Export truncated: cursor=c${MAX_EXPORT_PAGES}`, 1]);
     const f3 = vi.fn().mockResolvedValueOnce(page(["2026-09-01,a"], ["Export truncated: cursor=c1"], "c1"))
       .mockResolvedValueOnce(new Response("{}", { status: 429 })), d3 = deps(f3);
     await expect(downloadExport(bindAccount(A), "meals", "", "", d3)).rejects.toThrow(/429/);
-    expect(d3.createObjectURL).not.toHaveBeenCalled();
   });
 });
 describe("GET /api/export account check", () => {
