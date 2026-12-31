@@ -18,6 +18,7 @@ import { addManualShoppingLine, confirmPantryForLine, createShoppingPeriod, dele
 import { SHOPPING_CHANGED } from "@/lib/shopping/changed";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { deleteShoppingPeriod, renameShoppingPeriod } from "@/lib/shopping/list-client";
+import { normalizedNameKey } from "@/lib/shopping/name-key";
 import { keepCopy, keptList, noAnswer } from "@/lib/shopping/offline/kept";
 import { forgetTicks, heldTicks, holdTick, sendTick, sendTicks, waitingTicks, withTicks, type Tick } from "@/lib/shopping/offline/ticks";
 import { cartUrl, krogerBanner } from "@/lib/shopping/kroger/banners";
@@ -94,6 +95,7 @@ const freshRefs = () => ({
   page: null as "copy" | "read" | null, first: null as Promise<unknown> | null,
   /** The rows whose tick this page is sending. Their row says how it ended, so no read may show the tick before that. */ own: new Set<string>(),
   selectedId: null as string | null, hasSelection: false, /** The list on screen was read only in part. */ partial: false,
+  /** The foods still to buy on it. */ open: new Set<string>(),
   // The list being opened, until it is on screen. A refresh that starts meanwhile must not go back to the old one.
   opening: undefined as string | null | undefined, blankRequestId: null as string | null,
   unread: null as string | null,
@@ -174,6 +176,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const expectList = useCallback((id: string | null) => { s.current.unread = id; setUnread(id); }, []);
   /** Answers true when what it read is now on the page, and false when a newer read took over. */
   const refresh = useCallback(async (account: AccountHandle, chooseId?: string | null): Promise<boolean> => {
+    // Work of the account before must not take over the read of this one.
+    assertCurrent(account);
     const serial = ++serials.current.refresh;
     const isFresh = () => serial === serials.current.refresh;
     if (chooseId !== undefined) s.current.opening = chooseId;
@@ -222,6 +226,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       const changed = refs.selectedId !== (next.period?.id ?? null);
       if (changed) setViewKey(next.period?.id ?? `new:${++serials.current.newView}`);
       refs.selectedId = next.period?.id ?? null; refs.hasSelection = true; refs.page = "read"; refs.partial = next.readComplete === false;
+      refs.open = new Set(next.lines.flatMap((l) => (l.checked ? [] : [normalizedNameKey(l.name)])));
       refs.opening = undefined;
       if (next.period) {
         const listed = new Set(next.lines.map((line) => line.name));
@@ -533,11 +538,13 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         (saved) => setPantry((cur) => [...withoutId(cur, saved.id), saved]), stale("Stock saved"),
         "The pantry amount changed elsewhere. Check it and try again.");
     },
-    addItems: async (names: string[]) => {
-      const account = accountHandle();
+    addItems: async (typed: string[]) => {
+      const account = accountHandle(), before = s.current.selectedId;
       if (copy) await newestList(account);
       else if (!snapshot.period && unread && !await openList(account, unread)) throw new Error(NOT_YET);
-      const gen = serials.current.selection, shown = s.current.selectedId;
+      assertCurrent(account);
+      const gen = serials.current.selection, shown = s.current.selectedId, names = copy ? typed.filter((name) => !s.current.open.has(normalizedNameKey(name))) : typed;
+      if (!names.length) return;
       const period = (copy ? shown && { id: shown } : snapshot.period) || (unread ? { id: unread } : await createBlankPeriod(account));
       const seen = new Map<string, number>();
       const keys = names.map((name) => {
@@ -555,8 +562,11 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       if (gen === serials.current.selection) {
         try { await refresh(account, period.id); } catch (cause) { notRead(account, cause, stale("Items added")); }
       }
-      const failed = results.length - saved.length;
-      if (failed) throw new Error(failed === results.length ? "Those items did not save. Try again." : `${failed} of ${results.length} items did not save. Try again.`);
+      const failed = names.filter((_, i) => results[i].status === "rejected");
+      if (!failed.length) return;
+      // Another list took the place of the copy, and the box with the typed words went with it.
+      if (copy && shown !== before) listFeedback.notify({ tone: "error", message: `Not saved: ${failed.join(", ")}. Try again.` });
+      throw new Error(failed.length === results.length ? "Those items did not save. Try again." : `${failed.length} of ${results.length} items did not save. Try again.`);
     },
     removeLine: async (line: ShoppingLine) => {
       await runMutation(() => inTurn(line, accountHandle(), deleteLine), () => setLines((cur) => withoutId(cur, line.id)), stale("Item removed"));
@@ -599,7 +609,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     if (copy) {
       setOpening(step);
       const why = await newestList(owner).then(() => null, (cause: Error) => cause.message);
-      if (!mounted.current || turn !== asked.current) return;
+      if (!mounted.current || turn !== asked.current || !sameEpoch(owner)) return;
       setOpening(null);
       if (why) { if (sheetNow.current === "week") onSheet?.(null); listFeedback.notify({ tone: "error", message: why }); } else if (wanted()) setNext(step);
       return;
@@ -662,7 +672,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         onCreate={createList} onRename={renameList} onDelete={deleteList} />}
       {!open && receipts !== "off" && sheet === "receipts" && <ReceiptsSheet key={owner.epoch} account={owner} today={today} stores={extras.stores.map((s) => s.name)}
         sharing={receipts === "shared"} onClose={closeSheet} />}
-      <ActionFeedbackToast notice={listFeedback.notice ?? (copy === "shown" && !behind ? { tone: "changed", message: "Getting your newest list…" } : null)}
+      <ActionFeedbackToast notice={listFeedback.notice ?? (copy === "shown" && !behind && !error ? { tone: "changed", message: "Getting your newest list…" } : null)}
         onDismiss={() => { listFeedback.dismiss(); setCopy((c) => c && "said"); }} />
     </div>
   );

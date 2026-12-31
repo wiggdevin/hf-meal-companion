@@ -22,7 +22,7 @@ const server = {
   lists: new Map<string, Shelf>(), signal: true, wrote: [] as string[], refuse: null as null | ((row: string) => number | null),
   /** The next write is saved, and its answer is lost. */ loseAnswer: false, wait: null as Promise<void> | null, partial: false,
   /** `off`: Shopping is not on for this account. `down`: reads fail. `cut`: nothing answers once something was written. */
-  off: false, down: false, cut: false, /** Foods that were added, by the list they went on. */ added: [] as string[],
+  off: false, down: false, cut: false, /** No new food is saved. */ refuseNew: false, /** Foods that were added, by the list they went on. */ added: [] as string[],
   /** Answers that are ready and still on their way, by the end of their address. */ late: new Map<string, Promise<void>>(),
 };
 const list = (id: string, lines: ShoppingLine[], over: Partial<Shelf> = {}) => {
@@ -49,6 +49,7 @@ async function reply(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (!shelf) return json({ error: "not_found" }, 404);
   if (!kind) return json({ ...shelf, readComplete: !server.partial });
   if (init?.method === "POST") {
+    if (server.refuseNew) return json({ error: "x" }, 503);
     const { line } = JSON.parse(String(init.body)) as { line: ShoppingLine }, saved = { ...line, id: line.name.toLowerCase(), periodId: id!, revision: 1 };
     server.added.push(`${id} ${line.name}`); shelf.lines.push(saved); return json({ line: saved, created: true });
   }
@@ -74,7 +75,7 @@ const checkedOn = (id = "p1") => Object.fromEntries(server.lists.get(id)!.lines.
 
 beforeEach(async () => {
   await closeAllAccountDbs(); globalThis.indexedDB = new IDBFactory(); bindReady(USER);
-  Object.assign(server, { lists: new Map(), signal: true, wrote: [], refuse: null, loseAnswer: false, wait: null, partial: false, late: new Map(), off: false, down: false, cut: false, added: [] });
+  Object.assign(server, { lists: new Map(), signal: true, wrote: [], refuse: null, loseAnswer: false, wait: null, partial: false, late: new Map(), off: false, down: false, cut: false, refuseNew: false, added: [] });
   list("p1", [item("Soap", { storePlaceId: "s1" }), item("Rice", { storePlaceId: "s1" })]);
   vi.stubGlobal("fetch", vi.fn(answer));
 });
@@ -239,6 +240,23 @@ describe("what goes wrong on the way", () => {
     await open(); await settle(); const go = hold("/lines/soap"); tap(chk("Soap, to buy")); openCart(); await settle(); tap(chk("Soap, in cart")); await settle(); tap(chk("Soap, to buy")); await settle();
     await act(async () => { go(); }); await settle(); await settle(); openCart(); expect([server.wrote, heldTicks(currentAccountOrNull()!), chk("Soap, in cart") !== null]).toEqual([["soap true"], [], true]);
   });
+  it("saves the last tap when the answer to the one before it got lost", async () => {
+    await open(); await settle(); const real = globalThis.fetch; let lose: (() => void) | null = null;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const got = await real(input, init);
+      if (init?.method !== "PATCH" || lose) return got;
+      await new Promise<void>((r) => { lose = r; }); throw new TypeError("Failed to fetch");
+    });
+    tap(chk("Soap, to buy")); openCart(); await waitFor(() => expect(lose).toBeTruthy()); tap(chk("Soap, in cart")); await settle();
+    await act(async () => { lose!(); }); await waitFor(() => expect([server.wrote, waiting()]).toEqual([["soap true", "soap false"], []])); await settle();
+    expect([chk("Soap, to buy") !== null, qTxt(/did not save/)]).toEqual([true, null]);
+  });
+  it("saves a tap on a row that is a newer one by now, and leaves another food alone", async () => {
+    await open(); await settle(); const rows = server.lists.get("p1")!.lines; rows[0] = { ...rows[0], note: "2 bars", revision: 7 };
+    tap(chk("Soap, to buy")); await waitFor(() => expect([server.wrote, waiting()]).toEqual([["soap true"], []])); await settle();
+    rows[1] = { ...rows[1], name: "Bread", revision: 7 }; tap(chk("Rice, to buy")); await waitFor(() => expect(chk("Bread, to buy")).toBeTruthy()); await settle();
+    expect([server.wrote, heldTicks(currentAccountOrNull()!)]).toEqual([["soap true"], []]);
+  });
   it("deletes no tick because Shopping is off for a while", async () => {
     await visit(); goOffline(); const v = await open(); await fTxt(NO_SIGNAL); tap(chk("Soap, to buy")); await waitFor(() => expect(waiting()).toHaveLength(1)); v.unmount();
     server.signal = true; server.off = true; await expect(sendTicks(currentAccountOrNull()!)).rejects.toThrow(); expect(waiting()).toEqual(["soap true"]);
@@ -281,6 +299,19 @@ describe("while only the copy is there", () => {
   it("puts a new food on this week's list, not on the old one", async () => {
     const go = await lastWeek(); add("Milk"); await settle(); expect(server.added).toEqual([]);
     await go(); await waitFor(() => expect(chk("Milk, to buy")).toBeTruthy()); expect([server.added, chk("Rice, to buy") !== null, qTxt("Tea")]).toEqual([["p1 Milk"], true, null]);
+  });
+  it("adds no food twice that this week's list has already", async () => {
+    const go = await lastWeek(); add("rice, Milk"); await go(); await waitFor(() => expect(chk("Milk, to buy")).toBeTruthy()); expect(server.added).toEqual(["p1 Milk"]);
+  });
+  it("names the food that did not save after this week's list took the place of the copy", async () => {
+    const go = await lastWeek(); add("Milk"); await settle(); server.refuseNew = true; await go(); await fTxt("Not saved: Milk. Try again."); expect(chk("Rice, to buy")).toBeTruthy();
+  });
+  it("puts a food of one account never on the list of the next", async () => {
+    const go = await lastWeek(); add("Milk"); await settle(); server.lists.clear(); list("b1", [item("Bread")]);
+    act(() => { unbindAccount(); markAccountReady(bindAccount(OTHER_USER)); }); await go(); await waitFor(() => expect(chk("Bread, to buy")).toBeTruthy()); await settle(); expect(server.added).toEqual([]);
+  });
+  it("does not go on saying that a newer list comes when the server said no", async () => {
+    await visit(); server.down = true; render(<ShoppingRoot />); await screen.findByRole("alert"); expect([chk("Soap, to buy") !== null, qTxt("Getting your newest list…")]).toEqual([true, null]);
   });
   it("adds no food without a signal, and says why", async () => {
     await visit(); goOffline(); await open(); await fTxt(NO_SIGNAL); add("Milk"); await fTxt("No connection. Try again when you’re online."); expect(box().value).toBe("Milk");

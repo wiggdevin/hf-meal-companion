@@ -59,14 +59,14 @@ export function withTicks(list: ShoppingSnapshot, ticks: readonly Tick[]): Shopp
 }
 
 /** Sends one tick, or answers null when it waits on this phone: nobody answered, `later` says that the list on screen is an old
- * copy, or the ticks from before are on their way and take it along. */
+ * copy, the ticks from before are on their way and take it along, or the row is a newer one by now: `sendTicks` reads that one first. */
 export async function sendTick<T>(h: AccountHandle, tick: Tick, later: boolean, send: () => Promise<T>): Promise<T | null> {
   const held = hold(h, tick);
   if (!held) return send();
   if (later || sending.has(h.userId)) return null;
   onTheWay.set(tick.id, held.at);
   try { const saved = await send(); markSent(h, held); return saved; } catch (cause) {
-    if (noAnswer(cause)) return null;
+    if (noAnswer(cause) || shoppingAnswerStatus(cause) === 409) return null;
     if (!(cause instanceof AccountChanged)) drop(h, held);
     throw cause;
   } finally { if (onTheWay.get(tick.id) === held.at) onTheWay.delete(tick.id); }
