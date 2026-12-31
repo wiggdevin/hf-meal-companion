@@ -11,6 +11,7 @@ import { isPhoneUndoable } from "@/lib/coach/undo-types";
 import { WEIGHT_TOO_OLD_REASON } from "@/lib/coach/undo-weight-elsewhere";
 import { accountHandle } from "@/lib/device/account";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
+import { DEADLINES } from "@/lib/fetch-with-deadline";
 import { fetchDaily } from "@/lib/health-client";
 import { emptyDay } from "@/lib/health/daily";
 import { lbToKg } from "@/lib/health/units";
@@ -88,16 +89,17 @@ let phones: Record<"a" | "b", Phone>, here: "a" | "b", made: Map<string, { on: "
 const profileRow = ({ id, revision, source, effectiveFrom, training, rest, pins, inputs }: TargetRevision) => ({ id, rev: revision, effective_from: effectiveFrom, target_source: source, training_macros: training, rest_macros: rest,
   pin_training_kcal: pins.trainingKcal, pin_rest_kcal: pins.restKcal, pin_protein_g: pins.proteinG, input_weight_kg: inputs.weightKg, input_weight_source: inputs.weightSource, input_training_weekdays: inputs.trainingWeekdays,
   input_activity_level: inputs.activity, input_goal: inputs.goal, goal_rate_bp_week: inputs.goalRateBpWeek, formula_name: inputs.formulaName });
-const pull = async () => {
+const pull = async (today = TODAY) => {
   for (const r of revisions) await putRow(accountHandle(), "target_profiles", r.id!, profileRow(r));
-  if (revisions.length) saveStore({ ...loadStore(), settings: settingsWithTargetRevisions(loadStore().settings, revisions, TODAY) });
+  if (revisions.length) saveStore({ ...loadStore(), settings: settingsWithTargetRevisions(loadStore().settings, revisions, today) });
 };
-const on = async (name: "a" | "b") => {
+/** `idle`: the app stayed open, so it has not read the days again. */
+const on = async (name: "a" | "b", idle = false) => {
   await closeAllAccountDbs(); const { idb, items } = phones[name]; globalThis.indexedDB = idb;
   vi.stubGlobal("localStorage", { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v), removeItem: (k: string) => void items.delete(k), clear: () => items.clear(),
     key: (i: number) => [...items.keys()][i] ?? null, get length() { return items.size; } });
   __resetStoreCache(); __resetWeighInDrain(); resetApplyState(); here = name; await pull();
-  await fetchDaily(accountHandle(), "2026-10-06", TODAY); // As Today does when the app opens.
+  if (!idle) await fetchDaily(accountHandle(), "2026-10-06", TODAY); // As Today does when the app opens.
 };
 const ctx = { owner: TEST_USER, now: NOW }, held = (date = TODAY) => getDay(date)?.weightLb;
 let n = 0;
@@ -113,6 +115,8 @@ const weigh = async (kg: number, date = TODAY) => {
 const undo = (actionId: string) => undoCoachAction(actionId, made.get(actionId)!.on === here ? made.get(actionId)!.token : null, ctx);
 const open = (actionId: string) => kept.find((r) => r.action_id === actionId)!.undone_at === null;
 const inForce = () => Math.round(revisions.at(-1)!.inputs!.weightKg * 100) / 100;
+/** The server fails the requests that this finds. */
+const stop = (hit: (url: string, init?: RequestInit) => boolean) => vi.stubGlobal("fetch", (async (input, init) => { if (hit(String(input), init)) throw new TypeError("offline"); return server(input, init); }) as typeof fetch);
 /** Without the reads, what an Undo wrote. */
 const writes = () => asked.filter((a) => !a.startsWith("GET") && !a.includes("/api/coach/undo"));
 
@@ -183,11 +187,15 @@ describe("Undo of a weight on another phone", () => {
     const first = await weigh(60, EVE), second = await weigh(62); await undo(first); expect([typed.has(EVE), inForce()]).toEqual([false, 62]);
     await on("b"); await undo(second); expect([typed.size, inForce()]).toEqual([0, 58]); expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
   });
-  it("sends the targets later when the connection stops after the weight", async () => {
-    const first = await weigh(60, EVE), second = await weigh(62); await undo(first); await on("b");
-    vi.stubGlobal("fetch", (async (input, init) => { if (String(input).startsWith("/api/targets")) throw new TypeError("offline"); return server(input, init); }) as typeof fetch);
-    await undo(second); expect([typed.size, inForce()]).toEqual([0, 62]);
-    vi.stubGlobal("fetch", server); await drainPendingTargetRevisions(accountHandle()); expect(inForce()).toBe(58);
+  it("makes the targets again at the next try when the connection stops after the weight, and leaves none waiting", async () => {
+    const first = await weigh(60, EVE), second = await weigh(62); await undo(first); await on("b"); stop((url) => url.startsWith("/api/targets"));
+    await expect(undo(second)).rejects.toThrow("Your weight was taken back"); expect([typed.size, inForce(), open(second)]).toEqual([0, 62, true]); vi.stubGlobal("fetch", server);
+    await drainPendingTargetRevisions(accountHandle()); expect(inForce()).toBe(62); await undo(second); expect(inForce()).toBe(58); await vi.waitFor(() => expect(open(second)).toBe(false));
+  });
+  it("does not go over the targets of a newer weight later", async () => {
+    const first = await weigh(60, EVE), second = await weigh(62); await undo(first); await on("b"); stop((url) => url.startsWith("/api/targets")); await undo(second).catch(() => {});
+    vi.stubGlobal("fetch", server); await on("a"); await weigh(63); expect(inForce()).toBe(63);
+    await on("b"); await drainPendingTargetRevisions(accountHandle()); expect([typed.get(TODAY), inForce()]).toEqual([63, 63]);
   });
   it("goes back to targets whose weigh-in is from before the days that it can read", async () => {
     const { id: _i, revision: _r, ...first } = revisions[0], old = { ...first, inputs: { ...first.inputs, weightKg: 64, weightSource: "weigh-in" as const } }; void _i; void _r;
@@ -197,6 +205,50 @@ describe("Undo of a weight on another phone", () => {
   it("takes back the typed weight that a scale hides", async () => {
     const card = await weigh(60); scale.set(TODAY, 60.4); await on("b"); await undo(card); expect([typed.has(TODAY), inForce()]).toEqual([false, 58]);
     await on("a"); const other = await weigh(61); await on("b"); typed.set(TODAY, 63); await expect(undo(other)).rejects.toThrow(WEIGHT_CHANGED); expect(typed.get(TODAY)).toBe(63);
+  });
+  it.each([["a", null], ["b", null], ["a", 59], ["b", 59]] as const)("keeps it taken back when an earlier try on phone %s still waits there, with %s before it", async (first, before) => {
+    if (before) await weigh(before);
+    const card = await weigh(60); await on(first); stop((url) => url.includes("weigh-in")); await expect(undo(card)).rejects.toThrow("Weight kept"); vi.stubGlobal("fetch", server);
+    await on(first === "a" ? "b" : "a"); await undo(card); await vi.waitFor(() => expect(open(card)).toBe(false)); expect([typed.get(TODAY) ?? null, inForce()]).toEqual([before, before ?? 58]);
+    await on(first); await drainWeighIns(accountHandle(), {}); expect([typed.get(TODAY) ?? null, inForce()]).toEqual([before, before ?? 58]);
+  });
+  it("still sends the weight of a failed Undo again when no other phone took it back", async () => {
+    const card = await weigh(60); stop((url, init) => url.includes("weigh-in") && init?.method === "POST");
+    const lost = globalThis.fetch; vi.stubGlobal("fetch", (async (input, init) => { const res = await lost(input, init); if (init?.method === "DELETE") throw new TypeError("offline"); return res; }) as typeof fetch);
+    await expect(undo(card)).rejects.toThrow("Weight kept"); expect(typed.size).toBe(0);
+    stop((url) => url.includes("/api/coach/undo")); await drainWeighIns(accountHandle(), {}); expect(typed.size, "it cannot read the card").toBe(0);
+    vi.stubGlobal("fetch", server); await drainWeighIns(accountHandle(), {}); expect([typed.get(TODAY), held() && lbToKg(held()!), inForce()]).toEqual([60, 60, 60]);
+  });
+  it("does not give back a weight that another phone took away, when this one logs a new one before it has read that", async () => {
+    const first = await weigh(60); await on("b"); await undo(first); await on("a", true); expect(lbToKg(held()!)).toBe(60);
+    const second = await weigh(61); await undo(second); expect([typed.size, held(), inForce()]).toEqual([0, undefined, 58]);
+  });
+  it.each(["a", "b"] as const)("puts the targets right on phone %s when they were made from the weight again before a second try", async (name) => {
+    const card = await weigh(60); stop((_url, init) => String(init?.body).includes('"restore"')); await expect(undo(card)).rejects.toThrow(); vi.stubGlobal("fetch", server);
+    const { settings } = loadStore(); add(deriveTargetRevision({ settings: { ...settings, heightCm: 170 }, latestWeighInKg: 60, today: TODAY, trainingWeekdays: DAYS }));
+    for (const phone of ["a", "b"] as const) { await on(phone); saveStore({ ...loadStore(), settings: { ...loadStore().settings, heightCm: 170 } }); }
+    await on(name); await undo(card); expect([typed.size, inForce()]).toEqual([0, 58]);
+    expect(revisions.at(-1)!.training).toEqual(deriveTargetRevision({ settings: { ...settings, heightCm: 170 }, latestWeighInKg: null, today: TODAY, trainingWeekdays: DAYS }).training);
+  });
+  it.each(["a", "b"] as const)("follows a weight for an earlier day that was logged after the card, on phone %s", async (name) => {
+    const card = await weigh(62); await weigh(60, EVE); await on(name); await undo(card); expect([typed.get(EVE), typed.has(TODAY), inForce()]).toEqual([60, false, 60]);
+  });
+  it("does not go by its own copy of a weight that is gone under one of a scale", async () => {
+    const first = await weigh(60, EVE), second = await weigh(62); scale.set(EVE, 60.4); await on("b"); await undo(first);
+    await on("a"); await undo(second); expect([typed.size, inForce()]).toEqual([0, 60.4]);
+  });
+  it("replaces the targets of the day of the card on a phone that is still a day behind", async () => {
+    const card = await weigh(60); await on("b"); const early = new Date(`${EVE}T12:00:00Z`); vi.setSystemTime(early);
+    sync.syncOnce.mockImplementation(async () => { await pull(EVE); return { pull: { hasMore: false, projectionError: null } }; });
+    await undoCoachAction(card, null, { ...ctx, now: early }); const last = revisions.filter((r) => r.effectiveFrom <= TODAY).sort((x, y) => x.effectiveFrom.localeCompare(y.effectiveFrom) || x.revision - y.revision).at(-1)!;
+    expect([typed.size, last.inputs!.weightKg, loadStore().settings.activeTargetProfile!.inputs!.weightKg]).toEqual([0, 58, 58]);
+  });
+  it("puts the targets back on its own phone when the days do not come", async () => {
+    const card = await weigh(60), limit = DEADLINES.undo; DEADLINES.undo = 50;
+    try {
+      vi.stubGlobal("fetch", ((input, init) => (String(input).includes("/daily") ? new Promise<Response>(() => {}) : server(input, init))) as typeof fetch);
+      await undo(card); expect([typed.size, inForce()]).toEqual([0, 58]);
+    } finally { DEADLINES.undo = limit; }
   });
   it("says so when the day is too long ago to read", async () => {
     const card = await weigh(60, "2026-07-01"); await on("b"); asked = []; await expect(undo(card)).rejects.toThrow(WEIGHT_TOO_OLD_REASON); expect(writes()).toEqual([]);

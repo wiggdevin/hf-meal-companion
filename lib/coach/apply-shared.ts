@@ -31,8 +31,8 @@ export type ApplyContext = {
   messageId?: string | null; again?: boolean;
 };
 /** `rules`: those that the change was made under. `null`: another phone made it and its record does not say. */
-/** `elsewhere`: another phone made the change. */
-export type UndoWriteContext = { account?: AccountHandle; rules?: RulesStamp | null; now?: Date; elsewhere?: true };
+/** `elsewhere`: another phone made the change. `actionId`: the card that is taken back. */
+export type UndoWriteContext = { account?: AccountHandle; rules?: RulesStamp | null; now?: Date; elsewhere?: true; actionId?: string };
 export type ApplyActionContext = ApplyContext & { owner: string | null; rules: RulesStamp | null };
 export type SlotContext = { baseMealId: string | null; components: FoodComponent[]; planned: FoodComponent[]; previous: SlotOverride | null };
 export type DayFacts = { eligible: ReadonlySet<string>; recipes: readonly AcceptedRecipeSelection[] };
