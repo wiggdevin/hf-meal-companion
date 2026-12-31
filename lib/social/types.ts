@@ -75,13 +75,40 @@ export type SocialChallengeView = {
   id: string; clubId: string; title: string; summary: string; metricKind: ChallengeMetricKind;
   startsOn: string; endsOn: string; createdByHandle: string;
   participantCount: number; joined: boolean; createdAt: string;
+  /** Workouts, active days or kilometres, by `metricKind`. Null = no goal. */
+  target: number | null;
+  /** For a challenge that the viewer is in: whether the others in it see the viewer's count, and how many others show theirs. Null on the
+   *  phone only, when a change was not answered: then the count may be seen. */
+  shown?: boolean | null; othersShown?: number;
+  /** Goes along when the viewer shows their count. It is another one after each change. */
+  showKey?: string;
+  /** What the viewer did, on the page of a club. Null when it could not be read. Absent for a challenge that has not begun or ended long ago. */
+  done?: number | null;
+};
+/** What someone else in a challenge did, which they chose to show. */
+export type ChallengeCount = Pick<SocialProfilePublic, "publicProfileId" | "handle" | "displayName"> & { done: number };
+
+export type ClubEventView = {
+  id: string; title: string; place: string; note: string;
+  /** A moment, and the zone of the phone that planned it. The time is shown the way a clock at the place shows it. */
+  startsAt: string; timeZone: string;
+  hostHandle: string; cancelled: boolean; going: boolean; goingCount: number;
+  /** Who else goes, by name. Empty for a viewer who does not go. */
+  with: string[];
+  /** Planned by the viewer. Who started the club can cancel it too. */
+  mine: boolean; canCancel: boolean;
 };
 
 export type SocialClubView = {
   id: string; slug: string; name: string; description: string; focus: ClubFocus;
   creatorHandle: string; creatorDisplayName: string; memberCount: number;
   joined: boolean; viewerRole: ClubMemberRole | null; challenges: SocialChallengeView[]; createdAt: string;
+  /** Only on the page of a club, for its members. Null when they could not be read. */
+  events?: ClubEventView[] | null;
 };
+
+/** Someone in a club, as the other members see them. */
+export type ClubMember = Pick<SocialProfilePublic, "publicProfileId" | "handle" | "displayName"> & { role: ClubMemberRole };
 
 export type DmAllowScope = "none" | "mutuals" | "members";
 export type DmPreferencesView = { allowDmsFrom: DmAllowScope; dailyCap: number; cooldownSeconds: number; updatedAt: string | null };
