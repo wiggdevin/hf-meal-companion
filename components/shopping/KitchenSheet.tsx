@@ -4,22 +4,28 @@ import PantryPhotoCapture from "@/components/PantryPhotoCapture";
 import Sheet from "@/components/Sheet";
 import ShoppingFocusToggle from "@/components/ShoppingFocusToggle";
 import PantryPanel from "@/components/shopping/PantryPanel";
+import QuickAddBar from "@/components/shopping/QuickAddBar";
 import { errMsg } from "@/components/shopping/shared";
 import Notice from "@/components/ui/Notice";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
-import type { PantryItem } from "@/lib/shopping/types";
+import type { PantryItem, ShoppingLine } from "@/lib/shopping/types";
 import { pantryNeedsReconfirm } from "@/lib/shopping/value";
 
 export type KitchenSheetProps = {
   pantry: readonly PantryItem[]; today: string; recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
   /** The item a list row asked about: it gets the focus. */
   focusId?: string | null;
+  /** Takes the typed words. It throws with what to say when a food did not save. */
+  onAdd: (typed: string[]) => Promise<void>;
   onRemove: (item: PantryItem) => Promise<void>; onUpdateGrams: (item: PantryItem, grams: number | null) => Promise<void>;
   onReconfirm: (item: PantryItem) => Promise<void>; onPhoto: (items: PantryItem[]) => void; onClose: () => void;
 };
 
+/** The list on the page has no say here: a food on it can be at home too. */
+const NOTHING: readonly ShoppingLine[] = [];
+
 /** What is at home already. The photo step takes the place of the list, so no sheet opens on this one. */
-export default function KitchenSheet({ pantry, today, recalls, focusId = null, onRemove, onUpdateGrams, onReconfirm, onPhoto, onClose }: KitchenSheetProps) {
+export default function KitchenSheet({ pantry, today, recalls, focusId = null, onAdd, onRemove, onUpdateGrams, onReconfirm, onPhoto, onClose }: KitchenSheetProps) {
   const [snapping, setSnapping] = useState(false), [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set()), [asking, setAsking] = useState<string | null>(null);
   const due = pantry.filter((i) => pantryNeedsReconfirm(i, today)), first = useRef<HTMLButtonElement>(null);
@@ -65,7 +71,9 @@ export default function KitchenSheet({ pantry, today, recalls, focusId = null, o
         ))}</ul>
       </section>}
       <PantryPanel pantry={pantry} removing={removing} error={null} recalls={recalls} onRemove={(item) => void remove(item)}
-        onUpdateGrams={onUpdateGrams} onSnapPantry={() => setSnapping(true)} />
+        onUpdateGrams={onUpdateGrams} onSnapPantry={() => setSnapping(true)}>
+        <QuickAddBar lines={NOTHING} onAdd={onAdd} label="What do you have?" placeholder="2 lb chicken, 12 eggs, rice" />
+      </PantryPanel>
       <ShoppingFocusToggle />
     </div>
   </Sheet>;
