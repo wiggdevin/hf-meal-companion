@@ -1,6 +1,7 @@
 "use client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyLogWeight, undoLogWeight } from "@/lib/coach/apply-body";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { LB_PER_KG, type WeightUnit } from "@/lib/health/units";
 export type WeightToken = Parameters<typeof undoLogWeight>[0];
 export type LoggedWeight = { token: WeightToken; note: string | null };
@@ -17,13 +18,16 @@ export function parseWeight(raw: string, unit: WeightUnit): { kg: number } | { h
   return { kg };
 }
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
+const tellPage = () => window.dispatchEvent(new Event(BODY_CHANGED_EVENT));
 export const coachWeightWriter: WeightWriter = {
   async log(kg) {
     const action: Extract<CoachAction, { kind: "log_weight" }> = { kind: "log_weight", kg, actionId: crypto.randomUUID(), flagged: [] };
     const res = await applyLogWeight(action, { tz: zone(), now: new Date() });
     if (res.status === "failed") throw new Error(res.reason);
     if (res.token.kind !== "log_weight") throw new Error("That weight did not save.");
+    tellPage();
     return { token: res.token as WeightToken, note: "partial" in res ? res.message : null };
   },
-  undo: (token) => undoLogWeight(token),
+  // An Undo that fails on the targets can have taken the weight back already.
+  undo: (token) => undoLogWeight(token).finally(tellPage),
 };
