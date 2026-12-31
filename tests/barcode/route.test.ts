@@ -3,6 +3,7 @@ import { HttpError, requireUser } from "@/lib/server/auth";
 import { resolveBarcode } from "@/lib/server/barcode";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { POST } from "@/app/api/foods/barcode/route";
+import { recordingDb, type TableSpec } from "@/tests/shopping/_s3_routes";
 import { GTIN } from "./_helpers";
 
 vi.mock("@/lib/server/auth", async (o) => ({ ...(await o<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
@@ -53,6 +54,21 @@ describe("POST /api/foods/barcode", () => {
     mockedResolve.mockRejectedValueOnce(new Error("relation catalog_barcodes does not exist"));
     const err = await post({ gtin: GTIN });
     expect([err.status, await err.json()]).toEqual([500, { error: "internal", message: "Something went wrong." }]);
+  });
+
+  it("says when an FDA report names the barcode, and answers all the same when the reports cannot be read in time", async () => {
+    const day = new Date().toISOString().slice(0, 10), report = { recall_number: "F-1", gtin14: [GTIN], reason: "Listeria", classification: "Class I", status: "Ongoing", code_info: "Lot 1", report_date: day };
+    const answer = async (food_recalls: TableSpec) => { mockedUser.mockResolvedValueOnce({ userId: "user-a", client: recordingDb({ food_recalls }) }); return (await post({ gtin: GTIN })).json(); };
+    expect((await answer([report, { ...report, recall_number: "F-2", gtin14: ["00012345678905"] }])).recalls).toEqual([expect.objectContaining({ kind: "food", id: GTIN, recallNumber: "F-1", codeInfo: "Lot 1" })]);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const none of [[], new Error("down")]) expect(await answer(none)).toEqual({ ...NOT_FOUND, provenance: { ai: false, source: "app" } });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const chain: object = new Proxy({}, { get: (_, key) => (key === "then" ? () => undefined : () => chain) });
+      mockedUser.mockResolvedValueOnce({ userId: "user-a", client: chain as never });
+      const slow = post({ gtin: GTIN }); await vi.advanceTimersByTimeAsync(1_000);
+      expect((await (await slow).json()).recalls).toBeUndefined();
+    } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
   });
 
   it("429s past 120/min requests with Retry-After and past 20/min outbound calls", async () => {

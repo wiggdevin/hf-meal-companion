@@ -62,6 +62,14 @@ export function singleGtinFoods(rows: { gtin14: string; catalog_food_id: number 
   for (const r of rows) (codes.get(r.catalog_food_id) ?? codes.set(r.catalog_food_id, new Set()).get(r.catalog_food_id)!).add(r.gtin14);
   return new Map([...codes].flatMap(([food, set]) => set.size === 1 ? [[food, [...set][0]]] : []));
 }
+const alertOf = (row: Pick<RecallReportAlert, "kind" | "id" | "identityKey">, r: StoredRecall): RecallReportAlert => ({
+  ...row, recallNumber: r.recall_number, reason: r.reason, classification: r.classification, status: r.status, codeInfo: r.code_info,
+  reportDate: r.report_date, link: fdaRecordLink(r.recall_number),
+});
+const newestFirst = (a: StoredRecall, b: StoredRecall) => (b.report_date ?? "").localeCompare(a.report_date ?? "") || a.recall_number.localeCompare(b.recall_number);
+/** The reports on one barcode that was just scanned. */
+export const scannedAlerts = (gtin14: string, recalls: readonly StoredRecall[]) =>
+  recalls.filter((r) => r.gtin14.includes(gtin14)).sort(newestFirst).map((r) => alertOf({ kind: "food", id: gtin14, identityKey: "" }, r));
 export function buildAlerts(rows: RecallRowInput[], lookup: CatalogLookup, gtinByFood: Map<number, string>,
   recalls: StoredRecall[], now: Date): RecallReportAlert[] {
   const since = windowStartDate(now); const until = windowEndDate(now);
@@ -76,13 +84,10 @@ export function buildAlerts(rows: RecallRowInput[], lookup: CatalogLookup, gtinB
     const gtin = food === null ? undefined : gtinByFood.get(food);
     if (!gtin) continue;
     const seen = new Set<string>();
-    for (const r of (byGtin.get(gtin) ?? []).sort((a, b) => (b.report_date ?? "").localeCompare(a.report_date ?? "") || a.recall_number.localeCompare(b.recall_number))) {
+    for (const r of (byGtin.get(gtin) ?? []).sort(newestFirst)) {
       if (seen.has(r.recall_number)) continue;
       seen.add(r.recall_number);
-      alerts.push({
-        kind: row.kind, id: row.id, identityKey: identityKey(row.identity), recallNumber: r.recall_number, reason: r.reason,
-        classification: r.classification, status: r.status, codeInfo: r.code_info, reportDate: r.report_date, link: fdaRecordLink(r.recall_number),
-      });
+      alerts.push(alertOf({ kind: row.kind, id: row.id, identityKey: identityKey(row.identity) }, r));
     }
   }
   return alerts;
