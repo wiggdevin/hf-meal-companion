@@ -1,9 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import Card from "@/components/settings/Card";
 import SettingsSection from "@/components/settings/Section";
 import { CAPTION, CARD_TITLE } from "@/components/settings/settings-styles";
-import Button from "@/components/ui/Button";
+import Button, { buttonClasses } from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
@@ -104,6 +105,7 @@ export default function Household() {
       {code && <Field id="household-new-code" label="Invitation code" readOnly value={code} onFocus={(e) => e.target.select()}
         hint="Copy it now and pass it on yourself: we do not send it or show it again. It works once, within seven days, for the account with that address." />}
     </>}
+    {view.role === "member" && view.active && <Link href="/reports/advanced" className={buttonClasses({ block: true })}>Open your four-week report</Link>}
     {view.role === "member" && view.ownPlan && <p className={`m-0 ${CAPTION}`}>You also pay for a household plan of your own. To give out its seats, leave this household first.</p>}
     {view.role === "member" && <Button block disabled={busy !== null} onClick={() => ask({ title: "Leave this household?", label: "Leave",
       text: "The access from this seat ends now. A membership of your own stays.", change: { action: "leave" } })}>Leave the household</Button>}

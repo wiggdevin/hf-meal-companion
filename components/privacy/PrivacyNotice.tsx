@@ -32,15 +32,24 @@ const HEALTH_ITEMS = [
     + "(OpenRouter's \u201cdeny data collection\u201d and \u201czero data retention\u201d settings).",
 ];
 
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <CardFrame as="section" size="md" title={title} titleAs="h2"><div className="flex flex-col gap-3">{children}</div></CardFrame>
+/** What `delete_account` and the billing and Community tables leave behind. Name no time limit: the code sets none. */
+const KEPT_ITEMS = [
+  "If you ever paid: the dates and amounts, the payment provider's reference numbers and the partner whose link brought you, "
+    + "for our bookkeeping. They hold no name, email address or card number. Stripe also keeps its own record of you and your payments.",
+  "Reports other people sent about your Community profile or what you shared there, and the results of safety checks. What you shared is deleted.",
+  "What somebody else already copied from you, such as a workout or a recipe they saved.",
+  "If an email to you could not be delivered or was marked as spam: a scrambled form of your address, so we do not write to it again.",
+  "Backup copies of the database and of your photos and voice notes. We do not edit them, so your data can stay in them after you delete your account.",
+];
+
+const Section = ({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) => (
+  <CardFrame as="section" id={id} size="md" title={title} titleAs="h2"><div className="flex flex-col gap-3">{children}</div></CardFrame>
 );
 
 export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: boolean }) {
   const deleteCopy = deletionEnabled
-    ? "In Settings, under Account, Delete account removes your account and everything in it for good. "
-      + "Backup copies of the database and of your photos and voice notes are not edited, so your data can stay "
-      + "in them after you delete your account. You can download your food log first."
+    ? "In Settings, under Account, Delete account removes your account and everything in it for good, "
+      + "except what is listed below. A running membership ends at once. You can download your food log first."
     : "Self-serve deletion is not switched on in this test version yet. "
       + "Send feedback from Settings asking us to delete your account.";
   return <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-10">
@@ -59,6 +68,16 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
       <p className={CAPTION}>
         Some of it, such as your meals, is also kept on your phone so the app works offline.
         When the app crashes it sends an error code, the screen and the app version, with no account details.
+      </p>
+      <p className={CAPTION}>
+        The app also keeps technical records with your account: how long a step takes and on what kind of device, which
+        suggestions you picked, and when an AI model was asked and what that cost.
+        If you buy a membership, it keeps what you bought, your payments and which emails we sent you about it.
+        The person who pays for a household sees part of the email address of each member, and nothing they do in the app.
+      </p>
+      <p className={CAPTION}>
+        Other members of Community can see your profile there and what you share. If somebody reports a post, a comment or
+        a message, the people who check reports can read it and see who wrote it. They do not see who reported it.
       </p>
       <p className={CAPTION}>
         If you apply as a chef, the people who check chefs read your application once you sent it, and any change you
@@ -80,7 +99,9 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
       <p className={BODY}>
         In Settings, under Account, Download your data saves your logged meals and your daily totals as spreadsheets.</p>
     </Section>
-    <Section title="Delete your account"><p className={BODY}>{deleteCopy}</p></Section>
+    <Section title="Delete your account" id="delete"><p className={BODY}>{deleteCopy}</p>
+      <p className={BODY}>This stays after an account is deleted:</p>
+      <ul className={LIST}>{KEPT_ITEMS.map((item) => <li key={item}>{item}</li>)}</ul></Section>
     <Section title="Questions">
       <p className={BODY}>
         Use Send feedback in Settings, under Account. Your message is saved with your account so we can reply.</p>

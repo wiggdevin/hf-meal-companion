@@ -12,12 +12,14 @@ import { SIGN_IN_LIMITED, SIGN_IN_OFFLINE } from "@/app/sign-in/attempt-limit";
 import { verifyOtpCode } from "@/app/sign-in/otp";
 import { callbackErrorText } from "@/app/auth/callback/errors";
 import { APP_TAGLINE } from "@/lib/brand";
+import { useCapabilities } from "@/components/CapabilitiesProvider";
 import Button from "@/components/ui/Button";
 import { Splash } from "@/components/jados/FirstRun";
 
 type Stage = "idle" | "sending" | "sent" | "error";
 type Mode = "link" | "password" | "create";
 
+const LINK = "tap inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-link underline underline-offset-2";
 const SEND_FAILED = "That did not send. Check the address and try again.";
 const sendErrorMessage = (error: SignInError | null): string | null =>
   !error ? null : LIMITED_CODES.has(error.code) ? SIGN_IN_LIMITED : UNAVAILABLE_CODES.has(error.code) ? SIGN_IN_OFFLINE : SEND_FAILED;
@@ -25,6 +27,7 @@ const param = (key: string) => typeof window === "undefined" ? null : new URLSea
 const currentNext = () => { const next = param("next"); return safePath(next && withFragment(next, window.location.hash)); };
 
 export default function SignInPage() {
+  const { membership } = useCapabilities();
   const [email, setEmail] = useState("");
   const [deleted, setDeleted] = useState(false);
   const [stage, setStage] = useState<Stage>("idle");
@@ -97,7 +100,7 @@ export default function SignInPage() {
           {creating ? "Enter your email. We send a link to finish setting up." : "Sign in once and stay signed in. Use the link in the email, or your password."}
         </p>
       </div>
-      {deleted && <p role="status" className="ground-muted text-caption font-normal">Your account and its data were deleted, and this phone is signed out.</p>}
+      {deleted && <p role="status" className="ground-muted text-caption font-normal">Your account was deleted, and this phone is signed out.</p>}
 
       <div className="shell"><div className="surface flex flex-col gap-4 p-5">
         {stage !== "sent" && <>
@@ -136,9 +139,12 @@ export default function SignInPage() {
       </div></div>
 
       <p className="ground-muted ts text-center text-tiny text-graphite">
-        {creating ? "By creating an account you accept how this test version handles your data: " : "Other accounts never see your data. How it is handled: "}
-        <Link href="/privacy" className="tap inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-link underline underline-offset-2">Privacy</Link>
+        {creating ? "By creating an account you accept how this test version handles your data: " : "Other people see only what you share with them. How your data is handled: "}
+        <Link href="/privacy" className={LINK}>Privacy</Link>
       </p>
+      {membership && <nav aria-label="Membership" className="ground-muted ts -mt-4 flex justify-center text-tiny">
+        <Link href="/pricing" className={LINK}>Prices</Link><Link href="/refunds" className={LINK}>Refunds</Link>
+      </nav>}
     </main>
   );
 }

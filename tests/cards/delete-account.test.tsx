@@ -58,8 +58,21 @@ describe("DeleteAccountCard", () => {
 
   it("memberships off: reads no membership and says nothing about one", async () => {
     await open();
-    expect([calls.running.mock.calls.length, warning(), screen.queryByRole("link")]).toEqual([0, null, null]);
-    expect(document.body.textContent).not.toMatch(/membership|payment/i);
+    expect([calls.running.mock.calls.length, warning(), screen.queryByRole("link", { name: "Read about refunds" })]).toEqual([0, null, null]);
+    typeAndSubmit(); await findBtn("Delete forever");
+    expect(document.body.textContent).not.toMatch(/membership|payment|paid/i);
+  });
+  it.each([[false, false], [true, true]])("memberships on: %s. Never says that everything goes, and names payment records: %s", async (membership, named) => {
+    calls.enabled.mockResolvedValue({ enabled: true, membership }); calls.running.mockResolvedValue(false); render(<DeleteAccountCard />);
+    const start = await findBtn("Delete account"), before = document.body.textContent; fireEvent.click(start); await settle();
+    expect(document.body.textContent).toContain("A few records stay, such as backup copies");
+    expect(document.body.textContent?.includes("if you ever paid, the records of your payments")).toBe(named);
+    expect(screen.getByRole("link", { name: "Read what stays" }).getAttribute("href")).toBe("/privacy#delete");
+    typeAndSubmit(); await findBtn("Delete forever");
+    const sheet = screen.getByRole("dialog").textContent ?? "";
+    expect(sheet).toContain("Your account and everything on the list are deleted for good. This cannot be undone.");
+    expect(sheet.includes("If you ever paid, we keep the records of your payments.")).toBe(named);
+    expect(before + (document.body.textContent ?? "")).not.toContain("everything in it");
   });
   it("a running membership: says before the last question that it ends, and promises no money", async () => {
     calls.enabled.mockResolvedValue({ enabled: true, membership: true }); await open();

@@ -84,6 +84,7 @@ export default function MembershipCard() {
   return <SettingsSection title="Membership"><Card>
     <div className="flex flex-col gap-1"><h3 ref={heading} tabIndex={-1} className={`m-0 outline-none ${CARD_TITLE}`}>{PLAN_NAME[membership.tier]}</h3>
       <p className={`m-0 ${CAPTION}`}>{membershipLine(membership)}</p></div>
+    {membership.features.includes("advanced_reports") && <Link href="/reports/advanced" className={buttonClasses({ block: true })}>Open your four-week report</Link>}
     {canBuy && <Link href="/pricing" className={buttonClasses({ block: true })}>See plans</Link>}
     {hasBilling && <>
       <Button block status={opening ? "pending" : "idle"} onClick={() => { void manage(); }}>Manage billing</Button>

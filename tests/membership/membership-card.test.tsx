@@ -63,6 +63,19 @@ describe("the membership card", () => {
     expect(screen.queryByRole("button", { name: "Manage billing" }) !== null).toBe(billing);
   });
 
+  it.each<[string, Membership, string | null]>([
+    ["a plan with the report", PAID, "/reports/advanced"],
+    ["a cancelled plan that still runs", CANCELLED, "/reports/advanced"],
+    ["the free plan", FREE, null],
+    ["a paid plan that gives no access now", { ...PAID, status: "suspended", effectiveUntil: null, features: [] }, null],
+    ["a plan with other features only", { ...PAID, features: ["shared_planning"] }, null],
+  ])("%s: links to the report only when the plan opens it", async (_, membership, href) => {
+    serve(() => json(membership));
+    render(<MembershipCard />);
+    await screen.findByRole("heading", { name: "Membership" });
+    expect(screen.queryByRole("link", { name: "Open your four-week report" })?.getAttribute("href") ?? null).toBe(href);
+  });
+
   it("could not load: says so and tries again", async () => {
     serve(() => json({ error: "internal" }, 500));
     render(<MembershipCard />);
