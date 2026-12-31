@@ -5,9 +5,9 @@ import { foodEvidenceFor } from "@/lib/coach/food-evidence";
 import { textNames } from "@/lib/policy/allergens";
 import { isPregnant } from "@/lib/policy/pregnancy-tuna";
 
-/** True when no streamed draft may be shown for this account before full reply check. */
-export const draftsHeldFor = (profile: ConstraintProfile) =>
-  (profile.profileRules?.items.length ?? 0) > 0
+/** True when this account sees no words of a reply before the food check has read them (`lib/server/coach-turn/checked-draft.ts`). */
+export const draftsCheckedFor = (profile: ConstraintProfile, dietFlags: readonly string[] = []) =>
+  dietFlags.length > 0 || (profile.profileRules?.items.length ?? 0) > 0
   || (profile.conditions ?? []).some((text) => text.trim() !== "")
   || isPregnant(profile.conditions, profile.profileIds)
   || (profile.custom_rules?.length ?? 0) > 0

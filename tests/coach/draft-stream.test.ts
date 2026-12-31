@@ -1,17 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { draftEatenAt, stampCapture } from "@/lib/capture/draft-eaten-at";
-import { draftNamesBlocked, draftsHeldFor } from "@/lib/coach/draft-guard";
-import { draftTextOf } from "@/lib/coach/draft-text";
+import { draftNamesBlocked, draftsCheckedFor } from "@/lib/coach/draft-guard";
+import { draftOf, finishedPart } from "@/lib/coach/draft-text";
 import type { EvidenceByName } from "@/lib/coach/policy";
 import { REPLY_MAX_CHARS } from "@/lib/coach/turn";
 import { EMPTY_PROFILE, type ConstraintProfile } from "@/lib/policy/constraints";
 import { DRAFT_INTERVAL_MS, draftStream } from "@/lib/server/coach-turn/draft";
-import { deferred } from "@/tests/coach/_w4c1_helpers";
 
+const draftTextOf = (json: string) => draftOf(json)?.value ?? null;
 const raw = (text: string, kind = "final") =>
   `{"kind":"${kind}","calls":[],"actions":[],"suggestions":[],"text":"${text}`;
 const avoidItem = { foodRefId: "f1", allergenTags: [], category: null, onEatsList: false, onAvoidList: true };
-const tick = async () => { await Promise.resolve(); await Promise.resolve(); };
 const D = DRAFT_INTERVAL_MS;
 const TZ = "America/New_York";
 type Step = string | number | "flush" | "reset" | "close" | ["raw", string];
@@ -67,40 +66,23 @@ describe("draftStream and draft guard", () => {
     expect([emoji.length > REPLY_MAX_CHARS - 10, emoji.isWellFormed()]).toEqual([true, true]);
   });
 
-  it("handles missing sink and holds blocked evidence, allergens, or conditions", () => {
-    const sinkless = draftStream(undefined, EMPTY_PROFILE, () => ({}));
-    expect(() => { sinkless.onText(raw("x")); sinkless.flush(); sinkless.close(); }).not.toThrow();
+  it("holds from the word on that names a blocked food or an allergen", () => {
     const tofu = drive(["Try a ", D, "Try a tof", "Try a tofu", D, "reset", "Try oats.", "flush"],
       EMPTY_PROFILE, { Tofu: avoidItem });
     expect(tofu).toEqual(["Try a", ""]); expect(tofu.some((t) => t.includes("tof"))).toBe(false);
     expect(drive(["Try a ", D, "Try a peanu", "Try a peanut", "Try a peanut satay", D, "reset", "Try oats.", "flush"],
-      { ...EMPTY_PROFILE, avoid_allergens: ["peanut"] })).toEqual([]);
-    expect(drive(["Hello.", "flush"], { ...EMPTY_PROFILE, conditions: ["pregnant"] })).toEqual([]);
+      { ...EMPTY_PROFILE, avoid_allergens: ["peanut"] })).toEqual(["Try a", ""]);
   });
 
-  it("gates on the Avoid-list lookup (AI-6): sends on false, holds on true or rejection", async () => {
-    const mk = (avoid: Promise<boolean>) => {
-      const sent: string[] = [];
-      return { sent, s: draftStream((t) => sent.push(t), EMPTY_PROFILE, () => ({}), fakeClock(), avoid) };
-    };
-    const open = deferred<boolean>(); const ok = mk(open.promise);
-    ok.s.onText(raw("Oats with berries.")); ok.s.flush(); expect(ok.sent).toEqual([]);
-    open.resolve(false); await tick(); expect(ok.sent).toEqual(["Oats with berries."]);
-    const hit = mk(Promise.resolve(true)); await tick();
-    hit.s.onText(raw("Oats with berries.")); hit.s.flush(); expect(hit.sent).toEqual([]);
-    const err = mk(Promise.reject(new Error("unavailable")));
-    err.s.onText(raw("Oats with berries.")); await tick();
-    err.s.onText(raw("Oats with berries and nuts.")); err.s.flush(); expect(err.sent).toEqual([]);
-  });
-
-  it("enforces draftsHeldFor and draftNamesBlocked", () => {
+  it("enforces draftsCheckedFor and draftNamesBlocked", () => {
     for (const [patch, exp] of [
       [{}, false], [{ conditions: ["  "] }, false], [{ conditions: ["kidney disease"] }, true],
       [{ profileRules: { items: [{}] as never, asOf: new Date() } }, true], [{ custom_rules: [{}] as never }, true],
       [{ avoid_food_ref_ids: ["r1"] }, true], [{ banned_categories: ["beans"] }, true],
       [{ avoid_allergens: ["peanut"] }, true], [{ avoid_allergens: [" "] }, false],
       [{ profileIds: ["pregnancy"] }, true],
-    ] as [Partial<ConstraintProfile>, boolean][]) expect(draftsHeldFor({ ...EMPTY_PROFILE, ...patch })).toBe(exp);
+    ] as [Partial<ConstraintProfile>, boolean][]) expect(draftsCheckedFor({ ...EMPTY_PROFILE, ...patch })).toBe(exp);
+    expect([draftsCheckedFor(EMPTY_PROFILE, ["vegan"]), draftsCheckedFor(EMPTY_PROFILE, [])]).toEqual([true, false]);
     const dairy = { ...EMPTY_PROFILE, avoid_allergens: ["dairy"] };
     expect([draftNamesBlocked("Add some cheese on top", dairy, {}), draftNamesBlocked("Add some berries on top", dairy, {})])
       .toEqual([true, false]);
@@ -119,7 +101,7 @@ describe("draftTextOf", () => {
       const text = draftTextOf(json.slice(0, i)); if (text === null) continue;
       expect(full.startsWith(text)).toBe(true); expect(text.length).toBeGreaterThanOrEqual(last.length); last = text;
     }
-    expect(last).toBe(full);
+    expect(last).toBe(full); expect(draftOf(json)?.done).toBe(true); expect(draftOf(json.slice(0, json.indexOf("min.") + 4))).toEqual({ value: full, done: false });
     const tool = JSON.stringify({ kind: "tool", calls: [{ name: "get_day", args: "{}" }], actions: [],
       suggestions: [], text: "looking it up", memory: [], reason: "" });
     for (let i = 0; i <= tool.length; i += 1) expect(draftTextOf(tool.slice(0, i))).toBeNull();
@@ -130,6 +112,17 @@ describe("draftTextOf", () => {
       ["{\"kind\":\"final\",\"text\":\"Caf\\u00e9!", "Café!"], ["```json\n{\"kind\":\"final\",\"text\":\"Hi", "Hi"],
       ["{\"kind\":\"final\",\"actions\":[{\"text\":\"no\"}],\"text\":\"yes", "yes"], ["", null], ["Sure! Here is", null],
     ] as [string, string | null][]) expect(draftTextOf(inp), inp).toBe(exp);
+  });
+});
+
+describe("finishedPart", () => {
+  it.each([
+    ["Oats are fi", ""], ["Oats are fine.", ""], ["Oats are fine. Add", "Oats are fine."], ["Oats are fine! ", "Oats are fine!"],
+    ["Add 2.5 g of salt", ""], ["Try this:\n- Oats\n- Ri", "Try this:\n- Oats\n"], ["Try this:\n1. Oa", "Try this:\n"], ["1. Oats", ""],
+    ["\u201cFine.\u201d Then we", "\u201cFine.\u201d"], ["\u5efa\u8bae\u7c73\u996d\u3002\u7136", "\u5efa\u8bae\u7c73\u996d\u3002"], ["Really?! Yes", "Really?!"],
+  ])("%j", (value, exp) => {
+    expect(finishedPart({ value, done: false })).toBe(exp);
+    expect(finishedPart({ value, done: true })).toBe(value);
   });
 });
 

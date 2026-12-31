@@ -38,8 +38,8 @@ function skipValue(c: Cursor): boolean {
   while (c.i < c.s.length && !/[,}\]\s]/.test(c.s[c.i])) c.i += 1;
   return c.i < c.s.length;
 }
-/** Extracts top-level `text` from a streaming JSON step only once `kind === "final"`. */
-export function draftTextOf(raw: string): string | null {
+/** The top-level `text` of a streaming JSON step, only once `kind === "final"`. `done`: its closing quote is there too. */
+export function draftOf(raw: string): { value: string; done: boolean } | null {
   const trimmed = raw.trimStart();
   const s = trimmed.startsWith("```") ? (trimmed.indexOf("\n") === -1 ? "" : trimmed.slice(trimmed.indexOf("\n") + 1)) : trimmed;
   const c: Cursor = { s, i: 0 };
@@ -61,5 +61,13 @@ export function draftTextOf(raw: string): string | null {
     }
     if (!skipValue(c)) break;
   }
-  return kind === "final" && text !== null ? text.value : null;
+  return kind === "final" ? text : null;
+}
+
+/** The end of a sentence or of a line. The "1." of a list is none, and neither is a point with no space behind it: "2.5 g". */
+const END = /(?<!(?:^|\n)\s*\d{1,3})[.!?\u2026]+["'\u201d\u2019)\]*]*(?=\s)|[\u3002\uff01\uff1f]|\n/gu;
+/** The sentences and lines of a text that are finished while the rest is still being written. */
+export function finishedPart({ value, done }: { value: string; done: boolean }): string {
+  const last = done ? undefined : [...value.matchAll(END)].at(-1);
+  return done ? value : last ? value.slice(0, last.index + last[0].length) : "";
 }

@@ -101,20 +101,22 @@ describe("the model turn sees a still-open photo draft (evidence 2026-09-20)", (
 
 describe("a coach turn with a draft sink", () => {
   const REQ = { threadId: null, messageId: uid("12"), text: "what should I have for breakfast" };
-  const stream = (steps: Row[]) => {
+  const stream = (steps: Row[], pause = false) => {
     let i = 0;
     return vi.fn(async (args: { onText?: (raw: string) => void }) => {
       const step = steps[i++];
+      if (pause) await new Promise((done) => setTimeout(done, 5));
       const s = JSON.stringify({ kind: step.kind, calls: [], actions: [], suggestions: [],
         text: "", memory: [], reason: "", ...step });
-      for (let n = 4; n < s.length; n += 4) args.onText?.(s.slice(0, n));
+      for (let n = 4; n < s.length; n += 4) { args.onText?.(s.slice(0, n)); if (pause && /[.!?] .{0,4}$/.test(s.slice(0, n))) await new Promise((done) => setTimeout(done, 5)); }
       args.onText?.(s);
+      if (pause) await new Promise((done) => setTimeout(done, 5));
       return step;
     });
   };
-  const runStream = (steps: Row[], tables: Record<string, Row[]> = {}, over: Row = {}, text = REQ.text) => {
+  const runStream = (steps: Row[], tables: Record<string, Row[]> = {}, over: Row = {}, text = REQ.text, pause = false) => {
     const drafts: string[] = [];
-    return runEmpty({ messageId: REQ.messageId, text }, stream(steps), { tables, deps: {
+    return runEmpty({ messageId: REQ.messageId, text }, stream(steps, pause), { tables, deps: {
       classifyIntent: noClassify(), verifyReply: noVerify(), draft: (t: string) => drafts.push(t), ...over,
     } }).then((res) => ({ res, drafts }));
   };
@@ -137,9 +139,9 @@ describe("a coach turn with a draft sink", () => {
   });
   it.each([
     ["shows a draft when the account has nothing to avoid", [], async () => false, false],
-    ["shows no draft when the account's Avoid list has foods", [], async () => true, true],
+    ["shows no food that cannot be found when the Avoid list has foods", [], async () => true, true],
     ["shows no draft when the Avoid list cannot be read", [], async () => { throw new Error("unavailable"); }, true],
-    ["shows no draft when the account avoids an allergen, even one the text never names",
+    ["shows no food that cannot be found when the account avoids an allergen",
       ["dairy"], async () => false, true],
   ])("%s", async (_n, allergens, hasAvoidFoods, empty) => {
     const tables: Record<string, Record<string, unknown>[]> = allergens.length === 0 ? {} : { constraint_profiles: [{ rev: 1,
@@ -150,7 +152,17 @@ describe("a coach turn with a draft sink", () => {
     const shown = drafts.filter((t) => t !== "");
     if (empty) expect(shown).toEqual([]); else expect(shown).not.toEqual([]);
   });
-  it("holds the draft and scans the reply for a pregnancy profile with no confirmed facets", async () => {
+  it("shows an account with an allergen each sentence that fits, and takes them back for one that does not", async () => {
+    const tables = { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: ["shellfish"], avoid_food_ref_ids: [], banned_categories: [],
+      custom_rules: [], rule_review_required: false, rule_reviewed_at: null, condition_review_required: false }] };
+    const replyCheck = { profileRules: async () => null, hasAvoidFoods: async () => false, searchFoods: async (_u: string, query: string) => query.includes("oat") ? [allowedHit("Oats", { checkedAllergens: ["shellfish"] })]
+      : query.includes("shrimp") ? [foodHit({ name: "Shrimp", allergenTags: ["shellfish"], checkedAllergens: ["shellfish"] })] : [] };
+    const good = "You slept well. Oats fit your morning.", ok = await runStream([finalStep(good)], tables, { replyCheck }, REQ.text, true);
+    expect([ok.drafts, replyOf(ok.res)]).toEqual([["You slept well.", good], good]);
+    const bad = await runStream([finalStep("You slept well. Shrimp fits your morning.")], tables, { replyCheck }, REQ.text, true);
+    expect(bad.drafts).toEqual(["You slept well.", ""]); expect(replyOf(bad.res)).not.toContain("fits your morning");
+  });
+  it("shows no draft that names a food held for a pregnancy profile with no confirmed facets", async () => {
     const inst = buildProfileInstance(profileDefinition("pregnancy")!,
       { source: "user_stated", confirmedAt: "2026-12-01T00:00:00.000Z" });
     const reply = "Try canned tuna for lunch today.";

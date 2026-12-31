@@ -1,6 +1,6 @@
-/** Throttled draft preview stream with whole-word emission and fail-closed Avoid-list gating. */
-import { draftNamesBlocked, draftsHeldFor } from "@/lib/coach/draft-guard";
-import { draftTextOf } from "@/lib/coach/draft-text";
+/** The preview of a reply for an account with nothing to avoid: whole words as they come, throttled. `checked-draft.ts` has the other one. */
+import { draftNamesBlocked } from "@/lib/coach/draft-guard";
+import { draftOf } from "@/lib/coach/draft-text";
 import type { EvidenceByName } from "@/lib/coach/policy";
 import { REPLY_MAX_CHARS, sanitiseReply } from "@/lib/coach/turn";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
@@ -8,23 +8,22 @@ import type { ConstraintProfile } from "@/lib/policy/constraints";
 export type DraftSink = (text: string) => void;
 export const DRAFT_INTERVAL_MS = 80;
 export type DraftStream = { onText: (raw: string) => void; reset: () => void; flush: () => void; close: () => void };
-const SILENT: DraftStream = { onText: () => {}, reset: () => {}, flush: () => {}, close: () => {} };
+export const SILENT: DraftStream = { onText: () => {}, reset: () => {}, flush: () => {}, close: () => {} };
 
-/** A preview shows before the reply is checked, so text with no sentence end must not grow without limit. It ends on a
- *  whole word, or on a whole character where the text has no spaces. */
-const previewOf = (reply: string): string =>
+/** Text with no sentence end must not grow without limit. It ends on a whole word, or on a whole character where the text has no spaces. */
+const capped = (reply: string): string =>
   reply.length <= REPLY_MAX_CHARS ? reply : reply.slice(0, REPLY_MAX_CHARS).replace(/\s+\S{0,60}$|[\uD800-\uDBFF]$/, "");
+/** What is written so far, as the finished reply would show it. */
+export const previewOf = (written: string): string => written.trim() === "" ? "" : capped(sanitiseReply(written));
 
 export function draftStream(
-  sink: DraftSink | undefined, profile: ConstraintProfile, evidence: () => EvidenceByName,
+  sink: DraftSink, profile: ConstraintProfile, evidence: () => EvidenceByName,
   clock: { now: () => number; setTimer: (run: () => void, ms: number) => () => void } = {
     now: () => Date.now(), setTimer: (run, ms) => { const t = setTimeout(run, ms); return () => clearTimeout(t); },
   },
-  avoidFoods?: Promise<boolean>,
 ): DraftStream {
-  if (!sink || draftsHeldFor(profile)) { avoidFoods?.catch(() => {}); return SILENT; }
   let shown = "", pending: string | null = null, lastSent = -Infinity;
-  let cancelTimer: (() => void) | null = null, held = false, closed = false, cleared = avoidFoods === undefined;
+  let cancelTimer: (() => void) | null = null, held = false, closed = false;
   const send = (text: string) => {
     if (text === shown) return;
     shown = text; lastSent = clock.now();
@@ -39,25 +38,22 @@ export function draftStream(
   const offer = (text: string) => {
     if (closed || held) return;
     pending = text;
-    if (!cleared) return;
     const wait = lastSent + DRAFT_INTERVAL_MS - clock.now();
     if (wait <= 0) { cancelTimer?.(); flush(); return; }
     cancelTimer ??= clock.setTimer(flush, wait);
   };
   const reset = () => { if (shown !== "" || pending !== null) offer(""); };
-  avoidFoods?.then((has) => { if (closed) return; if (has) { hold(); return; } cleared = true; flush(); }, () => { if (!closed) hold(); });
   return {
     onText: (raw) => {
       if (raw === "") { reset(); return; }
-      const written = draftTextOf(raw);
-      if (written === null || closed || held) return;
+      const written = draftOf(raw)?.value;
+      if (written === undefined || closed || held) return;
       if (draftNamesBlocked(written, profile, evidence())) { hold(); return; }
-      const whole = written.replace(/[\p{L}\p{N}'’]+$/u, "");
-      const clean = whole.trim() === "" ? "" : previewOf(sanitiseReply(whole));
+      const clean = previewOf(written.replace(/[\p{L}\p{N}'’]+$/u, ""));
       if (clean !== (pending ?? shown)) offer(clean);
     },
     reset,
-    flush: () => { if (cleared) { cancelTimer?.(); flush(); } },
+    flush: () => { cancelTimer?.(); flush(); },
     close: () => { closed = true; pending = null; cancelTimer?.(); cancelTimer = null; },
   };
 }

@@ -5,7 +5,6 @@ import { coachOpenRouterFallbackModel, COACH_FALLBACK_MODEL_ID, COACH_MODEL_ID, 
 import { openRouterConfigured } from "@/lib/ai/provider-env";
 import { CallRefused, ProviderHttpError, SchemaRejection } from "@/lib/ai/call";
 import { isCallerCancellation } from "@/lib/ai/failures";
-import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { completedPlanReply } from "@/lib/coach/completed-plan";
 import { completedIdeasReply } from "@/lib/coach/completed-ideas";
@@ -13,8 +12,8 @@ import { ABORT_CORRECTION, planTurn, TURN_LIMITS, TURN_STOP_REASONS, type TurnSt
 import { turnStepOf } from "@/lib/coach/wire";
 import { HttpError } from "@/lib/server/auth";
 import { withWallClock } from "@/lib/server/coach-turn/deadline";
-import { draftsHeldFor } from "@/lib/coach/draft-guard";
-import { draftStream, type DraftStream } from "@/lib/server/coach-turn/draft";
+import { previewStream } from "@/lib/server/coach-turn/checked-draft";
+import type { DraftStream } from "@/lib/server/coach-turn/draft";
 import { settleFinalStep } from "@/lib/server/coach-turn/final-step";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import type { ModelEnv, ModelState } from "@/lib/server/coach-turn/model-state";
@@ -48,11 +47,7 @@ async function tryDifferentKeyFallback(
 }
 
 export async function runModelLoop(turn: OpenTurn, kit: TurnKit, env: ModelEnv, state: ModelState, model: CoachModel): Promise<void> {
-  // A diet choice of the setup is no rule on the profile, so a preview could name a food that it leaves out.
-  const sink = kit.dietFlags.length ? undefined : turn.deps.draft;
-  const avoidFoods = sink && !draftsHeldFor(kit.profile)
-    ? Promise.resolve().then(() => kit.replyPorts.hasAvoidFoods?.(turn.userId) ?? true) : undefined;
-  const draft = draftStream(sink, kit.profile, () => mergeFoodEvidence(state.evidence, kit.foodEvidence), undefined, avoidFoods);
+  const draft = previewStream(turn, kit, state);
   try {
     for (let round = 0; round <= TURN_LIMITS.maxToolCalls; round += 1) {
       const output = await nextStep(turn, kit, state, model, draft);

@@ -31,7 +31,7 @@ any cards and actions appear then, never in the draft.
   The reply is still parsed and judged whole, once. A mid-stream provider error is a
   `ProviderHttpError` with its status only, like a non-2xx; an OpenRouter stream that ends before
   its usage chunk or `[DONE]` is a retryable 502, so no reply is ever billed at 0.
-- **Draft** (`lib/server/coach-turn/draft.ts`, `lib/coach/draft-text.ts`). Each chunk is read for
+- **Draft** (`lib/server/coach-turn/{draft,checked-draft}.ts`, `lib/coach/draft-text.ts`). Each chunk is read for
   the top-level `text` of a `kind: "final"` step (a tool step's text never shows), cleaned by the
   same `sanitiseReply` as the saved reply, and sent at most every 80 ms. Only whole words show: a
   word still being written waits for the space or punctuation after it. A new model step (a
@@ -42,22 +42,29 @@ any cards and actions appear then, never in the draft.
   turn is the retryable 503. `first-text` in `client_timings` is now the first draft on screen.
   Draft words are hidden from screen readers; the saved reply is announced as before.
 
-## Safety: when no draft is shown
+## Safety: which words show before the reply is finished
 
 The saved reply passes the reply check (`lib/server/reply-check.ts`) and coach-verify before anyone
-reads it as an answer; a draft arrives before them. `lib/coach/draft-guard.ts` holds drafts, which
-is always safe because the checked reply still arrives:
+reads it as an answer; a draft arrives before them. `previewStream`
+(`lib/server/coach-turn/checked-draft.ts`) picks one of two drafts, and shows nothing until the
+Avoid list has been read:
 
-- for the whole turn when the account has a confirmed dietary-profile hard rule, a stated
-  condition, a custom rule, a food on its Avoid list or a banned food category (none can be judged
-  from text cheaply; new accounts start with none, so this holds only once a person sets one);
-- from the moment a draft names an avoided allergen (the allergen scan's own whole-word keywords),
-  or a food this turn looked up that the policy blocks; the draft is cleared and no other draft
-  is sent that turn. The guard reads the text as written, ahead of what is shown, so not even a
-  fragment of the word appears.
+- **An account with food rules** (`draftsCheckedFor` in `lib/coach/draft-guard.ts`: a diet choice of
+  the setup, a confirmed profile rule, a condition, a custom rule, an allergen, a banned category, or
+  a food on the Avoid list; also when that list cannot be read) sees whole sentences. Each time a
+  sentence or a line is finished, all words so far go through the reply check, the same one that the
+  saved reply gets, and only a text that passed is shown, to the letter. What the turn logged or read
+  from the plan excuses no food here. The question is checked as well, because "Yes, that is fine"
+  names no food: when it names one that does not pass, no draft is shown. When a later sentence does
+  not pass, or cannot be checked in time, the words go away and the saved reply follows. (Since
+  2026-12-31; before, these accounts saw no draft at all.)
+- **Any other account** sees the words as they come, until a draft names a food that this turn looked
+  up and the policy blocks; then the draft is cleared and no other one is sent that turn. The guard
+  reads the text as written, ahead of what is shown, so not even a fragment of the word appears.
 
-A draft can still say something the final checks change (a claim with no action, a food the full
-catalog scan catches). That is the "draft until verification passes" OD06 accepted; it is labelled
+The saved reply is checked again as a whole, with reads of its own.
+
+A draft can still say something the final checks change (a claim with no action). That is the "draft until verification passes" OD06 accepted; it is labelled
 as being checked and is replaced within seconds.
 
 ## Not in this change
