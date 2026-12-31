@@ -528,6 +528,40 @@
   {
     "ok": true,
     "data": {
+      "kind": "note_meal",
+      "how": "add",
+      "note": "too salty",
+      "date": "2026-09-18",
+      "slot": "meal-2"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "note_meal",
+      "how": "remove",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "note_meal",
+      "how": "replace",
+      "note": "less salt",
+      "date": "2026-09-18",
+      "slot": "meal-2"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
       "kind": "log_workout",
       "minutes": 30
     }
