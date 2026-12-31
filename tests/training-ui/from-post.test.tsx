@@ -40,6 +40,11 @@ describe("a workout from a post", () => {
     expect(await held()).toHaveLength(1);
   });
 
+  it("does not start any more when Train opens only later", async () => {
+    handToTrain(h, LEGS, Date.now() - 61_000); await openTrain(false); await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(await held()).toHaveLength(0);
+  });
+
   it("leaves an open session in its place and says so", async () => {
     await openTrain(); await tap("Start ride"); await button("Finish ride");
     cleanup(); handToTrain(h, LEGS); await openTrain(false);
