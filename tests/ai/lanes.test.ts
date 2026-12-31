@@ -71,7 +71,7 @@ describe("the lane table (Phase 13 §3)", () => {
     const VENDOR_MODEL = /^[a-z][\w.-]*\/[a-z0-9][\w.-]*$/i;
     expect(["meta-llama/llama-3", "mistralai/mistral-small", "x-ai/grok-4"].every((s) => VENDOR_MODEL.test(s))).toBe(true);
     const nonModels = new Set([
-      "America/Denver", "America/Los_Angeles", "America/New_York", "n/a", "docs/evals", "docs/features.md",
+      "America/Denver", "America/Los_Angeles", "America/New_York", "n/a", "km/h", "docs/evals", "docs/features.md",
       "supabase/migrations", "tools/call", "tools/list", "io.modelcontextprotocol/protocolVersion",
       "io.modelcontextprotocol/clientInfo", "io.modelcontextprotocol/clientCapabilities", "application/json", "application/octet-stream", "application/pdf", "application/x-ndjson",
       "application/x-www-form-urlencoded", "audio/aac", "audio/mp4", "audio/mpeg", "audio/wav", "image/gif", "image/jpeg",
