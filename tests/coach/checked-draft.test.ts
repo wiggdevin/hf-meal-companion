@@ -8,7 +8,7 @@ import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { replyCheckPorts, type ReplyCheckPorts } from "@/lib/server/reply-check";
 import { deferred } from "@/tests/coach/_w4c1_helpers";
-import { allowedHit, foodHit, refId } from "./_w4c3_reply_harness";
+import { allowedHit, evEntry, foodHit, refId } from "./_w4c3_reply_harness";
 
 const raw = (text: string, done = false, kind = "final") => `{"kind":"${kind}","calls":[],"actions":[],"suggestions":[],"text":${JSON.stringify(text).slice(0, done ? undefined : -1)}`;
 const settle = () => new Promise((done) => setTimeout(done, 5));
@@ -62,10 +62,10 @@ describe("previewStream", () => {
     rice: allowedHit("Rice", { foodRefId: refId(4), ...seen, prefStatus: "avoid" }), curry: foodHit({ name: "Curry", foodRefId: refId(5) }),
   };
   const down = async () => { throw new Error("down"); };
-  const start = (over: { profile?: Partial<ConstraintProfile>; diet?: TurnKit["dietFlags"]; question?: string; ports?: Partial<ReplyCheckPorts> } = {}) => {
+  const start = (over: { profile?: Partial<ConstraintProfile>; diet?: TurnKit["dietFlags"]; question?: string; ports?: Partial<ReplyCheckPorts>; evidence?: TurnKit["foodEvidence"] } = {}) => {
     const sent: string[] = [], searchFoods = vi.fn(async (_user: string, query: string) => Object.entries(FOODS).flatMap(([name, hit]) => query.includes(name) ? [hit] : []));
     const turn = { userId: "u1", question: over.question ?? "what can I eat?", replyDeadlineAt: Date.now() + 10_000, clock: { date: "2027-03-08" }, deps: { draft: (text: string) => { sent.push(text); } } };
-    const kit = { profile: { ...EMPTY_PROFILE, ...over.profile }, dietFlags: over.diet ?? [], foodEvidence: {},
+    const kit = { profile: { ...EMPTY_PROFILE, ...over.profile }, dietFlags: over.diet ?? [], foodEvidence: over.evidence ?? {},
       replyPorts: { ...replyCheckPorts(searchFoods, [], over.diet), foodEvidence: async () => new Map(), hasAvoidFoods: async () => false, ...over.ports } };
     const stream = previewStream(turn as unknown as OpenTurn, kit as unknown as TurnKit, newModelState([], 0));
     const write = async (...texts: string[]) => { for (const text of texts) { stream.onText(raw(text)); await settle(); } };
@@ -86,6 +86,19 @@ describe("previewStream", () => {
   it("shows no yes to a question about a food that is against them", async () => {
     const { sent, write } = start({ profile: SHELLFISH, question: "can I have the shrimp tonight?" });
     await write("Yes, that is fine. "); expect(sent).toEqual([]);
+    const after = start({ profile: SHELLFISH, question: "I had a long hard busy day at work, then trained legs with a friend. Can I have the curry tonight?" });
+    await after.write("Yes, that is fine. "); expect(after.sent, "a food that nobody has checked, late in a long question").toEqual([]);
+    const many = start({ profile: SHELLFISH, question: "I slept well. ".repeat(6) }); await many.write("Good. "); expect(many.sent).toEqual([]);
+  });
+  it.each<[string, string, string[]]>([
+    ["shows the words beside a card with a food of this turn", `"actions":[],"suggestions":[{"name":"Oats","foodRefId":"${refId(3)}","grams":80}],`, ["This one fits your rules."]],
+    ["shows nothing beside a card that nobody has checked", `"actions":[],"suggestions":[{"name":"Curry","foodRefId":null,"grams":80}],`, []],
+    ["shows nothing beside a shopping list with a food that is against them", `"actions":[{"kind":"add_to_shopping_list","names":["shrimp"]}],"suggestions":[],`, []],
+    ["shows nothing before it is known which cards come", `"actions":[],`, []],
+  ])("%s", async (_n, beside, expected) => {
+    const { sent, stream } = start({ profile: SHELLFISH, evidence: { Oats: evEntry({ foodRefId: refId(3), ...seen }) } });
+    stream.onText(`{"kind":"final","calls":[],${beside}"text":"This one fits your rules. `); await settle();
+    expect(sent).toEqual(expected);
   });
   it("checks the reply for an Avoid list too, and shows words as they come when there is none", async () => {
     const listed = start({ ports: { hasAvoidFoods: async () => true } }); await listed.write("Have oats. ", "Have oats. Or ri", "Have oats. Or rice. ");
@@ -101,6 +114,10 @@ describe("previewStream", () => {
     ["the Avoid list", { hasAvoidFoods: down }, {}], ["the foods", { searchFoods: down }, SHELLFISH], ["the rules", { profileRules: down }, SHELLFISH],
   ])("shows nothing when %s cannot be read", async (_n, ports, profile) => {
     const { sent, write } = start({ ports, profile }); await write("Have oats. ", "Have oats. Enjoy. "); expect(sent).toEqual([]);
+  });
+  it("reads the foods again in the next round when one read failed", async () => {
+    let fails = 1; const { sent, stream, write } = start({ profile: SHELLFISH, question: "Hi.", ports: { searchFoods: async (_user, query) => { if (query === "oats" && fails-- > 0) throw new Error("down"); return query === "oats" ? [FOODS.oats] : []; } } });
+    await write("Have oats. "); expect(sent).toEqual([]); stream.reset(); await write("Have oats. "); expect(sent.at(-1)).toBe("Have oats.");
   });
   it("checks a diet choice of the setup", async () => {
     const { sent, write } = start({ diet: ["vegan"] }); await write("You slept well. ", "You slept well. Have shrimp. ");

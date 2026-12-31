@@ -53,9 +53,11 @@ Avoid list has been read:
   the setup, a confirmed profile rule, a condition, a custom rule, an allergen, a banned category, or
   a food on the Avoid list; also when that list cannot be read) sees whole sentences. Each time a
   sentence or a line is finished, all words so far go through the reply check, the same one that the
-  saved reply gets, and only a text that passed is shown, to the letter. What the turn logged or read
-  from the plan excuses no food here. The question is checked as well, because "Yes, that is fine"
-  names no food: when it names one that does not pass, no draft is shown. When a later sentence does
+  saved reply gets, with the cards and the shopping list of the step; the model writes those before
+  the text, and without them nothing shows. Only a text that passed is shown, to the letter. What the
+  turn logged or read from the plan excuses no food here. The question is checked as well, sentence by
+  sentence, because "Yes, that is fine" names no food: when it names one that does not pass, or has
+  more than five sentences, no draft is shown. When a later sentence does
   not pass, or cannot be checked in time, the words go away and the saved reply follows. (Since
   2026-12-31; before, these accounts saw no draft at all.)
 - **Any other account** sees the words as they come, until a draft names a food that this turn looked

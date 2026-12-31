@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { draftEatenAt, stampCapture } from "@/lib/capture/draft-eaten-at";
 import { draftNamesBlocked, draftsCheckedFor } from "@/lib/coach/draft-guard";
-import { draftOf, finishedPart } from "@/lib/coach/draft-text";
+import { besideDraft, draftOf, finishedPart } from "@/lib/coach/draft-text";
 import type { EvidenceByName } from "@/lib/coach/policy";
 import { REPLY_MAX_CHARS } from "@/lib/coach/turn";
 import { EMPTY_PROFILE, type ConstraintProfile } from "@/lib/policy/constraints";
@@ -112,6 +112,15 @@ describe("draftTextOf", () => {
       ["{\"kind\":\"final\",\"text\":\"Caf\\u00e9!", "Café!"], ["```json\n{\"kind\":\"final\",\"text\":\"Hi", "Hi"],
       ["{\"kind\":\"final\",\"actions\":[{\"text\":\"no\"}],\"text\":\"yes", "yes"], ["", null], ["Sure! Here is", null],
     ] as [string, string | null][]) expect(draftTextOf(inp), inp).toBe(exp);
+  });
+});
+
+describe("besideDraft", () => {
+  it("reads the actions and cards that stand before the text, and is null without them", () => {
+    const step = (beside: string) => `{"kind":"final","calls":[],${beside}"text":"Half a sen`;
+    expect(besideDraft(step(`"actions":[{"kind":"x"}],"suggestions":[{"name":"\\"text\\": Oats"}],`))).toEqual({ actions: [{ kind: "x" }], suggestions: [{ name: "\"text\": Oats" }] });
+    for (const beside of ["", `"actions":[],`, `"actions":[],"suggestions":null,`]) expect(besideDraft(step(beside))).toBeNull();
+    expect(besideDraft(`{"kind":"final","actions":[],"suggestions":[{"name":"Oa`)).toBeNull();
   });
 });
 

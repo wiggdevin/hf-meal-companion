@@ -39,29 +39,38 @@ function skipValue(c: Cursor): boolean {
   return c.i < c.s.length;
 }
 /** The top-level `text` of a streaming JSON step, only once `kind === "final"`. `done`: its closing quote is there too. */
-export function draftOf(raw: string): { value: string; done: boolean } | null {
+export const draftOf = (raw: string): { value: string; done: boolean } | null => finalOf(raw)?.text ?? null;
+/** What the step wrote before its text: its actions and its cards. Null when they are not there yet, so nobody knows what comes with the words. */
+export function besideDraft(raw: string): { actions: unknown[]; suggestions: unknown[] } | null {
+  const before = finalOf(raw)?.before;
+  try {
+    const { actions, suggestions } = JSON.parse(`${before?.replace(/,\s*$/, "")}}`) as Record<string, unknown>;
+    return Array.isArray(actions) && Array.isArray(suggestions) ? { actions, suggestions } : null;
+  } catch { return null; }
+}
+function finalOf(raw: string): { text: { value: string; done: boolean }; before: string } | null {
   const trimmed = raw.trimStart();
   const s = trimmed.startsWith("```") ? (trimmed.indexOf("\n") === -1 ? "" : trimmed.slice(trimmed.indexOf("\n") + 1)) : trimmed;
   const c: Cursor = { s, i: 0 };
   skipWs(c); if (c.s[c.i] !== "{") return null; c.i += 1;
-  let kind: string | null = null, text: { value: string; done: boolean } | null = null;
+  let kind: string | null = null, text: { value: string; done: boolean } | null = null, before = "";
   for (;;) {
     skipWs(c); const ch = c.s[c.i];
     if (ch === undefined || ch === "}") break;
     if (ch === ",") { c.i += 1; continue; }
     if (ch !== "\"") return null;
-    const key = readString(c); if (!key.done) break;
+    const at = c.i, key = readString(c); if (!key.done) break;
     skipWs(c); if (c.s[c.i] !== ":") break; c.i += 1;
     skipWs(c); if (c.i >= c.s.length) break;
     if ((key.value === "kind" || key.value === "text") && c.s[c.i] === "\"") {
       const value = readString(c);
-      if (key.value === "text") text = value; else if (value.done) kind = value.value;
+      if (key.value === "text") { text = value; before = s.slice(0, at); } else if (value.done) kind = value.value;
       if (!value.done) break;
       continue;
     }
     if (!skipValue(c)) break;
   }
-  return kind === "final" ? text : null;
+  return kind === "final" && text ? { text, before } : null;
 }
 
 /** The end of a sentence or of a line. The "1." of a list is none, and neither is a point with no space behind it: "2.5 g". */
