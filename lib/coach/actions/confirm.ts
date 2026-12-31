@@ -16,10 +16,10 @@ const TAP_CONFIRM = /\b(?:tap|press|hit|click)\W+(?:(?:on|the)\W+)*confirm\b/i;
 export const promisesCard = (reply: string, before: string | null): boolean => TAP_CONFIRM.test(reply) && !TAP_CONFIRM.test(before ?? "");
 /** The words of an answer can say that it is done. The card says that it is not, and so does this. */
 export function waitingText(text: string, actions: readonly CoachAction[]): string {
-  const waiting = actions.filter(needsConfirmation).length;
+  const waiting = actions.filter(needsConfirmation).length, saved = actions.every((a) => a.kind === "log_meal") ? "logged" : "saved";
   if (!waiting || TAP_CONFIRM.test(text)) return text;
   const said = text.trim().replace(/[\p{L}\p{N}]$/u, "$&.");
-  return `${said} ${waiting === actions.length ? "Nothing is saved until you tap Confirm." : waiting === 1 ? "One part waits: tap Confirm to save it." : `${waiting} parts wait: tap Confirm on each to save it.`}`.trim();
+  return `${said} ${waiting === actions.length ? `Nothing is ${saved} until you tap Confirm.` : waiting === 1 ? "One part waits: tap Confirm to save it." : `${waiting} parts wait: tap Confirm on each to save it.`}`.trim();
 }
 export const favorRefusedLine = (name: string): string =>
   `I didn't mark ${name} Favored — it goes against your food rules.`;
@@ -53,7 +53,10 @@ export function proposalLines(action: CoachAction, settings?: Pick<Settings, "ac
     return setsTargets(action) ? ["Your calorie and macro targets are worked out again from this.", ...targetsNow(settings), ...(also.length ? [`It also saves your ${also.join(", ")}.`] : [])] : [];
   }
   if (action.kind === "set_slot_meal") return isSeries(action) ? [datesLine(action), "It takes the place of what is planned there."] : [];
-  if (action.kind === "log_meal") return action.confirm ? [`${dayLabel(action.date)}${action.at ? ` at ${action.at}` : ""}`] : [];
+  if (action.kind === "log_meal") {
+    const at = action.at ?? (action.slot === "snack" ? action.askedAt : undefined);
+    return action.confirm ? [`${dayLabel(action.date)}${at ? ` at ${at}` : ""}`, ...(action.instead ? ["It takes the place of what is planned there."] : [])] : [];
+  }
   if (action.kind === "plan_meals") return ["This takes the place of what is planned there."];
   if (action.kind !== "add_to_eats") return [];
   return [action.verdict === "blocked"

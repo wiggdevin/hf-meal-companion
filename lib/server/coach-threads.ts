@@ -155,7 +155,7 @@ function findPendingDraft(rows: readonly { tool_calls: unknown }[], messages: re
       if (!refs.some((r) => loggedRefs.has(r)) && !names.some((n) => loggedNames.has(n))) return renderPendingDraft(block);
     }
     for (const a of messages[i].actions ?? []) {
-      if (a.kind !== "log_meal" || a.confirm) continue;
+      if (a.kind !== "log_meal") continue;
       for (const it of a.items) { loggedRefs.add(it.foodRefId); loggedNames.add(it.name.toLowerCase()); }
     }
   }

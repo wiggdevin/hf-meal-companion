@@ -54,6 +54,8 @@ import { validatedBlocks, type TurnOutcome } from "@/lib/server/coach-turn/outco
 import { PRODUCTS_READY } from "@/lib/server/coach-turn/buy-claim";
 import { postReady } from "@/lib/server/coach-turn/post-claim";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
+import { clockIn } from "@/lib/server/day-context";
+import { localDateIn } from "@/lib/server/jobs";
 import { judgeUnderRules } from "@/lib/server/rules-stamp";
 import type { CoachSuggestion } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
@@ -160,10 +162,10 @@ export async function modelReply(
       const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
       content = ["Your food record is ready. I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
     } else if (turn.req.confirmsLogs && !clarifying && !blocks.some((b) => b.kind === "dietary_profile_proposal")) {
-      const { logs, others } = waitingLogs(turn.question, state.actions, profile?.avoid_allergens ?? []);
+      const { logs, others } = waitingLogs(turn.question, state.actions, profile?.avoid_allergens ?? [], { date: localDateIn(turn.clock.tz, new Date(turn.clock.now)), at: clockIn(turn.clock.now, turn.clock.tz) });
       if (logs.length) {
         actions = logs; suggestions = [];
-        content = [waitingLogMessage(checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })), logs.length, others), ...logPolicyNotices].join(" ");
+        content = [waitingLogMessage(checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })), logs.length, others), ...actionClarifications, ...logPolicyNotices].join(" ");
       }
     }
   }

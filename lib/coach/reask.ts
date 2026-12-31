@@ -66,14 +66,14 @@ export function reaskMessage(failures: readonly ReaskFailure[], offerEats: reado
   return [...parts, REASK_TAIL].join(" ");
 }
 
-/** What did not pass, for logs that wait for a tap. It offers no other food, and says what else of the message is not done. */
+/** What did not pass, for logs that wait for a tap: every name, because their tap can depend on it. It offers no other food, and says what else of the message is not done. */
 export function waitingLogMessage(failures: readonly ReaskFailure[], logs: number, others: boolean): string {
   const { blocked, unchecked, incomplete } = sorted(failures);
-  return [...blocked.slice(0, MAX_NAMED).map(blockedLine),
-    ...(unchecked.length ? [`I couldn’t check ${listOf(unchecked.slice(0, MAX_NAMED))} against your food rules.`] : []),
+  return [...blocked.map(blockedLine),
+    ...(unchecked.length ? [`I couldn’t check ${listOf(unchecked)} against your food rules.`] : []),
     ...(incomplete || (!blocked.length && !unchecked.length) ? ["I couldn’t finish checking my answer against your food rules."] : []),
     `${logs === 1 ? "The log waits" : "The logs wait"} for you, and I left out the rest of my answer.`,
-    ...(others ? ["I did nothing else that you asked for, so ask me for that again."] : [])].join(" ");
+    ...(others ? ["Your other changes to your log, plan, lists or profile are not done, so ask me for those again."] : [])].join(" ");
 }
 
 export const isReask = (text: string): boolean =>

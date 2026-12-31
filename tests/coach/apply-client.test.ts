@@ -130,6 +130,11 @@ describe("applyCoachAction", () => {
     expect(mocks.commitLogEntry.mock.calls[1][0].items[0].food_revision_id).toBeNull();
   });
 
+  it.each([["snack", "09:14"], ["meal-6", "09:14"], ["meal-1", "08:00"]])("keeps the time of the message for a log that was tapped the next day: %s", async (slot, time) => {
+    await apply(logAct(`a-asked-${slot}`, { slot, title: "Oats", askedAt: "09:14", confirm: true }), { ...TAPPED, now: new Date("2026-09-17T07:00:00.000Z") });
+    expect(mocks.commitLogEntry.mock.calls[0][0]).toMatchObject({ eaten_at: `${DATE}T${time}:00.000Z`, local_date: DATE });
+  });
+
   it("treats an offline queued log as applied and tombstones it on undo", async () => {
     const queued: unknown[] = [];
     mocks.enqueue.mockImplementation(async (_h: unknown, op: unknown) => { queued.push(op); });

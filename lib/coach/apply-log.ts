@@ -34,7 +34,7 @@ function eatenAtFor(action: LogAction, ctx: ApplyContext): Date | null {
   if (action.at) return instantAt(action.date, action.at, ctx.tz);
   let time: string | undefined;
   if (action.slot !== "snack") { try { time = resolveDay(loadStore(), action.date).slots.find((s) => s.slot === action.slot)?.time; } catch { /* fallback */ } }
-  if (time) return instantAt(action.date, time, ctx.tz);
+  if (time ??= action.askedAt) return instantAt(action.date, time, ctx.tz);
   return dateInZone(now, ctx.tz) === action.date ? now : action.slot === "snack" ? instantAt(action.date, "12:00", ctx.tz) : null;
 }
 

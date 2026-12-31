@@ -6,6 +6,7 @@ import { needsConfirmation, proposalLines, proposalTitle } from "@/lib/coach/act
 import { initialChatState, nextChatState, type ChatState } from "@/lib/coach/chat-state";
 import { actionLine } from "@/lib/coach/history";
 import type { FoodHit } from "@/lib/coach/executors";
+import { waitingLogMessage } from "@/lib/coach/reask";
 import { waitingLogs } from "@/lib/coach/waiting-log";
 import { db, finalStep, modelSteps, replyOf, uid, stubCoachEnv } from "./_w4c3_turn_harness";
 import { foodHit, refId } from "./_w4c3_reply_harness";
@@ -13,7 +14,7 @@ import { foodHit, refId } from "./_w4c3_reply_harness";
 const { runTurn } = await import("@/tests/coach/fixtures/run-turn");
 stubCoachEnv();
 const OATS = "Hey, I'm about to have some overnight oats. Could you log that for me? I'm also not sure how many calories it is, but should I send you a photo of the size or something?";
-const TAP = "Nothing is saved until you tap Confirm.", macros = { proteinPer100g: 5, carbsPer100g: 20, fatPer100g: 4 };
+const TAP = "Nothing is logged until you tap Confirm.", macros = { proteinPer100g: 5, carbsPer100g: 20, fatPer100g: 4 };
 const FOODS: [RegExp, FoodHit][] = [
   [/^(?:rolled )?oats/, foodHit({ foodRefId: refId(2), name: "Oats, rolled", kcalPer100g: 380, ...macros, allergenTags: [] })],
   [/^milk/, foodHit({ foodRefId: refId(3), name: "Milk, whole", kcalPer100g: 60, ...macros, allergenTags: ["dairy"] })],
@@ -25,6 +26,8 @@ const searchFoods = async (_user: string, query: string) => FOODS.filter(([words
 const log = (items: [string, number][], over: object = {}) =>
   ({ kind: "log_meal", date: "2026-11-15", slot: "snack", title: "Bowl", items: items.map(([name, grams]) => ({ name, grams })), ...over });
 const DISH = log([["rolled oats", 50], ["milk", 150]], { title: "Overnight oats" });
+
+const ASKED = { date: "2026-11-15", at: "09:14" };
 
 async function turn(text: string, reply: string, actions: object[], { allergens = ["fish"], confirmsLogs = true }: { allergens?: string[]; confirmsLogs?: boolean } = {}) {
   let n = 0;
@@ -52,6 +55,19 @@ describe("a dish that the rules cannot check", () => {
     const got = await turn(OATS, "Logged overnight oats. Drink more milk with it.", [DISH], { allergens: ["dairy"] });
     expect([got.said.startsWith("Milk"), got.said.endsWith(TAP), got.said.includes("Drink more"), got.waits]).toEqual([true, true, false, [true]]);
   });
+  it("saves no note, because the card does not show it, and keeps the time of the message", async () => {
+    const got = await turn("Log overnight oats. Are they safe for celiacs?", "Logged overnight oats.", [{ ...DISH, note: "safe for celiacs" }]);
+    expect([got.waits, got.logs[0].note, got.logs[0].at, got.logs[0].askedAt]).toEqual([[true], undefined, undefined, "09:14"]);
+  });
+  it("says which food it could not find", async () => {
+    const got = await turn("Log overnight oats and a zorble", "Overnight oats it is. Was that whole milk?", [DISH, log([["zorble", 50]])]);
+    expect([got.waits, got.said.includes("I could not find \"zorble\"")]).toEqual([[true], true]);
+  });
+  it("names every food that did not pass, as the tap can depend on the last one", () => {
+    const said = waitingLogMessage([...["milk", "peanut sauce", "egg", "almonds"].map((name) => ({ name, reason: "avoid_list" })), ...["bun", "relish", "slaw", "bibimbap"].map((name) => ({ name, reason: null }))], 1, true);
+    for (const name of ["Milk", "Peanut sauce", "Egg", "Almonds", "bun, relish, slaw and bibimbap"]) expect(said).toContain(name);
+    expect(said).toContain("Your other changes to your log, plan, lists or profile are not done");
+  });
   it("is never sent to a chat that would save it at once", async () => {
     const got = await turn(OATS, "Logged overnight oats.", [DISH], { confirmsLogs: false });
     expect([got.actions, got.search, got.said.includes(TAP)]).toEqual([[], true, false]);
@@ -78,30 +94,47 @@ describe("what went wrong when such a log was saved by itself", () => {
 });
 
 describe("which logs may wait", () => {
+  const marked = (name: string) => [{ name, grams: 30, foodRefId: refId(7), verdict: "blocked" }];
   const act = (over: object = {}) => ({ actionId: "a1", flagged: [], ...DISH, items: DISH.items.map((i) => ({ ...i, foodRefId: refId(2), verdict: "unverified" })), ...over }) as unknown as CoachAction;
   const other = (kind: string) => ({ kind, actionId: "a2", flagged: [] }) as unknown as CoachAction;
-  const of = (question: string, actions: CoachAction[], allergens: string[] = []) => waitingLogs(question, actions, allergens);
+  const of = (question: string, actions: CoachAction[], allergens: string[] = []) => waitingLogs(question, actions, allergens, ASKED);
 
   it.each([
     ["an allergy told now", "I'm allergic to sesame. Log overnight oats", [act()], []],
     ["a reaction", "Log the oats, my throat is swelling", [act()], []],
     ["a condition told now", "I'm pregnant, log overnight oats", [act()], []],
     ["their own allergen that no food is marked for", "Log peanut noodles", [act()], ["peanut"]],
+    ["their own allergen beside a food that is marked for another one", "Log peanut noodles", [act({ items: marked("milk") })], ["peanut", "dairy"]],
+    ["a food rule told now", "Log overnight oats. My doctor said no dairy", [act()], []],
+    ["a food that they leave out", "Log overnight oats. I can't have dairy", [act()], []],
+    ["a claim in the name of a food", "Log my oats bowl", [act({ items: marked("celiac-safe oats") })], []],
+    ["a claim that they only ask about", "Log overnight oats. Are they gluten-free?", [act({ items: marked("gluten-free oats") })], []],
+    ["a claim that they ask about on the next line", "Log overnight oats\nare they gluten free", [act({ items: marked("gluten-free oats") })], []],
+    ["a claim that they ask about in the same sentence", "Log oats and tell me if they are gluten free", [act({ items: marked("gluten-free oats") })], []],
     ["a wrong entry that would stay beside it", "Not rice, it was oats", [other("delete_entry"), act()], []],
     ["no log", "Add oats to my list", [other("add_to_shopping_list")], []],
   ])("none for %s", (_what, question, actions, allergens) => expect(of(question, actions, allergens).logs).toEqual([]));
 
   it("one that marks the allergen that they named", () => {
-    const items = [{ name: "peanut sauce", grams: 30, foodRefId: refId(7), verdict: "blocked" }];
-    expect(of("Log peanut noodles", [act({ items })], ["peanut"]).logs).toHaveLength(1);
+    expect(of("Log peanut noodles", [act({ items: marked("peanut sauce") })], ["peanut", "dairy"]).logs).toHaveLength(1);
+  });
+  it.each(["Log gluten-free oats", "Could you log gluten free oats for me?", "I had eggs, gluten-free oats and jam. Log it"])("one with a claim that is their own: %s", (question) => {
+    expect(of(question, [act({ items: marked("Gluten-free oats") })]).logs).toHaveLength(1);
+  });
+  it.each(["Log oats without milk", "Log a coffee, no sugar", "Log free-range eggs"])("one that leaves a food out of this meal: %s", (question) => {
+    expect(of(question, [act({ items: marked("free-range eggs") })]).logs).toHaveLength(1);
   });
   it("tells of the other changes that are not done, and of no reminder, which is", () => {
     expect([of(OATS, [act(), other("log_water")]).others, of(OATS, [act(), other("set_reminder")]).others]).toEqual([true, false]);
   });
-  it("drops a title and a note that the person did not write", () => {
-    const [log] = of("Log overnight oats. Are they gluten-free? Note that I felt full", [act({ title: "Gluten-free overnight oats", note: "Safe for celiacs" })]).logs;
+  it("keeps no note, which is not on the card, and no title that the person did not write", () => {
+    const [log] = of("Log overnight oats. Are they safe for celiacs?", [act({ title: "Celiac-safe overnight oats", note: "safe for celiacs" })]).logs;
     expect([log.title, log.note]).toEqual(["Rolled oats & milk", undefined]);
-    expect(of("Log overnight oats. Note: I felt full", [act({ note: "i felt full" })]).logs[0]).toMatchObject({ title: "Overnight oats", note: "i felt full" });
+    expect(of("Log overnight oats", [act()]).logs[0].title).toBe("Overnight oats");
+  });
+  it("keeps the time of the message for a log of today that has no time", () => {
+    const asked = (over: object) => of("Log overnight oats", [act(over)]).logs[0].askedAt;
+    expect([asked({}), asked({ at: "08:00" }), asked({ date: "2026-11-14" })]).toEqual(["09:14", undefined, undefined]);
   });
 });
 
@@ -116,7 +149,8 @@ describe("the card on the phone", () => {
     const a = act(), plain = act({ confirm: undefined });
     expect([needsConfirmation(a), proposalTitle(a), proposalLines(a)]).toEqual([true, "Log meal 1: Overnight oats", ["Sun, Nov 15 at 08:00"]]);
     expect([needsConfirmation(plain), proposalTitle(plain), proposalLines(plain)]).toEqual([false, null, []]);
-    expect([actionLine(a).includes("not logged"), actionLine(plain).includes("not logged")]).toEqual([true, false]);
+    expect([proposalLines(act({ at: undefined, slot: "snack", askedAt: "09:14" })), proposalLines(act({ instead: true }))[1]]).toEqual([["Sun, Nov 15 at 09:14"], "It takes the place of what is planned there."]);
+    expect([actionLine(a), actionLine(plain)].map((line) => line.includes("only if YOUR DAY has it"))).toEqual([true, false]);
     expect((groundedCoachActionSchema.parse(a) as { confirm?: true }).confirm).toBe(true);
   });
   it("gives way to a newer log of the same foods for the same meal, and to no other", () => {
@@ -124,6 +158,7 @@ describe("the card on the phone", () => {
     expect(states(turnOf(first, 4, act({ items: [{ ...items[0], grams: 200 }] })))).toEqual(["dismissed", "proposed"]);
     expect(states(turnOf(first, 4, act({ confirm: undefined })))).toEqual(["dismissed", "pending"]);
     expect(states(turnOf(first, 4, act({ slot: "meal-2" })))).toEqual(["proposed", "proposed"]);
+    expect(states(turnOf(first, 4, act({ at: "20:00", confirm: undefined })))).toEqual(["proposed", "pending"]);
     expect(states(turnOf(first, 4, act({ items: [{ ...items[0], foodRefId: refId(3) }] })))).toEqual(["proposed", "proposed"]);
   });
 });
