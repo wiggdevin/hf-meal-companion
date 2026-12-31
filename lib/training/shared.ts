@@ -6,6 +6,14 @@ export const [MAX_SESSION_MINUTES, MAX_SESSION_KCAL, MAX_LOAD, MAX_DISTANCE_M] =
 export const SET_FIGURES = ["rev", "exercise", "load", "unit", "reps", "rpe", "side", "bodyweight", "done"] as const;
 export const DETAILS = ["title", "notes", "rpe", "activeKcal", "distanceM"] as const;
 
+const two = (n: number): string => String(n).padStart(2, "0");
+/** Here and not in `figures.ts`, which reads the workout log: the coach loads this on its own. */
+export function clockText(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const [h, m, rest] = [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60];
+  return h > 0 ? `${h}:${two(m)}:${two(rest)}` : `${m}:${two(rest)}`;
+}
+
 export class TrainingRefused extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = "TrainingRefused"; }
 }

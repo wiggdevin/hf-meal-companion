@@ -1,7 +1,7 @@
 // What changes in a four-week plan of runs or rides: easier runs, the pace, a new plan, or none. Pure, so the server and the phone come to the same answer.
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { enduranceName, makeEndurancePlan, type Sport } from "@/lib/training/endurance-plan";
-import { clockText } from "@/lib/training/figures";
+import { clockText } from "@/lib/training/shared";
 
 /** The plan as one sees it from outside. `workout` is the plain name: "Long run". */
 export type RunsView = { start: string; pace: number | null; days: readonly { date: string; workout: string; easier?: boolean }[] };
