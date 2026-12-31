@@ -9,6 +9,7 @@ import type { ActivityLevel, BodyFatSource, Goal, Settings } from "@/lib/types";
 import type { Profile } from "@/lib/constraints-client";
 import type { HeightUnit } from "@/lib/units/height";
 import { AdultOnlyError, paceAllowed, type TargetEligibility } from "@/lib/profile/rate-eligibility";
+import { allergensOf, categoriesOf } from "@/lib/profile/choice-rules";
 import { ONBOARDING_CUTOVER } from "@/lib/profile/onboarding-cutover";
 import { shiftForFirstMeal } from "@/lib/plan";
 import { cookingEffortFromDietPrefs, dietPrefsTaste, type CookingEffort, type ProfileDietPrefs } from "@/lib/sync/user-settings";
@@ -297,17 +298,13 @@ export const changedPlanFields = (base: Settings, completed: Settings): PlanFiel
   PLAN_FIELDS.filter((f) => base[f] !== completed[f]);
 export const buildSkippedSettings = (base: Settings, now: Date): Settings => ({ ...base, onboardedAt: now.toISOString() });
 type ConstraintPatch = Omit<ConstraintsPut, "baseRev">;
-const FLAG_ALLERGENS: Partial<Record<PreferenceFlag, string[]>> = {
-  no_shellfish: ["shellfish"], no_eggs: ["egg"], no_soy: ["soy"], no_peanuts: ["peanut"],
-};
-const FLAG_CATEGORIES: Partial<Record<PreferenceFlag, string[]>> = { low_fodmap: ["onion_garlic", "beans"] };
 export const enforcedFlags = (): PreferenceFlag[] => [...PREFERENCE_FLAGS];
 export const advisoryFlags = (): PreferenceFlag[] => [];
 export function constraintPatchForFlags(
   flags: readonly PreferenceFlag[], profile: Profile, conditions: readonly string[] = [],
 ): ConstraintPatch | null {
-  const avoidAllergens = appendUnique(profile.avoid_allergens, flags.flatMap((f) => FLAG_ALLERGENS[f] ?? []));
-  const bannedCategories = appendUnique(profile.banned_categories, flags.flatMap((f) => FLAG_CATEGORIES[f] ?? []));
+  const avoidAllergens = appendUnique(profile.avoid_allergens, allergensOf(flags));
+  const bannedCategories = appendUnique(profile.banned_categories, categoriesOf(flags));
   const current = profile.conditions ?? [];
   const nextConditions = appendUnique(current, conditions.map((i) => i.trim().slice(0, 64)).filter(Boolean)).slice(0, 20);
   const patch: ConstraintPatch = {};

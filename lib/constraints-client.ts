@@ -1,6 +1,7 @@
 /** Browser client for online-only `GET/PUT /api/constraints` (baseRev CAS). */
 import type { ConstraintsPut } from "@/lib/coach/types";
 import type { CustomRule } from "@/lib/policy/custom-rules";
+import type { DietChoices } from "@/lib/profile/choice-rules";
 import { jsonInit } from "@/lib/client-http";
 import { accountHandle, rethrowAccountChanged, accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import { noteFoodRulesChanged, noteRulesRevision } from "@/lib/foods/rules-epoch";
@@ -24,7 +25,7 @@ export async function loadConstraints(opts: AccountOpts = {}): Promise<{ profile
     return { profile: body.profile, rev: body.rev };
   } catch (e) { rethrowAccountChanged(e); return null; }
 }
-export async function saveConstraints(patch: ConstraintsPut, rev: number, opts: AccountOpts = {}): Promise<SaveResult> {
+export async function saveConstraints(patch: ConstraintsPut & { dietChoices?: DietChoices }, rev: number, opts: AccountOpts = {}): Promise<SaveResult> {
   const h = opts.account ?? accountHandle();
   try {
     const res = await accountFetch(h, "/api/constraints", jsonInit("PUT", { ...patch, baseRev: rev }), { fetchImpl: opts.fetchImpl });

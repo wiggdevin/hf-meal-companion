@@ -7,6 +7,9 @@ import { loadDiet, saveDiet, type DietState } from "@/lib/foods/diet-client";
 import AvoidImpact, { FOOD_SETTINGS_ID } from "@/components/AvoidImpact";
 import { UnreadableRuleNotice } from "@/components/DietRuleNotices";
 import HalalKosherNote from "@/components/HalalKosherNote";
+import StillBlocked from "@/components/StillBlocked";
+import type { RulesLeft } from "@/lib/profile/choice-rules";
+import { CONSTRAINT_SAVE_WARNING, settleDietRules } from "@/lib/profile/choice-rules-client";
 import { PREFERENCE_FLAGS, type PreferenceFlag } from "@/lib/profile/onboarding-state";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import Notice from "@/components/ui/Notice";
@@ -18,10 +21,12 @@ const DIET_LABELS: Record<string, string> = {
   no_eggs: "No eggs", no_soy: "No soy", no_peanuts: "No peanuts", low_fodmap: "Low FODMAP",
 };
 
-export function DietStyleCard() {
+type Flags = readonly PreferenceFlag[];
+export function DietStyleCard({ onRulesChanged }: { onRulesChanged?: () => void }) {
   const [ui, setUi] = useState<{ state: DietState | null; draft: PreferenceFlag[] | null; confirming: boolean; saving: boolean; error: string | null; attempt: number }>({
     state: null, draft: null, confirming: false, saving: false, error: null, attempt: 0,
   });
+  const [rules, setRules] = useState<{ left?: RulesLeft; unsaved?: { was: Flags; now: Flags } }>({});
   const feedback = useActionFeedback();
   useEffect(() => {
     let active = true;
@@ -32,6 +37,12 @@ export function DietStyleCard() {
 
   const { state, draft, confirming, saving, error } = ui;
   const flags = state?.dietPrefs?.flags ?? [], visible = flags.filter((f) => DIET_LABELS[f]), chosen = draft ?? [];
+  /** The diet is saved, and now the food rules follow it. A second try only asks: somebody can have added the rule again since. */
+  async function followDiet(was: Flags, now: Flags, again = false) {
+    const done = await settleDietRules(was, now, again);
+    setRules(!done ? {} : done.constraintsSaved ? { left: done.left } : { unsaved: { was, now } });
+    if (done?.constraintsSaved) onRulesChanged?.();
+  }
   async function save() {
     if (!state || saving) return;
     setUi((u) => ({ ...u, saving: true, error: null }));
@@ -39,12 +50,13 @@ export function DietStyleCard() {
     const failureMessage = (c: unknown) => (c instanceof Error ? c.message : "Could not save diet settings.");
     await feedback.run(async () => {
       const next = await saveDiet(chosen, state.rev); savedRev = next.rev;
-      setUi((u) => ({ ...u, state: next, draft: null, confirming: false })); return next;
+      setUi((u) => ({ ...u, state: next, draft: null, confirming: false }));
+      await followDiet(prev, chosen); return next;
     }, {
       kind: "change", successMessage: "Diet style changed.", failureMessage,
       undo: { action: () => {
         setUi((u) => ({ ...u, saving: true }));
-        void feedback.run(async () => { const restored = await saveDiet(prev, savedRev); setUi((u) => ({ ...u, state: restored })); return restored; },
+        void feedback.run(async () => { const restored = await saveDiet(prev, savedRev); setUi((u) => ({ ...u, state: restored })); await followDiet(chosen, prev); return restored; },
           { kind: "change", confirm: "notice", successMessage: "Diet style restored.", failureMessage }).finally(() => setUi((u) => ({ ...u, saving: false })));
       } },
     });
@@ -78,6 +90,9 @@ export function DietStyleCard() {
         </div>
       </>}
       {error && <Notice tone="error" title={error} />}
+      {rules.left && <StillBlocked key={rules.left.rev} left={rules.left} onChanged={onRulesChanged} onDone={() => setRules({})} />}
+      {rules.unsaved && <Notice tone="error" title={CONSTRAINT_SAVE_WARNING}
+        action={{ label: "Try again", onClick: () => { const { was, now } = rules.unsaved!; void followDiet(was, now, true); } }} />}
       <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
     </section>
   );
@@ -88,7 +103,7 @@ export default function AvoidsView() {
   return <>
     <AvoidImpact /><RuleReviewCard onCompleted={() => setRulesVersion((v) => v + 1)} />
     <div id={FOOD_SETTINGS_ID} tabIndex={-1} aria-label="Food settings" className="flex scroll-mt-4 flex-col gap-4 outline-none">
-      <div className="shell"><DietStyleCard /></div><AvoidRules key={rulesVersion} />
+      <div className="shell"><DietStyleCard onRulesChanged={() => setRulesVersion((v) => v + 1)} /></div><AvoidRules key={rulesVersion} />
     </div>
   </>;
 }
