@@ -172,10 +172,12 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
   },
   set_day_type: {
     prompt: { rank: 44, lines: [
-      "  set_day_type { date, stringArgs: [dayAs] } — makes one date a \"rest\" or a \"training\" day for the food:",
-      "    its calories and meal times follow. \"schedule\" puts the date back on their usual days. One action",
-      "    for each date. For \"every Sunday\" it is update_profile with trainingWeekdays. A planned workout",
-      "    stays on that day; to move it, use move_workout. Name no calories: the card has them.",
+      "  set_day_type { date, through, stringArgs: [dayAs] } — makes a date a \"rest\" or a \"training\" day for",
+      "    the food: its calories and meal times follow. \"schedule\" puts it back on their usual days. Always",
+      "    write the date, also for today, and through for the last of several days (\"rest until Friday\").",
+      "    For \"every Sunday\" it is update_profile with trainingWeekdays: 0 is Sunday, and it takes the place of",
+      "    all of them, so read get_targets first and send the others too. A planned workout stays on that day:",
+      "    move_workout moves it, and you cannot cancel it. Name no calories: the card has them.",
     ] },
     example: { rank: 94, lines: (ctx) => [
       '  User: "I am not training today, make it a rest day"',

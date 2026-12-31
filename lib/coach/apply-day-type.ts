@@ -1,5 +1,5 @@
 "use client";
-/** One date as a rest day or a training day, as the day type menu on Today sets it. The targets and the meal times of that date follow. */
+/** Dates as rest days or training days, as the day type menu on Today sets them. The targets and the meal times of a date follow. */
 import type { CoachAction } from "@/lib/coach/actions";
 import { dayLabel } from "@/lib/coach/actions/copy";
 import type { AlreadyDone, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
@@ -13,38 +13,65 @@ import type { DayType, StoredDay } from "@/lib/types";
 type Action = Extract<CoachAction, { kind: "set_day_type" }>;
 type Token = Extract<UndoToken, { kind: "set_day_type" }>;
 const ID = { rest: "rest", training: "training", schedule: "clear" } as const;
-const kcal = (n: number) => `${Math.round(n).toLocaleString("en-US")} kcal`;
+const kcal = (n: number) => `${Math.round(n).toLocaleString("en-US")} kcal`, grams = (n: number) => `${Math.round(n)} g`;
+const lockOf = (date: string) => loadStore().days[date]?.dayTypeOverride ?? null;
 const typeOf = (date: string, override: DayType | null): DayType => targetDayType(date, override ?? undefined, loadStore().settings);
 const named = (type: DayType) => (type === "rest" ? "rest day" : "training day");
+const listed = (all: readonly string[]) => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`);
+const them = (n: number) => (n === 1 ? "it" : "them");
 class Moved extends Error {}
 /** The day is looked at again right before the write: Today, or another phone, can have set it. */
 const still = (want: DayType | null) => (day: StoredDay | undefined) => { if ((day?.dayTypeOverride ?? null) !== want) throw new Moved(); };
 
-function targetsLine(date: string, before: DayType, after: DayType): string[] {
+function targetsLine(date: string, before: DayType, after: DayType, one: boolean): string[] {
   const { settings } = loadStore(), now = resolveTargets(after, settings, date)?.macros, then = resolveTargets(before, settings, date)?.macros;
   if (!now || !then) return [];
-  return Math.round(now.kcal) === Math.round(then.kcal) && Math.round(now.protein) === Math.round(then.protein) ? [`Your food targets stay ${kcal(now.kcal)}: they are the same on rest and training days.`]
-    : [`Your food for that day: ${kcal(now.kcal)} and ${Math.round(now.protein)} g protein. It was ${kcal(then.kcal)}.`];
+  const same = (keys: readonly ("kcal" | "protein" | "carbs" | "fat")[]) => keys.every((k) => Math.round(now[k]) === Math.round(then[k]));
+  if (same(["kcal", "protein", "carbs", "fat"])) return [`Your food targets stay ${kcal(now.kcal)}: they are the same on rest and training days.`];
+  const food = one ? "Your food for that day" : `Your food on a ${named(after)}`;
+  return same(["kcal", "protein"]) ? [`${food}: still ${kcal(now.kcal)} and ${grams(now.protein)} protein, with ${grams(now.carbs)} carbs and ${grams(now.fat)} fat.`]
+    : [`${food}: ${kcal(now.kcal)} and ${grams(now.protein)} protein. ${one ? "It was" : `On a ${named(before)} it is`} ${kcal(then.kcal)}.`];
 }
 
-export async function applyDayType({ date, dayAs, workout }: Action, account: AccountHandle): Promise<ApplyResult | AlreadyDone> {
-  const previous = loadStore().days[date]?.dayTypeOverride ?? null, before = typeOf(date, previous);
-  const choice = dayTypeChoices(before, date, previous !== null).find((c) => c.id === ID[dayAs])!;
-  const planned = workout ? [`${workout} is still on your training plan for that day. Ask me to move it, if you do not want it there.`] : [];
-  if (!dayTypeChoiceChanges(choice, before, previous !== null)) {
-    return { status: "applied", notices: [dayAs === "schedule" ? `${dayLabel(date)} follows your schedule already: it is a ${named(before)}.` : `${dayLabel(date)} is a ${named(before)} already. Nothing changed.`, ...planned] };
+export async function applyDayType({ dates, dayAs, workouts = [] }: Action, account: AccountHandle): Promise<ApplyResult | AlreadyDone> {
+  const one = dates.length === 1, done: Token["days"] = [], food = new Map<DayType, string[]>(), already: string[] = [], failed: string[] = [];
+  let moved = false;
+  for (const date of dates) {
+    const previous = lockOf(date), before = typeOf(date, previous), choice = dayTypeChoices(before, date, previous !== null).find((c) => c.id === ID[dayAs])!;
+    if (!dayTypeChoiceChanges(choice, before, previous !== null)) { already.push(date); continue; }
+    try { await savePlanDay(date, dayTypeChoicePatch(choice), { account, guard: still(previous) }); }
+    catch (e) { rethrowAccountChanged(e); moved ||= e instanceof Moved; failed.push(date); continue; }
+    done.push({ date, previous, written: choice.dayType });
+    const after = typeOf(date, choice.dayType);
+    if (after !== before && !food.has(after)) food.set(after, targetsLine(date, before, after, one));
   }
-  try { await savePlanDay(date, dayTypeChoicePatch(choice), { account, guard: still(previous) }); }
-  catch (e) {
-    rethrowAccountChanged(e);
-    return { status: "failed", reason: e instanceof Moved ? "That day changed just now, so I left it alone. Look at it and ask me again." : "That did not save, so nothing changed. Try again." };
+  const days = (all: readonly string[]) => listed(all.map(dayLabel)), stays = workouts.filter((w) => !failed.includes(w.date)), n = stays.length;
+  const planned = n ? [`${one ? stays[0].name : listed(stays.map((w) => `${w.name} (${dayLabel(w.date)})`))} ${n === 1 ? "is" : "are"} still on your training plan${one ? " for that day" : ""}. Ask me to move ${them(n)}, if you do not want ${them(n)} there.`] : [];
+  if (!done.length && failed.length) {
+    return { status: "failed", reason: moved ? `${one ? "That day" : days(failed)} changed just now, so I left ${them(failed.length)} alone. Look at ${them(failed.length)} and ask me again.` : "That did not save, so nothing changed. Try again." };
   }
-  const after = typeOf(date, choice.dayType), said = dayAs === "schedule" ? [`On your schedule it is a ${named(after)}.`] : [];
-  return { status: "applied", token: { kind: "set_day_type", date, previous, written: choice.dayType }, notices: [...said, ...(after === before ? [] : targetsLine(date, before, after)), ...planned] };
+  if (!done.length) {
+    const type = named(typeOf(dates[0], lockOf(dates[0])));
+    return { status: "applied", notices: [!one ? `These days are ${dayAs === "schedule" ? "on your schedule" : `${dayAs} days`} already. Nothing changed.`
+      : dayAs === "schedule" ? `${dayLabel(dates[0])} follows your schedule already: it is a ${type}.` : `${dayLabel(dates[0])} is a ${type} already. Nothing changed.`, ...planned] };
+  }
+  return { status: "applied", token: { kind: "set_day_type", days: done }, notices: [
+    ...(one && dayAs === "schedule" ? [`On your schedule it is a ${named(typeOf(dates[0], null))}.`] : []),
+    ...(already.length ? [`${days(already)} ${already.length === 1 ? "was" : "were"} like that already.`] : []),
+    ...(failed.length ? [`${days(failed)} did not change. Look at ${them(failed.length)} and ask me again.`] : []),
+    ...[...food.values()].flat(), ...planned,
+  ] };
 }
 
-export async function undoDayType({ date, previous, written }: Token, account: AccountHandle): Promise<UndoOutcome> {
-  if ((loadStore().days[date]?.dayTypeOverride ?? null) === previous) return { already: true };
-  try { await savePlanDay(date, { dayTypeOverride: previous }, { account, guard: still(written) }); }
-  catch (e) { throw e instanceof Moved ? new Error(`${dayLabel(date)} changed since, so Undo left it alone.`) : e; }
+export async function undoDayType({ days }: Token, account: AccountHandle): Promise<UndoOutcome> {
+  const open = days.filter((d) => lockOf(d.date) !== d.previous), left: string[] = [];
+  if (!open.length) return { already: true };
+  for (const { date, previous, written } of open) {
+    try { await savePlanDay(date, { dayTypeOverride: previous }, { account, guard: still(written) }); }
+    catch (e) { if (!(e instanceof Moved)) throw e; left.push(dayLabel(date)); }
+  }
+  if (!left.length) return undefined;
+  const note = `${listed(left)} changed since, so Undo left ${them(left.length)} alone.`;
+  if (left.length === open.length) throw new Error(note);
+  return { note };
 }

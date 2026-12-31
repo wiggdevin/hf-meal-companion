@@ -645,9 +645,16 @@
       "actions": [
         {
           "kind": "set_day_type",
-          "date": "2026-09-21",
+          "dates": [
+            "2026-09-21"
+          ],
           "dayAs": "rest",
-          "workout": "Upper Body",
+          "workouts": [
+            {
+              "date": "2026-09-21",
+              "name": "Upper Body"
+            }
+          ],
           "actionId": "g1",
           "flagged": []
         }
@@ -658,13 +665,23 @@
       "actions": [
         {
           "kind": "set_day_type",
-          "date": "2026-09-21",
+          "dates": [
+            "2026-09-21",
+            "2026-09-22",
+            "2026-09-23"
+          ],
           "dayAs": "schedule",
           "actionId": "g1",
           "flagged": []
         }
       ],
       "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "Which day do you mean? I changed nothing yet."
+      ]
     },
     {
       "actions": [
@@ -1485,15 +1502,20 @@
       },
       {
         "kind": "set_day_type",
-        "date": "2026-09-21",
+        "dates": [
+          "2026-09-21"
+        ],
         "dayAs": "rest",
-        "workout": "Upper Body",
         "actionId": "g29",
         "flagged": []
       },
       {
         "kind": "set_day_type",
-        "date": "2026-09-21",
+        "dates": [
+          "2026-09-21",
+          "2026-09-22",
+          "2026-09-23"
+        ],
         "dayAs": "schedule",
         "actionId": "g30",
         "flagged": []
@@ -1694,6 +1716,7 @@
       "I could not find \"mystery\" — what should I log it as?",
       "I could not find that entry — which one do you mean?",
       "I could not find \"mystery\" — what should I log it as?",
+      "Which day do you mean? I changed nothing yet.",
       "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?",
       "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull.",
       "How long did Leg day take? Then I log it.",

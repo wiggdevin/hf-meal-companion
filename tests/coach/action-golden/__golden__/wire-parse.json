@@ -406,7 +406,7 @@
     "ok": true,
     "data": {
       "kind": "set_day_type",
-      "date": "2026-09-18",
+      "date": "2026-09-21",
       "dayAs": "rest"
     }
   },
@@ -414,7 +414,15 @@
     "ok": true,
     "data": {
       "kind": "set_day_type",
-      "date": "2026-09-18",
+      "date": "2026-09-21",
+      "through": "2026-09-23",
+      "dayAs": "training"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_day_type",
       "dayAs": "schedule"
     }
   },
