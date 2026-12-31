@@ -11,7 +11,7 @@ const INTENT_CRITERIA = {
   use_shopping_list: "Turn \"use my shopping list\" on or off, so meals favor list and pantry foods.",
   update_profile: "Change body, activity, goal, or dietary profile data.",
   set_targets: "Change calorie or macro targets directly.",
-  show_chart: "Show or graph weight progress, today's macros, or calories, protein, carbs, fat or macros over recent days, weeks or a month.",
+  show_chart: "Show or graph weight progress, today's macros, or calories, protein, carbs, fat, macros, sleep, steps, water or training over recent days, weeks or a month.",
   question: "Ask for information or an explanation without requesting a change.",
   other: "Anything that does not fit another intent.",
 } as const;

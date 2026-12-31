@@ -126,6 +126,15 @@ describe("chart block", () => {
       fireEvent.click(role("button", "Fat"));
       expect(txt("No logged days for fat yet.")).toBeTruthy();
     });
+    it("clears the picked day on every macro button, in the same line that is read aloud", () => {
+      const m = draw(trend()), said = () => m.querySelector("[aria-live]")!, line = said();
+      for (const macro of ["Protein", "Fat"]) {
+        fireEvent.click(role("button", "Previous day"));
+        expect(said().textContent).toContain("Sat Sep 19");
+        fireEvent.click(role("button", macro));
+        expect([said().textContent?.startsWith("Average"), said() === line]).toEqual([true, true]);
+      }
+    });
     it("handles partial legends and weekly means past fourteen days", () => {
       const p = draw(trend({ partial: true, series: [
         { label: "Protein", points: [{ x: dates[0], y: 80 }, { x: dates[1], y: 90.8, partial: true }, { x: dates[2], y: 100 }] },
