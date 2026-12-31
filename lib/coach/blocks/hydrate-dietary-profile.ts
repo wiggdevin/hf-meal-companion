@@ -43,7 +43,7 @@ export function hydrateNamedAllergies(id: string, keys: readonly string[], unpro
 
 /** "I don't eat pork or eggs": one card, and one tap for all of it. */
 export function hydrateLeaveOut(id: string, names: readonly string[]): DietaryProfileProposalBlockV1 {
-  const called = names.map((name) => name === "egg" ? "eggs" : ruleLabel(name).toLowerCase()), each = called.flatMap((name) => name === "pork" ? ["pork", "bacon", "ham"] : [name]);
+  const called = names.map((name) => name === "egg" || name === "peanut" ? `${name}s` : ruleLabel(name).toLowerCase()), each = called.flatMap((name) => name === "pork" ? ["pork", "bacon", "ham"] : [name]);
   return {
     kind: "dietary_profile_proposal", v: 1, id, profileId: LEAVE_OUT_PROFILE_ID, label: `Leave out ${listed(called, "and")}`,
     do: [`Show “Not verified” on food that I cannot check for ${listed(called, "or")}, and keep it out of your plan.`],

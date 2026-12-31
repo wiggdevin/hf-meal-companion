@@ -77,6 +77,11 @@ const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 ||
 /** Does it bring one? That card has a Confirm of its own, and is no action. */
 export const proposes = async ({ profileInstances, profile }: Pick<TurnKit, "profileInstances" | "profile">, text: string): Promise<boolean> =>
   mayPropose(text) && validatedBlocks(await proposalBlock(profileInstances, profile?.avoid_allergens ?? [], text, () => "card").catch(() => null)).length > 0;
+/** The model hears of the card for pork, eggs and so on only when it comes: told always, it promises one for "I won't eat pork" and saves nothing. */
+export const leaveOutLines = async ({ profileInstances, profile }: Pick<TurnKit, "profileInstances" | "profile">, text: string): Promise<string[]> => {
+  const card = leavesOut(text).length ? await proposalBlock(profileInstances, profile?.avoid_allergens ?? [], text, () => "card").catch(() => null) : null;
+  return card?.kind === "dietary_profile_proposal" && card.profileId === LEAVE_OUT_PROFILE_ID ? [`CARD: the app puts a card under your reply: "${card.label}". Write no add_to_avoid for that food. Say that they can tap the card, and not that it is saved.`] : [];
+};
 
 async function proposalBlock(instances: readonly ProfileInstance[], allergens: readonly string[], message: string, newId: () => string): Promise<UiBlock | null> {
   const [{ proposeProfileFromMessage }, hydrate] = await Promise.all([

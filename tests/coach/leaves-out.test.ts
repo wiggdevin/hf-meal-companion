@@ -7,7 +7,7 @@ import { localAvoidCommand } from "@/lib/profile/local-avoid-command";
 import { foodHit } from "@/tests/coach/_w4c3_reply_harness";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { leavesOut, newLeavesOut } from "@/lib/server/coach-turn/leaves-out";
-import { CHECK_THE_CARD } from "@/lib/server/coach-turn/reply";
+import { CHECK_THE_CARD, leaveOutLines } from "@/lib/server/coach-turn/reply";
 import { BELONGS_IN_RULES } from "@/lib/coach/learn";
 import { emptyPorts, finalStep, makeDb, modelSteps, msgWrites, noClassify, stubCoachEnv, turnReq, uid, type Row } from "./_w4c3_turn_harness";
 
@@ -22,10 +22,20 @@ describe("what somebody leaves out", () => {
     // The rest of the sentence.
     ["What can I eat if I don't eat eggs?", ["egg"]], ["I don't eat eggs, what can I have?", ["egg"]], ["I don't eat dairy because it is bad for the planet", ["dairy"]], ["I don't eat eggs and I want to lose weight", ["egg"]],
     ["I don't eat pork for religious reasons", ["pork"]], ["I don't eat beef or pork, I eat chicken and fish", ["beef", "pork"]], ["I don't eat fish, I hate the smell", ["fish"]], ["My son and I don't eat pork", ["pork"]],
+    // The same rule in other words.
+    ["I won't eat pork", ["pork"]], ["dont eat pork", ["pork"]], ["I haven't eaten pork in years", ["pork"]], ["I'm not allowed to eat pork", ["pork"]], ["I don't eat pork these days", ["pork"]], ["I'm dairy free", ["dairy"]], ["I gave up dairy years ago", ["dairy"]],
+    ["No pork, no beef", ["pork", "beef"]], ["I don't eat pork and I don't eat beef", ["pork", "beef"]], ["Avoid pork, shellfish, and eggs", ["pork", "shellfish", "egg"]], ["I'm on keto and I don't eat fish", ["fish"]], ["I don't eat pork or drink alcohol", ["pork"]],
+    // Another food that they do eat.
+    ["I don't eat pork, only beef and fish", ["pork"]], ["I don't eat pork. Eggs and fish.", ["pork"]], ["I don't eat pork. Beef, or chicken?", ["pork"]], ["I don't eat nuts but peanuts are fine", ["tree-nut"]], ["I don't eat seafood but fish is fine", ["shellfish"]],
+    ["I don't eat pork but salmon is fine", ["pork"]], ["I don't eat dairy, I drink oat milk", ["dairy"]], ["I don't eat pork, only turkey bacon", ["pork"]], ["I don't eat gluten, are oats ok?", ["gluten"]],
   ])("of %s", (text, names) => expect(leavesOut(text)).toEqual(names));
   it.each(["I don't eat eggs every day", "I don't eat pork at lunch", "I don't eat eggs on weekdays", "I can't eat eggs today", "I don't have eggs left", "I don't eat enough fish", "I don't eat much pork", "I gave up beef for lent",
     // A part of it is fine, so the whole of it is no rule.
-    "I don't eat pork but bacon is okay", "I don't eat fish but shrimp is fine", "I don't eat nuts except cashews", "I don't eat pork. Bacon is fine though.", "I don't eat eggs, only the whites", "I don't eat cooked fish",
+    "I don't eat pork but bacon is okay", "I don't eat fish but shrimp is fine", "I don't eat nuts except cashews", "I don't eat pork. Bacon is fine though.", "I don't eat eggs, only the whites", "I don't eat cooked fish", "I don't eat fish. I love salmon though", "I don't eat dairy but feta is fine", "I don't eat dairy. I eat yogurt every day", "I don't eat dairy (except butter)", "I don't eat eggs but mayo is ok",
+    // For now, or none of it is there.
+    "I can't have dairy this week", "I'm avoiding gluten this week", "I can't eat fish, there is none left", "I don't eat eggs with yolk",
+    // They ask, or never said it.
+    "Should I avoid gluten?", "Would it help if I cut out dairy?", "What if I don't eat fish?", "I never said I don't eat pork", "It's not true that I don't eat pork", "My wife says \"I don't eat fish\"",
     // Somebody else, a question, another food.
     "My wife doesn't eat pork", "Why don't I eat pork?", "I don't think I eat enough eggs", "I don't eat pork chops", "I don't eat peanut butter", "I don't eat mushrooms", "I don't eat red meat", "I skipped the eggs", "Add pork to my shopping list",
     // An allergy has a card of its own.
@@ -66,6 +76,12 @@ describe("the card", () => {
     expect((await turn("I want to build muscle and I don't eat pork")).cards).toEqual([["leave_out", "contains_ingredient:pork"]]);
     const more = await turn("I don't eat pork or mushrooms");
     expect(more.cards).toHaveLength(1); expect(more.content).toContain(CHECK_THE_CARD); expect(more.content).not.toContain(BELONGS_IN_RULES);
+  });
+  it("is told to the model only when it comes", async () => {
+    const lines = async (text: string, profile: Row = {}) => (await leaveOutLines({ profileInstances: [], profile: { avoid_allergens: [], ...profile } } as never, text)).join();
+    expect(await lines("I don't eat pork or eggs")).toContain('"Leave out pork and eggs"');
+    expect(await lines("I don't eat pork but bacon is okay")).toBe(""); expect(await lines("I don't eat eggs", { avoid_allergens: ["egg"] })).toBe("");
+    expect(await lines("I'm vegan, I don't eat eggs")).toBe(""); expect(await lines("I'm allergic to kiwi. I don't eat pork.")).toBe("");
   });
   it("leaves the card of a diet, of an allergy and of a taste as it was", async () => {
     expect((await turn("I'm vegan, I don't eat eggs")).cards[0][0]).toBe("vegan");
