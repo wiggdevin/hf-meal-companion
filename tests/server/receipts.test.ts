@@ -105,7 +105,7 @@ describe("saving a receipt", () => {
     const { created, receipt } = await saveReceipt(ME, body() as never, NOW);
     expect(created).toBe(true); expect(receipt).toMatchObject({ receiptId: ID, saved: 4, removed: false, level: { foods: 3 } });
     expect(receipt.level!.percent).toBeLessThan(0);
-    expect(mocks.rpc.mock.calls[0][0]).toBe("shopping_receipt_record");
+    expect(mocks.rpc.mock.calls[0][0]).toBe("shopping_receipt_save");
     expect(sent()).toMatchObject({ p_user_id: ME, p_receipt_id: ID, p_store_name: "Aldi", p_chain: "Aldi", p_region: "IL", p_currency: "USD", p_observed_at: "2026-12-30T12:00:00Z" });
     expect(sent().p_lines).toEqual([
       { food_key: "name:bananas", name: "Bananas", basis: "per_weight", amount: 0.44, quantity: 1, unit: "lb", grams_per_unit: 453.59237, average_key: "APU0000711211", average_ratio: expect.any(Number) },
@@ -168,12 +168,12 @@ describe("the routes", () => {
   });
   it("list what the account has, newest first, also while the flag is off", async () => {
     vi.stubEnv("RECEIPT_SCAN_ENABLED", "");
-    const other = repeatUuid("2"), saved = (receipt_id: string, store_name: string, day: string) => ({ receipt_id, store_name, observed_at: `${day}T12:00:00+00:00` });
+    const other = repeatUuid("2"), saved = (receipt_id: string, store_name: string, day: string) => ({ receipt_id, store_name, observed_at: `${day}T12:00:00+00:00`, shared: store_name === "Lidl" });
     const rows = [saved(ID, "Aldi", "2026-12-01"), saved(other, "Lidl", "2026-12-30"), saved(ID, "Aldi", "2026-12-01")], asked = vi.fn();
     const query: Record<string, unknown> = { range: async () => ({ data: rows, error: null }) };
     for (const op of ["select", "eq", "is", "order"]) query[op] = (...args: unknown[]) => { asked(op, ...args); return query; };
     mocks.signedIn.mockResolvedValue({ userId: ME, client: { from: () => query } });
-    expect(await expectJson(await GET(new Request(url)), 200)).toEqual({ receipts: [{ receiptId: other, store: "Lidl", date: "2026-12-30", foods: 1 }, { receiptId: ID, store: "Aldi", date: "2026-12-01", foods: 2 }] });
+    expect(await expectJson(await GET(new Request(url)), 200)).toEqual({ receipts: [{ receiptId: other, store: "Lidl", date: "2026-12-30", foods: 1, shared: true }, { receiptId: ID, store: "Aldi", date: "2026-12-01", foods: 2, shared: false }] });
     expect(asked.mock.calls).toEqual(expect.arrayContaining([["eq", "user_id", ME], ["eq", "source", "receipt"], ["is", "deleted_at", null]]));
     query.range = async () => ({ data: null, error: { message: "no such column" } });
     await expect(listReceipts({ from: () => query } as never, ME)).rejects.toMatchObject({ status: 503 });

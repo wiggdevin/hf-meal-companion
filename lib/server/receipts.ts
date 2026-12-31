@@ -15,6 +15,7 @@ import { HttpError } from "@/lib/server/auth";
 import { deleteMedia, ownedObjectKey, type fetchOwnedObject } from "@/lib/server/media";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { dbResult, readStrippedPhoto, throwModelError, unavailable } from "@/lib/server/plan-shopping-shared";
+import { sharedPricesEnabled } from "@/lib/server/shared-prices";
 import type { AveragePrices } from "@/lib/shopping/average/estimate";
 import raw from "@/lib/shopping/average/prices.json";
 import { chainOf } from "@/lib/shopping/chains";
@@ -82,6 +83,8 @@ export async function draftReceipt(
 export const ReceiptBody = z.strictObject({
   receiptId: z.uuid(), store: z.string().trim().min(1).max(120), state: z.string().length(2).nullable(),
   date: z.string().regex(DAY), today: z.string().regex(DAY).optional(),
+  /** The person said that these prices may count for others. Left out is no. */
+  share: z.boolean().optional(),
   lines: z.array(z.strictObject({
     name: z.string().trim().min(1).max(160), paid: z.number().positive().max(500), count: z.number().int().min(1).max(99),
     size: z.number().positive().max(100_000), unit: z.enum(RECEIPT_UNITS), weighed: z.boolean(),
@@ -89,11 +92,11 @@ export const ReceiptBody = z.strictObject({
 });
 export type ReceiptInput = z.infer<typeof ReceiptBody>;
 /** `level`: how far the prices are from the US average, or null when too few of the foods have one. */
-export type ReceiptSaved = { receiptId: string; saved: number; removed: boolean; level: { percent: number; foods: number } | null };
+export type ReceiptSaved = { receiptId: string; saved: number; removed: boolean; shared: boolean; level: { percent: number; foods: number } | null };
 
 const fail = (e: unknown): never => unavailable("receipts_unavailable_now", "Your receipt couldn’t be saved. Try again shortly.", e);
 export async function saveReceipt(userId: string, input: ReceiptInput, now = new Date()): Promise<{ created: boolean; receipt: ReceiptSaved }> {
-  const { receiptId, today, ...said } = input;
+  const { receiptId, today, share, ...said } = input;
   const day = receiptDay(said.date, dayOf(today, now)), store = storeName(said.store);
   if (!day) throw new HttpError(400, "bad_request", "Check the date of the receipt.");
   if (!store) throw new HttpError(400, "bad_request", "Say which store it was.");
@@ -103,25 +106,27 @@ export async function saveReceipt(userId: string, input: ReceiptInput, now = new
     return name && price.amount > 0 && price.amount <= 100_000 ? [{ name, price, against: againstAverage({ ...line, name }, PRICES) }] : [];
   });
   if (lines.length === 0) throw new HttpError(400, "bad_request", "There is no food on this receipt.");
-  const data = await dbResult(adminClient().rpc("shopping_receipt_record", {
+  const data = await dbResult(adminClient().rpc("shopping_receipt_save", {
     p_user_id: userId, p_receipt_id: receiptId, p_fingerprint: createFingerprint(said), p_store_name: store, p_chain: chainOf(store),
     p_region: stateCode(said.state), p_currency: "USD", p_observed_at: `${day}T12:00:00Z`,
     p_lines: lines.map(({ name, price, against }) => ({ food_key: quoteKeyForLine({ identity: null, name }), name, ...price,
       grams_per_unit: quoteGramsPerUnit(price), average_key: against?.key ?? null, average_ratio: against?.ratio ?? null })),
-  }), fail) as { status?: string; saved?: number; removed?: boolean } | null;
+    // A repeat can stop sharing, and never start it again. While sharing is not on offer, a yes is no answer.
+    p_shared: share !== true ? false : sharedPricesEnabled() ? true : null,
+  }), fail) as { status?: string; saved?: number; removed?: boolean; shared?: boolean } | null;
   if (data?.status === "idempotency_conflict") throw new HttpError(409, "idempotency_conflict", "This receipt was already saved with other lines.");
   if (!data || (data.status !== "created" && data.status !== "existing")) return fail(new Error("unexpected receipt answer"));
   const level = receiptLevel(lines.flatMap(({ against }) => against ?? []));
-  return { created: data.status === "created", receipt: { receiptId, saved: Number(data.saved), removed: data.removed === true, level } };
+  return { created: data.status === "created", receipt: { receiptId, saved: Number(data.saved), removed: data.removed === true, shared: data.shared === true, level } };
 }
-export type ReceiptKept = { receiptId: string; store: string; date: string; foods: number };
+export type ReceiptKept = { receiptId: string; store: string; date: string; foods: number; shared: boolean };
 /** The receipts that the account has, newest first, so that each one can be removed. */
 export async function listReceipts(client: SupabaseClient, userId: string): Promise<ReceiptKept[]> {
-  const rows = await fetchAllRows<{ receipt_id: string; store_name: string; observed_at: string }>((from, to) => client.from("user_price_quotes")
-    .select("receipt_id,store_name,observed_at").eq("user_id", userId).eq("source", "receipt").is("deleted_at", null).order("id").range(from, to)).catch(fail);
+  const rows = await fetchAllRows<{ receipt_id: string; store_name: string; observed_at: string; shared: boolean }>((from, to) => client.from("user_price_quotes")
+    .select("receipt_id,store_name,observed_at,shared").eq("user_id", userId).eq("source", "receipt").is("deleted_at", null).order("id").range(from, to)).catch(fail);
   const found = new Map<string, ReceiptKept>();
-  for (const { receipt_id: receiptId, store_name: store, observed_at: at } of rows) {
-    found.set(receiptId, { receiptId, store, date: new Date(at).toISOString().slice(0, 10), foods: (found.get(receiptId)?.foods ?? 0) + 1 });
+  for (const { receipt_id: receiptId, store_name: store, observed_at: at, shared } of rows) {
+    found.set(receiptId, { receiptId, store, date: new Date(at).toISOString().slice(0, 10), foods: (found.get(receiptId)?.foods ?? 0) + 1, shared });
   }
   return [...found.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
