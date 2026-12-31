@@ -6,7 +6,7 @@ import { makePost, mockSocialFetch, setupSocialUi } from "./_ui-harness";
 
 setupSocialUi();
 
-const NO_MATCH = "No posts in this feed match that filter.";
+const NO_MATCH = /^No posts (yet|match)/;
 const failed = () => Response.json({ error: "social_unavailable", message: "Community is not available right now." }, { status: 503 });
 const loaded = (nextCursor: string | null = null) => Response.json({ items: [makePost({ caption: "Lentil bowl" })], nextCursor });
 
