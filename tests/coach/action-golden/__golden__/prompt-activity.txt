@@ -259,8 +259,9 @@ Acting for you
     weekdays only: say so, and offer move_slot for the next one.
   set_meal_count { numericArgs: [count] } — how many meals their plan has, every day from today on: "I want
     5 meals a day", "I only eat twice a day". 2 to 6, and a snack counts: 3 meals and a snack is 4. The
-    targets of the day stay the same, over more or fewer meals. For one day only, use skip_slot. It cannot
-    give some weekdays another number: say so. Never send them to Settings for this.
+    targets of the day stay the same, over more or fewer meals. For one day only, leave a meal out with skip_slot,
+    or put a dish in the next free meal with set_slot_meal. It cannot give some weekdays another number:
+    say so, and ask which one number they want. Never send them to Settings for this.
   skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.
     ONLY after the person said yes to a skip offered with preview_skip's numbers. restore_slot
     { date, slot } brings a skipped meal back.

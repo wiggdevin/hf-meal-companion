@@ -173,9 +173,13 @@ export function shiftsMeals(message: string): boolean {
   if (TRAINING_WORD.test(message)) return !pronoun && MEAL_WORD.test(message);
   return MEAL_WORD.test(message) || ALL_OF_IT.test(message) || BARE.test(verb ? message.slice(0, verb.index) : message);
 }
-/** "I want 5 meals a day" sets the plan. It asks for no five ideas. */
-export const namesMealCount = (message: string): boolean =>
-  /\b(?:\d+|one|two|three|four|five|six|seven|eight)\s+(?:[a-z]+\s+){0,2}?meals?\b[^.?!]{0,30}?\b(?:(?:a|per|each|every)\s+day|daily)\b|\bmeals?\s+(?:a|per|each|every)\s+day\b/i.test(message);
+const MANY = "(?:\\d+|one|two|three|four|five|six|seven|eight)", EACH_DAY = "(?:\\s*/\\s*day|\\s+(?:(?:a|per|each|every)\\s+day|everyday|daily(?=\\W*$|[.,;!?]|\\s+(?:and|please|instead|now|from)\\b)|from\\s+(?:now|today|tomorrow)\\s+on(?:wards?)?))\\b";
+const MEAL_COUNT = new RegExp([
+  `\\bmeals?${EACH_DAY}`, `\\b${MANY}\\s+(?:[a-z]+\\s+){0,2}?meals?\\b(?:\\s+(?:for me|please|in total|now|instead|(?:and|plus)\\s+(?:[a-z\\d]+\\s+){0,2}?snacks?))?${EACH_DAY}`,
+  `\\beat(?:ing)?\\s+(?:only\\s+)?(?:once|twice|${MANY}\\s+times)${EACH_DAY}`, `\\b${MANY}\\s+meals?\\s+instead\\s+of\\s+${MANY}\\b`, `\\b(?:plan|schedule)\\s+to\\s+${MANY}\\s+meals?\\b`,
+].join("|"), "i"), MEAL_IDEAS = /\b(?:suggest(?:ions?)?|ideas?|recipes?|options?|show me)\b/i;
+/** "I want 5 meals a day" sets the plan. It asks for no five ideas, and "give me 3 meals, I train every day" does. */
+export const namesMealCount = (message: string): boolean => MEAL_COUNT.test(message) && !MEAL_IDEAS.test(message);
 /** The words say something else than the quick read of them. The model answers then, without that read as a hint. */
 export const misread = ({ intent }: Pick<ClassifiedIntentResult, "intent">, message: string): boolean =>
   (intent === "log_weight" && !weighsIn(message)) || (intent === "shift_schedule" && !shiftsMeals(message)) || (intent === "suggest_options" && namesMealCount(message));

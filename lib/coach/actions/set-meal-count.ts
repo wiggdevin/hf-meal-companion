@@ -9,7 +9,8 @@ import { MEAL_SLOT_IDS } from "@/lib/coach/types";
 export const FEWEST_MEALS = 2, MOST_MEALS = MEAL_SLOT_IDS.length;
 const ANY = 99;
 type Types = {
-  kind: "set_meal_count"; input: { kind: "set_meal_count"; count: number };
+  /** `other` is a second number in the same answer. */
+  kind: "set_meal_count"; input: { kind: "set_meal_count"; count: number; other?: number };
   action: GroundedBase & { kind: "set_meal_count"; count: number };
   /** `previous` is null when the app chose the number from the calorie target. */
   token: { kind: "set_meal_count"; previous: number | null; written: number };
@@ -17,21 +18,26 @@ type Types = {
 
 export const setMealCount: ActionSpec<Types> = {
   kind: "set_meal_count",
-  input: z.object({ kind: z.literal("set_meal_count"), count: z.number().int().min(1).max(ANY) }),
+  input: z.object({ kind: z.literal("set_meal_count"), count: z.number().int().min(1).max(ANY), other: z.number().optional() }),
   wire: {
     named: [], numbers: ["count"], fields: { count: z.number().int().min(0).max(ANY) },
     // The date that every action gets is not for this one.
     candidate: ({ kind, count }) => (count === undefined ? null : { kind, count }),
   },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("set_meal_count"), count: z.number().int().min(FEWEST_MEALS).max(MOST_MEALS) }),
-  ground: async (value) => value.count < FEWEST_MEALS || value.count > MOST_MEALS
-    ? clarify(`Your plan can have ${FEWEST_MEALS} to ${MOST_MEALS} meals a day, so nothing changed. Which number do you want?`) : passThrough(value),
+  ground: async ({ other, ...value }) => other !== undefined
+    ? clarify(`Every day of your plan has the same number of meals, so nothing changed. Which one do you want, ${other} or ${value.count}?`)
+    : value.count < FEWEST_MEALS || value.count > MOST_MEALS
+      ? clarify(`Your plan can have ${FEWEST_MEALS} to ${MOST_MEALS} meals a day, so nothing changed. Which number do you want?`) : passThrough(value),
   history: (a) => ` ${a.count} every day`,
   card: { title: (a) => `Set ${a.count} meals a day`, pending: (a) => `Setting ${a.count} meals a day` },
 };
 
-/** "5 meals a day, the last at 8": meal 5 gets its time once it is there. The last number wins. `marksFirst` still goes before it: they ate the meals of the old plan. */
-export const countFirst = <A extends { kind: string }>(actions: readonly A[]): A[] => {
-  const counts = actions.filter((a) => a.kind === setMealCount.kind);
-  return counts.length ? [...counts.slice(-1), ...actions.filter((a) => a.kind !== setMealCount.kind)] : [...actions];
+/** "5 meals a day, the last at 8": meal 5 gets its time once it is there. `marksFirst` still goes before it: they ate the meals of the old plan.
+ *  "3 on weekdays and 5 at the weekend" are two numbers, and the plan has one: then none is used, and the coach asks. */
+export const countFirst = <A extends { kind: string; count?: unknown }>(actions: readonly A[]): A[] => {
+  const counts = actions.filter((a) => a.kind === setMealCount.kind), last = counts.at(-1);
+  if (!last) return [...actions];
+  const other = counts.find((a) => a.count !== last.count)?.count;
+  return [other === undefined ? last : { ...last, other }, ...actions.filter((a) => a.kind !== setMealCount.kind)];
 };

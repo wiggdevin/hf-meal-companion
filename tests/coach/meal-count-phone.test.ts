@@ -19,10 +19,12 @@ import { makeReadyStore } from "@/tests/today/_fixtures";
 import { STAMP } from "./fixtures/rules-stamp";
 
 vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
+const recipes = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/recipes/accepted-client", () => ({ loadAcceptedRecipeSelections: recipes }));
 vi.mock("@/lib/coach/undo-client", async (o) => ({ ...(await o<object>()), startRecording: vi.fn() }));
 
 const [A, B] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"], DATE = "2026-12-13", NOW = new Date(`${DATE}T09:00:00Z`);
-const FOUR = ["08:00", "11:30", "15:00", "18:30"], FIVE = ["07:30", "10:30", "13:30", "16:30", "19:30"], NOW_FIVE = "Your meals are at 07:30, 10:30, 13:30, 16:30 and 19:30 now.";
+const FOUR = ["08:00", "11:30", "15:00", "18:30"], FIVE = ["07:30", "10:30", "13:30", "16:30", "19:30"], NOW_FIVE = "Your usual meal times are 07:30, 10:30, 13:30, 16:30 and 19:30 now.", NOW_THREE = "Your usual meal times are 08:00, 12:30 and 18:30 now.";
 let h: ReturnType<typeof bindAccount>;
 const card = (fields: object) => ({ actionId: crypto.randomUUID(), flagged: [], ...fields }) as unknown as CoachAction;
 const action = (count: number) => card({ kind: "set_meal_count", count });
@@ -37,6 +39,7 @@ const lastSaved = async () => (await allOps(h)).at(-1);
 const plan = async (date: string, slot: string, name: string) => saveItemOverride(date, slot as never,
   { baseMealId: null, title: name, components: resolveDay(loadStore(), date).slots[0].components });
 beforeEach(async () => {
+  recipes.mockReset().mockResolvedValue([]);
   localStorage.clear(); __resetStoreCache(); resetApplyState(); h = await resetTestAccount(A); globalThis.indexedDB = new IDBFactory();
   saveStore(makeReadyStore([F.eggs, F.oats, F.tuna, F.rice, F.banana, F.oliveOil])); settings({ mealsPerDay: 4, slotTimes: {}, shiftMinutes: 0 });
 });
@@ -75,19 +78,42 @@ describe("the number of meals", () => {
 });
 
 describe("what the card says with it", () => {
-  it("names the days that keep a meal of their own", async () => {
+  it("names the days that keep a meal of their own, with its time", async () => {
     await plan(DATE, "meal-4", "Salmon bowl"); await plan("2026-12-14", "meal-4", "Tuna pasta");
-    const said = await notices(3);
-    expect(said).toEqual(["Your meals are at 08:00, 12:30 and 18:30 now.", "Today keeps Meal 4 (Salmon bowl), because you changed that day.", "Tomorrow keeps Meal 4 (Tuna pasta), because you changed that day."]);
+    const said = await notices(3), at = shown()[3];
+    expect(said).toEqual([NOW_THREE, `Today keeps Meal 4 (Salmon bowl) at ${at}, because you changed that day.`, `Tomorrow keeps Meal 4 (Tuna pasta) at ${at}, because you changed that day.`]);
     expect(shown()).toHaveLength(4); expect(shown("2026-12-15")).toHaveLength(3);
   });
-  it("counts them when there are many", async () => {
-    for (const day of ["13", "14", "15", "16", "17"]) await plan(`2026-12-${day}`, "meal-4", "Salmon bowl");
-    expect((await notices(3)).slice(-1)).toEqual(["2 more meals that you changed stay on their days."]);
+  it("counts them when there are many, also after the first week", async () => {
+    for (const day of ["13", "14", "15", "16", "17", "22", "27"]) await plan(`2026-12-${day}`, "meal-4", "Salmon bowl");
+    expect((await notices(3)).slice(-1)).toEqual(["4 more meals stay on their days like that."]);
+  });
+  it("names a day after the first week by its date", async () => {
+    await plan("2026-12-22", "meal-4", "Salmon bowl");
+    expect((await notices(3)).at(-1)).toMatch(/^Tue, Dec 22 keeps Meal 4 \(Salmon bowl\) at \d\d:\d\d, because you changed that day\.$/);
+  });
+  it("names a meal of today that they ate already", async () => {
+    const store = loadStore(); saveStore({ ...store, days: { ...store.days, [DATE]: { date: DATE, eaten: { "meal-4": `${DATE}T08:30:00Z` } } as never } });
+    const said = await notices(3); expect(said).toHaveLength(2); expect(said[1]).toMatch(/^Today keeps Meal 4.* at \d\d:\d\d, because you ate it\.$/); expect(shown()).toHaveLength(4);
+  });
+  it("names the times that today has for itself", async () => {
+    await saveItemOverride(DATE, "meal-2" as never, { baseMealId: null, components: [], followPlan: true, time: "13:00" } as never);
+    expect(await notices(5)).toEqual([NOW_FIVE, "Today Meal 2 stays at 13:00, the time that it has for this day."]);
+    await saveItemOverride(DATE, "meal-3" as never, { baseMealId: null, components: [], followPlan: true, time: "15:10" } as never);
+    expect((await notices(6))[1]).toBe("Today keeps the times that it has for this day: Meal 2 at 13:00 and Meal 3 at 15:10.");
+  });
+  it("names a recipe that they planned, and says when it cannot read those", async () => {
+    const line = { foodRefId: "f1", name: "Salmon", grams: 150 };
+    recipes.mockResolvedValue([{ id: "r1", localDate: "2026-12-14", slotId: "meal-4", recipeId: "x", recipeRevisionId: "x1", recipeName: "Salmon tray", servingFraction: 1, ingredientSnapshot: [line],
+      nutritionSnapshot: Object.fromEntries(["kcal", "protein", "carbs", "fat"].map((key) => [key, { value: 30 }])), exactFitAvailable: true, approximateFitAvailable: true, evidenceIssues: [], planRevision: 1 }]);
+    expect((await notices(3)).at(-1)).toMatch(/^Tomorrow keeps Meal 4 \(Salmon tray\) at \d\d:\d\d, because you planned that dish\.$/); expect(recipes).toHaveBeenCalledWith(DATE, "2027-01-12");
+    settings({ mealsPerDay: 4 }); recipes.mockRejectedValue(new Error("offline"));
+    expect((await notices(3)).at(-1)).toBe("I could not read the recipes that you planned. A day keeps a meal that has one.");
+    settings({ mealsPerDay: 4 }); recipes.mockRejectedValue(new Error("off", { cause: 404 })); expect(await notices(3)).toEqual([NOW_THREE]);
   });
   it("names two meals that are out of order now", async () => {
     settings({ slotTimes: { "meal-4": "20:00" } });
-    expect(await notices(5)).toEqual(["Your meals are at 07:30, 10:30, 13:30, 20:00 and 19:30 now.", "Meal 5 is at 19:30, and Meal 4 at 20:00. Tell me if one of them should move."]);
+    expect(await notices(5)).toEqual(["Your usual meal times are 07:30, 10:30, 13:30, 20:00 and 19:30 now.", "Meal 5 is at 19:30, and Meal 4 at 20:00. Tell me if one of them should move."]);
   });
   it("tells an iPhone with reminders that they follow later", async () => {
     window.jadasNative = { setMealReminders: vi.fn() } as never;

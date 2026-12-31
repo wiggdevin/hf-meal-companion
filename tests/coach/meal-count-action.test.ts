@@ -1,6 +1,6 @@
 /** "I want 5 meals a day": what the server reads, what it hands to the phone, and that the words ask for no five ideas. */
 import { describe, expect, it, vi } from "vitest";
-import { coachActionWireSchemaFor, groundActions } from "@/lib/coach/actions";
+import { claimsAction, coachActionWireSchemaFor, groundActions } from "@/lib/coach/actions";
 import { countFirst, FEWEST_MEALS, MOST_MEALS } from "@/lib/coach/actions/set-meal-count";
 import { misread, namesMealCount } from "@/lib/coach/intent";
 import { actionsInScope } from "@/lib/coach/scope";
@@ -23,9 +23,13 @@ describe("on the server", () => {
     for (const count of [1, 7]) expect(await ground(count)).toMatchObject({ actions: [], clarifications: ["Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"] });
     for (const count of [2, 6]) expect(await ground(count)).toMatchObject({ actions: [{ kind: "set_meal_count", count }], clarifications: [] });
   });
-  it("goes before the times, so that a new meal can get one, and the last number wins", () => {
-    const times = { kind: "set_meal_times" }, [three, five] = [3, 5].map((count) => ({ kind: "set_meal_count", count }));
-    expect(countFirst([times, three, five])).toEqual([five, times]); expect(countFirst([times])).toEqual([times]);
+  it("goes before the times, so that a new meal can get one", () => {
+    const times = { kind: "set_meal_times" }, five = { kind: "set_meal_count", count: 5 };
+    expect(countFirst([times, five])).toEqual([five, times]); expect(countFirst([five, { ...five }])).toEqual([five]); expect(countFirst([times])).toEqual([times]);
+  });
+  it("asks which number to use when there are two", async () => {
+    const [joined, ...rest] = countFirst([3, 5].map((count) => ({ kind: "set_meal_count", count }))); expect(rest).toEqual([]);
+    expect(await groundActions("u1", [joined] as never, NO_RULES, groundPorts())).toMatchObject({ actions: [], clarifications: ["Every day of your plan has the same number of meals, so nothing changed. Which one do you want, 3 or 5?"] });
   });
   it("works from every page, not from the card of one meal on one day", () => {
     const kept = (scope: object) => actionsInScope([{ kind: "set_meal_count" as const }], scope as never).length;
@@ -34,9 +38,13 @@ describe("on the server", () => {
 });
 
 describe("the words", () => {
-  it.each(["I want 5 meals a day", "give me four meals per day", "can you do 3 bigger meals a day?", "six small meals every day please", "plan 5 meals for me each day", "2 meals daily", "I'd like more meals a day"])(
+  it.each(["I want 5 meals a day", "give me four meals per day", "can you do 3 bigger meals a day?", "six small meals every day please", "plan 5 meals for me each day", "2 meals daily", "I'd like more meals a day",
+    "make it 5 meals from now on", "switch my plan to 5 meals", "5 meals everyday", "5 meals/day", "I want to eat 5 times a day", "I only eat twice a day", "3 meals and 2 snacks a day", "3 meals and a snack every day",
+    "5 meals instead of 4", "Give me 3 meals a day, I train every day"])(
     "ask for another plan: %s", (text) => { expect(namesMealCount(text)).toBe(true); expect(misread({ intent: "suggest_options" }, text)).toBe(true); });
-  it.each(["suggest 5 meals", "give me 3 meal ideas for today", "show me four recipes", "I drink 5 glasses of water a day", "what are 3 good meals? I train every day"])(
+  it.each(["suggest 5 meals", "give me 3 meal ideas for today", "show me four recipes", "I drink 5 glasses of water a day", "what are 3 good meals? I train every day",
+    "Suggest 3 meals that fit my daily macros", "Give me 2 meals that fit my daily calories", "Give me 3 meals, I train every day", "Suggest one meal I could eat every day", "Give me two meals I can cook each day this week",
+    "Give me 5 meal ideas a day", "What are 4 good meals for a day at 2000 kcal?", "Give me 3 meals with my daily oats"])(
     "still ask for ideas: %s", (text) => { expect(namesMealCount(text)).toBe(false); expect(misread({ intent: "suggest_options" }, text)).toBe(false); });
   it("leave the other quick reads alone", () => { expect(misread({ intent: "log_food" }, "I want 5 meals a day")).toBe(false); });
 });
@@ -57,7 +65,13 @@ it("hands the number over in a turn, marks of the old plan first, and says so wh
     const open = await turn("u-c1", [{ kind: "set_meal_times", stringArgs: ["meal-5 20:00"] }, count(5)]);
     expect(open.actions.map((a) => a.kind)).toEqual(["set_meal_count", "set_meal_times"]); expect(open.actions[0]).toMatchObject({ count: 5 }); expect(open.answer).toContain(said);
     const many = await turn("u-c2", [count(8)]); expect(many.actions).toEqual([]); expect(many.answer).toContain("Your plan can have 2 to 6 meals a day"); expect(many.answer).not.toContain(said);
+    const two = await turn("u-c4", [count(3), count(5)]); expect(two.actions).toEqual([]); expect(two.answer).toContain("Which one do you want, 3 or 5?"); expect(two.answer).not.toContain(said);
     const card = await turn("u-c3", [count(5)], { kind: "component", slotId: "meal-4", date: DAY });
     expect(card.actions).toEqual([]); expect(card.answer).not.toContain(said); expect(card.answer).toContain("from this meal card I can only change this meal on this day");
   } finally { vi.unstubAllEnvs(); }
+});
+
+it("is a claim when the words say it and no action comes with them", () => {
+  for (const text of ["Set your plan to 5 meals a day. Your targets stay the same.", "Changed your plan to 3 meals.", "I've set 4 meals per day."]) expect(claimsAction(text), text).toBe(true);
+  for (const text of ["You have 4 meals a day.", "Set aside an hour on Sunday to prep your meals.", "Do you want 5 meals a day?"]) expect(claimsAction(text), text).toBe(false);
 });

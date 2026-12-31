@@ -292,8 +292,9 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     prompt: { rank: 42, lines: [
       "  set_meal_count { numericArgs: [count] } — how many meals their plan has, every day from today on: \"I want",
       "    5 meals a day\", \"I only eat twice a day\". 2 to 6, and a snack counts: 3 meals and a snack is 4. The",
-      "    targets of the day stay the same, over more or fewer meals. For one day only, use skip_slot. It cannot",
-      "    give some weekdays another number: say so. Never send them to Settings for this.",
+      "    targets of the day stay the same, over more or fewer meals. For one day only, leave a meal out with skip_slot,",
+      "    or put a dish in the next free meal with set_slot_meal. It cannot give some weekdays another number:",
+      "    say so, and ask which one number they want. Never send them to Settings for this.",
     ] },
     example: { rank: 22, lines: () => [
       '  User: "I want 5 meals a day" (YOUR DAY has 4 meals)',
