@@ -30,6 +30,9 @@ describe("on the server", () => {
   it("asks which number to use when there are two", async () => {
     const [joined, ...rest] = countFirst([3, 5].map((count) => ({ kind: "set_meal_count", count }))); expect(rest).toEqual([]);
     expect(await groundActions("u1", [joined] as never, NO_RULES, groundPorts())).toMatchObject({ actions: [], clarifications: ["Every day of your plan has the same number of meals, so nothing changed. Which one do you want, 3 or 5?"] });
+    expect(countFirst([{ kind: "set_meal_count", count: 3 }, { kind: "set_meal_times" }, { kind: "log_water" }, { kind: "set_meal_count", count: 5 }]).map((a) => a.kind)).toEqual(["set_meal_count", "log_water"]);
+    const [tooMany] = countFirst([5, 8].map((count) => ({ kind: "set_meal_count", count })));
+    expect(await groundActions("u1", [tooMany] as never, NO_RULES, groundPorts())).toMatchObject({ actions: [], clarifications: [expect.stringContaining("2 to 6 meals a day")] });
   });
   it("works from every page, not from the card of one meal on one day", () => {
     const kept = (scope: object) => actionsInScope([{ kind: "set_meal_count" as const }], scope as never).length;
@@ -40,7 +43,8 @@ describe("on the server", () => {
 describe("the words", () => {
   it.each(["I want 5 meals a day", "give me four meals per day", "can you do 3 bigger meals a day?", "six small meals every day please", "plan 5 meals for me each day", "2 meals daily", "I'd like more meals a day",
     "make it 5 meals from now on", "switch my plan to 5 meals", "5 meals everyday", "5 meals/day", "I want to eat 5 times a day", "I only eat twice a day", "3 meals and 2 snacks a day", "3 meals and a snack every day",
-    "5 meals instead of 4", "Give me 3 meals a day, I train every day"])(
+    "5 meals instead of 4", "Give me 3 meals a day, I train every day",
+    "I think 5 meals a day is a good idea, do it", "Is there an option for 5 meals a day?", "I want 5 meals per day, no recipes with fish", "Give me 5 meals a day, show me the new times"])(
     "ask for another plan: %s", (text) => { expect(namesMealCount(text)).toBe(true); expect(misread({ intent: "suggest_options" }, text)).toBe(true); });
   it.each(["suggest 5 meals", "give me 3 meal ideas for today", "show me four recipes", "I drink 5 glasses of water a day", "what are 3 good meals? I train every day",
     "Suggest 3 meals that fit my daily macros", "Give me 2 meals that fit my daily calories", "Give me 3 meals, I train every day", "Suggest one meal I could eat every day", "Give me two meals I can cook each day this week",
@@ -72,6 +76,7 @@ it("hands the number over in a turn, marks of the old plan first, and says so wh
 });
 
 it("is a claim when the words say it and no action comes with them", () => {
-  for (const text of ["Set your plan to 5 meals a day. Your targets stay the same.", "Changed your plan to 3 meals.", "I've set 4 meals per day."]) expect(claimsAction(text), text).toBe(true);
-  for (const text of ["You have 4 meals a day.", "Set aside an hour on Sunday to prep your meals.", "Do you want 5 meals a day?"]) expect(claimsAction(text), text).toBe(false);
+  for (const text of ["Set your plan to 5 meals a day. Your targets stay the same.", "Changed your plan to 3 meals.", "I've set 4 meals per day.", "Switched your plan to 5 meals a day.", "I have set it to five meals."]) expect(claimsAction(text), text).toBe(true);
+  for (const text of ["You have 4 meals a day.", "Set aside an hour on Sunday to prep your meals.", "Do you want 5 meals a day?", "Your plan has one number for every day. Should I set 3 or 5 meals a day?", "Should I set 5 meals a day?", "If I set 5 meals a day, each one gets smaller.", "Set a goal of 3 meals a day.",
+    "Set aside time for your meals each day.", "Set the oven to 200 and prep up to 4 meals at once."]) expect(claimsAction(text), text).toBe(false);
 });

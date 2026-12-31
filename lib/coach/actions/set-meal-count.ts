@@ -25,19 +25,19 @@ export const setMealCount: ActionSpec<Types> = {
     candidate: ({ kind, count }) => (count === undefined ? null : { kind, count }),
   },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("set_meal_count"), count: z.number().int().min(FEWEST_MEALS).max(MOST_MEALS) }),
-  ground: async ({ other, ...value }) => other !== undefined
-    ? clarify(`Every day of your plan has the same number of meals, so nothing changed. Which one do you want, ${other} or ${value.count}?`)
-    : value.count < FEWEST_MEALS || value.count > MOST_MEALS
-      ? clarify(`Your plan can have ${FEWEST_MEALS} to ${MOST_MEALS} meals a day, so nothing changed. Which number do you want?`) : passThrough(value),
+  ground: async ({ other, ...value }) => [value.count, other ?? value.count].some((count) => count < FEWEST_MEALS || count > MOST_MEALS)
+    ? clarify(`Your plan can have ${FEWEST_MEALS} to ${MOST_MEALS} meals a day, so nothing changed. Which number do you want?`)
+    : other === undefined ? passThrough(value) : clarify(`Every day of your plan has the same number of meals, so nothing changed. Which one do you want, ${other} or ${value.count}?`),
   history: (a) => ` ${a.count} every day`,
   card: { title: (a) => `Set ${a.count} meals a day`, pending: (a) => `Setting ${a.count} meals a day` },
 };
 
 /** "5 meals a day, the last at 8": meal 5 gets its time once it is there. `marksFirst` still goes before it: they ate the meals of the old plan.
- *  "3 on weekdays and 5 at the weekend" are two numbers, and the plan has one: then none is used, and the coach asks. */
+ *  "3 on weekdays and 5 at the weekend" are two numbers, and the plan has one: then nothing is changed, no time either, and the coach asks. */
 export const countFirst = <A extends { kind: string; count?: unknown }>(actions: readonly A[]): A[] => {
   const counts = actions.filter((a) => a.kind === setMealCount.kind), last = counts.at(-1);
   if (!last) return [...actions];
   const other = counts.find((a) => a.count !== last.count)?.count;
-  return [other === undefined ? last : { ...last, other }, ...actions.filter((a) => a.kind !== setMealCount.kind)];
+  const others = actions.filter((a) => a.kind !== setMealCount.kind);
+  return other === undefined ? [last, ...others] : [{ ...last, other }, ...others.filter((a) => a.kind !== "set_meal_times")];
 };

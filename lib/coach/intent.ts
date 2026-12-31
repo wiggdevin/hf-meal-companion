@@ -177,7 +177,7 @@ const MANY = "(?:\\d+|one|two|three|four|five|six|seven|eight)", EACH_DAY = "(?:
 const MEAL_COUNT = new RegExp([
   `\\bmeals?${EACH_DAY}`, `\\b${MANY}\\s+(?:[a-z]+\\s+){0,2}?meals?\\b(?:\\s+(?:for me|please|in total|now|instead|(?:and|plus)\\s+(?:[a-z\\d]+\\s+){0,2}?snacks?))?${EACH_DAY}`,
   `\\beat(?:ing)?\\s+(?:only\\s+)?(?:once|twice|${MANY}\\s+times)${EACH_DAY}`, `\\b${MANY}\\s+meals?\\s+instead\\s+of\\s+${MANY}\\b`, `\\b(?:plan|schedule)\\s+to\\s+${MANY}\\s+meals?\\b`,
-].join("|"), "i"), MEAL_IDEAS = /\b(?:suggest(?:ions?)?|ideas?|recipes?|options?|show me)\b/i;
+].join("|"), "i"), MEAL_IDEAS = /\b(?:suggest(?:ions?)?|(?<!\b(?:a|any|bad|good|great|no|the|this) )ideas?|(?<!\bno )recipes?|options?(?! (?:for|of|to)\b)|show me(?! (?:the|my|how)\b))\b/i;
 /** "I want 5 meals a day" sets the plan. It asks for no five ideas, and "give me 3 meals, I train every day" does. */
 export const namesMealCount = (message: string): boolean => MEAL_COUNT.test(message) && !MEAL_IDEAS.test(message);
 /** The words say something else than the quick read of them. The model answers then, without that read as a hint. */

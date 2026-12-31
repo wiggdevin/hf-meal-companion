@@ -46,12 +46,12 @@ async function plannedRecipes(account: AccountHandle, today: string): Promise<Ac
 }
 const WHY = { eaten: "because you ate it", placed: "because you planned that dish", edited: "because you changed that day" } as const;
 type Kept = RemovedSlotImpact & { kind: keyof typeof WHY };
-/** The meals over the new number that stay on their day. */
-function keptLines(after: Store, items: readonly RemovedSlotImpact[], today: string): string[] {
+/** The meals over the new number that stay on their day. The app can give one that is not eaten another time. */
+function keptLines(before: Store, after: Store, items: readonly RemovedSlotImpact[], today: string): string[] {
   const kept = items.filter((i): i is Kept => i.staysVisible && i.kind in WHY), more = kept.length - NAMED;
   const line = (i: Kept) => {
-    const day = i.date < addDays(today, PREVIEW_WINDOW_DAYS) ? i.dayLabel : dayLabel(i.date), time = resolveDay(after, i.date).slots.find((s) => s.slot === i.slot)?.time;
-    return `${day} keeps ${i.slotLabel}${i.dish && i.dish !== i.slotLabel ? ` (${i.dish})` : ""}${time ? ` at ${time}` : ""}, ${WHY[i.kind]}.`;
+    const day = i.date < addDays(today, PREVIEW_WINDOW_DAYS) ? i.dayLabel : dayLabel(i.date), [was, time] = [before, after].map((store) => (i.kind === "eaten" ? undefined : resolveDay(store, i.date).slots.find((s) => s.slot === i.slot)?.time));
+    return `${day} keeps ${i.slotLabel}${i.dish && i.dish !== i.slotLabel ? ` (${i.dish})` : ""}${time && time === was ? ` at ${time}` : ""}, ${WHY[i.kind]}.${time && time !== was ? ` It is at ${time} now.` : ""}`;
   };
   return [...kept.slice(0, NAMED).map(line), ...(more > 0 ? [`${more} more ${more === 1 ? "meal stays on its day" : "meals stay on their days"} like that.`] : [])];
 }
@@ -75,7 +75,7 @@ export async function applyMealCount({ count }: Action, account: AccountHandle, 
     status: "applied", token: { kind: "set_meal_count", previous, written: count },
     notices: now === count ? [`You had ${count} meals a day already. Now it stays that way when your calorie target changes.`] : [
       `Your usual meal times are ${list(usual.map((m) => m.time))} now.`, ...ownTimes(after, usual, today), ...outOfOrder(usual, () => true),
-      ...keptLines(after, change.affectedItems, today),
+      ...keptLines(withAcceptedRecipeSelections(store, recipes ?? []), after, change.affectedItems, today),
       ...(recipes === null ? ["I could not read the recipes that you planned. A day keeps a meal that has one."] : []),
       ...(change.hasHiddenOnlyItems ? ["A time or a note of a meal that is gone now is not lost: it is back when you add that meal again."] : []),
       ...remindersFollow(),

@@ -81,7 +81,7 @@ describe("what the card says with it", () => {
   it("names the days that keep a meal of their own, with its time", async () => {
     await plan(DATE, "meal-4", "Salmon bowl"); await plan("2026-12-14", "meal-4", "Tuna pasta");
     const said = await notices(3), at = shown()[3];
-    expect(said).toEqual([NOW_THREE, `Today keeps Meal 4 (Salmon bowl) at ${at}, because you changed that day.`, `Tomorrow keeps Meal 4 (Tuna pasta) at ${at}, because you changed that day.`]);
+    expect(said).toEqual([NOW_THREE, `Today keeps Meal 4 (Salmon bowl), because you changed that day. It is at ${at} now.`, `Tomorrow keeps Meal 4 (Tuna pasta), because you changed that day. It is at ${at} now.`]);
     expect(shown()).toHaveLength(4); expect(shown("2026-12-15")).toHaveLength(3);
   });
   it("counts them when there are many, also after the first week", async () => {
@@ -90,11 +90,15 @@ describe("what the card says with it", () => {
   });
   it("names a day after the first week by its date", async () => {
     await plan("2026-12-22", "meal-4", "Salmon bowl");
-    expect((await notices(3)).at(-1)).toMatch(/^Tue, Dec 22 keeps Meal 4 \(Salmon bowl\) at \d\d:\d\d, because you changed that day\.$/);
+    expect((await notices(3)).at(-1)).toMatch(/^Tue, Dec 22 keeps Meal 4 \(Salmon bowl\), because you changed that day\. It is at \d\d:\d\d now\.$/);
+  });
+  it("says the time only when the meal keeps it", async () => {
+    await saveItemOverride(DATE, "meal-4" as never, { baseMealId: null, title: "Salmon bowl", components: resolveDay(loadStore(), DATE).slots[0].components, time: "19:15" });
+    expect((await notices(3)).at(-1)).toMatch(/^Today keeps Meal 4 \(Salmon bowl\) at 19:15, because you changed that day\.$/);
   });
   it("names a meal of today that they ate already", async () => {
     const store = loadStore(); saveStore({ ...store, days: { ...store.days, [DATE]: { date: DATE, eaten: { "meal-4": `${DATE}T08:30:00Z` } } as never } });
-    const said = await notices(3); expect(said).toHaveLength(2); expect(said[1]).toMatch(/^Today keeps Meal 4.* at \d\d:\d\d, because you ate it\.$/); expect(shown()).toHaveLength(4);
+    const said = await notices(3); expect(said).toHaveLength(2); expect(said[1]).toMatch(/^Today keeps Meal 4[^:]*, because you ate it\.$/); expect(shown()).toHaveLength(4);
   });
   it("names the times that today has for itself", async () => {
     await saveItemOverride(DATE, "meal-2" as never, { baseMealId: null, components: [], followPlan: true, time: "13:00" } as never);
@@ -106,7 +110,7 @@ describe("what the card says with it", () => {
     const line = { foodRefId: "f1", name: "Salmon", grams: 150 };
     recipes.mockResolvedValue([{ id: "r1", localDate: "2026-12-14", slotId: "meal-4", recipeId: "x", recipeRevisionId: "x1", recipeName: "Salmon tray", servingFraction: 1, ingredientSnapshot: [line],
       nutritionSnapshot: Object.fromEntries(["kcal", "protein", "carbs", "fat"].map((key) => [key, { value: 30 }])), exactFitAvailable: true, approximateFitAvailable: true, evidenceIssues: [], planRevision: 1 }]);
-    expect((await notices(3)).at(-1)).toMatch(/^Tomorrow keeps Meal 4 \(Salmon tray\) at \d\d:\d\d, because you planned that dish\.$/); expect(recipes).toHaveBeenCalledWith(DATE, "2027-01-12");
+    expect((await notices(3)).at(-1)).toMatch(/^Tomorrow keeps Meal 4 \(Salmon tray\), because you planned that dish\. It is at \d\d:\d\d now\.$/); expect(recipes).toHaveBeenCalledWith(DATE, "2027-01-12");
     settings({ mealsPerDay: 4 }); recipes.mockRejectedValue(new Error("offline"));
     expect((await notices(3)).at(-1)).toBe("I could not read the recipes that you planned. A day keeps a meal that has one.");
     settings({ mealsPerDay: 4 }); recipes.mockRejectedValue(new Error("off", { cause: 404 })); expect(await notices(3)).toEqual([NOW_THREE]);
