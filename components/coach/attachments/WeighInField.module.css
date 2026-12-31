@@ -1,13 +1,20 @@
 .card { border-radius: 24px; background: var(--grad-sheet);
   border: 1px solid rgb(var(--ink-rgb) / 0.06); box-shadow: var(--shadow-float); }
 .entry { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; }
+/* Beside its label the field is too narrow for "181.4" on a small phone. */
+@media (max-width: 389px) {
+  .entry { flex-wrap: wrap; padding: 12px 8px 8px; }
+  .entry label { flex-basis: 100%; padding-inline: 8px; }
+  .entry :global(.field) { padding-left: 10px; }
+}
 .invalid { box-shadow: inset 0 1px 2px rgb(var(--ink-rgb) / 0.04), 0 0 0 1px var(--color-alert); }
-.input { caret-color: var(--color-primary); font-variant-numeric: tabular-nums; }
+.input { padding-inline: 2px; caret-color: var(--color-primary); font-variant-numeric: tabular-nums; }
 .after { display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 8px 12px; }
 .done { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-right: 52px; }
 .tick { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px;
   border-radius: 9999px; background: var(--color-primary); color: var(--color-on-primary); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.actions:empty { display: none; }
 .ring { flex: none; transform: rotate(-90deg); }
 .ringTrack,.ringLeft { fill: none; stroke: currentColor; stroke-width: 2; }
 .ringTrack { opacity: 0.2; }
