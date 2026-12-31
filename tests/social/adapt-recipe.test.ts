@@ -188,6 +188,24 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     expect(state.db!.tables["social.post_reactions"]).toContainEqual(expect.objectContaining({ post_id: POST_SAFE, viewer_profile_id: VIEWER_PROF, kind: "save_recipe" }));
   });
 
+  it("counts a recipe for four as four servings, on Save and on Adapt", async () => {
+    Object.assign(state.db!.tables["social.posts"].find((row) => row.id === POST_SAFE)!.recipe_payload as object, { servings: 4 });
+    const preview = await (await adaptGet(POST_SAFE)).json();
+    expect(preview.servings).toBe(4);
+    expect(preview.before.kcal).toBeCloseTo(100.17, 1);
+    const saved = await interactRoute.POST(req(`http://localhost/api/social/posts/${POST_SAFE}/interact`, "POST", { action: "save_recipe" }), idParam(POST_SAFE));
+    expect(saved.status).toBe(200);
+    const { recipe } = await (await adaptPost(POST_SAFE, {
+      requestId: "req-four", rulesToken: { rulesVersion: state.rulesVersion, evidenceVersion: state.evidenceVersion },
+      choices: [{ seq: 0, action: "keep" }, { seq: 1, action: "keep" }],
+    })).json();
+    expect(recipe.nutrition.kcal).toBeCloseTo(100.17, 1);
+    // The whole pot is written down with its servings, so one logged serving is a quarter of it.
+    expect(state.db!.tables["public.recipes"]).toMatchObject([{ servings: 4, yield_grams: 350 }, { servings: 4, yield_grams: 350 }]);
+    const kcal = state.db!.tables["public.recipe_revisions"].map((r) => (r.nutrients_per_serving as { energy_kcal: number }).energy_kcal);
+    expect(kcal.map(Math.round)).toEqual([100, 100]);
+  });
+
   it("names the food each ingredient was matched to, which the phone's own Avoid check needs", async () => {
     state.admittedUniverseIds = ["canned-salmon-pink"];
     state.db!.tables["social.posts"].find((row) => row.id === POST_SAFE)!.recipe_payload = {

@@ -497,8 +497,9 @@ private struct RecipeDetailSheet: View {
                 if let v = recipe.proteinG { LabeledContent("Protein", value: "\(Int(v.rounded())) g") }
                 if let v = recipe.carbsG { LabeledContent("Carbs", value: "\(Int(v.rounded())) g") }
                 if let v = recipe.fatG { LabeledContent("Fat", value: "\(Int(v.rounded())) g") }
+                if recipe.servings > 1 { Text("For one of \(recipe.servings) servings") }
             }
-            if !recipe.ingredients.isEmpty { Section("Ingredients") {
+            if !recipe.ingredients.isEmpty { Section(recipe.servings > 1 ? "Ingredients for \(recipe.servings) servings" : "Ingredients") {
                 ForEach(Array(recipe.ingredients.enumerated()), id: \.offset) { _, ing in
                     Text("• \(ing.name)" + (ing.grams.map { " (\(Int($0.rounded())) g)" } ?? ""))
                 }
@@ -506,6 +507,7 @@ private struct RecipeDetailSheet: View {
             if !recipe.steps.isEmpty {
                 Section("Steps") { ForEach(Array(recipe.steps.enumerated()), id: \.offset) { i, s in Text("\(i + 1). \(s)") } }
             }
+            if let credit = recipe.credit { Section("Recipe from") { Text(credit.name) } }
         }.harvestNav("@\(post.authorHandle)'s Recipe").harvestCloseToolbar("Done", dismiss: dismiss)
     }
 }
