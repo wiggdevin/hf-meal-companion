@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readByDateChunks } from "@/lib/server/date-chunks";
 import { readKeysetPages } from "@/lib/server/query-helpers";
-import type { DailyHealthResponse, DailyHealthRow, NormalizedSample } from "@/lib/health/contract";
+import type { DailyHealthResponse, DailyHealthRow, NormalizedSample, SampleType } from "@/lib/health/contract";
 import { emptyDay, healthKitSleepDates, localDateOf, reconcileHourlyTotals, rollUpDay } from "@/lib/health/daily";
 import { toCanonical } from "@/lib/health/units";
 
@@ -18,7 +18,7 @@ type SampleRow = {
   id: string; type: string; value: number; unit: string; start_time: string;
   end_time: string; tz: string; device_label: string | null; vendor_sample_id: string | null; health_sources: { kind: string } | null;
 };
-async function rawSamples(client: SupabaseClient, userId: string, from: string, to: string): Promise<NormalizedSample[]> {
+async function rawSamples(client: SupabaseClient, userId: string, from: string, to: string, types?: readonly SampleType[]): Promise<NormalizedSample[]> {
   const lower = new Date(Date.parse(`${from}T00:00:00Z`) - DAY_MS).toISOString();
   const upper = new Date(Date.parse(`${to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
   const samples: NormalizedSample[] = [];
@@ -26,6 +26,7 @@ async function rawSamples(client: SupabaseClient, userId: string, from: string, 
   await readKeysetPages<SampleRow>(1000, (limit) => {
     let q = client.from("health_samples").select(SAMPLE_COLUMNS).eq("user_id", userId)
       .gte("start_time", lower).lt("start_time", upper).order("start_time", { ascending: true }).order("id", { ascending: true });
+    if (types) q = q.in("type", types as SampleType[]);
     if (after) q = q.or(`start_time.gt.${after.start_time},and(start_time.eq.${after.start_time},id.gt.${after.id})`);
     return q.limit(limit);
   }, (page) => {
@@ -36,8 +37,9 @@ async function rawSamples(client: SupabaseClient, userId: string, from: string, 
   }, (error) => { throw error; });
   return samples;
 }
-export async function mergedDays(client: SupabaseClient, userId: string, from: string, to: string): Promise<DailyHealthRow[]> {
-  const samples = reconcileHourlyTotals(await rawSamples(client, userId, from, to), (s) => s.source_kind);
+/** `types` reads those figures only, for a long range that needs no other. */
+export async function mergedDays(client: SupabaseClient, userId: string, from: string, to: string, types?: readonly SampleType[]): Promise<DailyHealthRow[]> {
+  const samples = reconcileHourlyTotals(await rawSamples(client, userId, from, to, types), (s) => s.source_kind);
   const buckets = new Map<string, NormalizedSample[]>();
   const sleepDates = healthKitSleepDates(samples);
   for (const s of samples) {
