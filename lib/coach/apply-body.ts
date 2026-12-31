@@ -5,7 +5,7 @@ import { syncProfileSettings, targetBasis, targetChoices, targetPredecessorFor }
 import { dateInZone, type ApplyContext, type ApplyResult, type UndoToken } from "@/lib/coach/apply-shared";
 import { replayId } from "@/lib/coach/replay";
 import { leadOn, targetsBefore } from "@/lib/coach/undone-weights";
-import { drainWeighIns, dropWeighIn, saveWeighIn } from "@/lib/health/weigh-in-client";
+import { drainWeighIns, dropWeighIn, saveWeighIn, WEIGHT_CHANGED, type SeenWeights } from "@/lib/health/weigh-in-client";
 import { LB_PER_KG, lbToKg } from "@/lib/health/units";
 import { isOwnTarget, TARGET_FORMULA_NAME } from "@/lib/profile/derive";
 import { isProfileComplete } from "@/lib/profile/energy";
@@ -23,7 +23,6 @@ type WaterToken = Extract<UndoToken, { kind: "log_water" }>;
 type WeightToken = Extract<UndoToken, { kind: "log_weight" }> & { fetchImpl?: typeof fetch; previousTargetRevisionId?: string | null; targetRequestId?: string; kept?: true };
 type PartialTargetApplyResult = { status: "applied"; ok: true; partial: "targets"; message: string; token: WeightToken };
 const WEIGHT_UNDO_FAILED = "Weight kept — log the right weight to replace it";
-const WEIGHT_CHANGED = "Your weight has changed since, so Undo left it alone.";
 const TARGETS_CHANGED = "Your targets have changed since, so Undo left this weight alone. Log the right weight to replace it.";
 const TARGETS_KEPT = "Your weight was taken back. Your targets were left as they are now.";
 const withoutWeight = (basis: string) => JSON.stringify((JSON.parse(basis) as unknown[]).slice(0, -1));
@@ -97,13 +96,21 @@ async function keepLaterWeight(h: AccountHandle, token: WeightToken): Promise<vo
 const actionDate = (date: string | undefined, ctx?: Pick<ApplyContext, "tz" | "now">) =>
   date || dateInZone(ctx?.now ?? new Date(), ctx?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 const allSent = (h: AccountHandle, token: WeightToken) =>
-  drainWeighIns(h, { tz: token.tz, fetchImpl: token.fetchImpl }).then((r) => r.pending === 0, () => false);
+  drainWeighIns(h, { tz: token.tz, fetchImpl: token.fetchImpl }).then((r) => (r.changed ? leaveNewer(token) : r.pending === 0), () => false);
+/** What the server can hold when nobody changed this weight elsewhere: the card's weight, or the one from before when an Undo came through already. */
+const seenBy = ({ lb, previousLb }: WeightToken): SeenWeights | undefined => (lb === undefined ? undefined : [lb, previousLb]);
+/** Another phone logged a newer weight, and this one only holds the old one. Without it, the phone shows the newer one. */
+function leaveNewer({ date, lb }: WeightToken): never {
+  if (getDay(date)?.weightLb === lb) updateDay(date, { weightLb: undefined });
+  throw new Error(WEIGHT_CHANGED);
+}
 const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 /** The server may have done the Undo without saying so, and the phone keeps its weight, so the server must end on that weight too. */
 async function keepPhoneWeight(h: AccountHandle, token: WeightToken): Promise<never> {
   assertCurrent(h);
   const lb = getDay(token.date)?.weightLb;
-  if (lb !== undefined) await saveWeighIn(token.date, lb, { tz: token.tz, fetchImpl: token.fetchImpl, account: h }).catch(() => null);
+  const kept = lb === undefined ? null : await saveWeighIn(token.date, lb, { tz: token.tz, fetchImpl: token.fetchImpl, account: h, over: lb === token.lb ? seenBy(token) : undefined }).catch(() => null);
+  if (kept === WEIGHT_CHANGED) leaveNewer(token);
   throw new Error(WEIGHT_UNDO_FAILED);
 }
 /** The sign-in and the rate limit are checked before a write: when every request got such a refusal, the server still has its weight.
@@ -120,7 +127,8 @@ function watchRefusals(token: WeightToken) {
 }
 async function writePreviousWeight(h: AccountHandle, token: WeightToken, previousLb: number): Promise<void> {
   const { fetchImpl, refusals } = watchRefusals(token);
-  const failed = await saveWeighIn(token.date, previousLb, { tz: token.tz, fetchImpl, account: h }).catch(() => WEIGHT_UNDO_FAILED);
+  const failed = await saveWeighIn(token.date, previousLb, { tz: token.tz, fetchImpl, account: h, over: seenBy(token) }).catch(() => WEIGHT_UNDO_FAILED);
+  if (failed === WEIGHT_CHANGED) leaveNewer(token);
   if (!failed) {
     if (await allSent(h, { ...token, fetchImpl })) return;
     // With one refusal only, a sync that was already running sent the queue, and its answer can be lost.
@@ -132,7 +140,9 @@ async function writePreviousWeight(h: AccountHandle, token: WeightToken, previou
 }
 async function deletePhoneWeight(h: AccountHandle, token: WeightToken): Promise<void> {
   const { fetchImpl, refusals } = watchRefusals(token);
-  if ((await deleteMorningWeight(token.date, { fetchImpl, account: h })).ok) return;
+  const gone = await deleteMorningWeight(token.date, { fetchImpl, account: h, lb: token.lb });
+  if (gone.ok) return;
+  if (gone.reason === WEIGHT_CHANGED) leaveNewer(token);
   if (refusals() > 0) throw new Error(WEIGHT_UNDO_FAILED);
   await keepPhoneWeight(h, token);
 }

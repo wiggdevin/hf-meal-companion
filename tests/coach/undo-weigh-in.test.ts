@@ -25,6 +25,7 @@ const OTHER_USER = "22222222-2222-4222-8222-222222222222";
 const LEFT_ALONE = "Your weight has changed since, so Undo left it alone.", KEPT = "Weight kept — log the right weight to replace it";
 const WRONG_KG = 85, RIGHT_KG = 58.1;
 const server = { online: true, answers: true, refuses: 0, refusesOnce: false, weights: new Map<string, number>(), deletes: 0, beforeWrite: null as null | (() => Promise<void>) };
+const changed = () => Response.json({ error: "weight_changed", message: "Your weight has changed since." }, { status: 409 });
 const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!server.online) throw new TypeError("Failed to fetch");
   const wait = server.beforeWrite; server.beforeWrite = null; await wait?.();
@@ -35,10 +36,13 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (init?.method === "DELETE") {
     server.deletes += 1;
+    const asked = new URL(String(input), "http://x").searchParams, now = server.weights.get(asked.get("date")!);
+    if (asked.has("lb") && now !== undefined && now !== Number(asked.get("lb"))) return changed();
     if (!server.answers) { server.weights.delete(DATE); throw new TypeError("Failed to fetch"); }
     return new Response(null, { status: server.weights.delete(new URL(String(input), "http://x").searchParams.get("date")!) ? 204 : 404 });
   }
-  const { localDate, lb } = JSON.parse(String(init?.body)) as { localDate: string; lb: number };
+  const { localDate, lb, over } = JSON.parse(String(init?.body)) as { localDate: string; lb: number; over?: (number | null)[] };
+  if (over && !over.includes(server.weights.get(localDate) ?? null)) return changed();
   server.weights.set(localDate, lb);
   return Response.json({ kg: lb / LB_PER_KG, sampleId: "s" });
 }) as typeof fetch;
@@ -234,6 +238,44 @@ describe("Undo of a coach weigh-in", () => {
     expect(held()).toEqual(both(WRONG_KG * LB_PER_KG));
   });
 
+  describe("when another phone logged a newer weight", () => {
+    const NEWER = 126;
+    it.each([["no earlier weight", null], ["an earlier weight", 129]])("leaves it alone and shows it, with %s", async (_label, earlier) => {
+      if (earlier) { updateDay(DATE, { weightLb: earlier }); server.weights.set(DATE, earlier); }
+      const card = await log(WRONG_KG);
+      server.weights.set(DATE, NEWER);
+      await expect(undoLogWeight(card)).rejects.toThrow(LEFT_ALONE);
+      expect(held()).toEqual({ phone: null, server: NEWER });
+      expect((await waiting()).weights).toEqual([]);
+      await expect(undoLogWeight(card)).rejects.toThrow(LEFT_ALONE);
+      expect(held()).toEqual({ phone: null, server: NEWER });
+    });
+    it.each([["no earlier weight", null], ["an earlier weight", 129]])("leaves it alone when it comes while the Undo is on its way, with %s", async (_label, earlier) => {
+      if (earlier) { updateDay(DATE, { weightLb: earlier }); server.weights.set(DATE, earlier); }
+      const card = await log(WRONG_KG);
+      server.beforeWrite = async () => { server.weights.set(DATE, NEWER); };
+      await expect(undoLogWeight(card)).rejects.toThrow(LEFT_ALONE);
+      expect(held()).toEqual({ phone: null, server: NEWER });
+    });
+    it("leaves it alone when the first request of the Undo got no answer", async () => {
+      updateDay(DATE, { weightLb: 129 }); server.weights.set(DATE, 129);
+      const card = await log(WRONG_KG);
+      server.beforeWrite = async () => { server.weights.set(DATE, NEWER); throw new TypeError("Failed to fetch"); };
+      await expect(undoLogWeight(card)).rejects.toThrow(LEFT_ALONE);
+      expect(held()).toEqual({ phone: null, server: NEWER });
+      expect((await waiting()).weights).toEqual([]);
+    });
+    it("does not send the weight of the phone over it, after an Undo that lost its connection", async () => {
+      const card = await log(WRONG_KG);
+      server.beforeWrite = async () => { server.online = false; throw new TypeError("Failed to fetch"); };
+      await expect(undoLogWeight(card)).rejects.toThrow(KEPT);
+      expect((await waiting()).weights).toEqual([WRONG_KG * LB_PER_KG]);
+      server.weights.set(DATE, NEWER);
+      await reconnect();
+      expect(held()).toEqual({ phone: null, server: NEWER });
+      expect((await waiting()).weights).toEqual([]);
+    });
+  });
   it("has the phone in step with the server before it cancels the targets that wait", async () => {
     withProfile();
     server.online = false;

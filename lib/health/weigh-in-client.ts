@@ -8,11 +8,18 @@ export const PENDING_WEIGH_INS_KEY = "pending_weigh_ins";
 const [DRAIN_PER_RUN, POST_TIMEOUT_MS, ENDPOINT, PENDING_LOCK_NAME] = [20, 10_000, "/api/health/weigh-in", "mc-pending-weigh-ins"];
 const TIMED_OUT = Symbol("weigh-in post timed out");
 
-export type WeighInRequest = { localDate: string; lb: number; tz: string };
+/** An Undo has seen these pounds on the server (null: no weigh-in). It writes only over one of them, so a newer weight from another phone stays. */
+export type SeenWeights = readonly (number | null)[];
+export type WeighInRequest = { localDate: string; lb: number; tz: string; over?: SeenWeights };
 export type PendingWeighIn = { userId: string; request: WeighInRequest };
-export type WeighInOptions = { fetchImpl?: typeof fetch; tz?: string; timeoutMs?: number; account?: AccountHandle };
-export type DrainResult = { posted: number; pending: number };
-type PostResult = { kind: "ok" } | { kind: "refused"; message: string } | { kind: "retry" };
+export type WeighInOptions = { fetchImpl?: typeof fetch; tz?: string; timeoutMs?: number; account?: AccountHandle; over?: SeenWeights };
+/** `changed`: a waiting Undo found a newer weight on the server, and left it alone. */
+export type DrainResult = { posted: number; pending: number; changed?: true };
+type PostResult = { kind: "ok" } | { kind: "refused"; message: string } | { kind: "changed" } | { kind: "retry" };
+export const WEIGHT_CHANGED = "Your weight has changed since, so Undo left it alone.";
+/** The answer to a write or a delete that names what it has seen. */
+export const isWeightChanged = async (h: AccountHandle, res: Response): Promise<boolean> =>
+  res.status === 409 && (await accountJson(h, res).then((b: unknown) => (b as { error?: string }).error, () => undefined)) === "weight_changed";
 
 const zone = (opts: WeighInOptions) => opts.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 const sameDay = (a: PendingWeighIn, b: PendingWeighIn) => a.userId === b.userId && a.request.localDate === b.request.localDate;
@@ -81,6 +88,7 @@ async function post(h: AccountHandle, request: WeighInRequest, opts: WeighInOpti
   } catch (e) { rethrowAccountChanged(e); return { kind: "retry" }; }
   finally { clearTimeout(timer); }
   assertCurrent(h);
+  if (res !== TIMED_OUT && await isWeightChanged(h, res)) return { kind: "changed" };
   if (res === TIMED_OUT || (!res.ok && res.status !== 422)) return { kind: "retry" }; // only 422 is final
   if (res.ok) return { kind: "ok" };
   const message = await accountJson(h, res).then((b: unknown) => (b as { message?: string }).message).catch(() => undefined);
@@ -88,7 +96,7 @@ async function post(h: AccountHandle, request: WeighInRequest, opts: WeighInOpti
 }
 
 export async function saveWeighIn(localDate: string, lb: number, opts: WeighInOptions = {}): Promise<string | null> {
-  const request: WeighInRequest = { localDate, lb, tz: zone(opts) };
+  const request: WeighInRequest = { localDate, lb, tz: zone(opts), ...(opts.over ? { over: opts.over } : {}) };
   const h = opts.account ?? accountHandle();
   const entry: PendingWeighIn = { userId: h.userId, request };
   // Write-ahead so lost answers keep newest intent. `stored` is false when the phone could not keep it.
@@ -108,9 +116,9 @@ export async function saveWeighIn(localDate: string, lb: number, opts: WeighInOp
     return null;
   }
   // A refusal retires only this record so an earlier parked weight for the day survives.
-  if (result.kind === "refused") {
+  if (result.kind === "refused" || result.kind === "changed") {
     await updatePending(h, (list) => retireOnly(list, entry));
-    return result.message;
+    return result.kind === "changed" ? WEIGHT_CHANGED : result.message;
   }
   await updatePending(h, (list) => retireThrough(list, entry));
   return null;
@@ -146,15 +154,16 @@ function forgetRefusedWeight(h: AccountHandle, request: WeighInRequest): void {
 async function runDrain(h: AccountHandle, opts: WeighInOptions): Promise<DrainResult> {
   const mine = (await readPendingWeighIns(h)).filter((e) => e.userId === h.userId);
   if (mine.length === 0) return { posted: 0, pending: 0 };
-  let posted = 0;
+  let posted = 0, changed = false;
   for (const entry of newestPerDay(mine).slice(0, DRAIN_PER_RUN)) {
     if (!(await stillNewest(h, entry)) || !isCurrent(h)) continue;
     const result = await post(h, entry.request, opts);
     if (!isCurrent(h)) break;
     if (result.kind === "retry") continue;
     if (result.kind === "ok") posted += 1;
-    else forgetRefusedWeight(h, entry.request);
+    else forgetRefusedWeight(h, entry.request); // When the server has a newer one, the phone shows that one again.
+    changed ||= result.kind === "changed";
     await updatePending(h, (list) => (result.kind === "ok" ? retireThrough(list, entry) : retireOnly(list, entry)));
   }
-  return { posted, pending: (await readPendingWeighIns(h)).filter((e) => e.userId === h.userId).length };
+  return { posted, pending: (await readPendingWeighIns(h)).filter((e) => e.userId === h.userId).length, ...(changed ? { changed } : {}) };
 }
