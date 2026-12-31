@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import Basket from "@/components/jados/Basket";
 import ShoppingList from "@/components/ShoppingList";
 import WeekCard, { weekArt, type WeekCardProps } from "@/components/shopping/WeekCard";
 import type { Food } from "@/lib/foods";
@@ -44,7 +43,6 @@ export default function ShoppingView({ period, lines, pantry = [], recalls, food
     return match ? () => onKitchen(match.id) : undefined;
   };
   return <div className="jados-shopping flex flex-col gap-4">
-    <Basket pantry={pantry} lines={lines} add={actions.addItems} />
     <WeekCard total={lines.length} left={left} storeName={storeName} art={art} onStart={onStart} onStore={onStore} onAddFoods={onAddFoods} onReceipt={onReceipt} opening={opening} />
     <ShoppingList primaryCard title={title ?? (period ? shoppingRange(period.startDate, period.endDate) : "This week")} lines={lines}
       recalls={recalls} attention={attention} overrides={overrides} onShare={onShare} metric={metric}

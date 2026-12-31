@@ -136,7 +136,7 @@ describe("CommunityOptInCard, ReportSheet, and DmPreferencesCard", () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     render(<DmPreferencesCard />);
-    const trigger = screen.getByRole("button", { name: "Messaging safety (07b)" });
+    const trigger = screen.getByRole("button", { name: "Messaging safety" });
     expect(trigger.className).toContain("btn-md");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -151,8 +151,10 @@ describe("CommunityOptInCard, ReportSheet, and DmPreferencesCard", () => {
     render(<DmPreferencesCard defaultOpen />);
     await screen.findByRole("group", { name: "Direct message opt-in" });
     fireEvent.click(screen.getByRole("button", { name: "Mutual followers" }));
-    fireEvent.change(screen.getByLabelText("Daily cap (1–100)"), { target: { value: "10" } });
-    fireEvent.change(screen.getByLabelText("Cooldown sec (5–3600)"), { target: { value: "60" } });
+    // The name of a step in our plan says nothing to a member.
+    expect(screen.getByTestId("dm-preferences-card").textContent).not.toMatch(/07|cap\b|cooldown/i);
+    fireEvent.change(screen.getByLabelText("Messages a day (1–100)"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("Seconds between (5–3600)"), { target: { value: "60" } });
     fireEvent.click(screen.getByRole("button", { name: "Save messaging settings" }));
     await screen.findByText("Messaging safety preferences saved.");
     expect(putBodies[0]).toEqual({ allowDmsFrom: "mutuals", dailyCap: 10, cooldownSeconds: 60 });
@@ -170,7 +172,7 @@ describe("CommunityOptInCard, ReportSheet, and DmPreferencesCard", () => {
     expect(screen.queryByRole("button", { name: "Save messaging settings" })).toBeNull();
     up = true;
     fireEvent.click(retry);
-    expect(((await screen.findByLabelText("Daily cap (1–100)")) as HTMLInputElement).value).toBe("5");
+    expect(((await screen.findByLabelText("Messages a day (1–100)")) as HTMLInputElement).value).toBe("5");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
