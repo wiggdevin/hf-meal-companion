@@ -25,8 +25,10 @@ import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { CALENDAR_READY } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
 import { allergyNames, newAllergies, ownWords, provesOthers } from "@/lib/server/coach-turn/allergy-names";
+import { leavesOut, newLeavesOut } from "@/lib/server/coach-turn/leaves-out";
 import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
-import { reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
+import { keptMarks } from "@/lib/server/coach-turn/kept-marks";
+import { OTHERS_NOT_DONE, reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
 import { waitingLogs } from "@/lib/coach/waiting-log";
 import { asksForPhoto, photoAnswer } from "@/lib/coach/photo-ask";
 import { BELONGS_IN_RULES, honest, withoutTastes } from "@/lib/coach/learn";
@@ -38,7 +40,7 @@ import { abortMessage, listMarkCapNotice, OUT_OF_TIME_GROUNDING, sanitiseReply, 
 import { isOpenRouterModelId } from "@/lib/ai/models";
 import { mayProposeTaste, tasteChipsCard } from "@/lib/server/coach-taste";
 import type { TasteChipsProposal } from "@/lib/coach/taste-chips-card";
-import { NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
+import { LEAVE_OUT_PROFILE_ID, NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
 import { FOOD_PREFERENCE_PROFILE_ID, foodNamedFacet } from "@/lib/policy/profiles/food-preference-rule";
 import type { ProfileInstance } from "@/lib/policy/profiles/types";
 import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
@@ -73,10 +75,15 @@ export const CHECK_THE_CARD = "Check that the card has all you told me. What is 
 export const nothingToConfirm = (message: string): string =>
   `There is no new card to confirm. ${/\b(?:all?erg|intoleran|c(?:o)?eliac)/i.test(message) ? "Your own allergies belong in your food rules, and you can change them there." : "Tell me once more what you want to change."}`;
 /** Can what they wrote bring a card for a new food rule? */
-const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null || allergyNames(text).length > 0;
+const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null || allergyNames(text).length > 0 || leavesOut(text).length > 0;
 /** Does it bring one? That card has a Confirm of its own, and is no action. */
 export const proposes = async ({ profileInstances, profile }: Pick<TurnKit, "profileInstances" | "profile">, text: string): Promise<boolean> =>
   mayPropose(text) && validatedBlocks(await proposalBlock(profileInstances, profile?.avoid_allergens ?? [], text, () => "card").catch(() => null)).length > 0;
+/** The model hears of the card for pork, eggs and so on only when it comes: told always, it promises one for "I won't eat pork" and saves nothing. */
+export const leaveOutLines = async ({ profileInstances, profile }: Pick<TurnKit, "profileInstances" | "profile">, text: string): Promise<string[]> => {
+  const card = leavesOut(text).length ? await proposalBlock(profileInstances, profile?.avoid_allergens ?? [], text, () => "card").catch(() => null) : null;
+  return card?.kind === "dietary_profile_proposal" && card.profileId === LEAVE_OUT_PROFILE_ID ? [`CARD: the app puts a card under your reply: "${card.label}". Write no add_to_avoid for that food. Say that they can tap the card, and not that it is saved.`] : [];
+};
 
 async function proposalBlock(instances: readonly ProfileInstance[], allergens: readonly string[], message: string, newId: () => string): Promise<UiBlock | null> {
   const [{ proposeProfileFromMessage }, hydrate] = await Promise.all([
@@ -90,6 +97,9 @@ async function proposalBlock(instances: readonly ProfileInstance[], allergens: r
   if (told.length && !names.length && proposal?.id.startsWith("allergy_")) return null;
   // An empty place ("contains_ingredient:<name>") is no rule: saved, it would leave every food unchecked.
   const items = proposal?.items.filter((item) => !item.facet.includes("<")) ?? [];
+  // "I'm vegan, I don't eat eggs" gets the card of the diet. A goal or a taste of the same message waits.
+  const left = names.length ? [] : newLeavesOut(text, { profiles: instances.map((i) => i.profileId), foods: allergens });
+  if (left.length && (!proposal || !items.length || /^(?:goal|preference_aversion)$/.test(proposal.category))) return hydrate.hydrateLeaveOut(newId(), left);
   if (proposal && items.length) return hydrate.hydrateDietaryProfileProposal(newId(), { ...proposal, items });
   const pref = detectFoodPreference(text);
   if (!pref) return null;
@@ -148,10 +158,8 @@ export async function modelReply(
   if (!actions.length && hasWorkout(text, turn.question) && claimsPlanChange(text, turn.question, turn.req.trainingPlan)) text = `${text} ${onlyInTheChat(turn.req.trainingPlan)}`;
   if (shoppingNotice) text = `${text} ${shoppingNotice}`;
   if (!claimWithoutAction && logPolicyNotices.length) text = [text, ...logPolicyNotices].join(" ");
-  if (!claimWithoutAction && !groundingLate && !actionClarifications.length) {
-    const capNotice = listMarkCapNotice(step.kind === "final" ? step.actions : undefined);
-    if (capNotice) text = `${text} ${capNotice}`;
-  }
+  const capNotice = !claimWithoutAction && !groundingLate && !actionClarifications.length ? listMarkCapNotice(step.kind === "final" ? step.actions : undefined) : null;
+  if (capNotice) text = `${text} ${capNotice}`;
   const notices = scanText === null ? null : text.startsWith(scanText) ? text.slice(scanText.length).trim() : "";
   if (!claimWithoutAction && !groundingLate) text = appendLookupSources(text, lookupSources);
 
@@ -173,6 +181,7 @@ export async function modelReply(
   const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile }, scan);
   const { draftChecks, textChecks } = checked;
   let { suggestions, content } = checked;
+  const { marks, said: marked, others, undone: notDone, withLogs } = keptMarks(groundingLate ? [] : state.actions, checked);
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.actions;
   if (checked.replaced && !groundingLate) {
@@ -183,11 +192,11 @@ export async function modelReply(
       const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
       content = ["Your food record is ready. I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
     } else if (turn.req.confirmsLogs && !clarifying && !blocks.some((b) => b.kind === "dietary_profile_proposal")) {
-      const { logs, others } = waitingLogs(turn.question, state.actions, { allergens: profile?.avoid_allergens ?? [], foods: accountFoodNames(env.context?.lists).names,
+      const { logs, others: undone } = waitingLogs(turn.question, state.actions.filter((a) => !marks.includes(a)), { allergens: profile?.avoid_allergens ?? [], foods: accountFoodNames(env.context?.lists).names,
         asked: { date: localDateIn(turn.clock.tz, new Date(turn.clock.now)), at: clockIn(turn.clock.now, turn.clock.tz) } });
       if (logs.length) {
         actions = logs; suggestions = [];
-        content = [waitingLogMessage(checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })), logs.length, others), ...actionClarifications, ...logPolicyNotices].join(" ");
+        content = [waitingLogMessage(withLogs(logs), logs.length, undone), ...actionClarifications, ...logPolicyNotices].join(" ");
       }
     }
   }
@@ -195,12 +204,13 @@ export async function modelReply(
   const report = !checked.replaced || retainedRecord || groundingLate ? null
     : shoppingReport(state.shopping, turn.question, checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })));
   if (report) { content = report; suggestions = []; }
+  if (marks.length && !retainedRecord && !report) content = others.length ? reaskMessage(others) : "";
   if (content !== text) {
     const catalogReview = checked.replaced?.incomplete === false && catalogReviewIntent(turn.question) !== null;
     composed = [];
     blocks = blocks.filter((b) => b.kind === "post_draft" || b.kind === "products" || (!retainedRecord && (b.kind === "dietary_profile_proposal"
       || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(turn.question, b.query) === b.intent))));
-    const held = !retainedRecord && !report && checked.replaced?.by === "reply_scan" && !blocks.length ? checked.replaced.held ?? [] : [];
+    const held = !retainedRecord && !report && checked.replaced?.by === "reply_scan" && !blocks.length ? others : [];
     const next = held.length ? reaskNextStep(held, accountFoodNames(env.context?.lists)) : null;
     const chips = next ? hydrateQuickReplies(newId(), next.options) : null;
     if (next && chips) { content = reaskMessage(held, next.foods); blocks = [...blocks, chips]; }
@@ -215,7 +225,9 @@ export async function modelReply(
   const card = blocks.find((b) => b.kind === "post_draft" || b.kind === "products"), ready = !card ? "" : card.kind === "products" ? PRODUCTS_READY : postReady(card);
   if (!content.includes(ready)) content = `${ready} ${content}`;
 
-  // What did not pass was the food talk. A reminder has their own words, so it stays and is still said.
+  // What did not pass was the food talk. The change of a list is what they asked for, so it stays and is said first.
+  if (marks.length) { actions = [...actions, ...marks]; content = [marked, capNotice, ...(retainedRecord ? [] : [notDone ? OTHERS_NOT_DONE : null, ...actionClarifications.filter((c) => !marked.includes(c))]), content].filter(Boolean).join(" ").trim(); }
+  // A reminder has their own words, so it stays and is still said.
   if (checked.replaced && !groundingLate && state.reminderSaid) {
     actions = [...actions, ...state.actions.filter((a) => a.kind === "set_reminder" || a.kind === "delete_reminder")];
     content = `${content} ${state.reminderSaid}`;
@@ -302,7 +314,7 @@ export async function modelReply(
     foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
   });
   content = waitingText(honest(content, learned, { message: words, acted: actions.length > 0, card: tasteCard, ruled }), actions);
-  if (!ruled && asked.profiles.includes(NAMED_ALLERGY_PROFILE_ID)) content = `${content.replace(BELONGS_IN_RULES, "").trim()}\n\n${CHECK_THE_CARD}`.trim();
+  if (!ruled && asked.profiles.some((id) => id === NAMED_ALLERGY_PROFILE_ID || id === LEAVE_OUT_PROFILE_ID)) content = `${content.replace(BELONGS_IN_RULES, "").trim()}\n\n${CHECK_THE_CARD}`.trim();
   const rules = state.rules !== undefined || !composed.length ? state.rules
     : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,
       now: turn.now, deadlineAt: turn.replyDeadlineAt, judge: async () => undefined, cards: composed })).rules;

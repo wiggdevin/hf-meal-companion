@@ -11,6 +11,7 @@ import { keepPlanDate, readPlanDate } from "@/lib/training/device-prefs";
 import { timeText, titleText } from "@/lib/training/figures";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
 import type { ProgramTemplate } from "@/lib/training/program-library";
+import type { SessionKind } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import type { Equipment } from "@/lib/training/strength-program";
 import { countsFor, countsToday, type DayCard } from "@/lib/training/week-calendar";
@@ -19,7 +20,7 @@ import CoachCorner, { CoachSheets } from "./coach/CoachCorner";
 import NextMealRow from "./NextMeal";
 import { focusAfter } from "./place";
 import ProgramSheet from "./ProgramSheet";
-import RunForm from "./RunForm";
+import RunForm, { firstToLog } from "./RunForm";
 import SessionMessages from "./SessionMessages";
 import SessionView from "./SessionView";
 import { isLive, type DistanceKind, type Refusal, type TrainingClient, type TrainingStore, type TrainingView } from "./store";
@@ -55,7 +56,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const [chosen, setChosen] = useState<string | null>(null);
   const [arrived, setArrived] = useState<string | null>(null); // Finished here, just now.
   const { store, view } = useTrainingStore(h, client, { openSessionId: chosen, tabId });
-  const [logging, setLogging] = useState<{ kind: DistanceKind; title: string | null } | null>(null);
+  const [logging, setLogging] = useState<{ kind: DistanceKind; title: string | null; day?: string } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [startRefusal, setStartRefusal] = useState<{ why: Refusal; inMore: boolean } | null>(null);
   const [sheet, setSheet] = useState<{ template: ProgramTemplate; start: ProgramDoc } | null>(null);
@@ -107,24 +108,25 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   };
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const begin = async (going: Promise<Refusal>, inMore = false) => { setAdded(null); setStartRefusal(null); const why = await going; setStartRefusal(why && { why, inMore }); };
-  const start = (kind: "lift" | "ride", title: string | null, from?: Element) => { remember(from); return begin(store.start(kind, tz, title), from !== undefined); };
-  const log = (kind: DistanceKind, title: string | null, from?: Element) => { remember(from); setAdded(null); setStartRefusal(null); setLogging({ kind, title }); };
+  const start = (kind: SessionKind, title: string | null, from?: Element) => { remember(from); return begin(store.start(kind, tz, title), from !== undefined); };
+  const log = (kind: DistanceKind, title: string | null, { day, from }: { day?: string; from?: Element } = {}) => { remember(from); setAdded(null); setStartRefusal(null); setLogging({ kind, title, day }); };
   const startDay = async (d: ProgramDayDoc, eq: Equipment, date = today) => {
-    if (d.kind === "run") { log("run", d.name); return; }
+    if (d.kind === "run") { await start("run", d.name); return; }
     remember(); await begin(store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight", date));
   };
   const lately = countLast28Days(view);
-  /** The one button of a day. */
+  /** The button of a day. A run or a ride that is over can be logged there as well: for a day behind on that day, else for today. */
   const action = (day: DayCard): DayAction | null => {
     if (day.state === "done" && day.sessionId !== null) return { label: "See what you did", main: false, onPress: () => { void open(day.sessionId!); } };
     if (day.state === "rest") return day.date === today ? { label: day.title === "Rest" ? "Lift anyway" : "Start a lift", main: false, onPress: () => { void start("lift", null); } } : null;
     const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title);
     // Known from the workout log only. Its sets can still be written down on the day.
     if (day.state === "done") return slot && day.kind === "lift" && day.date === today ? { label: "Lift anyway", main: false, onPress: () => { void startDay(slot.day, activeProgram!.equipment, slot.date); } } : null;
-    const isMain = day.state === "now", kind = day.kind ?? "lift";
-    if (!isMain && !countsToday(calendar, day)) return null;
-    return { main: isMain, label: !isMain ? "Do it today" : kind === "run" ? "Log this run" : day.title.length <= LONG_NAME ? `Start ${day.title}` : kind === "ride" ? "Start this ride" : "Start this workout",
-      onPress: () => { if (slot) void startDay(slot.day, activeProgram!.equipment, slot.date); else if (kind === "run") log("run", day.title); else void start(kind, day.title); } };
+    const isMain = day.state === "now", kind = day.kind ?? "lift", past = day.date < today, counts = isMain || countsToday(calendar, day);
+    const onLog = kind !== "lift" && (past ? day.date >= firstToLog(today) : counts) ? () => log(kind, day.title, { day: past ? day.date : undefined }) : undefined;
+    if (!counts) return onLog ? { main: false, label: `Log this ${kind}`, onPress: onLog } : null;
+    return { main: isMain, label: !isMain ? "Do it today" : kind !== "lift" ? `Start ${kind}` : day.title.length <= LONG_NAME ? `Start ${day.title}` : "Start this workout", onLog,
+      onPress: () => { if (slot) void startDay(slot.day, activeProgram!.equipment, slot.date); else void start(kind, day.title); } };
   };
   const running = isRunning(calendar), week = hasWeek(calendar);
   const held = useRef<Element | null>(null); // The last thing here that had the keyboard.
@@ -161,7 +163,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         onClose={close} /></div>}
       {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}
       {!shown && logging && <RunForm {...logging} store={store} tz={tz}
-        onLogged={(id, end) => { setLogging(null); if (localIsoDate(end) === todayIso()) { setChosen(id); setArrived(id); } }} onCancel={() => setLogging(null)} />}
+        onLogged={(id, end, began) => { setLogging(null); if (localIsoDate(end) === todayIso()) { setChosen(id); setArrived(id); } else if (week) { opener.current = null; setPicked(localIsoDate(began)); } }} onCancel={() => setLogging(null)} />}
       <CoachSheets h={h} />
       {added && <Notice tone={!added.undone ? "success" : added.undone.undid === "part" ? "attention" : "info"} title={added.undone?.message ?? `${added.doc.name} is your program now`}
         onDismiss={() => setAdded(null)} action={added.undone && !added.undone.again ? undefined : { label: "Undo", onClick: () => { void added.undo().then((undone) => setAdded((now) => (now === added || (!now && undone.undid === "part") ? { ...added, undone } : now))); } }} />}
@@ -172,7 +174,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       </>}
       <div hidden={shown !== null || logging !== null}>
         <MoreTraining h={h} store={store} view={view} workouts={workoutLog.workouts} tz={tz} runningId={running ? activeProgram!.templateId : null} startLift={startLift} problem={problem(true)} onStart={(kind, from) => { void start(kind, null, from); }}
-          onLog={(kind, from) => log(kind, null, from)} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately, activeProgram) })} onHelp={() => setBuilderOpen(true)}
+          onLog={(kind, from) => log(kind, null, { from })} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately, activeProgram) })} onHelp={() => setBuilderOpen(true)}
           onOpenSession={(id) => { void open(id); }} /></div>
       {sheet && <ProgramSheet h={h} {...sheet} onClose={() => setSheet(null)} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}
       {builderOpen && <ProgramBuilder variant="sheet" h={h} sessionsLast28Days={lately} onDone={() => { setAdded(null); setPicked(null); }} onClose={() => setBuilderOpen(false)}

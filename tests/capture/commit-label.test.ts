@@ -273,6 +273,9 @@ describe("label save as my food, validation, preview, confirm sheet, and dedupe 
       await commitLabelFood(branded.client, "u1", scanReq(e), { ...PLAIN, brand: "Trail Co" });
     }
     expect([listed.inserts.length, branded.inserts.length]).toEqual([1, 2]);
+    const [stated, s5, s6] = [labelDb(), scanReq(E1), scanReq(E2)];
+    for (const req of [s5, s6]) await commitLabelFood(stated.client, "u1", req, { ...PLAIN, ingredientsText: "Contains: milk" });
+    expect([stated.inserts.length, s5.items[0].food_ref_id === s6.items[0].food_ref_id]).toEqual([2, false]);
     const row = { id: "f1", name: BAR.name, brand: BAR.brand ?? null, allergen_tags: ["peanut"],
       ingredients_text: BAR.ingredientsText, per_100g: { ...BAR.per100g, protein: null } as Record<string, number | null> };
     expect([sameLabelFood(BAR, ["peanut"], row),

@@ -57,3 +57,39 @@ export function coherentWhole(template: TemplateKey, rows: readonly { food: { na
   const sweet = has("fruit") || rows.some((r) => SWEET_PROTEIN.test(r.food.name));
   return !sweet || rows.filter((r) => r.part === "starch").every((r) => SWEET_BASE.test(r.food.name));
 }
+
+const COOKING_FAT = /\b(?:oils?|ghee|lard)\b/i;
+const NUT_BUTTER = /\b(?:almond|peanut|cashew|sunflower|nut|seed) butter\b/i;
+const NUTTY = /\b(?:almonds?|walnuts?|pecans?|cashews?|pistachios?|peanuts?|hazelnuts?|macadamias?|nuts?|seeds?|chia|flax)\b/i;
+const POWDER = /\b(?:whey|casein|protein powder)\b/i;
+const OATS = /^(?!.*\b(?:rice|oat bread|oat milk)\b).*\b(?:oats?|oatmeal|porridge|muesli|granola|cereal)\b/i;
+const SPREAD_ON = /\b(?:bananas?|apples?|bread|toast|bagel|english muffin|pancakes?|waffles?|crackers?|rice cakes?)\b/i;
+const BEANS = /^(?!.*\b(?:green|snap|string|pasta|noodles?|flour)\b).*\b(?:edamame|beans|lentils?|chickpeas?|tofu|tempeh)\b/i;
+const NOT_MORNING = /\b(?:edamame|lentils?|chickpeas?)\b(?! flour)/i;
+const SPOONED = /\b(?:yog(?:h)?urt|skyr|quark|whey|casein|protein powder)\b/i;
+
+/** Sides that each suit the main food can still make a plate nobody wants: oil on fruit, peanut butter on rice, dry protein
+ * powder, egg whites alone. This lowers a plate and never removes it, so an account with few foods still gets every meal.
+ * `own` is a main food that the person, or their cuisine, does eat at this meal: beans in the morning are then no fault. */
+export function appeal(template: TemplateKey, plate: readonly { food: { name: string }; part: Part }[], own = false): number {
+  const rows = plate.map(({ food, part }) => ({ part, name: food.name.replace(/\(.*?\)/g, " ") }));
+  const some = (test: RegExp, part?: Part) => rows.some((r) => (!part || r.part === part) && test.test(r.name));
+  const has = (part: Part) => rows.some((r) => r.part === part), fat = (test: RegExp) => some(test, "fat");
+  const veg = has("veg"), fruit = has("fruit"), oats = some(OATS), dairy = some(SWEET_PROTEIN), oil = fat(COOKING_FAT);
+  const sweet = oats || fruit || (dairy && !veg), nutButter = fat(NUT_BUTTER), avocado = fat(/\bavocado\b/i) && !oil;
+  const faults: [boolean, number][] = [
+    [some(POWDER) && !oats && !(fruit && nutButter), 0.5],
+    [some(/\begg,? whites?\b/i) && (sweet || !some(/\beggs?\b(?!,? white)/i)), 0.7],
+    [sweet && some(BEANS), 0.5],
+    [rows.filter((r) => r.part !== "veg" && BEANS.test(r.name)).length > 1, 0.6],
+    [!veg && some(SPOONED, "anchor") && rows.some((r) => r.part === "starch" && !SWEET_BASE.test(r.name)), 0.5],
+    [template === "breakfast" && !own && some(NOT_MORNING), 0.6],
+    [!has("starch") && !fruit && !veg, 0.6],
+    [template !== "main" && !fruit && !veg && !avocado, 0.85],
+    [sweet && oil, 0.5],
+    [sweet && avocado, 0.6],
+    [nutButter && (veg || (has("anchor") && !dairy && !oats && !some(SPREAD_ON))), 0.4],
+    [!sweet && !oil && !nutButter && fat(NUTTY) && !some(/\b(?:tofu|tempeh)\b/i), 0.8],
+  ];
+  return faults.reduce((left, [bad, keeps]) => (bad ? left * keeps : left), 1);
+}

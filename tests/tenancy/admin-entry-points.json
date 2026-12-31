@@ -19,6 +19,14 @@
     "test": "tests/tenancy/admin-calendar.test.ts",
     "via": "@/app/api/calendar/callback/route"
   },
+  "app/api/calendar/feed/[file]/route.ts": {
+    "test": "tests/tenancy/admin-calendar-feed.test.ts",
+    "via": "@/app/api/calendar/feed/[file]/route"
+  },
+  "app/api/calendar/feed/route.ts": {
+    "test": "tests/tenancy/admin-calendar-feed.test.ts",
+    "via": "@/app/api/calendar/feed/route"
+  },
   "app/api/calendar/route.ts": {
     "test": "tests/tenancy/admin-calendar.test.ts",
     "via": "@/app/api/calendar/route"
@@ -336,6 +344,14 @@
   "lib/server/calendar-busy.ts": {
     "test": "tests/tenancy/admin-calendar.test.ts",
     "via": "@/lib/server/calendar-busy"
+  },
+  "lib/server/calendar-feed-events.ts": {
+    "test": "tests/tenancy/admin-calendar-feed.test.ts",
+    "via": "@/app/api/calendar/feed/[file]/route"
+  },
+  "lib/server/calendar-feed.ts": {
+    "test": "tests/tenancy/admin-calendar-feed.test.ts",
+    "via": "@/app/api/calendar/feed/route"
   },
   "lib/server/capture.ts": {
     "test": "tests/tenancy/admin-media.test.ts",
