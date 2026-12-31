@@ -13,6 +13,7 @@ import type { SuggestionResult } from "@/lib/coach/suggest";
 import { SUGGEST_RETRY_MESSAGE } from "@/lib/coach/suggest-messages";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
+import { HttpError } from "@/lib/server/auth";
 import { buildCoachContext } from "@/lib/server/coach-context";
 import { logErr } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
@@ -125,7 +126,10 @@ async function chartFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRead, i
         : block.chart === "macros_trend" ? `Here are your protein, carbs and fat by ${trendByWeek(block) ? "week (daily averages)" : "logged day"}.`
         : "Here are today's macros."
       : ((hydrated.data as { message?: string }).message ?? content);
-  } catch (error) { logErr("coach chart fast path failed", error); }
+  } catch (error) {
+    logErr("coach chart fast path failed", error);
+    if (error instanceof HttpError && error.status === 403) content = error.message;
+  }
   return fastOutcome({ content, messages: "full", provenance: JEV_INTENT, intent: intentResult.intent, bodyIntent: undefined,
     intentMs: intent.intentMs, groundMs: Date.now() - started, calls: [{ name: "show_chart", ok }], toolsUsed: ["show_chart"],
     blocks: validatedBlocks(block), fastPath: true, ok, reason: ok ? "none" : "grounding", recordIntent: intent.recordIntent });

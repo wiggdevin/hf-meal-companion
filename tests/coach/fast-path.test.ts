@@ -3,6 +3,7 @@ import type { ComposedMeal } from "@/lib/coach/compose";
 import type { Intent, IntentResult } from "@/lib/coach/intent";
 import { askSource, withSource } from "@/lib/coach/source";
 import { pilotRecipes } from "@/lib/recipe-catalog/pilot";
+import { HttpError } from "@/lib/server/auth";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { makeFakeDb, savedAssistant, type Row } from "./_w4c1_db";
 
@@ -52,7 +53,7 @@ async function turn(text: string, opts: {
   tables?: Record<string, Row[]>; threadId?: string | null;
   planningSlot?: "meal-1" | "meal-2" | "meal-3" | "meal-4" | "meal-5" | "meal-6"; surface?: "plan";
   intent?: unknown; classifyIntent?: ReturnType<typeof vi.fn>; generate?: ReturnType<typeof vi.fn>;
-  ports?: Record<string, unknown>; live?: boolean;
+  ports?: Record<string, unknown>; live?: boolean; blocks?: object;
 } = {}) {
   const db = makeFakeDb({ tables: opts.tables });
   const generate = opts.generate ?? noGemini();
@@ -63,7 +64,7 @@ async function turn(text: string, opts: {
   };
   const result = await runTurn(db.client, db.client, "u1", req, {
     ...(opts.live ? {} : { classifyIntent: (classifyIntent ?? vi.fn().mockResolvedValue(null)) as never }),
-    generate: generate as never, ports: opts.ports ?? ports, now: () => NOW, newId: () => "id-1",
+    generate: generate as never, ports: opts.ports ?? ports, ...(opts.blocks ? { blocks: opts.blocks } : {}), now: () => NOW, newId: () => "id-1",
   });
   return { ...db, result, generate, classifyIntent };
 }
@@ -263,6 +264,10 @@ describe("coach mechanical intent fast path", () => {
     for (const text of ["benching 100 kg today", "I weigh 82 kg today"]) await turn(text, { intent: cls("log_weight", { kg: 82 }, 0.61), generate: gen5 });
     expect(gen5.mock.calls.map(([call]) => call.payload.parts[0].text.includes("Likely intent: log_weight")), "a weight that they lifted is no body weight").toEqual([false, true]);
 
+    const gen6 = vi.fn().mockResolvedValue({ kind: "final", text: "Here is your plan." }), unclear = { intent: "show_chart", confidence: 0.95, args: { missing: ["chart"] }, argConfidence: {}, raw: {} };
+    await turn("show my training this week", { intent: unclear, generate: gen6 });
+    expect(gen6.mock.calls[0][0].payload.parts[0].text, "the plan or a chart: no hint").not.toContain("Likely intent:");
+
     sameNameRefIdsMock.mockResolvedValue([REF_ONE, REF_TWO]);
     const avoid = await turn("add watermelon to my avoid list", { intent: cls("add_to_avoid", { name: "watermelon" }) });
     expect(avoid.result.fastPath).toBe(true);
@@ -281,5 +286,11 @@ describe("coach mechanical intent fast path", () => {
     } });
     expect(afterQ.result.fastPath).toBeUndefined();
     expect(gen3).toHaveBeenCalledOnce();
+  });
+
+  it("tells a connected app what it may not read, and not to try again", async () => {
+    const readBody = async () => { throw new HttpError(403, "forbidden", "This connection may not read sleep, training and body data."); };
+    const { result } = await turn("show my sleep this week", { intent: { intent: "show_chart", confidence: 0.98, args: { chart: "sleep_trend", days: 7 }, argConfidence: {}, raw: {} }, blocks: { readBody } });
+    expect([result.fastPath, replyText(result)]).toEqual([true, "This connection may not read sleep, training and body data."]);
   });
 });

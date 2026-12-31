@@ -73,11 +73,13 @@ export type ClassifiedIntentResult<I extends ClassifiedIntent = ClassifiedIntent
 export type IntentFallbackReason = "none" | "below_threshold" | "missing_arg" | "grounding" | "jev_down" | "clarifying";
 const noulConfidence = (a: { noul?: number } | undefined) => (typeof a?.noul === "number" ? Math.max(a.noul, 1 - a.noul) : 0);
 
+/** "Chart my training by day" wants days, and the open range of training is drawn by week. */
+const EACH_DAY_BAR = /\b(?:(?:by|each|per) day|daily)\b/i;
 function chartArgs(message: string): IntentArgs["show_chart"] {
   const span = chartSpanDays(message), days = span === null ? null : clampTrendDays(span, OPEN_TREND_DAYS), overTime = OVER_TIME.test(message);
   const body = bodyChartOf(message);
   if (body === "unclear") return { missing: ["chart"] };
-  if (body) return { chart: body, ...(days !== null ? { days } : {}) };
+  if (body) return { chart: body, ...(days !== null ? { days } : EACH_DAY_BAR.test(message) ? { days: OPEN_TREND_DAYS } : {}) };
   if (/\b(?:weight|weigh[- ]?in|body mass)\b/i.test(message)) return { chart: "weight_trend" };
   if (mentionsMacro(message)) {
     const focus = focusMacro(message), withFocus = focus ? { focus } : {};
@@ -186,7 +188,7 @@ const MEAL_COUNT = new RegExp([
 export const namesMealCount = (message: string): boolean => MEAL_COUNT.test(message) && !MEAL_IDEAS.test(message);
 /** The words say something else than the quick read of them. The model answers then, without that read as a hint. */
 export const misread = ({ intent }: Pick<ClassifiedIntentResult, "intent">, message: string): boolean =>
-  (intent === "log_weight" && !weighsIn(message)) || (intent === "shift_schedule" && !shiftsMeals(message)) || (intent === "suggest_options" && namesMealCount(message));
+  (intent === "log_weight" && !weighsIn(message)) || (intent === "shift_schedule" && !shiftsMeals(message)) || (intent === "suggest_options" && namesMealCount(message)) || (intent === "show_chart" && bodyChartOf(message) === "unclear");
 export function intentFallbackReason(value: ClassifiedIntentResult, message = ""): IntentFallbackReason {
   if (!MECHANICAL_INTENTS.includes(value.intent)) return "clarifying";
   if (value.args.missing?.length) return "missing_arg";

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { MACRO_CLASS, METRIC_CLASS, type TrendColumn } from "@/components/charts/TrendBars";
-import TrendColumns, { axisLabels, fullDate, rangeText, spanDays, weeksOf } from "@/components/coach/blocks/trend-columns";
+import TrendColumns, { axisLabels, fullDate, rangeText, spanDays, weeksOf, type Picked } from "@/components/coach/blocks/trend-columns";
 import Chip from "@/components/ui/Chip";
 import { DAILY_COLUMN_MAX } from "@/lib/coach/blocks/hydrate-chart";
 import type { ChartBlockV1 } from "@/lib/coach/ui-blocks";
@@ -79,9 +79,9 @@ export function lastDayLabel(block: ChartBlockV1): string {
 function Trend({ block }: { block: ChartBlockV1 }) {
   const isKcal = block.chart === "kcal_week";
   const [key, setKey] = useState<Key>(isKcal ? "kcal" : block.focus ?? "protein");
-  const days = trendDays(block, key);
+  const [selected, setSelected] = useState<Picked>(null), days = trendDays(block, key);
   const chips = !isKcal && <div role="group" aria-label="Macro" className="pill-in flex gap-1 rounded-3xl p-1">
-    {MACROS.map((m) => <Chip key={m} selected={m === key} onClick={() => setKey(m)}>{LABEL[m]}</Chip>)}
+    {MACROS.map((m) => <Chip key={m} selected={m === key} onClick={() => { setKey(m); setSelected(null); }}>{LABEL[m]}</Chip>)}
   </div>;
   if (!days.length) return <>{chips}<p className="m-0 text-caption text-muted">No logged days for {NAME[key]} yet.</p></>;
   const { cols, weekly } = trendColumns(days, key, windowOf(block, days));
@@ -90,7 +90,7 @@ function Trend({ block }: { block: ChartBlockV1 }) {
     + `${describe(`last logged day ${monthDay(last.date)}`, last.value, last.target, last.partial, key)}.`;
   return <>
     {chips}
-    <TrendColumns key={key} cols={cols} weekly={weekly} said={averageText(days, key)} metric={isKcal ? "kcal" : "protein"}
+    <TrendColumns barsKey={key} selected={selected} setSelected={setSelected} cols={cols} weekly={weekly} said={averageText(days, key)} metric={isKcal ? "kcal" : "protein"}
       tone={isKcal ? METRIC_CLASS.kcal : MACRO_CLASS[key as Macro]} summary={summary} caption={`${unitLabel}: ${block.caption}`}
       valueHeading={isKcal ? "Calories (kcal)" : `${LABEL[key]} (g)`}
       open="Dashed bars are at least that much: part of what was eaten is only partly measured, or the day is still going." />

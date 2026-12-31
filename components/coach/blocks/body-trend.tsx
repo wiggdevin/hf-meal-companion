@@ -1,7 +1,8 @@
 "use client";
 /** Sleep, steps, water or training by day, or by week above 14 days. A day with nothing recorded is an empty column, never a zero. */
+import { useState } from "react";
 import type { TrendColumn } from "@/components/charts/TrendBars";
-import TrendColumns, { axisLabels, fullDate, rangeText, spanDays, weeksOf } from "@/components/coach/blocks/trend-columns";
+import TrendColumns, { axisLabels, fullDate, rangeText, spanDays, weeksOf, type Picked } from "@/components/coach/blocks/trend-columns";
 import { BODY_DAILY_MAX, BODY_LABEL, bodyAmount, bodyDaysOf, bodySummary, type BodyChart, type BodyDay } from "@/lib/coach/blocks/hydrate-body-chart";
 import type { ChartBlockV1 } from "@/lib/coach/ui-blocks";
 import { isoShift, monthDay, weekdayShort } from "@/lib/trends/series";
@@ -29,17 +30,18 @@ export function bodyColumns(block: ChartBlockV1, chart: BodyChart): { cols: Tren
     const value = !of.length ? null : training ? sum(of, "value") : sum(of, "value") / of.length, when = `Week ${rangeText(s.start, s.end)}`;
     return { label: labels[i], rowLabel: rangeText(s.start, s.end), value, target: null, partial: of.some((d) => d.partial),
       describe: value === null ? `${when} · ${NOTHING[chart]}` : training ? `${when} · ${amount(value)}${workouts(of)}`
-        : `${when} · ${amount(value)} a ${per} · ${of.length} of ${spanDays(s.start, s.end)} ${per}s recorded` };
+        : !over.length ? `${when} · ${amount(value)} so far today`
+        : `${when} · ${amount(value)} a ${per} · ${all.length} of ${spanDays(s.start, s.end)} ${per}s recorded${over.length < all.length ? ", today not counted" : ""}` };
   }) };
 }
 
 export default function BodyTrendBlock({ block, chart }: { block: ChartBlockV1; chart: BodyChart }) {
-  const days = bodyDaysOf(block);
+  const [selected, setSelected] = useState<Picked>(null), days = bodyDaysOf(block);
   if (!days.length) return null;
   const { cols, weekly } = bodyColumns(block, chart), said = bodySummary(chart, days, block.unit);
   return <figure className="shell m-0" aria-label={`${block.caption}; ${said}`}>
     <div className="surface card-sm card-ivory flex flex-col gap-2">
-      <TrendColumns cols={cols} weekly={weekly} said={said} metric={METRIC[chart]} summary={`${BODY_LABEL[chart]} by ${weekly ? "week" : "day"}: ${said}.`}
+      <TrendColumns selected={selected} setSelected={setSelected} cols={cols} weekly={weekly} said={said} metric={METRIC[chart]} summary={`${BODY_LABEL[chart]} by ${weekly ? "week" : "day"}: ${said}.`}
         caption={block.caption} valueHeading={HEADING[chart]} open="The dashed bar is today, and today is not over yet." />
       <figcaption className="text-tiny font-normal text-muted">{block.caption}</figcaption>
     </div>

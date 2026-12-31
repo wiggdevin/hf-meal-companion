@@ -1,6 +1,6 @@
 "use client";
 /** The bars of a coach chart: one column a day, or a week, with buttons that step through them and one line that says what is picked. */
-import { useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import TrendBars, { type TrendColumn } from "@/components/charts/TrendBars";
 import { isoShift, monthDay, weekdayShort, type TrendMetric } from "@/lib/trends/series";
 
@@ -25,10 +25,11 @@ export function weeksOf(range: { start: string; end: string }): { start: string;
     const end = isoShift(range.end, -7 * (count - 1 - i)); return { start: i === 0 ? range.start : isoShift(end, -6), end };
   });
 }
-export default function TrendColumns({ cols, weekly, said, open, ...chart }: {
-  cols: TrendColumn[]; weekly: boolean; said: string; open: string; metric: TrendMetric; tone?: string; summary: string; caption: string; valueHeading: string;
+export type Picked = number | null;
+/** The pick belongs to the card, so the line that is read aloud stays the same element when the card shows another macro. */
+export default function TrendColumns({ cols, weekly, said, open, selected, setSelected, barsKey, ...chart }: {
+  selected: Picked; setSelected: Dispatch<SetStateAction<Picked>>; barsKey?: string; cols: TrendColumn[]; weekly: boolean; said: string; open: string; metric: TrendMetric; tone?: string; summary: string; caption: string; valueHeading: string;
 }) {
-  const [selected, setSelected] = useState<number | null>(null);
   const period = weekly ? "Week" : "Day", pLower = period.toLowerCase(), max = cols.length - 1;
   const move = (by: number) => setSelected((c) => {
     const next = c === null ? (by < 0 ? max : 0) : c + by;
@@ -46,7 +47,7 @@ export default function TrendColumns({ cols, weekly, said, open, ...chart }: {
       <p className="m-0 min-w-0 flex-1 text-caption text-charcoal" aria-live="polite">
         {selected !== null && cols[selected] ? cols[selected].describe : said}</p>
     </div>
-    <TrendBars {...chart} cols={cols} edged selected={selected} periodHeading={period} onSelect={(i) => setSelected((c) => (c === i ? null : i))} />
+    <TrendBars key={barsKey} {...chart} cols={cols} edged selected={selected} periodHeading={period} onSelect={(i) => setSelected((c) => (c === i ? null : i))} />
     {cols.some((c) => c.value !== null && c.partial) && <p className="m-0 text-tiny text-muted">{open}</p>}
   </>;
 }

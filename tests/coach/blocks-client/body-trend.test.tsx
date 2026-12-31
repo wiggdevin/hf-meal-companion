@@ -34,7 +34,9 @@ describe("sleep, steps, water and training on a card", () => {
     const trained = block("training_trend", "2026-08-29", "2026-09-18", [{ date: "2026-09-01", value: 45, count: 1 }, { date: "2026-09-13", value: 60, count: 1 }, { date: "2026-09-17", value: 80, count: 2 }]);
     expect(describes(trained)).toEqual(["Week Aug 29 – Sep 4, 2026 · 45 min in 1 workout", "Week Sep 5 – Sep 11, 2026 · no workout", "Week Sep 12 – Sep 18, 2026 · 2 h 20 min in 3 workouts"]);
     const drunk = block("water_trend", "2026-08-29", "2026-09-18", [{ date: "2026-09-13", value: 6 }, { date: "2026-09-14", value: 9 }, { date: "2026-09-18", value: 1, partial: true }], "cups");
-    expect(describes(drunk).at(-1)).toBe("Week Sep 12 – Sep 18, 2026 · 7.5 cups a day · 2 of 7 days recorded");
+    expect(describes(drunk).at(-1)).toBe("Week Sep 12 – Sep 18, 2026 · 7.5 cups a day · 3 of 7 days recorded, today not counted");
+    const early = block("steps_trend", "2026-08-29", "2026-09-18", [{ date: "2026-09-10", value: 6000 }, { date: "2026-09-18", value: 812, partial: true }]);
+    expect(describes(early).slice(1)).toEqual(["Week Sep 5 – Sep 11, 2026 · 6,000 steps a day · 1 of 7 days recorded", "Week Sep 12 – Sep 18, 2026 · 812 steps so far today"]);
     expect(describes(block("training_trend", "2026-09-17", "2026-09-18", [{ date: "2026-09-17", value: 80, count: 2 }]))).toEqual(["Thu Sep 17 · 1 h 20 min in 2 workouts", "Fri Sep 18 · no workout"]);
   });
 });
