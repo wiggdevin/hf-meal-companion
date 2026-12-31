@@ -97,11 +97,14 @@ const ANY_PHONE = new Set([
   "move_entry", "correct_amount", "log_gut", "log_workout", "save_recipe", "add_to_shopping_list", "set_shopping_focus", "set_reminder", "delete_reminder",
   "set_meal_count",
 ]);
+export const NOT_HERE_YET_REASON = "This change has not reached this phone yet. Try again in a moment, or undo it on the phone that made it.";
 export function isPhoneUndoable(kind: string, inverse: Record<string, unknown>): boolean {
   // A log that still waited to be sent is on the phone that has it.
   if (kind === "delete_entry") return inverse.waiting === undefined;
   // The same for a weight, and for the targets that wait for it. A card of an older app does not say what it saw.
   if (kind === "log_weight") return inverse.sent === true && inverse.targetRequestId === undefined && typeof inverse.lb === "number" && isString(inverse.targets) && isString(inverse.choices);
+  // A card of an older app does not say what it wrote, so nobody can see if that changed since.
+  if (kind === "update_profile" || kind === "set_targets") return Array.isArray(inverse.fields) && Array.isArray(inverse.written) && isRecord(inverse.previous);
   return ANY_PHONE.has(kind) || (kind === "log_meal" && isRecord(inverse.instead));
 }
 
