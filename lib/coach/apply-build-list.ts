@@ -83,13 +83,13 @@ export async function applyBuildList(action: Action, ctx: ApplyContext): Promise
   return acrossTabs(accountKey(h, "coach-shopping:lock"), async () => {
     // The Shop page can still be saving, and it waits for this in the same way: no food goes on the list twice.
     for (let other = saveRunning(h.userId); other; other = saveRunning(h.userId)) await other;
-    // A tick that waits on this phone can be the one that finishes the list.
-    await sendTicks(h).catch(rethrowAccountChanged);
-    assertCurrent(h);
     return trackSave(h.userId, build(action, h, dateInZone(ctx.now ?? new Date(), ctx.tz) ?? todayIso()));
   });
 }
 async function build({ days, people }: Action, h: AccountHandle, today: string): Promise<ApplyResult | AlreadyDone> {
+  // A tick that waits on this phone can be the one that finishes the list.
+  await sendTicks(h).catch(rethrowAccountChanged);
+  assertCurrent(h);
   const read = await foodsFor(h, today, days, people).catch((e: unknown) => { rethrowAccountChanged(e); return e instanceof NoList ? "list" as const : "plan" as const; });
   assertCurrent(h);
   if (read === "list") return fail("Your shopping list did not load, so nothing changed. Try again.");

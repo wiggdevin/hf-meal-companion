@@ -24,7 +24,7 @@ import { defaultShoppingDraft } from "@/lib/shopping/contracts";
 import { ShoppingRequestFailed } from "@/lib/shopping-client";
 import { StoreRequestFailed } from "@/lib/shopping/stores-client";
 import { PLACES, type PlacesPort } from "@/lib/shopping/week/places";
-import { saveRunning } from "@/lib/shopping/week/save";
+import { saveRunning, trackSave } from "@/lib/shopping/week/save";
 import { shopLine } from "./_s2_plan";
 
 const TODAY = "2026-12-14", UNSURE = { verdict: "unknown" as const, reason: "It could not be checked." };
@@ -377,6 +377,12 @@ describe("saving the list", () => {
     const hold = held(), m = await mount(); m.ports.add.mockImplementationOnce(async (periodId, name) => { await hold.wait; return shopLine({ name, periodId }); });
     expect(saveRunning("u1")).toBeNull(); await tap(NEXT); await tap("Make my list"); cleanup(); expect([saveRunning("u1") !== null, saveRunning("u2")]).toEqual([true, null]);
     await hold.answer(); expect([sent(m.ports).length, saveRunning("u1"), m.onSaved.mock.calls]).toEqual([3, null, []]);
+  });
+
+  it("saves nothing while the coach is still making the list, and says so", async () => {
+    const m = await mount(), coach = held(); void trackSave("u1", coach.wait); await tap(NEXT); await tap("Make my list");
+    expect([m.ports.create.mock.calls, sent(m.ports), screen.getByText("Your list is still being made. Try again in a moment.")]).toEqual([[], [], expect.anything()]);
+    await coach.answer(); await tap("Make my list"); expect(sent(m.ports)).toHaveLength(3); sheet("Your list is ready");
   });
 
   it("moves a food that only a later week needs too, and what moved on the second try is done", async () => {

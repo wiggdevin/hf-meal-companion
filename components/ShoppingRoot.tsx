@@ -545,13 +545,18 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         "The pantry amount changed elsewhere. Check it and try again.");
     },
     addItems: async (typed: string[]) => {
-      const account = accountHandle(), before = s.current.selectedId;
+      const account = accountHandle(), before = s.current.selectedId, saving = copy || snapshot.period ? null : saveRunning(account.userId);
       if (copy) await newestList(account);
+      else if (saving) {
+        // The coach is making this week's list just now: the foods go on that one, and not on a second one.
+        await saving; assertCurrent(account);
+        const made = s.current.unread ?? s.current.selectedId; if (made && !await showList(account, made)) throw new Error(NOT_YET);
+      }
       else if (!snapshot.period && unread && !await openList(account, unread)) throw new Error(NOT_YET);
       assertCurrent(account);
-      const gen = serials.current.selection, shown = s.current.selectedId, names = copy ? typed.filter((name) => !s.current.open.has(normalizedNameKey(name))) : typed;
+      const gen = serials.current.selection, shown = s.current.selectedId, fresh = copy || saving, names = fresh ? typed.filter((name) => !s.current.open.has(normalizedNameKey(name))) : typed;
       if (!names.length) return;
-      const period = (copy ? shown && { id: shown } : snapshot.period) || (unread ? { id: unread } : await createBlankPeriod(account));
+      const period = (fresh ? shown && { id: shown } : snapshot.period) || (unread ? { id: unread } : await createBlankPeriod(account));
       const seen = new Map<string, number>();
       const keys = names.map((name) => {
         const n = (seen.get(name) ?? 0) + 1; seen.set(name, n); return `${period.id}:${n}:${name}`;
@@ -570,8 +575,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       }
       const failed = names.filter((_, i) => results[i].status === "rejected");
       if (!failed.length) return;
-      // Another list took the place of the copy, and the box with the typed words went with it.
-      if (copy && shown !== before) listFeedback.notify({ tone: "error", message: `Not saved: ${failed.join(", ")}. Try again.` });
+      // Another list took the place of the one on the page, and the box with the typed words went with it.
+      if (fresh && shown !== before) listFeedback.notify({ tone: "error", message: `Not saved: ${failed.join(", ")}. Try again.` });
       throw new Error(failed.length === results.length ? "Those items did not save. Try again." : `${failed.length} of ${results.length} items did not save. Try again.`);
     },
     removeLine: async (line: ShoppingLine) => {

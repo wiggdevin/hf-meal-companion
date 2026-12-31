@@ -138,6 +138,10 @@ describe("when something changes or fails", () => {
     const work = done(); await new Promise((r) => setTimeout(r, 20)); expect(readWeek).not.toHaveBeenCalled(); end();
     await work; expect(during).not.toBeNull(); expect(names()).toHaveLength(3);
   });
+  it("lets the Shop page wait from the start, also while a tick still goes out", async () => {
+    open(mk("e", "Eggs")); holdTick(accountHandle(), { id: "e", lineId: "e", periodId: "p1", name: "Eggs", checked: true });
+    let during: unknown = null; server.before = (c) => { if (c.method === "PATCH") during = saveRunning(TEST_USER); }; await done(); expect(during).not.toBeNull(); expect(saveRunning(TEST_USER)).toBeNull();
+  });
   it("tells the Shop page which list the foods went on, and to read it again after Undo", async () => {
     const heard: unknown[] = [], hear = (e: Event) => { heard[heard.length] = [(e as CustomEvent).detail, saveRunning(TEST_USER) !== null]; }; window.addEventListener(SHOPPING_CHANGED, hear);
     const out = await done(); expect(heard).toEqual([["p1", true]]); await undo(out); expect(heard.slice(1)).toEqual([[undefined, false]].map(([a, b]) => [a ?? null, b])); window.removeEventListener(SHOPPING_CHANGED, hear);
