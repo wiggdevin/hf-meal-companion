@@ -2038,6 +2038,31 @@
       "offlineBehaviour": "Requires network",
       "existingTest": "tests/coach/reminder-gate.test.ts, tests/coach/reminder-turn.test.ts, tests/coach/reminder-apply.test.ts",
       "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-083",
+      "description": "Make the shopping list from the plan of the next days",
+      "ownerModule": "lib/shopping/week/save.ts:42",
+      "entryPoints": {
+        "ui": "components/shopping/flow/WeekFlow.tsx:1 -> lib/shopping/week/save.ts:42",
+        "dash": "lib/coach/actions/build-shopping-list.ts:1 -> lib/coach/apply-build-list.ts:1",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["build_shopping_list"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "requireUser and Shopping access (POST /api/shopping/periods and /api/shopping/periods/:id/lines)",
+      "requiredInputs": "days (1 to 14, 7 when absent), people (1 to 30, else as the open list says)",
+      "preview": "UI: the checklist of foods; Dash: none, the card names the foods, what is at home or on the list already, and what could not be checked",
+      "confirmation": "UI: yes; Dash: none, and no list while a change to the plan waits for Confirm (lib/coach/actions/build-shopping-list.ts listLast)",
+      "idempotencyKey": "yes (a request id for each line; a second run reads the list first and adds only what is not on it)",
+      "revisionOrStalenessCheck": "yes (food rules read again before saving; Undo removes a line only at the revision it was made with)",
+      "undo": "yes (lib/coach/apply-build-list.ts undoBuildList; a line they changed stays)",
+      "policyOrAllergyCheckAtExecution": "yes (lib/shopping/week/load.ts: blocked and Avoid foods left out, unchecked foods named and not added)",
+      "offlineBehaviour": "Requires network",
+      "existingTest": "tests/coach/build-list-action.test.ts, tests/coach/build-list-phone.test.ts",
+      "authorityClass": "direct request"
     }
   ],
   "readOnlyMcpTools": [

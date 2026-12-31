@@ -537,6 +537,24 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "build_shopping_list"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "build_shopping_list"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "build_shopping_list"
+    }
+  },
+  {
     "ok": false
   },
   {

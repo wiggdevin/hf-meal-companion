@@ -173,9 +173,15 @@
         "set_meal_times",
         "plan_meals",
         "set_reminder",
-        "delete_reminder"
+        "delete_reminder",
+        "build_shopping_list"
       ],
       "type": "string"
+    },
+    "listDays": {
+      "maximum": 400,
+      "minimum": 0,
+      "type": "integer"
     },
     "meals": {
       "items": {
@@ -238,6 +244,11 @@
     "on": {
       "description": "Allowed values: \"on\", \"off\"; \"\" means absent.",
       "type": "string"
+    },
+    "people": {
+      "maximum": 400,
+      "minimum": 0,
+      "type": "integer"
     },
     "proteinG": {
       "anyOf": [

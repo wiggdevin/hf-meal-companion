@@ -66,7 +66,8 @@ const DIRECT_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:logged|added|r
 /** These also tell of food in a recipe: "I swapped the soy sauce for coconut aminos". */
 const MOVED_WORKOUT_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:swapped|switched|shifted|pushed)\b(?:\s+(?:it|them|both|the two)\s*(?:[.!]|$)|[^.!?]*\b(?:(?<!(?:pre|post)[- ])workouts?|sessions?|(?:upper|lower|full)[- ]body|(?:push|pull|leg) day|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b)/i;
 const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|corrected|marked|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
-const MADE_LIST_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:built|made|created|prepared|filled|put together)\s+(?:(?:you|up)\s+)?(?:(?:a|the|your|this|out)\s+)*(?:[\w'’-]+\s+){0,2}?(?:shopping|grocery)\s+list\b(?![^.!?]*\?)/i;
+/** A list in the words themselves ("I made you a shopping list: eggs, rice") is no claim. */
+const MADE_LIST_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:built|made|created|prepared|filled|put together)\s+(?:(?:you|up)\s+)?(?:(?:a|the|your|this|out)\s+)*(?:[\w'’-]+\s+){0,2}?(?:shopping|grocery)\s+list\b(?![^.!?]*[?:])/i;
 export const claimsAction = (text: string): boolean => MADE_LIST_CLAIM.test(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";

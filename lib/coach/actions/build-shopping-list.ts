@@ -41,10 +41,13 @@ export const buildShoppingList: ActionSpec<Types> = {
   },
 };
 
-const ASKS_FIRST = new Set(["plan_meals", "set_targets", "update_profile"]);
+type Raw = { kind: string; through?: unknown; weekdays?: unknown; goal?: unknown; activityLevel?: unknown };
+/** Known before it is grounded: these wait for Confirm (`actions/confirm.ts`), and change what the plan has. */
+const asksFirst = (a: Raw): boolean => a.kind === "plan_meals" || a.kind === "set_targets" || (a.kind === "update_profile" && Boolean(a.goal ?? a.activityLevel))
+  || (a.kind === "set_slot_meal" && Boolean(a.through || (Array.isArray(a.weekdays) && a.weekdays.length)));
 /** "Plan other dinners and make my list": the list comes last, once. When the plan still waits for Confirm, there is no list yet, and the coach says so. */
-export const listLast = <A extends { kind: string; through?: unknown }>(actions: readonly A[]): A[] => {
+export const listLast = <A extends Raw>(actions: readonly A[]): A[] => {
   const list = actions.findLast((a) => a.kind === buildShoppingList.kind), others = actions.filter((a) => a.kind !== buildShoppingList.kind);
   if (!list) return [...actions];
-  return [...others, others.some((a) => ASKS_FIRST.has(a.kind) || (a.kind === "set_slot_meal" && a.through)) ? { ...list, waits: true } : list];
+  return [...others, others.some(asksFirst) ? { ...list, waits: true } : list];
 };

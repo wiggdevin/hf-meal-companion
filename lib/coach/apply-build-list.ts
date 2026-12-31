@@ -65,7 +65,8 @@ export async function applyBuildList(action: Action, ctx: ApplyContext): Promise
   if (navigator.onLine === false) return fail("You are offline, so nothing changed. Try again when you are connected.");
   return acrossTabs(accountKey(h, "coach-shopping:lock"), async () => {
     // The Shop page can still be saving, and it waits for this in the same way: no food goes on the list twice.
-    await saveRunning(h.userId); assertCurrent(h);
+    for (let other = saveRunning(h.userId); other; other = saveRunning(h.userId)) await other;
+    assertCurrent(h);
     return trackSave(h.userId, build(action, h, dateInZone(ctx.now ?? new Date(), ctx.tz) ?? todayIso()));
   });
 }

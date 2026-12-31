@@ -453,6 +453,25 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a28b",
+      "flagged": [],
+      "kind": "build_shopping_list",
+      "days": 7
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a28c",
+      "flagged": [],
+      "kind": "build_shopping_list",
+      "days": 1,
+      "people": 2
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "a29",
       "flagged": [],
       "kind": "move_workout",
