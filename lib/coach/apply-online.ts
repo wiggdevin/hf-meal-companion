@@ -24,3 +24,4 @@ export { applyDeleteReminder, applySetReminder, undoDeleteReminder, undoSetRemin
 export { applySaveRecipe, undoSaveRecipe } from "@/lib/coach/apply-recipe";
 export { applyLogWorkout, undoLogWorkout } from "@/lib/coach/apply-workout";
 export { applySetShoppingFocus, undoSetShoppingFocus } from "@/lib/coach/apply-shopping-focus";
+export { undoWeightElsewhere } from "@/lib/coach/undo-weight-elsewhere";

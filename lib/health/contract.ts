@@ -14,7 +14,7 @@ export type WorkoutModality = (typeof WORKOUT_MODALITIES)[number];
 export const DEFAULT_TZ = "UTC";
 export const REPLAY_WINDOW_MS = 600_000;
 export const MAX_INGEST_BYTES = 2 * 1024 * 1024;
-export const MAX_DAILY_WINDOW_DAYS = 90;
+export { MAX_DAILY_WINDOW_DAYS } from "@/lib/body-window";
 export const MAX_WORKOUT_KCAL = 10_000;
 const [MAX_SAMPLES_PER_PAYLOAD, MAX_WORKOUTS_PER_PAYLOAD, MAX_DELETED_PER_PAYLOAD] = [5000, 500, 5000];
 
