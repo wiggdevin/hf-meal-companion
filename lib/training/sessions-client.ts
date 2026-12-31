@@ -10,12 +10,14 @@ import { deviceTagForTab, recordTabActivity } from "@/lib/training/tab-lock";
 
 export { TRAINING_SESSIONS_KEY, type TrainingConflict } from "@/lib/training/local-entries";
 export { TrainingRefused };
+export { landedWorkout } from "@/lib/training/session"; // Today reads both from one chunk.
 
 const ENDPOINT = "/api/training/sessions", MISSING = "session_not_found";
 const TERMINAL: readonly string[] = REFUSED_FOR_GOOD;
 export type LocalTrainingSession = {
   session: TrainingSession; sync: "synced" | "pending" | "conflict"; conflicts: TrainingConflict[];
   blocked: string | null; recorded: TrainingSession; // includes TERMINAL-refused ops so the user can inspect before dismissal
+  landed: boolean; // The account has it as finished, so it has its workout too, or the person removed that one in Body.
 };
 type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 export type TrainingOpInput = Without<TrainingOp, "opId" | "at">;
@@ -45,7 +47,7 @@ const rebased = (e: Entry, session: TrainingSession): Entry => ({
 const viewOf = (e: Entry, now: Date): LocalTrainingSession => {
   const sync = e.conflicts.length > 0 || e.blocked !== null ? "conflict" : e.start !== null || e.queue.length > 0 ? "pending" : "synced";
   const session = sessionOf(e, now);
-  return { session, sync, conflicts: e.conflicts, blocked: e.blocked, recorded: recordedOf(e, session, now) };
+  return { session, sync, conflicts: e.conflicts, blocked: e.blocked, recorded: recordedOf(e, session, now), landed: e.base?.status === "finished" };
 };
 export async function localTrainingSessions(h: AccountHandle, opts: TrainingClientOptions = {}): Promise<LocalTrainingSession[]> {
   const entries = await withLock(() => readEntries(h), { userId: h.userId, tabId: opts.tabId, mode: "read" });

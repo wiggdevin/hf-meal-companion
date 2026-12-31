@@ -29,7 +29,9 @@ const PLACES: readonly RegExp[] = [
 ];
 const HALVES: ReadonlyMap<string, string> = new Map([["½", "1/2"], ["¼", "1/4"], ["¾", "3/4"], ["⅓", "1/3"], ["⅔", "2/3"]]);
 /** One way to write it: "1½ lb" is "1 1/2 lb", and of "2-3 lbs" the larger one is bought. */
-const tidy = (text: string) => text.replace(/[½¼¾⅓⅔]/g, (sign) => ` ${HALVES.get(sign)}`).replace(/\b(\d{1,2}) percent\b/gi, "$1%")
+const LONG: readonly (readonly [RegExp, string])[] = [[/(?<=\d\s?)kilogram(?:me)?s?\b/gi, "kg"], [/(?<=\d\s?)gram(?:me)?s?\b/gi, "g"], [/(?<=\d\s?)millilit(?:er|re)s?\b/gi, "ml"], [/(?<=\d\s?)tablespoons?\b/gi, "tbsp"], [/(?<=\d\s?)teaspoons?\b/gi, "tsp"],
+  [/^(?:about|around|roughly|approximately|approx\.?|~)\s*(?=(?:\d|an?\s|half\s))/i, ""], ...["seven", "eight", "nine", "ten", "eleven", "twelve"].map((word, i) => [new RegExp(`^${word}(?=\\s+[a-z]{2})`, "i"), String(i + 7)] as const)];
+const tidy = (text: string) => LONG.reduce((left, [word, short]) => left.replace(word, short), text.replace(/[½¼¾⅓⅔]/g, (sign) => ` ${HALVES.get(sign)}`).trim()).replace(/\b(\d{1,2}) percent\b/gi, "$1%")
   .replace(/^(\d{1,2})\s*(?:-|–|to|or)\s*(\d{1,2})(?=\s*[a-z])/i, (all, a: string, b: string) => (Number(b) > Number(a) ? b : all)).replace(/\s+/g, " ").trim();
 const read = (text: string): number => WORDS.get(text.toLowerCase()) ?? text.split(" ").reduce((sum, part) => { const [a, b] = part.split("/").map(Number); return sum + (b ? a / b : a); }, 0);
 /** Meat that is sold in one pack of its own size. */

@@ -52,7 +52,7 @@ describe("a save that leaves its button switched off", () => {
 const TODAY = "2026-12-28";
 function Kitchen({ names }: { names: string[] }) {
   const [pantry, setPantry] = useState(() => names.map((name) => mkPantry({ id: name, name, confirmedAt: "2026-01-01T00:00:00Z" })));
-  return <KitchenSheet pantry={pantry} today={TODAY} onRemove={vi.fn()} onUpdateGrams={vi.fn()} onPhoto={vi.fn()} onClose={vi.fn()}
+  return <KitchenSheet pantry={pantry} today={TODAY} onRemove={vi.fn()} onUpdateGrams={vi.fn()} onAdd={vi.fn()} onPhoto={vi.fn()} onClose={vi.fn()}
     onReconfirm={async (item) => { setPantry((cur) => cur.map((i) => (i.id === item.id ? { ...i, confirmedAt: `${TODAY}T00:00:00Z` } : i))); }} />;
 }
 const still = async (name: string) => {

@@ -140,9 +140,9 @@ export default function WeekPage() {
             className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-graphite"><Chevron /></button>
         </div>
       </header>
-      {weekDays.length === 0
+      {!store || weekDays.length === 0
         ? <p role="status" className={`m-0 px-1 ${CAPTION}`}>Loading your week…</p>
-        : <WeekGrid days={weekDays} today={today} />}
+        : <WeekGrid days={weekDays} stored={store.days} today={today} />}
       <ComingMeals store={store} weekDates={weekDates} today={today} eligible={eligible} />
       {weekDays.length === 7 && <Kit screen="coach">
         <ProteinChart week={weekDays.map((day) => ({
