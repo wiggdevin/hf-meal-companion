@@ -5,7 +5,7 @@ import { dateInZone } from "@/lib/zoned-time";
 
 export { distanceMeters };
 export const MAX_TRACK_BYTES = 2 * 1024 * 1024;
-const [MAX_POINTS, MAX_SEGMENTS] = [10_000, 128];
+export const [MAX_POINTS, MAX_SEGMENTS] = [10_000, 128];
 const id = z.uuid().transform((s) => s.toLowerCase());
 const instant = z.iso.datetime({ offset: true }).max(40)
   .refine((s) => /(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.test(s))

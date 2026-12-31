@@ -10,6 +10,7 @@ import { makeEndurancePlan } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import type { TrainingView } from "@/components/training/store";
 import { useCalendar } from "@/components/training/useCalendar";
+import { trackSummary, type Track } from "@/lib/training/track";
 import { liftPath } from "@/lib/training/week-calendar";
 import { button, db, FAILED, finishedLift, h, net, openRow, openTrain, sees, setUp, tap, type, USER_ID, wait, waitWorkouts } from "./_harness";
 
@@ -101,6 +102,21 @@ describe("workouts that were not done in Train", () => {
     expect(screen.getByText("1 session")).toBeTruthy(); expect(list.queryByRole("button", { name: /Strength/ })).toBeNull();
     db.tables.health_workouts.find((w) => w.id === id)!.deleted_at = "2027-03-10T18:00:00Z"; act(() => { window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); });
     await said("Mon, 8, Lower A, missed"); expect(list.queryByText(/From Apple Health/)).toBeNull();
+  });
+  it("a run imported from a file ticks off the run of its day at once, and stands in the history", async () => {
+    writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan("2027-03-07", "run", null))); const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (to: RequestInfo | URL, init?: RequestInit) => { // What `save_workout_track` writes for a route of the recorder.
+      if (String(to) !== "/api/training/tracks") return real(to, init); if (init?.method !== "POST") return Response.json({ tracks: [] });
+      const track = JSON.parse(String(init.body)) as Track, summary = trackSummary(track, "0d5c7c1e-3a0b-4b8e-9d55-6a1f0f3f7b10"); expect(track.source).toBe("recorder");
+      db.insert("health_workouts", USER_ID, { user_id: USER_ID, id: summary.workoutId, source_id: null, request_id: `workout-track:${track.id}`, modality: "endurance", title: track.sport === "run" ? "Run" : "Ride",
+        start_time: track.start, end_time: track.end, tz: track.tz, distance_m: summary.distanceM }); return Response.json({ summary });
+    }) as typeof fetch);
+    await openTrain(); await said("Tue, 9, Steady run, missed"); await openRow("Runs and rides"); await tap("Private routes"); await button("Import route file");
+    const points = Array.from({ length: 181 }, (_, i) => `<trkpt lat="0.5" lon="${0.5 + i * 30 / 111_194.93}"><time>${new Date(Date.UTC(2027, 2, 9, 12, 0, i * 10)).toISOString()}</time></trkpt>`).join("");
+    fireEvent.change(screen.getByLabelText("Route file"), { target: { files: [new File([`<gpx><trk><type>running</type><trkseg>${points}</trkseg></trk></gpx>`], "run.gpx")] } });
+    await screen.findByRole("heading", { name: "Preview route" }); await tap("Save"); await sees("Run route saved.");
+    fireEvent.click(await said("Tue, 9, Steady run, done")); const card = await day("Tue 9, Steady run"); expect(card.textContent).toContain("30 min"); expect(card.textContent).toContain("Added by you");
+    const list = await history(); expect(list.getByText("Added by you, Tue, Mar 9, 7:00 AM")).toBeTruthy(); expect(list.getAllByRole("listitem")).toHaveLength(1);
   });
   it("a session of Train and the watch's record of it are one workout", async () => {
     program(); await openTrain(); await tap("Start Lower A"); await button("Finish lift"); await wait(40); watch("w-2", "2027-03-10T18:00:00Z", 42); await tap("Finish lift"); await tap("Finish"); await tap("Done");

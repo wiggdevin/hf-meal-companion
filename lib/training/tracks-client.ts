@@ -1,8 +1,11 @@
 // Online-only client for private workout routes (GET/POST /api/training/tracks); no cache/queue.
 import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
+import type { RouteFileResult } from "@/lib/training/route-file";
 import { MAX_TRACK_BYTES, trackSchema, trackSummary, trackSummarySchema, type Track, type TrackSummary } from "@/lib/training/track";
 
 const ENDPOINT = "/api/training/tracks";
+/** A watch writes heart rate and more next to every point, so the file can be ten times as large as the route in it. */
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const UTF8 = new TextEncoder();
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
@@ -33,8 +36,9 @@ export function parseTrackJson(text: string): TrackParseResult {
   return parsed.success ? { ok: true, track: parsed.data } : { ok: false, error: "invalid_track", message: "That file does not match the private route format." };
 }
 
-export async function parseTrackFile(file: File): Promise<TrackParseResult> {
-  if (file.size > MAX_TRACK_BYTES) return { ok: false, error: "too_large", message: "That file is larger than the 2 MiB limit." };
+/** What is in the file decides how it is read, not its name. */
+export async function parseTrackFile(file: File): Promise<RouteFileResult> {
+  if (file.size > MAX_FILE_BYTES) return { ok: false, error: "too_large", message: "That file is larger than the 20 MB limit." };
   try {
     const text = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -42,6 +46,10 @@ export async function parseTrackFile(file: File): Promise<TrackParseResult> {
       reader.onerror = () => reject(reader.error ?? new Error("File could not be read."));
       reader.readAsText(file);
     });
+    if (/^\s*</.test(text)) return await (await import("@/lib/training/route-file")).parseRouteFile(text);
+    if (text.slice(0, 14).includes(".FIT")) return { ok: false, error: "invalid_track", message: "FIT files can't be read here. Export the activity as a GPX or TCX file." };
+    if (file.size > MAX_TRACK_BYTES) return { ok: false, error: "too_large", message: "That file is larger than the 2 MiB limit." };
+    if (!/^\s*\{/.test(text)) return { ok: false, error: "invalid_track", message: "Choose a GPX, TCX or route JSON file." };
     return parseTrackJson(text);
   } catch { return { ok: false, error: "unreadable", message: "That file couldn't be read on this device." }; }
 }

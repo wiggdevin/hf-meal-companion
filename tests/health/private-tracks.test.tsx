@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 /** Private route preview UI, SVG geometry, and online-only client against a stub of /api/training/tracks. */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PrivateTracks from "@/components/training/PrivateTracks";
 import RouteTrace, {
   projectRouteSegments, ROUTE_TRACE_HEIGHT, ROUTE_TRACE_PAD, ROUTE_TRACE_WIDTH,
 } from "@/components/training/RouteTrace";
 import { unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { exampleTrack, MAX_TRACK_BYTES, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
 import {
   parseTrackFile, parseTrackJson, readTrack, readTracks, saveTrack, upsertTrackSummary,
@@ -33,7 +34,7 @@ const makeRideTrack = (overrides: Partial<Track> = {}): Track => {
 };
 const jsonFile = (content: string, name = "route.json") => new File([content], name, { type: "application/json" });
 const upload = (data: Track | string, name = "run.json") =>
-  changeFiles("Import route JSON file", [jsonFile(typeof data === "string" ? data : JSON.stringify(data), name)]);
+  changeFiles("Route file", [jsonFile(typeof data === "string" ? data : JSON.stringify(data), name)]);
 const uploadPreview = async (data: Track, name = "run.json") => {
   upload(data, name);
   await screen.findByRole("heading", { name: "Preview route" });
@@ -93,7 +94,7 @@ describe("a route file not saved yet, after another tab of the app was opened", 
     const again = back(); await screen.findByRole("heading", { name: "Preview route" }); expect(posts()).toHaveLength(0);
     clickBtn("Save"); await screen.findByText(/route saved\./); expect(posts()).toHaveLength(1);
     await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2)); again.unmount();
-    back(); await screen.findByRole("button", { name: "Import route JSON" }); goneRole("heading", "Preview route");
+    back(); await screen.findByRole("button", { name: "Import route file" }); goneRole("heading", "Preview route");
   });
   it("waits for a save still on its way, then shows the route as saved", async () => {
     seed(ACCOUNT_A, makeRideTrack({ id: ID_B }), ID_C);
@@ -116,6 +117,54 @@ describe("a route file not saved yet, after another tab of the app was opened", 
     const again = back(); await screen.findByText("No private routes yet"); goneRole("heading", "Preview route");
     await uploadPreview(makeRideTrack()); again.unmount(); await switchAccountTo(ACCOUNT_B); hA = await switchAccountTo(ACCOUNT_A); back();
     await screen.findByText("No private routes yet"); goneRole("heading", "Preview route");
+  });
+});
+
+/** A made-up way in the open sea: a point every ten seconds, 3 metres a second. */
+const gpxFile = (type: string, { name = "activity.gpx", points = 61, pad = "" } = {}) => new File([`<gpx version="1.1" creator="test"><trk>${type && `<type>${type}</type>`}<trkseg>${
+  Array.from({ length: points }, (_, i) => `<trkpt lat="0.5" lon="${0.5 + i * 30 / 111_194.93}"><time>${new Date(Date.UTC(2025, 5, 14, 6, 0, i * 10)).toISOString()}</time></trkpt>`).join("")
+}</trkseg></trk><extensions>${pad}</extensions></gpx>`], name);
+const FORMATS = /^GPX and TCX files work\..* FIT files do not\.$/;
+
+describe("a GPX or TCX file", () => {
+  it("is shown first, then saved as an imported file, and tells the week that there is a workout", async () => {
+    const changed = vi.fn(); window.addEventListener(BODY_CHANGED_EVENT, changed);
+    await openTracks(); seesAll([FORMATS]); changeFiles("Route file", [gpxFile("running")]); await screen.findByRole("heading", { name: "Preview route" });
+    const preview = screen.getByRole("region", { name: "Import route preview" });
+    within(preview).getByRole("img", { name: /^Run route trace, .*, 10 min, Imported file, 1 segment$/ }); seesAll([/Jun 14, 2025/], preview); goneText([/Was it a run or a ride/, /long recording/], preview);
+    expect([posts().length, changed.mock.calls.length]).toEqual([0, 0]); clickBtn("Save"); await screen.findByText("Run route saved."); expect(changed).toHaveBeenCalledTimes(1);
+    expect(posts()[0].body).toMatchObject({ source: "recorder", sport: "run", start: "2025-06-14T06:00:00.000Z" }); expect(within(screen.getByRole("listitem")).getByText(/^10 min · Imported file · .*2025/)).toBeTruthy();
+    window.removeEventListener(BODY_CHANGED_EVENT, changed);
+  });
+  it("asks for the sport that the file does not say, and saves nothing before", async () => {
+    await openTracks(); changeFiles("Route file", [gpxFile("")]); await screen.findByRole("heading", { name: "Preview route" });
+    const save = () => screen.getByRole("button", { name: "Save" }), picks = within(screen.getByRole("group", { name: /^Was it a run or a ride/ }));
+    expect(save()).toHaveProperty("disabled", true); goneRole("img"); expect(picks.queryAllByRole("button", { pressed: true })).toEqual([]);
+    fireEvent.click(picks.getByRole("button", { name: "Ride" })); await screen.findByRole("img", { name: /^Ride route trace/ }); expect(save()).toHaveProperty("disabled", false);
+    fireEvent.click(picks.getByRole("button", { name: "Run" })); await screen.findByRole("img", { name: /^Run route trace/ });
+    clickBtn("Save"); await screen.findByText("Run route saved."); expect(posts().map((c) => c.body!.sport)).toEqual(["run"]);
+  });
+  it("is the same route when it is imported again, also in another time zone and without asking again", async () => {
+    await openTracks(); changeFiles("Route file", [gpxFile("")]); await screen.findByRole("heading", { name: "Preview route" }); clickBtn("Ride"); clickBtn("Save"); await screen.findByText("Ride route saved.");
+    const zone = process.env.TZ; process.env.TZ = "Asia/Tokyo";
+    try { changeFiles("Route file", [gpxFile("", { name: "copy.gpx" })]); await screen.findByText(/^This route is in your account already/); goneText([/Was it a run or a ride/]); }
+    finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+    clickBtn("Save"); await screen.findByText("Ride route saved."); expect(screen.getAllByRole("listitem")).toHaveLength(1); expect(posts()[1].body).toEqual(posts()[0].body);
+  });
+  it("goes by what is in the file, and not by its name", async () => {
+    expect(await parseTrackFile(jsonFile(JSON.stringify(exampleTrack()), "run.gpx"))).toMatchObject({ ok: true, track: { id: exampleTrack().id } });
+    expect(await parseTrackFile(gpxFile("cycling", { name: "route.json" }))).toMatchObject({ ok: true, track: { sport: "ride" } });
+    expect(await parseTrackFile(new File([new Uint8Array([14, 32, 0, 0, 0, 0, 0, 0]), ".FIT", new Uint8Array(40)], "run.fit"))).toMatchObject({ ok: false, message: /^FIT files can't be read here/ });
+    expect(await parseTrackFile(new File(["PK zipped"], "run.zip"))).toMatchObject({ ok: false, message: "Choose a GPX, TCX or route JSON file." });
+  });
+  it("can be larger than a route may be, up to 20 MB", async () => {
+    const big = gpxFile("running", { pad: "<hr>150</hr>".repeat(200_000) }); expect(big.size).toBeGreaterThan(MAX_TRACK_BYTES); expect(await parseTrackFile(big)).toMatchObject({ ok: true });
+    const huge = gpxFile("running"); Object.defineProperty(huge, "size", { value: 20 * 1024 * 1024 + 1 }); expect(await parseTrackFile(huge)).toMatchObject({ ok: false, error: "too_large", message: "That file is larger than the 20 MB limit." });
+  });
+  it("says how many points a long recording keeps", async () => {
+    await openTracks(); changeFiles("Route file", [gpxFile("cycling", { points: 8640 })]); await screen.findByRole("img", { name: /^Ride route trace/ }); goneText([/long recording/]); clickBtn("Cancel");
+    await screen.findByText(FORMATS); const long = Array.from({ length: 12_000 }, (_, i) => `<trkpt lat="0.5" lon="${0.5 + i * 3 / 111_194.93}"><time>${new Date(Date.UTC(2025, 5, 14, 6, 0, i)).toISOString()}</time></trkpt>`).join("");
+    changeFiles("Route file", [new File([`<gpx><trk><type>running</type><trkseg>${long}</trkseg></trk></gpx>`], "long.gpx")]); await screen.findByText("This is a long recording. The route keeps 10,000 of its 12,000 points, evenly spread.");
   });
 });
 
@@ -252,7 +301,7 @@ describe("PrivateTracks UI", () => {
     await screen.findByText("That file is not valid JSON.");
     const big = jsonFile("{}", "big.json");
     Object.defineProperty(big, "size", { value: MAX_TRACK_BYTES + 1 });
-    changeFiles("Import route JSON file", [big]);
+    changeFiles("Route file", [big]);
     await screen.findByText("That file is larger than the 2 MiB limit.");
     expect(posts()).toEqual([]);
     const ride = makeRideTrack();
@@ -352,13 +401,13 @@ describe("PrivateTracks UI", () => {
     });
     it("goes on from an import that is refused, not saved, or closed while the list is read again", async () => {
       await openTracks(); upload("{}"); await screen.findByText("That file couldn't be previewed");
-      await press("Dismiss"); await button("Import route JSON"); await focused(() => screen.getByRole("button", { name: "Import route JSON" }));
+      await press("Dismiss"); await button("Import route file"); await focused(() => screen.getByRole("button", { name: "Import route file" }));
       await uploadPreview(exampleTrack()); await focused(() => screen.getByRole("heading", { name: "Preview route" }));
       const release = holdSettled(stub, (c) => c.method === "POST", { answer: () => jsonRes({}, 503) }); await press("Save");
       const save = await button("Save"); expect(save).toHaveProperty("disabled", true); dropFocus();
       await release(); await screen.findByText("We couldn't confirm that this route was saved"); await focused(() => save);
-      await press("Cancel"); await focused(() => routes()); await button("Import route JSON"); await focused(() => routes());
-      await press("Preview example route"); await press("Close preview"); await button("Import route JSON"); await focused(() => screen.getByRole("button", { name: "Import route JSON" }));
+      await press("Cancel"); await focused(() => routes()); await button("Import route file"); await focused(() => routes());
+      await press("Preview example route"); await press("Close preview"); await button("Import route file"); await focused(() => screen.getByRole("button", { name: "Import route file" }));
     });
   });
 

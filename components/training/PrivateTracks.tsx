@@ -1,28 +1,38 @@
 "use client";
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type RefObject } from "react";
 import Button from "@/components/ui/Button";
-import Disclosure from "@/components/ui/Disclosure";
+import Chip from "@/components/ui/Chip";
+import Disclosure, { DisclosurePanel } from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { dayText, distanceText, lengthText, timeText } from "@/lib/training/figures";
 import { keepDraft, readDraft } from "@/lib/training/kept-drafts";
-import { exampleTrack, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
+import type { RouteDraft } from "@/lib/training/route-file";
+import { exampleTrack, MAX_TRACK_BYTES, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
 import { parseTrackFile, readTrack, readTracks, saveTrack, upsertTrackSummary, type TrackConflictReason, type TrackRead,
   type TrackSaved, type TracksRead } from "@/lib/training/tracks-client";
 import { focusAfter } from "./place";
 import RouteTrace from "./RouteTrace";
+import { ChipGroup } from "./sets";
 import { AccountGate, Aside, BtnRow, Figure, H3_CLS, LIST_CLS, plural, preferredDistance, RowText, Stack, StatusLine, useAbortSlot,
   useFocusSwap } from "./ui";
 
 type ListState = TracksRead | { state: "unread" | "reading" };
-type Candidate = { track: Track; summary: TrackSummary; origin: "file" | "example" };
+type Candidate = { track: RouteDraft; summary: Omit<TrackSummary, "sport">; origin: "file" | "example"; /** The file does not say what sport it was. */ asks: boolean;
+  /** The same file was saved before. */ held: boolean; /** How many points the file has, where the route keeps fewer. */ points?: number };
 type SaveTrouble = Exclude<TrackSaved["state"], "saved" | "conflict"> | TrackConflictReason;
 type SelectedState = { state: "read"; summary: TrackSummary; track: Track }
   | { state: "reading" | "offline" | "not_found" | "failed"; summary: TrackSummary };
 type Row = readonly ["attention" | "error", string, string, boolean?];
 const SPORT: Record<Track["sport"], string> = { run: "Run", ride: "Ride" };
 const SOURCE: Record<Track["source"], string> = { healthkit: "Apple Health", recorder: "Recorder" };
+/** The id of an imported file is made from its points, which is version 5. The recorder and Apple Health give out random ones. */
+const isImported = (t: Pick<Track, "id">) => t.id.charAt(14) === "5";
+const sourceName = (s: Pick<TrackSummary, "id" | "source">) => isImported(s) ? "Imported file" : SOURCE[s.source];
+/** The content of the file decides, so this only has to let it be picked. Android has no name for .tcx and calls it a stream of bytes. */
+const ACCEPT = ".gpx,.tcx,.json,application/gpx+xml,application/vnd.garmin.tcx+xml,application/xml,text/xml,application/json,application/octet-stream";
 const NS = "Nothing was saved.";
 const NO = "Nothing was overwritten.";
 const SAVE_T: Record<SaveTrouble, Row> = {
@@ -59,24 +69,27 @@ const durationMs = (s: Pick<TrackSummary, "start" | "end">) => {
   const ms = Date.parse(s.end) - Date.parse(s.start); return Number.isFinite(ms) && ms > 0 ? ms : 0;
 };
 const recLabel = (s: Pick<TrackSummary, "start" | "tz">) => {
-  try { return `${dayText(s.start, s.tz)}, ${timeText(s.start, s.tz)}`; }
-  catch { return `${dayText(s.start, "UTC")}, ${timeText(s.start, "UTC")}`; }
+  // A file can be years old.
+  const label = (tz: string) => { const [year, now] = [s.start, Date.now()].map((at) => new Date(at).toLocaleDateString("en-US", { timeZone: tz, year: "numeric" }));
+    return `${dayText(s.start, tz)}${year === now ? "" : `, ${year}`}, ${timeText(s.start, tz)}`; };
+  try { return label(s.tz); } catch { return label("UTC"); }
 };
 const catchAcc = <T extends { state: string }>(h: AccountHandle) => (e: unknown): T | null =>
   e instanceof AccountChanged && !isCurrent(h) ? null : ({ state: "failed" } as T);
 /** Saves not answered yet, by the previewed route, so a screen drawn again can wait for the one already sent. */
-const sending = new WeakMap<Track, Promise<TrackSaved | null>>();
+const sending = new WeakMap<RouteDraft, Promise<TrackSaved | null>>();
 function send(h: AccountHandle, track: Track) {
   const sent = saveTrack(h, track).catch(catchAcc<TrackSaved>(h)).then((ans) => {
     sending.delete(track);
     // Saved after its screen was left: the preview must not come back as if it were not.
     if (ans?.state === "saved" && readDraft<Candidate>(h, "route")?.track === track) keepDraft(h, "route", null);
+    if (ans?.state === "saved") window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); // It is a workout now: the week and the history read again.
     return ans;
   });
   sending.set(track, sent);
   return sent;
 }
-/** Private routes (JADOS 05b): on-demand list, local SVG preview for imported JSON or example, uncached across accounts. */
+/** Private routes (JADOS 05b): on-demand list, local SVG preview for an imported file or example, uncached across accounts. */
 export default function PrivateTracks({ h }: { h: AccountHandle }) {
   return <AccountGate h={h}><TracksPanel h={h} /></AccountGate>;
 }
@@ -122,20 +135,24 @@ function TracksPanel({ h }: { h: AccountHandle }) {
     if (!candidate) { setSaid(""); setImportError(null); cancelDetail(); void loadList(); }
     else if (list.state === "unread") void loadList(); // A preview kept from before: the list under it is still to be read.
   };
-  const openCandidate = (track: Track, origin: Candidate["origin"]) => {
+  const openCandidate = (read: RouteDraft, origin: Candidate["origin"], points?: number) => {
     cancelDetail(); setImportError(null); setSaveTrouble(null); setUnsureSave(false); setSaid("");
-    setCandidate({ track, summary: trackSummary(track, track.id), origin });
+    // The same file again is the same route. With the zone and the sport it was saved with, the account knows it.
+    const held = list.state === "read" && isImported(read) ? list.tracks.find((t) => t.id === read.id) : undefined;
+    const track: RouteDraft = held ? { ...read, tz: held.tz, sport: held.sport } : read;
+    setCandidate({ track, summary: trackSummary({ ...track, sport: track.sport ?? "run" }, track.id), origin, asks: track.sport === null, held: held !== undefined, points });
   };
+  const pick = (next: Track["sport"]) => { if (candidate) { setSaveTrouble(null); setCandidate({ ...candidate, track: { ...candidate.track, sport: next } }); } };
   const closePreview = (reload: boolean) => {
     setCandidate(null); setSaveTrouble(null); setUnsureSave(false); if (reload) void loadList();
   };
   const onFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
-    setImportError(null); setSaid(""); const seq = ++fileSeq.current;
+    setImportError(null); setSaid(file.size > MAX_TRACK_BYTES ? "Reading the file…" : ""); const seq = ++fileSeq.current;
     const parsed = await parseTrackFile(file);
     if (!listSlot.isMounted() || !isCurrent(h) || seq !== fileSeq.current) return;
-    if (!parsed.ok) { setImportError(parsed.message); return; }
-    openCandidate(parsed.track, "file");
+    if (!parsed.ok) { setSaid(""); setImportError(parsed.message); return; }
+    openCandidate(parsed.track, "file", parsed.points);
   };
   // `drawnAgain`: the save was sent by an earlier screen, so the list here may be from before it: read it again.
   const took = (ans: TrackSaved | null, drawnAgain: boolean) => {
@@ -155,9 +172,9 @@ function TracksPanel({ h }: { h: AccountHandle }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the save found when this screen was drawn.
   }, [left]);
   const onSave = async () => {
-    if (savingRef.current || !candidate || candidate.origin === "example") return;
+    const track = candidate?.track; if (savingRef.current || candidate?.origin !== "file" || !track?.sport) return;
     savingRef.current = true; setSaving(true); setSaveTrouble(null);
-    took(await send(h, candidate.track), false);
+    took(await send(h, track), false);
   };
   const onSelectTrack = async (summary: TrackSummary) => {
     const req = detailSlot.begin(); setSaid(""); setSelected({ state: "reading", summary });
@@ -166,7 +183,8 @@ function TracksPanel({ h }: { h: AccountHandle }) {
     setSelected(ans.state === "read"
       ? { state: "read", summary: trackSummary(ans.track, summary.workoutId), track: ans.track } : { state: ans.state, summary });
   };
-  const st = saveTrouble ? SAVE_T[saveTrouble] : null;
+  const st = saveTrouble ? SAVE_T[saveTrouble] : null, sport = candidate?.track.sport ?? null;
+  const details = candidate && sport && <RouteDetails summary={{ ...candidate.summary, sport }} segments={candidate.track.segments} unit={unit} />;
   return (
     <Disclosure title="Private routes" heading={2} open={open} onOpenChange={toggle}><Stack>
       <Notice tone="neutral" title="Private to your account">
@@ -175,15 +193,23 @@ function TracksPanel({ h }: { h: AccountHandle }) {
       {candidate ? <section aria-label="Import route preview" className="flex flex-col gap-3">
         <h3 ref={previewH} tabIndex={-1} className={H3_CLS}>
           {candidate.origin === "example" ? "Preview example route" : "Preview route"}</h3>
-        <RouteDetails summary={candidate.summary} segments={candidate.track.segments} unit={unit} />
+        {candidate.asks ? <>
+          <Aside>{`${distanceText(candidate.summary.distanceM, unit)}, ${lengthText(durationMs(candidate.summary))}, ${recLabel(candidate.summary)}`}</Aside>
+          <ChipGroup label="Was it a run or a ride? The file does not say.">{(["run", "ride"] as const).map((k) =>
+            <Chip key={k} selected={sport === k} disabled={saving} onClick={() => pick(k)}>{SPORT[k]}</Chip>)}</ChipGroup>
+          <DisclosurePanel id={`${fileInputId}-route`} open={sport !== null} keepMounted={false}>{details}</DisclosurePanel></> : details}
+        {candidate.points !== undefined && <Aside>{`This is a long recording. The route keeps ${candidate.summary.pointCount.toLocaleString("en-US")} of its ${
+          candidate.points.toLocaleString("en-US")} points, evenly spread.`}</Aside>}
         <Aside>{candidate.origin === "example"
-          ? "Preview only. Example routes are not saved to your account. Import a route JSON file to save a real route."
+          ? "Preview only. Example routes are not saved to your account. Import a route file to save a real route."
+          : sport === null ? "Nothing is saved yet. Choose run or ride to see the route and save it."
+          : candidate.held ? "This route is in your account already. Saving it again changes nothing."
           : "Nothing is saved yet. Check the route above, then choose Save to keep it in your account."}</Aside>
         {st && <Notice tone={st[0]} title={st[1]}
           action={st[3] ? { label: "Refresh list", onClick: () => closePreview(true), disabled: saving } : undefined}>{st[2]}</Notice>}
         <BtnRow>
           {candidate.origin === "file" && <Button ref={saveBtn} variant="secondary" status={saving ? "pending" : "idle"}
-            disabled={saving} onClick={() => { void onSave(); }}>Save</Button>}
+            disabled={saving || sport === null} onClick={() => { void onSave(); }}>Save</Button>}
           <Button variant="tertiary" disabled={saving} onClick={() => closePreview(unsureSave)}>
             {candidate.origin === "example" ? "Close preview" : "Cancel"}</Button></BtnRow>
       </section> : <div ref={place} tabIndex={-1} role="group" aria-label="Your routes" className="flex flex-col gap-3 outline-none">
@@ -217,20 +243,21 @@ function SavedTracksView({
   const se = selected && selected.state !== "reading" && selected.state !== "read" ? SEL_ERR[selected.state] : null;
   return <>
     <BtnRow>
-      <input ref={fileInputRef} id={fileInputId} type="file" accept=".json,application/json"
-        aria-label="Import route JSON file" className="sr-only" onChange={onFileChange} />
-      <Button ref={chooseFileBtn} variant="secondary" onClick={() => fileInputRef.current?.click()}>Import route JSON</Button>
+      <input ref={fileInputRef} id={fileInputId} type="file" accept={ACCEPT}
+        aria-label="Route file" className="sr-only" onChange={onFileChange} />
+      <Button ref={chooseFileBtn} variant="secondary" onClick={() => fileInputRef.current?.click()}>Import route file</Button>
       <Button variant="tertiary" onClick={onPreviewExample}>Preview example route</Button></BtnRow>
+    <Aside>GPX and TCX files work. Strava, Garmin, Coros, Komoot and many others can export one. The JSON file of the iPhone recorder works too. FIT files do not.</Aside>
     {importError !== null && <Notice tone="error" title="That file couldn't be previewed"
       onDismiss={onDismissImportError}>{importError}</Notice>}
     {list.tracks.length === 0 ? <Notice tone="neutral" title="No private routes yet">
-      Import a route JSON file to preview and save, or open the example route for a preview.</Notice>
+      Import a route file to see it and save it, or open the example route.</Notice>
       : <ul className={LIST_CLS}>{list.tracks.map((s) => {
         const active = selected?.summary.workoutId === s.workoutId;
         const date = recLabel(s);
         return <li key={s.workoutId} className="flex flex-wrap items-center gap-2 py-2">
           <RowText title={`${SPORT[s.sport]} · ${distanceText(s.distanceM, unit)}`}
-            meta={`${lengthText(durationMs(s))} · ${SOURCE[s.source]} · ${date}`} />
+            meta={`${lengthText(durationMs(s))} · ${sourceName(s)} · ${date}`} />
           <Button ref={active ? viewed : undefined} variant={active ? "tertiary" : "secondary"} aria-pressed={active}
             aria-label={`Preview ${SPORT[s.sport]} route from ${date}`}
             onClick={() => onSelectTrack(s)}>{active ? "Viewing" : "Preview"}</Button>
@@ -250,8 +277,8 @@ function SavedTracksView({
 const RouteDetails = ({ summary: s, segments, unit }: { summary: TrackSummary; segments: Track["segments"]; unit: DistanceUnit }) => (
   <Stack>
     <div className="well rounded-[16px] p-3"><RouteTrace segments={segments} label={`${SPORT[s.sport]} route trace, `
-      + `${distanceText(s.distanceM, unit)}, ${lengthText(durationMs(s))}, ${SOURCE[s.source]}, ${plural(s.segmentCount, "segment")}`} /></div>
+      + `${distanceText(s.distanceM, unit)}, ${lengthText(durationMs(s))}, ${sourceName(s)}, ${plural(s.segmentCount, "segment")}`} /></div>
     <dl className="m-0 flex flex-col divide-y divide-hairline">
       <Figure label="Sport" value={SPORT[s.sport]} /><Figure label="Distance" value={distanceText(s.distanceM, unit)} />
-      <Figure label="Duration" value={lengthText(durationMs(s))} /><Figure label="Source" value={SOURCE[s.source]} />
+      <Figure label="Duration" value={lengthText(durationMs(s))} /><Figure label="Source" value={sourceName(s)} />
       <Figure label="Recorded" value={recLabel(s)} /><Figure label="Segments" value={plural(s.segmentCount, "segment")} /></dl></Stack>);
