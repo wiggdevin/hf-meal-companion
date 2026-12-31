@@ -786,8 +786,12 @@ export default function CommunityWorkspace() {
                   key={sheet.post?.id ?? `new-${sheet.run}`} editing={sheet.post}
                   defaultTribe={me.profile?.tribe ?? "sweet"} defaultCity={me.profile?.city ?? ""}
                   onClose={closeSheet}
-                  // The whole post, because a mark or a recipe that is gone has no field in the answer.
-                  onPublished={sheet.post ? (c) => patchPosts((ps) => ps.map((p) => (p.id === c.id ? c : p))) : (c) => {
+                  // The whole post, because a mark or a recipe that is gone has no field in the answer. The author's text changes no likes.
+                  onPublished={sheet.post ? (c) => {
+                    shiftRef.current += 1;
+                    patchPosts((ps) => ps.map((p) => (p.id === c.id ? { ...c, likeCount: p.likeCount, commentCount: p.commentCount,
+                      saveCount: p.saveCount, viewerLiked: p.viewerLiked, viewerSaved: p.viewerSaved } : p)));
+                  } : (c) => {
                     publishedRef.current += 1;
                     // A list, a search or another person's posts are the server's answer, so the new post stays out of them.
                     if (filter.list || (isFound(filter) && isSearch(discoverParams(filter.discover))) || (filter.person && filter.person !== me.profile?.handle)

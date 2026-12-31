@@ -280,6 +280,20 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     expect(saved.recipe.nutrition.proteinG).toBeGreaterThan(35);
   });
 
+  it("refuses saving when the author changed the recipe between opening and saving", async () => {
+    const preview = await (await adaptGet(POST_SAFE)).json();
+    const post = state.db!.tables["social.posts"].find((p) => p.id === POST_SAFE)!, was = post.recipe_payload as { ingredients: { name: string; grams: number }[] };
+    const body = (requestId: string, recipeKey?: string) => ({ requestId, recipeKey, rulesToken: preview.rulesToken, choices: was.ingredients.map((_, seq) => ({ seq, action: "keep" })) });
+    post.caption = "Another caption";
+    expect((await (await adaptGet(POST_SAFE)).json()).recipeKey).toBe(preview.recipeKey);
+    post.recipe_payload = { ...was, ingredients: [...was.ingredients].reverse() };
+    const res = await adaptPost(POST_SAFE, body("req-changed-1", preview.recipeKey));
+    expect([res.status, (await res.json()).error]).toEqual([409, "recipe_changed"]);
+    expect(state.db!.tables["public.recipes"]).toHaveLength(0);
+    // A phone with an older version of the app sends no key.
+    expect((await adaptPost(POST_SAFE, body("req-changed-2"))).status).toBe(200);
+  });
+
   it("refuses saving when viewer rules change between opening and saving (token moved or newly avoided)", async () => {
     const preview = await (await adaptGet(POST_SHRIMP_AVOID)).json();
     const picked = preview.ingredients[0].replacements[0];

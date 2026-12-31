@@ -1,12 +1,13 @@
 // The author of a post can change its text. The new text passes the same review, and nobody else can change it.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { extraJpeg } from "../helpers/synthetic-media";
 import { createMockDb, idParam, req, seedAccount, seedPost, type MockDb } from "./_harness";
 
 const ANN = "11111111-1111-4111-8111-111111111111", BEN = "22222222-2222-4222-8222-222222222222";
 const ANN_PROFILE = "a1000000-0000-4000-8000-000000000001", BEN_PROFILE = "b1000000-0000-4000-8000-000000000001";
 const POST = "44000000-0000-4000-8000-000000000001", CREATED = "2026-12-12T10:00:00.000Z";
 const state = vi.hoisted(() => ({
-  db: null as MockDb | null, user: "", texts: [] as string[],
+  db: null as MockDb | null, user: "", texts: [] as string[], looks: [] as { images: { mimeType: string }[]; caption: string }[], lookScore: 95,
   review: async (): Promise<Record<string, unknown>> => ({ passed: true, spectrumScore: 95, domainOk: true, visualOk: true, reasonCodes: [] }),
 }));
 
@@ -18,6 +19,10 @@ vi.mock("@/lib/server/admin", () => ({ adminClient: () => state.db!.adminClient 
 vi.mock("@/lib/social/moderation", async () => ({
   ...(await vi.importActual<typeof import("@/lib/social/moderation")>("@/lib/social/moderation")),
   moderateSocialText: async ({ text }: { text: string }) => { state.texts = [...state.texts, text]; return state.review(); },
+  moderateSocialMedia: async (args: (typeof state.looks)[number]) => {
+    state.looks = [...state.looks, args];
+    return { passed: state.lookScore >= 45, spectrumScore: state.lookScore, domainOk: true, visualOk: true, reasonCodes: [] };
+  },
 }));
 
 import { GET, PATCH } from "@/app/api/social/posts/[id]/route";
@@ -35,10 +40,11 @@ const RECIPE = { title: "Rice pot", ingredients: [{ name: "Rice", grams: 400 }],
 
 beforeEach(() => {
   resetRateLimits();
-  state.user = ANN; state.review = PASSED; state.texts = [];
+  state.user = ANN; state.review = PASSED; state.texts = []; state.looks = []; state.lookScore = 95;
   const db = state.db = createMockDb();
   seedAccount(db, { userId: ANN, profileId: ANN_PROFILE, handle: "ann_eats", displayName: "Ann", birthDate: "1991-04-12" });
   seedAccount(db, { userId: BEN, profileId: BEN_PROFILE, handle: "ben_eats", displayName: "Ben", birthDate: "1990-06-18" });
+  db.storageFiles.set(`${ANN_PROFILE}/rice.jpg`, Buffer.from(extraJpeg()).toString("base64"));
   seedPost(db, { id: POST, author_profile_id: ANN_PROFILE, kind: "photo", media_path: `${ANN_PROFILE}/rice.jpg`, mime_type: "image/jpeg",
     caption: "Rice for fuor", recipe_payload: RECIPE, created_at: CREATED, updated_at: CREATED });
 });
@@ -66,10 +72,44 @@ describe("editing a post", () => {
   it("reviews the whole new text, and leaves the post alone when it fails", async () => {
     const before = { ...row() };
     state.review = async () => ({ passed: false, spectrumScore: 10, domainOk: false, visualOk: true, reasonCodes: ["off_topic"] });
-    const { status, body } = await edit({ caption: "Buy my coins", recipePayload: { ...RECIPE, credit: { name: "Coin shop" } } });
+    const { status, body } = await edit({ caption: "Buy my coins", city: "Coin City", tags: ["cointag"], recipePayload: { ...RECIPE, credit: { name: "Coin shop" } } });
     expect([status, body.error]).toEqual([422, "jadas_quality_gate"]);
-    for (const part of ["Buy my coins", "Rice pot", "Rinse the rice", "Coin shop"]) expect(state.texts.join("\n")).toContain(part);
+    for (const part of ["Buy my coins", "Coin City", "#cointag", "Rice pot", "Rinse the rice", "Coin shop"]) expect(state.texts.join("\n")).toContain(part);
     expect(row()).toEqual(before);
+  });
+
+  it("looks at the photo again next to a new caption, and only then", async () => {
+    await edit({ city: "Dallas" });
+    expect(state.looks).toHaveLength(0);
+    state.lookScore = 20;
+    const { status, body } = await edit({ caption: "Look at that belly" });
+    expect([status, body.error, row().caption]).toEqual([422, "jadas_quality_gate", "Rice for fuor"]);
+    expect(state.looks).toMatchObject([{ caption: "Look at that belly", images: [{ mimeType: "image/jpeg" }] }]);
+    // A photo that cannot be read right now stops the edit.
+    state.db!.storageFiles.clear();
+    expect((await edit({ caption: "Rice for four" })).status).toBe(503);
+    expect(row().caption).toBe("Rice for fuor");
+  });
+
+  it("looks at the still of a video", async () => {
+    Object.assign(row(), { kind: "video", mime_type: "video/mp4", media_path: `${ANN_PROFILE}/pan.mp4`, poster_path: `${ANN_PROFILE}/rice.jpg` });
+    await edit({ caption: "Rice for four" });
+    expect(state.looks).toMatchObject([{ caption: "Rice for four", images: [{ mimeType: "image/jpeg" }] }]);
+    row().poster_path = null;
+    expect((await edit({ caption: "Rice for five" })).status).toBe(200);
+    expect(state.looks).toHaveLength(1);
+  });
+
+  it("refuses the slower one of two edits at the same time, so no text comes back", async () => {
+    let go = () => {};
+    const slow = new Promise<void>((done) => { go = done; });
+    state.review = async () => { state.review = PASSED; await slow; return PASSED(); };
+    const city = edit({ city: "Dallas" });
+    await vi.waitFor(() => expect(state.texts).toHaveLength(1));
+    expect((await edit({ caption: "Rice for four" })).status).toBe(200);
+    go();
+    expect(await city).toMatchObject({ status: 409, body: { error: "post_changed" } });
+    expect(row()).toMatchObject({ caption: "Rice for four", city: "Austin" });
   });
 
   it("does not lift the score that the picture was given", async () => {
@@ -83,6 +123,7 @@ describe("editing a post", () => {
   it("does nothing when nothing changed", async () => {
     // The database gives the keys back in another order, and a phone can send null for an empty field.
     const same = { steps: RECIPE.steps, title: RECIPE.title, servings: 4, kcal: null, credit: null, ingredients: [{ grams: 400, name: "Rice" }] };
+    row().recipe_payload = { ...RECIPE };
     const { status, body } = await edit({ caption: "Rice for fuor", recipePayload: same });
     expect([status, body.post!.edited, state.texts.length, row().updated_at]).toEqual([200, undefined, 0, CREATED]);
   });
@@ -102,7 +143,7 @@ describe("editing a post", () => {
 
   it("does not bring back a post that was taken down during the review", async () => {
     state.review = async () => { row().status = "rejected"; return PASSED(); };
-    expect((await edit({ caption: "Rice for four" })).status).toBe(404);
+    expect((await edit({ caption: "Rice for four" })).status).toBe(409);
     expect(row()).toMatchObject({ status: "rejected", caption: "Rice for fuor" });
   });
 

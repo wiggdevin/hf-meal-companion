@@ -903,9 +903,9 @@ async function viewOwnPost(admin: SupabaseClient, ctx: AuthorContext, row: Socia
   }
   return (await attachSignedUrls(admin, [buildPostShell(row, ctx.profile, emptyCounts())], new Map([[row.id, row]])))[0];
 }
-/** Every text of a post that its readers see in the caption and the recipe. */
-const postText = (caption: string, rp: RecipePayload | null | undefined): string => [
-  caption, ...(rp ? [rp.title, ...(rp.ingredients ?? []).map((i) => i.name), ...(rp.steps ?? []), rp.credit?.name ?? "", rp.credit?.url ?? ""] : []),
+/** Every text of a post that its readers see. */
+const postText = ({ caption, city, tags, recipe_payload: rp }: ReturnType<typeof typedColumns>): string => [
+  caption, city ?? "", tags.map((t) => `#${t}`).join(" "), ...(rp ? [rp.title, ...(rp.ingredients ?? []).map((i) => i.name), ...(rp.steps ?? []), rp.credit?.name ?? "", rp.credit?.url ?? ""] : []),
 ].map((s) => s.trim()).filter(Boolean).join("\n");
 /** What the author typed, as the table stores it. */
 const typedColumns = (input: Pick<CreatePostInput, "caption" | "tribe" | "city" | "tags" | "recipePayload" | "mealCostCents">) => ({
@@ -972,12 +972,13 @@ export async function createPublishedPost(
         reasonCodes: ["media_frames_required"],});
       throw new HttpError(400, "media_frames_required", "Media posts require at least one image frame for safety review.");
     }
+    const typed = typedColumns(input);
     const textMod = await moderateAndAuditText(admin, {
-      subjectType: "post", subjectId: postId, text: postText(input.caption, input.recipePayload), kind: "post", userId: ctx.userId,});
+      subjectType: "post", subjectId: postId, text: postText(typed), kind: "post", userId: ctx.userId,});
     const mediaMod = frames.length ? await runAuditedModeration(admin, "media", postId, () =>
           moderateSocialMedia({ images: frames, caption: input.caption, isAdultUser: true, userId: ctx.userId })) : textMod;
     const { data, error } = await soc(admin, "posts").insert({
-      id: postId, author_profile_id: authorId, kind: input.kind, ...typedColumns(input), media_path: mediaPath,
+      id: postId, author_profile_id: authorId, kind: input.kind, ...typed, media_path: mediaPath,
       poster_path: posterPath, mime_type: media?.type ?? input.mimeType ?? null,
       duration_sec: typeof input.durationSec === "number" ? Math.round(input.durationSec) : null,
       status: "published", spectrum_score: Math.min(textMod.spectrumScore, mediaMod.spectrumScore),
@@ -1000,8 +1001,17 @@ export async function createPublishedPost(
 }
 export type EditPostInput = Partial<Pick<CreatePostInput, "caption" | "tribe" | "city" | "tags" | "recipePayload" | "mealCostCents">>;
 /** The same content with every empty value left out, because the database orders keys in its own way and clients send null or nothing. */
-const plainJson = (value: unknown): unknown =>
-  JSON.parse(JSON.stringify({ value }, (_key, v: unknown) => (v === null ? undefined : v)));
+const plainJson = (value: unknown): unknown => JSON.parse(JSON.stringify({ value }, (key, v: unknown) =>
+  (v === null || (key === "servings" && v === 1) || (Array.isArray(v) && !v.length) ? undefined : v)));
+/** The photo of a post, or the still of its video. Null when it has none: only the frames that came with a new video were reviewed then. */
+async function storedImage(admin: SupabaseClient, row: SocialPostDbRow): Promise<ModerateMediaImage | null> {
+  const path = row.poster_path ?? (row.media_path && !mimeOfPath(row.media_path).startsWith("video/") ? row.media_path : null);
+  if (!path) return null;
+  const blob = await admin.storage.from(SOCIAL_MEDIA_BUCKET).download(path).then(({ data }) => data as Blob | null, () => null);
+  if (!blob) throw new HttpError(503, "storage_unavailable", "Could not check the photo with the new text. Please try again.");
+  const { bytes, type } = await readUpload(blob, false);
+  return { mimeType: type, dataBase64: Buffer.from(bytes).toString("base64") };
+}
 /** Changes what the author typed. A field that is left out stays. The kind and the photo or video always stay. */
 export async function editOwnPost(admin: SupabaseClient, ctx: AuthorContext, postId: string, input: EditPostInput): Promise<SocialPostView> {
   const authorId = ctx.publicProfileId;
@@ -1018,12 +1028,17 @@ export async function editOwnPost(admin: SupabaseClient, ctx: AuthorContext, pos
   if (isDeepStrictEqual(plainJson(before), plainJson(next))) return viewOwnPost(admin, ctx, row);
   // A text that fails the review throws here, and the post stays as it was.
   const review = await moderateAndAuditText(admin, {
-    subjectType: "post", subjectId: postId, text: postText(next.caption, next.recipe_payload), kind: "post", userId: ctx.userId });
-  // The photo or video is not looked at again, so its part of the score never goes up. A post that was taken down in the meantime stays down.
+    subjectType: "post", subjectId: postId, text: postText(next), kind: "post", userId: ctx.userId });
+  // A caption can say something else next to the photo than it says by itself.
+  const image = next.caption === before.caption ? null : await storedImage(admin, row);
+  const seen = image && await runAuditedModeration(admin, "media", postId, () =>
+    moderateSocialMedia({ images: [image], caption: next.caption, isAdultUser: true, userId: ctx.userId }));
+  // The first review also saw what is not looked at again, so an edit never raises the score. A post that was taken down in the
+  // meantime stays down, and one that was changed in the meantime keeps that change.
   const saved = await mustData(soc(admin, "posts").update({
-    ...next, spectrum_score: Math.min(review.spectrumScore, row.spectrum_score ?? review.spectrumScore), updated_at: new Date().toISOString(),
-  }).eq("id", postId).eq("author_profile_id", authorId).eq("status", "published").select(POST_COLS).maybeSingle(), "Could not save the changes.") as SocialPostDbRow | null;
-  if (!saved) throw postNotFound();
+    ...next, spectrum_score: Math.min(review.spectrumScore, seen?.spectrumScore ?? 100, row.spectrum_score ?? 100), updated_at: new Date().toISOString(),
+  }).eq("id", postId).eq("author_profile_id", authorId).eq("status", "published").eq("updated_at", row.updated_at).select(POST_COLS).maybeSingle(), "Could not save the changes.") as SocialPostDbRow | null;
+  if (!saved) throw new HttpError(409, "post_changed", "This post changed in the meantime. Open it again to change it.");
   return viewOwnPost(admin, ctx, saved);
 }
 export async function withdrawOwnPost(
