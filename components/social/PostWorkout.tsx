@@ -21,7 +21,9 @@ const SAID: Record<Awaited<ReturnType<typeof saveRoutine>>["state"], Said> = {
   failed: { tone: "error", text: "We could not confirm that this was saved. Try again: it is not saved twice." },
 };
 
-/** The workout or program under a post. Someone else can start it in Train, or keep a workout with their own routines. */
+const FAILED: Said = { tone: "error", text: "That did not work. Check your connection and try again." };
+
+/** The workout or program under a post. Someone else can open it in Train and start it there, or keep a workout with their own routines. */
 export default function PostWorkout({ postId, workout, own }: { postId: string; workout: SharedWorkout; own: boolean }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false), [said, setSaid] = useState<Said | null>(null);
@@ -29,9 +31,8 @@ export default function PostWorkout({ postId, workout, own }: { postId: string; 
 
   function openInTrain() {
     const h = currentAccountOrNull();
-    if (!h) return;
-    handToTrain(h, workout);
-    router.push("/train");
+    if (h && handToTrain(h, workout)) router.push("/train");
+    else setSaid({ tone: "error", text: "This phone could not keep it. Free some storage, or leave private browsing, and try again." });
   }
   async function save() {
     const h = currentAccountOrNull();
@@ -40,7 +41,7 @@ export default function PostWorkout({ postId, workout, own }: { postId: string; 
     try {
       const { state } = await saveRoutine(h, { id: await uuidV5(ROUTINE_NS, postId), baseRev: 0, name: workout.name, exercises: workout.days[0].exercises });
       setSaid(SAID[state]);
-    } catch { setSaid({ tone: "error", text: "That did not work. Check your connection and try again." }); }
+    } catch { setSaid(FAILED); }
     finally { working.current = false; setSaving(false); }
   }
 
@@ -49,7 +50,7 @@ export default function PostWorkout({ postId, workout, own }: { postId: string; 
       <WorkoutList workout={workout} />
       {!own && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="md" onClick={openInTrain}>{workout.program ? "Set up this program" : "Start this workout"}</Button>
+          <Button variant="primary" size="md" onClick={openInTrain}>Open in Train</Button>
           {!workout.program && (
             <Button variant="secondary" size="md" aria-disabled={saving || undefined} onClick={() => { void save(); }}>{saving ? "Saving…" : "Save to my routines"}</Button>
           )}
