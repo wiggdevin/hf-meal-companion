@@ -97,7 +97,7 @@ describe("where the person picks a store", () => {
     expect(screen.getByText("1 of the 2 foods in the total has a price from King Soopers. The others follow its usual prices. 2 foods on your list have no published average price, and are in none of these totals.")).toBeTruthy();
   });
   it("compares only the level of the stores while the foods are not on a list, and keeps the person here", async () => {
-    const week: WeekKnown = { today: TODAY, metric: false, avoid: [], pantry: [], holds: async () => true, propose: async () => null, liked: [{ name: "Avocado", why: "starred", role: null, mark: null }],
+    const week: WeekKnown = { today: TODAY, eaten: new Set<string>(), sure: true, stamp: () => "read", metric: false, avoid: [], pantry: [], holds: async () => true, propose: async () => null, liked: [{ name: "Avocado", why: "starred", role: null, mark: null }],
       parts: async () => [{ mealKey: "m", name: "Broccoli", qty: 2, unit: "cup", role: null, mark: null }] };
     const { asked } = await mount([price("King Soopers", 4), price("Aldi", -10)], { start: "foods", read: async () => week });
     expect(asked()).toEqual([]); await tap("Next: your store");

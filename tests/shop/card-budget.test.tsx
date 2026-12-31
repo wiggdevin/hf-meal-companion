@@ -27,7 +27,7 @@ vi.mock("@/lib/shopping-client", async (orig) => ({
 vi.mock("@/lib/shopping/stores-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/shopping/stores-client")>()), loadStores: api.stores,
 }));
-vi.mock("@/lib/shopping/week/load", () => ({ WEEK_DAYS_MAX: 14, readWeek: api.week }));
+vi.mock("@/lib/shopping/week/load", () => ({ WEEK_DAYS_MAX: 14, readWeek: api.week, stampNow: api.week }));
 import ShopView from "@/app/shop/ShopView";
 
 const today = localToday(), WEEK = mkPeriod("p1", addDays(today, -1), addDays(today, 5), "Big shop");

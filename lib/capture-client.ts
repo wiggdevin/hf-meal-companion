@@ -17,10 +17,10 @@ export const UPLOAD_FAILED = "The upload did not finish. Try again.";
 export { AUDIO_MIME_TYPES, CAPTURE_LABELS, LOW_CONFIDENCE, SHORT_CAPTURE_LABELS, captureActions, captureMetaFrom,
   captureOverlayProps, pickAudioMimeType, policyCopy, slotForNow, spendNote } from "@/lib/capture/presentation";
 export type { CaptureAction, CaptureMeta } from "@/lib/capture/presentation";
-export type CaptureContext = { localDate: string; tz: string; slot: SlotId; fetchFn?: typeof fetch; account?: AccountHandle; onStep?: (step: TimingStep) => void };
+export type CaptureContext = { localDate: string; tz: string; slot: SlotId; again?: string; fetchFn?: typeof fetch; account?: AccountHandle; onStep?: (step: TimingStep) => void };
 export type CaptureOutcome =
   | { kind: "draft"; draft: ProposeResponse; run?: TimingRun } | { kind: "empty"; message: string }
-  | { kind: "duplicate"; message: string } | { kind: "error"; status: number; message: string };
+  | { kind: "duplicate"; message: string; entryId?: string } | { kind: "error"; status: number; message: string };
 export type UploadFailure = Exclude<CaptureOutcome, { kind: "draft" }>;
 export type MediaMethod = Exclude<CaptureMethod, "text">;
 export type SignedUpload = { kind: "uploaded"; path: string } | { kind: "failed"; outcome: UploadFailure };
@@ -40,22 +40,23 @@ const ERROR_COPY: Record<string, string> = {
   too_large: "That file is too big. Try a shorter clip or one photo.", unsupported_media: "That file type does not work here.",
   schema_invalid: "Nothing came back to check.", rate_limited: "Too many tries. Give it a minute.", spend_cap: "Daily capture limit reached",
   provider_unavailable: "Capture is resting, try search", duplicate_request: "You just sent this. Here it is again.",
+  already_logged: "You logged this a few minutes ago.",
   not_found: "That way of logging is off right now.", method_disabled: "That way of logging is off right now.",
 };
 const MEDIA_KIND: Record<MediaMethod, SignRequest["kind"]> = { voice: "audio", label: "image", photo: "image" };
 const timedOut = (): UploadFailure => ({ kind: "error", status: 0, message: ERROR_COPY.provider_unavailable });
 const pathFor = (method: CaptureMethod): TimingPath => method;
-export function mapCaptureError(status: number, error: string): UploadFailure {
+export function mapCaptureError(status: number, error: string, entryId?: string): UploadFailure {
   if (status === 422) return { kind: "empty", message: ERROR_COPY.schema_invalid };
-  if (status === 409) return { kind: "duplicate", message: ERROR_COPY.duplicate_request };
+  if (status === 409) return entryId ? { kind: "duplicate", message: ERROR_COPY.already_logged, entryId } : { kind: "duplicate", message: ERROR_COPY.duplicate_request };
   if (status === 503) return { kind: "error", status, message: ERROR_COPY.provider_unavailable };
   return { kind: "error", status, message: ERROR_COPY[error] ?? FALLBACK };
 }
 async function errorFrom(h: AccountHandle, res: Response): Promise<UploadFailure> {
-  let body: { error?: string } = {};
-  try { body = await accountJson<{ error?: string }>(h, res); }
+  let body: { error?: string; entryId?: string } = {};
+  try { body = await accountJson<typeof body>(h, res); }
   catch (e) { rethrowAccountChanged(e); if (isDeadline(e)) return timedOut(); }
-  return mapCaptureError(res.status, body.error ?? "");
+  return mapCaptureError(res.status, body.error ?? "", body.entryId);
 }
 async function propose(h: AccountHandle, req: ProposeRequest, fetchFn: typeof fetch, onStep?: (step: TimingStep) => void, opened?: TimingRun): Promise<CaptureOutcome> {
   const path = pathFor(req.method), run = opened ?? beginRun(path);
@@ -74,7 +75,7 @@ async function propose(h: AccountHandle, req: ProposeRequest, fetchFn: typeof fe
 export async function captureText(text: string, ctx: CaptureContext): Promise<CaptureOutcome> {
   const trimmed = text.trim();
   if (!trimmed) return { kind: "error", status: 0, message: "Type what you ate first." };
-  return propose(ctx.account ?? accountHandle(), { method: "text", localDate: ctx.localDate, tz: ctx.tz, slot: ctx.slot, text: trimmed }, ctx.fetchFn ?? fetch, ctx.onStep);
+  return propose(ctx.account ?? accountHandle(), { method: "text", localDate: ctx.localDate, tz: ctx.tz, slot: ctx.slot, text: trimmed, again: ctx.again }, ctx.fetchFn ?? fetch, ctx.onStep);
 }
 /** Shared sign+PUT uploader for capture and coach voice dictation. */
 export async function signAndUpload(
@@ -103,7 +104,7 @@ export async function captureMedia(kind: MediaMethod, blob: Blob, ctx: CaptureCo
     account: h, beforeSign: () => { mark(path, "sign", run); ctx.onStep?.("sign"); }, beforeUpload: () => { mark(path, "upload", run); ctx.onStep?.("upload"); },
   });
   if (uploaded.kind === "failed") { discardRun(path, run); return uploaded.outcome; }
-  return propose(h, { method: kind, localDate: ctx.localDate, tz: ctx.tz, slot: ctx.slot, mediaPath: uploaded.path }, fetchFn, ctx.onStep, run);
+  return propose(h, { method: kind, localDate: ctx.localDate, tz: ctx.tz, slot: ctx.slot, mediaPath: uploaded.path, again: ctx.again }, fetchFn, ctx.onStep, run);
 }
 export const applyEdits = (items: DraftItem[], edits: DraftEdits): EditedItem[] => items.map((item) => {
   const edit = edits[item.seq] ?? {};

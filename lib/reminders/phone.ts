@@ -1,5 +1,6 @@
 /** Reminders on this phone or browser: whether it can show them, whether it does, and both switches (docs/specs/reminders.md). */
 import type { AccountHandle } from "@/lib/device/account";
+import { isApplePhone, onHomeScreen } from "@/lib/device/phone-kind";
 import { remindersRequest, RequestRefused } from "./request";
 import { addressHere, forgetAddress, giveUpAddress, keepOwner, keptAddress } from "./this-phone";
 import type { PhoneAnswer, RemindersAnswer } from "./types";
@@ -19,13 +20,11 @@ async function askAbout(h: AccountHandle, method: "POST" | "DELETE", endpoint: s
   try { return await ask(endpoint); } catch (error) { if (endpoint === null || !notTaken(error)) throw error; return ask(null); }
 }
 
-const onHomeScreen = () => (navigator as Navigator & { standalone?: boolean }).standalone === true || window.matchMedia?.("(display-mode: standalone)").matches === true;
 /** What is in the way before anybody taps, or null. */
 export function phoneCannot(): Cannot | null {
   if (window.jadasNative?.isNativeIOS) return "in_app";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    return apple && !onHomeScreen() ? "home_screen" : "unsupported";
+    return isApplePhone() && !onHomeScreen() ? "home_screen" : "unsupported";
   }
   return Notification.permission === "denied" ? "denied" : null;
 }
