@@ -12,15 +12,11 @@ import { loadConstraints } from "@/lib/constraints-client";
 import { withRules, type RulesLeft } from "@/lib/profile/choice-rules";
 import { CONSTRAINT_SAVE_WARNING, settleDietRules } from "@/lib/profile/choice-rules-client";
 import { PREFERENCE_FLAGS, type PreferenceFlag } from "@/lib/profile/onboarding-state";
+import { DIET_LABELS } from "@/lib/reference";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import Notice from "@/components/ui/Notice";
 import Button from "@/components/ui/Button";
 
-const DIET_LABELS: Record<string, string> = {
-  vegetarian: "Vegetarian", vegan: "Vegan", pescatarian: "Pescatarian", no_pork: "No pork",
-  no_beef: "No beef", halal: "Halal", kosher: "Kosher", no_shellfish: "No shellfish",
-  no_eggs: "No eggs", no_soy: "No soy", no_peanuts: "No peanuts", low_fodmap: "Low FODMAP",
-};
 
 type Flags = readonly PreferenceFlag[];
 export function DietStyleCard({ onRulesChanged }: { onRulesChanged?: () => void }) {
