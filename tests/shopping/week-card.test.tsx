@@ -43,6 +43,11 @@ describe("WeekCard", () => {
     expect(screen.queryByRole("img")).toBeNull();
     expect(document.querySelectorAll(".week-art[aria-hidden='true'] img").length).toBe(1);
   });
+
+  it("shows no broken picture when one does not load", () => {
+    card({ total: 2, left: 2, art: ["/a.webp", "/b.webp"] }); const pictures = [...document.querySelectorAll<HTMLImageElement>(".week-art img")];
+    fireEvent.error(pictures[1]); expect(pictures.map((p) => p.hidden)).toEqual([false, true]);
+  });
 });
 
 describe("weekArt", () => {

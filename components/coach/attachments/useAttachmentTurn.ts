@@ -38,7 +38,7 @@ export function useAttachmentControls({
         threadId: turn.threadId, messageId: turn.messageId, text: "", attachment: turn.attachment, tz,
         ...(scope ? { scope } : {}),
       } as Parameters<typeof postAttachmentTurn>[0], { account: account ?? undefined });
-      if (!alive.current) { if (turn.threadId === null) moveBuilderSession(response.threadId, chat); return false; }
+      if (!alive.current) { if (turn.threadId === null && response.threadId) moveBuilderSession(response.threadId, chat); return false; }
       dispatch({ type: "turn", response }); onThreadSaved(response.threadId);
       pending.current.delete(turn.messageId);
       setFailedMessageId((cur) => (cur === turn.messageId ? null : cur));
