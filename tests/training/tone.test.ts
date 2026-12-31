@@ -34,6 +34,10 @@ it("plays in one tab only, the one tapped last", async () => {
   one.allowTone(one.h); await two.playTone(two.h, NOON); expect(FakeContext.notes).toHaveLength(3);
   await one.playTone(one.h, NOON); expect(FakeContext.notes).toHaveLength(4);
 });
+it("does not say it is on when the phone could not keep which tab has the sound", async () => {
+  const { h, allowTone, playTone } = await page(); const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+  try { expect(allowTone(h)).toBe("tap"); await playTone(h, NOON); expect(FakeContext.notes).toEqual([]); } finally { full.mockRestore(); }
+});
 it.each([
   ["has no sound engine", undefined],
   ["refuses to make one", class { constructor() { throw new Error("too many"); } }],

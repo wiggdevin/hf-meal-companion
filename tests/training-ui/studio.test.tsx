@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IntervalTimer from "@/components/training/IntervalTimer";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
@@ -60,13 +60,23 @@ describe("the tone at the end of a rest", () => {
     await lift(); await addSet(); await tap("Pause"); await button("Resume"); noBtn(/^Sound/); expect(await over(1.5)).toEqual([[], 0]);
   });
   it("can be turned off, which is remembered, and is heard once when it is turned on", async () => {
-    await lift(); await addSet(); await tap("Sound on"); expect((await button("Sound off")).getAttribute("aria-pressed")).toBe("false");
+    // Its words change with it, so it is no pressed button too: "Sound off, not pressed" would say the opposite.
+    await lift(); await addSet(); await tap("Sound on"); expect((await button("Sound off")).hasAttribute("aria-pressed")).toBe(false);
     await reopen(); await button("Sound off"); expect(await over(1.5)).toEqual([[], 0]);
     await tap("Sound off"); await button("Sound on"); await settled(); expect(FakeContext.notes).toEqual([880]);
   });
   it("asks for a tap when the page was loaded again, because it cannot be heard yet", async () => {
-    await lift(); await addSet(); rememberTrainingPrefs(h, { soundTab: "the page before" }); await reopen();
+    await lift(); await addSet(); rememberTrainingPrefs(h, { soundTab: "the page before" }); cleanup(); await pickUp("phone"); await openTrain(false);
     await tap("Tap for sound"); await button("Sound on"); await settled(); expect(FakeContext.notes).toEqual([880]);
+  });
+  it("says so when another tab takes the sound, and a tap anywhere brings it back", async () => {
+    await lift(); await addSet(); const told = () => act(() => { window.dispatchEvent(new StorageEvent("storage")); });
+    rememberTrainingPrefs(h, { soundTab: "another tab" }); told(); await button("Tap for sound");
+    fireEvent.click(screen.getByRole("timer", { name: "Rest left" })); await button("Sound on");
+    rememberTrainingPrefs(h, { sound: false }); told(); await button("Sound off");
+  });
+  it("leaves the lift itself no button: a tap handler on it would read the whole screen out as one", async () => {
+    await lift(); expect(document.querySelector<HTMLElement>(".lift-studio")!.onclick).toBeNull();
   });
 });
 

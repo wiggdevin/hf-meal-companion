@@ -30,7 +30,7 @@ export function allowTone(h: AccountHandle): ToneState {
   if (!allowed) try {
     const Ctor = contextClass(); if (Ctor) void wake(ctx ??= new Ctor()).catch(() => undefined);
   } catch { /* This phone makes no sound. */ }
-  return "on";
+  return toneState(h);
 }
 /** `endedAt`: when the time was up by the clock. `last`: it was the last round. */
 export async function playTone(h: AccountHandle, endedAt: number, last = false): Promise<void> {

@@ -88,6 +88,13 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
   const controls = useSessionControls({ store: base, session, onFinished, onDiscarded, onSaid: setSaid });
   const { paused, store } = controls;
   useWakeLock(!paused);
+  // Any tap lets the sound begin, so the one that starts a set, a rest or the timer always has. Heard on the page and not on the lift, which
+  // would become one big button to a screen reader, and after the button's own turn, or the switch would turn off what this had just turned on.
+  useEffect(() => {
+    const tapped = () => setSound(allowTone(h)), elsewhere = () => setSound(toneState(h));
+    document.addEventListener("click", tapped); window.addEventListener("storage", elsewhere);
+    return () => { document.removeEventListener("click", tapped); window.removeEventListener("storage", elsewhere); };
+  }, [h]);
   useEffect(() => {
     if (went.current) (document.getElementById("exercise-name") ?? fields.current)?.focus();
     went.current = false;
@@ -166,7 +173,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
     rememberTrainingPrefs(h, { sound: sound !== "on" }); const now = allowTone(h); setSound(now);
     if (now === "on") void playTone(h, Date.now());
   };
-  const soundButton = <Button variant="ghost" size="sm" aria-pressed={sound === "on"} onClick={switchSound}>{SOUND_LABEL[sound]}</Button>;
+  const soundButton = <Button variant="ghost" size="sm" onClick={switchSound}>{SOUND_LABEL[sound]}</Button>;
   const restPanel = <RestPanel store={store} session={session} sound={soundButton} onSaid={setSaid} onAway={goOn} />;
   const restOfWorkout = others.length > 0 && <CardFrame as="section" title="The rest of your workout">
     <ul className={LIST_CLS}>{others.map((g) => {
@@ -183,9 +190,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
         {!waiting && (done === g.sets.length && finished(g)
           ? <Disclosure variant="row" size="sm" title={plural(done, "set")}>{rows(g.sets)}</Disclosure> : rows(g.sets))}</li>;
     })}</ul></CardFrame>;
-  // Any tap on the lift lets the sound begin, so the one that starts a set, a rest or the timer always has. Not in the capture phase:
-  // a browser draws the screen between the two, and the switch would then turn off what this had just turned on.
-  return <div className="lift-studio" onClick={() => setSound(allowTone(h))}>
+  return <div className="lift-studio">
     <p role="status" className="sr-only">{said}</p>
     <LiftBar session={session} controls={controls} />
     <MusicBar h={h} session={session} interval={phase} />
