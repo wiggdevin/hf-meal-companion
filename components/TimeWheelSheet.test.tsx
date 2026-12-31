@@ -82,7 +82,7 @@ describe("EditSlotSheet meal time", () => {
     fireEvent.click(within(pick115()).getByRole("button", { name: "Done" }));
     expect([qrole("dialog", "Meal time"), field().value]).toEqual([null, "13:15"]);
     tap("Save changes");
-    await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith([], "", "13:15"));
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith([], undefined, "13:15"));
     expect(onClose).toHaveBeenCalled();
     cleanup();
     const esc = renderSheet();
