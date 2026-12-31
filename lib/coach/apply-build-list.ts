@@ -9,7 +9,9 @@ import { recipeAccessForCurrentAccount } from "@/lib/recipe-access-client";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { todayIso } from "@/lib/settings/date";
 import { addManualShoppingLine, createShoppingPeriod, deleteShoppingLine, getShoppingPeriod, listShoppingPeriods, shoppingAnswerStatus } from "@/lib/shopping-client";
+import { shoppingChanged } from "@/lib/shopping/changed";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
+import { sendTicks } from "@/lib/shopping/offline/ticks";
 import type { ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 import { newShoppingDraft } from "@/lib/shopping/week/draft";
 import { weekFoods, weekNote, type WeekFood, type WeekFoods } from "@/lib/shopping/week/foods";
@@ -81,6 +83,8 @@ export async function applyBuildList(action: Action, ctx: ApplyContext): Promise
   return acrossTabs(accountKey(h, "coach-shopping:lock"), async () => {
     // The Shop page can still be saving, and it waits for this in the same way: no food goes on the list twice.
     for (let other = saveRunning(h.userId); other; other = saveRunning(h.userId)) await other;
+    // A tick that waits on this phone can be the one that finishes the list.
+    await sendTicks(h).catch(rethrowAccountChanged);
     assertCurrent(h);
     return trackSave(h.userId, build(action, h, dateInZone(ctx.now ?? new Date(), ctx.tz) ?? todayIso()));
   });
@@ -100,6 +104,7 @@ async function build({ days, people }: Action, h: AccountHandle, today: string):
   const add: typeof addManualShoppingLine = async (...args) => { const line = await addManualShoppingLine(...args); made.push(line); return line; };
   const saved = await saveWeek({ account: h, job, picks, storePlaceId: null, ports: { create: createShoppingPeriod, add },
     draft: { ...newShoppingDraft(), startDate: today, endDate: addDays(today, days - 1), people: eaters } }).catch((e: unknown) => { rethrowAccountChanged(e); return null; });
+  if (job.periodId) shoppingChanged(job.periodId);
   let failed = saved?.failed ?? picks.filter((p) => !job.done.has(p.name)), known = true;
   if (failed.length && job.periodId) {
     // An answer can get lost after the food was saved, so the list says what became of the others.
@@ -121,6 +126,7 @@ async function build({ days, people }: Action, h: AccountHandle, today: string):
 /** Takes off what the coach put there. A line that they ticked or changed since is theirs. */
 export async function undoBuildList({ periodId, lines }: Token, account: AccountHandle = accountHandle()): Promise<UndoOutcome> {
   return acrossTabs(accountKey(account, "coach-shopping:lock"), async () => {
+    await sendTicks(account).catch(rethrowAccountChanged);
     const list = await getShoppingPeriod(periodId, account).catch((e: unknown) => { if (shoppingAnswerStatus(e) === 404) return null; throw e; });
     assertCurrent(account);
     if (!list?.period) return undefined;
@@ -133,5 +139,5 @@ export async function undoBuildList({ periodId, lines }: Token, account: Account
     }
     if (left.length) throw new Error(`${some(left)} did not go. Try Undo again.`);
     return changed.length ? { note: `You changed ${some(changed)} since, so ${changed.length === 1 ? "it stays" : "they stay"} on your list.` } : undefined;
-  });
+  }).finally(() => shoppingChanged());
 }

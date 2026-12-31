@@ -225,7 +225,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       if (next.period) next = { ...next, period: newest(next.period) };
       const changed = refs.selectedId !== (next.period?.id ?? null);
       if (changed) setViewKey(next.period?.id ?? `new:${++serials.current.newView}`);
-      refs.selectedId = next.period?.id ?? null; refs.hasSelection = true; refs.page = "read"; refs.partial = next.readComplete === false;
+      // Without a list there is nothing to stay on: the first one that is made, here or by the coach, is the one to show.
+      refs.selectedId = next.period?.id ?? null; refs.hasSelection = refs.selectedId !== null; refs.page = "read"; refs.partial = next.readComplete === false;
       refs.open = new Set(next.lines.flatMap((l) => (l.checked ? [] : [normalizedNameKey(l.name)])));
       refs.opening = undefined;
       if (next.period) {
@@ -348,16 +349,21 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       if (saveRunning(account.userId)) return;
       void refresh(account).catch((cause) => notRead(account, cause, errText(cause, "Shopping could not refresh.")));
     };
+    const onChanged = (event: Event) => {
+      const id = (event as CustomEvent<string | null>).detail, saving = saveRunning(currentAccountOrNull()?.userId ?? "");
+      if (id) expectList(id);
+      if (saving) void saving.then(onReturn); else onReturn();
+    };
     document.addEventListener("visibilitychange", onReturn);
-    window.addEventListener(SHOPPING_CHANGED, onReturn);
+    window.addEventListener(SHOPPING_CHANGED, onChanged);
     window.addEventListener("pagehide", sendHeld);
     return () => {
       document.removeEventListener("visibilitychange", onReturn);
-      window.removeEventListener(SHOPPING_CHANGED, onReturn);
+      window.removeEventListener(SHOPPING_CHANGED, onChanged);
       window.removeEventListener("pagehide", sendHeld);
       sendHeld();
     };
-  }, [refresh, flushDeletes, sendHeld, notRead]);
+  }, [refresh, flushDeletes, sendHeld, notRead, expectList]);
 
   // The server takes a removed store off every food. The page does the same at once, or a food would seem to be at that store still.
   useEffect(() => onStoresChange((change, epoch) => {
@@ -605,9 +611,11 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const running = covers && (lines.length === 0 || lines.some((l) => !l.checked)) ? period.id : null;
   /** Opens nothing when the list for these foods could not be read. `wanted` says that no other sheet opened meanwhile. */
   const start = async (step: WeekStep, wanted = () => sheetNow.current === null || sheetNow.current === "week") => {
-    const turn = ++asked.current;
-    if (copy) {
+    const turn = ++asked.current, saving = saveRunning(owner.userId);
+    // The coach can still be making the list. Its foods are not offered again after that.
+    if (copy || saving) {
       setOpening(step);
+      await saving;
       const why = await newestList(owner).then(() => null, (cause: Error) => cause.message);
       if (!mounted.current || turn !== asked.current || !sameEpoch(owner)) return;
       setOpening(null);

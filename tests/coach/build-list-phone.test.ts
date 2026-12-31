@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyBuildList, undoBuildList } from "@/lib/coach/apply-build-list";
 import { SHOPPING_UNAVAILABLE_REASON } from "@/lib/coach/apply-shopping";
-import { AccountChanged, bindAccount, unbindAccount } from "@/lib/device/account";
+import { AccountChanged, accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
+import { SHOPPING_CHANGED } from "@/lib/shopping/changed";
+import { holdTick, waitingTicks } from "@/lib/shopping/offline/ticks";
 import type { WeekKnown } from "@/lib/shopping/week/load";
 import { saveRunning, trackSave } from "@/lib/shopping/week/save";
 import type { HomeStock, LikedFood, PlannedPart } from "@/lib/shopping/week/foods";
@@ -37,6 +39,7 @@ function answer({ url, method, body }: Call): Response {
   if (method === "POST") { const line = { ...lineDraft.parse(body.line), id: `new-${server.calls.length}-${server.lines.length}`, periodId: "p1", revision: 1 } as ShoppingLine; server.lines = [...server.lines, line]; return jsonRes({ created: true, line }, 201); }
   const id = url.split("/").pop(), line = server.lines.find((l) => l.id === id); if (!line) return jsonRes({ error: "not_found" }, 404);
   if (line.revision !== body.expectedRevision) return jsonRes({ error: "stale_revision" }, 409);
+  if (method === "PATCH") { const next = { ...line, ...(body.patch as object), revision: line.revision + 1 }; server.lines = server.lines.map((l) => (l === line ? next : l)); return jsonRes({ line: next }); }
   server.lines = server.lines.filter((l) => l.id !== id); return jsonRes({ deleted: true });
 }
 
@@ -134,6 +137,14 @@ describe("when something changes or fails", () => {
     let during: unknown = null; server.before = (c) => { if (c.method === "POST") during = saveRunning(TEST_USER); };
     const work = done(); await new Promise((r) => setTimeout(r, 20)); expect(readWeek).not.toHaveBeenCalled(); end();
     await work; expect(during).not.toBeNull(); expect(names()).toHaveLength(3);
+  });
+  it("tells the Shop page which list the foods went on, and to read it again after Undo", async () => {
+    const heard: unknown[] = [], hear = (e: Event) => { heard[heard.length] = [(e as CustomEvent).detail, saveRunning(TEST_USER) !== null]; }; window.addEventListener(SHOPPING_CHANGED, hear);
+    const out = await done(); expect(heard).toEqual([["p1", true]]); await undo(out); expect(heard.slice(1)).toEqual([[undefined, false]].map(([a, b]) => [a ?? null, b])); window.removeEventListener(SHOPPING_CHANGED, hear);
+  });
+  it("sends the ticks that wait on this phone first: the last one can finish the list", async () => {
+    open(mk("e", "Eggs")); holdTick(accountHandle(), { id: "e", lineId: "e", periodId: "p1", name: "Eggs", checked: true }); await done(); expect(waitingTicks(accountHandle())).toEqual([]);
+    expect(writes().map((c) => `${c.method} ${c.url.split("/").pop()}`).slice(0, 2)).toEqual(["PATCH e", "POST periods"]);
   });
   it("stops when another person signs in on the way", async () => {
     server.before = (c) => { if (c.url.startsWith("/api/shopping/periods?")) { unbindAccount(); bindAccount("other-user"); } };
