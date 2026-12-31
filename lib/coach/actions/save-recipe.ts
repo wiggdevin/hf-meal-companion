@@ -1,5 +1,6 @@
 // save_recipe: saves a grounded meal as a reusable recipe; Undo deletes it.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { actionItem, groundedActionItemSchema, groundedBaseSchema, type GroundedActionItem, type GroundedBase } from "@/lib/coach/actions/fields";
 import { itemLine } from "@/lib/coach/actions/copy";
 import { act, clarify, flagged, groundItems } from "@/lib/coach/actions/ground-kit";
@@ -22,5 +23,5 @@ export const saveRecipe: ActionSpec<{
       : act((actionId) => ({ ...value, actionId, flagged: flagged(grounded.items), items: grounded.items }));
   },
   history: (a) => ` "${a.name}" → ${a.items.map(itemLine).join(", ")}`,
-  card: { title: (a) => `Saved the recipe "${a.name}"`, lines: (a) => a.items, macroItems: (a) => a.items },
+  card: CARDS.save_recipe,
 };

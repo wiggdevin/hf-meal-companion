@@ -1,8 +1,7 @@
 /** These wait for Confirm or Dismiss: what removes food-safety protection, what sets the targets, meals on several days, and a log whose reply did not pass the food rules. */
 import type { CoachAction } from "@/lib/coach/actions";
-import { dayLabel, displayName, slotName } from "@/lib/coach/actions/copy";
-import { countMeals } from "@/lib/coach/actions/plan-meals";
-import { isSeries } from "@/lib/coach/actions/set-slot-meal";
+import { countMeals, dayLabel, displayName, slotName } from "@/lib/coach/actions/copy";
+import { isSeries } from "@/lib/coach/actions/shared";
 import type { Settings } from "@/lib/types";
 
 const setsTargets = (a: CoachAction): boolean =>

@@ -6,7 +6,7 @@ import { claimsListMark, withoutListMarkMirrors } from "@/lib/coach/list-mark-co
 import { claimsAction, type CoachAction } from "@/lib/coach/actions";
 import { withoutRename } from "@/lib/coach/actions/change-shopping-list";
 import { waitingText } from "@/lib/coach/actions/confirm";
-import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
+import { LIST_MARK_KINDS } from "@/lib/coach/actions/shared";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
 import { heldLogDish } from "@/lib/coach/held-log-step";

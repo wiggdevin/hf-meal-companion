@@ -1,6 +1,6 @@
 "use client";
 import type { CoachAction } from "@/lib/coach/actions";
-import { isSeries } from "@/lib/coach/actions/set-slot-meal";
+import { isSeries } from "@/lib/coach/actions/shared";
 import { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 import { addComponent, removeComponent, replaceComponent } from "@/lib/plan/slot-override";
 import { saveMealEdit } from "@/lib/plan-day-client";

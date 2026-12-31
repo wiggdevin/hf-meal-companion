@@ -1,5 +1,6 @@
 // change_runs: makes planned runs or rides easier, sets the pace, starts a new plan of four weeks, or stops the plan. All of it, or none.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { dayLabel } from "@/lib/coach/actions/copy";
 import { groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify } from "@/lib/coach/actions/ground-kit";
@@ -9,7 +10,7 @@ import { enduranceName, makeEndurancePlan } from "@/lib/training/endurance-plan"
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import { daysBetween } from "@/lib/training/plan-slots";
-import { checkRuns, paceWords, planWord, type NamedRun } from "@/lib/training/run-changes";
+import { checkRuns, paceWords, type NamedRun } from "@/lib/training/run-changes";
 import type { RunsReceipt } from "@/lib/training/runs-client";
 
 const MAX_CHANGES = 7, MAX_DAYS = 12, KM_PER_MILE = 1.609344;
@@ -71,39 +72,6 @@ export const claimsRuns = (text: string): boolean => text.split(/(?<=[.!?])\s+|\
 /** Said in place of such an answer. */
 export const RUNS_NOT_CHANGED = "I have not changed your runs or rides yet. Tell me what to change, and I will.";
 
-type Action = Types["action"];
-const dated = (runs: readonly NamedRun[], how: string) => runs.map((r) => `${r.workout}, ${dayLabel(r.date)}${how}`);
-const steady = ({ pace, perMile }: Action) => pace === undefined ? [] : [pace === null ? "Steady runs go by effort" : `Steady runs at ${paceWords(pace)}${perMile ? `, which is ${mileWords(perMile)}` : ""}`];
-const mileWords = (perMile: number) => paceWords(perMile).replace("km", "mile");
-/** The one thing that it does, when it is one. */
-function only({ start, stop, easier = [], planned = [], pace }: Action): "start" | "stop" | "easier" | "planned" | "pace" | null {
-  if (stop) return "stop";
-  if (start) return "start";
-  const parts = [...(easier.length ? ["easier" as const] : []), ...(planned.length ? ["planned" as const] : []), ...(pace === undefined ? [] : ["pace" as const])];
-  return parts.length === 1 && easier.length + planned.length < 2 ? parts[0] : null;
-}
-function title(a: Action, now: boolean): string {
-  const word = planWord(a.sport), run = [...(a.easier ?? []), ...(a.planned ?? [])][0]?.workout, does = (past: string, present: string) => (now ? present : past);
-  switch (only(a)) {
-    case "stop": return `${does("Stopped", "Stopping")} your ${word}`;
-    case "start": return `${does("Made", "Making")} a new ${word}`;
-    case "easier": return `${does("Made", "Making")} ${run} easier`;
-    case "planned": return `${does("Put", "Putting")} ${run} back as planned`;
-    case "pace": return a.pace === null ? `${does("Took", "Taking")} the pace off your steady runs` : `${does("Set", "Setting")} your pace to ${paceWords(a.pace!)}`;
-    default: return `${does("Changed", "Changing")} your ${word}`;
-  }
-}
-function lines(a: Action): string[] {
-  const { easier = [], planned = [] } = a;
-  switch (only(a)) {
-    case "stop": return [];
-    case "easier": case "planned": return [dayLabel([...easier, ...planned][0].date)];
-    case "pace": return a.perMile ? [`That is ${mileWords(a.perMile)}`] : [];
-    case "start": return [`Four weeks from ${dayLabel(a.start!)}`, ...steady(a), ...dated(easier, ", easier"), ...(a.was ? [`It takes the place of the plan from ${dayLabel(a.was)}`] : [])];
-    default: return [...dated(easier, ", easier"), ...dated(planned, ", as planned"), ...steady(a)];
-  }
-}
-
 const named = z.array(z.object({ date: z.string().regex(LOCAL_DATE), workout: z.string().min(1).max(MAX_ROUTINE_NAME) })).min(1).max(MAX_DAYS).optional();
 export const changeRuns: ActionSpec<Types> = {
   kind: "change_runs",
@@ -147,7 +115,7 @@ export const changeRuns: ActionSpec<Types> = {
   },
   history: (a) => ` ${a.sport}: ${[...(a.stop ? ["stopped the plan"] : []), ...(a.start ? [`new plan from ${a.start}`] : []), ...(a.easier ?? []).map((r) => `${r.workout} ${r.date} easier`), ...(a.planned ?? []).map((r) => `${r.workout} ${r.date} as planned`),
     ...(a.pace === undefined ? [] : [a.pace === null ? "no pace" : `pace ${paceWords(a.pace)}`])].join("; ")}`,
-  card: { title: (a) => title(a, false), pending: (a) => title(a, true), lines: (a) => lines(a).map((name) => ({ name, grams: null })) },
+  card: CARDS.change_runs,
 };
 
 type Input = Types["input"];

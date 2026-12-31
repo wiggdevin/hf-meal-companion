@@ -2,7 +2,7 @@
 import { actionsInScope, scopeDropNotice } from "@/lib/coach/scope";
 import { claimsListMark, hasMismatchedListConfirmation, withoutListMarkConfirmations, withoutListMarkMirrors }
   from "@/lib/coach/list-mark-confirmation";
-import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
+import { LIST_MARK_KINDS } from "@/lib/coach/actions/shared";
 import { GUT_CARD_ABSENT, GUT_CARD_TAP } from "@/lib/coach/actions/log-gut";
 import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
