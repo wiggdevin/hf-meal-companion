@@ -102,7 +102,7 @@ describe("needsConfirmation, ledger & lifecycle", () => {
     const { applyBindingFor } = await vi.importActual<typeof import("@/lib/coach/actions/apply")>("@/lib/coach/actions/apply");
     for (const k of ["remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "shift_schedule", "move_entry",
       "remove_from_eats", "log_weight", "restore_slot", "set_shopping_focus", "set_targets", "delete_entry", "update_profile", "move_workout", "change_exercises", "log_workout", "correct_amount",
-      "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_reminder", "delete_reminder", "build_shopping_list"]) {
+      "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_reminder", "delete_reminder", "set_meal_count", "build_shopping_list"]) {
       expect(typeof applyBindingFor(k)?.undo, k).toBe("function");
     }
     expect(actionSpecFor("set_targets")!.card.title(GATED[3])).toBe("Both days kcal back to automatic · 50 g protein");

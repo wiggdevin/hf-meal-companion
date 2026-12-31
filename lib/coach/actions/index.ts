@@ -19,6 +19,7 @@ import { moveWorkout } from "@/lib/coach/actions/move-workout";
 import { planMeals } from "@/lib/coach/actions/plan-meals";
 import { saveRecipe } from "@/lib/coach/actions/save-recipe";
 import { deleteReminder } from "@/lib/coach/actions/delete-reminder";
+import { setMealCount } from "@/lib/coach/actions/set-meal-count";
 import { setMealTimes } from "@/lib/coach/actions/set-meal-times";
 import { setReminder } from "@/lib/coach/actions/set-reminder";
 import { setShoppingFocus } from "@/lib/coach/actions/set-shopping-focus";
@@ -36,7 +37,7 @@ export const ACTION_SPECS = [
   saveRecipe, shiftSchedule, logWater, logWeight, updateProfile,
   setTargets, addToEats, removeFromEats, addToShoppingList,
   skipSlot, restoreSlot, setShoppingFocus, logGut, moveWorkout, changeExercisesOf, logWorkoutOf, correctAmount,
-  markEaten, markNotEaten, setMealTimes, planMeals, setReminder, deleteReminder,
+  markEaten, markNotEaten, setMealTimes, planMeals, setReminder, deleteReminder, setMealCount,
   buildShoppingList,
 ] as const;
 
@@ -66,11 +67,13 @@ const DIRECT_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:logged|added|r
 /** These also tell of food in a recipe: "I swapped the soy sauce for coconut aminos". */
 const MOVED_WORKOUT_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:swapped|switched|shifted|pushed)\b(?:\s+(?:it|them|both|the two)\s*(?:[.!]|$)|[^.!?]*\b(?:(?<!(?:pre|post)[- ])workouts?|sessions?|(?:upper|lower|full)[- ]body|(?:push|pull|leg) day|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b)/i;
 const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|corrected|marked|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
+/** "Should I set 3 or 5 meals a day?" and "Set a goal of 3 meals a day" are no claims. */
+const MEAL_COUNT_CLAIM = /(?:^\s*|(?<!\b(?:should|shall|can|could|may|would|if|when|once|before|after)\s)\bI(?:['’]ve| have)?\s+)(?:changed|set|switched)\s+(?:(?:it|you|(?:your|the) (?:daily |meal |eating )?(?:plan|days?))\s+(?:from\s+\w+\s+(?:meals\s+)?(?:a day\s+)?)?(?:up\s+)?(?:to|for|with|at)\s+(?:\d|two|three|four|five|six)\s+meals\b|(?:\d|two|three|four|five|six)\s+meals\s+(?:a|per|each|every)\s+day\b)(?![^.!?]*\?)/i;
 const MADE_LIST_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:(?:built|made|created|prepared|filled|put together)\s+(?:(?:you|up)\s+)?(?:(?:a|the|your|this|out)\s+)*(?:[\w'’-]+\s+){0,2}?(?:shopping|grocery)\s+list\b|put\s+(?:your|the)\s+(?:shopping\s+|grocery\s+)?list\s+together)(?![^.!?]*(?:[?:]|\bwith\b))|^\s*(?:I['’]m\s+)?(?:making|building|putting together)\s+your\s+(?:shopping\s+|grocery\s+)?list\b(?![^.!?]*[?:])|\byour\s+(?:shopping|grocery)\s+list\b[^.!?:]{0,40}?\bis\s+(?:now\s+)?(?:ready|made|built)\b(?![^.!?]*[?:])/i;
 /** A list in the words themselves ("I made you a shopping list: eggs, rice") is no claim. */
 const ROWS = /^\s*(?:[-*\u2022]|\d+[.)])\s/m;
 const claimsMadeList = (text: string): boolean => MADE_LIST_CLAIM.test(text) && !ROWS.test(text);
-export const claimsAction = (text: string): boolean => claimsMadeList(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text);
+export const claimsAction = (text: string): boolean => claimsMadeList(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 export { LOG_SLOT_IDS } from "@/lib/coach/actions/fields";

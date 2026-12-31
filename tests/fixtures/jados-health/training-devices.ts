@@ -2,6 +2,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, vi } from "vitest";
+import { GET as getWorkouts } from "@/app/api/health/workouts/route";
 import { GET as getPrior } from "@/app/api/training/prior/route";
 import {
   DELETE as deleteImportLink, GET as getImportLink, POST as postImportLink,
@@ -24,7 +25,7 @@ vi.mock("@/lib/server/auth", async (original) => ({
 vi.mock("@/lib/server/ratelimit", async (original) => ({
   ...await original<typeof import("@/lib/server/ratelimit")>(), enforceRateLimit: vi.fn(async () => undefined),
 }));
-export const routes = { deleteImportLink, getImportLink, getOne, getPrior, postImportLink, postOps, postStart };
+export const routes = { deleteImportLink, getImportLink, getOne, getPrior, getWorkouts, postImportLink, postOps, postStart };
 export let db: TrainingDb;
 export let h: AccountHandle;
 export const net = {

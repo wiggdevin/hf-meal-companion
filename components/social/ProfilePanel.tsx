@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
+import BlockedPeople from "@/components/social/BlockedPeople";
 import { TribeChips } from "@/components/social/CommunityOptInCard";
 import DmPreferencesCard from "@/components/social/DmPreferencesCard";
 import { leaveSocialCommunity, qualityOrErrMsg, saveSocialProfile, socialErrMsg, toggleCircle,
@@ -14,7 +15,8 @@ import Tag from "@/components/ui/Tag";
 import type { FlexMetric, SocialCircle, Tribe } from "@/lib/social/types";
 
 const FLEX_META: { metric: FlexMetric; title: string; desc: string }[] = [
-  { metric: "weight_milestone", title: "Weight milestone", desc: "Optional opt-in badge computed from your verified JADOS weigh-ins." },
+  { metric: "weight_milestone", title: "Weight trend",
+    desc: "The change in your average weight, in steps, never the weight itself. Only members who share theirs can see it. It needs about six weeks of weigh-ins, three a week." },
   { metric: "avg_meal_cost", title: "Est. avg meal cost", desc: "Optional opt-in badge computed from your saved shopping & meal prices." },
   { metric: "active_streak", title: "Active streak", desc: "Optional opt-in badge computed from your recent logged days." },
 ];
@@ -63,10 +65,11 @@ export function LeaveCommunityControl({
 }
 
 export default function ProfilePanel({
-  me, circles, onSaved, onCircleToggled, onLeft, onClose,
+  me, circles, onSaved, onCircleToggled, onLeft, onClose, blockChanges, onUnblocked, onYourPosts,
 }: {
   me: SocialMeResponse; circles: SocialCircle[]; onSaved: (next: SocialMeResponse) => void;
   onCircleToggled: (circleId: string, joined: boolean) => void; onLeft?: () => void; onClose?: () => void;
+  onYourPosts?: () => void; blockChanges?: number; onUnblocked?: (profileId: string) => void;
 }) {
   const [draft, setDraft] = useState({
     displayName: me.profile?.displayName ?? "", bio: me.profile?.bio ?? "",
@@ -119,6 +122,7 @@ export default function ProfilePanel({
       meta="Profile, Tribe, Circles & opt-in Flex Chips"
       aside={onClose ? <Button variant="ghost" size="sm" onClick={onClose}>Done</Button> : undefined}
     >
+      {me.profile && onYourPosts && <Button variant="secondary" size="md" className="mt-3" onClick={onYourPosts}>See your posts</Button>}
       {me.profile && (
         <form onSubmit={(e) => { void handleSave(e); }} className="mt-3 flex flex-col gap-4">
           {error && <Notice tone="error" title={error} />}
@@ -129,6 +133,7 @@ export default function ProfilePanel({
             <Field id="profile-city" label="City (optional)" value={draft.city}
               onChange={(e) => setDraft((d) => ({ ...d, city: e.target.value }))} placeholder="Los Angeles" />
           </div>
+          <p className="m-0 text-tiny text-muted">Members can find you by this name and by your handle.</p>
           <TribeChips value={draft.tribe} onChange={(tribe) => setDraft((d) => ({ ...d, tribe }))}
             label="JADOS Tribe" ariaLabel="Profile tribe" />
           <label htmlFor="profile-bio" className="text-caption text-muted">Bio</label>
@@ -139,18 +144,20 @@ export default function ProfilePanel({
           <div className="flex flex-col gap-2" data-testid="flex-chips-settings">
             <h3 className="m-0 text-caption font-semibold text-charcoal">Opt-in Flex Chips (all default OFF)</h3>
             <p className="m-0 text-tiny text-muted">Only share what you explicitly switch on. Badges show verified server numbers.</p>
-            {FLEX_META.map((item) => {
+            {FLEX_META.filter((item) => item.metric !== "weight_milestone" || !me.weightBadgeOff || me.consents?.weight_milestone).map((item) => {
+              // Still listed when it was on before, so that it can be switched off for good.
+              const off = item.metric === "weight_milestone" && me.weightBadgeOff;
               const on = consents[item.metric];
               const badge = badges.get(item.metric);
               return (
                 <div key={item.metric} className="flex items-start justify-between gap-3 rounded-[16px] bg-fog p-3">
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="text-caption font-medium text-charcoal">{item.title}</span>
-                    <span className="text-tiny text-muted">{item.desc}</span>
-                    {on && <Tag tone="sage" size="md">{badge ? badge.displayValue : "Verified preview pending logs"}</Tag>}
+                    <span className="text-tiny text-muted">{off ? "Your health answers turn this badge off. Nobody sees it." : item.desc}</span>
+                    {on && !off && <Tag tone="sage" size="md">{badge ? badge.displayValue : "No badge yet"}</Tag>}
                   </div>
                   <Button variant={on ? "secondary" : "tertiary"} size="sm" role="switch" aria-checked={on}
-                    aria-label={`Share ${item.title}`} disabled={saving}
+                    aria-label={`Share ${item.title}`} disabled={saving || (off && !on)}
                     onClick={() => {
                       setTouched((prev) => new Set(prev).add(item.metric));
                       setConsents((prev) => ({ ...prev, [item.metric]: !prev[item.metric] }));
@@ -182,6 +189,7 @@ export default function ProfilePanel({
         </form>
       )}
       {me.profile && <div className="mt-4 border-t border-hairline pt-4"><DmPreferencesCard /></div>}
+      {me.profile && <div className="mt-4 border-t border-hairline pt-4"><BlockedPeople changes={blockChanges} onUnblocked={onUnblocked} /></div>}
       {me.socialOptedIn && (
         <div className={me.profile ? "mt-4 border-t border-hairline pt-4" : "mt-3"}>
           <LeaveCommunityControl onLeft={onLeft} disabled={saving} onLeavingChange={setLeaving} />

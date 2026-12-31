@@ -16,7 +16,7 @@ import type { RulesReading } from "@/lib/server/rules-stamp";
 export type TurnKit = ReturnType<typeof armTurn>;
 
 export function armTurn(turn: OpenTurn, gate: RulesReading) {
-  const { client, admin, deps, now, newId, clock } = turn, { profile, instances: profileInstances } = gate;
+  const { client, admin, deps, now, newId, clock } = turn, { profile, instances: profileInstances, dietFlags = [] } = gate;
   const turnAbort = new AbortController(), foodEvidence: EvidenceByName = {};
   const onFoodHits = (userId: string, hits: Parameters<typeof recordFoodHits>[1]) => {
     if (userId === turn.userId && !turnAbort.signal.aborted) recordFoodHits(foodEvidence, hits);
@@ -30,7 +30,7 @@ export function armTurn(turn: OpenTurn, gate: RulesReading) {
   // Passive safety lookups stay outside the active tool/grounding identity ledger.
   const passiveSearch = deps.ports?.searchFoods ?? defaultPorts(client, admin, newId, clock, { signal: turnAbort.signal, profile }).searchFoods;
   const replyPorts: ReplyCheckPorts = {
-    ...replyCheckPorts(passiveSearch, profileInstances),
+    ...replyCheckPorts(passiveSearch, profileInstances, dietFlags),
     hasAvoidFoods: async (userId) => {
       const { data, error } = await withSignal(client.from("user_food_prefs").select("food_ref_id").eq("user_id", userId).eq("status", "avoid").limit(1), turnAbort.signal);
       if (error) throw error;
@@ -40,7 +40,7 @@ export function armTurn(turn: OpenTurn, gate: RulesReading) {
   };
   const realToday = (() => { try { return localDateIn(clock.tz, new Date(clock.now)); } catch { return clock.date; } })();
   return {
-    profile, profileInstances, rulesReading: gate, foodEvidence, turnAbort, turnPorts, executors, replyPorts,
+    profile, profileInstances, dietFlags, rulesReading: gate, foodEvidence, turnAbort, turnPorts, executors, replyPorts,
     logEntryExists: deps.logEntryExists ?? liveLogEntryExists, startedAt: now(),
     wallClockBudgetMs: deps.wallClockMs ?? TURN_LIMITS.wallClockMs,
     blocks: { signal: deps.signal ? AbortSignal.any([turnAbort.signal, deps.signal]) : turnAbort.signal, today: realToday },
