@@ -11,10 +11,14 @@ import { bindReady, jsonRes, mkPantry, mkPeriod, mkPlanLine, USER } from "./_s3_
 const today = localToday(), PERIOD = mkPeriod("22222222-2222-4222-8222-222222222222", today, today);
 const at = (id: string, name: string, grams: number | null) => mkPantry({ id, userId: USER, name, confirmedGrams: grams, confirmedAt: `${today}T08:00:00Z` });
 let stock: PantryItem[] = [], answer: (typed: string[]) => Response | Promise<Response>;
-const posts: string[][] = [];
+const posts: string[][] = [], puts: unknown[][] = [];
+/** Like the server: what a list knows gives way to the row that says it now. */
+const write = (item: PantryItem) => { const saved = at(item.id ?? "p-new", item.name, item.confirmedGrams); stock = [...stock.filter((row) => row.name !== item.name), saved]; return jsonRes({ item: saved }); };
 const send = vi.fn(async (url: string, init?: RequestInit) => {
   const path = String(url).split("?")[0];
   if (path === "/api/shopping/pantry" && init?.method === "POST") { const { typed } = JSON.parse(String(init.body)) as { typed: string[] }; posts.push(typed); return answer(typed); }
+  if (path === "/api/shopping/pantry" && init?.method === "PUT") { const body = JSON.parse(String(init.body)); puts.push([body.expectedRevision, body.item]); return write(body.item); }
+  if (path.startsWith("/api/shopping/pantry/") && init?.method === "DELETE") { const id = path.split("/").at(-1)!; puts.push([JSON.parse(String(init.body)).expectedRevision, id]); stock = stock.filter((row) => row.id !== id); return jsonRes({ deleted: true }); }
   if (path === "/api/shopping/pantry") return jsonRes({ items: stock });
   if (path === "/api/shopping/periods") return jsonRes({ periods: [PERIOD] });
   if (path === `/api/shopping/periods/${PERIOD.id}`) return jsonRes({ period: PERIOD, lines: [mkPlanLine({ id: "l-rice", periodId: PERIOD.id, name: "Rice" })], readComplete: true });
@@ -29,7 +33,7 @@ type Sheet = Awaited<ReturnType<typeof open>>;
 const box = (sheet: Sheet) => sheet.getByLabelText<HTMLInputElement>("What do you have?");
 const type = (sheet: Sheet, text: string) => { fireEvent.change(box(sheet), { target: { value: text } }); fireEvent.click(sheet.getByRole("button", { name: "Add" })); };
 
-beforeEach(() => { bindReady(USER); stock = []; posts.length = 0; send.mockClear(); vi.stubGlobal("fetch", send); });
+beforeEach(() => { bindReady(USER); stock = []; posts.length = 0; puts.length = 0; send.mockClear(); vi.stubGlobal("fetch", send); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); unbindAccount(); });
 
 describe("typing a food into the kitchen", () => {
@@ -58,5 +62,35 @@ describe("typing a food into the kitchen", () => {
     const sheet = await open(); type(sheet, "rice");
     expect(await sheet.findByRole("alert")).toBeTruthy();
     expect([box(sheet).value, sheet.getByText("Nothing here yet.")]).toEqual(["rice", expect.anything()]);
+  });
+});
+
+describe("a food that came in with a tick on the list", () => {
+  const listed = (over: Partial<PantryItem> = {}): PantryItem => ({ ...at("l-chicken", "Chicken", 907), revision: 7, bought: true, ...over });
+  it("is in the kitchen, and gets a row of its own when they change how much is left", async () => {
+    stock = [listed()];
+    const sheet = await open();
+    fireEvent.click(await sheet.findByText("Chicken · 907 g"));
+    fireEvent.click(await sheet.findByRole("button", { name: "Full" }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    const [revision, item] = puts[0] as [number | null, PantryItem];
+    expect([revision, "id" in item, item.name, item.confirmedGrams]).toEqual([null, false, "Chicken", 907]);
+    expect(sheet.getAllByText(/^Chicken · /)).toHaveLength(1);
+  });
+  it("goes out without the revision of a row, as it has none", async () => {
+    stock = [listed()];
+    const sheet = await open();
+    fireEvent.click(await sheet.findByRole("button", { name: /remove chicken/i }));
+    expect(await sheet.findByText("Nothing here yet.")).toBeTruthy();
+    expect(puts).toEqual([[null, "l-chicken"]]);
+  });
+  it("does not stand there when its week is over, while a saved food that ran out is asked about", async () => {
+    stock = [listed({ confirmedGrams: null, unsure: true }), { ...at("p-rice", "Rice", 0), unsure: true }];
+    const sheet = await open();
+    expect((await sheet.findByRole("region", { name: "Still have it?" })).textContent).toContain("Rice · used up?");
+    expect([sheet.queryByText(/Chicken/), sheet.getAllByText("Rice · used up?").length]).toEqual([null, 2]);
+    fireEvent.click(sheet.getByRole("button", { name: "Yes, I still have Rice" }));
+    expect(await sheet.findByText("Rice · how much?")).toBeTruthy();
+    expect(puts).toEqual([[1, expect.objectContaining({ id: "p-rice", confirmedGrams: null })]]);
   });
 });

@@ -100,9 +100,10 @@ describe("Loop [040]: landmarks, headings, ARIA roles, labels, and focus rings",
       {dynamicCard()}
       <ExerciseSection workouts={[]} offline={false} loading={false}
         onLog={async () => true} onDelete={async () => true} onRpe={async () => true} />
-      <SleepRecoveryCard nights={[]} today="2026-12-16" recovery="unknown" offline={false} loading={false} onLog={async () => true} />
+      <SleepRecoveryCard nights={[]} today="2026-12-16" recovery="unknown" offline={false} loading={false}
+        onSave={async () => {}} onRemove={async () => {}} onRestore={async () => {}} />
     </>);
-    for (const [level, name] of [[2, "Exercise"], [3, "Log a session"], [2, "Sleep & recovery"], [3, "Log last night"]] as const) {
+    for (const [level, name] of [[2, "Exercise"], [3, "Log a session"], [2, "Sleep & recovery"], [3, "Log or change a night"]] as const) {
       hasHeading(level, name);
     }
     hasRole("img", "Last seven days, eaten against plan");

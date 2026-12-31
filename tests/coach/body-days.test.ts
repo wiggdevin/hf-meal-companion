@@ -13,7 +13,7 @@ const NOW = "2026-09-18T15:00:00.000Z", TODAY = "2026-09-18";
 const sample = (user_id: string, type: string, value: number, unit: string, start_time: string, end_time = start_time): Row => ({
   id: `${user_id}:${type}:${start_time}`, user_id, type, value, unit, start_time, end_time, tz: "UTC", device_label: "ring", vendor_sample_id: null, health_sources: { kind: "oura" } });
 const typed = { id: "m1", user_id: "a", deleted_at: null, local_date: "2026-09-15", start_time: "2026-09-15T23:00:00.000Z", end_time: "2026-09-16T05:30:00.000Z",
-  duration_minutes: 390, quality: null, notes: "slept in the guest room", rev: 1, created_at: "2026-09-16T06:00:00.000Z" };
+  duration_minutes: 390, quality: null, notes: "slept in the guest room", rev: 1, updated_at: "2026-09-16T06:00:00.000Z" };
 const tables = (over: Record<string, Row[]> = {}): Record<string, Row[]> => ({
   health_samples: [
     sample("a", "sleep_asleep", 430, "min", "2026-09-16T22:30:00.000Z", "2026-09-17T06:00:00.000Z"), sample("a", "sleep_asleep", 380, "min", "2026-09-17T23:10:00.000Z", "2026-09-18T06:00:00.000Z"),

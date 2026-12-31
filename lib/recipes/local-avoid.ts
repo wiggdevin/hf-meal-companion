@@ -3,12 +3,13 @@ import { currentAccountOrNull } from "@/lib/device/account";
 import { dbFood } from "@/lib/food-db";
 import type { Food } from "@/lib/foods";
 import { baseFoodName } from "@/lib/foods/base-name";
+import { inAvoidFamily } from "@/lib/foods/world/avoid-names";
 import { MEMBERSHIP_CACHE_PREFIX, readStoredPrefRefs } from "@/lib/foods/pref-ref-store";
 import { avoidFoodDbIds } from "@/lib/recipe-catalog/avoid-food-db";
 
 type Refs = Readonly<Record<string, { userRefId?: string; catalogRefId?: string; status?: unknown } | undefined>>;
 export type AvoidLine = { name: string; catalogFoodName?: string | null; foodDbId?: string | null; foodRefId?: string | null };
-export type LocalAvoids = Readonly<{ key: string; families: ReadonlySet<unknown>; ids: ReadonlySet<unknown> }>;
+export type LocalAvoids = Readonly<{ key: string; families: ReadonlySet<string>; ids: ReadonlySet<unknown> }>;
 
 let last: LocalAvoids | null = null;
 
@@ -33,6 +34,5 @@ export function localAvoids(foods: Readonly<Record<string, Food>> | undefined): 
 export function avoidedLine(lines: readonly AvoidLine[] | undefined, { ids, families }: LocalAvoids): string | undefined {
   if (!Array.isArray(lines) || (!families.size && !ids.size)) return undefined;
   return (lines as readonly (AvoidLine | null)[]).find((line) => line && (ids.has(line.foodRefId) || ids.has(line.foodDbId)
-    || [line.name, line.catalogFoodName, line.foodDbId && dbFood(line.foodDbId)?.name]
-      .some((name) => typeof name === "string" && families.has(baseFoodName(name)))))?.name;
+    || inAvoidFamily([line.name, line.catalogFoodName, line.foodDbId ? dbFood(line.foodDbId)?.name : null], families)))?.name;
 }
