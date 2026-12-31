@@ -7,7 +7,7 @@ type ActionKind = CoachAction["kind"];
 
 const COMPONENT_KINDS: readonly ActionKind[] = [
   "add_slot_item", "remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "log_meal",
-  "mark_eaten", "mark_not_eaten",
+  "mark_eaten", "mark_not_eaten", "note_meal",
 ];
 export const allowedKinds = (scope: CoachScope | undefined): ReadonlySet<ActionKind> | null =>
   scope?.kind === "component" ? new Set(COMPONENT_KINDS) : null;
@@ -18,7 +18,9 @@ export function actionsInScope<A extends { kind: ActionKind }>(actions: readonly
   return actions.filter((action) => {
     if (!allowed.has(action.kind)) return false;
     if (scope?.kind !== "component") return true;
-    const target = action as unknown as { slot?: unknown; more?: unknown; date?: unknown; from?: unknown; through?: unknown };
+    const target = action as unknown as { slot?: unknown; more?: unknown; entryId?: unknown; date?: unknown; from?: unknown; through?: unknown };
+    // An entry says neither its day nor its meal, so a note goes by the meal of the card.
+    if (action.kind === "note_meal" && (target.entryId !== undefined || target.slot === undefined)) return false;
     return (target.slot === undefined || target.slot === scope.slotId)
       // `mark_eaten` can name more meals. `marksFirst` makes one action of each before this.
       && (!Array.isArray(target.more) || target.more.every((slot) => slot === scope.slotId))
@@ -45,7 +47,7 @@ export const scopeDropNotice = (kept = false): string =>
 
 export function scopeGuidance(scope: CoachScope | undefined): string[] {
   if (scope?.kind === "component") {
-    return [`SCOPE: this ask comes from the ${scope.slotId} meal card for ${scope.date}. Answer about that meal only. Actions may only change ${scope.slotId} on ${scope.date}; allowed kinds: ${COMPONENT_KINDS.join(", ")}. For anything else, say it belongs in the main coach and emit no action.`];
+    return [`SCOPE: this ask comes from the ${scope.slotId} meal card for ${scope.date}. Answer about that meal only. Actions may only change ${scope.slotId} on ${scope.date}; allowed kinds: ${COMPONENT_KINDS.join(", ")} (note_meal by date and slot, without entryId). For anything else, say it belongs in the main coach and emit no action.`];
   }
   return scope?.kind === "page"
     ? [`SCOPE: this ask comes from the ${PAGE_LABEL[scope.page]} page${scope.date ? `, viewing ${scope.date}` : ""}. Take that topic only when the ask does not say what it is about. Every action you have works from this page: never send them to another page to ask.`]

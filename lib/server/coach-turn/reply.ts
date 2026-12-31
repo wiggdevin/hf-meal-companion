@@ -296,11 +296,13 @@ export async function modelReply(
   const tasteCard = tasteChips !== null || blocks.some((b) => b.kind === "dietary_profile_proposal");
   const learned = tasteCard || actions.some((a) => (LIST_MARK_KINDS as readonly string[]).includes(a.kind)) ? withoutTastes(state.learned) : state.learned;
   const was = learned.ops.flatMap((o) => learned.was[o.id] ? [[o.id, learned.was[o.id]] as const] : []);
-  const byWords = foodRulesTold(turn.question), told = [...byWords, ...learned.rules.filter((one) => !byWords.includes(one))], asked = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
+  // What goes in a note is told as well: "put a note on my dinner saying the shrimp gave me hives".
+  const words = [turn.question, ...actions.flatMap((a) => (a.kind === "note_meal" && a.how !== "remove" && a.note ? [a.note] : []))].join("\n");
+  const byWords = foodRulesTold(words), told = [...byWords, ...learned.rules.filter((one) => !byWords.includes(one))], asked = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
     profiles: [...profileInstances.map((i) => i.profileId), ...asked.profiles],
     foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
   });
-  content = waitingText(honest(content, learned, { message: turn.question, acted: actions.length > 0, card: tasteCard, ruled }), actions);
+  content = waitingText(honest(content, learned, { message: words, acted: actions.length > 0, card: tasteCard, ruled }), actions);
   if (!ruled && asked.profiles.some((id) => id === NAMED_ALLERGY_PROFILE_ID || id === LEAVE_OUT_PROFILE_ID)) content = `${content.replace(BELONGS_IN_RULES, "").trim()}\n\n${CHECK_THE_CARD}`.trim();
   const rules = state.rules !== undefined || !composed.length ? state.rules
     : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,

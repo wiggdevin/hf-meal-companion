@@ -12,13 +12,14 @@ describe("Save recipe on a community post", () => {
     const sent = vi.fn((_url: string, _body: Record<string, unknown>) => Response.json({ ok: true, saved: true }));
     mockSocialFetch({ interactPost: sent }, {
       me: makeMe(),
-      posts: [makePost({ kind: "recipe", recipePayload: { title: "Rice bowl", ingredients: [{ name: "Rice, cooked", grams: 200 }] } })],
+      posts: [makePost({ kind: "recipe", recipePayload: { title: "Rice bowl", ingredients: [{ name: "Rice, cooked", grams: 200 }], steps: ["Boil"] } })],
     });
     const synced = vi.fn();
     window.addEventListener(OUTBOX_QUEUED_EVENT, synced);
     render(<CommunityWorkspace />);
     fireEvent.click(await screen.findByRole("button", { name: "Save recipe (0)" }));
     await waitFor(() => expect(synced).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Saved to your Recipes. The steps stay with the post, under Saved.")).toBeTruthy();
 
     // The recipe may have been removed from Recipes since, and only the server knows.
     fireEvent.click(screen.getByRole("button", { name: "Save recipe (1)" }));
