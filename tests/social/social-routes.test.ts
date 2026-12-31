@@ -299,6 +299,28 @@ describe("JADOS social end-to-end route behavior", () => {
     expect((await send("video", "i.webm", "video/webm")).status).toBe(201);
   });
 
+  it("keeps the servings, steps and credit of a recipe, and reviews every word of them", async () => {
+    await setupAdultUsers();
+    const recipe = { title: "Rice pot", ingredients: [{ name: "Rice", grams: 400 }], servings: 4, steps: ["Rinse the rice", "Simmer for 12 minutes"] };
+    const send = (over: Record<string, unknown>) => postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+      kind: "recipe", caption: "Rice for four", tribe: "sweet", recipePayload: { ...recipe, ...over } }));
+    const credit = { name: "Grandma's notebook", url: "https://recipes.example/rice" };
+    const res = await send({ credit });
+    expect(res.status).toBe(201);
+    expect((await res.json()).post.recipePayload).toMatchObject({ ...recipe, credit });
+    const { text } = ctx.textModSpy!.mock.lastCall![0] as { text: string };
+    for (const part of [...recipe.steps, credit.name, credit.url]) expect(text).toContain(part);
+    expect((await send({ credit: { name: "Free crypto kitchen" } })).status).toBe(422);
+    for (const bad of [{ servings: 0 }, { servings: 1.5 }, { servings: 25 }, { credit: { name: "" } }, { credit: { name: "x", url: "http://recipes.example" } },
+      { credit: { name: "x", url: "javascript:alert(1)" } }, { credit: { name: "x", url: "https://bank.example@evil.example/" } }]) {
+      expect((await send(bad)).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect(ctx.db!.tables["social.posts"]).toHaveLength(1);
+    // The stored link is the one a browser opens, on any page.
+    const odd = await send({ credit: { name: "x", url: "https:/recipes.example/../rice" } });
+    expect((await odd.json()).post.recipePayload.credit.url).toBe("https://recipes.example/rice");
+  });
+
   it("publishes under a name the upload link does not reach, so a reviewed file cannot be swapped", async () => {
     await setupAdultUsers();
     const db = ctx.db!, mine = String(db.tables["social.profiles"][0].public_profile_id);

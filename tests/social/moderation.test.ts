@@ -84,6 +84,27 @@ describe("moderateSocialText", () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
+  it("has the model read all of a long text, and goes by the worst part", async () => {
+    stubGemini();
+    const read: string[] = [];
+    const generate = vi.fn(async ({ payload }: { payload: unknown }) => {
+      const sent = JSON.stringify(payload);
+      read.push(sent);
+      return sent.includes("Your body is disgusting")
+        ? { domainOk: true, spectrumScore: 20, reasonCodes: ["body_shaming"] } : { domainOk: true, spectrumScore: 80, reasonCodes: ["helpful"] };
+    });
+    const steps = Array.from({ length: 30 }, (_, n) => `Step ${n + 100} ${"stir the pot slowly ".repeat(19)}`);
+    const input = { kind: "post" as const, isAdultUser: true };
+    expect(await moderateSocialText({ ...input, text: steps.join("\n") }, { generate: generate as never })).toMatchObject({ passed: true, spectrumScore: 80 });
+    for (const [n] of steps.entries()) expect(read.some((part) => part.includes(`Step ${n + 100} `))).toBe(true);
+    expect(await moderateSocialText({ ...input, text: [...steps, "Your body is disgusting"].join("\n") }, { generate: generate as never }))
+      .toMatchObject({ passed: false, spectrumScore: 20, reasonCodes: ["helpful", "body_shaming"] });
+    // Without a line break to cut at, nothing is left out either.
+    generate.mockClear();
+    expect(await moderateSocialText({ ...input, text: `${"a".repeat(8_000)}Your body is disgusting` }, { generate: generate as never })).toMatchObject({ passed: false });
+    expect(generate).toHaveBeenCalledTimes(2);
+  });
+
   it("blocks shaming below threshold with JADAS_QUALITY_GATE_MESSAGE", async () => {
     stubGemini();
     const generate = vi.fn().mockResolvedValue({ domainOk: true, spectrumScore: 28, reasonCodes: ["body_shaming"] });

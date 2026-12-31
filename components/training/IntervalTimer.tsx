@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
@@ -7,6 +7,7 @@ import CardFrame from "@/components/ui/CardFrame";
 import type { AccountHandle } from "@/lib/device/account";
 import { keepIntervalState, readIntervalState, type IntervalPhase, type IntervalTimerState } from "@/lib/training/device-prefs";
 import { clockText } from "@/lib/training/figures";
+import { playTone } from "@/lib/training/tone";
 import { focusAfter } from "./place";
 import { Aside, BtnRow, TimerRing } from "./ui";
 import { useCountdown } from "./useClock";
@@ -15,6 +16,7 @@ const PHASE_LABEL: Record<IntervalPhase, string> = { ready: "GET READY", work: "
 export type IntervalTimerProps = {
   h: AccountHandle; sessionId: string; workSeconds: number; restSeconds: number; totalRounds: number;
   holdOnly?: boolean; includeReady?: boolean; /** Told of every phase, and null when the timer is cleared or gone. */ onState?: (state: IntervalTimerState | null) => void;
+  /** The switch for the sound, beside the buttons of a running timer. */ sound?: ReactNode;
 };
 const makePhase = (phase: IntervalPhase, round: number,
   { totalRounds, workSeconds, restSeconds }: Pick<IntervalTimerState, "totalRounds" | "workSeconds" | "restSeconds">,
@@ -30,7 +32,7 @@ const following = (cur: IntervalTimerState, fromMs: number): IntervalTimerState 
         : makePhase("work", cur.round + 1, cur, fromMs);
 /** Interval / timed-hold player persisting `endsAt` in `device-prefs.ts`. It follows the clock, also while the phone is locked. */
 export default function IntervalTimer({
-  h, sessionId, workSeconds, restSeconds, totalRounds, holdOnly = false, includeReady = true, onState,
+  h, sessionId, workSeconds, restSeconds, totalRounds, holdOnly = false, includeReady = true, onState, sound,
 }: IntervalTimerProps) {
   const [state, setState] = useState<IntervalTimerState | null>(() => readIntervalState(h, sessionId));
   const [announcement, setAnnouncement] = useState("");
@@ -49,6 +51,7 @@ export default function IntervalTimer({
     let last = cur, next = following(cur, from(cur));
     while (ranOut && next && Date.parse(next.endsAt) <= nowMs) { last = next; next = following(next, from(next)); }
     tapFeedback("select"); setOver(!next); persist(next);
+    if (ranOut) void playTone(h, Date.parse(last.endsAt), !next);
     setAnnouncement(!next ? "Interval rounds complete." : next.phase === "rest" ? "Rest started."
       : last.phase === "ready" && holdOnly ? "Hold started." : `Round ${next.round} ${last.phase === "work" ? "" : "work "}started.`);
   };
@@ -91,5 +94,6 @@ export default function IntervalTimer({
           <Button variant="secondary" size="sm" onClick={(e) => press(e, () => advance(state, Date.now()))}>Next phase</Button>
           <Button variant="ghost" size="sm" onClick={(e) => press(e, () => {
             tapFeedback("light"); setAnnouncement("Interval timer cleared."); persist(null); })}>Reset</Button>
+          {sound}
         </>}</BtnRow></div></div></CardFrame>;
 }
