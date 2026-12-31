@@ -73,7 +73,7 @@ export async function runTurn(
   const fast = medicine ? { kind: "miss" as const, intentReason: intent.intentReason, preGroundMs: 0 } : await runFastPath(open, kit, intent);
   if (fast.kind !== "miss") return finish(open, fast);
   const { env, transcript } = await prepareModelTurn(open, kit, intent, fast.intentReason);
-  const state = newModelState(transcript, fast.preGroundMs);
+  const lists = env.context?.lists, state = newModelState(transcript, fast.preGroundMs, lists?.allAvoided ?? lists?.avoid ?? null);
   if (medicine) {
     // Nobody reads what the model writes about a medicine, so no preview of it goes out either.
     await runModelLoop({ ...open, deps: { ...open.deps, draft: undefined } }, kit, env, state, model);
