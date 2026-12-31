@@ -27,6 +27,11 @@ describe("the packed food table", () => {
     expect(() => pack(withFood({ name: "Two\nlines" }))).toThrow();
     expect(() => pack(withFood({ per100g: { kcal: null, protein: 1, carbs: 1, fat: 1, fiber: 1 } }))).toThrow("does not survive");
   });
+  it("tells the bundler to build the table again when the loader changes", () => {
+    const files: string[] = [];
+    pack.call({ addDependency: (file: string) => { files.splice(0, 0, file); } }, source);
+    expect(files).toEqual([path.resolve(LOADER)]);
+  });
   it("is wired for the browser build only", () => {
     expect(nextConfig.turbopack?.rules?.["**/lib/food-db.json"]).toEqual({ condition: "browser", loaders: [LOADER], as: "*.js" });
   });

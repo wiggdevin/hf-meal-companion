@@ -32,6 +32,8 @@ const unpack = `(text) => {
 }`;
 
 module.exports = function packFoodDb(source) {
+  // The bundler keeps built files between deploys, and would not notice a change in this one.
+  this?.addDependency?.(__filename);
   // `flags` are old verdicts that lib/food-db.ts drops.
   const foods = JSON.parse(source).map(({ flags: _flags, ...food }) => food), text = JSON.stringify(pack(foods));
   const packed = runInThisContext(`(${unpack})(${text})`);
