@@ -45,5 +45,6 @@
   "[action: set_reminder \"Stretch\" weekdays 1,2,3,4,5 08:00]",
   "[action: set_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\" weekdays 0 09:00]",
   "[action: delete_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\"]",
-  "[action: delete_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\", 3f1b1a2c-0000-4000-8000-000000000777 \"Take the chicken out\"]"
+  "[action: delete_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\", 3f1b1a2c-0000-4000-8000-000000000777 \"Take the chicken out\"]",
+  "[action: set_meal_count 5 every day]"
 ]
