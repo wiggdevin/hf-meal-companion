@@ -1,11 +1,12 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { TribeChips } from "@/components/social/CommunityOptInCard";
 import DmPreferencesCard from "@/components/social/DmPreferencesCard";
 import { leaveSocialCommunity, qualityOrErrMsg, saveSocialProfile, socialErrMsg, toggleCircle,
   type SocialMeResponse } from "@/components/social/social-client";
-import Button from "@/components/ui/Button";
+import Button, { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
@@ -119,6 +120,8 @@ export default function ProfilePanel({
       meta="Profile, Tribe, Circles & opt-in Flex Chips"
       aside={onClose ? <Button variant="ghost" size="sm" onClick={onClose}>Done</Button> : undefined}
     >
+      {me.reports !== undefined && <Link href="/community/review" className={buttonClasses({ variant: "secondary", block: true, className: "mt-3" })}>
+        {me.reports ? `Reports to decide: ${me.reports}` : "Reports"}</Link>}
       {me.profile && (
         <form onSubmit={(e) => { void handleSave(e); }} className="mt-3 flex flex-col gap-4">
           {error && <Notice tone="error" title={error} />}

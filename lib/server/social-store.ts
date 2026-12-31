@@ -267,7 +267,7 @@ export async function signSocialMediaUrl(admin: SupabaseClient, path: string | n
 const MIME_BY_ENDING: ReadonlyMap<string, string> = new Map([
   ["jpg", "image/jpeg"], ["png", "image/png"], ["webp", "image/webp"], ["mp4", "video/mp4"], ["mov", "video/quicktime"], ["webm", "video/webm"],
 ]);
-const mimeOfPath = (path: string) => MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg";
+export const mimeOfPath = (path: string) => MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg";
 /** Whether the stored file is a video, going by its own ending. Refuses a stated type or kind that says otherwise. */
 function storedVideo(path: string, kind: CreatePostInput["kind"], stated: string | null | undefined): boolean {
   const type = mimeOfPath(path), isVideo = type.startsWith("video/");

@@ -76,3 +76,13 @@ export type ModerationReportView = {
   id: string; targetKind: ModerationReportTargetKind; targetId: string;
   reason: ModerationReportReason; detail: string; status: ModerationReportStatus; createdAt: string;
 };
+
+export type ReviewAction = "keep" | "remove" | "suspend" | "restore" | "readmit";
+/** One reported thing for the reviewer. `up`: people can see it now; null when it cannot be taken down. `gone`: it is no longer there. */
+export type ReviewItem = {
+  targetKind: ModerationReportTargetKind; targetId: string; title: string; text: string;
+  mediaUrl: string | null; posterUrl: string | null; mediaIsVideo: boolean; up: boolean | null; gone: boolean;
+  person: { handle: string; name: string; active: boolean; you: boolean } | null;
+  reports: { reason: string; detail: string; at: string }[];
+};
+export type ReviewList = { items: ReviewItem[]; total: number };

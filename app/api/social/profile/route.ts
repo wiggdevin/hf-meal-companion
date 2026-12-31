@@ -5,6 +5,7 @@ import { accountDay, isoDateIn } from "@/lib/server/account-day";
 import { recomputeFlexChips, FLEX_METRICS } from "@/lib/server/flex-chips";
 import { ADULT_REQUIRED_MESSAGE, SOCIAL_OPT_IN_REQUIRED_MESSAGE, readAccountAgeSignals, readSocialAccount,
   type SocialAccountRow } from "@/lib/server/social-auth";
+import { countOpenReports, isSocialReviewer } from "@/lib/server/social-review";
 import { createOptInCache, hydrateProfiles, moderateAndAuditText, signSocialMediaUrl } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
 import { evaluateStrictAdultEligibility } from "@/lib/social/adult";
@@ -91,9 +92,10 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   if (FLEX_METRICS.some((m) => consents.flags[m] && (!badgeMap.get(m) || badgeMap.get(m)!.asOf < day.date))) {
     try { profile = { ...profile, badges: await recomputeFlexChips(admin, userId, row.public_profile_id, day.date) }; } catch {}
   }
-  return resBody(
-    true, account?.tribe ?? profile.tribe ?? null, account?.social_opted_in ?? false, profile, avatarUrl, consents.flags, profile.badges,
-  );
+  return {
+    ...resBody(true, account?.tribe ?? profile.tribe ?? null, account?.social_opted_in ?? false, profile, avatarUrl, consents.flags, profile.badges),
+    ...(isSocialReviewer(userId) && { reports: await countOpenReports(admin) }),
+  };
 });
 export const PUT = (req: Request): Promise<Response> => socialRun(async () => {
   const { userId, client } = await requireUser(req);
