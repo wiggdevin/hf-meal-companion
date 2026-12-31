@@ -187,6 +187,24 @@ describe("the page of a club", () => {
     expect(window.location.search).toBe("");
   });
 
+  it("reads the numbers of the club again after a block, and keeps the posts where they are", async () => {
+    let blocked = false; const asked: string[] = [];
+    const ch = { ...CLUB.challenges[0], joined: true, done: 1, shown: false };
+    serve(true, { interactPost: () => { blocked = true; return Response.json({ ok: true }); }, feedGet: (url) => {
+      asked[asked.length] = url;
+      return Response.json({ items: [makePost({ id: "mine", caption: "Mine", author: makeAuthor({ publicProfileId: "prof-3", handle: "runner_r" }) }), makePost({ id: "tempo", caption: "Easy miles today" })].slice(0, url.includes("limit=1") ? 1 : 2),
+        nextCursor: null, members: blocked ? MEMBERS.slice(0, 1) : MEMBERS, club: { ...CLUB, joined: true, viewerRole: "member", memberCount: blocked ? 5 : 6, challenges: [{ ...ch, participantCount: blocked ? 2 : 3, othersShown: blocked ? 0 : 1 }] } });
+    } });
+    visit("?club=austin-tempo");
+    await screen.findByText("Easy miles today");
+    expect(screen.getByRole("button", { name: /^Counts the others show/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hide, report or block @peer_chef" }));
+    fireEvent.click(screen.getByRole("button", { name: "Block" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Counts the others show/ })).toBeNull());
+    expect(within(await page()).getByText(/2 joined/)).toBeTruthy();
+    expect([asked.length, asked[1].includes("limit=1"), screen.queryByText("Mine") !== null]).toEqual([2, true, true]);
+  });
+
   it("closes when the person who started it is blocked", async () => {
     serve(true, { interactPost: () => Response.json({ ok: true }),
       feedGet: () => Response.json({ items: [makePost({ id: "tempo", caption: "Easy miles today" })], nextCursor: null, club: { ...CLUB, creatorHandle: "peer_chef", joined: true, viewerRole: "member" }, members: MEMBERS }) });
@@ -195,6 +213,7 @@ describe("the page of a club", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide, report or block @peer_chef" }));
     fireEvent.click(screen.getByRole("button", { name: "Block" }));
     await screen.findByTestId("clubs-panel");
+    expect(await screen.findByText("You blocked @peer_chef and left Austin Tempo Runners.")).toBeTruthy();
     expect(window.location.search).toBe("");
   });
 

@@ -11,6 +11,7 @@ vi.mock("@/lib/server/auth", async () => ({
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => state.db!.adminClient }));
 
 import { GET } from "@/app/api/social/feed/route";
+import { POST as ACT } from "@/app/api/social/profiles/[handle]/route";
 import { listPostsBy } from "@/lib/server/social-lists";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 
@@ -74,6 +75,26 @@ describe("GET /api/social/feed?club=", () => {
     expect(page.members!.map((m) => m.handle)).toEqual(["ann", "ben"]);
     expect(page.club!.memberCount).toBe(2);
     expect(numbers(page)).toEqual([6, 3]);
+  });
+
+  it.each([[ANN, "ben"], [BEN, "ann"]])("takes a member out when they and the owner part with a block (%s blocks %s)", async (who, handle) => {
+    add("social.challenges", { id: id(900), club_id: CLUB, title: "Ten runs", summary: "", metric_kind: "sessions", starts_on: "2026-12-01", ends_on: "2026-12-31", created_by: prof(ANN), is_active: true, created_at: at(1) });
+    for (const n of [BEN, CAT]) add("social.challenge_participants", { challenge_id: id(900), profile_id: prof(n), joined_at: at(5) });
+    state.user = uid(who);
+    expect((await ACT(req(`http://localhost/api/social/profiles/${handle}`, "POST", { action: "block" }), { params: Promise.resolve({ handle }) })).status).toBe(200);
+    // The club is closed to Ben now, so he could not leave it any more. Nobody in it sees him.
+    expect((await open(BEN)).status).toBe(404);
+    const page = await open(CAT);
+    expect([page.members!.map((m) => m.handle), page.club!.memberCount, page.club!.challenges[0].participantCount]).toEqual([["ann", "cat"], 2, 1]);
+    expect(numbers(page)).not.toContain(4);
+    expect(table("social.challenge_participants").map((p) => p.profile_id)).toEqual([prof(CAT)]);
+  });
+
+  it("leaves two members of someone else's club where they are after a block", async () => {
+    state.user = uid(BEN);
+    await ACT(req("http://localhost/api/social/profiles/cat", "POST", { action: "block" }), { params: Promise.resolve({ handle: "cat" }) });
+    expect(table("social.club_members")).toHaveLength(4);
+    expect((await open(ANN)).members!.map((m) => m.handle)).toEqual(["ann", "cat", "ben"]);
   });
 
   it("names who started a challenge to members only", async () => {
