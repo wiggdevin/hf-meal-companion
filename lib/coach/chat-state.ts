@@ -2,8 +2,8 @@
 import { ACTION_TIMEOUT_REASON, MAYBE_DONE_REASON, UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
-import { placeOf } from "@/lib/coach/actions/plan-lines";
-import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
+import { placeOf } from "@/lib/coach/actions/copy";
+import { LIST_MARK_KINDS } from "@/lib/coach/actions/shared";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { questionOnly } from "@/lib/coach/source";

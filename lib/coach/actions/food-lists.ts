@@ -1,14 +1,13 @@
 // Four food-list marks (add/remove Avoid/Eats) sharing grounding, apply, and Undo.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { foodName, groundedBaseSchema, groundedNamedFoodSchema, roleAdviceSchema, sameNameRefs, type GroundedBase,
   type GroundedNamedFood, type GroundedRoleAdvice } from "@/lib/coach/actions/fields";
-import { displayName } from "@/lib/coach/actions/copy";
 import { act, clarification, clarify, flagged, groundNamedFood } from "@/lib/coach/actions/ground-kit";
-import type { ActionSpec, GroundKit } from "@/lib/coach/actions/spec";
+import type { ListKind } from "@/lib/coach/actions/shared";
+import type { ActionSpec, CardPart, GroundKit } from "@/lib/coach/actions/spec";
 import { foodArgs, type IntentArgInput, type MissingArgs } from "@/lib/coach/intent-args";
 
-type ListKind = "add_to_avoid" | "remove_from_avoid" | "add_to_eats" | "remove_from_eats";
-export const LIST_MARK_KINDS: readonly ListKind[] = ["add_to_avoid", "remove_from_avoid", "add_to_eats", "remove_from_eats"];
 export type PrefBefore = {
   status: "eats" | "avoid"; note: string | null; role?: "protein" | "carb" | "fat"; noCook?: boolean;
 } | null;
@@ -43,10 +42,7 @@ async function groundListMark<K extends ListKind>(input: ListTypes<K>["input"], 
   }));
 }
 
-function listMark<K extends ListKind>(kind: K, copy: {
-  title: (name: string) => string; pending: (name: string) => string; reply: (name: string) => string;
-  eats: boolean;
-}): ActionSpec<ListTypes<K>> {
+function listMark<K extends ListKind>(kind: K, copy: { reply: (name: string) => string; eats: boolean }): ActionSpec<ListTypes<K>> {
   return {
     kind,
     input: z.object({ kind: z.literal(kind), name: foodName, ...(copy.eats ? { foodRefId: z.uuid().optional() } : {}) }) as z.ZodType<ListTypes<K>["input"]>,
@@ -62,35 +58,26 @@ function listMark<K extends ListKind>(kind: K, copy: {
       }),
     },
     fastPath: { candidate: (args) => args.name ? { kind, name: args.name } : null, reply: (a) => copy.reply(a.name) },
-    card: { title: (a) => copy.title(a.name), pending: (a) => copy.pending(a.name), lines: (a) => [{ name: a.name, grams: null }] },
+    card: CARDS[kind] as CardPart<ListTypes<K>["action"]>,
   };
 }
 
 export const addToAvoid = listMark("add_to_avoid", {
   eats: false,
-  title: (name) => `Added ${name} to your avoid list`,
-  pending: (name) => `Adding ${name} to your avoid list`,
   reply: (name) => `Adding ${name} to your Avoid list.`,
 });
 
 export const removeFromAvoid = listMark("remove_from_avoid", {
   eats: false,
-  title: (name) => `Took ${name} off your avoid list`,
-  pending: (name) => `Removing ${name} from your avoid list`,
   reply: (name) => `Removing ${name} from your Avoid list.`,
 });
 
 export const addToEats = listMark("add_to_eats", {
   eats: true,
-  title: (name) => `${displayName(name)} → Favored`,
-  pending: (name) => `Adding ${name} to your Favored list`,
   reply: (name) => `Adding ${name} to your Favored list.`,
 });
 
 export const removeFromEats = listMark("remove_from_eats", {
   eats: true,
-  // Clears to neutral; never says it adds the food to Avoid.
-  title: (name) => `Took ${displayName(name)} off Favored`,
-  pending: (name) => `Marking ${name} no longer favored`,
   reply: (name) => `${name} is no longer favored.`,
 });

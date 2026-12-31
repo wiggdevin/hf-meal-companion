@@ -2,10 +2,10 @@
 import { z } from "zod";
 import { MEAL_SLOT_IDS, type SlotId } from "@/lib/coach/types";
 import type { SlotOverride } from "@/lib/types";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
-import { dayLabel, slotName } from "@/lib/coach/actions/copy";
 import { passThrough } from "@/lib/coach/actions/ground-kit";
-import type { ActionSpec } from "@/lib/coach/actions/spec";
+import type { ActionSpec, CardPart } from "@/lib/coach/actions/spec";
 
 type MealSlot = (typeof MEAL_SLOT_IDS)[number];
 type Kind = "skip_slot" | "restore_slot";
@@ -15,17 +15,14 @@ type Types<K extends Kind> = {
   action: GroundedBase & { kind: K; date: string; slot: MealSlot }; token: SkipUndoToken<K>;
 };
 
-const specFor = <K extends Kind>(kind: K, verb: string, pending: string, extra: Partial<ActionSpec<Types<K>>> = {}): ActionSpec<Types<K>> => ({
+const specFor = <K extends Kind>(kind: K): ActionSpec<Types<K>> => ({
   kind, input: z.object({ kind: z.literal(kind), date: localDate(), slot: z.enum(MEAL_SLOT_IDS) }),
   wire: { named: ["date", "slot"] },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal(kind), date: z.string().regex(LOCAL_DATE), slot: z.enum(MEAL_SLOT_IDS) }),
   ground: async (value) => passThrough(value),
   history: (a) => ` ${a.slot} on ${a.date}`,
-  card: { title: (a) => `${verb} ${slotName(a.slot)} on ${dayLabel(a.date)}`, pending: (a) => `${pending} ${slotName(a.slot)} on ${dayLabel(a.date)}` },
-  ...extra,
+  card: CARDS[kind] as CardPart<Types<K>["action"]>,
 });
 
-export const skipSlot = specFor("skip_slot", "Skipped", "Skipping", {
-});
-
-export const restoreSlot = specFor("restore_slot", "Brought back", "Bringing back");
+export const skipSlot = specFor("skip_slot");
+export const restoreSlot = specFor("restore_slot");

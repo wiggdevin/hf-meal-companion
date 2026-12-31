@@ -1,6 +1,7 @@
 // correct_amount: the grams of foods in a meal that is logged. The server finds each food in the meal; the phone writes, and keeps the old amounts for Undo.
 import { z } from "zod";
-import { displayName, itemLine } from "@/lib/coach/actions/copy";
+import { CARDS } from "@/lib/coach/actions/cards";
+import { itemLine } from "@/lib/coach/actions/copy";
 import { foodName, grams, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
 import { foodsMeant, loggedMeal } from "@/lib/coach/actions/logged-meal";
@@ -37,5 +38,5 @@ export const correctAmount: ActionSpec<Types> = {
     return act((actionId) => ({ kind: "correct_amount", entryId, what: entry.what, foods: wanted, actionId, flagged: [] }));
   },
   history: (a) => ` ${a.entryId} ${a.what} → ${a.foods.map(itemLine).join(", ")}`,
-  card: { title: (a) => `Corrected ${a.what}`, pending: (a) => `Correcting ${a.what}`, lines: (a) => a.foods.map((f) => ({ name: displayName(f.name), grams: f.grams })) },
+  card: CARDS.correct_amount,
 };

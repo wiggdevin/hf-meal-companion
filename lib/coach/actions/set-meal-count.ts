@@ -1,5 +1,6 @@
 // set_meal_count: how many meals every day has, from today on. `skip_slot` leaves out one meal of one date.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { clarify, passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -29,7 +30,7 @@ export const setMealCount: ActionSpec<Types> = {
     ? clarify(`Your plan can have ${FEWEST_MEALS} to ${MOST_MEALS} meals a day, so nothing changed. Which number do you want?`)
     : other === undefined ? passThrough(value) : clarify(`Every day of your plan has the same number of meals, so nothing changed. Which one do you want, ${other} or ${value.count}?`),
   history: (a) => ` ${a.count} every day`,
-  card: { title: (a) => `Set ${a.count} meals a day`, pending: (a) => `Setting ${a.count} meals a day` },
+  card: CARDS.set_meal_count,
 };
 
 /** "5 meals a day, the last at 8": meal 5 gets its time once it is there. `marksFirst` still goes before it: they ate the meals of the old plan.

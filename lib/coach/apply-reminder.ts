@@ -1,7 +1,8 @@
 "use client";
 /** A reminder from a chat is set, changed and deleted through the same address as in Settings. A new one has the id of the action, so a card that runs twice sets one. */
 import type { CoachAction } from "@/lib/coach/actions";
-import { isoDays, REMINDER_GONE, reminderCopy, zoneOf, type ReminderCopy } from "@/lib/coach/actions/set-reminder";
+import type { ReminderCopy } from "@/lib/coach/actions/set-reminder";
+import { isoDays, REMINDER_GONE, reminderCopy, zoneOf } from "@/lib/coach/actions/shared";
 import type { ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
 import { accountHandle, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { remindersRequest } from "@/lib/reminders/request";

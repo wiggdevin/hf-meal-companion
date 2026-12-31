@@ -1,7 +1,8 @@
 "use client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { dayLabel } from "@/lib/coach/actions/copy";
-import { NOT_MARKED, type EatenPlate, type SeenMeal } from "@/lib/coach/actions/mark-eaten";
+import type { EatenPlate, SeenMeal } from "@/lib/coach/actions/mark-eaten";
+import { NOT_MARKED } from "@/lib/coach/actions/shared";
 import type { AlreadyDone, ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
 import { shownAs } from "@/lib/coach/shown-day";
 import { readPlannedDay, seenMeal } from "@/lib/coach/shown-day-client";
