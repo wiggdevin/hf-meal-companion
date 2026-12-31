@@ -6,7 +6,7 @@ import { allOps } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
 import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type ClubMember, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
-  type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
+  type ChallengeCount, type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
   type FoundPerson, type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
 
 export class SocialApiError extends Error {
@@ -214,7 +214,8 @@ export const joinClubChallenge = (challengeId: string) => clubAct<{ challenge: S
 export const leaveClubChallenge = (challengeId: string) =>
   clubAct<{ ok: boolean; challengeId: string }>("leave_challenge", { challengeId });
 export const showChallengeCount = (challengeId: string, shown: boolean) =>
-  clubAct<{ challenge: SocialChallengeView }>("show_count", { challengeId, shown });
+  clubAct<{ ok: boolean; shown: boolean }>("show_count", { challengeId, shown });
+export const getChallengeCounts = (challenge: string) => req<{ counts: ChallengeCount[]; more: boolean }>(withQuery("/api/social/clubs", { challenge }), "search");
 export const getDmPreferences = () => req<{ preferences: DmPreferencesView }>("/api/social/dm-preferences", "prefs");
 export const saveDmPreferences = (input: {
   allowDmsFrom: DmPreferencesView["allowDmsFrom"]; dailyCap: number; cooldownSeconds: number;

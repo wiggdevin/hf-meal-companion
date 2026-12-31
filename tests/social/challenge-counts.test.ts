@@ -1,6 +1,6 @@
 // What a challenge counts: workouts logged in the app only, for the person who did them, and for others only after that person shows it.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SocialChallengeView, SocialClubView } from "@/lib/social/types";
+import type { ChallengeCount, SocialChallengeView, SocialClubView } from "@/lib/social/types";
 import { createMockDb, req, seedAccount, type MockDb, type Row } from "./_harness";
 
 const state = vi.hoisted(() => ({ db: null as MockDb | null, user: "" }));
@@ -14,9 +14,10 @@ vi.mock("@/lib/social/moderation", async () => ({
 }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => state.db!.adminClient }));
 
-import { POST } from "@/app/api/social/clubs/route";
+import { GET as CLUBS, POST } from "@/app/api/social/clubs/route";
 import { GET } from "@/app/api/social/feed/route";
 import { DELETE, PUT } from "@/app/api/social/profile/route";
+import { POST as ACT } from "@/app/api/social/profiles/[handle]/route";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 
 const ANN = 1, BEN = 2, CAT = 3, DAN = 4;
@@ -31,18 +32,33 @@ const workout = (n: number, start_time: string, over: Row = {}) => add("public.h
 const enter = (n: number, challenge: string, shares_count = false) =>
   add("social.challenge_participants", { challenge_id: challenge, profile_id: prof(n), joined_at: at(n), shares_count });
 
+const dates = (starts_on: string, ends_on: string) => { state.db!.tables["social.challenges"] = state.db!.tables["social.challenges"].map((c) => (c.id === RUNS ? { ...c, starts_on, ends_on } : c)); };
+
 async function challenges(user: number): Promise<SocialChallengeView[]> {
   state.user = uid(user);
   const res = await GET(req("http://localhost/api/social/feed?club=tempo-crew"));
   expect(res.status).toBe(200);
   return ((await res.json()) as { club: SocialClubView }).club.challenges;
 }
-const countIn = async (user: number, id = RUNS) => (await challenges(user)).find((c) => c.id === id)!.count;
+const mine = async (user: number, id = RUNS) => { const { done, shown, othersShown } = (await challenges(user)).find((c) => c.id === id)!; return { done, shown, othersShown }; };
+type Answer = { status: number; challenge?: SocialChallengeView; counts?: ChallengeCount[]; more?: boolean; shown?: boolean; error?: string; message?: string };
+const answer = async (res: Response): Promise<Answer> => ({ status: res.status, ...await res.json() as Omit<Answer, "status"> });
 async function send(user: number, body: Record<string, unknown>) {
   state.user = uid(user);
-  const res = await POST(req("http://localhost/api/social/clubs", "POST", body));
-  return { status: res.status, ...await res.json() as { challenge?: SocialChallengeView; error?: string; message?: string } };
+  return answer(await POST(req("http://localhost/api/social/clubs", "POST", body)));
 }
+const show = (user: number, shown = true, challengeId = RUNS) => send(user, { action: "show_count", challengeId, shown });
+/** What the list of the others' counts holds for this person. */
+async function others(user: number, id = RUNS) {
+  state.user = uid(user);
+  return answer(await CLUBS(req(`http://localhost/api/social/clubs?challenge=${id}`)));
+}
+async function block(user: number, other: string) {
+  state.user = uid(user);
+  expect((await ACT(req(`http://localhost/api/social/profiles/${other}`, "POST", { action: "block" }), { params: Promise.resolve({ handle: other }) })).status).toBe(200);
+}
+const stored = (n: number, id = RUNS) => state.db!.tables["social.challenge_participants"].find((p) => p.profile_id === prof(n) && p.challenge_id === id)?.shares_count;
+const failWorkouts = () => state.db!.setOnQuery((q) => (q.key === "public.health_workouts" ? { data: null, error: { message: "down" } } : undefined));
 
 beforeEach(() => {
   resetRateLimits(); made = 0;
@@ -62,7 +78,7 @@ describe("the count of a challenge", () => {
   it("is what this person logged in the app between its first and last day", async () => {
     for (const c of [RUNS, KM, DAYS]) enter(BEN, c);
     workout(BEN, "2026-12-10T00:00:00Z", { distance_m: 5040 });
-    workout(BEN, "2026-12-10T18:00:00Z", { distance_m: "3020.5" });
+    workout(BEN, "2026-12-10T18:00:00Z", { distance_m: "3059.5" });
     workout(BEN, "2026-12-16T23:59:59Z");
     // Not counted: the day before, the day after, removed, from Apple Health, and from a service that was disconnected.
     workout(BEN, "2026-12-09T23:59:59Z", { distance_m: 1000 }); workout(BEN, "2026-12-17T00:00:00Z", { distance_m: 1000 });
@@ -71,9 +87,10 @@ describe("the count of a challenge", () => {
     workout(BEN, "2026-12-12T10:00:00Z", { distance_m: 1000, vendor_workout_id: "hk-2" });
     workout(BEN, "2026-12-12T10:00:00Z", { distance_m: 1000, source_id: "s-2" });
     workout(ANN, "2026-12-12T10:00:00Z", { distance_m: 1000 });
-    expect(await countIn(BEN)).toEqual({ done: 3, shown: false, others: [] });
-    expect(await countIn(BEN, KM)).toMatchObject({ done: 8.1 });
-    expect(await countIn(BEN, DAYS)).toMatchObject({ done: 2 });
+    expect(await mine(BEN)).toEqual({ done: 3, shown: false, othersShown: 0 });
+    // 8,099.5 m is not 8.1 km yet.
+    expect(await mine(BEN, KM)).toMatchObject({ done: 8 });
+    expect(await mine(BEN, DAYS)).toMatchObject({ done: 2 });
   });
 
   it("goes by the day it was where the workout began", async () => {
@@ -84,20 +101,48 @@ describe("the count of a challenge", () => {
     workout(BEN, "2026-12-16T12:00:00Z", { tz: "Pacific/Auckland" });
     workout(BEN, "2026-12-12T12:00:00Z", { tz: "Nowhere/At-all" }); workout(BEN, "2026-12-12T13:00:00Z", { tz: null });
     // 9 December 23:00 in Chicago is out, 16 December 23:00 is in. 10 December 01:00 in Auckland is in, 17 December is out.
-    expect((await countIn(BEN))!.done).toBe(3);
+    expect((await mine(BEN)).done).toBe(3);
   });
 
   it("does not count a workout with a date that has not come", async () => {
-    state.db!.tables["social.challenges"] = state.db!.tables["social.challenges"].map((c) => ({ ...c, ends_on: "2026-12-30" }));
-    enter(BEN, RUNS);
+    dates("2026-12-10", "2026-12-30"); enter(BEN, RUNS);
     workout(BEN, "2026-12-20T11:00:00Z"); workout(BEN, "2026-12-20T13:00:00Z");
-    expect((await countIn(BEN))!.done).toBe(1);
+    expect((await mine(BEN)).done).toBe(1);
+  });
+
+  it("counts a challenge from before there was a limit, which ends in the year 9999", async () => {
+    dates("0001-01-01", "9999-12-31"); enter(BEN, RUNS, true); enter(CAT, RUNS); workout(BEN, "2026-12-12T10:00:00Z");
+    const asked: unknown[] = [];
+    state.db!.setOnQuery((q) => { if (q.key === "public.health_workouts") for (const f of q.filters) if ("val" in f && f.col === "start_time") asked[asked.length] = f.val; });
+    expect([(await mine(BEN)).done, (await others(CAT)).counts!.map((c) => c.done)]).toEqual([1, [1]]);
+    // Four digits for the year: Postgres refuses more.
+    expect(asked).toHaveLength(4);
+    for (const v of asked) expect(v).toMatch(/^20\d\d-\d\d-\d\dT/);
+  });
+
+  it("is absent for a challenge that has not begun or ended long ago, which can still be hidden", async () => {
+    enter(BEN, RUNS, true);
+    for (const [from, to] of [["2026-12-22", "2026-12-30"], ["2025-01-01", "2025-12-01"]]) {
+      dates(from, to);
+      expect(await mine(BEN)).toEqual({ done: undefined, shown: true, othersShown: 0 });
+    }
   });
 
   it("is absent for someone who is not in the challenge or not in the club", async () => {
     enter(BEN, RUNS, true); workout(BEN, "2026-12-12T10:00:00Z");
-    expect((await challenges(CAT)).map((c) => [c.joined, c.count])).toEqual([[false, undefined], [false, undefined], [false, undefined]]);
-    expect((await challenges(DAN)).every((c) => c.count === undefined)).toBe(true);
+    for (const user of [CAT, DAN]) {
+      for (const c of await challenges(user)) expect([c.joined, c.done, c.shown, c.othersShown]).toEqual([false, undefined, undefined, undefined]);
+    }
+    expect([(await others(CAT)).status, (await others(DAN)).status]).toEqual([409, 403]);
+  });
+
+  it("does not take the club, a join or a new challenge down with it when it cannot be read", async () => {
+    failWorkouts(); enter(BEN, RUNS, true);
+    expect(await mine(BEN)).toEqual({ done: null, shown: true, othersShown: 0 });
+    expect(await send(CAT, { action: "join_challenge", challengeId: RUNS })).toMatchObject({ status: 200, challenge: { joined: true, done: null } });
+    expect(await send(CAT, { action: "create_challenge", clubId: CLUB, title: "New", metricKind: "sessions", startsOn: "2026-12-20", endsOn: "2026-12-26" }))
+      .toMatchObject({ status: 201, challenge: { joined: true, done: null } });
+    expect((await others(CAT)).status).toBe(503);
   });
 });
 
@@ -105,53 +150,74 @@ describe("showing a count to the others in the challenge", () => {
   it("is off until the person turns it on, and can be turned off again", async () => {
     enter(BEN, RUNS); enter(CAT, RUNS); enter(BEN, KM);
     workout(BEN, "2026-12-11T10:00:00Z"); workout(BEN, "2026-12-12T10:00:00Z"); workout(CAT, "2026-12-12T10:00:00Z");
-    expect(await countIn(CAT)).toEqual({ done: 1, shown: false, others: [] });
+    expect([await mine(CAT), await others(CAT)]).toMatchObject([{ done: 1, shown: false, othersShown: 0 }, { status: 200, counts: [], more: false }]);
 
-    expect(await send(BEN, { action: "show_count", challengeId: RUNS, shown: true })).toMatchObject({ status: 200, challenge: { joined: true, count: { done: 2, shown: true } } });
-    expect(await countIn(CAT)).toEqual({ done: 1, shown: false, others: [{ publicProfileId: prof(BEN), handle: "ben", displayName: "BEN", done: 2 }] });
-    // One challenge at a time.
-    expect(await countIn(BEN, KM)).toMatchObject({ shown: false });
+    expect(await show(BEN)).toEqual({ status: 200, ok: true, shown: true });
+    expect([await mine(CAT), await others(CAT)]).toMatchObject([{ othersShown: 1 }, { counts: [{ publicProfileId: prof(BEN), handle: "ben", displayName: "BEN", done: 2 }] }]);
+    // One challenge at a time, and never one's own count in the list of the others.
+    expect([await mine(BEN), await mine(BEN, KM), (await others(BEN)).counts]).toMatchObject([{ shown: true, othersShown: 0 }, { shown: false }, []]);
 
-    await send(BEN, { action: "show_count", challengeId: RUNS, shown: false });
-    expect((await countIn(CAT))!.others).toEqual([]);
+    expect(await show(BEN, false)).toMatchObject({ status: 200, shown: false });
+    expect([(await mine(CAT)).othersShown, (await others(CAT)).counts]).toEqual([0, []]);
+  });
+
+  it("answers from what was saved, not from what could be read after it", async () => {
+    enter(BEN, RUNS); failWorkouts();
+    expect(await show(BEN)).toMatchObject({ status: 200, shown: true });
+    expect(await show(BEN, false)).toMatchObject({ status: 200, shown: false });
+    expect(stored(BEN)).toBe(false);
   });
 
   it("stays as it was when the person joins the challenge again, and ends when they leave it", async () => {
     enter(BEN, RUNS, true); enter(CAT, RUNS);
-    expect((await send(BEN, { action: "join_challenge", challengeId: RUNS })).challenge!.count).toMatchObject({ shown: true });
+    expect((await send(BEN, { action: "join_challenge", challengeId: RUNS })).challenge).toMatchObject({ shown: true });
     await send(BEN, { action: "leave_challenge", challengeId: RUNS });
-    expect((await countIn(CAT))!.others).toEqual([]);
-    expect((await send(BEN, { action: "join_challenge", challengeId: RUNS })).challenge!.count).toMatchObject({ shown: false });
+    expect((await others(CAT)).counts).toEqual([]);
+    expect((await send(BEN, { action: "join_challenge", challengeId: RUNS })).challenge).toMatchObject({ shown: false });
   });
 
   it("needs the person to be in the challenge and in the club", async () => {
-    expect(await send(BEN, { action: "show_count", challengeId: RUNS, shown: true })).toMatchObject({ status: 409, error: "not_in_challenge" });
-    expect((await send(DAN, { action: "show_count", challengeId: RUNS, shown: true })).status).toBe(403);
+    expect(await show(BEN)).toMatchObject({ status: 409, error: "not_in_challenge" });
+    expect((await show(DAN)).status).toBe(403);
     expect(state.db!.tables["social.challenge_participants"] ?? []).toEqual([]);
   });
 
   it("shows nobody a count across a block, in either direction", async () => {
     enter(BEN, RUNS, true); enter(CAT, RUNS, true); workout(BEN, "2026-12-11T10:00:00Z");
-    add("social.blocks", { blocker_profile_id: prof(BEN), blocked_profile_id: prof(CAT) });
-    expect([(await countIn(BEN))!.others, (await countIn(CAT))!.others]).toEqual([[], []]);
+    expect([(await others(BEN)).counts!.length, (await others(CAT)).counts!.length]).toEqual([1, 1]);
+    await block(BEN, "cat");
+    for (const user of [BEN, CAT]) expect([(await others(user)).counts, (await mine(user)).othersShown]).toEqual([[], 0]);
   });
 
   it("ends when the person leaves Community, also after they come back", async () => {
     enter(BEN, RUNS, true); enter(CAT, RUNS);
-    expect((await countIn(CAT))!.others).toHaveLength(1);
+    expect((await others(CAT)).counts).toHaveLength(1);
     state.user = uid(BEN);
     expect((await DELETE(req("http://localhost/api/social/profile", "DELETE"))).status).toBe(200);
-    expect((await countIn(CAT))!.others).toEqual([]);
+    expect((await others(CAT)).counts).toEqual([]);
     state.user = uid(BEN);
     expect((await PUT(req("http://localhost/api/social/profile", "PUT", { handle: "ben", displayName: "BEN", tribe: "salty", birthDate: "1990-06-18" }))).status).toBe(200);
-    expect((await countIn(CAT))!.others).toEqual([]);
-    expect(await countIn(BEN)).toMatchObject({ shown: false });
+    expect((await others(CAT)).counts).toEqual([]);
+    expect(await mine(BEN)).toMatchObject({ shown: false });
   });
 
   it("leaves out who left Community in any other way", async () => {
     enter(BEN, RUNS, true); enter(CAT, RUNS);
     state.db!.tables["public.social_accounts"] = state.db!.tables["public.social_accounts"].map((a) => (a.user_id === uid(BEN) ? { ...a, social_opted_in: false } : a));
-    expect((await countIn(CAT))!.others).toEqual([]);
+    expect([(await others(CAT)).counts, (await mine(CAT)).othersShown]).toEqual([[], 0]);
+  });
+
+  it("ends with the club, also when leaving it stopped half way", async () => {
+    enter(BEN, RUNS, true); enter(CAT, RUNS);
+    state.db!.setOnQuery((q) => (q.key === "social.club_members" && q.mode === "delete" ? { data: null, error: { message: "down" } } : undefined));
+    expect((await send(BEN, { action: "leave_club", clubId: CLUB })).status).toBe(503);
+    expect((await others(CAT)).counts).toEqual([]);
+    state.db!.setOnQuery(null);
+    // Rows from an older app that left the other way round: out of the club, still in the challenge.
+    enter(BEN, RUNS, true); state.db!.tables["social.club_members"] = state.db!.tables["social.club_members"].filter((m) => m.profile_id !== prof(BEN));
+    expect([(await others(CAT)).counts, (await challenges(CAT)).find((c) => c.id === RUNS)!.participantCount, (await mine(CAT)).othersShown]).toEqual([[], 1, 0]);
+    expect((await show(BEN, false)).status).toBe(200);
+    expect(stored(BEN)).toBe(false);
   });
 
   it("lists the highest first and at most 30 people, the first to join", async () => {
@@ -159,11 +225,39 @@ describe("showing a count to the others in the challenge", () => {
     for (let n = 0; n < 32; n += 1) {
       const id = String(n).padStart(12, "0"), profileId = `b1000000-0000-4000-8000-${id}`;
       seedAccount(state.db!, { userId: `b2000000-0000-4000-8000-${id}`, profileId, handle: `many_${n}`, displayName: `M${n}`, birthDate: "1990-06-18" });
+      add("social.club_members", { club_id: CLUB, profile_id: profileId, role: "member", joined_at: at(5) });
       add("social.challenge_participants", { challenge_id: RUNS, profile_id: profileId, joined_at: new Date(Date.UTC(2026, 11, 10, 0, n)).toISOString(), shares_count: true });
       if (n === 7 || n === 31) for (let k = 0; k < 3; k += 1) workout(0, "2026-12-12T10:00:00Z", { user_id: `b2000000-0000-4000-8000-${id}` });
     }
-    const { others } = (await countIn(CAT))!;
-    expect([others.length, others[0], others.some((o) => o.handle === "many_31")]).toMatchObject([30, { handle: "many_7", done: 3 }, false]);
+    const { counts, more } = await others(CAT);
+    expect([counts!.length, counts![0], counts!.some((o) => o.handle === "many_31"), more]).toMatchObject([30, { handle: "many_7", done: 3 }, false, true]);
+    expect((await mine(CAT)).othersShown).toBe(32);
+  });
+});
+
+describe("a block between a member and who started the club or the challenge", () => {
+  it.each([[ANN, BEN, "ben"], [BEN, ANN, "ann"]])("takes the member out, whoever of the two blocks (%s blocks %s)", async (who, _, handle) => {
+    enter(BEN, RUNS, true); enter(CAT, RUNS);
+    await block(who, handle);
+    // The club is closed to Ben now. Nobody in it sees him any more.
+    expect(stored(BEN)).toBeUndefined();
+    expect([(await others(CAT)).counts, (await challenges(CAT)).find((c) => c.id === RUNS)!.participantCount]).toEqual([[], 1]);
+    state.user = uid(CAT);
+    expect(await (await GET(req("http://localhost/api/social/feed?club=tempo-crew"))).text()).not.toContain(prof(BEN));
+  });
+
+  it("takes them out of that person's challenge only, when the club is someone else's", async () => {
+    state.db!.tables["social.challenges"].find((c) => c.id === RUNS)!.created_by = prof(CAT);
+    enter(BEN, RUNS, true); enter(BEN, KM); enter(CAT, KM);
+    await block(CAT, "ben");
+    expect([stored(BEN), stored(BEN, KM), stored(CAT, KM)]).toEqual([undefined, false, false]);
+    expect((await challenges(BEN)).map((c) => c.id).sort()).toEqual([KM, DAYS]);
+  });
+
+  it("leaves the clubs and challenges of everybody else as they are", async () => {
+    enter(BEN, RUNS); enter(CAT, RUNS);
+    await block(BEN, "cat");
+    expect([stored(BEN), stored(CAT), state.db!.tables["social.club_members"].length]).toEqual([false, false, 3]);
   });
 });
 
@@ -171,7 +265,7 @@ describe("the goal of a challenge", () => {
   const input = { action: "create_challenge", clubId: CLUB, title: "Ten runs", metricKind: "sessions", startsOn: "2026-12-20", endsOn: "2026-12-26" };
   it("is optional, and comes back with the creator's own count", async () => {
     workout(BEN, "2026-12-20T08:00:00Z");
-    expect(await send(BEN, { ...input, target: 10 })).toMatchObject({ status: 201, challenge: { target: 10, joined: true, count: { done: 1, shown: false, others: [] } } });
+    expect(await send(BEN, { ...input, target: 10 })).toMatchObject({ status: 201, challenge: { target: 10, joined: true, done: 1, shown: false, othersShown: 0 } });
     expect(await send(BEN, { ...input, title: "No goal" })).toMatchObject({ status: 201, challenge: { target: null } });
     expect(await send(BEN, { ...input, title: "Far", metricKind: "distance_km", target: 42.2 })).toMatchObject({ status: 201, challenge: { target: 42.2 } });
   });
@@ -184,5 +278,17 @@ describe("the goal of a challenge", () => {
     expect(await send(BEN, { ...input, metricKind: "consistency_learning", target: 8 })).toMatchObject({ status: 400, error: "invalid_target",
       message: "This challenge has 7 days. Choose a goal of that many days or fewer." });
     expect((await send(BEN, { ...input, metricKind: "consistency_learning", target: 7 })).status).toBe(201);
+  });
+
+  it.each([["2026-12-20", "2027-12-21", "A challenge can last a year at most."], ["2026-12-20", "9999-12-31", "A challenge can last a year at most."],
+    ["2026-12-01", "2026-12-18", "This challenge would be over already. Choose a later end."], ["2028-01-01", "2028-01-08", "Choose a start within a year from now."]])("refuses the days %s to %s", async (startsOn, endsOn, message) => {
+    expect(await send(BEN, { ...input, startsOn, endsOn })).toMatchObject({ status: 400, error: "invalid_date_range", message });
+  });
+
+  it("does not show who blocked the creator when the same request comes again", async () => {
+    const again = { ...input, requestId: "f1000000-0000-4000-8000-000000000001" }, { id } = (await send(BEN, again)).challenge!;
+    enter(CAT, id, true); await block(CAT, "ben"); enter(CAT, id, true);
+    expect(await send(BEN, again)).toMatchObject({ status: 201, challenge: { id, othersShown: 0, participantCount: 1 } });
+    expect((await others(BEN, id)).counts).toEqual([]);
   });
 });

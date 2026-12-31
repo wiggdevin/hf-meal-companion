@@ -447,7 +447,12 @@ export default function CommunityWorkspace() {
     setBlockChanges((n) => n + 1); setDone(null);
     setBlocked((b) => b.filter((x) => x.publicProfileId !== id));
     // Their posts from before the block show again at once. Without one, the view is read again.
-    if (!latest.current.posts.some((p) => p.author.publicProfileId === id)) void latest.current.fetchFeed();
+    if (latest.current.filter.club || !latest.current.posts.some((p) => p.author.publicProfileId === id)) void latest.current.fetchFeed();
+  };
+  /** The numbers of a club still hold someone who was just blocked. Its posts stay as they are, with the place the viewer is at. */
+  const readClubAgain = async (club: string) => {
+    const epoch = feedEpochRef.current, res = await getSocialFeed({ club, limit: 1 }).catch(() => null);
+    if (res?.club && feedEpochRef.current === epoch) setFeed((f) => ({ ...f, club: res.club!, members: res.members ?? [] }));
   };
   const block = (author: SocialProfilePublic, send: () => Promise<unknown>) => {
     const { publicProfileId, handle, isFollowing } = author, session = epochRef.current;
@@ -467,8 +472,9 @@ export default function CommunityWorkspace() {
       setFollowing(publicProfileId, false); setBlockChanges((n) => n + 1);
       if (filter.person) updateFilter({});
       // The club of a blocked person is closed to the viewer.
-      if (filter.club && feed.club?.creatorHandle === handle) updateFilter({ section: "clubs" });
-      setDone({ msg: `You blocked @${handle}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
+      const theirClub = filter.club && feed.club?.creatorHandle === handle ? feed.club : null;
+      if (theirClub) updateFilter({ section: "clubs" }); else if (filter.club) void readClubAgain(filter.club);
+      setDone({ msg: `You blocked @${handle}${theirClub?.joined ? ` and left ${theirClub.name}` : ""}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
     });
   };
   const onBlock = (post: SocialPostView) => block(post.author, () => interactPost(post.id, { action: "block" }));

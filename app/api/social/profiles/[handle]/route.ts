@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { partClubTies } from "@/lib/server/social-clubs";
 import { actOnPerson } from "@/lib/server/social-lists";
 import { loadProfileByHandle } from "@/lib/server/social-store";
 import { enforceRateLimit, HttpError, readJson, readySocial, requireUser, socialRun } from "../../_social-route";
@@ -25,5 +26,7 @@ export const POST = (req: Request, ctx: Context): Promise<Response> => socialRun
   await enforceRateLimit(`social:interact:${auth.userId}`, 60, 60);
   const social = await readySocial(req, auth);
   const { action } = await readJson(req, actionSchema, 1024);
-  return actOnPerson(social.admin, social.publicProfileId, (await ctx.params).handle, action);
+  const done = await actOnPerson(social.admin, social.publicProfileId, (await ctx.params).handle, action);
+  if (action === "block") await partClubTies(social.admin, social.publicProfileId, done.profileId);
+  return done;
 });
