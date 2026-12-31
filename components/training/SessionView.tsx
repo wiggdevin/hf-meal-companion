@@ -5,7 +5,7 @@ import { fromMetres } from "@/lib/training/figures";
 import { blockedMessage } from "@/lib/training/messages";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import SessionReview from "./SessionReview";
-import { DistanceField, EffortField, parseDistance, parseEffort } from "./sets";
+import { DistanceField, EffortField, parseDistance, parseEffort, TREADMILL, TreadmillChip } from "./sets";
 import { isLive, type TrainingStore } from "./store";
 import LiveLift from "./studio/LiveLift";
 import { SessionHeader, type LiveProps } from "./studio/session-controls";
@@ -29,11 +29,11 @@ function LiveRun({ store, session, onFinished, onDiscarded }: LiveProps) {
   const { unit } = draft;
   // A figure that comes back after a reload gives way to a newer one from another device; it counts again once it is typed again.
   const counts = <T extends { baseRev: number }>(part: T | null, back?: T | null) => (part && part === back && part.baseRev < session.detailsRev ? null : part);
-  const typed = counts(draft.distance, kept?.distance), typedEffort = counts(draft.effort, kept?.effort);
+  const typed = counts(draft.distance, kept?.distance), typedEffort = counts(draft.effort, kept?.effort), typedNotes = counts(draft.notes ?? null, kept?.notes);
   // Kept on this phone as it is typed: a reload, or a look at another screen, loses nothing.
   const change = (patch: Partial<RunDraft>) => { const next = { ...draft, ...patch }; setDraft(next); keepRunDraft(h, session.id, next); };
   const [said, setSaid] = useState("");
-  const { distanceM, rpe } = session.details;
+  const { distanceM, rpe, notes } = session.details;
   const text = typed?.text ?? (distanceM === null ? "" : fromMetres(distanceM, unit));
   const distance = parseDistance(text, unit);
   const storedEffort = rpe === null ? "" : String(rpe);
@@ -43,15 +43,17 @@ function LiveRun({ store, session, onFinished, onDiscarded }: LiveProps) {
     const before = typed?.before ?? text; const beforeUnit = typed?.beforeUnit ?? unit;
     change({ distance: next === before && unit === beforeUnit ? null : { text: next, before, beforeUnit, baseRev: typed?.baseRev ?? session.detailsRev } });
   };
-  const given = !typed && !typedEffort ? undefined : {
-    details: { ...(typed && { distanceM: distance.value }), ...(typedEffort && { rpe: effort.value }) },
-    baseRev: Math.min(typed?.baseRev ?? Infinity, typedEffort?.baseRev ?? Infinity),
+  const given = !typed && !typedEffort && !typedNotes ? undefined : {
+    details: { ...(typed && { distanceM: distance.value }), ...(typedEffort && { rpe: effort.value }), ...(typedNotes && { notes: typedNotes.text }) },
+    baseRev: Math.min(...[typed, typedEffort, typedNotes].map((part) => part?.baseRev ?? Infinity)),
   };
   return <><p role="status" className="sr-only">{said}</p>
     <SessionHeader store={store} session={session} onSaid={setSaid} onFinished={onFinished} onDiscarded={onDiscarded}
       finishDisabled={!distance.valid || !effort.valid} given={given}>
       <DistanceField id="live-distance" text={text} unit={unit} valid={distance.valid} onText={edit}
         onUnit={(n) => { change({ unit: n }); rememberTrainingPrefs(h, { distanceUnit: n }); }} />
+      {session.kind === "run" && notes === null && <TreadmillChip on={typedNotes !== null}
+        onChange={(on) => change({ notes: on ? { text: TREADMILL, baseRev: session.detailsRev } : null })} />}
       {session.kind === "ride" && <EffortField id="live-effort" text={effortText}
         onText={(n) => change({ effort: n === storedEffort ? null : { text: n, baseRev: typedEffort?.baseRev ?? session.detailsRev } })} />}
     </SessionHeader></>;
