@@ -1,5 +1,6 @@
 /** What Discover asks for, and which posts answer it. The server applies it, so it holds for every page. */
 import type { SocialPostView } from "@/lib/social/types";
+import { workoutLines, type SharedWorkout } from "@/lib/social/workout";
 
 export const DISCOVER_PICKS = ["high_protein", "quick", "routines"] as const;
 export type DiscoverPick = (typeof DISCOVER_PICKS)[number];
@@ -28,7 +29,7 @@ export function discoverParams({ filter, price, text }: DiscoverQuery) {
   };
 }
 
-type Searched = Pick<SocialPostView, "kind" | "caption" | "city" | "recipePayload"> & { tags: readonly string[] };
+type Searched = Pick<SocialPostView, "kind" | "caption" | "city" | "recipePayload"> & { workout?: SharedWorkout | null } & { tags: readonly string[] };
 
 export function matchesPick(post: Searched, pick: DiscoverPick): boolean {
   switch (pick) {
@@ -43,13 +44,13 @@ export function matchesPick(post: Searched, pick: DiscoverPick): boolean {
 
 /** Some letters become many, so the length is limited after that step. */
 const words = (text: string) => text.normalize("NFKD").slice(0, 6000).replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-/** Every typed word starts a word of the caption, the recipe, a tag or the city, so "oat" finds oats and not goat.
+/** Every typed word starts a word of the caption, the recipe, the workout, a tag or the city, so "oat" finds oats and not goat.
  *  A text without a word finds nothing. */
 export function textMatcher(text: string): (post: Searched) => boolean {
   const typed = words(text);
   return (post) => {
     const recipe = post.recipePayload;
-    const said = words([post.caption, post.city, recipe?.title, ...post.tags, ...(recipe?.ingredients ?? []).map((i) => i.name)].filter(Boolean).join(" "));
+    const said = words([post.caption, post.city, recipe?.title, ...post.tags, ...(recipe?.ingredients ?? []).map((i) => i.name), ...(post.workout ? workoutLines(post.workout) : [])].filter(Boolean).join(" "));
     return typed.length > 0 && typed.every((start) => said.some((word) => word.startsWith(start)));
   };
 }
