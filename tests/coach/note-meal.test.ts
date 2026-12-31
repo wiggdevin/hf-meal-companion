@@ -48,7 +48,7 @@ describe("which meal, and what it says", () => {
   it("catches a note that was not written, and no other talk of notes", () => {
     for (const said of ["Added a note to Meal 2.", "I put a note on your lunch.", "I\u2019ve left a short note on yesterday\u2019s dinner.", "I put a note on Meal 2.", "Noted on your lunch: too salty.", "I noted that on your lunch.", "I changed the note to \u201cless salt\u201d.", "Cleared the note from Meal 2.",
       "I took the note off your lunch.", "Got it. Put a note on your lunch.", "I wrote \u201ctoo salty\u201d on your lunch."]) expect(claimsAction(said), said).toBe(true);
-    for (const said of ["I made a note of that.", "Noted.", "Your lunch has a note: too salty.", "You can put a note on your lunch.", "I left the note on your lunch as it was.", "Put a note on your lunch in the app: open Today and tap Swap.", "I made a note for your dinner idea: swap the rice for potatoes.",
+    for (const said of ["I made a note of that.", "Noted.", "Your lunch has a note: too salty.", "You can put a note on your lunch.", "I left the note on your lunch as it was.", "Put a note on your lunch in the app: open Today and tap Swap.", "I made a note for your dinner idea: swap the rice for potatoes.", "Noted for dinner: you want something light. Try the salmon with potatoes.", "Noted for lunch: no rice. Here are two ideas.",
       "Left a note on your lunch? I can do that. What should it say?", "Your note on lunch says: too salty."]) expect(claimsAction(said), said).toBe(false);
   });
 });
