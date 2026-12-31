@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
 import { clockText, sideText } from "@/lib/training/figures";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { liveSets, refuseChanged, refuseUnlessActive, restRemainingMs, SET_FIGURES, setNumber } from "@/lib/training/shared";
+import { playTone } from "@/lib/training/tone";
 import type { Refusal, TrainingStore } from "../store";
 import { useCountdown } from "../useClock";
 
@@ -23,10 +24,10 @@ function restedSet(session: TrainingSession): TrainingSet | null {
 }
 
 /** The rest between sets: time left, 30 s more or straight on, and how hard the last set was. Says once when it is over. */
-export default function RestPanel({ store, session, onSaid, onAway }: {
-  store: TrainingStore; session: TrainingSession; onSaid: (t: string) => void; /** Told which button put the rest away. */ onAway: (pressed: Element) => void;
+export default function RestPanel({ store, session, sound, onSaid, onAway }: {
+  store: TrainingStore; session: TrainingSession; /** The switch for the sound. */ sound?: ReactNode; onSaid: (t: string) => void; /** Told which button put the rest away. */ onAway: (pressed: Element) => void;
 }) {
-  const { rest } = session; const paused = session.status === "paused";
+  const { h } = store; const { rest } = session; const paused = session.status === "paused";
   const left = useCountdown((now) => (rest ? Date.parse(rest.endsAt) - now.getTime() : 0),
     rest ? `${rest.endsAt}:${rest.seconds}` : "", rest ? rest.seconds * 1000 : 0);
   const over = rest !== null && left === 0;
@@ -35,8 +36,9 @@ export default function RestPanel({ store, session, onSaid, onAway }: {
   const counted = useRef(false);
   useEffect(() => {
     if (rest && !over) counted.current = true;
-    else if (over && counted.current) { counted.current = false; tapFeedback("select"); }
-  }, [rest, over]);
+    else if (over && counted.current) {
+      counted.current = false; tapFeedback("select"); if (!paused) void playTone(h, Date.parse(rest.endsAt)); }
+  }, [h, rest, over, paused]);
   const away = useRef<Element | null>(null);
   useEffect(() => { if (!rest && away.current) { onAway(away.current); away.current = null; } }, [rest, onAway]);
   // The rest on screen, also when it was made longer a moment ago. One begun since in another tab, even by the same set, is left as it is.
@@ -69,9 +71,9 @@ export default function RestPanel({ store, session, onSaid, onAway }: {
       <div className="lift-ring" style={{ "--p": progress } as CSSProperties}>
         <span className="lift-stage-meta">{over ? "Time to lift" : "Rest"}</span>
         <p role="timer" aria-label="Rest left" className="lift-ring-time m-0">{clockText(left)}</p></div>
-      {!paused && <div className="flex justify-center gap-2">
+      {!paused && <div className="flex flex-wrap justify-center gap-2">
         <Button variant="secondary" aria-label="+30 s, add 30 seconds of rest" onClick={() => { void add(); }}>+30 s</Button>
-        <Button variant="secondary" onClick={(e) => { void skip(e.currentTarget); }}>{over ? "Hide" : "Skip rest"}</Button></div>}
+        <Button variant="secondary" onClick={(e) => { void skip(e.currentTarget); }}>{over ? "Hide" : "Skip rest"}</Button>{sound}</div>}
       {last && !paused && <div className="lift-reserve" role="group" aria-label="How many more reps could you have done?">
         <p className="m-0 text-caption">{`${[`${last.exercise}, set ${setNumber(session, last.id)}`, sideText(last.side)].filter(Boolean).join(", ")}: how many more could you have done?`}</p>
         <div className="flex gap-1.5">{RESERVE.map(([label, spoken, rpe]) => <button key={rpe} type="button" aria-label={spoken}

@@ -112,7 +112,7 @@ describe("runEstimate, seeds, latestEstimate and intakeDays (A155)", () => {
       reason: "Learning your numbers — 8 of 21 days", engine_version: "exp-1.0.0", learning_days_remaining: null,
       activity_context: null }]).admin, "u1");
     expect([legacy.learningDaysRemaining, "learningDaysRemaining" in legacy]).toEqual([undefined, false]);
-    await expect(latestEstimate(adminWith([], [], { sex: "female", birth_year: 1990, height_cm: 165, weight_kg: 60,
+    await expect(latestEstimate(adminWith([], [], { sex: "female", birth_year: new Date().getUTCFullYear() - 36, height_cm: 165, weight_kg: 60,
       body_fat_pct: null, activity_level: "moderate" }).admin, "u1"))
       .resolves.toMatchObject({ status: "burn_in", profileTdeeKcal: 1806, learningDaysRemaining: 21 });
 
