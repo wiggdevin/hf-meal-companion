@@ -110,7 +110,7 @@ describe("the Following number", () => {
   it("is right when a follow is refused after the profile was saved", async () => {
     const held = server(5);
     await tap("Follow");
-    fireEvent.click(await screen.findByRole("button", { name: /profile/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Profile & Flex Chips" }));
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Save profile" })); });
     await answer(held, 0, refused());
     await count(5);

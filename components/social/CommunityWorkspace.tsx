@@ -11,12 +11,13 @@ import CommentsSheet from "@/components/social/CommentsSheet";
 import { OPT_IN_RULES_LINE } from "@/components/social/CommunityOptInCard";
 import type { CommunitySegment } from "@/components/social/CommunitySegments";
 import MessagesSheet from "@/components/social/MessagesSheet";
+import PersonHeader from "@/components/social/PersonHeader";
 import PostComposerSheet from "@/components/social/PostComposerSheet";
 import PostMediaCard from "@/components/social/PostMediaCard";
 import PrivateLearningView from "@/components/social/PrivateLearningView";
 import ProfilePanel, { LeaveCommunityControl } from "@/components/social/ProfilePanel";
 import ReportSheet, { type ReportTarget } from "@/components/social/ReportSheet";
-import { getCircles, getSocialFeed, getSocialMe, interactPost, isAdultRequiredError, isSocialRevocationError, onSocialRevocation,
+import { actOnPerson, getCircles, getSocialFeed, getSocialMe, interactPost, isAdultRequiredError, isSocialRevocationError, onSocialRevocation,
   socialErrMsg, SocialApiError, withdrawSocialPost, type FeedTab, type PostList,
   type SocialMeResponse, unblockPerson } from "@/components/social/social-client";
 import { readStashedTribePreference } from "@/components/social/tribe-preference";
@@ -34,7 +35,8 @@ import type { SocialCircle, SocialPostView, SocialProfilePublic, Tribe } from "@
 
 const OptInSheet = lazySheet(() => import("@/components/social/OptInSheet"), "Join JADOS Community");
 const AdaptRecipeSheet = lazySheet(() => import("@/components/social/AdaptRecipeSheet"), "Adapt for me");
-const LAZY_SHEETS = [OptInSheet, AdaptRecipeSheet];
+const FindPeopleSheet = lazySheet(() => import("@/components/social/FindPeopleSheet"), "Find people");
+const LAZY_SHEETS = [OptInSheet, AdaptRecipeSheet, FindPeopleSheet];
 const EMPTY_CONSENTS = { weight_milestone: false, avg_meal_cost: false, active_streak: false };
 const QUICK_CIRCLES = [
   { slug: "la-lunches", label: "Healthy Lunches in LA" }, { slug: "under-8-meals", label: "Under $8 Meals" },
@@ -56,7 +58,7 @@ const LISTS: readonly { id: PostList; label: string; empty: string }[] = [
 ];
 type SheetState =
   | null
-  | { kind: "optIn" | "composer" }
+  | { kind: "optIn" | "composer" | "people" }
   | { kind: "comments" | "adapt"; post: SocialPostView }
   | { kind: "dm"; post: SocialPostView | null; recipient: SocialProfilePublic | null }
   | { kind: "report"; target: ReportTarget };
@@ -67,18 +69,25 @@ type AccountState = {
 const INIT_ACCT: AccountState = { me: null, loading: true, error: null, accessError: null, leftNotice: null, minorLocked: false };
 type FeedState = {
   posts: SocialPostView[]; nextCursor: string | null; loadingMore: boolean;
+  /** Whose posts these are, when they are of one person. */
+  person: SocialProfilePublic | null;
   settledKey: string | null; error: string | null; errorKind: "initial" | "more";
   /** The count of ranking changes when this chain of pages began. */
   shift: number;
 };
 const INIT_FEED: FeedState = {
-  posts: [], nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial", shift: 0,
+  posts: [], person: null, nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial", shift: 0,
 };
-type FilterState = { section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string; list: PostList | null };
+type FilterState = {
+  section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string;
+  /** One of the member's own lists, or the handle of one person, in place of the feed. */
+  list: PostList | null; person: string | null;
+};
 /** Two filters with the same key show the same feed. */
-const feedKeyOf = (f: FilterState) => f.list ?? `${f.tab}:${f.circle ?? ""}:${f.search.trim()}`;
+const feedKeyOf = (f: FilterState) => f.list ?? (f.person ? `@${f.person}` : `${f.tab}:${f.circle ?? ""}:${f.search.trim()}`);
 function feedParams(f: FilterState) {
   if (f.list) return { list: f.list };
+  if (f.person) return { author: f.person };
   // Following hides the circle chips and the search box, so a choice made on another tab must not narrow it.
   if (f.tab === "following") return { filter: f.tab };
   const t = f.search.trim(), isTag = t.startsWith("#") || t.includes("-"), isUnder8 = /^under\s*\$?8/i.test(t);
@@ -129,12 +138,12 @@ export default function CommunityWorkspace() {
   const [circles, setCircles] = useState<SocialCircle[]>([]);
   const [feed, setFeed] = useState<FeedState>(INIT_FEED);
   const [actionErr, setActionErr] = useState<{ msg: string; adaptPost?: SocialPostView } | null>(null);
-  const [filter, setFilter] = useState<FilterState>({ section: "feed", tab: "for_you", circle: null, search: "", list: null });
+  const [filter, setFilter] = useState<FilterState>({ section: "feed", tab: "for_you", circle: null, search: "", list: null, person: null });
   /** What was just done, with a way back. */
   const [done, setDone] = useState<{ msg: string; undo?: () => void } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const [blockChanges, setBlockChanges] = useState(0);
-  const [blocked, setBlocked] = useState<SocialPostView[]>([]);
+  const [blocked, setBlocked] = useState<SocialProfilePublic[]>([]);
   const [showProfile, setShowProfile] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [sessionEpoch, setSessionEpoch] = useState(0);
@@ -157,7 +166,7 @@ export default function CommunityWorkspace() {
   const feedKey = feedKeyOf(filter);
   const feedLoading = canLoadFeed && feed.settledKey !== feedKey;
   const visiblePosts = useMemo(() => blocked.length ? feed.posts.filter((p) =>
-    !blocked.some((b) => b.author.publicProfileId === p.author.publicProfileId)) : feed.posts, [feed.posts, blocked]);
+    !blocked.some((b) => b.publicProfileId === p.author.publicProfileId)) : feed.posts, [feed.posts, blocked]);
   const isMember = Boolean(canLoadFeed && me?.profile && !acct.minorLocked);
   const currentPostId = visiblePosts.some((p) => p.id === activePostId) ? activePostId : (visiblePosts[0]?.id ?? null);
 
@@ -180,7 +189,7 @@ export default function CommunityWorkspace() {
     setSessionEpoch(++epochRef.current);
     feedEpochRef.current += 1;
     setFeed(INIT_FEED); setActionErr(null); setDone(null); setCircles([]); setBlocked([]);
-    setFilter((p) => ({ ...p, section: "feed", list: null }));
+    setFilter((p) => ({ ...p, section: "feed", list: null, person: null }));
     setShowProfile(false); setSheet(null);
   }, []);
 
@@ -269,7 +278,7 @@ export default function CommunityWorkspace() {
       if (!isLive() || feedEpochRef.current !== epoch) return;
       setFeed((p) => ({
         posts: cursor ? [...p.posts, ...res.items.filter((x) => !p.posts.some((y) => y.id === x.id))] : res.items,
-        nextCursor: res.nextCursor ?? null, loadingMore: false,
+        person: cursor ? p.person : res.person ?? null, nextCursor: res.nextCursor ?? null, loadingMore: false,
         settledKey: cursor ? p.settledKey : feedKey, error: null, errorKind: "initial",
         shift: cursor && !again ? p.shift : shift,
       }));
@@ -313,7 +322,9 @@ export default function CommunityWorkspace() {
     }
   }
 
-  const updateFilter = (patch: Partial<FilterState>) => {
+  /** A list or a person stays open only when the change names it. */
+  const updateFilter = (change: Partial<FilterState>) => {
+    const patch = { list: null, person: null, ...change };
     // The feed loads again only for a new key, so it is emptied only then.
     if (feedKeyOf({ ...filter, ...patch }) !== feedKey) {
       feedEpochRef.current += 1;
@@ -324,18 +335,18 @@ export default function CommunityWorkspace() {
   };
 
   const activeSeg: CommunitySegment | null =
-    filter.section === "feed" && filter.list ? null : filter.section !== "feed" ? filter.section : filter.tab === "following" ? "following" : "for_you";
+    filter.section === "feed" && (filter.list || filter.person) ? null : filter.section !== "feed" ? filter.section : filter.tab === "following" ? "following" : "for_you";
   const selectSeg = (next: CommunitySegment) => {
-    if (next === "clubs" || next === "discover") { updateFilter({ section: next, list: null }); return; }
+    if (next === "clubs" || next === "discover") { updateFilter({ section: next }); return; }
     const tab = next === "following" ? "following" : "for_you";
-    updateFilter({ section: "feed", tab, list: null });
+    updateFilter({ section: "feed", tab });
   };
 
   // Following hides the search box, so a tag tapped there opens For You, where the filter can be seen and cleared.
   /** Counted when the answer is in, also a lost one: the server can have applied it. */
   const shifting = (sent: Promise<unknown>) => sent.finally(() => { shiftRef.current += 1; });
 
-  const onTag = (tag: string) => updateFilter({ list: null, tab: filter.tab === "following" ? "for_you" : filter.tab, search: `#${tag}` });
+  const onTag = (tag: string) => updateFilter({ tab: filter.tab === "following" ? "for_you" : filter.tab, search: `#${tag}` });
   const onLike = (post: SocialPostView) => {
     const liked = !post.viewerLiked;
     void runOpt(
@@ -370,27 +381,30 @@ export default function CommunityWorkspace() {
       }).catch(() => {});
     });
   };
-  const setFollowing = (id: string, isFollowing: boolean) => patchPosts((ps) => ps.map((p) => (
-    p.author.publicProfileId === id ? { ...p, author: { ...p.author, isFollowing } } : p
-  )));
-  const onFollow = (post: SocialPostView) => {
-    const next = !post.author.isFollowing;
-    const set = (v: boolean) => setFollowing(post.author.publicProfileId, v);
+  const setFollowing = (id: string, isFollowing: boolean) => setFeed((f) => ({
+    ...f,
+    person: f.person?.publicProfileId === id && Boolean(f.person.isFollowing) !== isFollowing
+      ? { ...f.person, isFollowing, followerCount: Math.max(0, f.person.followerCount + (isFollowing ? 1 : -1)) } : f.person,
+    posts: f.posts.map((p) => (p.author.publicProfileId === id ? { ...p, author: { ...p.author, isFollowing } } : p)),
+  }));
+  const follow = (author: SocialProfilePublic, send: (action: "follow" | "unfollow") => Promise<unknown>) => {
+    const next = !author.isFollowing;
+    const set = (v: boolean) => setFollowing(author.publicProfileId, v);
     void runOpt(
-      () => set(next), () => thenCount(next ? interactPost(post.id, { action: "follow" })
-        : shifting(interactPost(post.id, { action: "unfollow" }))),
-      () => set(Boolean(post.author.isFollowing)), "Could not update follow status.",
+      () => set(next), () => thenCount(next ? send("follow") : shifting(send("unfollow"))),
+      () => set(!next), "Could not update follow status.",
     );
   };
+  const onFollow = (post: SocialPostView) => follow(post.author, (action) => interactPost(post.id, { action }));
   const unblocked = (id: string) => {
     shiftRef.current += 1;
     setBlockChanges((n) => n + 1); setDone(null);
-    setBlocked((b) => b.filter((x) => x.author.publicProfileId !== id));
+    setBlocked((b) => b.filter((x) => x.publicProfileId !== id));
     // Their posts from before the block show again at once. Without one, the view is read again.
     if (!latest.current.posts.some((p) => p.author.publicProfileId === id)) void latest.current.fetchFeed();
   };
-  const onBlock = (post: SocialPostView) => {
-    const { publicProfileId, handle, isFollowing } = post.author, session = epochRef.current;
+  const block = (author: SocialProfilePublic, send: () => Promise<unknown>) => {
+    const { publicProfileId, handle, isFollowing } = author, session = epochRef.current;
     const undo = () => unblockPerson(publicProfileId).then(() => {
       if (epochRef.current !== session) return;
       unblocked(publicProfileId);
@@ -398,16 +412,18 @@ export default function CommunityWorkspace() {
     });
     void runOpt(
       // The posts are hidden, not removed: a page that arrives later can hold more of them, and a failed block shows them again.
-      () => setBlocked((b) => [...b, post]),
-      () => thenCount(shifting(interactPost(post.id, { action: "block" })))
-        .catch((c) => { setBlocked((b) => b.filter((x) => x !== post)); throw c; }),
+      () => setBlocked((b) => [...b, author]),
+      () => thenCount(shifting(send()))
+        .catch((c) => { setBlocked((b) => b.filter((x) => x !== author)); throw c; }),
       () => {}, "Could not block account.",
     ).then((ok) => {
       if (!ok) return;
       setFollowing(publicProfileId, false); setBlockChanges((n) => n + 1);
+      if (filter.person) updateFilter({});
       setDone({ msg: `You blocked @${handle}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
     });
   };
+  const onBlock = (post: SocialPostView) => block(post.author, () => interactPost(post.id, { action: "block" }));
   const focusPost = (id: string, center = false) => requestAnimationFrame(() => {
     const card = document.getElementById(`post-${id}`);
     if (center) card?.scrollIntoView({ block: "center" });
@@ -445,8 +461,11 @@ export default function CommunityWorkspace() {
   const scrollTop = () => window.scrollTo({ top: 0 });
   // The post cards are on the feed only, so Discover and Clubs go there first.
   const showPost = (post: SocialPostView) => {
-    updateFilter({ section: "feed" });
+    updateFilter({ section: "feed", list: filter.list, person: filter.person });
     focusPost(post.id, true);
+  };
+  const openPerson = (person: string) => {
+    setSheet(null); setShowProfile(false); updateFilter({ section: "feed", person }); scrollTop();
   };
   const getEpoch = useCallback(() => epochRef.current, []);
   const skeleton = (
@@ -518,11 +537,12 @@ export default function CommunityWorkspace() {
               messages={() => setSheet({ kind: "dm", post: null, recipient: null })}
               create={() => setSheet({ kind: "composer" })}
               profile={() => { setShowProfile((p) => !p); scrollTop(); }}
-              discover={() => { updateFilter({ section: "discover", list: null }); scrollTop(); }}
+              discover={() => { updateFilter({ section: "discover" }); scrollTop(); }}
               following={() => selectSeg("following")}
               showSaved={() => { updateFilter({ section: "feed", list: filter.list ? null : "saved" }); scrollTop(); }}
             />
             <div className="community-train-row">
+              <Button variant="ghost" size="md" onClick={() => setSheet({ kind: "people" })}>Find people</Button>
               <Link href="/train" className={buttonClasses({ variant: "ghost", size: "md" })}>1-to-1 activity shares on Train</Link>
             </div>
             {showProfile && (
@@ -535,6 +555,7 @@ export default function CommunityWorkspace() {
                   setCircles((p) => p.map((c) => (c.id === id ? { ...c, joined } : c)));
                 }}
                 onLeft={handleLeft} onClose={() => setShowProfile(false)} blockChanges={blockChanges} onUnblocked={unblocked}
+                onYourPosts={() => { if (me.profile) openPerson(me.profile.handle); }}
               />
             )}
 
@@ -588,8 +609,18 @@ export default function CommunityWorkspace() {
                       {LISTS.map((l) => (
                         <Chip key={l.id} selected={filter.list === l.id} onClick={() => updateFilter({ list: l.id })}>{l.label}</Chip>
                       ))}
-                      <Button variant="ghost" size="md" className="ml-auto" onClick={() => updateFilter({ list: null })}>All posts</Button>
+                      <Button variant="ghost" size="md" className="ml-auto" onClick={() => updateFilter({})}>All posts</Button>
                     </div>
+                  ) : filter.person ? (
+                    <PersonHeader
+                      handle={filter.person} person={feed.person} isSelf={feed.person?.publicProfileId === me.profile?.publicProfileId}
+                      onBack={() => updateFilter({})} onFollow={(p) => follow(p, (action) => actOnPerson(p.handle, action))}
+                      onMessage={(p) => setSheet({ kind: "dm", post: null, recipient: p })}
+                      onReport={(p) => setSheet({
+                        kind: "report", target: { targetKind: "profile", targetId: p.publicProfileId, label: `@${p.handle}` },
+                      })}
+                      onBlock={(p) => block(p, () => actOnPerson(p.handle, "block"))}
+                    />
                   ) : filter.tab !== "following" && (
                     <div className="flex flex-col gap-2" id="feed-filters">
                       {me.profile && (
@@ -623,6 +654,8 @@ export default function CommunityWorkspace() {
                   )}
                   {visiblePosts.length === 0 && (feedLoading ? skeleton : list ? (
                     <EmptyState title="Nothing here yet" body={list.empty} />
+                  ) : filter.person ? feed.person && (
+                    <EmptyState title="No posts yet" body={`Posts by @${filter.person} show here.`} />
                   ) : (
                     <EmptyState
                       title="No posts in this view yet"
@@ -645,7 +678,7 @@ export default function CommunityWorkspace() {
                       onReport={(p) => setSheet({
                         kind: "report", target: { targetKind: "post", targetId: p.id, label: `post by @${p.author.handle}` },
                       })}
-                      onTagClick={onTag}
+                      onTagClick={onTag} onOpenAuthor={openPerson}
                       registerRef={(el) => { if (el) cardRefs.current.set(post.id, el); else cardRefs.current.delete(post.id); }}
                     />
                   ))}
@@ -663,7 +696,7 @@ export default function CommunityWorkspace() {
                 )}
               </>
             )}
-            {(filter.section === "discover" || (filter.section === "feed" && !filter.list && !feedLoading && !visiblePosts.length && !feed.nextCursor)) && (
+            {(filter.section === "discover" || (filter.section === "feed" && !filter.list && !filter.person && !feedLoading && !visiblePosts.length && !feed.nextCursor)) && (
               <div className="pt-4"><PrivateLearningView eyebrow="Private learning · Only you see this" /></div>
             )}
 
@@ -671,10 +704,11 @@ export default function CommunityWorkspace() {
               {sheet?.kind === "composer" && (
                 <PostComposerSheet
                   defaultTribe={me.profile?.tribe ?? "sweet"} defaultCity={me.profile?.city ?? ""}
-                  onClose={closeSheet} onPublished={(c) => (filter.list ? setDone({ msg: "Your post is in the feed." }) : patchPosts((ps) => [c, ...ps]))}
+                  onClose={closeSheet} onPublished={(c) => (filter.list || (filter.person && filter.person !== me.profile?.handle) ? setDone({ msg: "Your post is in the feed." }) : patchPosts((ps) => [c, ...ps]))}
                   onFailed={(msg) => { if (getEpoch() === sessionEpoch) setActionErr({ msg }); }}
                 />
               )}
+              {sheet?.kind === "people" && <FindPeopleSheet onOpen={openPerson} onClose={closeSheet} />}
               {sheet?.kind === "comments" && (
                 <CommentsSheet
                   post={sheet.post} onClose={closeSheet}

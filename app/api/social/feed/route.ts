@@ -1,5 +1,5 @@
 import { assertSocialProfileReady, requireAdultSocialUser } from "@/lib/server/social-auth";
-import { isPostList, listMarkedPosts } from "@/lib/server/social-lists";
+import { isPostList, listMarkedPosts, listPostsOf } from "@/lib/server/social-lists";
 import { listFeedPosts } from "@/lib/server/social-store";
 import { parseLimit } from "@/lib/server/validate";
 import { decodeCursor } from "@/lib/social/ranker";
@@ -20,6 +20,8 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   const filter = clean(sp.get("filter"), 24) ?? "for_you";
   if (!ALLOWED_FILTERS.has(filter)) throw new HttpError(400, "invalid_filter", "filter must be for_you, following, sweet, or salty.");
   const cursor = sp.get("cursor") || undefined, limit = parseLimit(sp.get("limit"), { max: 50, fallback: 20 });
+  const author = clean(sp.get("author"), 40);
+  if (author) return listPostsOf(social.admin, social.publicProfileId, author, { cursor, limit });
   const list = sp.get("list");
   if (list !== null) {
     if (!isPostList(list)) throw new HttpError(400, "invalid_list", "list must be saved, liked, or hidden.");

@@ -48,7 +48,7 @@ export type SocialMeResponse = {
 };
 export type FeedTab = "for_you" | "sweet" | "salty" | "following";
 export type PostList = "saved" | "liked" | "hidden";
-export type SocialFeedResponse = { items: SocialPostView[]; nextCursor: string | null; totalEligible?: number };
+export type SocialFeedResponse = { items: SocialPostView[]; nextCursor: string | null; totalEligible?: number; person?: SocialProfilePublic };
 export type ConversationSummary = {
   conversationId: string; peer: SocialProfilePublic; lastMessage: SocialMessageView | null; updatedAt: string;
 };
@@ -126,8 +126,12 @@ export const saveSocialProfile = (input: {
 export const leaveSocialCommunity = () =>
   req<{ ok: boolean; socialOptedIn: boolean; consents: Record<FlexMetric, boolean> }>("/api/social/profile", "prefs", "DELETE");
 export const getSocialFeed = (p: {
-  list?: PostList; filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number; cursor?: string | null; limit?: number;
+  author?: string; list?: PostList; filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number; cursor?: string | null; limit?: number;
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
+/** Without a text, the people this member follows. */
+export const findPeople = (q: string) => req<{ people: SocialProfilePublic[] }>(withQuery("/api/social/profiles", { q }), "search");
+export const actOnPerson = (handle: string, action: "follow" | "unfollow" | "block") =>
+  req<{ ok: boolean }>(`/api/social/profiles/${encodeURIComponent(handle)}`, "prefs", "POST", { action });
 export const getBlockedPeople = () => req<{ people: BlockedPerson[] }>("/api/social/blocks", "prefs");
 export const unblockPerson = (profileId: string) => req<{ ok: boolean }>(withQuery("/api/social/blocks", { profileId }), "prefs", "DELETE");
 /** A media link lives for five minutes. Fails when the post can no longer be seen. */

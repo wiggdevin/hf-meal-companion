@@ -23,12 +23,13 @@ export type PostMediaCardProps = {
   onHide?: (p: SocialPostView, hide: boolean) => void; hidden?: boolean;
   onBlock: (p: SocialPostView) => void; onReport: (p: SocialPostView) => void;
   onWithdraw: (p: SocialPostView) => void; onTagClick?: (tag: string) => void;
+  onOpenAuthor?: (handle: string) => void;
   registerRef?: (el: HTMLElement | null) => void;
 };
 
 export default function PostMediaCard({
   post, active, viewerProfileId, onLike, onSaveRecipe, onAdaptRecipe, onOpenComments,
-  onShareDm, onToggleFollow, onHide, hidden = false, onBlock, onReport, onWithdraw, onTagClick, registerRef,
+  onShareDm, onToggleFollow, onHide, hidden = false, onBlock, onReport, onWithdraw, onTagClick, onOpenAuthor, registerRef,
 }: PostMediaCardProps) {
   const [confirm, setConfirm] = useState<null | "safety" | "withdraw">(null);
   const [expanded, setExpanded] = useState(false);
@@ -56,13 +57,14 @@ export default function PostMediaCard({
             : post.mediaUrl ? <img className="media-card-bg" alt="" src={post.mediaUrl} /> // eslint-disable-line @next/next/no-img-element
               : <PostArt post={post} />}
           <div className="media-card-layer post-top-row">
-            <div className="glass-pill post-creator-pill">
+            <button type="button" className="glass-pill post-creator-pill" disabled={!onOpenAuthor}
+              aria-label={`Open the profile of @${post.author.handle}`} onClick={() => onOpenAuthor?.(post.author.handle)}>
               <Avatar seed={post.author.publicProfileId} />
-              <div className="post-creator-text">
+              <span className="post-creator-text">
                 <b>@{post.author.handle}</b>
                 <small>{[tribeLabel, post.city || post.author.displayName].filter(Boolean).join(" · ")}</small>
-              </div>
-            </div>
+              </span>
+            </button>
             {!isSelf && (
               <div className="post-top-controls">
                 <button type="button" className="glass-pill post-follow-btn"

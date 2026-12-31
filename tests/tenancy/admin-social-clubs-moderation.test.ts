@@ -25,6 +25,8 @@ vi.mock("@/lib/social/moderation", async () => ({
 import * as blocksRoute from "@/app/api/social/blocks/route";
 import * as clubsRoute from "@/app/api/social/clubs/route";
 import * as dmPrefsRoute from "@/app/api/social/dm-preferences/route";
+import * as peopleRoute from "@/app/api/social/profiles/route";
+import * as personRoute from "@/app/api/social/profiles/[handle]/route";
 import * as reportsRoute from "@/app/api/social/reports/route";
 import * as messagesRoute from "@/app/api/social/messages/route";
 import { resetRateLimits } from "@/lib/server/ratelimit";
@@ -86,6 +88,8 @@ describe("JADOS social clubs & 07b moderation tenancy canary", () => {
       () => dmPrefsRoute.PUT(req("/dm-preferences", "PUT", { allowDmsFrom: "none", dailyCap: 10, cooldownSeconds: 30 })),
       () => reportsRoute.GET(req("/reports")),
       () => blocksRoute.GET(req("/blocks")),
+      () => peopleRoute.GET(req("/profiles?q=canary")),
+      () => personRoute.POST(req("/profiles/canary_beta", "POST", { action: "follow" }), { params: Promise.resolve({ handle: "canary_beta" }) }),
       () => blocksRoute.DELETE(req(`/blocks?profileId=${PROF_B}`, "DELETE")),
       () => reportsRoute.POST(req("/reports", "POST", { targetKind: "club", targetId: CLUB_B, reason: "spam" })),
     ];
