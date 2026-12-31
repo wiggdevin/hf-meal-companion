@@ -70,6 +70,12 @@ describe("a change to the list", () => {
     const out = await done({ lineId: "bread", name: "Bread", remove: true });
     await undo(out); await undo(out); expect(server.lines.filter((l) => l.name === "Bread")).toHaveLength(1);
   });
+  it("Undo does not write a line again that they put back themselves, and restores one of two", async () => {
+    const out = await done({ lineId: "bread", name: "Bread", remove: true }); server.lines = [...server.lines, mk("own", "bread")];
+    expect(await undo(out)).toEqual({ note: "Bread is on your list again already." }); expect(server.lines.filter((l) => /bread/i.test(l.name))).toHaveLength(1);
+    server.lines = [mk("e1", "Eggs"), mk("e2", "eggs", { note: "large" })];
+    const eggs = await done({ lineId: "e1", name: "Eggs", remove: true }); expect(await undo(eggs)).toBeUndefined(); expect(server.lines).toHaveLength(2);
+  });
   it("a new name is a new food, and Undo gives the first one its record back", async () => {
     const out = await done({ lineId: "milk", name: "Whole milk", rename: "Oat drink" });
     expect(live("Oat drink")).toMatchObject({ identity: null, purchaseConversionStatus: "unknown" });
@@ -80,6 +86,22 @@ describe("a change to the list", () => {
     const out = await done({ lineId: "rice", name: "Rice", checked: true, note: "brown" });
     expect([server.windows.map((w) => w.checked), live("Rice")]).toMatchObject([[true, false], { checked: false, note: "brown" }]);
     await undo(out); expect([server.windows.map((w) => w.checked), live("Rice")]).toMatchObject([[false, false], { checked: false, note: null }]);
+  });
+});
+
+describe("a note and a tick on a line that is bought week by week", () => {
+  const both = { lineId: "rice", name: "Rice", checked: true, note: "brown" }, state = () => [server.windows[0].checked, live("Rice")!.note];
+  const failTick = (c: Call) => { if (c.url.includes("/purchase-windows/")) throw new TypeError("Failed to fetch"); };
+  beforeEach(() => { Object.assign(server, { end: "2026-10-31", windows: [week("w1", "rice", "2026-10-01", "2026-10-07"), week("w2", "rice", "2026-10-08", "2026-10-14")] }); });
+  it("keeps the one that saved, with Undo, and names the other", async () => {
+    server.before = failTick; const out = await done(both);
+    expect(out.notices).toEqual(["Rice (the tick) did not save. Look at your list, and ask me again."]); expect(state()).toEqual([false, "brown"]);
+    await undo(out); expect(state()).toEqual([false, null]);
+  });
+  it("goes back in a second Undo when the first one did half", async () => {
+    const out = await done(both); expect(state()).toEqual([true, "brown"]);
+    server.before = failTick; await expect(undo(out)).rejects.toThrow("Rice did not go back. Try Undo again."); expect(state()).toEqual([true, null]);
+    server.before = () => undefined; expect(await undo(out)).toBeUndefined(); expect(state()).toEqual([false, null]);
   });
 });
 
@@ -112,6 +134,10 @@ describe("when something goes wrong", () => {
     server.before = (c) => { if (c.method !== "GET") throw new TypeError("Failed to fetch"); };
     expect(await apply({ lineId: "bread", name: "Bread", remove: true })).toEqual({ status: "failed", reason: "Bread did not save. Look at your list, and try again." });
     await expect(undo(out)).rejects.toThrow("Whole milk did not go back. Try Undo again.");
+  });
+  it("does not say that a change failed when it cannot know", async () => {
+    let sent = false; server.before = (c) => { if (sent && c.method === "GET") throw new TypeError("Failed to fetch"); if (c.method === "DELETE") sent = true; }; server.lose = (c) => c.method === "DELETE";
+    expect(await apply({ lineId: "bread", name: "Bread", remove: true })).toEqual({ status: "failed", reason: "Bread may not have saved. Look at your list, and try again." });
   });
   it("writes nothing without the list, without a connection, or without Shopping", async () => {
     const tick = { lineId: "milk", name: "Whole milk", checked: true };

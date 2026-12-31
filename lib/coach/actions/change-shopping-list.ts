@@ -3,7 +3,7 @@ import { z } from "zod";
 import { groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { clarify } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec, ShopLine } from "@/lib/coach/actions/spec";
-import { foodNameKey, foodsNamed } from "@/lib/coach/food-names";
+import { catalogNameMatches, foodNameKey, foodsNamed } from "@/lib/coach/food-names";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 const DOES = ["tick", "untick", "remove", "rename", "note"] as const;
@@ -16,7 +16,7 @@ export type OldLine = Omit<ShoppingLine, "id" | "periodId" | "revision" | "ruleM
 export type LineChange = { lineId: string; name: string; remove?: true; checked?: boolean; rename?: string; note?: string | null };
 /** For Undo. `windowId` is the week that got the tick, on a list that is bought week by week. */
 export type LineWas = { lineId: string; name: string; windowId?: string; wrote: Omit<LineChange, "lineId" | "name">; was: Partial<Pick<OldLine, "checked" | "name" | "note" | "identity" | "purchaseConversionStatus">> }
-  | { name: string; removed: OldLine; requestId: string };
+  | { name: string; removed: OldLine; requestId: string; /** Lines with that name that stayed. */ others: string[] };
 type Types = {
   kind: "change_shopping_list"; input: { kind: "change_shopping_list"; wishes: Wish[]; unread?: string[] };
   action: GroundedBase & { kind: "change_shopping_list"; periodId: string; lines: LineChange[] };
@@ -38,14 +38,24 @@ function wishOf(text: string): Wish | null {
 const quoted = (names: readonly string[], last = "and") => { const all = [...new Set(names)]; return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} ${last} ${all.at(-1)}`; };
 const isAre = (names: readonly string[]) => (new Set(names).size === 1 ? "is" : "are");
 
-type Found = { lines: ShopLine[] } | { missing: true } | { either: string[] };
+/** Words that leave a food what it is. "Peanut butter" is no butter, and "Whole milk" is milk. */
+const SAME_FOOD = new Set("baby big black brown canned dried fat free fresh frozen greek green ground large lean light low medium organic plain raw red ripe rolled rye salted skim skimmed sliced small sourdough unsalted wheat white whole wholegrain wholemeal yellow".split(" "));
+const isThat = (line: string, said: string): boolean => {
+  if (foodNameKey(line) === foodNameKey(said) || catalogNameMatches(line, said)) return true;
+  const more = foodNameKey(line.split(",")[0]).split(/[ -]+/); return more.slice(0, more.length - foodNameKey(said).split(/[ -]+/).length).every((word) => SAME_FOOD.has(word) || /^\d/.test(word));
+};
+const THE = /^(?:the|my|our|some|any|an?|this|that|these|those)\s+(?=\S)/i;
+
+type Found = { lines: ShopLine[] } | { missing: true } | { either: string[] } | { other: string[] };
 /** A tick is for a line that has none yet, when there is one: with "Oat milk" in the cart, "tick the milk" is the other one. */
-function find(rows: readonly ShopLine[], { does, name }: Wish): Found {
-  if (does === "tick" || does === "untick") { if (ALL.test(name)) return { lines: rows.filter((r) => r.checked === (does === "untick")) }; }
-  if (does === "remove" && TICKED.test(name)) return { lines: rows.filter((r) => r.checked && r.manual) };
-  const named = foodsNamed(rows, name), open = does === "tick" ? named.filter((r) => !r.checked) : does === "untick" ? named.filter((r) => r.checked) : [];
+function find(rows: readonly ShopLine[], { does, name: said }: Wish): Found {
+  if (does === "tick" || does === "untick") { if (ALL.test(said)) return { lines: rows.filter((r) => r.checked === (does === "untick")) }; }
+  if (does === "remove" && TICKED.test(said)) return { lines: rows.filter((r) => r.checked && r.manual) };
+  const name = said.replace(THE, ""), named = foodsNamed(rows, name), open = does === "tick" ? named.filter((r) => !r.checked) : does === "untick" ? named.filter((r) => r.checked) : [];
   const found = open.length ? open : named;
   if (!found.length) return { missing: true };
+  // The answer says "Removed the butter", so it does not take the peanut butter.
+  if ((does === "remove" || does === "rename") && !found.some((r) => isThat(r.name, name))) return { other: found.map((r) => r.name) };
   // The same food can stand there twice: for the planned meals, and added by hand.
   return new Set(found.map((r) => foodNameKey(r.name))).size === 1 ? { lines: found } : { either: found.map((r) => r.name) };
 }
@@ -54,6 +64,8 @@ const line = z.object({
   lineId: z.uuid(), name: z.string().min(1).max(MAX_NAME), remove: z.literal(true).optional(), checked: z.boolean().optional(),
   rename: z.string().min(1).max(MAX_NAME).optional(), note: z.string().max(MAX_NOTE).nullable().optional(),
 });
+/** The line keeps its name, and gets the rest. */
+export const withoutRename = ({ rename: _rename, ...line }: LineChange): LineChange[] => { void _rename; return Object.keys(line).length > 2 ? [line] : []; };
 const say = ({ name, remove, checked, rename, note }: LineChange): string => remove ? `${name}: removed` : `${name}: ${[
   ...(checked === undefined ? [] : [checked ? "ticked" : "not ticked"]), ...(rename ? [`now ${rename}`] : []), ...(note === undefined ? [] : [note ? `note "${note}"` : "no note"]),
 ].join(", ")}`;
@@ -85,14 +97,22 @@ export const changeShoppingList: ActionSpec<Types> = {
     if (!list?.lines.length) return clarify("There is nothing on your shopping list for today, so there is nothing to change.");
     const lines = new Map<string, LineChange>(), said: string[] = unread.map((text) => `I could not read "${text}", so I left that out.`);
     const missing: string[] = [], same: string[] = [], planned: string[] = [], keepsName: string[] = [];
-    for (const wish of wishes) {
+    // "Everything except the milk": the wish for one line comes after the wish for all of them.
+    for (const wish of [...wishes.filter((w) => ALL.test(w.name)), ...wishes.filter((w) => !ALL.test(w.name))]) {
       const found = find(list.lines, wish);
       if ("missing" in found) { missing.push(wish.name); continue; }
       if ("either" in found) { said.push(`"${wish.name}" can be ${quoted(found.either, "or")}. Which one do you mean?`); continue; }
+      if ("other" in found) { said.push(`I could not find ${wish.name.replace(THE, "")} on your shopping list. Do you mean ${quoted(found.other, "or")}?`); continue; }
       if (!found.lines.length) { said.push(wish.does === "remove" ? "Nothing that you added yourself is ticked, so I removed nothing." : wish.does === "tick" ? "Everything on your list is ticked already." : "Nothing on your list is ticked."); continue; }
       for (const row of found.lines) {
         const { id: lineId, name } = row, put = (change: Omit<LineChange, "lineId" | "name">) => { if (!lines.get(lineId)?.remove) lines.set(lineId, { ...lines.get(lineId), lineId, name, ...change }); };
-        if (wish.does === "tick" || wish.does === "untick") { if (row.checked === (wish.does === "tick")) same.push(name); else put({ checked: wish.does === "tick" }); }
+        if (wish.does === "tick" || wish.does === "untick") {
+          const ticked = wish.does === "tick", { checked, ...rest } = lines.get(lineId) ?? { lineId, name };
+          if (row.checked !== ticked) put({ checked: ticked });
+          else if (checked === undefined) same.push(name);
+          else if (Object.keys(rest).length > 2) lines.set(lineId, rest);
+          else lines.delete(lineId);
+        }
         // The planned meals need it, and the next build of the list would bring it back.
         else if (wish.does === "remove") { if (row.manual) lines.set(lineId, { lineId, name, remove: true }); else planned.push(name); }
         else if (wish.does === "rename") { if (row.manual && found.lines.length === 1) put({ rename: wish.to }); else if (row.manual) said.push(`${name} is on your list twice, so I did not rename it.`); else keepsName.push(name); }

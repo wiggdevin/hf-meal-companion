@@ -5,6 +5,7 @@ import type { LineChange, LineWas, OldLine } from "@/lib/coach/actions/change-sh
 import { acrossTabs } from "@/lib/coach/action-lock";
 import { alreadyDone, dateInZone, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoOutcome, type UndoToken } from "@/lib/coach/apply-shared";
 import { SHOPPING_UNAVAILABLE_REASON } from "@/lib/coach/apply-shopping";
+import { foodNameKey } from "@/lib/coach/food-names";
 import { replayId } from "@/lib/coach/replay";
 import { accountHandle, accountKey, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { recipeAccessForCurrentAccount } from "@/lib/recipe-access-client";
@@ -31,6 +32,8 @@ const rowsOf = (list: ShoppingSnapshot, today: string) => new Map(shopRows(list.
 const stored = (list: ShoppingSnapshot, id: string) => list.lines.find((l) => l.id === id);
 const oldLine = ({ id: _id, periodId: _period, revision: _revision, ruleMark: _mark, pantryCheck: _check, ...line }: ShoppingLine): OldLine => { void [_id, _period, _revision, _mark, _check]; return line; };
 
+const sameName = (a: { name: string }, b: { name: string }) => foodNameKey(a.name) === foodNameKey(b.name);
+
 /** A few at a time. Each answer is kept, so that one that fails does not hide the others. */
 async function each<T, R>(all: readonly T[], work: (one: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
   const done: PromiseSettledResult<R>[] = [];
@@ -41,11 +44,12 @@ async function each<T, R>(all: readonly T[], work: (one: T) => Promise<R>): Prom
 const has = (row: ShopRow, { checked, rename, note }: Omit<LineChange, "lineId" | "name">) =>
   (checked === undefined || row.checked === checked) && (rename === undefined || row.name === rename) && (note === undefined || (row.note || null) === note);
 
-/** The tick of a week belongs to the week, and all else to the line. */
+/** The tick of a week belongs to the week, and all else to the line. Those are two writes, and one can fail without the other. */
+const parts = (row: ShopRow, { checked, ...rest }: LineChange): LineChange[] =>
+  !row.week || checked === undefined || (rest.rename === undefined && rest.note === undefined) ? [{ ...rest, ...(checked === undefined ? {} : { checked }) }] : [rest, { lineId: rest.lineId, name: rest.name, checked }];
 async function writeLine(row: ShopRow, line: ShoppingLine, { checked, rename, note }: LineChange, h: AccountHandle): Promise<void> {
-  const patch = { ...(checked === undefined || row.week ? {} : { checked }), ...(rename === undefined ? {} : { name: rename }), ...(note === undefined ? {} : { note }) };
-  if (Object.keys(patch).length) await patchShoppingLine(line, patch, h);
-  if (checked !== undefined && row.week) { assertCurrent(h); await patchShoppingPurchaseWindow(row.week, { checked }, h); }
+  if (checked !== undefined && row.week) { await patchShoppingPurchaseWindow(row.week, { checked }, h); return; }
+  await patchShoppingLine(line, { ...(checked === undefined ? {} : { checked }), ...(rename === undefined ? {} : { name: rename }), ...(note === undefined ? {} : { note }) }, h);
 }
 const wasOf = (row: ShopRow, line: ShoppingLine, { lineId, name, ...wrote }: LineChange): Patched => ({
   lineId, name, wrote, ...(row.week && wrote.checked !== undefined ? { windowId: row.week.id } : {}),
@@ -65,36 +69,47 @@ async function change(action: Action, h: AccountHandle, today: string): Promise<
   const rows = rowsOf(list, today), found = lines.map((change) => ({ change, row: rows.get(change.lineId), line: stored(list, change.lineId) }));
   // With another name it is another food by now, unless an earlier try gave it that name.
   const here = found.flatMap(({ change, row, line }) => (row && line && (row.name === change.name || row.name === change.rename) ? [{ change, row, line }] : []));
-  const gone = found.filter((f) => !here.some((x) => x.change === f.change)).map((f) => f.change.name), open = here.filter(({ change, row }) => change.remove || !has(row, change));
+  const gone = found.filter((f) => !here.some((x) => x.change === f.change)).map((f) => f.change.name);
+  const open = here.flatMap((f) => (f.change.remove ? [f] : parts(f.row, f.change).filter((change) => !has(f.row, change)).map((change) => ({ ...f, change }))));
   const goneLine = gone.length ? [`${names(gone)} ${one(gone) ? "is" : "are"} not on your list any more.`] : [];
   if (!open.length) return here.length ? alreadyDone(goneLine) : { status: "failed", reason: `${goneLine.join("")} Nothing changed.`.trim() };
   const undo = await Promise.all(open.map(async ({ change, row, line }): Promise<LineWas> => change.remove
-    ? { name: change.name, removed: oldLine(line), requestId: await replayId(h, action, `back:${line.id}:${line.revision}`) } : wasOf(row, line, change)));
+    ? { name: change.name, removed: oldLine(line), requestId: await replayId(h, action, `back:${line.id}:${line.revision}`), others: list.lines.filter((l) => l.id !== line.id && sameName(l, line)).map((l) => l.id) } : wasOf(row, line, change)));
   const sent = await each(open, ({ change, row, line }) => (change.remove ? deleteShoppingLine(line, h) : writeLine(row, line, change, h)));
   assertCurrent(h);
-  let landed = sent.map((s) => s.status === "fulfilled");
+  let landed = sent.map((s) => s.status === "fulfilled"), known = true;
   if (landed.includes(false)) {
     // An answer can get lost after the change was saved, so the list says what became of the others.
     const now = await readList(periodId, h).then((l) => rowsOf(l, today), (e: unknown) => { rethrowAccountChanged(e); return null; });
+    known = now !== null;
     if (now) landed = open.map(({ change, row }, i) => { const after = now.get(row.id); return landed[i] || (change.remove ? !after : !!after && has(after, change)); });
   }
-  const failed = open.filter((_, i) => !landed[i]).map(({ change }) => change.name), done = undo.filter((_, i) => landed[i]);
-  if (!done.length) return { status: "failed", reason: `${names(failed)} did not save. Look at your list, and try again.` };
-  const notices = [...goneLine, ...(failed.length ? [`${names(failed)} did not save. Look at your list, and ask me again.`] : [])];
+  const failed = open.filter((_, i) => !landed[i]), done = undo.filter((_, i) => landed[i]);
+  // Of a line with two writes, the one that failed is named.
+  const what = names(failed.map((f) => (open.some((o) => o.row === f.row && o !== f) ? `${f.change.name} (the ${f.change.checked === undefined ? f.change.rename === undefined ? "note" : "name" : "tick"})` : f.change.name)));
+  const how = known ? "did not save" : "may not have saved";
+  if (!done.length) return { status: "failed", reason: `${what} ${how}. Look at your list, and try again.` };
+  const notices = [...goneLine, ...(failed.length ? [`${what} ${how}. Look at your list, and ask me again.`] : [])];
   return { status: "applied", token: { kind: "change_shopping_list", periodId, lines: done }, ...(notices.length ? { notices } : {}) };
 }
 
 export async function undoShoppingChange({ periodId, lines }: Token, account?: AccountHandle): Promise<UndoOutcome> {
   const h = account ?? accountHandle();
   return acrossTabs(accountKey(h, "coach-shopping:lock"), async () => {
-    const list = await readList(periodId, h), windows = new Map((list.purchaseWindows ?? []).map((w) => [w.id, w])), left: string[] = [];
+    const list = await readList(periodId, h), windows = new Map((list.purchaseWindows ?? []).map((w) => [w.id, w])), left: string[] = [], back: string[] = [];
     const sent = await each(lines, async (undo) => {
-      if ("removed" in undo) { await restoreShoppingLine(periodId, undo.removed, undo.requestId, h); return; }
+      if ("removed" in undo) {
+        // They can have put it there again themselves, and an Undo whose answer got lost can have done it.
+        const old = undo.removed, again = list.lines.filter((l) => l.origin === "manual" && sameName(l, old) && !undo.others.includes(l.id));
+        if (!again.length) await restoreShoppingLine(periodId, old, undo.requestId, h);
+        else if (!again.some((l) => (l.note || null) === (old.note || null) && l.checked === old.checked)) back[back.length] = old.name;
+        return;
+      }
       const line = stored(list, undo.lineId), week = undo.windowId ? windows.get(undo.windowId) : undefined, { checked, ...rest } = undo.was, { wrote } = undo;
       const row = line && { ...line, checked: undo.windowId ? week?.checked ?? line.checked : line.checked };
       if (!line || !row || (undo.windowId && !week)) { left[left.length] = undo.name; return; }
-      const back = row.name === (rest.name ?? row.name) && (checked === undefined || row.checked === checked) && (rest.note === undefined || row.note === rest.note);
-      if (back) return;
+      const restored = row.name === (rest.name ?? row.name) && (checked === undefined || row.checked === checked) && (rest.note === undefined || row.note === rest.note);
+      if (restored) return;
       if (!has(row, wrote)) { left[left.length] = undo.name; return; }
       const patch = { ...rest, ...(checked === undefined || week ? {} : { checked }) };
       if (Object.keys(patch).length) await patchShoppingLine(line, patch, h);
@@ -103,6 +118,7 @@ export async function undoShoppingChange({ periodId, lines }: Token, account?: A
     const failed = lines.filter((_, i) => sent[i].status === "rejected").map((l) => l.name);
     if (failed.length) throw new Error(`${names(failed)} did not go back. Try Undo again.`);
     if (left.length === lines.length) throw new Error(`${names(left)} changed since, so Undo left ${one(left) ? "it" : "them"} alone.`);
-    return left.length ? { note: `${names(left)} changed since, so Undo left ${one(left) ? "it" : "them"} alone.` } : undefined;
+    const note = [...(left.length ? [`${names(left)} changed since, so Undo left ${one(left) ? "it" : "them"} alone.`] : []), ...(back.length ? [`${names(back)} ${one(back) ? "is" : "are"} on your list again already.`] : [])];
+    return note.length ? { note: note.join(" ") } : undefined;
   });
 }
