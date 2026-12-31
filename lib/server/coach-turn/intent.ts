@@ -8,6 +8,7 @@ import type { Started, ThreadHistory } from "@/lib/server/coach-turn/setup";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { remindersOn } from "@/lib/server/vapid";
 import { localAvoidCommand } from "@/lib/profile/local-avoid-command";
+import { leavesOut } from "@/lib/server/coach-turn/leaves-out";
 
 export function foodMentions(message: string): string[] | undefined {
   const patterns = [
@@ -23,7 +24,7 @@ export type IntentRead = Awaited<ReturnType<typeof readIntent>>;
 
 export async function readIntent(turn: OpenTurn, started: Started) {
   const { admin, userId, req, question, deps, clock, replyDeadlineAt } = turn;
-  const intentStarted = Date.now(), localAvoidCandidate = localAvoidCommand(question), mentionedFoods = foodMentions(question);
+  const intentStarted = Date.now(), leftOut = leavesOut(question).length > 0, localAvoidCandidate = leftOut ? null : localAvoidCommand(question), mentionedFoods = foodMentions(question);
   const structuredPlan = req.planningSlot && req.surface === "plan" ? { kind: "meal" as const, count: 3, fitRemaining: true, slot: req.planningSlot } : null;
   const [historyRead, classifiedRead] = await Promise.all([
     beforeDeadline(() => started.history, replyDeadlineAt),
@@ -49,6 +50,8 @@ export async function readIntent(turn: OpenTurn, started: Started) {
   let intentReason: IntentFallbackReason = structuredPlan ? "none" : intentResult === null ? "jev_down" : intentFallbackReason(intentResult, question);
   // Only the model reads what a question is about, and only it sets or changes a reminder ("remind me to log my lunch at 1"), so the fast path does not answer these.
   if (intentReason === "none" && !structuredPlan && (question !== req.text || (remindersOn() && (asksForReminder(question) || asksToChange(question))))) intentReason = "clarifying";
+  // "I don't eat pork" gets a card for the food rules, and that comes with the reply of the model.
+  if (intentReason === "none" && !structuredPlan && leftOut) intentReason = "clarifying";
   if (!structuredPlan && clarifying && (localAvoidCandidate || intentReason === "none")) intentReason = "clarifying";
   return { history, intentResult, intentMs, structuredPlan, intentReason, recordIntent, ...(localAvoid ? { localAvoid } : {}) };
 }

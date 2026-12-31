@@ -24,6 +24,7 @@ import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { CALENDAR_READY } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
 import { allergyNames, newAllergies, ownWords, provesOthers } from "@/lib/server/coach-turn/allergy-names";
+import { leavesOut, newLeavesOut } from "@/lib/server/coach-turn/leaves-out";
 import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
 import { reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
 import { waitingLogs } from "@/lib/coach/waiting-log";
@@ -37,7 +38,7 @@ import { abortMessage, listMarkCapNotice, OUT_OF_TIME_GROUNDING, sanitiseReply, 
 import { isOpenRouterModelId } from "@/lib/ai/models";
 import { mayProposeTaste, tasteChipsCard } from "@/lib/server/coach-taste";
 import type { TasteChipsProposal } from "@/lib/coach/taste-chips-card";
-import { NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
+import { LEAVE_OUT_PROFILE_ID, NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
 import { FOOD_PREFERENCE_PROFILE_ID, foodNamedFacet } from "@/lib/policy/profiles/food-preference-rule";
 import type { ProfileInstance } from "@/lib/policy/profiles/types";
 import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
@@ -72,7 +73,7 @@ export const CHECK_THE_CARD = "Check that the card has all you told me. What is 
 export const nothingToConfirm = (message: string): string =>
   `There is no new card to confirm. ${/\b(?:all?erg|intoleran|c(?:o)?eliac)/i.test(message) ? "Your own allergies belong in your food rules, and you can change them there." : "Tell me once more what you want to change."}`;
 /** Can what they wrote bring a card for a new food rule? */
-const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null || allergyNames(text).length > 0;
+const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null || allergyNames(text).length > 0 || leavesOut(text).length > 0;
 /** Does it bring one? That card has a Confirm of its own, and is no action. */
 export const proposes = async ({ profileInstances, profile }: Pick<TurnKit, "profileInstances" | "profile">, text: string): Promise<boolean> =>
   mayPropose(text) && validatedBlocks(await proposalBlock(profileInstances, profile?.avoid_allergens ?? [], text, () => "card").catch(() => null)).length > 0;
@@ -89,6 +90,9 @@ async function proposalBlock(instances: readonly ProfileInstance[], allergens: r
   if (told.length && !names.length && proposal?.id.startsWith("allergy_")) return null;
   // An empty place ("contains_ingredient:<name>") is no rule: saved, it would leave every food unchecked.
   const items = proposal?.items.filter((item) => !item.facet.includes("<")) ?? [];
+  // "I'm vegan, I don't eat eggs" gets the card of the diet. A goal or a taste of the same message waits.
+  const left = names.length ? [] : newLeavesOut(text, { profiles: instances.map((i) => i.profileId), foods: allergens });
+  if (left.length && (!proposal || !items.length || /^(?:goal|preference_aversion)$/.test(proposal.category))) return hydrate.hydrateLeaveOut(newId(), left);
   if (proposal && items.length) return hydrate.hydrateDietaryProfileProposal(newId(), { ...proposal, items });
   const pref = detectFoodPreference(text);
   if (!pref) return null;
@@ -297,7 +301,7 @@ export async function modelReply(
     foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
   });
   content = waitingText(honest(content, learned, { message: turn.question, acted: actions.length > 0, card: tasteCard, ruled }), actions);
-  if (!ruled && asked.profiles.includes(NAMED_ALLERGY_PROFILE_ID)) content = `${content.replace(BELONGS_IN_RULES, "").trim()}\n\n${CHECK_THE_CARD}`.trim();
+  if (!ruled && asked.profiles.some((id) => id === NAMED_ALLERGY_PROFILE_ID || id === LEAVE_OUT_PROFILE_ID)) content = `${content.replace(BELONGS_IN_RULES, "").trim()}\n\n${CHECK_THE_CARD}`.trim();
   const rules = state.rules !== undefined || !composed.length ? state.rules
     : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,
       now: turn.now, deadlineAt: turn.replyDeadlineAt, judge: async () => undefined, cards: composed })).rules;

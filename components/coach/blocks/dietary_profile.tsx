@@ -6,7 +6,7 @@ import { accountHandle } from "@/lib/device/account";
 import { confirmFoodPreference, confirmProfileInstance, type FacetConfirmation } from "@/lib/profile/instances-client";
 import { FOOD_PREFERENCE_PROFILE_ID } from "@/lib/policy/profiles/food-preference-rule";
 import { addAllergens } from "@/lib/constraints-client";
-import { isMedicalItem, itemLabel, NAMED_ALLERGEN_FACET, NAMED_ALLERGY_PROFILE_ID, needsOwnConfirmation } from "@/lib/policy/profiles/confirm-item";
+import { isMedicalItem, itemLabel, LEAVE_OUT_PROFILE_ID, NAMED_ALLERGEN_FACET, NAMED_ALLERGY_PROFILE_ID, needsOwnConfirmation } from "@/lib/policy/profiles/confirm-item";
 import type { DietaryProfileProposalBlockV1 } from "@/lib/coach/ui-blocks";
 const CAPTION = "text-tiny font-normal text-muted";
 export default function DietaryProfileProposalBlock({ block }: { block: DietaryProfileProposalBlockV1 }) {
@@ -15,7 +15,7 @@ export default function DietaryProfileProposalBlock({ block }: { block: DietaryP
   const [notOn, setNotOn] = useState<readonly string[]>([]);
   const feedback = useActionFeedback();
   // Allergies by name live with the allergens of the food rules.
-  const named = block.profileId === NAMED_ALLERGY_PROFILE_ID;
+  const named = block.profileId === NAMED_ALLERGY_PROFILE_ID, choice = block.profileId === LEAVE_OUT_PROFILE_ID;
   // A card of an old message can have a rule with an empty place ("contains_allergen:<name>"). Saved, it would leave every food unchecked.
   const items = block.items.filter((i) => !i.facet.includes("<"));
   const own = items.filter((i) => needsOwnConfirmation(block, i));
@@ -25,6 +25,7 @@ export default function DietaryProfileProposalBlock({ block }: { block: DietaryP
   async function write(confirmations: FacetConfirmation[]): Promise<string[]> {
     const item = block.items[0];
     if (named) { await addAllergens(confirmations.map((c) => c.facet.slice(NAMED_ALLERGEN_FACET.length)), { account: accountHandle() }); return []; }
+    if (choice) { await (await import("@/lib/profile/leave-out-client")).leaveOut(confirmations.map((c) => c.facet), accountHandle()); return []; }
     if (block.profileId === FOOD_PREFERENCE_PROFILE_ID && (item.strength === "prefer" || item.strength === "avoid")) {
       await confirmFoodPreference(accountHandle(), item.facet.replace(/^food_named:/, ""), item.strength); return [];
     }
@@ -77,7 +78,7 @@ export default function DietaryProfileProposalBlock({ block }: { block: DietaryP
         {notOn.length > 0 && <p className={`m-0 ${CAPTION}`}>{notOn.length === 1
           ? `Saved, but not on yet: ${itemLabel({ facet: notOn[0] })}. This rule needs dates, and the app cannot set them yet, so it blocks no food.`
           : `${notOn.length} rules are saved, but not on yet. They need dates, and the app cannot set them yet, so they block no food.`}</p>}
-        {done && notOn.length === 0 && <p className={`m-0 ${CAPTION}`}>{named ? "Added to your food rules. You can remove it in Foods › Avoids." : "Added to your profile."}</p>}
+        {done && notOn.length === 0 && <p className={`m-0 ${CAPTION}`}>{named || choice ? "Added to your food rules. You can remove it in Foods › Avoids." : "Added to your profile."}</p>}
       </div>
     </div>
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />

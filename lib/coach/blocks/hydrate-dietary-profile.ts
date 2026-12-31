@@ -1,7 +1,7 @@
 // Pure builders for dietary_profile_proposal UI blocks.
 import type { DietaryProfileProposalBlockV1 } from "@/lib/coach/ui-blocks";
 import type { ProfileSummary } from "@/lib/policy/profiles/catalog-summary";
-import { NAMED_ALLERGEN_FACET, NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
+import { INGREDIENT_FACET, LEAVE_OUT_PROFILE_ID, NAMED_ALLERGEN_FACET, NAMED_ALLERGY_PROFILE_ID } from "@/lib/policy/profiles/confirm-item";
 import { ruleLabel } from "@/lib/reference";
 import { FOOD_PREFERENCE_PROFILE_ID, foodNamedFacet, type FoodPreferenceStrength } from "@/lib/policy/profiles/food-preference-rule";
 
@@ -40,3 +40,15 @@ export function hydrateNamedAllergies(id: string, keys: readonly string[], unpro
     items: keys.map((key) => ({ facet: `${NAMED_ALLERGEN_FACET}${key}`, strength: "never", hardBasis: "allergy" })),
   };
 }
+
+/** "I don't eat pork or eggs": one card, and one tap for all of it. */
+export function hydrateLeaveOut(id: string, names: readonly string[]): DietaryProfileProposalBlockV1 {
+  const called = names.map((name) => name === "egg" ? "eggs" : ruleLabel(name).toLowerCase()), each = called.flatMap((name) => name === "pork" ? ["pork", "bacon", "ham"] : [name]);
+  return {
+    kind: "dietary_profile_proposal", v: 1, id, profileId: LEAVE_OUT_PROFILE_ID, label: `Leave out ${listed(called, "and")}`,
+    do: [`Show “Not verified” on food that I cannot check for ${listed(called, "or")}, and keep it out of your plan.`],
+    dont: [`Suggest food with ${listed(each, "or")}.`], requiresUserConfirmation: false,
+    items: names.map((name) => ({ facet: `${DIET_CHOICES.has(name) ? INGREDIENT_FACET : NAMED_ALLERGEN_FACET}${name}`, strength: "never", hardBasis: "user_rule" })),
+  };
+}
+const DIET_CHOICES: ReadonlySet<string> = new Set(["pork", "beef"]);
