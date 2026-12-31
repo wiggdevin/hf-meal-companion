@@ -53,7 +53,7 @@ export const logMeal: ActionSpec<{
     return "missing" in grounded ? clarify(...grounded.missing)
       : act((actionId) => ({ ...rawInput, title, ...(instead && isPlanSlot(rawInput.slot) ? { instead: true as const } : {}), actionId, flagged: flagged(grounded.items), items: grounded.items }));
   },
-  history: (a) => ` ${a.slot}${a.at ? ` at ${a.at}` : ""}${a.instead ? " in place of the plan" : ""} → ${a.items.map(itemLine).join(", ")}${a.confirm ? " (a card with Confirm: it is logged only if YOUR DAY has it, and then never log it again)" : ""}`,
+  history: (a) => ` ${a.slot}${a.at ? ` at ${a.at}` : ""}${a.instead ? " in place of the plan" : ""} → ${a.items.map(itemLine).join(", ")}${a.confirm ? ` (it waits on a card with Confirm: it is logged only if the entries of ${a.date} have it, so look there before you log it again)` : ""}`,
   card: {
     title: (a) => a.slot === "snack" ? `Logged a snack${a.at ? ` at ${a.at}` : ""}` : `Logged ${slotName(a.slot)}`,
     lines: (a) => a.items, macroItems: (a) => a.items,

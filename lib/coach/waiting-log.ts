@@ -23,22 +23,31 @@ function inOwnWords(log: LogAction, question: string, asked: Asked): LogAction {
 }
 
 /** "celiac-safe oats", "gluten-free oats": the rules judge the food, and nobody judges these words in its name. */
-const CLAIM = /(?:\p{L}+[- ])?(?<!\p{L})(?:free(?![- ]range)|safe|friendly|certified|approved|suitable|compliant|halal|kosher)(?!\p{L})/giu;
-const plain = (text: string) => text.toLowerCase().replace(/[-\s]+/g, " ");
-/** What they say of the food, and not what they ask: "Are they gluten-free?", "tell me if it is safe". */
-const stated = (question: string) => plain(question.replace(/\n+/g, ". ")).split(/[.!?;,]+/).map((part) => part.replace(/\b(?:if|whether)\b.*$/, ""))
-  .filter((part) => !/^\s*(?:(?:and|but|so) )?(?:are|is|was|were|do|does|did|am) /.test(part)).join(". ");
-const claims = (log: LogAction, said: string) => log.items.some((i) => (i.name.match(CLAIM) ?? []).map(plain).some((claim) => !/^(?:fat|cage) free$/.test(claim) && !said.includes(claim)));
+const CLAIM = /(?:\p{L}+ )?(?<!\p{L})(?:free(?! range)|safe|friendly|certified|approved|suitable|compliant)(?!\p{L})|(?<!\p{L})(?:halal|kosher|vegan|(?:no|without) gluten)(?!\p{L})/gu;
+const NO_RULE = /^(?:fat|sugar|cage) free$/;
+const plain = (text: string) => text.toLowerCase().replace(/[-\s]+/g, " ").replace(/(?<!\p{L})gf(?!\p{L})/gu, "gluten free").replace(/(?<=\p{L}{3})free(?!\p{L})/gu, " free");
+const ONLY_ASKS = /^ ?(?:(?:and|but|so) )?(?:are|is|was|were|does|do|what|which|how|why|(?:can|could|should|would) i)\b(?!.*\b(?:log|track|record)\b)/;
+/** The claim is in this text if it stands before the food: "gluten-free oats". "Are they gluten-free?", "not gluten-free" and "should I buy gluten-free ones?" are no words for what they ate. */
+function claimed(claim: string, food: readonly string[], text: string): boolean {
+  const parts = text.split(/[.!?;,\n]+/).map(plain).filter((part) => !ONLY_ASKS.test(part));
+  return parts.some((part) => part.split(claim).slice(1).some((after) => after.split(/ (?:and|or|but) /)[0].trim().split(" ").slice(0, 4).some((word) => food.includes(word))));
+}
+/** A claim that is not theirs. The names of their own foods are: "Log my usual breakfast" can bring "gluten-free bread". */
+const addsClaim = (log: LogAction, texts: readonly string[]) => log.items.some(({ name }) => {
+  const food = plain(name).replace(CLAIM, " ").split(/[^\p{L}]+/u).filter((word) => word.length > 2);
+  return (plain(name).match(CLAIM) ?? []).some((claim) => !NO_RULE.test(claim) && !texts.some((text) => claimed(claim, food, text)));
+});
 
 /**
  * None when the message tells of an illness, an allergy, a condition or a food rule that the rules do not have yet, when it names an allergen of
- * theirs that no food of the logs is marked for, when a food has a claim in its name that they did not write, or when the logs only correct
- * another entry. `others`: they asked for more, and that is not done.
+ * theirs that no food of the logs is marked for, when a food has a claim in its name that is not theirs, or when the logs only correct another
+ * entry. `others`: they asked for more, and that is not done.
  */
-export function waitingLogs(question: string, actions: readonly CoachAction[], allergens: readonly string[], asked: Asked): { logs: LogAction[]; others: boolean } {
-  const logs = actions.filter((a): a is LogAction => a.kind === "log_meal"), none = { logs: [], others: false }, said = stated(question);
-  if (!logs.length || tellsHealth(question) || foodRulesTold(question).length || actions.some((a) => CORRECTS.has(a.kind)) || logs.some((a) => claims(a, said))) return none;
+export function waitingLogs(question: string, actions: readonly CoachAction[], own: { allergens: readonly string[]; foods: readonly string[]; asked: Asked }): { logs: LogAction[]; others: boolean } {
+  const logs = actions.filter((a): a is LogAction => a.kind === "log_meal"), none = { logs: [], others: false };
+  if (!logs.length || tellsHealth(question) || foodRulesTold(question).length || actions.some((a) => CORRECTS.has(a.kind)) || logs.some((a) => addsClaim(a, [question, ...own.foods]))) return none;
   const marked = (key: string) => logs.some((a) => a.items.some((i) => i.verdict === "blocked" && namesOwnAllergen(i.name, [key])));
-  if (allergens.some((key) => namesOwnAllergen(question, [key]) && !marked(key))) return none;
-  return { logs: logs.map((a) => inOwnWords(a, question, asked)), others: actions.some((a) => a.kind !== "log_meal" && !REMINDERS.has(a.kind)) };
+  if (own.allergens.some((key) => namesOwnAllergen(question, [key]) && !marked(key))) return none;
+  return { logs: logs.map((a) => inOwnWords(a, question, own.asked)),
+    others: actions.some((a) => a.kind !== "log_meal" && !REMINDERS.has(a.kind)) || (logs.some((a) => a.note) && /\bnotes?\b/i.test(question)) };
 }

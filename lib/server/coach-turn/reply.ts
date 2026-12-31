@@ -162,7 +162,8 @@ export async function modelReply(
       const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
       content = ["Your food record is ready. I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
     } else if (turn.req.confirmsLogs && !clarifying && !blocks.some((b) => b.kind === "dietary_profile_proposal")) {
-      const { logs, others } = waitingLogs(turn.question, state.actions, profile?.avoid_allergens ?? [], { date: localDateIn(turn.clock.tz, new Date(turn.clock.now)), at: clockIn(turn.clock.now, turn.clock.tz) });
+      const { logs, others } = waitingLogs(turn.question, state.actions, { allergens: profile?.avoid_allergens ?? [], foods: accountFoodNames(env.context?.lists).names,
+        asked: { date: localDateIn(turn.clock.tz, new Date(turn.clock.now)), at: clockIn(turn.clock.now, turn.clock.tz) } });
       if (logs.length) {
         actions = logs; suggestions = [];
         content = [waitingLogMessage(checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })), logs.length, others), ...actionClarifications, ...logPolicyNotices].join(" ");

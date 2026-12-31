@@ -64,9 +64,7 @@ const LIST_KINDS: ReadonlySet<string> = new Set(LIST_MARK_KINDS);
 /** What an action marks or, when it waits for a tap, what it would set. */
 function targetsOf(a: CoachAction): string[] {
   if (LIST_KINDS.has(a.kind)) return [normalizeFoodName((a as { name: string }).name)];
-  // "Make it 200 g" after a log that still waits: one tap on each would log the same food twice. Oats at 08:00 and oats at 20:00 are two logs.
-  if (a.kind === "log_meal") return a.items.map((i) => `:log:${a.date}:${a.slot}:${a.at ?? ""}:${i.foodRefId}`);
-  if (!needsConfirmation(a) || mealsOf(a).length) return [];
+  if (!needsConfirmation(a) || mealsOf(a).length || a.kind === "log_meal") return [];
   const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
   return a.kind === "set_targets" ? (a.dayType === "both" ? ["training", "rest"] : [a.dayType]).flatMap((day) => fields.map((f) => `:${day}:${f}`)) : fields.map((f) => `:profile:${f}`);
 }
@@ -99,10 +97,15 @@ function withoutMeals(entries: ChatAction[], done: ChatAction): ChatAction[] {
     return { ...e, reason: [e.reason, `${places}: ${SAID}`].filter(Boolean).join(" "), action: a.kind === "plan_meals" ? { ...a, meals: a.meals.filter(kept) } : { ...a, dates: own.filter(kept).map((m) => m.date) } as CoachAction };
   });
 }
+/** "Make it 200 g" after a log that still waits: one tap on each would log the same food twice. Oats at 08:00 and oats at 20:00 are two logs. */
+function loggedAgain(a: Extract<CoachAction, { kind: "log_meal" }>, incoming: readonly CoachAction[]): boolean {
+  const foods = new Set(incoming.flatMap((b) => b.kind === "log_meal" && b.date === a.date && b.slot === a.slot && (!a.at || !b.at || a.at === b.at) ? b.items.map((i) => i.foodRefId) : []));
+  return a.items.every((i) => foods.has(i.foodRefId));
+}
 /** A newer one that waits too takes the place of an older one, when it sets all of it. Else the person would lose the rest: "2,300 on training days", then "2,000 on rest days". */
 const supersede = (entries: ChatAction[], incoming: readonly CoachAction[]): ChatAction[] => {
   const keys = (a: CoachAction) => [...targetsOf(a), ...mealsOf(a).map(mealKey)], now = new Set(incoming.filter((a) => !mealsOf(a).length || needsConfirmation(a)).flatMap(keys));
-  const replaced = (a: CoachAction) => { const own = keys(a); return own.length > 0 && own.every((k) => now.has(k)); };
+  const replaced = (a: CoachAction) => { const own = keys(a); return a.kind === "log_meal" ? loggedAgain(a, incoming) : own.length > 0 && own.every((k) => now.has(k)); };
   return entries.map((e): ChatAction => e.status === "proposed" && replaced(e.action) ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : e);
 };
 const patchAction = (state: ChatState, actionId: string, fn: (e: ChatAction) => ChatAction): ChatState => {

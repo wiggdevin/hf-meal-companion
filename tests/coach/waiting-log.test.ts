@@ -97,7 +97,7 @@ describe("which logs may wait", () => {
   const marked = (name: string) => [{ name, grams: 30, foodRefId: refId(7), verdict: "blocked" }];
   const act = (over: object = {}) => ({ actionId: "a1", flagged: [], ...DISH, items: DISH.items.map((i) => ({ ...i, foodRefId: refId(2), verdict: "unverified" })), ...over }) as unknown as CoachAction;
   const other = (kind: string) => ({ kind, actionId: "a2", flagged: [] }) as unknown as CoachAction;
-  const of = (question: string, actions: CoachAction[], allergens: string[] = []) => waitingLogs(question, actions, allergens, ASKED);
+  const of = (question: string, actions: CoachAction[], allergens: string[] = [], foods: string[] = []) => waitingLogs(question, actions, { allergens, foods, asked: ASKED });
 
   it.each([
     ["an allergy told now", "I'm allergic to sesame. Log overnight oats", [act()], []],
@@ -108,9 +108,6 @@ describe("which logs may wait", () => {
     ["a food rule told now", "Log overnight oats. My doctor said no dairy", [act()], []],
     ["a food that they leave out", "Log overnight oats. I can't have dairy", [act()], []],
     ["a claim in the name of a food", "Log my oats bowl", [act({ items: marked("celiac-safe oats") })], []],
-    ["a claim that they only ask about", "Log overnight oats. Are they gluten-free?", [act({ items: marked("gluten-free oats") })], []],
-    ["a claim that they ask about on the next line", "Log overnight oats\nare they gluten free", [act({ items: marked("gluten-free oats") })], []],
-    ["a claim that they ask about in the same sentence", "Log oats and tell me if they are gluten free", [act({ items: marked("gluten-free oats") })], []],
     ["a wrong entry that would stay beside it", "Not rice, it was oats", [other("delete_entry"), act()], []],
     ["no log", "Add oats to my list", [other("add_to_shopping_list")], []],
   ])("none for %s", (_what, question, actions, allergens) => expect(of(question, actions, allergens).logs).toEqual([]));
@@ -118,8 +115,18 @@ describe("which logs may wait", () => {
   it("one that marks the allergen that they named", () => {
     expect(of("Log peanut noodles", [act({ items: marked("peanut sauce") })], ["peanut", "dairy"]).logs).toHaveLength(1);
   });
-  it.each(["Log gluten-free oats", "Could you log gluten free oats for me?", "I had eggs, gluten-free oats and jam. Log it"])("one with a claim that is their own: %s", (question) => {
+  it.each(["Log overnight oats. Are they gluten-free?", "Log overnight oats\nare they gluten free", "Log oats and tell me if they are gluten free", "Log overnight oats. Should I buy gluten-free ones?",
+    "Log overnight oats, not gluten-free", "Log overnight oats. These aren't gluten free", "Can you log overnight oats and are they gluten-free?", "Log overnight oats. Are gluten-free oats better?", "Log overnight oats",
+  ])("none for a claim that they only ask about, deny or never made: %s", (question) => {
+    for (const name of ["Gluten-free oats", "GF oats", "glutenfree oats", "oats without gluten"]) expect(of(question, [act({ items: marked(name) })]).logs, name).toEqual([]);
+  });
+  it.each(["Log gluten-free oats", "Could you log gluten free oats for me?", "I had eggs, gluten-free oats and jam. Log it", "Do me a favor and log gluten-free rolled oats", "If possible log GF oats",
+    "Is it possible to log gluten-free oats?", "Did 40 g of gluten-free oats, log it"])("one with a claim that is their own: %s", (question) => {
     expect(of(question, [act({ items: marked("Gluten-free oats") })]).logs).toHaveLength(1);
+  });
+  it("one with a claim in the name of their own food", () => {
+    const bread = [act({ items: marked("gluten-free bread") })];
+    expect([of("Log my usual breakfast", bread, [], ["Schär gluten-free bread"]).logs.length, of("Log my usual breakfast", bread, [], ["Gluten-free oats", "Bread"]).logs.length]).toEqual([1, 0]);
   });
   it.each(["Log oats without milk", "Log a coffee, no sugar", "Log free-range eggs"])("one that leaves a food out of this meal: %s", (question) => {
     expect(of(question, [act({ items: marked("free-range eggs") })]).logs).toHaveLength(1);
@@ -131,6 +138,7 @@ describe("which logs may wait", () => {
     const [log] = of("Log overnight oats. Are they safe for celiacs?", [act({ title: "Celiac-safe overnight oats", note: "safe for celiacs" })]).logs;
     expect([log.title, log.note]).toEqual(["Rolled oats & milk", undefined]);
     expect(of("Log overnight oats", [act()]).logs[0].title).toBe("Overnight oats");
+    expect([of("Log overnight oats. Note: I felt full", [act({ note: "I felt full" })]).others, of("Log overnight oats", [act({ note: "Creamy" })]).others]).toEqual([true, false]);
   });
   it("keeps the time of the message for a log of today that has no time", () => {
     const asked = (over: object) => of("Log overnight oats", [act(over)]).logs[0].askedAt;
@@ -150,7 +158,7 @@ describe("the card on the phone", () => {
     expect([needsConfirmation(a), proposalTitle(a), proposalLines(a)]).toEqual([true, "Log meal 1: Overnight oats", ["Sun, Nov 15 at 08:00"]]);
     expect([needsConfirmation(plain), proposalTitle(plain), proposalLines(plain)]).toEqual([false, null, []]);
     expect([proposalLines(act({ at: undefined, slot: "snack", askedAt: "09:14" })), proposalLines(act({ instead: true }))[1]]).toEqual([["Sun, Nov 15 at 09:14"], "It takes the place of what is planned there."]);
-    expect([actionLine(a), actionLine(plain)].map((line) => line.includes("only if YOUR DAY has it"))).toEqual([true, false]);
+    expect([actionLine(a), actionLine(plain)].map((line) => line.includes("only if the entries of 2026-11-15 have it"))).toEqual([true, false]);
     expect((groundedCoachActionSchema.parse(a) as { confirm?: true }).confirm).toBe(true);
   });
   it("gives way to a newer log of the same foods for the same meal, and to no other", () => {
@@ -159,6 +167,8 @@ describe("the card on the phone", () => {
     expect(states(turnOf(first, 4, act({ confirm: undefined })))).toEqual(["dismissed", "pending"]);
     expect(states(turnOf(first, 4, act({ slot: "meal-2" })))).toEqual(["proposed", "proposed"]);
     expect(states(turnOf(first, 4, act({ at: "20:00", confirm: undefined })))).toEqual(["proposed", "pending"]);
+    expect(states(turnOf(first, 4, act({ at: undefined })))).toEqual(["dismissed", "proposed"]);
+    expect(states(turnOf(turnOf(initialChatState("t1"), 2, act({ at: undefined, askedAt: "09:14" })), 4, act({ at: "09:14", confirm: undefined })))).toEqual(["dismissed", "pending"]);
     expect(states(turnOf(first, 4, act({ items: [{ ...items[0], foodRefId: refId(3) }] })))).toEqual(["proposed", "proposed"]);
   });
 });
