@@ -34,7 +34,7 @@ async function open(change: () => void, ranking: () => ReturnType<typeof by>) {
 it("skips no post on the next page after a block", async () => {
   let all = [a1, b1, a2, b2, b3, b4];
   await open(() => { all = [b1, b2, b3, b4]; }, () => all);
-  await click("Report or block @ana");
+  await click("Hide, report or block @ana");
   await click("Block");
   await loadMore();
   await waitFor(() => expect(shown()).toEqual(["b1", "b2", "b3"]));

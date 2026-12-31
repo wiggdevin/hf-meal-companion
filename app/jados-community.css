@@ -103,7 +103,7 @@ html[data-ground="white"] .jados .communityRow .community-segment-btn:not([aria-
 
 .post-top-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 0 }
 .post-creator-pill { min-width: 0; max-width: calc(100% - 104px); padding: 4px 12px 4px 5px; gap: 8px }
-.post-creator-text { display: flex; flex-direction: column; min-width: 0 }
+.post-creator-text { display: flex; flex-direction: column; min-width: 0; text-align: left }
 .post-creator-text :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .post-creator-text b { font-size: 14px; line-height: 1.15; color: #fff }
 .post-creator-text small { font-size: 11px; line-height: 1.2; color: rgb(255 255 255 / 0.8) }
@@ -190,7 +190,7 @@ html[data-ground="white"] .jados .communityRow .community-segment-btn:not([aria-
 }
 .club-card-members-pill { font: 600 12px/1 var(--dash-mono, monospace); color: rgb(255 255 255 / 0.92) }
 .club-card-body { display: flex; flex-direction: column; gap: 10px; padding: 12px }
-.community-train-row { display: flex; align-items: center; justify-content: flex-end; padding: 0 14px 8px }
+.community-train-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; padding: 0 14px 8px }
 
 @media (prefers-reduced-motion: reduce) {
   .community-gate-cta, .jados .discover-chip, .jados .communityRow .community-segment-btn { transition: none }

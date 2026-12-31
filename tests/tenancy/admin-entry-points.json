@@ -745,5 +745,9 @@
   "lib/server/household/entitlements.ts": {
     "test": "tests/tenancy/admin-household-plan.test.ts",
     "via": "@/app/api/billing/household/route"
+  },
+  "lib/server/social-lists.ts": {
+    "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
+    "via": "@/app/api/social/blocks/route"
   }
 }

@@ -147,7 +147,7 @@ describe("ProfilePanel", () => {
       })),
     });
     render(<ProfilePanel me={makeMe()} circles={CIRCLES} onSaved={onSaved} onCircleToggled={vi.fn()} />);
-    const weightSwitch = screen.getByRole("switch", { name: "Share Weight milestone" });
+    const weightSwitch = screen.getByRole("switch", { name: "Share Weight trend" });
     fireEvent.click(weightSwitch);
     expect(weightSwitch.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("Lost 16 lbs since March")).toBeTruthy();
@@ -155,6 +155,20 @@ describe("ProfilePanel", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     const saveCall = fetchSpy.mock.calls.find(([u, init]) => String(u) === "/api/social/profile" && init?.method === "PUT");
     expect(JSON.parse(String(saveCall?.[1]?.body ?? "{}")).consents.weight_milestone).toBe(true);
+  });
+
+  it("does not offer the weight badge when a health answer turns it off", () => {
+    mockRoutes({});
+    render(<ProfilePanel me={makeMe({ weightBadgeOff: true })} circles={CIRCLES} onSaved={vi.fn()} onCircleToggled={vi.fn()} />);
+    expect(screen.getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["Share Est. avg meal cost", "Share Active streak"]);
+    cleanup();
+    // It was on before the answer, so it can still be switched off, and not on again.
+    render(<ProfilePanel me={makeMe({ weightBadgeOff: true, consents: { weight_milestone: true, avg_meal_cost: false, active_streak: false } })}
+      circles={CIRCLES} onSaved={vi.fn()} onCircleToggled={vi.fn()} />);
+    expect(screen.getByText("Your health answers turn this badge off. Nobody sees it.")).toBeTruthy();
+    const weight = screen.getByRole("switch", { name: "Share Weight trend" }) as HTMLButtonElement;
+    fireEvent.click(weight);
+    expect([weight.getAttribute("aria-checked"), weight.disabled]).toEqual(["false", true]);
   });
 
   it("flex chips: a save from a screen that still shows a chip on does not switch it on again", async () => {
@@ -168,7 +182,7 @@ describe("ProfilePanel", () => {
     const sent = () => fetchSpy.mock.calls.filter(([u, init]) => String(u) === "/api/social/profile" && init?.method === "PUT")
       .map(([, init]) => JSON.parse(String(init?.body)).consents);
     expect(sent()).toEqual([{ avg_meal_cost: false, active_streak: false }]);
-    const weightSwitch = screen.getByRole("switch", { name: "Share Weight milestone" });
+    const weightSwitch = screen.getByRole("switch", { name: "Share Weight trend" });
     expect(weightSwitch.getAttribute("aria-checked")).toBe("false");
     // Off and on again here is a choice made here, so it is sent, even where the screen already said on.
     for (let i = 0; i < 3; i++) fireEvent.click(weightSwitch);

@@ -5,6 +5,7 @@
 import { withoutListMarkConfirmations } from "@/lib/coach/list-mark-confirmation";
 import { capitalNames, foodsOfChoice, headingNames, maybeFoods, productsIn } from "@/lib/coach/card-answers";
 import { cardLines, longerNames, namesAround, namesNoFood, readText, spoken, spokenName, spokenNames, withoutHow, wordKey, wordKeys, type CardLine, type CardTexts } from "@/lib/coach/card-words";
+import { highFodmapIn, highFodmapName } from "@/lib/coach/diet-words";
 import { withoutLogConfirmations } from "@/lib/coach/log-confirmation";
 import { foodEvidenceFor } from "@/lib/coach/food-evidence";
 import { catalogFoodNames } from "@/lib/coach/food-names";
@@ -23,7 +24,9 @@ import { LANES } from "@/lib/ai/lanes";
 import { FACETS, type Facet } from "@/lib/foods/facet-vocabulary";
 import { namedAllergenHints, withCrustaceanAllowance } from "@/lib/policy/allergens";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
+import { dietChoiceFinding } from "@/lib/policy/diet-choices";
 import type { DietEvidence } from "@/lib/policy/diet-evidence";
+import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { isPregnant } from "@/lib/policy/pregnancy-tuna";
 import { activeHardRulesFor } from "@/lib/policy/profiles/account-rules";
 import { activeConfirmedHardMarks, type ProfileRuleSet } from "@/lib/policy/profiles/hard-rules";
@@ -39,13 +42,18 @@ const SLOT_WORDS = ["snack", "snacks", "breakfast", "brunch", "lunch", "dinner",
 type FacetFood = { foodRefId: string; catalogFoodRevisionId: number | null };
 type Settled<T> = { ok: true; value: T } | { ok: false };
 type Entry = EvidenceByName[string];
-type Mention = { name: string; entry: Entry; named: boolean; inProse: boolean; shopping?: boolean; ambiguous?: boolean };
+/** The confirmed rules of the profile, and the diet choices of the setup. */
+type AccountRules = ProfileRuleSet & { diet: readonly PolicyPreferenceFlag[] };
+/** `soundsHigh`: the word is the name of a high FODMAP food, and the sentence means another thing with it ("Apple Watch"). */
+type Mention = { name: string; entry: Entry; named: boolean; inProse: boolean; shopping?: boolean; ambiguous?: boolean; soundsHigh?: boolean };
 
 export type ReplyCheckPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   foodEvidence?: (userId: string, foods: readonly FacetFood[]) => Promise<ReadonlyMap<string, DietEvidence>>;
   profileRules?: (userId: string) => Promise<ProfileRuleSet | null>;
   hasAvoidFoods?: (userId: string) => Promise<boolean>;
+  /** The diet choices of the setup. */
+  dietFlags?: readonly PolicyPreferenceFlag[];
 };
 export type ReplyScanInput = {
   userId: string; text: string; named: readonly RawSuggestion[]; evidence: EvidenceByName;
@@ -61,9 +69,11 @@ export type ReplyScanInput = {
 export type ReplyFailure = { name: string; reason: string | null; offerEats?: true };
 export type ReplyScan = { hardRulesActive: boolean; complete: boolean; failing: ReplyFailure[] };
 
-export function replyCheckPorts(searchFoods: ReplyCheckPorts["searchFoods"], instances: readonly ProfileInstance[]): ReplyCheckPorts {
+export function replyCheckPorts(
+  searchFoods: ReplyCheckPorts["searchFoods"], instances: readonly ProfileInstance[], dietFlags: readonly PolicyPreferenceFlag[] = [],
+): ReplyCheckPorts {
   return {
-    searchFoods,
+    searchFoods, dietFlags,
     profileRules: async () => { const r = activeHardRulesFor(instances, new Date()); return r.items.length ? r : null; },
     foodEvidence: async (userId, foods) => {
       const { loadSuggestionEvidence, suggestionFoodIdentity } = await import("@/lib/coach/suggest-policy");
@@ -88,11 +98,12 @@ const settleBy = async <T>(work: Promise<T>, deadlineAt: number): Promise<Settle
   const res = await beforeDeadline(() => work.then((value): Settled<T> => ({ ok: true, value }), () => ({ ok: false as const })), deadlineAt);
   return res === LATE ? { ok: false } : res;
 };
+const namedEvidence = (name: string, ingredientsText: string | null | undefined, ev?: DietEvidence): DietEvidence => ({
+  ...ev, ingredientsText: ev?.ingredientsText ?? ingredientsText,
+  foodName: [name, ev?.foodName].filter(Boolean).join(", "), wholeFoodName: ev?.foodName ?? null,
+});
 const profileMarksFor = (rules: ProfileRuleSet, name: string, ingredientsText: string | null | undefined, ev?: DietEvidence) =>
-  activeConfirmedHardMarks(rules, {
-    ...ev, ingredientsText: ev?.ingredientsText ?? ingredientsText,
-    foodName: [name, ev?.foodName].filter(Boolean).join(", "), wholeFoodName: ev?.foodName ?? null,
-  });
+  activeConfirmedHardMarks(rules, namedEvidence(name, ingredientsText, ev));
 
 export const hasActiveHardRules = (p: ConstraintProfile): boolean =>
   p.avoid_allergens.length > 0 || p.avoid_food_ref_ids.length > 0 || p.banned_categories.length > 0
@@ -131,9 +142,10 @@ function heldMentions(input: ReplyScanInput, prose: string, failing: ReplyFailur
 }
 
 /** A name that is against the account's rules by itself: it names an allergen, or something that a rule leaves out. */
-const namesRuled = (name: string, profile: ConstraintProfile, rules: ProfileRuleSet | null): boolean =>
+const namesRuled = (name: string, profile: ConstraintProfile, rules: AccountRules | null): boolean =>
   namedAllergenHints(name, profile.avoid_allergens).some((key) => withCrustaceanAllowance(profile.avoid_allergens).includes(key))
-  || (rules !== null && profileMarksFor(rules, name, null).some((mark) => mark.outcome === "present"))
+  || (rules !== null && (profileMarksFor(rules, name, null).some((mark) => mark.outcome === "present") || !!dietChoiceFinding(rules.diet.filter((flag) => flag !== "low_fodmap"), { foodName: name })?.reason
+    || (rules.diet.includes("low_fodmap") && !!highFodmapName(name) && highFodmapIn(name).length > 0)))
   || checkItem({ foodRefId: null, name, grams: null, allergenTags: null, category: null, onEatsList: false, onAvoidList: false },
     profile, true).verdict === "blocked";
 
@@ -171,7 +183,7 @@ function avoidedIn(card: CardTexts, lines: readonly CardLine[], names: readonly 
  */
 async function cardMentions(
   input: ReplyScanInput, card: NonNullable<ReplyScanInput["card"]>, checked: readonly string[], ports: ReplyCheckPorts,
-  rules: ProfileRuleSet | null, failing: ReplyFailure[], deadlineAt: number,
+  rules: AccountRules | null, failing: ReplyFailure[], deadlineAt: number,
 ): Promise<{ mentions: Mention[]; complete: boolean }> {
   const ruled = [...card.said, ...card.joined, ...card.planned].flatMap((text) => readText(text).clauses).find((said) => namesRuled(said, input.profile, rules));
   if (ruled !== undefined) { failing.push({ name: ruled, reason: null }); return { mentions: [], complete: true }; }
@@ -280,12 +292,14 @@ async function resolveByCatalog(started: CatalogSearch, input: ReplyScanInput, h
   return { mentions, complete };
 }
 
-function judge(m: Mention, profile: ConstraintProfile, legacyActive: boolean, rules: ProfileRuleSet | null, ev?: DietEvidence): ReplyFailure | null {
+function judge(m: Mention, profile: ConstraintProfile, legacyActive: boolean, rules: AccountRules | null, ev?: DietEvidence): ReplyFailure | null {
   if (rules) {
     const marks = profileMarksFor(rules, m.name, m.entry.ingredientsText, ev);
     const hit = marks.find((mark) => mark.outcome === "present");
     if (hit) return { name: m.name, reason: `rule:${hit.facet}` };
-    if ((!m.shopping || m.ambiguous) && marks.some((mark) => mark.outcome === "unknown")) return { name: m.name, reason: null };
+    const choice = dietChoiceFinding(m.soundsHigh ? rules.diet.filter((flag) => flag !== "low_fodmap") : rules.diet, { ...namedEvidence(m.name, m.entry.ingredientsText, ev), category: ev?.category ?? m.entry.category });
+    if (choice?.reason) return { name: m.name, reason: choice.reason };
+    if ((!m.shopping || m.ambiguous) && (choice || marks.some((mark) => mark.outcome === "unknown"))) return { name: m.name, reason: null };
   }
   const v = checkItem({ ...m.entry, name: m.name, grams: null }, profile);
   if (v.verdict === "blocked") return !m.named || m.inProse ? { name: m.name, reason: v.reason } : null;
@@ -307,13 +321,13 @@ async function resolveLoggedIdentities(input: ReplyScanInput, deadlineAt: number
 
 async function judgeAll(
   input: ReplyScanInput, ports: ReplyCheckPorts, found: { mentions: readonly Mention[]; complete: boolean }, failing: ReplyFailure[],
-  legacyActive: boolean, rules: ProfileRuleSet | null, deadlineAt: number,
+  legacyActive: boolean, rules: AccountRules | null, deadlineAt: number,
 ): Promise<ReplyScan> {
   const { mentions, complete } = found;
   let evidence = new Map<string, DietEvidence>();
   const foods = rules ? mentions.flatMap(({ entry }) => entry.foodRefId === null ? []
     : [{ foodRefId: entry.foodRefId, catalogFoodRevisionId: entry.catalogFoodRevisionId ?? null }]) : [];
-  if (rules && foods.length && ports.foodEvidence && rules.items.some((r) => FACET_SET.has(r.facet as Facet))) {
+  if (rules && foods.length && ports.foodEvidence && (rules.diet.length || rules.items.some((r) => FACET_SET.has(r.facet as Facet)))) {
     const read = await settleBy(ports.foodEvidence(input.userId, foods), deadlineAt);
     if (!read.ok) return { hardRulesActive: true, complete: false, failing };
     evidence = new Map(read.value);
@@ -326,12 +340,23 @@ async function judgeAll(
   return { hardRulesActive: true, complete, failing };
 }
 
+/** What low FODMAP leaves out by its name, also without a hit in the catalog. Marks the swept words that the text uses for another thing. */
+function readHighFodmap(text: string, shopping: readonly string[], mentions: readonly Mention[]): ReplyFailure[] {
+  const swept = mentions.filter((m) => !m.shopping && highFodmapName(m.name)), read = highFodmapIn(text);
+  const means = (said: string, m: Mention) => said.split(" ").some((word) => namesAny(word, new Set(normalizeFoodText(m.name).split(/[ -]/))));
+  for (const m of swept) m.soundsHigh = !read.some(({ name }) => means(name, m));
+  // One food has one name in the answer: "Onion", and not "Onion" and "Onions".
+  return [...read.map(({ name, reason }) => ({ name: swept.find((m) => means(name, m))?.name ?? name, reason })),
+    ...shopping.flatMap((name) => { const reason = highFodmapName(name); return reason ? [{ name, reason }] : []; })];
+}
+
 async function scan(input: ReplyScanInput, said: string, ports: ReplyCheckPorts, deadlineAt: number): Promise<ReplyScan> {
   let legacyActive = hasActiveHardRules(input.profile);
   const rulesRead = ports.profileRules ? await settleBy(ports.profileRules(input.userId), deadlineAt) : { ok: true as const, value: null };
   const incomplete: ReplyScan = { hardRulesActive: true, complete: false, failing: [] };
   if (!rulesRead.ok) return incomplete; // Fail safe: unreadable profile rules cannot prove none exist.
-  const rules = rulesRead.value?.items.length ? rulesRead.value : null;
+  const stored = rulesRead.value?.items.length ? rulesRead.value : null, diet = ports.dietFlags ?? [];
+  const rules: AccountRules | null = stored || diet.length ? { ...(stored ?? { items: [], asOf: new Date() }), diet } : null;
   if (!legacyActive && !rules && !input.named.length && !shoppingItemNames([...(input.actions ?? []), ...(input.pendingActions ?? [])]).length
     && /^(?:hi|hello|thanks|thank you|ok|okay|got it)[.!]?\s*$/i.test(input.text.trim())) {
     return { hardRulesActive: false, complete: true, failing: [] };
@@ -346,7 +371,9 @@ async function scan(input: ReplyScanInput, said: string, ports: ReplyCheckPorts,
   if (input.card && (legacyActive || rules || hasAvoid())) {
     const held = heldMentions(input, normalizeFoodText(input.card.said.join("\n")), failing);
     const found = await cardMentions(input, input.card, held.map((m) => m.name), ports, rules, failing, deadlineAt);
-    return judgeAll(input, ports, { ...found, mentions: [...held, ...found.mentions] }, failing, legacyActive || hasAvoid(), rules, deadlineAt);
+    const mentions = [...held, ...found.mentions], { said, joined, planned } = input.card;
+    if (rules?.diet.includes("low_fodmap")) failing.push(...readHighFodmap([...said, ...joined, ...planned].join("\n"), [], mentions));
+    return judgeAll(input, ports, { ...found, mentions }, failing, legacyActive || hasAvoid(), rules, deadlineAt);
   }
   const cache = new Map<string, Promise<Settled<FoodHit[]>>>();
   let searching = legacyActive || rules || hasAvoid() ? startCatalogSearch(input, ports, deadlineAt, cache) : null;
@@ -366,10 +393,11 @@ async function scan(input: ReplyScanInput, said: string, ports: ReplyCheckPorts,
   const advised = { ...input, named: input.named.filter((s) => !mirrorsLog(s)) };
   const held = heldMentions(advised, prose, failing);
   const live = await resolveByCatalog(searching, advised, held, failing);
+  if (rules?.diet.includes("low_fodmap")) failing.push(...readHighFodmap(input.text, searching.shopping, live.mentions));
   return judgeAll(input, ports, { ...live, mentions: [...held, ...live.mentions] }, failing, legacyActive, rules, deadlineAt);
 }
 
-function markOfferable(failing: ReplyFailure[], mentions: readonly Mention[], profile: ConstraintProfile, rules: ProfileRuleSet | null) {
+function markOfferable(failing: ReplyFailure[], mentions: readonly Mention[], profile: ConstraintProfile, rules: AccountRules | null) {
   const unchecked = (f: ReplyFailure) => f.reason === null || f.reason === "unchecked_id";
   const against = new Set([...failing.filter((f) => !unchecked(f)).map((f) => normalizeFoodText(f.name)),
     ...mentions.filter((m) => m.entry.onAvoidList).map((m) => normalizeFoodText(m.name))]);
@@ -402,7 +430,7 @@ export async function checkReplyLive(input: ReplyCheckInput, scanned: Promise<Re
   const seen = new Set(base.textChecks.map((c) => c.name));
   const extra: CoachSuggestion[] = failures.filter((f) => !seen.has(f.name)).map((f) => ({
     foodRefId: null, name: f.name, grams: null, reason: f.reason, verdict: "blocked" as const }));
-  const ruleHits = new Map(failures.flatMap((f) => f.reason?.startsWith("rule:") ? [[normalizeFoodText(f.name), f.reason] as const] : []));
+  const ruleHits = new Map(failures.flatMap((f) => f.reason && /^(?:rule|category|facet):/.test(f.reason) ? [[normalizeFoodText(f.name), f.reason] as const] : []));
   const suggestions = base.suggestions.flatMap((s): CoachSuggestion[] => {
     if (s.verdict === "blocked") return [s];
     const rule = ruleHits.get(normalizeFoodText(s.name));

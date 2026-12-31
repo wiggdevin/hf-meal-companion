@@ -324,6 +324,16 @@
   {
     "ok": true,
     "data": {
+      "kind": "set_meal_count",
+      "count": 5
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
       "kind": "change_shopping_list",
       "wishes": [
         {
@@ -691,6 +701,18 @@
         }
       ]
     }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
   },
   {
     "ok": false

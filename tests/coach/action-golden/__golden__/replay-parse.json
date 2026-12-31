@@ -879,6 +879,15 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a48",
+      "flagged": [],
+      "kind": "set_meal_count",
+      "count": 5
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

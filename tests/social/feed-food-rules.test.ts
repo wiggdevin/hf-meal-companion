@@ -22,9 +22,9 @@ const meal = (n: number, title: string, names: string[] | null, extra: Row = {})
   id: id(n), author_profile_id: AUTHOR_PROF, kind: "recipe", caption: "Weeknight bowl", meal_cost_cents: null,
   recipe_payload: { title, ...(names ? { ingredients: names.map((name) => ({ name, grams: 100 })) } : {}) }, ...extra,
 });
-async function marks(user: string): Promise<Record<string, SocialPostView["ruleCheck"]>> {
+async function marks(user: string, query = ""): Promise<Record<string, SocialPostView["ruleCheck"]>> {
   state.user = user;
-  const res = await feedRoute.GET(req("http://localhost/api/social/feed"));
+  const res = await feedRoute.GET(req(`http://localhost/api/social/feed${query}`));
   expect(res.status).toBe(200);
   const { items } = await res.json() as { items: SocialPostView[] };
   return Object.fromEntries(items.map((p) => [p.id, p.ruleCheck]));
@@ -52,6 +52,12 @@ describe("food rules on the meals of the feed", () => {
     const found = await marks(PEANUT);
     expect(found[id(1)]).toEqual({ level: "breaks", text: "Breaks your food rules: Peanut butter (has peanut)." });
     expect(found[id(2)]).toEqual({ level: "breaks", text: "Breaks your food rules: Tomatoes, red, ripe, raw (on your Avoid list)." });
+  });
+
+  it("marks a meal in the list of saved posts too", async () => {
+    meal(1, "Satay bowl", ["Chicken breast", "Peanut butter"]);
+    state.db!.tables["social.post_reactions"].push({ post_id: id(1), viewer_profile_id: PEANUT_PROF, kind: "save_recipe", created_at: "2026-12-13T10:00:00.000Z" });
+    expect((await marks(PEANUT, "?list=saved"))[id(1)]?.level).toBe("breaks");
   });
 
   it("says that a meal fits only when every ingredient is allowed by name", async () => {

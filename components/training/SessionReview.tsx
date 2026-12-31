@@ -8,6 +8,7 @@ import Disclosure, { DisclosurePanel } from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { rememberTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
 import { dayText, distanceText, fromMetres, kindText, lengthText, loadText, repsText, setText, sideText, timeInput, timeText,
   titleText, UNKNOWN } from "@/lib/training/figures";
@@ -278,7 +279,7 @@ function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
       const next = action === "link"
         ? await linkWatchImport(h, session.id, item.id, reqId) : await unlinkWatchImport(h, session.id, item.id, reqId);
       if (!isCurrent(h)) return;
-      writes.current += 1; pendingReq.current = null;
+      writes.current += 1; pendingReq.current = null; window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); // The workout is this session's now, or one of its own again.
       flushSync(() => { setLoadError(null); setState({ linked: next.linked, candidates: next.candidates }); if (action === "link") setOpen(false); });
       focusAfter(pressed, place.current?.querySelector("button"));
     } catch (e) {

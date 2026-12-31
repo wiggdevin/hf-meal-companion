@@ -958,6 +958,23 @@
         }
       ],
       "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "set_meal_count",
+          "count": 5,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"
+      ]
     }
   ],
   "batch": {
@@ -1679,6 +1696,12 @@
         ],
         "actionId": "g42",
         "flagged": []
+      },
+      {
+        "kind": "set_meal_count",
+        "count": 5,
+        "actionId": "g43",
+        "flagged": []
       }
     ],
     "clarifications": [
@@ -1699,7 +1722,8 @@
       "I left out Meal 4 on Sat, Sep 19: I found no clear match with full nutrition facts for mystery.",
       "I could not read \"got it\", so I left that out.",
       "I could not find butter on your shopping list.",
-      "Rice is on the list for the meals that you planned, so I did not remove it. I can tick it off."
+      "Rice is on the list for the meals that you planned, so I did not remove it. I can tick it off.",
+      "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"
     ]
   },
   "noEntries": {

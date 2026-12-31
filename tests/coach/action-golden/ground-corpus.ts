@@ -78,4 +78,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "change_shopping_list", wishes: [{ does: "tick", name: "milk" }, { does: "remove", name: "rice" }, { does: "tick", name: "butter" }], unread: ["got it"] },
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 3] },
   { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [1, 3], entryId: STRETCH.id }, { kind: "delete_reminder", ids: [STRETCH.id, STRETCH.id, "3f1b1a2c-0000-4000-8000-000000000778"] },
+  { kind: "set_meal_count", count: 5 }, { kind: "set_meal_count", count: 7 },
 ] as CoachActionInput[];
