@@ -14,7 +14,7 @@ export default function HistoryBody({ about, records, weeks, days }: TrainingHis
     {records.length > 0 && <section aria-label="Records"><h3 className={H3_CLS}>Records</h3><Rows rows={records} /></section>}
     {weeks && range && <Stack gap={2}><TraceSvg width={WIDTH} height={HEIGHT} label={weeks.text}
       paths={linePaths(weeks.points, plotBox(WIDTH, HEIGHT, { top: 4, bottom: 4 }), ...range, Infinity)} /><Aside>{weeks.text}</Aside></Stack>}
-    {days.length > 0 && <section aria-label="Every day"><h3 className={H3_CLS}>By date</h3><Rows rows={days.slice(0, SHOWN)} />
+    {days.length > 0 && <section aria-label="By date"><h3 className={H3_CLS}>By date</h3><Rows rows={days.slice(0, SHOWN)} />
       {days.length > SHOWN && <Disclosure title={`${days.length - SHOWN} earlier`} variant="row" keepMounted={false}><Rows rows={days.slice(SHOWN)} /></Disclosure>}</section>}
   </Stack>;
 }
