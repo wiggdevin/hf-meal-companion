@@ -1,5 +1,5 @@
 // The coach looks up the shopping list and the pantry, for the signed-in person only.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeExecutors } from "@/lib/coach/executors";
 import { buildSystemPrompt } from "@/lib/coach/prompt";
 import { shoppingReport } from "@/lib/coach/shopping-report";
@@ -14,7 +14,8 @@ vi.mock("@/lib/server/shopping-rule-marks", () => ({ markShoppingItems: async (_
   items.map((i) => ({ ...i, ruleMark: i.name === "Peanut butter" ? { verdict: "blocked", reason: "Peanut butter contains peanut." } : null })) }));
 const { shopLinesNow, shoppingNow, SHOPPING_OFF } = await import("@/lib/server/coach-shopping");
 const { defaultPorts } = await import("@/lib/server/coach-ports");
-beforeEach(() => { access.on = true; });
+beforeEach(() => { access.on = true; vi.useFakeTimers({ now: new Date("2026-10-12T17:00:00Z"), toFake: ["Date"] }); });
+afterEach(() => { vi.useRealTimers(); });
 
 const CLOCK = { tz: "America/Chicago", today: "2026-10-12" };
 const period = (id: string, user_id: string, start_date: string, end_date: string, over: Row = {}): Row => ({ id, user_id, start_date, end_date, timezone: "UTC", people: 1, meal_people: null, meal_coverage: [],
@@ -22,7 +23,7 @@ const period = (id: string, user_id: string, start_date: string, end_date: strin
   updated_at: "2026-10-01T00:00:00Z", plan_revision: 1, rev: 1, deleted_at: null, ...over });
 const line = (id: string, user_id: string, period_id: string, name: string, over: Row = {}): Row => ({ id, user_id, period_id, origin: "manual", name, identity: null, category: "manual", need_grams: null, confirmed_stock_grams: null,
   buy_grams: null, package_grams: null, purchase_conversion_status: "unknown", sources: [], pinned: false, checked: false, note: "for the party", rev: 1, deleted_at: null, ...over });
-const food = (id: string, user_id: string, name: string, confirmed_grams: number | null, confirmed_at: string): Row => ({ id, user_id, name, identity: null, confirmed_grams, confirmed_at, rev: 1, source: "manual", deleted_at: null });
+const food = (id: string, user_id: string, name: string, confirmed_grams: number | null, confirmed_at: string): Row => ({ id, user_id, name, identity: { foodRefId: null, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: name.toLowerCase() }, confirmed_grams, confirmed_at, rev: 1, source: "manual", deleted_at: null });
 const window = (id: string, line_id: string, window_start_date: string, window_end_date: string, need_grams: number, checked: boolean): Row => ({ id, user_id: "a", period_id: "p1", line_id, window_start_date, window_end_date,
   need_grams, confirmed_stock_grams: 0, buy_grams: null, checked, note: null, rev: 1, deleted_at: null });
 const tables = (over: Record<string, Row[]> = {}): Record<string, Row[]> => ({
@@ -42,8 +43,12 @@ describe("get_shopping", () => {
       list: { name: "Big shop", from: "2026-10-12", to: "2026-10-18", budget: "80 USD",
         to_buy: [{ item: "Eggs", buy_grams: 600 }, { item: "Peanut butter", rule_mark: "Peanut butter contains peanut." }], ticked_off: [{ item: "Oat milk" }], covered_at_home: [{ item: "Rice" }] },
       later_lists: [{ name: "List for 19–25 Oct", from: "2026-10-19", to: "2026-10-25" }],
-      pantry: [{ item: "Rice", grams: 900, checked_on: "2026-10-10" }, { item: "Oats", checked_on: "2026-09-20", may_be_used_up: true }],
+      pantry: [{ item: "Oats", checked_on: "2026-09-20", may_be_used_up: true }, { item: "Rice", grams: 900, checked_on: "2026-10-10" }],
     });
+  });
+  it("knows a food at home that was only ticked on a list", async () => {
+    const ticked = line("l2", "a", "p1", "Oat milk", { checked: true, need_grams: 1000, checked_at: "2026-10-12T15:00:00Z", updated_at: "2026-10-12T15:00:00Z" });
+    expect(await read({ shopping_lines: [ticked], shopping_pantry: [] })).toMatchObject({ pantry: [{ item: "Oat milk", grams: 1000, bought_on: "2026-10-12" }] });
   });
   it("shows the next list when none covers today, and says when there is no list", async () => {
     const [next, , past] = tables().shopping_periods;
@@ -112,7 +117,7 @@ describe("a list that the food check holds back", () => {
   const LIST = `Still to buy: Eggs (600 g) and Peanut butter. Peanut butter contains peanut. ${NAMES}`;
   it("is told in the app's own words, with the reason of each marked food", async () => {
     expect(await answer("What is on my shopping list?", SAID)).toBe(LIST);
-    expect(await answer("What's in my pantry?", "At home you have peanuts and rice.")).toBe(`At home: Rice (900 g) and Oats. I could not check Rice against your food rules. ${NAMES.replace("the names", "the other names")}`);
+    expect(await answer("What's in my pantry?", "At home you have peanuts and rice.")).toBe(`At home: Oats and Rice (900 g). I could not check Rice against your food rules. ${NAMES.replace("the names", "the other names")}`);
     expect(await answer("What is on my shopping list?", SAID, { shopping_periods: [] }), "no list").not.toContain("Still to buy");
   });
   it("keeps the reason that the check found by itself", async () => {
@@ -142,7 +147,7 @@ describe("a list that the food check holds back", () => {
       "What on my list is ok for my son?", "What has the most protein at home?", "What do I have at home without peanuts?", "What's on my list that I can eat?", "Tell me what is safe on my list", "What is on my list and safe for me?"]) {
       expect(await answer(ask, "The satay sauce and the peanut butter.", over), ask).not.toMatch(/Still to buy|At home:/);
     }
-    expect(await answer("What do I have at home?", "The satay sauce and the peanut butter.", over)).toBe(`At home: Satay sauce and Peanut butter. Peanut butter contains peanut. ${NAMES}`);
+    expect(await answer("What do I have at home?", "The satay sauce and the peanut butter.", over)).toBe(`At home: Peanut butter and Satay sauce. Peanut butter contains peanut. ${NAMES}`);
   });
   it("knows the plain ways to ask for it", () => {
     const read = { list: { to_buy: [{ item: "Eggs" }] }, pantry: [{ item: "Rice" }] };

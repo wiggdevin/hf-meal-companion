@@ -7,6 +7,7 @@ import { GUT_CARD_ABSENT, GUT_CARD_TAP } from "@/lib/coach/actions/log-gut";
 import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
 import { promisesCard } from "@/lib/coach/actions/confirm";
+import { listLast } from "@/lib/coach/actions/build-shopping-list";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
 import { chainWorkouts } from "@/lib/coach/actions/log-workout";
 import { marksFirst } from "@/lib/coach/actions/mark-eaten";
@@ -42,17 +43,18 @@ import { claimsPlanChange, hasWorkout, mayMeanThePlan } from "@/lib/server/coach
 import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
 import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, withoutBuying } from "@/lib/server/coach-turn/buy-claim";
 import { proposes } from "@/lib/server/coach-turn/reply";
+import { withoutEarlyList } from "@/lib/server/coach-turn/early-list";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 /** Not "the action in `actions`" alone: that asks for a mark on their own Avoid list where somebody else has the allergy. */
 const NO_CARD_CORRECTION = "SYSTEM: Your reply says to tap Confirm, but no card with that button comes with it. If they asked for a change of their own, reply again with the action in `actions`. If not, reply again without a word about a card. The allergy of somebody else is no rule of theirs.";
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
 /** What stopped one of these is always said: the words of a reply can claim them in more ways than a list of verbs holds. */
-const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_meal_count", "note_meal", "change_shopping_list"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
+const SAID = new Set(["log_workout", "correct_amount", "remove_logged_food", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_meal_count", "note_meal", "change_shopping_list", "build_shopping_list", "change_kitchen", "set_day_type"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
 /** A week can lose some of its meals, and that is said too. */
 const wishes = (actions: readonly { kind: string; meals?: unknown; left?: unknown }[]) => actions.filter(mustSay)
   .reduce((n, { meals, left }) => n + (Array.isArray(meals) ? meals.length + (Array.isArray(left) ? left.length : 0) : 1), 0);
-const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string, plan: OpenTurn["req"]["trainingPlan"]) => marksFirst(countFirst(chainWorkouts(joinChanges(joinMoves(joinMeals(actions, today), plan)), today)));
+const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string, plan: OpenTurn["req"]["trainingPlan"]) => listLast(marksFirst(countFirst(chainWorkouts(joinChanges(joinMoves(joinMeals(actions, today), plan)), today))));
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(
@@ -138,6 +140,7 @@ export async function settleFinalStep(
       workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),
       shopLines: async (uid) => (await import("@/lib/server/coach-shopping")).shopLinesNow(client, uid, kit.blocks.today),
+      kitchen: async (uid, typed) => (await import("@/lib/server/coach-shopping")).kitchenNow(client, uid, typed),
       plannedMeal: async (uid, date, slot) => {
         const day = context?.day.date === date ? context.day : await (await import("@/lib/server/day-context")).buildDayContext(admin, uid, date, turn.clock.tz);
         return (await import("@/lib/server/planned-meal")).plannedMealOf(day, req.shownDay, slot);
@@ -170,7 +173,8 @@ export async function settleFinalStep(
   const skips = gateSkips({ actions: policy.actions, userText: turn.question, lastCoachMessage: env.lastCoachMessage ?? null,
     previewedThisTurn: state.toolCalls.some((c) => c.name === "preview_skip") });
   const series = markSeries(skips.actions, kit.blocks.today, context?.day.date === kit.blocks.today ? context.day.slots.flatMap((s) => (s.state === "eaten" ? [s.slot] : [])) : []);
-  state.actions = series.actions;
+  const list = withoutEarlyList(series.actions);
+  state.actions = list.actions;
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,
     amounts: (text) => withLoggedAmounts(text, pendingActions, policy.actions),
     items: logItemsOf(policy.actions, context), mealTitles: plannedMealTitles(policy.actions),
@@ -179,7 +183,7 @@ export async function settleFinalStep(
   state.recipeRefusals = policy.recipeRefusals;
   state.actionClarifications = [
     ...grounded.clarifications.map((l) => l === GUT_CARD_TAP && !gutCardShown ? GUT_CARD_ABSENT : l),
-    ...series.said, ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
+    ...series.said, ...list.said, ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
   ];
   const reply = sanitiseReply(finalStep.text), actions = state.actions;
   const claimsAnyWrite = claimsSkip(reply) || claimsAction(reply) || claimsListMark(reply);

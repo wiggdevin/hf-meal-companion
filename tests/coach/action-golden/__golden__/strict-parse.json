@@ -350,6 +350,21 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "change_kitchen",
+      "wishes": [
+        {
+          "does": "gone",
+          "name": "milk"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -360,6 +375,21 @@
       "time": "08:00",
       "date": "2026-09-18"
     }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": [
+        {
+          "name": "eggs"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
   },
   {
     "ok": false
@@ -547,6 +577,39 @@
     "data": {
       "kind": "remove_from_eats",
       "name": "salmon"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "build_shopping_list"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "build_shopping_list"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "build_shopping_list"
     }
   },
   {
@@ -788,6 +851,29 @@
   },
   {
     "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": []
+    }
   },
   {
     "ok": false
