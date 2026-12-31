@@ -45,15 +45,16 @@ export const draftOf = (set: Figures & { exercise: string }, fallbackUnit: Weigh
   exercise: set.exercise, load: set.load === null ? "" : str(Math.abs(set.load)), unit: set.unit ?? fallbackUnit,
   reps: str(set.reps), rpe: str(set.rpe), side: set.side,
   kind: !set.bodyweight ? "weight" : set.load !== null && set.load < 0 ? "assisted" : "bodyweight", });
-export const nextDraft = (h: TrainingStore["h"], session: TrainingSession, exercise: string, unit: WeightUnit): SetDraft => {
+/** In a timed circuit (`timed`) the clock moves on and not the set, so a movement asks for its sides there only when one is picked by hand. */
+export const nextDraft = (h: TrainingStore["h"], session: TrainingSession, exercise: string, unit: WeightUnit, timed = false): SetDraft => {
   const last = liveSets(session).findLast((s) => exerciseKey(s.exercise) === exerciseKey(exercise));
   const next: SetDraft = last ? { ...draftOf(last, unit), rpe: "" } : { exercise, load: "", unit, reps: "", rpe: "", side: null, kind: "weight" };
-  const sides = isOneSided(exercise) && !readNoSides(h, exerciseKey(exercise));
+  const split = isOneSided(exercise) && !timed, sides = split && !readNoSides(h, exerciseKey(exercise));
   // Nothing recorded yet, also where a routine put the exercise there: the library says how it is done.
   if (!last || (!last.done && last.side === null && last.load === null && last.reps === null)) {
     return { ...next, side: sides ? "left" : null, kind: isBodyweightMove(exercise) ? "bodyweight" : next.kind };
   }
-  return isOneSided(exercise) ? { ...next, side: sides ? afterSet(next).side : null } : next;
+  return split ? { ...next, side: sides ? afterSet(next).side : null } : next;
 };
 /** Whether the set is the first of two sides that belong together: the other side follows at once. */
 export function isFirstSide(session: TrainingSession, { exercise, side }: Pick<TrainingSet, "exercise" | "side">): boolean {

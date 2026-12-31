@@ -373,6 +373,15 @@ describe("LiveLift with a plan", () => {
       await seedSession("lift", () => [title, { type: "set_add" as const, setId: crypto.randomUUID(), exercise, fields: { bodyweight: true } }]);
       await openTrain(); await sees(words); await tap(name); expect([inputVal("Reps"), added && inputVal("Added weight (optional)")]).toEqual([asked, added]);
     });
+  it("a timed circuit asks for no side, so three rounds are three sets, and a side picked by hand still works", async () => {
+    const doc = buildProgramFromTemplate("express-25", { today: "2026-12-22", equipment: "bodyweight" })!, day = doc.days.find((d) => d.exercises.includes("Reverse lunge"))!;
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
+    await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: day.name } }, { type: "set_add" as const, setId: crypto.randomUUID(), exercise: "Reverse lunge" }]);
+    await openTrain(); await screen.findByRole("heading", { name: "Reverse lunge" }); type("Reps", "12");
+    for (let n = 1; n <= 3; n += 1) { clock(n); await tap(`Complete set ${n}`); await button(`Complete set ${n + 1}`); }
+    expect((await sets()).map((s) => s.side)).toEqual([null, null, null]);
+    await tap("Bodyweight, sides and rest"); await tap("Left"); await button("Complete set 1, left");
+  });
   it("the timer of an exercise that is over is ready again for the next one", async () => {
     const doc = buildProgramFromTemplate("express-25", { today: "2026-12-22" })!, day = doc.days.find((d) => d.guide.mode === "interval")!;
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));

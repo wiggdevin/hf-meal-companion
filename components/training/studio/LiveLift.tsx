@@ -50,12 +50,12 @@ function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraf
 export default function LiveLift({ store: base, session, planDate = null, onFinished, onDiscarded }: LiveProps & { /** The date of the program it counts for. */ planDate?: string | null }) {
   const { h } = base;
   const guide = guideOf(h, session, planDate)?.week;
-  const range = repRange(guide);
+  const range = repRange(guide), timed = guide?.mode === "interval";
   const [draft, setDraft] = useState<SetDraft>(() => {
     const saved = readSetDraft(h, session.id); if (saved) return saved;
     const sets = liveSets(session);
     const first = (sets.find((s) => seeded(session, s)) ?? sets.at(-1))?.exercise ?? "";
-    const base = nextDraft(h, session, first, draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit));
+    const base = nextDraft(h, session, first, draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit), timed);
     const hasDone = sets.some((s) => s.done && exerciseKey(s.exercise) === exerciseKey(base.exercise));
     return !hasDone && base.exercise && !base.reps && range ? { ...base, reps: String(range.low) } : base; });
   const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (guide?.mode === "lift" ? guide.restSeconds : 90));
@@ -104,7 +104,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
   const change = (next: SetDraft) => { newest.current = next; setDraft(next); keepSetDraft(h, session.id, next); };
   const go = (ex: string) => {
     if (storing.current === CONSOLE) return;
-    went.current = true; setRefusal(null); const next = nextDraft(h, session, ex, draft.unit);
+    went.current = true; setRefusal(null); const next = nextDraft(h, session, ex, draft.unit, timed);
     const fresh = !groups.some((g) => exerciseKey(g.name) === exerciseKey(ex) && g.sets.some((s) => s.done));
     change(ex && fresh && !next.reps && range ? { ...next, reps: String(range.low) } : next);
   };
@@ -224,7 +224,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
           {paused ? <div ref={fields} tabIndex={-1} className="text-caption text-graphite outline-none">Resume the lift to record the next set.</div>
             : <SetConsole ref={fields} draft={draft} number={num} rest={rest} past={past} saving={saving !== null}
               onChange={(next) => {
-                if (isOneSided(draft.exercise) && !next.side !== !draft.side) rememberNoSides(h, key, !next.side); change(next); }}
+                if (!timed && isOneSided(draft.exercise) && !next.side !== !draft.side) rememberNoSides(h, key, !next.side); change(next); }}
               onAdd={(done, tapped) => { void addSet(done, tapped); }}
               onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} />}
           {refusal && <AlertLine text={refusal.message} />}
