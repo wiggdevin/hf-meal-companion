@@ -38,7 +38,7 @@ const BASE_TABLES = [
   "social.conversations", "social.conversation_members", "social.messages",
   "social.feed_events", "social.moderation_audit", "social.clubs", "social.club_members",
   "social.challenges", "social.challenge_participants", "social.dm_preferences",
-  "social.moderation_reports",
+  "social.moderation_reports", "social.report_texts",
 ];
 
 export function splitTopLevelCommas(input: string): string[] {
