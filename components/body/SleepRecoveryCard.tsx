@@ -36,9 +36,10 @@ function NightEditor({ nights, today, onSave, onRemove, onRestore }: { nights: S
   const minutes = edit.minutes ?? change?.minutes ?? 420, quality = edit.quality !== undefined ? edit.quality : change?.quality ?? null;
   const hours = Math.round(minutes / 30) / 2, setHours = (h: number) => setEdit({ ...edit, minutes: Math.min(24, Math.max(0.5, h)) * 60 });
   const typedText = typed && `typed ${night?.nap ? "a nap of " : ""}${hoursText(typed.minutes)}`;
-  const save = () => void feedback.run(async () => { await onSave({ typed: change, evening, minutes, quality }); setEdit((now) => (now === edit ? {} : now)); }, { kind: "commit", key: "save" });
-  const remove = (gone: ManualSleep) => void feedback.run(() => onRemove(gone), { kind: "change", key: "remove", successMessage: "Removed what you typed.",
-    undo: { action: () => void feedback.run(() => onRestore(gone), { kind: "commit", confirm: "notice", successMessage: "Your night is back." }) } });
+  const save = () => void feedback.run(async () => { await onSave({ typed: change, evening, minutes, quality }); setEdit((now) => (now === edit ? {} : now)); }, { kind: "commit", key: date });
+  const restore = (gone: ManualSleep) => void feedback.run(() => onRestore(gone), { kind: "commit", confirm: "notice", successMessage: "Your night is back." })
+    .then((back) => { if (!back.ok) feedback.notify({ tone: "error", message: "Your night did not come back.", action: { label: "Try again", action: () => restore(gone) } }); });
+  const remove = (gone: ManualSleep) => void feedback.run(() => onRemove(gone), { kind: "change", key: gone.id, successMessage: "Removed what you typed.", undo: { action: () => restore(gone) } });
   return <CardFrame as="div" size="sm" title="Log or change a night" titleAs="h3">
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
     <div className={GROUP} role="group" aria-label="Night">
@@ -48,7 +49,7 @@ function NightEditor({ nights, today, onSave, onRemove, onRestore }: { nights: S
     <AutoHeight><div className="flex flex-col gap-2">
       <p role="status" className={`m-0 ${MUTED}`}>{weekday(date)} night to {weekday(addDays(date, 1))} morning. {measured !== null
         ? `A watch or ring measured ${hoursText(measured)}. That counts, and you can’t change it here.${typedText ? ` You also ${typedText}.` : ""}`
-        : typedText ? `You ${typedText}.` : "Nothing typed yet."}</p>
+        : typedText ? `You ${typedText}.` : night && "Nothing typed yet."}</p>
       {measured === null && <>
         <div className={GROUP} role="group" aria-label="Hours slept">
           {HOUR_PRESETS.map((h) => <Chip key={h} selected={hours === h} onClick={() => setHours(h)}>{h} h</Chip>)}
@@ -58,9 +59,9 @@ function NightEditor({ nights, today, onSave, onRemove, onRestore }: { nights: S
           {SLEEP_QUALITIES.map((q) => <Chip key={q} selected={quality === q}
             onClick={() => setEdit({ ...edit, quality: quality === q ? null : q })}>{QUALITY_LABELS[q]}</Chip>)}
         </div>
-        <Button variant="secondary" {...feedback.controlPropsFor("save")} onClick={save}>{change ? "Save change" : `Save ${hours} h of sleep`}</Button>
+        <Button variant="secondary" {...feedback.controlPropsFor(date)} onClick={save}>{change ? "Save change" : `Save ${hours} h of sleep`}</Button>
       </>}
-      {typed && <Button variant="danger" size="sm" {...feedback.controlPropsFor("remove")} className="self-start" onClick={() => remove(typed)}>Remove what you typed</Button>}
+      {typed && <Button variant="danger" size="sm" {...feedback.controlPropsFor(typed.id)} className="self-start" onClick={() => remove(typed)}>Remove what you typed</Button>}
     </div></AutoHeight>
   </CardFrame>;
 }

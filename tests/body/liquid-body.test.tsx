@@ -105,6 +105,9 @@ describe("LiquidDynamicCard, ExerciseSection, and SleepRecoveryCard", () => {
     expectText(sleep({ today: "2026-09-14" }), ["Tonight so far · Oura"], ["Last night ·"]);
     expectText(sleep({ today: "2026-09-16" }), ["Night of Mon, Sep 14 · Oura"], ["Last night ·"]);
     expectText(sleep(), ["Log or change a night"]); expectText(sleep({ offline: true }), ["Offline"], ["Log or change a night"]);
+    // It says nothing about a night that was not read.
+    expectText(sleep({ nights: [{ ...NIGHT, minutes: null, source: null }] }), ["Mon night to Tue morning.", "Nothing typed yet."]);
+    for (const loading of [true, false]) expectText(sleep({ nights: null, loading }), ["Mon night to Tue morning."], ["Nothing typed yet."]);
   });
 });
 
@@ -288,7 +291,7 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
       ({ id, localDate: "", start: new Date(Date.parse(end) - minutes * 60_000).toISOString(), end, minutes, quality: null, notes: null, savedAt: end, rev: 1, ...over });
     const noNight = (date: string): SleepNight => ({ date, minutes: null, source: null, hrv: null, rhr: null, readiness: null, manual: null });
     /** Body on Thursday 10 December 2026 at 9 am, over a server that keeps the typed nights by evening. `answer` may refuse a write. */
-    async function openBody(nights: Record<string, Partial<SleepNight>>, answer: (sent: Sent) => Response | void = () => {}) {
+    async function openBody(nights: Record<string, Partial<SleepNight>>, answer: (sent: Sent) => Response | Promise<Response> | void = () => {}) {
       vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 10, 9) });
       const sent: Sent[] = [], reads = { food: 0 }, told = vi.fn();
       vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
@@ -356,6 +359,24 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
       expect([screen.getByRole("alert").textContent, screen.getByText("Wed night to Thu morning. You typed 6 h 00 m.") !== null]).toEqual([expect.stringContaining("That did not save. Try again."), true]);
       await tap("Save change"); expect(sent.map((s) => [s.body!.rev, s.body!.minutes])).toEqual([[1, 480], [4, 480]]);
       expect([screen.getByText("Wed night to Thu morning. You typed 8 h 00 m.") !== null, screen.queryByRole("alert")]).toEqual([true, null]);
+    });
+
+    it("says that a night was saved on that night only, when the answer comes after another one was opened", async () => {
+      let arrive!: () => void; const { tap } = await openBody({}, () => new Promise((done) => { arrive = () => done(jsonRes({ sleep: {} }, 201)); }));
+      const save = () => { const b = screen.getByRole<HTMLButtonElement>("button", { name: "Save 7 h of sleep" }); return [b.dataset.status, b.disabled]; };
+      await tap("Save 7 h of sleep"); expect(save()).toEqual(["pending", true]);
+      await tap("Night of Tue, Dec 8"); expect(save()).toEqual([undefined, true]);
+      await act(async () => { arrive(); }); await waitFor(() => expect(save()).toEqual([undefined, false]));
+      await tap("Last night"); expect(save()).toEqual(["success", false]);
+    });
+
+    it("offers the way back again when Undo did not reach the server, under the same request", async () => {
+      const nights = { "2026-12-09": { manual: typedNight("m1", "2026-12-10T12:00:00.000Z", 330) } };
+      const { sent, tap } = await openBody(nights, () => { if (sent.length === 2) throw new TypeError("offline"); });
+      await tap("Remove what you typed"); await tap("Undo");
+      expect(screen.getByRole("alert").textContent).toContain("Your night did not come back.");
+      await tap("Try again"); expect(sent.slice(1).map((s) => s.body!.requestId)).toEqual(["undo:m1", "undo:m1"]);
+      expect([screen.getByText("Wed night to Thu morning. You typed 5 h 30 m.") !== null, screen.queryByRole("alert")]).toEqual([true, null]);
     });
 
     it("logs the night anew when the entry it sent before was removed since", async () => {
