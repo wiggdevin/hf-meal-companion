@@ -22,6 +22,8 @@ describe("weightTrendSeries", () => {
   it.each([
     ["oldest-first", [row("2026-09-10", 58.1), row("2026-09-12", 57.6), row("2026-09-11", 57.9)], "user-a", [58.1, 57.9, 57.6]],
     ["null gaps preserved", [row("2026-09-10", null), row("2026-09-11", 57.9), row("2026-09-12", null)], "user-a", [null, 57.9, null]],
+    ["a night without an estimate as a gap", [row("2026-09-08", 58.3), row("2026-09-12", 57.6), row("2026-09-11", 57.9)], "user-a", [58.3, null, null, 57.9, 57.6]],
+    ["no more than the window", [row("2026-06-01", 60), row("2026-09-12", 57.6)], "user-a", [...Array.from({ length: WEIGHT_TREND_SERIES_DAYS - 1 }, () => null), 57.6]],
     ["empty account", [], "new-user", []],
   ])("returns %s", async (_n, rows, userId, expected) => {
     await expect(weightTrendSeries(clientWith(rows).client, userId)).resolves.toEqual(expected);
