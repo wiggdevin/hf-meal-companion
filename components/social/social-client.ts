@@ -149,7 +149,7 @@ export type PostText = {
 };
 /** The server reads and stores the whole photo or video here, and has it reviewed. */
 export const createSocialPost = ({ file, ...input }: PostText & {
-  kind: PostKind;
+  kind: PostKind; workout?: SocialPostView["workout"];
   mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null; file?: File | null; requestId?: string;
   durationSec?: number | null; previewFramesBase64?: string[];
 }) => {

@@ -22,9 +22,12 @@ export default function ProgramSheet({ h, template, start, onClose, onCommitted,
   const [phase, setPhase] = useState<"overview" | "partial" | "committed">("overview");
   const { committing, error, undoNotice, commit, undo } = useProgramCommit(h);
   useFocusOnStep(phase === "committed", () => document.getElementById(titleId));
+  /** Its own exercises come back with the days and the equipment it was offered with: a program that someone shared can have others than the app's. */
+  const asOffered = (next: ProgramDoc): ProgramDoc => (next.days.length !== start.days.length || next.equipment !== start.equipment ? next
+    : { ...next, days: next.days.map((day, i) => ({ ...day, exercises: start.days[i].exercises })) });
   const changeEquipment = (next: Equipment) => {
     setEquipment(next);
-    setDoc(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count, weekdays: doc.schedule.weekdays, level: doc.level, lengthMinutes: doc.minutesPerSession, held: doc }));
+    setDoc(asOffered(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count, weekdays: doc.schedule.weekdays, level: doc.level, lengthMinutes: doc.minutesPerSession, held: doc })));
   };
   const today = programDayOn(doc, todayIso()), first = workoutAfter(doc, todayIso());
   return <SheetDialog title={template.name} titleId={titleId} onClose={onClose}>
@@ -37,7 +40,7 @@ export default function ProgramSheet({ h, template, start, onClose, onCommitted,
     {phase !== "committed" ? <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <OptionPills label="Days per week" options={template.allowedDays.map((n) => ({ value: n, label: `${n} days` }))}
-          value={doc.schedule.count} onChange={(n) => setDoc((p) => setProgramDayCount(p, n))} />
+          value={doc.schedule.count} onChange={(n) => setDoc((p) => asOffered(setProgramDayCount(p, n)))} />
         {template.equipment.length > 1 && <OptionPills label="Equipment"
           options={template.equipment.map((eq) => ({ value: eq, label: equipLabel(eq) }))}
           value={equipment} onChange={changeEquipment} />}</div>

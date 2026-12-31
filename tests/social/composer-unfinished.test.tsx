@@ -207,7 +207,8 @@ describe("an unfinished post", () => {
 
   it.each(["{", "[]", "null", "[null]", '[{"id":"a","kind":"other","tribe":"sweet","vals":{},"ings":[]}]',
     '[{"id":"a","kind":"tip","tribe":"sweet","vals":{"caption":3},"ings":[]}]', '[{"kind":"tip","tribe":"sweet","vals":{"caption":"No id"},"ings":[]}]',
-    '[{"id":"a","kind":"tip","tribe":"sweet","vals":{},"ings":[{"name":"Rice"}]}]'])("ignores a stored text that cannot be read: %s", async (raw) => {
+    '[{"id":"a","kind":"tip","tribe":"sweet","vals":{},"ings":[{"name":"Rice"}]}]',
+    '[{"id":"a","kind":"routine","tribe":"sweet","vals":{"caption":"Odd"},"ings":[],"workout":{"name":"Leg day"}}]'])("ignores a stored text that cannot be read: %s", async (raw) => {
     localStorage.setItem(`smc:u:${UI_USER_1}:community-post`, raw);
     await start();
     expect(field("Caption").value).toBe("");

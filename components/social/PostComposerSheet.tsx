@@ -9,6 +9,7 @@ import { uploadMediaToSignedUrl } from "@/components/social/media-upload";
 import { createSocialPost, editSocialPost, extractVideoFrames, qualityOrErrMsg, requestUploadUrl, SocialApiError,
   type PostText } from "@/components/social/social-client";
 import { forgetSent, keepUnfinished, POST_KINDS, readUnfinished, sendUnfinished } from "@/components/social/unfinished-post";
+import WorkoutPicker from "@/components/social/WorkoutPicker";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Disclosure from "@/components/ui/Disclosure";
@@ -17,6 +18,7 @@ import Notice from "@/components/ui/Notice";
 import { currentAccountOrNull } from "@/lib/device/account";
 import { creditLink, MAX_SERVINGS, MAX_STEP_CHARS, MAX_STEPS, stepsFromText } from "@/lib/social/recipe";
 import type { PostKind, SocialPostView, Tribe } from "@/lib/social/types";
+import type { SharedWorkout } from "@/lib/social/workout";
 
 const MAX_VIDEO_SEC = 60;
 const MAX_GRAMS = 5000;
@@ -181,6 +183,9 @@ export default function PostComposerSheet({
   const [tribe, setTribe] = useState<Tribe>(editing?.tribe ?? kept?.tribe ?? defaultTribe);
   const [vals, setVals] = useState<FormVals>(() => (editing ? valsOf(editing) : { ...BLANK, city: defaultCity, ...kept?.vals }));
   const [ings, setIngs] = useState(() => (editing ? ingsOf(editing) : withIds(kept?.ings ?? [])));
+  const [picked, setPicked] = useState<SharedWorkout | null>(kept?.workout ?? null);
+  // Only a routine post holds one. It stays chosen while another type is looked at.
+  const workout = kind === "routine" ? picked : null;
   const [mediaMode, setMediaMode] = useState<"upload" | "camera">("upload");
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -217,14 +222,14 @@ export default function PostComposerSheet({
   useEffect(() => {
     if (editing) return;
     const typed = Object.entries(vals).some(([k, v]) => v.trim() && !(k === "city" && v === defaultCity))
-      || ings.some((r) => r.name.trim() || r.grams.trim());
-    if (typed) keepUnfinished(account, draftId, { kind, tribe, vals, ings: ings.map(({ name, grams }) => ({ name, grams })), media });
+      || ings.some((r) => r.name.trim() || r.grams.trim()) || picked !== null;
+    if (typed) keepUnfinished(account, draftId, { kind, tribe, vals, ings: ings.map(({ name, grams }) => ({ name, grams })), media, ...(picked && { workout: picked }) });
     else if (keptRef.current) keepUnfinished(account, draftId, null);
     keptRef.current = typed;
-  }, [editing, account, draftId, defaultCity, kind, tribe, vals, ings, media]);
+  }, [editing, account, draftId, defaultCity, kind, tribe, vals, ings, media, picked]);
   const startOver = () => {
     setKept(null); setError(null); replacePreview(null);
-    setKind("photo"); setTribe(defaultTribe); setVals({ ...BLANK, city: defaultCity }); setIngs(withIds([]));
+    setKind("photo"); setTribe(defaultTribe); setVals({ ...BLANK, city: defaultCity }); setIngs(withIds([])); setPicked(null);
     captionRef.current?.focus();
   };
 
@@ -240,7 +245,7 @@ export default function PostComposerSheet({
     if (changes && !Object.keys(changes).length) { onClose(); return; }
     setSubmitting(true); setError(null);
     // The same text with another photo is another post. A photo that is chosen again after a restart has the same name and size.
-    const sent = editing ? null : sendUnfinished(account, draftId, JSON.stringify([kind, text, file && [file.name, file.size]]));
+    const sent = editing ? null : sendUnfinished(account, draftId, JSON.stringify([kind, text, file && [file.name, file.size], ...(workout ? [workout] : [])]));
     try {
       if (editing && changes) {
         onPublished((await editSocialPost(editing.id, changes)).post);
@@ -259,7 +264,7 @@ export default function PostComposerSheet({
         await uploadMediaToSignedUrl(up.signedUrl, file, mimeType);
         mediaPath = up.path;
       }
-      const { post } = await createSocialPost({ ...text, kind, mediaPath, mimeType, file, durationSec, previewFramesBase64: frames, requestId: sent?.requestId });
+      const { post } = await createSocialPost({ ...text, kind, ...(workout && { workout }), mediaPath, mimeType, file, durationSec, previewFramesBase64: frames, requestId: sent?.requestId });
       sent?.answered(true);
       onPublished(post);
       // onClose closes whatever sheet is open, which is another one when the person closed this one before.
@@ -330,7 +335,7 @@ export default function PostComposerSheet({
   return (
     <Sheet
       title={editing ? "Edit post" : "New JADOS post"}
-      subtitle={editing ? `The new text is checked before it shows.${editing.mediaUrl ? " The photo or video stays." : ""}`
+      subtitle={editing ? `The new text is checked before it shows.${editing.mediaUrl ? " The photo or video stays." : ""}${editing.workout ? " The workout stays." : ""}`
         : "Food, fitness & health · Swimwear OK · 4.5+ JADOS standard"}
       onClose={() => { stopStream(); onClose(); }}
       footer={(
@@ -401,6 +406,7 @@ export default function PostComposerSheet({
           </div>
         )}
         </>}
+        {kind === "routine" && !editing && account && <WorkoutPicker h={account} value={picked} onChange={setPicked} />}
         <label htmlFor="post-caption" className="text-caption text-muted">Caption</label>
         <textarea ref={captionRef} id="post-caption" rows={3} value={vals.caption} onChange={(e) => setV("caption", e.target.value)}
           placeholder="Share your meal, recipe swap, budget find, or workout routine…"

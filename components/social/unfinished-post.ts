@@ -1,6 +1,7 @@
 import { currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { PostKind, Tribe } from "@/lib/social/types";
+import { isSharedWorkout, type SharedWorkout } from "@/lib/social/workout";
 
 const KEY = "community-post", MOST_KEPT = 5;
 export const POST_KINDS: readonly PostKind[] = ["photo", "video", "recipe", "routine", "tip"];
@@ -9,6 +10,7 @@ export type UnfinishedPost = {
   id: string; kind: PostKind; tribe: Tribe; vals: Record<string, string>; ings: { name: string; grams: string }[];
   /** A photo or video was chosen. The file itself is not kept. */
   media: boolean;
+  workout?: SharedWorkout;
   /** The last try to publish it: what was sent, and the id that the server knows it by. */
   sent?: { what: string; requestId: string };
 };
@@ -18,7 +20,7 @@ const sending = new Set<string>();
 const isText = (v: unknown): v is string => typeof v === "string";
 const isPost = (p: UnfinishedPost | null): boolean => isText(p?.id) && POST_KINDS.includes(p.kind) && (p.tribe === "sweet" || p.tribe === "salty")
   && Object.values(p.vals).every(isText) && p.ings.every((r) => isText(r.name) && isText(r.grams))
-  && (p.sent === undefined || (isText(p.sent.what) && isText(p.sent.requestId)));
+  && (p.workout === undefined || isSharedWorkout(p.workout)) && (p.sent === undefined || (isText(p.sent.what) && isText(p.sent.requestId)));
 /** The one that was typed last comes first. */
 function readAll(h: AccountHandle): UnfinishedPost[] {
   const readable = (p: UnfinishedPost | null) => { try { return isPost(p); } catch { return false; } };

@@ -1,4 +1,5 @@
 import type { RecipeCredit } from "@/lib/social/recipe";
+import type { SharedWorkout } from "@/lib/social/workout";
 
 export type Tribe = "sweet" | "salty"; // sweet = Just A Dash Of Sugar, salty = Just A Dash Of Salt
 /** Someone the viewer blocked. No name when they left. */
@@ -39,6 +40,8 @@ export type SocialPostView = {
     ingredients?: { name: string; grams?: number | null }[]; servings?: number | null; steps?: string[];
     credit?: RecipeCredit | null;
   } | null;
+  /** What a routine post holds for others to start. */
+  workout?: SharedWorkout;
   mealCostCents: number | null; spectrumScore: number;
   likeCount: number; commentCount: number; saveCount: number;
   viewerLiked: boolean; viewerSaved: boolean; createdAt: string;
