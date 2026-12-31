@@ -13,6 +13,7 @@ import Button, { buttonClasses } from "@/components/ui/Button";
 import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import { lastSeen } from "@/lib/health/last-seen";
 import { useOnline } from "@/lib/use-online";
+import { CONFIRM_MS } from "@/components/ui/useButtonStatus";
 import { formatUserError } from "@/lib/errors/user-message";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
 
@@ -40,14 +41,23 @@ const ouraReturnTo = (): string | undefined => {
   return safeReturnTo(`${pathname}${search}${hash}`, origin) ?? pathname;
 };
 
+/**
+ * Where the Health apps on the phone send to. Null where the address does not last: a preview (`site` is null)
+ * or a developer's machine. A page on the address of one deployment gets the production address instead.
+ */
+export function ingestAddress(page: string, site?: string | null): string | null {
+  if (site === null || !/^https:\/\/(?!localhost\b)/.test(page)) return null;
+  return `${site && page.endsWith(".vercel.app") ? site : page}/api/health/ingest`;
+}
+
 export async function copyIssuedToken(token: string): Promise<CopyStatus> {
   try { await navigator.clipboard.writeText(token); return "copied"; } catch { return "error"; }
 }
 
-export const CopyTokenButton = ({ status, onCopy }: { status: CopyStatus; onCopy: () => void }) => (
+export const CopyTokenButton = ({ status, what, onCopy }: { status: CopyStatus; what?: string; onCopy: () => void }) => (
   <div className="flex flex-col items-start gap-2">
     <Button size="sm" status={status === "copied" ? "success" : status === "error" ? "error" : "idle"}
-      confirmLabel="Copied" errorLabel="Try again" onClick={onCopy}>Copy</Button>
+      confirmLabel="Copied" errorLabel="Try again" aria-label={what && `Copy ${what}`} onClick={onCopy}>Copy</Button>
     {status === "error" && (
       <p role="alert" className="m-0 text-tiny text-alert">Couldn&apos;t copy — select and copy manually.</p>
     )}
@@ -69,8 +79,25 @@ function serverFailure(e: unknown): string | null {
   });
 }
 
+function CopyText({ text, what }: { text: string; what: string }) {
+  const [status, setStatus] = useState<CopyStatus>("idle");
+  // Another Copy button can take over the clipboard, so "Copied" does not stay.
+  useEffect(() => {
+    if (status !== "copied") return;
+    const timer = setTimeout(() => setStatus("idle"), CONFIRM_MS);
+    return () => clearTimeout(timer);
+  }, [status]);
+  return <div className="flex flex-col items-start gap-2">
+    <code className="select-all break-all text-tiny text-charcoal">{text}</code>
+    <CopyTokenButton status={status} what={what} onCopy={() => void copyIssuedToken(text).then(setStatus)} />
+  </div>;
+}
+
+const SendAddress = ({ address }: { address: string | null }) => <div className="mt-2">{address
+  ? <CopyText text={address} what="address" />
+  : "This is a test copy of the app, so its address will not last. Do this setup in the app you use every day."}</div>;
+
 function IssuedCodeBlock({ token }: { token: string }) {
-  const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle");
   const ref = useRef<HTMLDivElement>(null);
   const headingId = useId();
   useEffect(() => {
@@ -83,8 +110,7 @@ function IssuedCodeBlock({ token }: { token: string }) {
       <span id={headingId} role="status" className="text-tiny font-medium uppercase tracking-widest text-muted">
         Copy this connection code now — it is shown once
       </span>
-      <code className="break-all text-tiny text-charcoal">{token}</code>
-      <CopyTokenButton status={copyStatus} onCopy={() => void copyIssuedToken(token).then(setCopyStatus)} />
+      <CopyText text={token} what="connection code" />
     </div>
   );
 }
@@ -122,7 +148,7 @@ export function ConfirmButton({ label, confirmLabel, disabled, className = "", a
   );
 }
 
-const SHORTCUT_STEPS = [
+const shortcutSteps = (address: string | null) => [
   <li key="1">Create a shortcut named <strong>Send Health to {APP_NAME}</strong>. Add <strong>Text</strong>, paste the one-time
     connection code, then add <strong>Set Variable</strong> named <strong>Connection Code</strong>.</li>,
   <li key="2">Add <strong>Date</strong> at <strong>Current Date</strong> and name it <strong>Now</strong>. Add <strong>Format Date</strong>
@@ -137,15 +163,17 @@ const SHORTCUT_STEPS = [
     Get its Value and wrap it in <strong>If</strong>; use the latest value, not a sum.</li>,
   <li key="7">For each present metric, add a <strong>Dictionary</strong>, then <strong>Add to Variable</strong> named <strong>Samples</strong>.
     Use <code>shortcut:&lt;type&gt;:&lt;Local Day&gt;</code> for <code>vendor_sample_id</code> and Sent At for <code>vendor_updated_at</code>.</li>,
-  <li key="8">Add a top-level <strong>Dictionary</strong>, then <strong>URL</strong> ending in <code>/api/health/ingest</code>, then
-    <strong>Get Contents of URL</strong>: POST, JSON, Authorization <code>Bearer &lt;Connection Code&gt;</code>, Content-Type
-    <code>application/json</code>. Add <strong>Show Result</strong> for the first run.</li>,
+  <li key="8">Add a top-level <strong>Dictionary</strong>, then <strong>URL</strong> with the address below, then <strong>Get
+    Contents of URL</strong>: POST, JSON, Authorization <code>Bearer &lt;Connection Code&gt;</code>, Content-Type <code>application/json</code>.
+    Add <strong>Show Result</strong> for the first run.
+    <SendAddress address={address} /></li>,
   <li key="9">Run once, allow Health access, and confirm <code>status: applied</code>. In Automation choose <strong>Time of Day</strong>,
     <strong>Run Shortcut</strong>, this shortcut, then <strong>Run Immediately</strong>.</li>,
 ];
 
-export const HealthSourceRecipes = ({ shortcutUrl, busy, online, issued = null, onIssue }: {
-  shortcutUrl: string | null; busy: boolean; online: boolean; issued?: IssuedCode | null; onIssue: (kind: AppleSourceKind) => void;
+export const HealthSourceRecipes = ({ shortcutUrl, busy, online, issued = null, address = null, onIssue }: {
+  shortcutUrl: string | null; busy: boolean; online: boolean; issued?: IssuedCode | null; address?: string | null;
+  onIssue: (kind: AppleSourceKind) => void;
 }) => (
   <div className="flex flex-col gap-4">
     <section className="well flex flex-col gap-3 p-4">
@@ -156,7 +184,7 @@ export const HealthSourceRecipes = ({ shortcutUrl, busy, online, issued = null, 
       ) : <>
         <p className="m-0 text-caption">The ready-made Shortcut is not published yet</p>
         <Disclosure variant="row" title="Set up the Shortcut manually">
-          <ol className="m-0 flex flex-col gap-3 pl-5 text-caption leading-5">{SHORTCUT_STEPS}</ol>
+          <ol className="m-0 flex flex-col gap-3 pl-5 text-caption leading-5">{shortcutSteps(address)}</ol>
         </Disclosure>
       </>}
       <Disclosure variant="row" title="Sample Shortcut JSON">
@@ -170,7 +198,8 @@ export const HealthSourceRecipes = ({ shortcutUrl, busy, online, issued = null, 
       <IssueCodeButton kind="health_auto_export" busy={busy} online={online} issued={issued} onIssue={onIssue} />
       <ol className="m-0 flex flex-col gap-2 pl-5 text-caption leading-5">
         <li>Install Health Auto Export and Premium. Grant Steps, Active Energy, Weight &amp; Body Mass, and Sleep Analysis.</li>
-        <li>Automations → Add Automation → REST API. Use <code>/api/health/ingest</code>, POST, JSON, and Authorization <code>Bearer &lt;Connection Code&gt;</code>.</li>
+        <li>Automations → Add Automation → REST API. Use the address below, POST, JSON, and Authorization <code>Bearer &lt;Connection Code&gt;</code>.
+          <SendAddress address={address} /></li>
         <li>Choose Health Metrics and only those four metrics. Turn Summarize Data on, choose Day, Previous 7 Days, and turn Batch Requests off.</li>
         <li>Schedule it while your phone is normally unlocked or charging. Run Manual Export once and confirm <code>status: applied</code>.</li>
       </ol>
@@ -185,7 +214,7 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const online = useOnline();
-  const ouraReady = useCapabilities().device?.ouraConfigured;
+  const device = useCapabilities().device, ouraReady = device?.ouraConfigured;
   const oura = sources.find((s) => s.kind === "oura" && !s.revoked);
   const shortcutUrl = process.env.NEXT_PUBLIC_APPLE_HEALTH_SHORTCUT_URL?.trim() || null;
   const running = useRef(false);
@@ -205,6 +234,7 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
         {!online && <Notice tone="attention" title="These need a connection." />}
         <NativeAppleHealthCard onSynced={onChanged} />
         <HealthSourceRecipes shortcutUrl={shortcutUrl} busy={busy} online={online} issued={issued}
+          address={ingestAddress(window.location.origin, device?.site)}
           onIssue={(kind) => void run(async () => {
             const { token } = await issueToken({
               kind, device_label: kind === "apple_health_shortcut" ? "Apple Health Shortcut" : "Health Auto Export",

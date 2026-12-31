@@ -36,6 +36,12 @@ describe("readAppCapabilities & CapabilitiesProvider", () => {
     "resolves coach and scan flags for %s -> %s", (value, expected) => expect([
       readAppCapabilities({ COACH_ENABLED: value }).coach, readAppCapabilities({ FEATURE_SCAN: value }).scan,
     ]).toEqual([expected, expected]));
+  it.each([
+    ["production", { VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "app.example" }, "https://app.example"],
+    ["production without a usable name", { VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "not a host" }, undefined],
+    ["a preview, which also knows the production name", { VERCEL_ENV: "preview", VERCEL_PROJECT_PRODUCTION_URL: "app.example" }, null],
+    ["any other server", {}, undefined],
+  ])("says which address stays on %s", (_where, env, site) => { expect(readAppCapabilities(env).device?.site).toBe(site); });
   it("prefers server scan flag, deduplicates capture methods, reports device/Oura setup, and provides value", () => {
     const value: AppCapabilities = { coach: true, scan: false, captureMethods: ["photo", "label"] };
     expect([readAppCapabilities({ NEXT_PUBLIC_FEATURE_SCAN: "1" }).scan,
