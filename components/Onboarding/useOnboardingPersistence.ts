@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { accountHandle } from "@/lib/device/account";
 import { mirroredOnboardedAt, persistCompletedOnboarding, persistSkippedOnboarding,
   retryOnboardingConstraints } from "@/lib/profile/onboarding-client";
+import type { RulesLeft } from "@/lib/profile/choice-rules";
 import type { OnboardingState, PreferenceFlag } from "@/lib/profile/onboarding-state";
 import type { SafetyAnswers, TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { flushOutboxNow } from "@/lib/sync/client";
@@ -24,6 +25,9 @@ export function useOnboardingPersistence() {
   const writtenKeyRef = useRef<string | null>(null);
   const shownDietRef = useRef<PersistResult["shownDiet"]>(undefined);
   const constraintsRef = useRef(false);
+  /** Choices turned off whose rules are not settled yet, and rules that still block after it. */
+  const choicesOffRef = useRef<readonly string[] | undefined>(undefined);
+  const leftRef = useRef<RulesLeft | undefined>(undefined);
   const skipPersistedRef = useRef(false);
   const skipTriedRef = useRef(false);
   const leavingRef = useRef(false);
@@ -35,6 +39,7 @@ export function useOnboardingPersistence() {
   const reset = useCallback(() => {
     writtenRef.current = constraintsRef.current = skipPersistedRef.current = skipTriedRef.current = leavingRef.current = false;
     writtenKeyRef.current = null; shownDietRef.current = undefined; pendingStampRef.current = null;
+    choicesOffRef.current = undefined; leftRef.current = undefined;
     setCompleted(false); setConstraintsSaved(false); setFoodsSaved(false);
   }, []);
 
@@ -53,15 +58,19 @@ export function useOnboardingPersistence() {
     if (written.profileWritten === false) return written;
     writtenRef.current = true; writtenKeyRef.current = requestKey; shownDietRef.current = written.shownDiet;
     pendingStampRef.current = written.stamp ?? null; constraintsRef.current = written.constraintsSaved;
+    choicesOffRef.current = written.choicesOff; leftRef.current = written.left;
     setCompleted(true); setConstraintsSaved(written.constraintsSaved);
     return written;
   }, []);
 
   const retryConstraints = useCallback(async (flags: readonly PreferenceFlag[]) => {
-    const ok = await retryOnboardingConstraints([...flags]);
+    const ok = await (choicesOffRef.current ? retryOnboardingConstraints([...flags], choicesOffRef.current, (left) => { leftRef.current = left; })
+      : retryOnboardingConstraints([...flags]));
     if (ok) { constraintsRef.current = true; setConstraintsSaved(true); }
     return ok;
   }, []);
+  /** Asked once: the person can also just go on, and then the rules stay. */
+  const takeRulesLeft = useCallback(() => { const left = leftRef.current; leftRef.current = undefined; return left; }, []);
   const markFoodsSaved = useCallback(() => setFoodsSaved(true), []);
   const flushStamp = useCallback(async () => {
     const stamp = pendingStampRef.current;
@@ -76,8 +85,8 @@ export function useOnboardingPersistence() {
   const hasTriedSkip = useCallback(() => skipTriedRef.current, []);
 
   return useMemo(() => ({
-    completed, constraintsSaved, foodsSaved, reset, persistCompleted, retryConstraints, markFoodsSaved,
+    completed, constraintsSaved, foodsSaved, reset, persistCompleted, retryConstraints, takeRulesLeft, markFoodsSaved,
     flushStamp, persistSkip, tryLockLeave, unlockLeave, markSkipTried, hasTriedSkip, drainAndMirror: drainAndMirrorOnboarded,
-  }), [completed, constraintsSaved, foodsSaved, reset, persistCompleted, retryConstraints,
+  }), [completed, constraintsSaved, foodsSaved, reset, persistCompleted, retryConstraints, takeRulesLeft,
     markFoodsSaved, flushStamp, persistSkip, tryLockLeave, unlockLeave, markSkipTried, hasTriedSkip]);
 }

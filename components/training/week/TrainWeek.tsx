@@ -1,7 +1,9 @@
 "use client";
-import { useMemo, useRef, type ReactNode, type Ref } from "react";
+import dynamic from "next/dynamic";
+import { Suspense, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/jados/Kit";
 import Button from "@/components/ui/Button";
+import type { AccountHandle } from "@/lib/device/account";
 import { mondayFor, shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
 import { programOver } from "@/lib/training/active-program";
 import type { ProgramDoc } from "@/lib/training/program-builder";
@@ -9,22 +11,27 @@ import { plannedOn } from "@/lib/training/schedule";
 import { dayCard, liftPath, nextCard, weekCards, type Calendar, type DayCard } from "@/lib/training/week-calendar";
 import { weekSteps } from "@/lib/training/week-plan";
 import { focusAfter } from "../place";
+import { AlertLine, plural } from "../ui";
 import LiftRow from "./LiftRow";
 import { DayDeck, dayName, weekName, WeekStrip, type DayAction } from "./WeekView";
 
+const loadEditor = () => import("./EditWorkout"), EditWorkout = dynamic(loadEditor);
 export const isRunning = (c: Calendar) => c.program !== null && !programOver(c.program, c.today);
 /** Whether there is a week to show: a program that runs, or days that are planned otherwise. */
 export const hasWeek = (c: Calendar) => isRunning(c) || plannedOn(c.schedule, c.today) !== null || c.runs.some((s) => s.date === c.today) || nextCard(c, c.today) !== null;
 
 /** The week with a card for each day and what is in the chosen one, and under it the whole program on the calendar. `coach` and `food` are
  * about today, and only there with it. */
-export default function TrainWeek({ c, selected, onSelect, action, mainRef, problem, coach, food, onChange }: {
-  c: Calendar; selected: string; onSelect: (date: string) => void; action: (day: DayCard) => DayAction | null; mainRef: Ref<HTMLButtonElement>;
+export default function TrainWeek({ h, c, selected, onSelect, action, mainRef, problem, coach, food, onChange }: {
+  h: AccountHandle; c: Calendar; selected: string; onSelect: (date: string) => void; action: (day: DayCard) => DayAction | null; mainRef: Ref<HTMLButtonElement>;
   /** Why the button of the day did nothing. */ problem: ReactNode; coach: ReactNode; food: ReactNode; onChange: () => void;
 }) {
   const { today, program } = c, top = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null);
-  /** From a button that goes away, or from one further down: the week above has changed. */
-  const goTo = (date: string) => { onSelect(date); focusAfter(document.activeElement ?? document.body, heading.current); };
+  /** From a button that goes away, or from one further down: the week above has changed. `up` also brings it into view. */
+  const goTo = (date: string, up = false) => {
+    onSelect(date); focusAfter(document.activeElement ?? document.body, heading.current);
+    if (up) top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
   const monday = mondayFor(selected), thisMonday = mondayFor(today), days = useMemo(() => weekCards(c, monday), [c, monday]), after = nextCard(c, selected), running = isRunning(c) ? program : null;
   const first = [c.trained[0]?.date ?? today, program?.schedule.start ?? today].reduce((a, b) => (a < b ? a : b));
   const last = [...(program ? [shiftCalendarDay(program.schedule.start, program.weeks * 7 - 1)] : []), ...c.endurance.map((e) => shiftCalendarDay(e.start, 27)),
@@ -32,6 +39,18 @@ export default function TrainWeek({ c, selected, onSelect, action, mainRef, prob
   const turn = (by: number) => { const to = shiftCalendarDay(selected, by); onSelect(mondayFor(to) === thisMonday ? today : to); };
   const chosen = days.find((d) => d.date === selected)!, slot = c.slots.find((s) => s.date === selected && s.day.name === chosen.title), nextText = after && `${after.title}, ${dayName(after.date, today)}`;
   const warmUp = slot?.day.kind === "run" && chosen.state !== "done" ? slot.day.exercises : [];
+  const rows = [...chosen.moves.map((move) => ({ move, path: slot?.day.exercises.includes(move.exercise) ? liftPath(c, slot.day.name, move.exercise) : [] })), ...warmUp.map((exercise) => ({ move: { exercise, load: null, unit: null }, path: [] }))];
+  // A workout of this week that was missed can still move. One of an earlier week has no day left in it.
+  const open = running && slot && !slot.done && slot.date >= thisMonday ? slot : null, [editor, setEditor] = useState<"loading" | "ready" | "missing" | null>(null), [changing, setChanging] = useState<string | null>(null);
+  if (changing !== null && changing !== selected) setChanging(null);
+  const editing = changing === selected && open !== null;
+  const edit = async () => {
+    if (editing) { setChanging(null); return; }
+    // Fetched first: a part that a phone without a connection cannot get would take the page with it. Once here it stays, with its Undo.
+    if (editor !== "ready") { setEditor("loading"); try { await loadEditor(); } catch { setEditor("missing"); return; } setEditor("ready"); }
+    setChanging(selected);
+  };
+  const list = rows.length > 0 && <ul key={selected} className="lift-list" aria-label={chosen.title}>{rows.map((row) => <LiftRow key={row.move.exercise} {...row} date={selected} today={today} />)}</ul>;
   return <>
     <section ref={top} aria-label="Your week" className="flex scroll-mt-[calc(var(--safe-top)+16px)] flex-col gap-3">
       <div className="flex min-h-11 items-center gap-1"><h2 ref={heading} tabIndex={-1} className="m-0 flex-1 text-title font-semibold text-charcoal outline-none">{weekName(monday, thisMonday)}</h2>
@@ -42,19 +61,19 @@ export default function TrainWeek({ c, selected, onSelect, action, mainRef, prob
         <DayDeck key={monday} days={days} today={today} selected={selected} onSelect={onSelect} next={nextText ? `Next: ${nextText}` : null} action={action} mainRef={mainRef} /></div>
       {problem}
       <div hidden={selected !== today} className="flex flex-col gap-3 empty:hidden">{coach}</div>
-      {(chosen.moves.length > 0 || warmUp.length > 0) && <div>{warmUp.length > 0 && <p className="m-0 text-caption text-muted">Warm up with these first.</p>}
-        <ul key={selected} className="lift-list" aria-label={chosen.title}>{chosen.moves.map((move) => <LiftRow key={move.exercise} move={move} date={selected} today={today}
-          path={slot?.day.exercises.includes(move.exercise) ? liftPath(c, slot.day.name, move.exercise) : []} />)}
-          {warmUp.map((exercise) => <LiftRow key={exercise} move={{ exercise, load: null, unit: null }} path={[]} date={selected} today={today} />)}</ul></div>}
+      <div className="empty:hidden">
+        {open ? <div className="flex items-center justify-between gap-3"><p className="m-0 text-caption text-muted">{warmUp.length > 0 ? "Warm up with these first." : plural(rows.length, "exercise")}</p>
+          <Button variant="ghost" size="sm" aria-expanded={editing} aria-busy={editor === "loading"} onClick={() => { void edit(); }}>{editing ? "Done" : editor === "loading" ? "Opening…" : open.date < today ? "Move workout" : "Change workout"}</Button></div>
+          : warmUp.length > 0 && <p className="m-0 text-caption text-muted">Warm up with these first.</p>}
+        {editor === "missing" && <AlertLine text="This part is not on your phone yet. Connect once and try again." />}
+        {!editing && list}{editor === "ready" && <Suspense fallback={editing && list}><EditWorkout h={h} c={c} slot={open} rows={rows} editing={editing} onSelect={onSelect} goTo={goTo} /></Suspense>}</div>
       <div hidden={selected !== today} className="empty:hidden">{food}</div>
       {after && chosen.state !== "rest" && <button type="button" className="week-next" onClick={() => (nextCard(c, after.date) ? onSelect : goTo)(after.date)}><span>Next</span><b>{nextText}</b><Icon name="next" size={16} /></button>}
     </section>
     {running && <section aria-label="Your program" className="flex flex-col gap-4">
       <div className="flex items-center gap-3"><div className="flex-1"><h2 className="m-0 text-title font-semibold text-charcoal">{running.name}</h2>
         <p className="m-0 text-caption text-muted">{`${c.slots.filter((s) => s.done).length} of ${c.slots.length} workouts done`}</p></div><Button variant="ghost" size="sm" onClick={onChange}>Change</Button></div>
-      <ProgramWeeks c={c} doc={running} selected={selected} onSelect={(date) => {
-        goTo(date); top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-      }} /></section>}
+      <ProgramWeeks c={c} doc={running} selected={selected} onSelect={(date) => goTo(date, true)} /></section>}
   </>;
 }
 /** Every week of the program: what is new in it, and its days. */
