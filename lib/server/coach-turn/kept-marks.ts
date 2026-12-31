@@ -3,6 +3,7 @@ import { actionSpecFor, type CoachAction } from "@/lib/coach/actions";
 import { profileParts, proposalTitle } from "@/lib/coach/actions/confirm";
 import { dayLabel } from "@/lib/coach/actions/copy";
 import { inTheirWords } from "@/lib/coach/actions/log-workout";
+import { avoidedInText } from "@/lib/coach/avoid-words";
 import { catalogNameMatches } from "@/lib/coach/food-names";
 import type { ReaskFailure } from "@/lib/coach/reask";
 import type { ReplyCheckResult } from "@/lib/coach/reply-check";
@@ -15,7 +16,7 @@ const PLAIN: ReadonlySet<string> = new Set(["log_water", "log_weight", "log_work
 const EATEN: ReadonlySet<string> = new Set(["mark_eaten", "mark_not_eaten"]);
 /** A reminder is kept as well, and told apart. */
 const REMINDERS: ReadonlySet<string> = new Set(["set_reminder", "delete_reminder"]);
-const same = (a: string, b: string) => a !== "" && (catalogNameMatches(a, b) || catalogNameMatches(b, a));
+const same = (a: string, b: string) => a !== "" && (catalogNameMatches(a, b) || catalogNameMatches(b, a) || avoidedInText(b, [a]).length > 0);
 const nameOf = (a: CoachAction) => MARKS.has(a.kind) && "name" in a && typeof a.name === "string" ? a.name : "";
 /** What the app says of a change, because the words of the coach are held back: all that it touches, and not only that there is one. */
 function saidOf(a: CoachAction, today: string): string {

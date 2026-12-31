@@ -7,7 +7,7 @@ import { resetRateLimits } from "@/lib/server/ratelimit";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { basePorts, finalStep, makeDb, noClassify, noVerify, replyOf, RESTRICTED, stubCoachEnv, uid } from "./_w4c3_turn_harness";
 
-const REFS = { Paella: uid("71"), "Halloumi, fried": uid("72"), Satay: uid("73"), "Peanut butter": uid("74") } as const;
+const REFS = { Paella: uid("71"), "Halloumi, fried": uid("72"), Satay: uid("73"), "Peanut butter": uid("74"), "Cheese, feta": uid("75") } as const;
 type Food = keyof typeof REFS;
 /** What the food rules know of Paella: nothing is against it, and it is on the Avoid list. */
 const read = vi.hoisted(() => ({ paella: false }));
@@ -21,7 +21,7 @@ async function answer(reply: string, actions: object[], on: Partial<Record<Food,
   const rows = Object.entries(on).map(([name, status]) => ({ user_id: "u1", food_ref_id: REFS[name as Food], status }));
   const { client } = makeDb({ ...RESTRICTED, user_food_prefs: rows, food_refs: Object.entries(REFS).map(([name, id]) => ({ id, kind: "user", user_food_id: id, user_foods: { name } })) }, { spend: true });
   const hit = (name: Food) => ({ foodRefId: REFS[name], name, verdict: on[name] === "avoid" ? "blocked" : "unverified", prefStatus: on[name] ?? null, kcal: 150, protein: 8, carbs: 18, fat: 5 });
-  const searchFoods = async (_user: string, query: string) => (Object.keys(REFS) as Food[]).filter((name) => query.toLowerCase().includes(name.split(",")[0].toLowerCase())).map(hit);
+  const searchFoods = async (_user: string, query: string) => (Object.keys(REFS) as Food[]).filter((name) => name.split(", ").some((part) => query.toLowerCase().includes(part.toLowerCase()))).map(hit);
   const out = await runTurn(client, client, "u1", { threadId: null, messageId: uid("90"), text, ...req } as never,
     { generate: (async () => finalStep(reply, { actions })) as never, ports: { ...basePorts(), searchFoods } as never, classifyIntent: noClassify(), verifyReply: noVerify() }) as unknown as { actions: { kind: string }[]; messages: { content: string }[] };
   return [replyOf(out), ...out.actions.map((a) => a.kind)];
@@ -46,6 +46,10 @@ describe("a change of the food lists", () => {
   });
   it("knows the food by its short name", async () =>
     expect(await answer("No halloumi from now on, I promise.", [{ kind: "add_to_avoid", name: "Halloumi, fried" }])).toEqual(["Adding Halloumi, fried to your Avoid list.", "add_to_avoid"]));
+  it("knows the food when the catalogue puts its kind first", async () => {
+    expect(await answer("Sure, you can have feta again once you confirm.", [{ kind: "remove_from_avoid", name: "Cheese, feta" }], { "Cheese, feta": "avoid" }))
+      .toEqual(["Removing Cheese, feta from your Avoid list. Nothing is saved until you tap Confirm.", "remove_from_avoid"]);
+  });
   it("says that it takes three at a time", async () => {
     const [said, ...kinds] = await answer("No paella, satay or halloumi for you any more.", [on, { kind: "add_to_avoid", name: "Satay" }, { kind: "add_to_avoid", name: "Halloumi, fried" }]);
     expect(said).toContain(LIST_MARK_CAP_NOTICE); expect(kinds).toEqual(["add_to_avoid", "add_to_avoid", "add_to_avoid"]);
