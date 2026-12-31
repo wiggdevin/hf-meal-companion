@@ -23,7 +23,8 @@ import { isPantryStockFresh } from "@/lib/shopping/aggregate";
 import { pantryAmountCounts } from "@/lib/shopping/focus";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { IngredientIdentity } from "@/lib/shopping/types";
-import { isCooked, OZ_G, usesMetric, weekKey, type HomeStock, type LikedFood, type PlannedPart } from "@/lib/shopping/week/foods";
+import { foodRecord as record, OZ_G, unitOf, usesMetric, weekKey, type HomeStock, type LikedFood, type PlannedPart } from "@/lib/shopping/week/foods";
+import { homeStock } from "@/lib/shopping/week/home-stock";
 import { askedOf, proposeWeek, type WeekProposal } from "@/lib/shopping/week/plan";
 import { loadStore } from "@/lib/store";
 import { foodsAreRead } from "@/lib/sync/client";
@@ -40,14 +41,6 @@ export type WeekKnown = {
   propose: (days: number, search?: WeekSearch) => Promise<WeekProposal | null>;
 };
 export const WEEK_DAYS_MAX = 14;
-const UNITS: Readonly<Record<string, string>> = {
-  tablespoon: "tbsp", tablespoons: "tbsp", teaspoon: "tsp", teaspoons: "tsp", cups: "cup", ounce: "oz", ounces: "oz",
-  gram: "g", grams: "g", milliliter: "ml", milliliters: "ml", cans: "can", pouches: "pouch", each: "whole", piece: "whole", pieces: "whole",
-};
-const unitOf = (unit: string) => { const u = unit.trim().toLowerCase(); return UNITS[u] ?? (u || "whole"); };
-
-const record = (foodRefId: string | null, foodDbId: string | null, catalogFoodRevisionId: number | null = null): IngredientIdentity | undefined =>
-  (foodRefId || foodDbId ? { foodRefId, foodDbId, catalogFoodRevisionId, purchaseState: "as_purchased", variantKey: "as_purchased" } : undefined);
 /** What a planned amount weighs, when that is known. */
 const gramsOf = (name: string, qty: number, unit: FoodUnit): number | undefined => {
   const each = unit === "g" ? 1 : unit === "oz" ? OZ_G : accountUnitGrams({ name, unit });
@@ -62,13 +55,13 @@ export function dayParts(day: ResolvedDay, recipes: readonly AcceptedRecipeSelec
     const recipe = slot.meal.id.startsWith("recipe:")
       ? recipes.find((r) => r.localDate === day.date && r.slotId === slot.slot && `recipe:${r.recipeRevisionId}` === slot.meal!.id) : undefined;
     if (!recipe) {
-      return slot.components.map((c, i) => ({ mealKey, name: c.name, qty: c.qty, unit: c.unit, role: c.role === "free" ? null : c.role,
+      return slot.components.map((c, i) => ({ mealKey, of: { localDate: day.date, slotId: slot.slot, recipeId: null, recipeRevisionId: null, ingredientSeq: i + 1 }, name: c.name, qty: c.qty, unit: c.unit, role: c.role === "free" ? null : c.role,
         mark: slot.componentRuleMarks?.[i] ?? null, identity: recordOf(c.name), grams: gramsOf(c.name, c.qty, c.unit) }));
     }
     const whole = slot.ruleMark ?? null, dropped = whole?.verdict === "blocked";
     return recipe.ingredientSnapshot.map((line) => {
       const mark = own(line.name), avoided = avoids && avoidedLine([line], avoids) !== undefined ? avoidMark(line.name) : null;
-      return { mealKey, name: line.name, qty: line.quantity, unit: unitOf(line.unit), role: null,
+      return { mealKey, of: { localDate: day.date, slotId: slot.slot, recipeId: recipe.recipeId, recipeRevisionId: recipe.recipeRevisionId, ingredientSeq: line.seq }, name: line.name, qty: line.quantity, unit: unitOf(line.unit), role: null,
         mark: avoided ?? (mark?.verdict === "blocked" ? mark : whole), ...(dropped ? { dropped } : {}),
         identity: record(line.foodRefId, line.foodDbId, line.foodRevisionId), grams: line.grams ?? undefined, ...(line.state === "cooked" ? { cooked: true } : {}) };
     });
@@ -202,8 +195,7 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
       if (proposal?.meals.some((m) => m.components.some((c) => nameOnAvoid(account, c.name)))) throw new RulesMoved();
       return proposal;
     },
-    pantry: pantry.filter((i) => pantryAmountCounts(i.confirmedGrams)).map((i): HomeStock =>
-      ({ name: i.name, grams: i.confirmedGrams, fresh: isPantryStockFresh(i, today), cooked: isCooked({ name: i.name, cooked: i.identity.purchaseState === "cooked" || undefined }) })),
+    pantry: homeStock(pantry, today),
   };
   return { week, moved: () => eligible.revoked };
 }

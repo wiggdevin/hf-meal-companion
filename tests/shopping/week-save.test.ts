@@ -10,6 +10,7 @@ import { newShoppingDraft } from "@/lib/shopping/week/draft";
 import { AREA_MAX, COUNTRIES, PLACES, saveArea, savedArea, savedCountry } from "@/lib/shopping/week/places";
 import { newSaveJob, saveWeek, type SaveJob, type SavePorts, type WeekPick } from "@/lib/shopping/week/save";
 import { TEST_USER } from "@/tests/helpers/account";
+import { source as sourceSchema } from "@/lib/shopping/validation";
 
 const LIST = "00000000-0000-4000-8000-0000000000f1", OTHER = "22222222-2222-4222-8222-222222222222";
 const DRAFT = defaultShoppingDraft("2026-12-07", "UTC");
@@ -44,6 +45,14 @@ describe("saveWeek", () => {
     q.create.mockRejectedValueOnce(new Error("offline"));
     await save(changed, q).catch(() => null); await save(changed, q, { draft: { ...DRAFT, people: 3 } });
     expect(q.create.mock.calls[1][1]).not.toBe(q.create.mock.calls[0][1]);
+  });
+  it("sends which meals a food is for, in words that the server takes", async () => {
+    const source = { localDate: "2026-12-07", slotId: "meal-2", recipeId: null, recipeRevisionId: null, ingredientSeq: 1, batchId: null, requiredGrams: null, amount: { qty: 3.5, unit: "cup", cooked: true as const } };
+    const p = ports(), picks = [pick("Rice", { note: "About 3.5 cups cooked · 1 meal", sources: [source] }), pick("Oats", { sources: [] })];
+    await save(newSaveJob(LIST), p, { picks });
+    expect(p.add.mock.calls.map((c) => c[4]?.sources)).toEqual([[source], undefined]);
+    expect(sourceSchema.parse(source)).toEqual(source);
+    for (const amount of [{ qty: 0, unit: "cup" }, { qty: 1, unit: "" }, { qty: 1, unit: "cup", cooked: false }]) expect(sourceSchema.safeParse({ ...source, amount }).success).toBe(false);
   });
   it("sends only the missing foods again, with the same id, and names what failed", async () => {
     const p = ports(), job = newSaveJob(null), onProgress = vi.fn();
