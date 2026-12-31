@@ -12,7 +12,7 @@ import { dropFromPost, readFromPost } from "@/lib/training/from-post";
 import { buildProgramFromTemplate, type ProgramDoc } from "@/lib/training/program-builder";
 import { PROGRAM_LIBRARY, type ProgramTemplate } from "@/lib/training/program-library";
 import { focusAfter } from "./place";
-import { isLive, type TrainingStore } from "./store";
+import type { TrainingStore } from "./store";
 
 type Offer = { template: ProgramTemplate; start: ProgramDoc };
 /** The exercises are its author's. The start, the weekdays and how hard it is are those of who sets it up. Null for one that this version of
@@ -44,13 +44,13 @@ export default function FromPost({ h, store, live, free, onStart, onProgram, nex
   if (!free) return null;
 
   async function start({ name, days }: SharedWorkout) {
-    const before = new Set(store.snapshot().sessions?.map((s) => s.session.id));
+    let started = false;
     onStart(); setStarting(true); setProblem(null);
-    const why = await store.startRoutine(Intl.DateTimeFormat().resolvedOptions().timeZone, name, days[0].exercises);
+    const why = await store.startRoutine(Intl.DateTimeFormat().resolvedOptions().timeZone, name, days[0].exercises, false, null, () => { started = true; });
     setStarting(false);
     if (why) setProblem(why.message);
     // Another session can be in the way. That one is on the page by then, and this waits for it.
-    else if (store.snapshot().sessions?.some((s) => isLive(s.session) && s.session.kind === "lift" && !before.has(s.session.id))) drop();
+    else if (started) drop();
   }
   return (
     <CardFrame as="section" title="From Community" aria-label="From Community">

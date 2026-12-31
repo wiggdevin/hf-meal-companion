@@ -7,7 +7,7 @@ import { workoutOfProgram, type SharedWorkout } from "@/lib/social/workout";
 import { PROGRAM_DOC_KEY, readActiveProgram } from "@/lib/training/active-program";
 import { handToTrain, readFromPost } from "@/lib/training/from-post";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
-import { button, discardHere, gone, h, held, noBtn, noText, openTrain, sees, setUp, tap } from "./_harness";
+import { button, discardHere, gone, h, held, noBtn, noText, openTrain, seedSession, sees, setUp, tap } from "./_harness";
 
 setUp({ ny: true, quiet: true });
 
@@ -57,6 +57,21 @@ describe("a workout from a post", () => {
     await sees("“Leg day” from the post is here when this session is done"); noBtn(START);
     await discardHere("Discard ride"); await tap(START); await button("Finish lift");
     expect((await held()).filter((s) => s.session.status === "active").map((s) => s.session.details.title)).toEqual(["Leg day"]);
+  });
+
+  it("stays when a session of another tab was in its way", async () => {
+    handToTrain(h, LEGS); await openTrain(); const start = await button(START);
+    const other = seedSession("lift"); fireEvent.click(start); await other;
+    await sees("“Leg day” from the post is here when this session is done");
+    expect((await held()).map((s) => s.session.details.title)).not.toContain("Leg day");
+    expect(readFromPost(h)).toEqual(LEGS);
+  });
+
+  it("makes room for the form of a run, and gives the keyboard to the page when it is put away", async () => {
+    handToTrain(h, LEGS); await openTrain(); await button(START);
+    await tap("Log run"); await button("Save run"); noBtn(START);
+    await tap("Cancel"); const away = await button("Not now"); away.focus(); fireEvent.click(away);
+    expect(document.activeElement).toBe(await button("Start this program"));
   });
 
   it("is not lost when this phone cannot save its start", async () => {
