@@ -73,30 +73,34 @@ export async function sendTick<T>(h: AccountHandle, tick: Tick, later: boolean, 
 }
 
 async function sendAll(h: AccountHandle): Promise<void> {
-  const tried = new Set<string>();
+  const tried = new Set<string>(), failed: unknown[] = [];
   for (;;) {
     const next = waitingTicks(h).filter((t) => !tried.has(t.at)), periodId = next[0]?.periodId;
-    if (!periodId) return;
+    if (!periodId) { if (failed.length) throw failed[0]; return; }
     const mine = next.filter((t) => t.periodId === periodId);
     for (const t of mine) tried.add(t.at);
-    // The list may have changed since: each tick goes with the newest row, or not at all when the row says it already.
-    const now = await getShoppingPeriod(periodId, h).catch((cause) => { if (shoppingGone(cause)) return null; throw cause; });
-    for (const t of mine) {
-      if (!read(h).some((r) => r.at === t.at)) continue;
-      const line = now?.lines.find((l) => l.id === t.lineId && l.name === t.name), week = t.id === t.lineId ? null : now?.purchaseWindows?.find((w) => w.id === t.id);
-      const row = line && (t.id === t.lineId ? line : week);
-      if (!row) { if (now?.readComplete !== false) drop(h, t); continue; }
-      if (row.checked !== t.checked) {
-        assertCurrent(h);
-        try { await (week ? patchShoppingPurchaseWindow(week, { checked: t.checked }) : patchShoppingLine(line, { checked: t.checked }, h)); } catch (cause) {
-          const status = shoppingAnswerStatus(cause);
-          if (status === 409) continue; // Changed again just now: the next round reads it anew.
-          if (status !== 400 && !shoppingGone(cause)) throw cause;
-          drop(h, t); continue;
-        }
+    // A list that the server cannot give just now does not hold up the ticks of another one.
+    try { await sendFor(h, periodId, mine); } catch (cause) { if (noAnswer(cause) || cause instanceof AccountChanged) throw cause; failed.push(cause); }
+  }
+}
+async function sendFor(h: AccountHandle, periodId: string, mine: readonly Held[]): Promise<void> {
+  // The list may have changed since: each tick goes with the newest row, or not at all when the row says it already.
+  const now = await getShoppingPeriod(periodId, h).catch((cause) => { if (shoppingGone(cause)) return null; throw cause; });
+  for (const t of mine) {
+    if (!read(h).some((r) => r.at === t.at)) continue;
+    const line = now?.lines.find((l) => l.id === t.lineId && l.name === t.name), week = t.id === t.lineId ? null : now?.purchaseWindows?.find((w) => w.id === t.id);
+    const row = line && (t.id === t.lineId ? line : week);
+    if (!row) { if (now?.readComplete !== false) drop(h, t); continue; }
+    if (row.checked !== t.checked) {
+      assertCurrent(h);
+      try { await (week ? patchShoppingPurchaseWindow(week, { checked: t.checked }) : patchShoppingLine(line, { checked: t.checked }, h)); } catch (cause) {
+        const status = shoppingAnswerStatus(cause);
+        if (status === 409) continue; // Changed again just now: the next round reads it anew.
+        if (status !== 400 && !shoppingGone(cause)) throw cause;
+        drop(h, t); continue;
       }
-      markSent(h, t);
     }
+    markSent(h, t);
   }
 }
 /** Sends every tick that waits. One round at a time; a tick made meanwhile goes along. */

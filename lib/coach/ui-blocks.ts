@@ -99,12 +99,15 @@ export const logDraftBlockV1Schema = z.object({
 });
 
 const isoDate = z.iso.date();
-const TIME_CHARTS = new Set(["weight_trend", "kcal_week", "macros_trend"]);
-const NUTRITION_TRENDS = new Set(["kcal_week", "macros_trend"]);
+const BODY_TRENDS = ["sleep_trend", "steps_trend", "water_trend", "training_trend"] as const;
+const CHARTS = ["weight_trend", "macros_today", "kcal_week", "macros_trend", ...BODY_TRENDS] as const;
+const TIME_CHARTS = new Set<string>(["weight_trend", "kcal_week", "macros_trend", ...BODY_TRENDS]);
+/** Their points can be unknown (null) or a day that is still going (partial). */
+const OPEN_TRENDS = new Set<string>(["kcal_week", "macros_trend", ...BODY_TRENDS]);
 const MAX_RANGE_DAYS = 90;
 
 export const chartBlockV1Schema = z.object({
-  ...blockHead("chart"), chart: z.enum(["weight_trend", "macros_today", "kcal_week", "macros_trend"]),
+  ...blockHead("chart"), chart: z.enum(CHARTS),
   days: z.number().int().min(1).max(90).optional(), start: isoDate.optional(), end: isoDate.optional(),
   focus: z.enum(["protein", "carbs", "fat"]).optional(),
   series: z.array(z.object({
@@ -122,7 +125,7 @@ export const chartBlockV1Schema = z.object({
   b.series.forEach((series, s) => series.points.forEach((pt, p) => {
     if (TIME_CHARTS.has(b.chart) && !isoDate.safeParse(pt.x).success) issue(["series", s, "points", p, "x"], "x must be an ISO date");
     if (b.start && b.end && (pt.x < b.start || pt.x > b.end)) issue(["series", s, "points", p, "x"], "x must lie inside start..end");
-    if (!NUTRITION_TRENDS.has(b.chart) && (pt.y === null || pt.partial)) issue(["series", s, "points", p], "only nutrition trends hold null or partial points");
+    if (!OPEN_TRENDS.has(b.chart) && (pt.y === null || pt.partial)) issue(["series", s, "points", p], "this chart holds no null or partial points");
   }));
 });
 

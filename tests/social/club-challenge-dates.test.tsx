@@ -15,7 +15,7 @@ const closeForm = () => fireEvent.click(screen.getByRole("button", { name: "Canc
 function renderCard() {
   const onCreateChallenge = vi.fn(async () => true);
   render(<ClubCard club={makeClub({ joined: true, viewerRole: "member" })} isCreator={false} busyId={null}
-    onToggleClub={vi.fn()} onToggleChallenge={vi.fn()} onCreateChallenge={onCreateChallenge} />);
+    onToggleClub={vi.fn()} onToggleChallenge={vi.fn()} onShowCount={vi.fn()} onCreateChallenge={onCreateChallenge} />);
   return onCreateChallenge;
 }
 

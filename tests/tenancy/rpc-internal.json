@@ -155,5 +155,12 @@
     "trigger": "household_lock",
     "definer": false,
     "reason": "Security invoker on purpose: it only takes the advisory lock that orders every change of household rows."
+  },
+  "shopping_line_checked_at()": {
+    "class": "private_trigger",
+    "table": "shopping_lines",
+    "trigger": "shopping_line_checked_at",
+    "definer": false,
+    "reason": "Security invoker on purpose: it only writes the time of a tick on the row that the caller writes."
   }
 }
