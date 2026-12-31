@@ -45,6 +45,10 @@ describe("a change to a meal on the log", () => {
     const [said, ...kinds] = await answer("Satay is out and laksa is in.", [gone, log], "Delete the satay from my log. I had laksa.", { confirmsLogs: true });
     expect(kinds).not.toContain("delete_entry"); expect(said).not.toMatch(/Deleting/);
   });
+  it("takes one food out of the meal", async () => {
+    const out = { kind: "remove_logged_food", entryId: ENTRY, items: [{ name: "Satay" }] };
+    expect(await answer("I took the satay out of your breakfast.", [out], "I did not eat the satay", { foods: [RICE, SATAY], what: "Breakfast at 08:30" })).toEqual(["Taking Satay out of Breakfast at 08:30.", "remove_logged_food"]);
+  });
   it("tells what else is not done", async () => {
     const [said, ...kinds] = await answer("Done, and satay is on your list.", [gone, { kind: "add_to_shopping_list", names: ["Laksa"] }], "Delete the satay from my log and put laksa on my shopping list");
     expect(kinds).toEqual(["delete_entry"]); expect(said).toContain(OTHERS_NOT_DONE);
@@ -58,6 +62,7 @@ describe("a change to a meal on the log", () => {
 it("tells the rule that a food breaks when it stays on the log, and not when it goes", () => {
   const told = (action: object, reason: string | null, name = "satay") => keptMarks([{ actionId: "a1", flagged: [], entryId: ENTRY, what: "Satay at 08:30", ...action } as never],
     { textChecks: [], replaced: { by: "reply_scan", reasons: [], incomplete: false, held: [{ name, reason }] } }, { question: "", today: DATE }).others.length;
-  const moved = { kind: "move_entry", at: "07:45" };
+  const moved = { kind: "move_entry", at: "07:45" }, out = (name: string) => ({ kind: "remove_logged_food", foods: [{ name, itemId: RICE }] });
   expect([told(gone, "allergen:peanut"), told(moved, "allergen:peanut"), told(moved, "avoid_list"), told(moved, null), told(moved, null, "chicken satay"), told(moved, null, "laksa")]).toEqual([0, 1, 0, 0, 0, 1]);
+  expect([told(out("Satay"), "allergen:peanut"), told(out("Rice"), "allergen:peanut"), told(out("Rice"), null)]).toEqual([0, 1, 0]);
 });

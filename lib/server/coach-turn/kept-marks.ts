@@ -15,9 +15,7 @@ const PLAIN: ReadonlySet<string> = new Set(["log_water", "log_weight", "log_work
 /** So do these, but beside a log they belong to it, and it can wait. */
 const EATEN: ReadonlySet<string> = new Set(["mark_eaten", "mark_not_eaten"]);
 /** So do these. Their food is on the log already, so no food rule stands in the way of a correction. */
-const LOGGED: ReadonlySet<string> = new Set(["delete_entry", "move_entry", "correct_amount", "note_meal"]);
-/** The food goes away with these, so a rule that it breaks is no news either. */
-const LEAVES: ReadonlySet<string> = new Set(["add_to_avoid", "remove_from_eats", "delete_entry"]);
+const LOGGED: ReadonlySet<string> = new Set(["delete_entry", "move_entry", "correct_amount", "remove_logged_food", "note_meal"]);
 /** A reminder is kept as well, and told apart. */
 const REMINDERS: ReadonlySet<string> = new Set(["set_reminder", "delete_reminder"]);
 const same = (a: string, b: string) => a !== "" && (catalogNameMatches(a, b) || catalogNameMatches(b, a) || avoidedInText(b, [a]).length > 0);
@@ -27,9 +25,11 @@ type Logged = readonly { entryId: string; items: readonly string[] }[];
 function inMeal(a: CoachAction, food: string, log: Logged): boolean {
   if (!LOGGED.has(a.kind) || !("what" in a)) return false;
   const id = a.kind === "note_meal" ? "entryId" in a.at ? a.at.entryId : null : "entryId" in a ? a.entryId : null;
-  const names = [a.what.replace(/ at (?:\d\d:\d\d|\?)$/, ""), ...(a.kind === "correct_amount" ? a.foods.map((f) => f.name) : [])];
+  const names = [a.what.replace(/ at (?:\d\d:\d\d|\?)$/, ""), ...("foods" in a ? a.foods.map((f) => f.name) : [])];
   return names.some((name) => same(name, food)) || (log.find((e) => e.entryId === id)?.items ?? []).some((item) => avoidedInText(item, [food]).length > 0);
 }
+/** Does this food go away with the change? Then a rule that it breaks is no news either. */
+const leaves = (a: CoachAction, food: string) => a.kind === "add_to_avoid" || a.kind === "remove_from_eats" || a.kind === "delete_entry" || (a.kind === "remove_logged_food" && a.foods.some((f) => same(f.name, food)));
 const nameOf = (a: CoachAction) => MARKS.has(a.kind) && "name" in a && typeof a.name === "string" ? a.name : "";
 /** What the app says of a change, because the words of the coach are held back: all that it touches, and not only that there is one. */
 function saidOf(a: CoachAction, today: string): string {
@@ -57,7 +57,7 @@ export function keptMarks(actions: readonly CoachAction[], { replaced, textCheck
   const stay = replaced ? actions.filter((a) => PLAIN.has(a.kind) || (alone && (EATEN.has(a.kind) || LOGGED.has(a.kind))) || (MARKS.has(a.kind) && !held.some((f) => against(a, f)))) : [];
   const marks = stay.map((a) => (a.kind === "log_workout" ? inTheirWords(a, asked.question) : a)), left = (kept: readonly CoachAction[]) => actions.some((a) => !stay.includes(a) && !kept.includes(a) && !REMINDERS.has(a.kind));
   // That a food is on the Avoid list or was not checked is no news about the food that they change. A rule that it breaks is.
-  const about = (f: ReaskFailure) => marks.some((a) => (same(nameOf(a), f.name) || inMeal(a, f.name, asked.log ?? [])) && (unchecked(f.reason) || f.reason === "avoid_list" || LEAVES.has(a.kind)));
+  const about = (f: ReaskFailure) => marks.some((a) => (same(nameOf(a), f.name) || inMeal(a, f.name, asked.log ?? [])) && (unchecked(f.reason) || f.reason === "avoid_list" || leaves(a, f.name)));
   const others = marks.length ? held.filter((f) => !about(f)) : held;
   return { marks, others, said: eachOnce(marks, asked.today), rest: actions.filter((a) => !stay.includes(a)), undone: marks.length > 0 && left([]), /** What is not done beside these logs. */ left,
     /** Their tap on a log can depend on what was found about its foods, also when a list of theirs changes with one of them. */
