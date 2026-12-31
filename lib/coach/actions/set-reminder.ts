@@ -18,7 +18,7 @@ export const REMINDER_GONE = "I could not find that reminder. Which one do you m
 type Types = {
   kind: "set_reminder"; input: z.infer<typeof input>;
   action: GroundedBase & { kind: "set_reminder"; text: string; /** The one that changes, as it was. */ was?: ReminderCopy } & When;
-  token: { kind: "set_reminder"; id: string; was?: ReminderCopy };
+  token: { kind: "set_reminder"; id: string; was?: ReminderCopy; /** As the server kept it, so that Undo sees a later change. */ left?: ReminderCopy };
 };
 /** As the reminders count them: 1 is Monday and 7 is Sunday. */
 export const isoDays = (days: readonly number[] | undefined): number[] | null => (days?.length ? days.map((day) => day || 7) : null);

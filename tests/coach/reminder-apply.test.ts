@@ -69,7 +69,7 @@ it("deletes those that they named, and Undo sets them again as the server had th
   expect(done).toEqual({ status: "applied", token: { kind: "delete_reminder", reminders: [{ ...was, text: "Stretch more" }, other] } });
   const again = server(); if (done.status !== "applied" || done.token?.kind !== "delete_reminder") throw new Error("not deleted");
   await undoDeleteReminder(done.token);
-  expect(again.map(({ body }) => body)).toEqual([{ ...was, text: "Stretch more" }, other]);
+  expect(again.map(({ body }) => body)).toEqual([null, { ...was, text: "Stretch more" }, other]);
 });
 it("says how many it deleted, and never brings back what is over", async () => {
   const del = (reminders: typeof was[]) => applyDeleteReminder({ kind: "delete_reminder", reminders, actionId: ID, flagged: [] }, {});
@@ -81,9 +81,20 @@ it("says how many it deleted, and never brings back what is over", async () => {
 });
 it("says so when Undo brings back one and not the other", async () => {
   const token = { kind: "delete_reminder" as const, reminders: [was, other] }, set = () => jsonRes({ status: "set", key: "k", reminders: [] });
-  let n = 0; const lost = server({ set: () => (n++ ? jsonRes({ error: "unavailable" }, 503) : set()) });
-  await expect(undoDeleteReminder(token)).rejects.toThrow(); expect(lost).toHaveLength(2);
+  // The first answer is the list of those that are there.
+  let n = 0; const lost = server({ set: () => (n++ > 1 ? jsonRes({ error: "unavailable" }, 503) : set()) });
+  await expect(undoDeleteReminder(token)).rejects.toThrow(); expect(lost).toHaveLength(3);
   // One that is over cannot come back, and the other one did.
-  n = 0; server({ set: () => (n++ ? set() : jsonRes({ status: "past", key: "k", reminders: [] })) });
+  n = 0; server({ set: () => (n++ === 1 ? jsonRes({ status: "past", key: "k", reminders: [] }) : set()) });
   await expect(undoDeleteReminder(token)).resolves.toBeUndefined();
+});
+it("leaves a reminder alone that they changed or deleted since", async () => {
+  const left = { ...was, time: "09:00" }, there = (...reminders: typeof was[]) => server({ set: () => jsonRes({ status: "set", key: "k", reminders: reminders.map((r) => ({ ...r, ...extra })) }) });
+  there(left); const done = await applySetReminder({ ...action, time: "09:00", weekdays: [1, 3], was }, ctx); expect(done).toMatchObject({ token: { kind: "set_reminder", id: was.id, was, left } });
+  const token = { kind: "set_reminder" as const, id: was.id, was, left }, made = { kind: "set_reminder" as const, id: was.id, left };
+  const only = async (calls: ReturnType<typeof server>, work: Promise<unknown>, says: string) => { await expect(work).rejects.toThrow(says); expect(calls.map(({ method }) => method)).toEqual(["GET"]); };
+  await only(there({ ...left, text: "Walk" }), undoSetReminder(token), "has changed since"); await only(there({ ...left, time: "10:00" }), undoSetReminder(made), "has changed since");
+  await only(there(other), undoSetReminder(token), "was deleted since"); expect(await (there(was), undoSetReminder(token))).toEqual({ already: true });
+  const ok = there(left); await undoSetReminder(token); await undoSetReminder(made); expect(ok.map(({ method }) => method)).toEqual(["GET", "POST", "GET", "DELETE"]);
+  const back = there({ ...was, time: "12:00" }); expect(await undoDeleteReminder({ kind: "delete_reminder", reminders: [was] })).toEqual({ already: true }); expect(back).toHaveLength(1);
 });

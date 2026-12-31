@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyCoachAction, resetApplyState, undoCoachAction } from "@/lib/coach/apply-client";
 import { UNDO_PHONE_ONLY_REASON } from "@/lib/coach/undo-client";
-import { NOT_HERE_YET_REASON, NOT_READ_REASON } from "@/lib/coach/undo-newest";
+import { NOT_HERE_YET_REASON, NOT_READ_REASON, NOTHING_HERE_REASON } from "@/lib/coach/undo-newest";
 import { saveEatenSlot, saveSlotNote } from "@/lib/plan-day-client";
 import { toUndoView } from "@/lib/server/coach-undo";
 import { getDay, loadStore, saveStore, updateDay } from "@/lib/store";
@@ -68,7 +68,6 @@ const CASES: [string, () => CoachAction, (() => unknown)?][] = [
   ["mark_eaten", () => act("mark_eaten")],
   ["mark_not_eaten", () => act("mark_not_eaten"), async () => { await both(); await saveEatenSlot(DATE, SLOT, NOW.toISOString(), NOW.toISOString()); }],
   ["plan_meals", () => whole("plan_meals", { meals: [DATE, NEXT].map((date) => ({ date, slot: SLOT, title: "Chicken", items: [chicken] })) }), both],
-  ["set_meal_times", () => whole("set_meal_times", { times: [{ slot: SLOT, time: "07:15" }] })],
   ["set_meal_count", () => whole("set_meal_count", { count: 5 }), () => settings({ mealsPerDay: 3 })],
 ];
 
@@ -95,12 +94,25 @@ describe("Undo on another phone", () => {
   });
   it("keeps the record open when the change has not arrived here", async () => {
     settings({ mealsPerDay: 3 }); const a = whole("set_meal_count", { count: 5 }); await run(a); await otherPhone(); settings({ mealsPerDay: 3 });
-    expect(await undo(a)).toEqual({ already: true }); expect(kept[0].undone_at).toBeNull(); expect(loadStore().settings.mealsPerDay).toBe(3);
+    await expect(undo(a)).rejects.toThrow(NOTHING_HERE_REASON); expect(kept[0].undone_at).toBeNull(); expect(loadStore().settings.mealsPerDay).toBe(3);
     settings({ mealsPerDay: 5 }); expect(await undo(a)).not.toMatchObject({ already: true }); expect(loadStore().settings.mealsPerDay).toBe(3);
+  });
+  it("does not take a food that was in the meal before the same one was added", async () => {
+    const add = () => act("add_slot_item", { item: chicken }); await both(); await run(add()); const was = plan(), a = add(); await run(a); await otherPhone(); await undo(a); expect(plan()).toBe(was);
+    // The tab closed before the record did, so the card still has Undo.
+    const record = kept.find((r) => r.action_id === a.actionId)!; await vi.waitFor(() => expect(record.undone_at).not.toBeNull()); record.undone_at = null; await otherPhone(); await expect(undo(a)).rejects.toThrow(NOTHING_HERE_REASON); expect(plan()).toBe(was);
+  });
+  it("leaves a log alone while the meal that it took the place of has not come here", async () => {
+    await both(); const { itemOverrides } = getDay(DATE)!, extra = { id: "e1", name: "Eggs", slot: SLOT, at: NOW.toISOString(), items: [] };
+    updateDay(DATE, { extras: [extra as never] }); const was = plan();
+    keep({ actionId: "x2", kind: "log_meal", token: { kind: "log_meal", date: DATE, entryId: "e1", baseRev: 1, instead: { slot: SLOT, previous: itemOverrides![SLOT]!, left: "the log stands here", eatenAt: NOW.toISOString() } } });
+    await expect(undoCoachAction("x2", null, ctx)).rejects.toThrow(NOT_HERE_YET_REASON); expect(plan()).toBe(was); expect(kept[0].undone_at).toBeNull();
   });
   it("stays on the first phone for the training plan and the weight, and for a recipe that is not here", async () => {
     const left = (kind: string, inverse: object) => { kept = []; keep({ actionId: "x1", kind, token: { kind, ...inverse } }); return undoCoachAction("x1", null, ctx); };
     await expect(left("move_workout", { before: [], after: [] })).rejects.toThrow(UNDO_PHONE_ONLY_REASON); await expect(left("log_weight", { date: DATE, previousLb: null, tz: "UTC" })).rejects.toThrow(UNDO_PHONE_ONLY_REASON);
+    // A phone never reads the usual meal times of another one.
+    await expect(left("set_meal_times", { slots: [] })).rejects.toThrow(UNDO_PHONE_ONLY_REASON);
     await expect(left("save_recipe", { recipeId: "r1" })).rejects.toThrow(NOT_HERE_YET_REASON); expect(kept[0].undone_at).toBeNull();
   });
 });

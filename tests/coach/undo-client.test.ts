@@ -252,7 +252,7 @@ describe("a change that another phone made", () => {
     await undoAct(other()); expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
   });
   it("stays open when nothing was there to take back, and when the Undo refuses", async () => {
-    const api = other(); mocks.undo.mockResolvedValueOnce({ already: true }); expect(await undoAct(api, null)).toEqual({ already: true });
+    const api = other(); mocks.undo.mockResolvedValueOnce({ already: true }); await expect(undoAct(api, null)).rejects.toThrow("This phone shows nothing to take back.");
     mocks.undo.mockRejectedValueOnce(new Error("Meal 1 has another time since.")); await expect(undoAct(api, null)).rejects.toThrow("another time since");
     expect(api.routesOf()).not.toContain(POST_URL); expect(isUndoneHere(accountHandle(), "act-1")).toBe(false); await undoAct(api, null); expect(mocks.undo).toHaveBeenCalledTimes(3);
   });

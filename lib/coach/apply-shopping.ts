@@ -5,7 +5,7 @@ import { alreadyDone, dateInZone, type AlreadyDone, type ApplyContext, type Appl
 import { replayId } from "@/lib/coach/replay";
 import { AccountChanged, accountHandle, accountKey, assertCurrent, isCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { recipeAccessForCurrentAccount } from "@/lib/recipe-access-client";
-import { addToCurrentShoppingList, deleteShoppingLine, getShoppingPeriod, shoppingAnswerStatus, shoppingRefused } from "@/lib/shopping-client";
+import { addToCurrentShoppingList, deleteShoppingLine, getShoppingPeriod, shoppingAnswerStatus, shoppingGone, shoppingRefused } from "@/lib/shopping-client";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 
@@ -102,5 +102,10 @@ async function addInTurn(action: ShoppingAction, ctx: ApplyContext, account: Acc
   return ours.length === 0 ? alreadyDone(notices) : { status: "applied", token: { kind: "add_to_shopping_list", lines: ours }, ...(notices.length > 0 ? { notices } : {}) };
 }
 export async function undoAddToShoppingList(token: ShoppingToken, account: AccountHandle = accountHandle()): Promise<void> {
-  await Promise.all(token.lines.map((line: ShoppingLine) => deleteShoppingLine(line, account)));
+  const results = await Promise.allSettled(token.lines.map((line: ShoppingLine) => deleteShoppingLine(line, account)));
+  const left = results.flatMap((r, i) => (r.status === "rejected" && !shoppingGone(r.reason) ? [{ name: token.lines[i].name, error: r.reason as unknown }] : []));
+  for (const { error } of left) rethrowAccountChanged(error);
+  if (left.length && left.every(({ error }) => shoppingAnswerStatus(error) === 409)) throw new Error(`${namesOf(unique(left.map((l) => l.name)))} changed on your list since, so Undo left ${pron(left.length)} there.`);
+  // One that is gone already is what Undo wants.
+  if (left.length) throw left[0].error;
 }

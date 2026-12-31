@@ -293,8 +293,10 @@ legacy record existed before its stamped op arrived (§3.5 step 6).
   - **Another phone can undo most of the phone-only kinds** (since 2026-12-31; the list is
     `isPhoneUndoable` in `lib/coach/undo-types.ts`). The read of one record by its action id carries
     `token`, the stored inverse. The phone syncs first, runs the kind's own Undo with that token, and
-    closes the record. It refuses when it cannot read the newest data, and leaves the record open
-    when nothing was there to take back.
+    closes the record. It refuses when it cannot read the newest data. When nothing was there to take
+    back it says so and leaves the record open, because the change can still be on its way. Not on
+    the list: the training plan, which is on one phone alone, and `set_meal_times`, because a phone
+    sends the usual meal times (`slot_times`) and never reads them back.
   - **Legacy `save_recipe` server Undo becomes phone-only.** Its check is the recipe's name
     (`20261210090300_coach_action_undos.sql:365`), so it can delete another same-name recipe.
     `perform_coach_undo` refuses it with `undo_local_only`, and `isServerUndoable`

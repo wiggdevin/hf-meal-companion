@@ -154,7 +154,11 @@ export async function undoSlot(
   if (token.kind !== "set_slot_meal" && token.kind !== "plan_meals") {
     const account = ctx.account ?? accountHandle();
     let from: string | undefined;
-    const saved = await undoWrite(token, { ...ctx, account }, (now) => { from = now.previous?.mutationId; return undoneLine(token, now, account); });
+    const saved = await undoWrite(token, { ...ctx, account }, (now) => {
+      if (asBefore(token, now)) throw new AsBefore();
+      from = now.previous?.mutationId; return undoneLine(token, now, account);
+    }).catch((error: unknown) => { if (error instanceof AsBefore) return null; throw error; });
+    if (!saved) return { already: true };
     noteLineWrite(account, token, { from, to: written(saved, token.slot).mutationId, undone: token.mutationId });
     return;
   }
@@ -180,6 +184,11 @@ const holdsWrite = (token: SlotUndoState, now: SlotContext) => token.mutationId 
 const unchanged = (token: SlotUndoState, now: SlotContext) => token.applied === undefined
   || (token.mutationId !== undefined && now.previous?.mutationId === token.mutationId)
   || (sameComponents(now.components, token.applied) && (token.title === undefined || token.title === (now.previous?.title ?? null)));
+
+class AsBefore extends Refused {}
+/** The meal has the foods that it had before the change, so there is nothing to take back. A second Undo would take a food that was there first. */
+const asBefore = (token: SlotUndoState, now: SlotContext) => !unchanged(token, now)
+  && sameComponents(now.components, token.previous && !token.previous.followPlan ? token.previous.components : token.planned);
 
 function mealIsAnother(token: SlotUndoState, line: FoodComponent, now: SlotContext, h: AccountHandle): boolean {
   const left = token.applied ?? [];

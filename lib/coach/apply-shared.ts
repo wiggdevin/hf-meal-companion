@@ -30,6 +30,7 @@ export type ApplyContext = {
   /** The answer that the action came in, and if this phone tried the action before. */
   messageId?: string | null; again?: boolean;
 };
+/** `rules`: those that the change was made under. `null`: another phone made it and its record does not say. */
 export type UndoWriteContext = { account?: AccountHandle; rules?: RulesStamp | null; now?: Date };
 export type ApplyActionContext = ApplyContext & { owner: string | null; rules: RulesStamp | null };
 export type SlotContext = { baseMealId: string | null; components: FoodComponent[]; planned: FoodComponent[]; previous: SlotOverride | null };

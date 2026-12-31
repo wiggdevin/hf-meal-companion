@@ -40,7 +40,7 @@ export async function backToPlan({ date, entryId, instead }: LogToken & { instea
   const { slot, previous, left, eatenAt, beside = [] } = instead;
   if (slotState(getDay(date)?.itemOverrides?.[slot]) !== left || (await logsOf(account, date, slot)).some((e) => e.id !== entryId && !beside.includes(e.id))) return;
   const marked = () => { const mark = getDay(date)?.eaten?.[slot]; return mark !== undefined && Date.parse(mark) === Date.parse(eatenAt); };
-  await writeSlot({ account, date, slot, mode: "undo", evidence: evidenceFor(account, rules ?? "unstamped"), hidden: true, edit: () => (
+  await writeSlot({ account, date, slot, mode: "undo", evidence: evidenceFor(account, rules === undefined ? "unstamped" : rules), hidden: true, edit: () => (
     { shows: !previous || previous.followPlan ? "plan" : previous.components, recipe: previous,
       write: (opts) => (marked() ? saveSlotAndMark(date, slot, previous, null, new Date().toISOString(), opts) : saveItemOverride(date, slot, previous, opts)) }) });
 }

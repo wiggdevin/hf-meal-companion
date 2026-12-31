@@ -140,18 +140,20 @@ export const isCoachActionApplying = (actionId: string) => applying.has(actionId
 const performUndo = (token: UndoToken, ctx?: UndoWriteContext): Promise<UndoOutcome> =>
   applyBindingFor(token.kind)?.undo(token, ctx) ?? Promise.resolve(undefined);
 
+/** These are on the server, so when it says that there is nothing to take back, that is sure. */
+const ON_SERVER: ReadonlySet<string> = new Set(["log_workout", "set_reminder", "delete_reminder"]);
 /** Undo of a change that another phone made. This phone reads the newest data first, because each Undo looks if something changed since. */
 async function undoOfAnotherPhone(h: AccountHandle, actionId: string, stored: Record<string, unknown>, ctx: UndoContext): Promise<UndoOutcome> {
   const { appliedUnder, ...rest } = stored, token = rest as unknown as UndoToken;
   // An app that is older than the one that made the change can lack its kind.
   if (!applyBindingFor(token.kind)) throw new Error(UNDO_PHONE_ONLY_REASON);
-  const { readNewest } = await import("@/lib/coach/undo-newest");
+  const { NOTHING_HERE_REASON, readNewest } = await import("@/lib/coach/undo-newest");
   await readNewest(h, token);
   const held = undoRefusal(h, token, ctx);
   if (held) throw new Error(held);
   const outcome = await performUndo(token, { account: h, rules: parseRulesStamp(appliedUnder), now: ctx.now });
-  // Nothing was there to take back. The change can still be on its way from the other phone, so its record stays open.
-  if (outcome?.already) return outcome;
+  // Nothing was there to take back. The change can still be on its way from the other phone, so its record stays open and its card keeps Undo.
+  if (outcome?.already && !ON_SERVER.has(token.kind)) throw new Error(NOTHING_HERE_REASON);
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
   return outcome;
 }
@@ -169,7 +171,7 @@ async function undoWork(h: AccountHandle | null, actionId: string, token: UndoTo
   if (plan.via === "token") return undoOfAnotherPhone(h, actionId, plan.token, ctx);
   if (!token || isUndoneHere(h, actionId)) return token ? { already: true } : undefined;
   assertCurrent(h);
-  const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? null, now: ctx.now });
+  const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? undefined, now: ctx.now });
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
   return outcome;
 }

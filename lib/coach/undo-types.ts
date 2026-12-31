@@ -89,12 +89,12 @@ export function isServerUndoable(kind: string, inverse: Record<string, unknown>)
 
 /**
  * Kinds that any phone of the account can undo. They write only what is synced or on the server, and their Undo looks first if that changed since.
- * Not here: the training plan, which is on one phone alone, and a kind that nobody checked for this yet.
+ * Not here: the training plan, which is on one phone alone, the usual meal times, which a phone sends and never reads back, and a kind that nobody checked for this yet.
  */
 const ANY_PHONE = new Set([
   "set_slot_meal", "plan_meals", "add_slot_item", "remove_slot_item", "set_slot_item", "move_slot", "shift_schedule", "mark_eaten", "mark_not_eaten", "note_meal",
   "move_entry", "correct_amount", "log_gut", "log_workout", "save_recipe", "add_to_shopping_list", "set_shopping_focus", "set_reminder", "delete_reminder",
-  "set_meal_times", "set_meal_count",
+  "set_meal_count",
 ]);
 export function isPhoneUndoable(kind: string, inverse: Record<string, unknown>): boolean {
   // A log that still waited to be sent is on the phone that has it.

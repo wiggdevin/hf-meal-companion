@@ -20,7 +20,7 @@ vi.mock("@/lib/shopping-client", async () => {
   const real = await vi.importActual<typeof import("@/lib/shopping-client")>("@/lib/shopping-client");
   return {
     shoppingAnswerStatus: real.shoppingAnswerStatus, shoppingRefused: real.shoppingRefused,
-    ShoppingRequestFailed: real.ShoppingRequestFailed,
+    ShoppingRequestFailed: real.ShoppingRequestFailed, ShoppingStaleRevision: real.ShoppingStaleRevision, shoppingGone: real.shoppingGone,
     addToCurrentShoppingList: async (names: string[], today: string, tz: string, ids?: string[], account?: unknown) => {
       const answer = await client.add(names, today, tz, ids, account);
       return { created: new Map(answer.lines.map((line) => [line.id, line.name])), ...answer };
@@ -30,7 +30,7 @@ vi.mock("@/lib/shopping-client", async () => {
   };
 });
 
-import { ShoppingRequestFailed } from "@/lib/shopping-client";
+import { ShoppingRequestFailed, ShoppingStaleRevision } from "@/lib/shopping-client";
 import {
   applyAddToShoppingList, SHOPPING_SWITCH_PARTIAL_REASON, SHOPPING_UNAVAILABLE_REASON, undoAddToShoppingList,
 } from "@/lib/coach/apply-shopping";
@@ -243,6 +243,11 @@ describe("reapplying the same card (JG-004) and undo", () => {
     }
   });
 
+  it("undo counts a line that is gone as undone, and names one that changed", async () => {
+    const token = { kind: "add_to_shopping_list" as const, lines: LINES };
+    client.del.mockRejectedValueOnce(new ShoppingRequestFailed("gone", 404)); await expect(undoAddToShoppingList(token)).resolves.toBeUndefined();
+    client.del.mockRejectedValueOnce(new ShoppingStaleRevision()); await expect(undoAddToShoppingList(token)).rejects.toThrow(`${LINES[0].name} changed on your list since, so Undo left it there.`);
+  });
   it("undo deletes every created line and is a no-op for empty lines", async () => {
     await undoAddToShoppingList({ kind: "add_to_shopping_list", lines: LINES });
     expect(client.del).toHaveBeenCalledTimes(2);
