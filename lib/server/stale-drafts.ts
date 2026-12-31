@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { doubtBlock, isPendingDraft, list, obj, withFoods } from "@/lib/capture/unchecked";
 import { loadSuggestionEvidence, suggestionFoodIdentity } from "@/lib/coach/suggest-policy";
 import { suggestionPolicyEvidence } from "@/lib/coach/suggest-verdict";
+import { barcodeDraftSchema } from "@/lib/coach/ui-blocks";
 import type { PolicyEvidence, PolicyVerdict } from "@/lib/policy/constraints";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
 import { labelPolicyEvidence, type LabelFoodInput } from "@/lib/server/log-label-food";
@@ -33,13 +34,15 @@ async function judgeOfToday(client: SupabaseClient, userId: string, cards: Obj[]
     const facts = foodRefId === null ? undefined : known.byIdentity[suggestionFoodIdentity({ foodRefId, catalogFoodRevisionId: null })];
     const matched = facts && foodRefId ? judge(suggestionPolicyEvidence(foodRefId, facts, [], rules)) : null;
     // A label answers for itself. What is known about its match can only add a block.
-    if (label) return matched?.verdict === "blocked" ? matched : judge(labelPolicyEvidence(label as LabelFoodInput));
+    if (label) return matched?.verdict === "blocked" ? matched : judge({ ...labelPolicyEvidence(label as LabelFoodInput), checkedAllergens: facts?.checkedAllergens });
     return matched ?? (foodRefId === null ? judge({ foodName: String(food.label ?? "") }) : { verdict: "unverified" });
   };
 }
 
-/** A chat card holds a reason of 160 characters at most (`lib/coach/ui-blocks.ts`). */
-const onCard = ({ reason, ...policy }: PolicyVerdict): PolicyVerdict => ({ ...policy, ...(reason && reason.length <= 160 ? { reason } : {}) });
+const policyOnCard = barcodeDraftSchema.shape.match.shape.policy;
+/** A verdict with a rule name too long for a chat card goes without its details: a card that does not fit is not shown at all. */
+const onCard = (policy: PolicyVerdict): PolicyVerdict =>
+  policyOnCard.safeParse(policy).success && (policy.reason ?? "").length <= 160 ? policy : { verdict: policy.verdict };
 /** The card with today's verdict on each food where that is stricter. A block stays until the food is scanned or sent again. */
 function checkedAgain(card: Obj, judge: Judge): Obj {
   const { labelFood: label } = obj(card.draft);
@@ -71,7 +74,10 @@ export async function withCurrentVerdicts<T extends { tool_calls?: unknown }>(cl
   return rows.map((row) => {
     if (!old.has(row)) return row;
     const calls = obj(row.tool_calls), known = judge && sameRules(row);
-    const today = (block: Obj) => judge && isPendingDraft(block) ? checkedAgain(block, judge) : block;
+    const today = (block: Obj) => {
+      if (!judge || !isPendingDraft(block)) return block;
+      try { return checkedAgain(block, judge); } catch { return doubtBlock(block); } // one card that cannot be read must not close the chat
+    };
     return { ...row, tool_calls: { ...calls, blocks: list(calls.blocks).map((block) => known ? today(block) : doubtBlock(today(block))) } };
   });
 }

@@ -4,6 +4,7 @@ import { resetRateLimits } from "@/lib/server/ratelimit";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { makeFakeDb, savedAssistant, type Row } from "./_w4c1_db";
 import { seqIds } from "./_w4c1_helpers";
+import { barcodeDraftSchema } from "@/lib/coach/ui-blocks";
 import { withCurrentVerdicts } from "@/lib/server/stale-drafts";
 
 vi.mock("@/lib/server/auth", async (original) => ({
@@ -126,12 +127,25 @@ describe("a reopened card after the shared food evidence or the app changed", ()
     expect([await said("Rice, sugar, salt.", []), await said("Rice, sugar, salt.", [REF]), await said("Rice, peanuts, salt.", [])]).toEqual(["allowed", "blocked", "blocked"]);
   });
 
-  it("leaves out a reason that is too long for a card, so the card stays on screen", async () => {
+  it("counts the check the person made of the matched product for its label too", async () => {
+    const noList = block({ labelFood: { name: "Rice snack", per100g: {}, allergenTags: [] }, items: [item(0, REF)] });
+    const checks = { user_allergen_checks: [{ user_id: A, food_key: "catalog_revision:75", allergen: "peanut" }] };
+    const said = async (over: Record<string, Row[]>) => (await reopen(noList, today([], over))).card.draft.items[0].policy?.verdict;
+    expect([await said({}), await said(checks)]).toEqual(["unverified", "allowed"]);
+  });
+
+  it("opens the chat when one of its cards cannot be read", async () => {
+    const odd = block({ labelFood: { name: "Rice snack" }, items: [item(0, REF)] });
+    expect((await reopen(odd, today([]))).card.draft.items[0].policy?.verdict).toBe("unverified");
+  });
+
+  it("leaves out the details of a rule that is too long for a card, so the card stays on screen", async () => {
     const long = "peanut".repeat(30), tables = today([]);
     tables.constraint_profiles[0].avoid_allergens = [long];
     (tables.catalog_food_revisions[0].catalog_ingredients as Row[])[0].allergen_tags = [long];
     const { policy, draft } = (await reopen(scan(), tables)).card;
-    expect([policy.blocked, policy.reason, draft.match.policy?.verdict, draft.match.policy?.reason]).toEqual([true, undefined, "blocked", undefined]);
+    expect([policy.blocked, policy.reason, draft.match.policy?.verdict]).toEqual([true, undefined, "blocked"]);
+    expect(barcodeDraftSchema.shape.match.shape.policy.safeParse(draft.match.policy).success).toBe(true);
   });
 
   it("only warns when a diet choice from the setup is what blocks the scan", async () => {
