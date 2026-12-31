@@ -76,6 +76,13 @@ describe("train for a race", () => {
     put(race("2027-03-08", 11)); const before = readActiveProgram(h); await sees("Week 1 of 11. Race day is Sun, May 23."); await tap("Change");
     await answer("2027-06-06", "20", "8"); await sees("It takes the place of 10 km race. You can undo that."); expect(readActiveProgram(h)).toEqual(before);
   });
+  it("lets a run move by tapping, and leaves the race on its day", async () => {
+    put(race("2027-03-08", 5)); await openTrain(); const week = within(await screen.findByRole("region", { name: "Your week" })), sunday = "2027-04-11"; expect(week.queryByText(/^0 exercises/)).toBeNull();
+    for (let n = 0; n < 4; n++) await tap("Week after"); fireEvent.click(week.getByRole("button", { name: /^Sun, 11, Race day/ })); await screen.findByRole("article", { name: /^Sun 11, Race day/ }); noBtn("Change workout");
+    fireEvent.click(week.getByRole("button", { name: /^Tue, 6, Easy Run/ })); await tap("Change workout"); await tap("Move to another day");
+    const days = within(await screen.findByRole("list", { name: "Move Easy Run to" })); await days.findByText("Race day is on that day"); expect(days.queryByRole("button", { name: /Race day/ })).toBeNull();
+    fireEvent.click(days.getByRole("button", { name: /^Wed/ })); await waitFor(() => expect(programDayOn(readActiveProgram(h)!, "2027-04-07")?.name).toBe("Easy Run")); expect(programDayOn(readActiveProgram(h)!, sunday)?.name).toBe("Race day");
+  });
 });
 
 describe("after a week that was not run", () => {

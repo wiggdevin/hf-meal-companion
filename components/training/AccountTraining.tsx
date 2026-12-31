@@ -169,7 +169,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         onDismiss={() => setAdded(null)} action={added.undone && !added.undone.again ? undefined : { label: "Undo", onClick: () => { void added.undo().then((undone) => setAdded((now) => (now === added || (!now && undone.undid === "part") ? { ...added, undone } : now))); } }} />}
       {!shown && !logging && <>
         {running && activeProgram!.race && <RaceHold h={h} c={calendar} />}
-        {week ? <TrainWeek c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => (activeProgram?.race ? setRaceOpen : setBuilderOpen)(true)}
+        {week ? <TrainWeek h={h} c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => (activeProgram?.race ? setRaceOpen : setBuilderOpen)(true)}
           problem={problem(false)} coach={coach} food={food} /> : coach}
         {picker}{!week && food}
       </>}
