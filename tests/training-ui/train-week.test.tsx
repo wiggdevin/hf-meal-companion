@@ -5,13 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { loadStore, saveStore } from "@/lib/store";
-import { PROGRAM_DOC_KEY, readActiveProgram } from "@/lib/training/active-program";
+import { PROGRAM_DOC_KEY, programDayOn, readActiveProgram } from "@/lib/training/active-program";
 import { makeEndurancePlan } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import type { TrainingView } from "@/components/training/store";
 import { useCalendar } from "@/components/training/useCalendar";
 import { liftPath } from "@/lib/training/week-calendar";
-import { button, db, FAILED, finishedLift, h, net, openRow, openTrain, sees, setUp, tap, type, USER_ID, wait, waitWorkouts } from "./_harness";
+import { button, chooseExercise, db, FAILED, finishedLift, h, net, noBtn, openRow, openTrain, sees, setUp, tap, type, USER_ID, wait, waitWorkouts } from "./_harness";
 
 setUp({ ny: true }); // Wednesday, 10 March 2027.
 const EXERCISES = ["Goblet squat", "Dumbbell floor press"];
@@ -87,6 +87,71 @@ describe("the week", () => {
     program(); await openTrain(); await day("Today, Lower A"); fireEvent.click(within(week()).getByRole("button", { name: /^Goblet squat/ }));
     const weeks = within(await screen.findByRole("list", { name: "Goblet squat, week by week" })).getAllByRole("listitem").map((li) => li.textContent);
     expect(weeks).toHaveLength(4); expect(weeks[0]).toMatch(/^Today/); expect(weeks[0]).toContain("Plan 6–8"); expect(weeks[1]).toContain("Plan 8–10"); expect(weeks[2]).toMatch(/^Week 3/);
+  });
+});
+describe("a workout changed by tapping", () => {
+  // Full Body A on Monday (missed), B today and C on Friday, for four weeks.
+  const doc = buildProgramFromTemplate("strength-foundation", { today: "2027-03-08", days: 3, weekdays: [0, 2, 4] }), B = doc.days[1], NEXT = "2027-03-17", FULL = () => { throw new DOMException("full", "QuotaExceededError"); };
+  const on = (date: string) => programDayOn(readActiveProgram(h)!, date), exercises = (date: string) => on(date)?.exercises, names = (...dates: string[]) => dates.map((d) => on(d)?.name.at(-1) ?? "-").join("");
+  const press = async (name: string | RegExp) => { const b = await button(name); b.focus(); fireEvent.click(b); return b; };
+  const start = async (open = "Change workout") => { writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc)); await openTrain(); if (open) { await press(open); await screen.findByRole("list", { name: `Change ${B.name}` }); } };
+  const said = (text: string | RegExp) => waitFor(() => expect(screen.getAllByRole("status").map((x) => x.textContent).join("|")).toMatch(text)), focusOn = (name: RegExp) => waitFor(() => expect(document.activeElement?.textContent).toMatch(name));
+  const editor = () => screen.getByRole("list", { name: `Change ${B.name}` }), row = (name: RegExp) => within(editor()).getByRole("button", { name }), days = async () => { await press("Move to another day"); return within(await screen.findByRole("list", { name: /^Move Full Body/ })); };
+  it("swaps an exercise for that day alone, shows it at once, and puts it back", async () => {
+    await start(); fireEvent.click(row(/^Split squat/)); const swaps = await screen.findByRole("list", { name: "Swap Split squat for" });
+    expect(within(swaps).getAllByRole("button").map((b) => b.textContent)).toEqual(["Goblet squat", "Reverse lunge", "Front squat"]); // The same muscles, with the equipment of the program.
+    await press("Front squat"); await said("Swapped Split squat for Front squat, this day only."); await focusOn(/^Front squat/); expect(editor().contains(document.activeElement)).toBe(true);
+    expect(exercises("2027-03-10")).toEqual(["Dumbbell front squat", ...B.exercises.slice(1)]); expect(exercises(NEXT)).toEqual(B.exercises);
+    await press("Done"); await press("Change workout"); await screen.findByRole("list", { name: `Change ${B.name}` }); // The way back outlasts the list.
+    await press("Undo"); await said("Undone"); await focusOn(/^Split squat/); expect(exercises("2027-03-10")).toEqual(B.exercises);
+    await press("Done"); await waitFor(() => expect(screen.queryByRole("list", { name: `Change ${B.name}` })).toBeNull()); expect(document.activeElement?.textContent).toMatch(/^Change workout/); await within(week()).findByRole("button", { name: /^Split squat/ });
+  });
+  it("starts the workout as it was changed", async () => {
+    await start(); fireEvent.click(row(/^Split squat/)); await press("Remove Split squat"); await said("Removed Split squat, this day only."); await focusOn(/^Arnold press/);
+    await tap("Start Full Body B"); await button("Finish lift"); expect(screen.queryByText(B.exercises[0])).toBeNull(); expect(screen.getAllByText(B.exercises[1]).length).toBeGreaterThan(0);
+  });
+  it("adds one from the pictures, or by its name, for every week, and says what stops it", async () => {
+    await start(); await press("Every week"); await press("Add an exercise"); const pictures = await screen.findByRole("group", { name: "Add an exercise" }); await waitFor(() => expect(document.activeElement).toBe(pictures));
+    fireEvent.click(await button(/^Show all/)); const shown = within(pictures).getByRole("list").textContent; expect(shown).toContain("Weighted dead bug"); expect(shown).not.toMatch(/split squat|Push-up/i); // Not what it has, and nothing for other equipment.
+    await chooseExercise("Dumbbell split squat"); expect((await screen.findByRole("alert")).textContent).toContain("Dumbbell split squat is in that workout already."); expect(pictures.isConnected).toBe(true);
+    await chooseExercise("Farmer walk"); await said("Added Farmer walk, every week."); await focusOn(/^Farmer walk/); expect([exercises("2027-03-10")?.at(-1), exercises(NEXT)?.at(-1)]).toEqual(["Farmer walk", "Farmer walk"]);
+    await press("Add an exercise"); await press("Back"); await focusOn(/^Add an exercise/);
+    fireEvent.click(row(/^Farmer walk/)); await sees(/^The library has no other one like this/);
+  });
+  it("does not take out every week what only this day has", async () => {
+    await start(); await press("Add an exercise"); await chooseExercise("Farmer walk"); await said("this day only"); await press("Every week"); fireEvent.click(row(/^Farmer walk/)); await press("Remove Farmer walk");
+    expect((await screen.findByRole("alert")).textContent).toContain("Farmer walk is in this day only."); expect(exercises("2027-03-10")).toContain("Farmer walk");
+  });
+  it("shows a change for every week before its saved routine has followed, with Undo, and then says that it did not", async () => {
+    const send = globalThis.fetch; for (const d of doc.days) await send("/api/training/routines", { method: "POST", body: JSON.stringify({ id: d.routineId, baseRev: 0, name: d.name, exercises: d.exercises }) });
+    let answer = (_: Response) => {}; const slow = ((to: RequestInfo | URL, init?: RequestInit) => init?.body && String(to) === "/api/training/routines" ? new Promise<Response>((r) => { answer = r; }) : send(to, init)) as typeof fetch; await start(); vi.stubGlobal("fetch", slow);
+    await press("Every week"); fireEvent.click(row(/^Split squat/)); await press("Goblet squat"); await said("Swapped Split squat for Goblet squat, every week."); await button("Undo"); expect(exercises(NEXT)?.[0]).toBe("Goblet squat");
+    await act(async () => { answer(Response.json({}, { status: 500 })); }); await said("Its saved routine may still have the old exercises."); vi.stubGlobal("fetch", send);
+    await press("Undo"); await said("Undone"); expect(exercises(NEXT)).toEqual(B.exercises);
+    vi.stubGlobal("fetch", slow); await waitFor(() => expect(row(/^Split squat/)).toBeTruthy()); fireEvent.click(row(/^Split squat/)); await press("Remove Split squat"); await press("Undo"); await said("Saving the last change first"); // An Undo waits for its change to end.
+    await act(async () => { answer(Response.json({}, { status: 500 })); }); await said("Undone"); expect(exercises(NEXT)).toEqual(B.exercises);
+  });
+  it("says before and after a move what happens to the workout that stands there", async () => {
+    await start(); const list = await days(); expect(list.getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Thu 11Free", "Fri 12Full Body C goes to today", "Sat 13Free", "Sun 14Free"]);
+    await press(/^Fri 12/); await said("Full Body B is on Fri 12 now. Full Body C is on today."); expect(names("2027-03-10", "2027-03-12", NEXT, "2027-03-19")).toBe("CBBC");
+    await day("Fri 12, Full Body B"); expect(document.activeElement).toBe(within(week()).getByRole("heading", { level: 2 })); expect(screen.queryByRole("list", { name: `Change ${B.name}` })).toBeNull();
+    await press("Undo"); await day("Today, Full Body B"); expect(names("2027-03-10", "2027-03-12")).toBe("BC"); expect(document.activeElement).toBe(within(week()).getByRole("heading", { level: 2 }));
+  });
+  it("moves it in every week from the first one that is open, also from a later week", async () => {
+    await start(""); pick(all(), "Wed, 17, Full Body B, planned"); await day("Wed 17, Full Body B"); await press("Change workout"); await press("Every week"); const list = await days();
+    expect(list.getByRole("button", { name: /^Fridays/ }).textContent).toContain("Full Body C goes to Wednesdays"); await press(/^Thursdays/); await said("Full Body B is on Thursdays now, for 4 weeks."); await day("Thu 18, Full Body B");
+    expect(names("2027-03-10", "2027-03-11", NEXT, "2027-03-18", "2027-04-01")).toBe("-B-BB");
+  });
+  it("can only move a workout that was missed this week, and leaves the days before that and one that is done alone", async () => {
+    await start(""); fireEvent.click(await within(week()).findByRole("button", { name: "Mon, 8, Full Body A, missed" })); await press("Move workout"); const list = within(await screen.findByRole("list", { name: "Move Full Body A to" })); noBtn("Add an exercise");
+    expect(list.getAllByRole("listitem").map((x) => x.textContent)).toEqual(["todayFull Body B is on that day", "Thu 11Free", "Fri 12Full Body C is on that day", "Sat 13Free", "Sun 14Free"]); expect(list.getAllByRole("button")).toHaveLength(3);
+    await press(/^Thu 11/); await day("Thu 11, Full Body A"); pick(week(), "Today"); await tap("Start Full Body B"); await button("Finish lift"); await wait(40); await tap("Finish lift"); await tap("Finish"); await tap("Done"); await button("See what you did"); noBtn("Change workout"); cleanup();
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("strength-foundation", { today: "2027-03-01", days: 3, weekdays: [0, 2, 4] }))); await openTrain(); pick(week(), "Week before"); fireEvent.click(await within(week()).findByRole("button", { name: "Fri, 5, Full Body C, missed" })); await day("Fri 5, Full Body C"); noBtn("Move workout");
+  });
+  it("says when the phone could not store it, and changes nothing", async () => {
+    await start(); const before = JSON.stringify(readActiveProgram(h)); fireEvent.click(row(/^Split squat/)); await screen.findByRole("list", { name: "Swap Split squat for" }); const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(FULL);
+    await press("Front squat"); expect((await screen.findByRole("alert")).textContent).toContain("This phone could not store the change."); noBtn("Undo"); await days(); await press(/^Thu 11/); await sees(/could not store the change/); full.mockRestore();
+    expect(JSON.stringify(readActiveProgram(h))).toBe(before); expect(editor().contains(row(/^Split squat/))).toBe(true);
   });
 });
 describe("workouts that were not done in Train", () => {

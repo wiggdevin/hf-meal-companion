@@ -15,19 +15,18 @@ const GROUPS: readonly [MovementCategory | "all", string][] = [["all", "All"], [
   ["push", "Push"], ["pull", "Pull"], ["core", "Core"], ["mobility", "Mobility"]];
 const FIRST_LOOK = 8;
 /** Pick a movement by its picture, or type any name: the field narrows the pictures and is also the free entry. */
-export default function ExercisePicker({ ref, first, onChoose }: {
-  ref: Ref<HTMLDivElement>; first: boolean; onChoose: (ex: string) => void;
+export default function ExercisePicker({ ref, first = false, title = first ? "First exercise" : "Switch or add exercise", from = allCatalogMovements(), onChoose }: {
+  ref: Ref<HTMLDivElement>; first?: boolean; title?: string; /** The pictures to choose from: all of them, when nothing is said. */ from?: readonly string[]; onChoose: (ex: string) => void;
 }) {
   const [name, setName] = useState("");
   const [group, setGroup] = useState<MovementCategory | "all">("all");
   const [all, setAll] = useState(false);
   const grid = useRef<HTMLUListElement>(null);
   const words = exerciseKey(name).split(" ").filter(Boolean);
-  const found = allCatalogMovements().filter((m) => (group === "all" || movementCategory(m) === group)
+  const found = from.filter((m) => (group === "all" || movementCategory(m) === group)
     && words.every((w) => exerciseKey(m).includes(w)));
   const shown = all || words.length > 0 ? found : found.slice(0, FIRST_LOOK);
   const submit = (e: FormEvent) => { e.preventDefault(); if (name.trim()) onChoose(name.trim()); };
-  const title = first ? "First exercise" : "Switch or add exercise";
   return <div ref={ref} tabIndex={-1} role="group" aria-label={title} className="outline-none"><CardFrame as="section" title={title}>
     <form className="flex flex-col gap-3" onSubmit={submit}>
       <Field id="exercise-name" label="Exercise" placeholder="Search, or type your own"

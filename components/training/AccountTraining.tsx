@@ -166,7 +166,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {added && <Notice tone={!added.undone ? "success" : added.undone.undid === "part" ? "attention" : "info"} title={added.undone?.message ?? `${added.doc.name} is your program now`}
         onDismiss={() => setAdded(null)} action={added.undone && !added.undone.again ? undefined : { label: "Undo", onClick: () => { void added.undo().then((undone) => setAdded((now) => (now === added || (!now && undone.undid === "part") ? { ...added, undone } : now))); } }} />}
       {!shown && !logging && <>
-        {week ? <TrainWeek c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => setBuilderOpen(true)}
+        {week ? <TrainWeek h={h} c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => setBuilderOpen(true)}
           problem={problem(false)} coach={coach} food={food} /> : coach}
         {picker}{!week && food}
       </>}
