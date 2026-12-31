@@ -17,7 +17,7 @@ const envelope = z.object({
   tz: z.string().min(1).max(64),
   lb: z.number().finite().positive(),
   /** Undo: the pounds that may be replaced, null for a day without a weigh-in. */
-  over: z.array(z.number().finite().positive().nullable()).min(1).max(2).optional(),
+  over: z.array(z.number().finite().positive().nullable()).min(1).max(3).optional(),
 });
 
 // Named RPC raises map to 422 (permanent refusal); anything else stays 500 so clients retry.
@@ -37,7 +37,7 @@ async function manualKg(userId: string, date: string): Promise<number | null> {
   if (error) throw new Error(`read health weigh-in: ${error.message}`);
   return data?.length ? Number(data[0].value) : null;
 }
-/** The check and the write are one statement, so a weight that another phone logs in between stays. */
+/** The check and the write are one statement, so a weight that another phone logs in between stays. Only an empty day (null) is read first and written after. */
 async function replaceSeen(userId: string, date: string, kg: number, over: (number | null)[]) {
   if (kg < 20 || kg > 400) throw new HttpError(422, "invalid", REFUSALS.weight_out_of_range); // As health_weigh_in does.
   const { data, error } = await adminClient().from("health_samples").update({ value: kg, received_at: new Date().toISOString() })

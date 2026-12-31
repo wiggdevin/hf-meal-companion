@@ -58,10 +58,6 @@ describe("the weight that a weigh-in replaced", () => {
     ["the answer cannot be read", () => new Response("<html>", { status: 200 })],
     ["the server did not save it", () => fail(503)],
   ])("is not told when %s", async (_why, answer) => { expect(await save(answer)).toEqual([]); });
-  it("is not told when a weight of this phone still waited for that day", async () => {
-    await saveOffline(DATE_SEP, 175);
-    expect(await save(() => Response.json({ kg: 77.111, replacedKg: 81.647 }))).toEqual([]);
-  });
   it("does not hold the phone when the answer stops halfway", async () => {
     const fetchImpl = vi.fn(async () => new Response(new ReadableStream({ start() { /* never ends */ } }), { status: 200 }));
     expect(await saveWeighIn(DATE_SEP, 170, { fetchImpl, tz: TZ, timeoutMs: 20 })).toBeNull();
@@ -90,8 +86,15 @@ describe("an Undo that names the weights it has seen", () => {
     await undo(vi.fn(async () => fail(503)));
     updateDay(DATE_SEP, { weightLb: 170 });
     __resetWeighInDrain();
-    expect(await drainWeighIns(account(), { fetchImpl: vi.fn(async () => changed()) })).toEqual({ posted: 0, pending: 0, changed: true });
+    expect(await drainWeighIns(account(), { fetchImpl: vi.fn(async () => changed()) })).toEqual({ posted: 0, pending: 0, changed: [DATE_SEP] });
     expect([await readPendingWeighIns(account()), getDay(DATE_SEP)?.weightLb]).toEqual([[], undefined]);
+  });
+  it("lets go of the weight that the Undo was for as well", async () => {
+    await undo(vi.fn(async () => fail(503)));
+    updateDay(DATE_SEP, { weightLb: 180 });
+    __resetWeighInDrain();
+    await drainWeighIns(account(), { fetchImpl: vi.fn(async () => changed()) });
+    expect(getDay(DATE_SEP)?.weightLb).toBeUndefined();
   });
   it("waits on any other 409", async () => {
     expect(await undo(vi.fn(async () => fail(409)))).toBeNull();

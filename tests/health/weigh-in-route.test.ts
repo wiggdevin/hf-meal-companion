@@ -155,7 +155,7 @@ describe("POST /api/health/weigh-in of an Undo", () => {
     expect((await post({ ...valid, lb: 10, over: [180] })).status).toBe(422);
     expect(db.update).not.toHaveBeenCalled();
   });
-  it.each([[[]], [[1, 2, 3]], [["180"]], [180]])("400s a list it cannot read: %j", async (over) => {
+  it.each([[[]], [[1, 2, 3, 4]], [["180"]], [180]])("400s a list it cannot read: %j", async (over) => {
     expect((await post({ ...valid, over })).status).toBe(400);
     expect(db.update).not.toHaveBeenCalled();
   });
