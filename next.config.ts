@@ -15,7 +15,12 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? "",
   },
   // Without this, `next dev` writes its own upgrade instructions into AGENTS.md and leaves the checkout changed.
-  experimental: { agentUpgrade: false },
+  experimental: {
+    agentUpgrade: false,
+    // Measured on this app: at 0 Turbopack puts the shared code of a page in half as many files (43 to 23 on Today).
+    // Bigger files compress better, so every page loads about 20 KB less. Measure again after an upgrade of Next.
+    turbopackChunking: { requestCost: 0 },
+  },
   // Keep the development toolbar away from the phone dock and the header avatar (top-right).
   devIndicators: { position: "top-left" },
   turbopack: {
@@ -24,6 +29,9 @@ const nextConfig: NextConfig = {
       "@supabase/functions-js": { browser: "./lib/supabase/not-in-browser.ts" },
       "@supabase/realtime-js": { browser: "./lib/supabase/not-in-browser.ts" },
       "@supabase/storage-js": { browser: "./lib/supabase/not-in-browser.ts" },
+      // The same for the prompt writer in json-render, and for the parts of leaflet that the store map does not draw.
+      "@json-render/core": { browser: "./lib/genui/core-in-browser.ts" },
+      leaflet: { browser: "./lib/maps/leaflet-in-browser.ts" },
       // These development-only pages return notFound() before render. Keep their fixture
       // data and old animation galleries out of the client chunks in a production build.
       ...(process.env.NODE_ENV === "production" ? { "@/app/design/*Gallery": "./app/design/unavailable.ts",
