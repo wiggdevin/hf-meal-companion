@@ -42,6 +42,7 @@ export const makePersistence = (overrides: Partial<OnboardingPersistence> = {}) 
   localDate: () => "2026-09-19",
   hasWeighIn: () => false,
   openFoodWorld: vi.fn<OnboardingPersistence["openFoodWorld"]>(async () => {}),
+  savedAsOff: vi.fn<NonNullable<OnboardingPersistence["savedAsOff"]>>(async () => true),
 }, overrides);
 export const jsonRes = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

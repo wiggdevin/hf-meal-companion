@@ -4,6 +4,7 @@ import type { ConstraintsPut } from "@/lib/coach/types";
 import { loadProfile, type ConstraintProfile } from "@/lib/policy/constraints";
 import { applyRuleChoices, reviewStatus, type RuleChoices } from "@/lib/rule-review";
 import { parseCustomRules, type CustomRule } from "@/lib/policy/custom-rules";
+import { readRuleSources, settleChoices, type DietChoices, type RuleSources } from "@/lib/profile/choice-rules";
 
 export type StoredProfile = ConstraintProfile & { conditions: string[]; notes: string | null; custom_rules?: CustomRule[] };
 type ProfileRow = {
@@ -53,27 +54,46 @@ function assertOneLineNames(sent: string[] | undefined, stored: string[], norm: 
     throw new HttpError(400, "invalid_rule_name", "Enter one name on one line, without control characters.");
   }
 }
-export async function putProfile(client: SupabaseClient, userId: string, req: ConstraintsPut, options: { completeReview?: boolean } = {}): Promise<
+/** Which diet choices put which rules on the lists. Null when the column cannot be read: the write leaves it out then. */
+async function readSources(client: SupabaseClient, userId: string, rev: number): Promise<RuleSources | null> {
+  const { data, error } = await client.from("constraint_profiles").select("choice_rules").eq("user_id", userId).maybeSingle();
+  if (error) { console.error("constraint_profiles.choice_rules is unreadable; no rule counts as added by a diet choice", { code: error.code }); return null; }
+  return readRuleSources((data as { choice_rules?: unknown } | null)?.choice_rules, rev);
+}
+/**
+ * `choices` comes from the app's own editors: with it, a rule that a diet choice brought in can leave with that choice.
+ * A write without it states its lists for the person, so every rule it names counts as the person's own from then on.
+ */
+export async function putProfile(client: SupabaseClient, userId: string, req: ConstraintsPut, options: { completeReview?: boolean; choices?: DietChoices } = {}): Promise<
   { status: "ok"; profile: StoredProfile; rev: number } | { status: "conflict"; current_rev: number; entity: "constraint_profiles"; value: StoredProfile }
 > {
   const { profile: current, rev, reviewRequired, reviewedAt } = await getProfile(client, userId);
   const nextAllergens = normalizeAllergens(req.avoidAllergens ?? current.avoid_allergens);
-  if (reviewRequired && reviewedAt === null && !options.completeReview) {
+  const nextCategories = req.bannedCategories ?? current.banned_categories;
+  const underReview = reviewRequired && reviewedAt === null;
+  if (underReview && !options.completeReview) {
     const pending = reviewStatus(true, null, current);
     if (pending.candidateAllergens.some((k) => !nextAllergens.includes(k))
-      || pending.candidateCategories.some((k) => !(req.bannedCategories ?? current.banned_categories).includes(k))) {
+      || pending.candidateCategories.some((k) => !nextCategories.includes(k))) {
       throw new HttpError(409, "rule_review_required", "Review your existing food rules before removing them.");
     }
   }
   if (req.baseRev !== rev) return conflict(rev, current);
   assertOneLineNames(req.avoidAllergens, current.avoid_allergens, normalizeAllergens);
   assertOneLineNames(req.bannedCategories, current.banned_categories, (names) => names);
+  const named = options.choices ? [] : [...(req.avoidAllergens ? nextAllergens : []), ...(req.bannedCategories ?? [])];
+  const stored = await readSources(client, userId, rev);
+  const known = Object.fromEntries(Object.entries(stored ?? {}).filter(([rule]) => !named.includes(rule)));
+  const choices = { on: [], off: [], ...options.choices, ...(underReview ? { ask: true as const } : {}) };
+  const { gone, sources } = settleChoices([...normalizeAllergens(current.avoid_allergens), ...current.banned_categories],
+    [...nextAllergens, ...nextCategories], known, choices);
+  const stays = (rule: string) => !gone.includes(rule);
   const now = new Date().toISOString();
   const next = {
     user_id: userId, rev: rev + 1, conditions: req.conditions ?? current.conditions,
     notes: req.notes === undefined ? current.notes : req.notes,
-    avoid_allergens: nextAllergens, avoid_food_ref_ids: req.avoidFoodRefIds ?? current.avoid_food_ref_ids,
-    banned_categories: req.bannedCategories ?? current.banned_categories,
+    avoid_allergens: nextAllergens.filter(stays), avoid_food_ref_ids: req.avoidFoodRefIds ?? current.avoid_food_ref_ids,
+    banned_categories: nextCategories.filter(stays), ...(stored ? { choice_rules: { rev: rev + 1, by: sources } } : {}),
     custom_rules: req.customRules ?? current.custom_rules ?? [], updated_at: now,
     ...(options.completeReview ? { rule_review_required: false, rule_reviewed_at: now } : {}),
   };
