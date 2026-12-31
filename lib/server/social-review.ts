@@ -2,7 +2,8 @@
  *  hides something and never deletes it, so each one can be taken back. Who reported is never shown. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
-import { fail404, mimeOfPath, mustData, mustOk, signSocialMediaUrl, soc, socAll, socByKeys } from "@/lib/server/social-store";
+import { errMsg } from "@/lib/server/log-shared";
+import { fail404, mimeOfPath, mustData, mustOk, signSocialMediaUrl, soc, socAll, socByKeys, socChunked } from "@/lib/server/social-store";
 import type { ModerationReportReason, ModerationReportStatus, ModerationReportTargetKind, ReviewAction, ReviewItem,
   ReviewList } from "@/lib/social/types";
 
@@ -27,14 +28,14 @@ const REASONS: Record<ModerationReportReason, string> = {
 };
 /** Where each kind lives, who made it, and the one column that hides it. */
 const PLACES: Record<Kind, Place> = {
-  post: { table: "posts", id: "id", owner: "author_profile_id", cols: "caption,tags,recipe_payload,media_path,poster_path,status", title: "Post",
+  post: { table: "posts", id: "id", owner: "author_profile_id", cols: "caption,city,tags,recipe_payload,media_path,poster_path,status", title: "Post",
     hide: { column: "status", up: "published", down: "rejected" } },
   comment: { table: "comments", id: "id", owner: "author_profile_id", cols: "body,status", title: "Comment",
     hide: { column: "status", up: "published", down: "removed" } },
   club: { table: "clubs", id: "id", owner: "creator_profile_id", cols: "name,description,is_active", title: "Club",
     hide: { column: "is_active", up: true, down: false } },
   message: { table: "messages", id: "id", owner: "sender_profile_id", cols: "body", title: "Message" },
-  profile: { table: "profiles", id: "public_profile_id", owner: "public_profile_id", cols: "display_name,bio", title: "Profile" },
+  profile: { table: "profiles", id: "public_profile_id", owner: "public_profile_id", cols: "handle,display_name,bio,city", title: "Profile" },
 };
 const keyOf = (t: Target) => `${t.targetKind}:${t.targetId}`;
 const words = (v: unknown) => (typeof v === "string" ? v : "");
@@ -65,7 +66,7 @@ async function readThings(admin: SupabaseClient, targets: readonly Target[]): Pr
       const state = hide && r[hide.column];
       things.set(`${kind}:${String(r[id])}`, {
         ownerId: String(r[owner]), title, media: pathOf(r.media_path), poster: pathOf(r.poster_path),
-        text: [r.name, r.display_name, r.caption, r.body, r.description, r.bio, ...recipeWords(r.recipe_payload),
+        text: [r.handle && `@${words(r.handle)}`, r.name, r.display_name, r.caption, r.body, r.description, r.bio, r.city, ...recipeWords(r.recipe_payload),
           (Array.isArray(r.tags) ? r.tags : []).map((t) => `#${t}`).join(" ")].map(words).filter(Boolean).join("\n"),
         up: hide && state === hide.up ? true : hide && state === hide.down ? false : null,
       });
@@ -73,6 +74,21 @@ async function readThings(admin: SupabaseClient, targets: readonly Target[]): Pr
   }));
   return things;
 }
+/** Keeps what a reported thing says now, because its author can change it, or it can go with a post, before anyone looks. A message can do
+ *  neither, so it is not stored twice. A report counts without a kept text too. */
+export async function keepReportedText(admin: SupabaseClient, { id, targetKind, targetId, at }: Target & { id: string; at: string }): Promise<void> {
+  if (targetKind === "message") return;
+  try {
+    const [thing] = (await readThings(admin, [{ targetKind, targetId }])).values();
+    if (!thing?.text) return;
+    const { error } = await soc(admin, "report_texts").insert({ report_id: id, target_id: targetId, author_profile_id: thing.ownerId, body: thing.text, created_at: at });
+    if (error) throw error;
+  } catch (error) { console.error("the text of a report was not kept", { error: errMsg(error) }); }
+}
+/** The kept texts of these things, the newest first. */
+const readTexts = (admin: SupabaseClient, targets: readonly Target[]) =>
+  socChunked<{ target_id: string; author_profile_id: string; body: string; created_at: string }>(admin, "report_texts", targets.map((t) => t.targetId), (q, b) =>
+    q.select("report_id,target_id,author_profile_id,body,created_at").in("target_id", b).order("created_at", { ascending: false }).order("report_id"), "Could not load what was reported.");
 async function readPeople(admin: SupabaseClient, ids: readonly string[]): Promise<Map<string, Person>> {
   const rows = await socByKeys<Person>(admin, "profiles", [...new Set(ids)],
     (q, b) => q.select(PERSON_COLS).in("public_profile_id", b), "Could not load the people behind the reports.");
@@ -111,16 +127,19 @@ async function decidedGroups(admin: SupabaseClient): Promise<Group[]> {
 /** One entry for each reported thing. */
 export async function listReports(admin: SupabaseClient, reviewerId: string, closed: boolean, take = REVIEW_PAGE): Promise<ReviewList> {
   const all = await (closed ? decidedGroups : openGroups)(admin);
-  const page = all.slice(0, Math.min(Math.max(take, REVIEW_PAGE), REVIEW_MOST)), things = await readThings(admin, page);
-  const people = await readPeople(admin, [...things.values()].map((t) => t.ownerId));
+  const page = all.slice(0, Math.min(Math.max(take, REVIEW_PAGE), REVIEW_MOST)), [things, texts] = await Promise.all([readThings(admin, page), readTexts(admin, page)]);
+  // A thing that is gone still has an author: the kept text names them.
+  const ownerOf = (t: Target) => things.get(keyOf(t))?.ownerId ?? texts.find((k) => k.target_id === t.targetId)?.author_profile_id ?? "";
+  const people = await readPeople(admin, page.map(ownerOf).filter(Boolean));
   const items = await Promise.all(page.map(async ({ targetKind, targetId, reports, urgent, decided }): Promise<ReviewItem> => {
-    const place = PLACES[targetKind], thing = things.get(keyOf({ targetKind, targetId })), person = thing && people.get(thing.ownerId);
+    const place = PLACES[targetKind], thing = things.get(keyOf({ targetKind, targetId })), person = people.get(ownerOf({ targetKind, targetId }));
     const [mediaUrl, posterUrl] = await Promise.all([thing?.media, thing?.poster].map((path) => signSocialMediaUrl(admin, path, true)));
-    const you = person?.user_id === reviewerId;
+    const you = person?.user_id === reviewerId, kept = texts.filter((t) => t.target_id === targetId && t.body !== thing?.text);
     return {
       targetKind, targetId, title: place.title, text: thing?.text ?? "", mediaUrl, posterUrl, urgent: urgent === true, ...(decided && { decided }),
       media: !thing?.media ? null : mimeOfPath(thing.media).startsWith("video/") ? "video" : "photo",
       up: thing?.up ?? null, gone: !thing || (Boolean(place.hide) && thing.up === null),
+      earlier: kept.filter((t, i) => kept.findIndex((k) => k.body === t.body) === i).map((t) => ({ text: t.body, at: t.created_at })),
       person: person ? { handle: person.handle, name: person.display_name, active: person.is_active, you } : null,
       // The words of a report can give away who wrote it, so the person they are about does not read them.
       reports: you ? reports.map((r) => ({ ...r, detail: "" })) : reports,
@@ -153,14 +172,24 @@ export async function decideReport(admin: SupabaseClient, reviewerId: string, in
   const { targetKind, targetId, action } = input, { table, id, hide } = PLACES[targetKind];
   const undo = action === "restore" || action === "readmit", hides = action === "remove" || action === "suspend";
   const thing = (await readThings(admin, [input])).get(keyOf(input));
-  const person = thing && (await readPeople(admin, [thing.ownerId])).get(thing.ownerId);
-  const reasons = await readReasons(admin, input, undo, thing?.ownerId);
+  const ownerId = thing?.ownerId ?? (await readTexts(admin, [input]))[0]?.author_profile_id, person = ownerId ? (await readPeople(admin, [ownerId])).get(ownerId) : undefined;
+  const reasons = await readReasons(admin, input, undo, ownerId);
   if (!reasons.length) throw fail404("not_found", "Nobody reported this.");
   if (person?.user_id === reviewerId) throw new HttpError(403, "own_report", "This is about you. Another reviewer has to decide.");
   if ((action === "remove" || action === "restore") && !hide) throw new HttpError(400, "bad_request", "That does not fit this report.");
-  if (action !== "keep" && (!thing || !person)) throw fail404("report_target_not_found", "It is no longer there.");
+  if (action !== "keep" && (!person || (!thing && (action === "remove" || action === "restore")))) throw fail404("report_target_not_found", "It is no longer there.");
   // "It is fine" about something that is hidden would close the reports and leave it hidden.
   if (action === "keep" && (thing?.up === false || (!hide && person?.is_active === false))) throw changed();
+  /** Nothing was wrong with it, so nobody needs the kept texts any more. */
+  const forget = () => {
+    const kept = soc(admin, "report_texts").delete().eq("target_id", targetId);
+    return mustOk(input.seen ? kept.lte("created_at", input.seen) : kept, "Could not save the decision.");
+  };
+  if (action === "restore") {
+    if (thing?.up === null) throw changed();
+    // First, because nothing asks for it again once the thing is back.
+    await forget();
+  }
   const now = new Date().toISOString();
   if (hide && (hides || action === "restore")) {
     // Only from shown to hidden and back. What its author took down stays down.
@@ -169,18 +198,19 @@ export async function decideReport(admin: SupabaseClient, reviewerId: string, in
       .eq(id, targetId).eq(hide.column, hides ? hide.up : hide.down).select(id) as never, "Could not save the decision.") as unknown[] | null;
     if (action === "restore" && !moved?.length && thing?.up !== true) throw changed();
   }
-  if (thing && (action === "suspend" || action === "readmit")) {
+  if (ownerId && (action === "suspend" || action === "readmit")) {
     await mustOk(soc(admin, "profiles").update({ is_active: action === "readmit", updated_at: now })
-      .eq("public_profile_id", thing.ownerId), "Could not save the decision.");
+      .eq("public_profile_id", ownerId), "Could not save the decision.");
   }
   const club = targetKind === "club";
   await mustOk(soc(admin, "moderation_audit").insert({
-    subject_type: club ? "profile" : targetKind, subject_id: club ? thing?.ownerId ?? targetId : targetId, created_at: now,
+    subject_type: club ? "profile" : targetKind, subject_id: club ? ownerId ?? targetId : targetId, created_at: now,
     spectrum_score: null, passed: !hides, domain_ok: !hides, visual_ok: !hides, policy_version: POLICY,
     reason_codes: [`review:${action}`, ...(club ? [`club:${targetId}`] : []), `by:${reviewerId}`, ...reasons],
   }), "Could not save the record of this decision.");
   // Letting the account back in says nothing yet about its post.
   if (action === "readmit" && hide) return;
+  if (action === "keep") await forget();
   const close = soc(admin, "moderation_reports").update({ status: hides ? "resolved" : "dismissed" })
     .eq("target_kind", targetKind).eq("target_id", targetId).in("status", OPEN);
   await mustOk(input.seen ? close.lte("created_at", input.seen) : close, "Could not close the reports.");

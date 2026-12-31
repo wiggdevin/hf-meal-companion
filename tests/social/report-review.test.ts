@@ -62,10 +62,130 @@ describe("acting on Community reports", () => {
     const { items, total } = await list();
     expect(total).toBe(3);
     expect(items[0]).toMatchObject({ targetKind: "club", text: "Ada club\nRuns", up: true, person: { handle: "ada", you: false } });
-    expect(items.find((i) => i.targetId === POST)).toMatchObject({ text: "Buy my tea\nTea\nLaxative tea\nDrink ten cups\n#tea", reports: [{ reason: "Spam or scam", detail: "Sells tea" }] });
+    expect(items.find((i) => i.targetId === POST)).toMatchObject({ text: "Buy my tea\nAustin\nTea\nLaxative tea\nDrink ten cups\n#tea", reports: [{ reason: "Spam or scam", detail: "Sells tea" }] });
     const text = JSON.stringify(items);
     for (const hidden of [P_MEMBER, MEMBER, "mel", AUTHOR]) expect(text).not.toContain(hidden);
     expect(await (await profileRoute.GET(req("/api/social/profile"))).json()).toMatchObject({ reports: 3 });
+  });
+
+  describe("when the text is changed after the report", () => {
+    const say = (caption: string) => Object.assign(row("posts", POST), { caption, city: null, tags: [], recipe_payload: null });
+    const item = async (show?: string) => (await list(show)).items.find((i) => i.targetId === POST)!;
+    const kept = () => ctx.db!.tables["social.report_texts"].map((t) => t.body);
+
+    it("shows both texts, and each earlier one once", async () => {
+      say("Buy my tea"); await report("post", POST);
+      as(REVIEWER); expect(await item()).toMatchObject({ text: "Buy my tea", earlier: [] });
+      await report("post", POST);
+      say("Lovely tea");
+      const at = (await item()).reports[0].at;
+      expect(await item()).toMatchObject({ text: "Lovely tea", earlier: [{ text: "Buy my tea", at }] });
+      // Someone else reports the new text, and it is changed once more.
+      row("posts", POST).author_profile_id = P_MEMBER; as(AUTHOR); await new Promise((r) => setTimeout(r, 5)); await report("post", POST);
+      row("posts", POST).author_profile_id = P_AUTHOR; as(REVIEWER);
+      expect((await item()).earlier.map((e) => e.text)).toEqual(["Buy my tea"]);
+      say("Tea");
+      expect((await item()).earlier.map((e) => e.text)).toEqual(["Lovely tea", "Buy my tea"]);
+      say("Buy my tea");
+      expect((await item()).earlier.map((e) => e.text)).toEqual(["Lovely tea"]);
+    });
+
+    it("still shows what was reported after a take down, and forgets it when nothing was wrong", async () => {
+      say("Buy my tea"); await report("post", POST); await report("club", CLUB); say("Lovely tea");
+      as(REVIEWER);
+      expect(await decide("post", POST, "remove")).toBe(200);
+      expect(await item("closed")).toMatchObject({ text: "Lovely tea", earlier: [{ text: "Buy my tea" }] });
+      expect(await decide("post", POST, "restore")).toBe(200);
+      expect(await item("closed")).toMatchObject({ earlier: [] });
+      expect(kept()).toEqual(["Ada club\nRuns"]);
+      expect(await decide("club", CLUB, "keep")).toBe(200);
+      expect(kept()).toEqual([]);
+    });
+
+    it("keeps the text of a report that came in after the screen was opened", async () => {
+      say("Buy my tea"); await report("post", POST);
+      as(REVIEWER); const { at } = (await item()).reports[0];
+      say("Buy more tea"); await new Promise((r) => setTimeout(r, 5));
+      row("posts", POST).author_profile_id = P_MEMBER; as(AUTHOR); await report("post", POST); row("posts", POST).author_profile_id = P_AUTHOR;
+      as(REVIEWER); expect(await decide("post", POST, "keep", at)).toBe(200);
+      expect(kept()).toEqual(["Buy more tea"]);
+    });
+
+    it("keeps the handle and the city of a person too", async () => {
+      Object.assign(row("profiles", P_AUTHOR, "public_profile_id"), { handle: "official_nhs", display_name: "Ada", bio: "Doctor", city: "London" });
+      await report("profile", P_AUTHOR, "impersonation");
+      Object.assign(row("profiles", P_AUTHOR, "public_profile_id"), { handle: "ada_new", city: "Leeds" });
+      as(REVIEWER);
+      expect((await list()).items).toMatchObject([{ text: "@ada_new\nAda\nDoctor\nLeeds", earlier: [{ text: "@official_nhs\nAda\nDoctor\nLondon" }] }]);
+      // Letting them back in does not say that nothing was wrong.
+      for (const action of ["suspend", "readmit"]) expect(await decide("profile", P_AUTHOR, action)).toBe(200);
+      expect(kept()).toHaveLength(1);
+    });
+
+    it("still knows who wrote a comment that went with its post", async () => {
+      const [mine, theirs] = [POST.replace(/^7/, "a"), POST.replace(/^7/, "b")], comment = (id: string, author: string, body: string) =>
+        ({ id, post_id: POST, author_profile_id: author, body, status: "published", created_at: "2026-12-01T00:00:00Z" });
+      ctx.db!.tables["social.comments"] = [comment(mine, P_REVIEWER, "By the reviewer"), comment(theirs, P_AUTHOR, "You are fat")];
+      await report("comment", mine, "harassment", "You wrote to me on Tuesday"); await report("comment", theirs, "harassment", "This hurts");
+      ctx.db!.tables["social.comments"] = [];
+      as(REVIEWER);
+      const { items } = await list(), of = (id: string) => items.find((i) => i.targetId === id)!;
+      expect(of(mine)).toMatchObject({ gone: true, person: { you: true }, reports: [{ detail: "" }] });
+      expect(of(theirs)).toMatchObject({ gone: true, person: { handle: "ada", you: false }, earlier: [{ text: "You are fat" }], reports: [{ detail: "This hurts" }] });
+      expect(await decide("comment", mine, "keep")).toBe(403);
+      expect(await decide("comment", theirs, "remove")).toBe(404);
+      expect(await decide("comment", theirs, "suspend")).toBe(200);
+      expect(row("profiles", P_AUTHOR, "public_profile_id").is_active).toBe(false);
+      expect((await list("closed")).items).toMatchObject([{ targetId: theirs, person: { handle: "ada", active: false }, earlier: [{ text: "You are fat" }] }]);
+      expect(await decide("comment", theirs, "readmit")).toBe(200);
+      expect(row("profiles", P_AUTHOR, "public_profile_id").is_active).toBe(true);
+    });
+
+    it("does not keep a message a second time", async () => {
+      const id = POST.replace(/^7/, "c");
+      ctx.db!.tables["social.conversation_members"] = [P_MEMBER, P_AUTHOR].map((profile_id) => ({ conversation_id: POST_2, profile_id }));
+      ctx.db!.tables["social.messages"] = [{ id, conversation_id: POST_2, sender_profile_id: P_AUTHOR, body: "CANARY", created_at: "2026-12-01T00:00:00Z" }];
+      await report("message", id, "harassment");
+      expect(kept()).toEqual([]);
+      as(REVIEWER); expect((await list()).items).toMatchObject([{ text: "CANARY", earlier: [] }]);
+    });
+
+    it("puts nothing back while the kept text cannot be deleted, and keeps it when the author took the post down", async () => {
+      await report("post", POST); as(REVIEWER);
+      expect(await decide("post", POST, "remove")).toBe(200);
+      ctx.db!.failOps.add("delete:social.report_texts");
+      expect(await decide("post", POST, "restore")).toBe(503);
+      ctx.db!.failOps.clear();
+      expect(row("posts", POST).status).toBe("rejected");
+      row("posts", POST).status = "removed";
+      expect(await decide("post", POST, "restore")).toBe(409);
+      expect(kept()).toHaveLength(1);
+    });
+
+    it("shows it when the thing itself is gone, whatever the letters of its id", async () => {
+      await report("club", CLUB.toUpperCase());
+      ctx.db!.tables["social.clubs"] = [];
+      as(REVIEWER);
+      expect((await list()).items).toMatchObject([{ gone: true, text: "", earlier: [{ text: "Ada club\nRuns" }] }]);
+    });
+
+    it("takes the report when the text cannot be kept", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      ctx.db!.failOps.add("insert:social.report_texts");
+      await report("post", POST);
+      as(REVIEWER); expect(await item()).toMatchObject({ earlier: [], reports: [{ reason: "Spam or scam" }] });
+      expect(log).toHaveBeenCalledWith("the text of a report was not kept", expect.anything());
+      log.mockRestore();
+    });
+
+    it("leaves the report open when the kept text could not be deleted", async () => {
+      await report("post", POST); as(REVIEWER);
+      ctx.db!.failOps.add("delete:social.report_texts");
+      expect(await decide("post", POST, "keep")).toBe(503);
+      ctx.db!.failOps.clear();
+      expect((await list()).total).toBe(1);
+      expect(await decide("post", POST, "keep")).toBe(200);
+    });
   });
 
   it("takes a post down for everyone, keeps a record, and can put it back", async () => {
@@ -151,6 +271,7 @@ describe("acting on Community reports", () => {
     for (const [kind, id] of [["post", POST], ["club", CLUB]]) expect(await decide(kind, id, "remove")).toBe(200);
     ctx.db!.tables["social.moderation_reports"] = [];
     expect((await list("closed")).total).toBe(2);
+    await new Promise((r) => setTimeout(r, 5)); // The newest decision counts, and the test is quicker than the clock.
     for (const [kind, id] of [["post", POST], ["club", CLUB]]) expect(await decide(kind, id, "restore")).toBe(200);
     expect(row("posts", POST).status).toBe("published"); expect(row("clubs", CLUB).is_active).toBe(true);
     expect((await list("closed")).items.map((i) => i.decided?.action)).toEqual(["restore", "restore"]);
