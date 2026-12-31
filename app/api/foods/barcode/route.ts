@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { z } from "zod";
+import { normalizeGtin } from "@/lib/barcode/gtin";
 import { readAppCapabilities } from "@/lib/capabilities";
 import { BY_APP } from "@/lib/provenance";
 import { adminClient } from "@/lib/server/admin";
@@ -9,6 +10,7 @@ import { refreshBarcode, resolveBarcode } from "@/lib/server/barcode";
 import { clientIp } from "@/lib/server/catalog";
 import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
+import { readScannedReports } from "@/lib/server/recall-alerts";
 import { runRoute } from "@/app/api/_api-route-a";
 
 export const runtime = "nodejs";
@@ -32,6 +34,7 @@ export async function POST(req: Request): Promise<Response> {
     const onOutbound = async (): Promise<void> => {
       await enforceRateLimit(`barcode:out:${userId}`, 20, WINDOW_SECONDS);
     };
+    const gtin14 = normalizeGtin(body.gtin), reports = gtin14 ? readScannedReports(client, gtin14) : [];
     const answer = await resolveBarcode(client, adminClient(), userId, body, {
       onOutbound,
       scheduleRefresh: (g) => after(() => refreshBarcode(adminClient(), userId, g, { onOutbound })),
@@ -44,6 +47,7 @@ export async function POST(req: Request): Promise<Response> {
         await ensureCatalogRevisionFacets(matches.map((m) => m.revisionId), { userId });
       } catch (error) { console.error("barcode facet warm failed", { error }); }
     });
-    return Response.json({ ...answer, provenance: BY_APP });
+    const recalls = await reports;
+    return Response.json({ ...answer, ...(recalls.length ? { recalls } : {}), provenance: BY_APP });
   }, { retryAfter: WINDOW_SECONDS });
 }

@@ -434,7 +434,9 @@ Above the list the page names the products with a report that the person ate in 
 logged food, or an ingredient of a planned recipe that is ticked off) or saved (a starred food, or one
 in a saved meal), with the last day they had it and the date of the report, until they tap "Got
 it"; a new report on the same product shows again. A Favored food alone does not count, because that
-mark goes on every product of that name. The app never says a product is
+mark goes on every product of that name. A barcode scan on Today says it at once when a report names the
+barcode, also for a product the food databases do not know; when the reports cannot be read within a
+second, the scan goes on and says nothing about them. The app never says a product is
 recalled, or that nothing is. A daily job (`/api/cron/food-recalls`) reads new and corrected
 reports from openFDA and writes them in one transaction; a failed, cut-off or short read changes
 nothing, and a failed read on the phone shows nothing.
