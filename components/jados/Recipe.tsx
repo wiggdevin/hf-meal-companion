@@ -6,7 +6,6 @@ import type { ServingMacros } from "@/lib/recipes/swap-contract";
 import { useAppearance } from "@/components/dash/use-appearance";
 import { Art, Kit } from "./Kit";
 import AskDash from "./AskDash";
-import { BasketLink } from "./Basket";
 
 export function RecipeArt({ name, photo }: { name: string; photo: string | null | undefined }) {
   const { look } = useAppearance(), words = name.toUpperCase().split(/\s+/).filter(Boolean).slice(-2);
@@ -31,7 +30,7 @@ export function RecipeLabel({ recipe, serving, swapped, estimated }: {
       <div className="codeGrid" aria-hidden="true">
         {Array.from({ length: 100 }, (_, i) => <i key={i} className={Math.sin(i * 241) > 0.05 ? "printed" : ""} />)}</div>
     </div>
-    {!swapped && <div className="recipeActions row"><BasketLink recipe={recipe} />
+    {!swapped && <div className="recipeActions row">
       <AskDash flow="basket" title={recipe.name} label="Ask Dash about this recipe"
         context={recipe.ingredients.map((item) => `${item.name} · ${item.quantity} ${item.unit}`).join("\n")} /></div>}
   </Kit>;

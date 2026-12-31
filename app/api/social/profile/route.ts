@@ -5,6 +5,7 @@ import { accountDay, isoDateIn } from "@/lib/server/account-day";
 import { recomputeFlexChips, FLEX_METRICS } from "@/lib/server/flex-chips";
 import { ADULT_REQUIRED_MESSAGE, SOCIAL_OPT_IN_REQUIRED_MESSAGE, readAccountAgeSignals, readSocialAccount,
   type SocialAccountRow } from "@/lib/server/social-auth";
+import { countOpenReports, isSocialReviewer } from "@/lib/server/social-review";
 import { createOptInCache, hydrateProfiles, moderateAndAuditText, signSocialMediaUrl } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
 import { evaluateStrictAdultEligibility } from "@/lib/social/adult";
@@ -100,6 +101,7 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   return {
     ...resBody(true, account?.tribe ?? profile.tribe ?? null, account?.social_opted_in ?? false, profile, avatarUrl, consents.flags, profile.badges),
     weightBadgeOff,
+    ...(isSocialReviewer(userId) && { reports: await countOpenReports(admin) }),
   };
 });
 export const PUT = (req: Request): Promise<Response> => socialRun(async () => {
