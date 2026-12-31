@@ -94,8 +94,8 @@ create table log_entries (user_id uuid not null, local_date date not null, slot 
 create table plan_days (user_id uuid not null, local_date date not null, day_complete_at timestamptz, day_type_override text,
   slot_notes jsonb not null default '{}'::jsonb);
 create table health_workouts (id uuid primary key default gen_random_uuid(), user_id uuid not null, source_id uuid, request_id text,
-  modality text not null, start_time timestamptz not null, end_time timestamptz not null, tz text not null default 'UTC', notes text,
-  deleted_at timestamptz);
+  vendor_workout_id text, modality text not null, start_time timestamptz not null, end_time timestamptz not null, tz text not null default 'UTC',
+  rpe integer, notes text, deleted_at timestamptz, created_at timestamptz not null default now());
 create table training_import_links (user_id uuid not null, session_id uuid not null, workout_id uuid not null, status text not null);
 create table water_log (user_id uuid not null, local_date date not null, cups integer);
 create table target_profiles (id uuid primary key default gen_random_uuid(), user_id uuid not null, effective_from date not null,
@@ -201,11 +201,11 @@ describe.skipIf(!HAS_PG)(`${NAME} on Postgres`, () => {
 
   describe(AWARDS, () => {
     const SESSION = "11111111-0000-4000-8000-000000000001", WATCH = "22222222-0000-4000-8000-000000000002";
-    type Row = { start: string; min?: number; tz?: string; modality?: string; id?: string; session?: string; watch?: boolean; notes?: string; gone?: boolean };
+    type Row = { start: string; min?: number; tz?: string; modality?: string; id?: string; session?: string; watch?: boolean; vendor?: string; notes?: string; gone?: boolean };
     const q = (v?: string) => (v === undefined ? "null" : `'${v}'`);
     const trained = (...rows: Row[]) => rows.forEach((w) => sql(`insert into health_workouts
-      (id,user_id,source_id,request_id,modality,start_time,end_time,tz,notes,deleted_at) values (${w.id ? q(w.id) : "gen_random_uuid()"},'${A}',
-      ${w.watch ? "gen_random_uuid()" : "null"},${q(w.session && `training:${w.session}`)},'${w.modality ?? "strength"}',timestamptz '${w.start}',
+      (id,user_id,source_id,request_id,vendor_workout_id,modality,start_time,end_time,tz,notes,deleted_at) values (${w.id ? q(w.id) : "gen_random_uuid()"},'${A}',
+      ${w.watch ? "gen_random_uuid()" : "null"},${q(w.session && `training:${w.session}`)},${q(w.vendor)},'${w.modality ?? "strength"}',timestamptz '${w.start}',
       timestamptz '${w.start}' + interval '${w.min ?? 60} minutes',${q(w.tz ?? "UTC")},${q(w.notes)},${w.gone ? "now()" : "null"})`));
     const link = (status: string) => sql(`insert into training_import_links values ('${A}','${SESSION}','${WATCH}','${status}')`);
     const day = (key: string) => sql(`select evidence->>'day' from care_accolades where user_id='${A}' and key='${key}'`);
@@ -247,6 +247,20 @@ describe.skipIf(!HAS_PG)(`${NAME} on Postgres`, () => {
       fresh(() => {
         pair({ start: "", gone: true }); link("linked"); trained({ start: "2026-03-02T10:00Z" });
         expect([syncAcc(A, TODAY), day("workout-pair")]).toEqual([["workout-pair"], "2026-03-03"]);
+      });
+    });
+
+    it("counts a workout once that a phone sent again from another zone, on its first day, and a link to one row is a link to both", () => {
+      const sent = (tz: string): Row => ({ start: "2026-03-04T05:30Z", tz, watch: true, vendor: "HK-1" });
+      trained(sent("America/Denver"), sent("America/New_York"));
+      expect(syncAcc(A, TODAY)).toEqual([]);
+      trained({ start: "2026-03-02T10:00Z" });
+      expect([syncAcc(A, TODAY), day("workout-pair")]).toEqual([["workout-pair"], "2026-03-03"]);
+      for (const notes of [undefined, "Easy"]) fresh(() => {
+        const watch: Row = { start: "2026-03-04T00:05Z", watch: true, vendor: "HK-2" };
+        trained({ start: "2026-03-03T23:50Z", session: SESSION }, { ...watch, id: WATCH }, { ...watch, notes });
+        expect(syncAcc(A, TODAY)).not.toContain("workout-pair");
+        link("unlinked"); expect(syncAcc(A, TODAY)).toContain("workout-pair");
       });
     });
 

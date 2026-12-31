@@ -3,8 +3,9 @@
 --   workout-pair, workout-10   from health_workouts, which has every finished workout of the account: a
 --                              session of Train owns a row there (20270116090000), next to what Body, the
 --                              coach and Apple Health put in. A workout and its copy count once, by the
---                              rules of `withoutManualCopies` (lib/health/workouts.ts) and of the links
---                              that the person made (20270118090000). Its day is the day it began, in its
+--                              rules of `withoutManualCopies` (lib/health/workouts.ts), of
+--                              `oneRowPerWorkout` (lib/server/workouts.ts) and of the links that the
+--                              person made (20270118090000). Its day is the day it began, in its
 --                              own zone, as Body shows it. One that is not over yet, or was removed, does
 --                              not count.
 --   first-note                 the first note on a meal of the plan, on a logged meal or on a workout. A
@@ -29,23 +30,31 @@ update public.care_accolade_defs set rule = 'the first note on a planned meal, a
 create function public._care_workout_days(p_user uuid) returns date[]
   language sql stable security definer set search_path = public as $fn$
     with done as (
-      select w.id, w.source_id is null as by_hand, w.modality, w.start_time, w.end_time,
+      -- A phone that connects again sends its workouts again, in the zone it is in by then. One row of each
+      -- counts, the one that Body picks (`oneRowPerWorkout` in lib/server/workouts.ts).
+      select distinct on (coalesce(w.vendor_workout_id, w.id::text))
+             coalesce(w.vendor_workout_id, w.id::text) as workout, w.source_id is null as by_hand, w.modality, w.start_time, w.end_time,
              case when w.source_id is null and w.request_id like 'training:%' then substr(w.request_id, 10) end as session_id,
              -- A zone that Postgres does not know would fail every award.
              (w.start_time at time zone case when w.tz in (select name from pg_timezone_names) then w.tz else 'UTC' end)::date as day
         from health_workouts w
        where w.user_id = p_user and w.deleted_at is null and w.end_time <= now()
+       order by coalesce(w.vendor_workout_id, w.id::text), (w.rpe is not null or w.notes is not null) desc, w.created_at, w.id
+    ), told as (
+      -- What the person said about a session and a workout, whichever row of the workout they said it of.
+      select coalesce(w.vendor_workout_id, w.id::text) as workout, l.session_id::text as session_id, bool_or(l.status = 'linked') as linked
+        from training_import_links l
+        join health_workouts w on w.id = l.workout_id and w.user_id = p_user and w.source_id is not null and w.deleted_at is null
+       where l.user_id = p_user group by 1, 2
     )
     select coalesce(array_agg(distinct d.day order by d.day), '{}'::date[]) from done d
-     where not (d.by_hand and exists (
-       select 1 from done o
-         left join training_import_links l
-           on l.user_id = p_user and l.workout_id = o.id and l.session_id::text = d.session_id
-        where not o.by_hand
-          -- What the person said about the two comes first, then half of the shorter one in common.
-          and coalesce(l.status = 'linked', d.modality = o.modality
+     where not d.by_hand or not (
+       exists (select 1 from told t where t.linked and t.session_id = d.session_id)
+       -- Where the person said nothing: half of the shorter one in common.
+       or exists (select 1 from done o where not o.by_hand and d.modality = o.modality
             and least(d.end_time, o.end_time) - greatest(d.start_time, o.start_time)
-              >= least(d.end_time - d.start_time, o.end_time - o.start_time) / 2)))
+              >= least(d.end_time - d.start_time, o.end_time - o.start_time) / 2
+            and not exists (select 1 from told t where t.workout = o.workout and t.session_id = d.session_id)))
   $fn$;
 revoke all on function public._care_workout_days(uuid) from public, anon, authenticated;
 

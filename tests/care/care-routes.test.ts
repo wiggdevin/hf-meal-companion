@@ -89,7 +89,8 @@ describe("care routes", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const answer of [ok({ granted: [] }), { data: null, error: { code: "XX000", message: "boom" } }]) {
       rpc.mockReset(); from.mockClear(); rpc.mockResolvedValueOnce(answer);
-      expect((await messages.GET(get("/api/care/messages?unread=1&date=2041-01-05"))).status).toBe(200);
+      expect((await messages.GET(get("/api/care/messages?unread=1&date=2041-01-06"))).status).toBe(200);
+      expect(accountDay).toHaveBeenLastCalledWith(expect.anything(), "u1", expect.objectContaining({ clientDay: "2041-01-06" }));
       expect(rpc).toHaveBeenCalledWith("care_accolades_sync", { p_user_id: "u1", p_local_date: "2041-01-05", p_zone: "UTC" });
       expect(rpc.mock.invocationCallOrder[0]).toBeLessThan(from.mock.invocationCallOrder.at(-1)!);
     }
