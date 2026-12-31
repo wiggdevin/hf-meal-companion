@@ -19,13 +19,14 @@ export function weekArt(listed: readonly string[], foods: readonly Pick<Food, "n
 export type WeekCardProps = {
   total: number; left: number; storeName: string | null; art: readonly string[];
   onStart: () => void; onStore: () => void; onAddFoods: () => void;
+  /** Set when a receipt can be read. It is offered when all is picked up: the person has it in the hand then. */ onReceipt?: () => void;
   /** The step that opens as soon as its list is read. Its button says so, and keeps the keyboard's place. */
   opening?: "foods" | "store" | "ready" | null;
 };
 const OPENING = "Opening…";
 
 /** The first of the two sections: what is left, and one button that starts the shop. */
-export default function WeekCard({ total, left, storeName, art, onStart, onStore, onAddFoods, opening = null }: WeekCardProps) {
+export default function WeekCard({ total, left, storeName, art, onStart, onStore, onAddFoods, onReceipt, opening = null }: WeekCardProps) {
   const foods = opening === "foods", toStore = opening !== null && !foods;
   const shopping = left > 0, done = total - left, share = total ? Math.round((done / total) * 100) : 0;
   const pictures = useMemo(() => art.map((src, i) => (
@@ -43,6 +44,7 @@ export default function WeekCard({ total, left, storeName, art, onStart, onStore
       <h2>{total ? "All picked up." : "Get this week's groceries"}</h2>
       <p>We pick foods from your meals and what you like, then find the store.</p>
       <Button variant="primary" size="lg" block aria-busy={foods || undefined} onClick={onStart}>{foods ? OPENING : "Get my groceries"}</Button>
+      {total > 0 && onReceipt && <button type="button" className="week-quiet tap" aria-haspopup="dialog" onClick={onReceipt}>Add your receipt</button>}
     </>}
   </section>;
 }

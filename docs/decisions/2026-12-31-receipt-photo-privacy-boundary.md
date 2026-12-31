@@ -26,9 +26,10 @@ to pay nobody for prices. A photo of a receipt is how a person adds them.
    from a name ("Basil Brown"). For a known chain only the chain's name is saved. For another shop its name as
    the person confirmed it, without a street that begins with a number of two digits or more.
 8. The rows belong to the account: it alone can read them, they feed no budget and no badge, and they go with
-   the account. A person can list and remove receipts at any time, also while the feature is off or without
-   Shopping access. Removing overwrites the foods, prices, store, state and day. An empty mark with the times
-   and a fingerprint stays, so that a late repeat does not bring the receipt back. Backups keep their own time.
+   the account. The server lets a person list and remove receipts at any time, also while the feature is off
+   or without Shopping access; the screen for it, "Your receipts", is there while receipts are on. Removing
+   overwrites the foods, prices, store, state and day. An empty mark with the times and a fingerprint stays, so
+   that a late repeat does not bring the receipt back. Backups keep their own time.
 
 Showing prices to other people is not part of this. It has its own yes from the person, and its own rules:
 `2026-12-31-shared-store-prices.md`.

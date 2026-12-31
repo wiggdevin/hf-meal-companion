@@ -12,14 +12,15 @@ import PageTitle from "@/components/ui/PageTitle";
 import { onAccountGone, onAccountReady } from "@/lib/device/account";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
 import { cartReturn, type CartReturn } from "@/lib/shopping/kroger/cart-result";
+import type { ReceiptsMode } from "@/lib/shopping/receipt/read";
 
-const SHEETS: readonly (readonly [ShopSheet, string])[] = [["lists", "Your lists"], ["kitchen", "Your kitchen"]];
+const SHEETS: readonly (readonly [ShopSheet, string])[] = [["lists", "Your lists"], ["kitchen", "Your kitchen"], ["receipts", "Your receipts"]];
 /** `/shop#week` opens the guided shop and `/shop#kitchen` the kitchen, so any screen can link to them. */
 const HASHES: Readonly<Record<string, ShopSheet>> = { "#week": "week", "#kitchen": "kitchen" };
 const dropLink = () => { if (HASHES[window.location.hash]) window.history.replaceState(window.history.state, "", window.location.pathname); };
 const FOOD_LINKS = [["/foods#eats", "Favorites"], ["/foods#avoids", "Avoids"], ["/foods#recipes", "Recipes"]] as const;
 
-export default function ShopView({ kroger = false }: { kroger?: boolean }) {
+export default function ShopView({ kroger = false, receipts = "off" }: { kroger?: boolean; receipts?: ReceiptsMode }) {
   const { enabled, loading, unavailable, retry } = useRecipeAccess();
   const [accountEpoch, setAccountEpoch] = useState(0);
   const [visited, setVisited] = useState(false);
@@ -69,7 +70,7 @@ export default function ShopView({ kroger = false }: { kroger?: boolean }) {
 
   const foodNav = (className: string, onClick?: () => void) => (
     <nav className={className} aria-label="Your foods">
-      {onClick && SHEETS.map(([id, label]) => <button key={id} type="button" aria-haspopup="dialog" onClick={(e) => {
+      {onClick && SHEETS.filter(([id]) => id !== "receipts" || receipts !== "off").map(([id, label]) => <button key={id} type="button" aria-haspopup="dialog" onClick={(e) => {
         // The menu goes away with this button: the sheet gives the focus back to the one that opened the menu.
         e.currentTarget.closest(".shop-header-more")?.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus({ preventScroll: true });
         onClick(); show(id);
@@ -103,7 +104,7 @@ export default function ShopView({ kroger = false }: { kroger?: boolean }) {
       {!enabled && !loading && !unavailable && <EmptyState title="Shopping isn’t on for your account yet"
         body="Lists, plan groceries and the pantry will appear here when it is. Until then, your favorites, food rules and recipes are in the links above." />}
       {mounted && <div hidden={unavailable} className="flex flex-col gap-5"><ShoppingRoot key={accountEpoch} sheet={sheet} onSheet={show}
-        kroger={kroger} back={back} onBackSeen={() => setBack(null)} /></div>}
+        kroger={kroger} receipts={receipts} back={back} onBackSeen={() => setBack(null)} /></div>}
     </>
   );
 }
