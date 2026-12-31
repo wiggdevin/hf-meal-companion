@@ -3,7 +3,7 @@ import type { SuggestionFoodEvidence } from "@/lib/coach/suggest-policy";
 import { suggestionPolicyEvidence } from "@/lib/coach/suggest-verdict";
 import { FOOD_DB } from "@/lib/food-db";
 import { isOnlyHousehold } from "@/lib/foods/aisle";
-import { baseFoodName } from "@/lib/foods/base-name";
+import { inAvoidFamily } from "@/lib/foods/world/avoid-names";
 import { STARTERS } from "@/lib/foods/starter";
 import { starterSuggestionEvidence } from "@/lib/foods/starter-evidence";
 import { universeVerdictById } from "@/lib/foods/world/admission";
@@ -58,8 +58,8 @@ function candidateNamesOf(item: MarkableItem): string[] {
   return out.length ? out : [typeof item.name === "string" ? item.name : ""];
 }
 const matchesAvoidName = (c: string, avoid: ShoppingAvoid) => {
-  const base = baseFoodName(c); const raw = rawPurchaseName(c);
-  return Boolean((base && avoid.names.has(base)) || (raw !== c.trim() && baseFoodName(raw) && avoid.names.has(baseFoodName(raw))));
+  const raw = rawPurchaseName(c);
+  return inAvoidFamily(raw === c.trim() ? [c] : [c, raw], avoid.names);
 };
 const bundledCategories = (foodDbId: string | null) => {
   const f = foodDbId ? FOOD_DB_BY_ID.get(foodDbId) : undefined;

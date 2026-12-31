@@ -9,6 +9,6 @@ export function universeAvoidNames(item: Readonly<{ name: string; sr: string }>)
   return stripped !== base && stripped.length > 0 ? [item.name, item.sr, stripped] : [item.name, item.sr];
 }
 
-/** Is one of these names in an Avoid family? "Egg" is left out for a mark on "Eggs" too. */
+/** Is one of these names in an Avoid family? "Egg" is left out for a mark on "Eggs" too. A name from storage can be anything. */
 export const inAvoidFamily = (names: readonly (string | null | undefined)[], families: ReadonlySet<string>): boolean =>
-  families.size > 0 && names.some((name) => { const key = baseFoodName(name ?? ""); return key.length > 0 && familyForms(key).some((form) => families.has(form)); });
+  families.size > 0 && names.some((name) => { const key = typeof name === "string" ? baseFoodName(name) : ""; return key.length > 0 && familyForms(key).some((form) => families.has(form)); });
