@@ -663,7 +663,7 @@ export default function CommunityWorkspace() {
                 )}
               </>
             )}
-            {(filter.section === "discover" || (filter.section === "feed" && !feedLoading && !visiblePosts.length && !feed.nextCursor)) && (
+            {(filter.section === "discover" || (filter.section === "feed" && !filter.list && !feedLoading && !visiblePosts.length && !feed.nextCursor)) && (
               <div className="pt-4"><PrivateLearningView eyebrow="Private learning · Only you see this" /></div>
             )}
 

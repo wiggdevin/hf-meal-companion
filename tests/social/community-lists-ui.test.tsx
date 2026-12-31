@@ -77,6 +77,7 @@ describe("the member's own lists", () => {
     click("Hide, report or block @ana");
     click("Show again");
     await waitFor(() => expect(sent).toEqual(["old-hidden interested"]));
+    // No post, and not the learning guides that an empty feed shows.
     expect(shown()).toEqual([]);
   });
 });
