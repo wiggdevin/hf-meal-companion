@@ -46,7 +46,7 @@ built at run time or passed to a helper as a string.
 | `PARTNER_TERMS` | a valid JSON list of partner terms; needs membership on; unset records no referral | Not recorded |
 | `PRICE_BOOK_ENABLED` | `1`, `true` or `on` | Off, per `docs/specs/phase-20-meal-shopping-assist-2a.md` (undated) |
 | `REBALANCE_PANEL_USER_IDS` | list of account ids, or `*` | Not recorded |
-| `RECEIPT_SCAN_ENABLED` | `1`, `true` or `on` | Off: waits for migration `20270205090000` and for the owner's yes to `docs/decisions/2026-12-31-receipt-photo-privacy-boundary.md` |
+| `RECEIPT_SCAN_ENABLED` | `1`, `true` or `on` | Off: waits for migrations `20270205090000` and `20270205090100`. The owner accepted `docs/decisions/2026-12-31-receipt-photo-privacy-boundary.md` on 2026-12-31 |
 | `RECIPE_PLANNING_USER_IDS` | list of account ids, or `*` | Not recorded |
 | `REFUND_REQUEST_DAYS` | a whole number of days; unset shows no refund button and no list | Not recorded |
 | `SUGGEST_VETO_LIVE` | exactly `1` | Not recorded |

@@ -386,7 +386,7 @@ through `lib/ai/openrouter.ts` with the `plan` lane pin, under `OPENROUTER_ATTES
 goes with the photo, whose hidden data is stripped first. The prompt forbids names and numbers, the answer
 has no field for them, and the server keeps a food's name only in words from a fixed list. The photo
 is deleted as soon as the call ends, also when it fails; the daily sweep has what is left. The route is off
-until `RECEIPT_SCAN_ENABLED` is set. The boundary, and what the owner still has to accept, is
+until `RECEIPT_SCAN_ENABLED` is set. The boundary, and what the owner accepted, is
 `docs/decisions/2026-12-31-receipt-photo-privacy-boundary.md`.
 
 ## Capture on OpenRouter first (2026-10-03)

@@ -1,6 +1,6 @@
 # Receipt photo privacy boundary
 
-Date: 2026-12-31. Status: **built, switched off, waiting for the owner's yes** (see "To accept").
+Date: 2026-12-31. Status: **accepted by the owner on 2026-12-31** (see "Accepted risk"), built, switched off.
 
 On 2026-12-27 the owner chose to build the store price comparison from prices the app's own users add, and
 to pay nobody for prices. A photo of a receipt is how a person adds them.
@@ -33,9 +33,10 @@ to pay nobody for prices. A photo of a receipt is how a person adds them.
 Showing prices to other people is not part of this. It needs its own opt-in, at least three different people
 behind a price, and its own review.
 
-## To accept
+## Accepted risk
 
 As with pantry photos (`2026-10-05-pantry-photo-privacy-boundary.md`), what is visible on the paper reaches
 the provider: it can be a name, the last digits of a card, a loyalty number, or a medicine. The routing above
-keeps the provider from storing it or training on it. `RECEIPT_SCAN_ENABLED` stays unset until the owner
-accepts this in writing.
+asks the provider not to store it or train on it. **The owner accepted this on 2026-12-31**, for that one reading
+of each photo. `RECEIPT_SCAN_ENABLED` is set after migrations `20270205090000` and `20270205090100` are in
+production. Another provider, or anything else read from the photo, needs a new yes.
