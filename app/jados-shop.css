@@ -25,6 +25,10 @@
   background: var(--color-fog); box-shadow: 0 0 0 3px var(--jados-panel); }
 .week-bar { height: 8px; border-radius: 999px; overflow: hidden; background: rgb(255 255 255 / 0.16) }
 .week-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--dash-hot); transform-origin: 0 50%; transition: transform var(--dur-spring-smooth) var(--ease-spring-smooth) }
+.week-changes { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font: 600 16px/1.3 var(--dash-text) }
+.week-changes > li { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 10px; align-items: baseline; overflow-wrap: anywhere }
+.week-changes b { font-weight: 500; font-size: 14px; color: rgb(255 255 255 / 0.62) }
+.week-changes small { display: block; font: 500 14px/1.35 var(--dash-text); color: rgb(255 255 255 / 0.76) }
 .week-quiet { min-height: 44px; margin: -6px 0 -10px; border: 0; background: none; color: rgb(255 255 255 / 0.82); font: 600 15px var(--dash-text) }
 
 /* The guided sheet. One height for every step, so the sheet does not jump. */
