@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readText } from "./_helpers";
+import { blockAfter, readText } from "./_helpers";
 import {
   allowedPairs, contrast, forbiddenPairs, glyphPairs, hexToRgb, markdownTable, MIN, noticePairs,
   resetValues, ROLES, SECTIONS, SURFACES, tagPairs,
@@ -48,6 +48,10 @@ describe("the contrast table", () => {
   });
   it("a chosen chip lies on the fill its own text is made for, on a dark card too", () => {
     expect(/\n\.chip-on \{([^}]*)\}/.exec(readText("app/globals.css"))![1]).toMatch(/background: var\(--color-selected\); color: var\(--color-on-selected\)/);
+  });
+  it("a choice that is not taken can be read on a dark card, on the white ground too", () => {
+    const dark = blockAfter(readText("app/jados.css"), "\nhtml[data-look] :is(.card-ink,.matte,.card-olive) {"), hex = (name: string) => hexToRgb(new RegExp(`--color-${name}: (#[0-9a-f]{6})`).exec(dark)![1]);
+    expect(contrast(hex("text-secondary"), hex("fog"))).toBeGreaterThanOrEqual(MIN.text);
   });
   it(".matte-reset and .notice map every text role back to its ink value", () => {
     for (const [role, light, reset] of resetValues()) expect(reset, role).toBe(light);

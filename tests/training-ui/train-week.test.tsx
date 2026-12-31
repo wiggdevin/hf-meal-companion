@@ -94,6 +94,11 @@ describe("the week", () => {
     await waitWorkouts(); expect(db.workouts(USER_ID)).toMatchObject([{ start_time: "2027-02-17T23:00:00.000Z", end_time: "2027-02-17T23:30:00.000Z", title: "Easy Run" }]);
     expect(all().textContent).toContain("1 of 4 workouts done"); await within(all()).findByRole("button", { name: "Wed, 24, Easy Run, missed" }); await openRow("History"); await sees("Run, Wed, Feb 17, 6:00 PM");
   });
+  it("with only a runs plan and nothing done, a run missed weeks ago can still be turned back to and logged", async () => {
+    runsPlan("2027-02-15"); await openTrain(); await day("Today, Steady run"); for (let n = 0; n < 3; n++) pick(week(), "Week before");
+    expect((within(week()).getByRole("button", { name: "Week before" }) as HTMLButtonElement).disabled).toBe(true); fireEvent.click(await within(week()).findByRole("button", { name: "Wed, 17, Steady run, missed" }));
+    await tap("Log this run"); await button("Date, 17 Feb 2027"); type("Minutes", "30"); await tap("Save run"); expect((await day("Wed 17, Steady run")).textContent).toContain("30 min");
+  });
   it("has nothing to log for a run that is still to come", async () => {
     runsPlan("2027-02-15"); await openTrain(); await day("Today, Steady run"); fireEvent.click(await within(week()).findByRole("button", { name: "Sat, 13, Long run, planned" }));
     expect(within(await day("Sat 13, Long run")).queryByRole("button")).toBeNull();

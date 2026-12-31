@@ -26,7 +26,7 @@ export default function TrainWeek({ c, selected, onSelect, action, mainRef, prob
   /** From a button that goes away, or from one further down: the week above has changed. */
   const goTo = (date: string) => { onSelect(date); focusAfter(document.activeElement ?? document.body, heading.current); };
   const monday = mondayFor(selected), thisMonday = mondayFor(today), days = useMemo(() => weekCards(c, monday), [c, monday]), after = nextCard(c, selected), running = isRunning(c) ? program : null;
-  const first = [c.trained[0]?.date ?? today, program?.schedule.start ?? today].reduce((a, b) => (a < b ? a : b));
+  const first = [c.trained[0]?.date ?? today, program?.schedule.start ?? today, ...c.endurance.map((e) => e.start)].reduce((a, b) => (a < b ? a : b));
   const last = [...(program ? [shiftCalendarDay(program.schedule.start, program.weeks * 7 - 1)] : []), ...c.endurance.map((e) => shiftCalendarDay(e.start, 27)),
     ...(c.schedule ? [shiftCalendarDay(c.schedule.start, 27)] : []), shiftCalendarDay(today, 7)].reduce((a, b) => (a > b ? a : b));
   const turn = (by: number) => { const to = shiftCalendarDay(selected, by); onSelect(mondayFor(to) === thisMonday ? today : to); };

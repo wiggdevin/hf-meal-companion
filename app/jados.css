@@ -168,7 +168,7 @@ html[data-look] :is(.surface,.well,.sheet-surface,.matte-reset,.field,.bg-surfac
 html[data-look] :is(.time-sheet-surface,.attached-sheet,.menu-glass,.meal-card-in,.logged-card-in,.notice,.glass,
   [class*="bg-surface"],[class*="bg-field"],[class*="bg-white"]):not(.matte,.card-ink,.card-olive) { --color-fog: #f0f0f3 }
 html[data-look] :is(.card-ink,.matte,.card-olive) {
-  --color-charcoal: white; --color-primary: var(--dash-hot); --color-on-primary: #090909; --color-muted: #c8c8cc;
+  --color-fog: #232529; --color-charcoal: white; --color-primary: var(--dash-hot); --color-on-primary: #090909; --color-muted: #c8c8cc;
   --color-text-primary: white; --color-text-secondary: #d4d4d6; --color-graphite: #e4e4e7; --color-link: var(--dash-hot); }
 html[data-look] .card-olive { --color-on-primary:white;--color-fog:#2b2d31 }
 html[data-look] :is(.card-ink,.card-olive,.meal-card-in.matte) { background:#141414;color:white;box-shadow:0 10px 19px #0002 }

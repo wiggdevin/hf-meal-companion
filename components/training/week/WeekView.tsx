@@ -37,7 +37,7 @@ export function WeekStrip({ days, today, selected, onSelect, small = false }: {
     })}</ol>;
 }
 
-/** One day as a card: what it asks for, or what was done. A run or a ride has no picture. The one button of the day goes in as `children`. */
+/** One day as a card: what it asks for, or what was done. A run or a ride has no picture. The buttons of the day go in as `children`. */
 export function WorkoutCard({ day, today, next, away: hidden = false, children }: {
   day: DayCard; today: string; next?: string | null; /** Beside the frame, where nobody sees it. */ away?: boolean; children?: ReactNode;
 }) {
