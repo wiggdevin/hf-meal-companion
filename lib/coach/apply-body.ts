@@ -162,9 +162,12 @@ export async function undoLogWater(token: WaterToken): Promise<void> {
 export async function applyLogWeight(action: WeightAction, ctx: Pick<ApplyContext, "tz" | "now" | "fetchImpl">): Promise<ApplyResult | PartialTargetApplyResult> {
   const date = actionDate(action.date, ctx);
   if (!date) return { status: "failed", reason: "Could not read that weight date." };
-  const targetDate = targetDayFor(ctx.now ?? new Date()), previousLb = getDay(date)?.weightLb ?? null, lb = action.kg * LB_PER_KG, store = loadStore(), targets = targetBasis();
+  const targetDate = targetDayFor(ctx.now ?? new Date()), lb = action.kg * LB_PER_KG, store = loadStore(), targets = targetBasis();
+  let previousLb = getDay(date)?.weightLb ?? null;
   const predecessor = isProfileComplete(store.settings) ? targetPredecessorFor(store.settings, ctx, targetDate) : undefined;
-  const saved = await saveMorningWeight(date, lb, () => {}, { tz: ctx.tz, fetchImpl: ctx.fetchImpl, targetDate, detailed: true, predecessor });
+  const saved = await saveMorningWeight(date, lb, () => {}, { tz: ctx.tz, fetchImpl: ctx.fetchImpl, targetDate, detailed: true, predecessor,
+    // Another phone can have logged a weight for that day, which this one does not have.
+    onReplaced: (was) => { if (previousLb === null || lbToKg(previousLb) !== lbToKg(was)) previousLb = was; } });
   if (!saved.ok) return { status: "failed", reason: saved.reason };
   const token: WeightToken = {
     kind: "log_weight", date, previousLb, lb, choices: targetChoices(), targets, made: "partial" in saved ? undefined : loadStore().settings.activeTargetProfile?.id, tz: ctx.tz, fetchImpl: ctx.fetchImpl,

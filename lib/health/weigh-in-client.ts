@@ -1,5 +1,6 @@
 // Client half of morning weigh-ins: write-ahead pending list in IDB meta, serialized across tabs, drained post-sync.
 import { accountFetch, accountHandle, accountJson, assertCurrent, isCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
+import { kgToTypedLb } from "@/lib/health/units";
 import { getDay, updateDay } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { getMeta, putMeta } from "@/lib/sync/idb";
@@ -12,10 +13,14 @@ const TIMED_OUT = Symbol("weigh-in post timed out");
 export type SeenWeights = readonly (number | null)[];
 export type WeighInRequest = { localDate: string; lb: number; tz: string; over?: SeenWeights };
 export type PendingWeighIn = { userId: string; request: WeighInRequest };
-export type WeighInOptions = { fetchImpl?: typeof fetch; tz?: string; timeoutMs?: number; account?: AccountHandle; over?: SeenWeights };
+export type WeighInOptions = {
+  fetchImpl?: typeof fetch; tz?: string; timeoutMs?: number; account?: AccountHandle; over?: SeenWeights;
+  /** The pounds that this weigh-in replaced on the server, maybe from another phone. Not called when the day had none, when a weight of this phone still waited for that day, or without an answer. */
+  onReplaced?: (lb: number) => void;
+};
 /** `changed`: a waiting Undo found a newer weight on the server, and left it alone. */
 export type DrainResult = { posted: number; pending: number; changed?: true };
-type PostResult = { kind: "ok" } | { kind: "refused"; message: string } | { kind: "changed" } | { kind: "retry" };
+type PostResult = { kind: "ok"; replacedKg?: number } | { kind: "refused"; message: string } | { kind: "changed" } | { kind: "retry" };
 export const WEIGHT_CHANGED = "Your weight has changed since, so Undo left it alone.";
 /** The answer to a write or a delete that names what it has seen. */
 export const isWeightChanged = async (h: AccountHandle, res: Response): Promise<boolean> =>
@@ -79,18 +84,20 @@ async function post(h: AccountHandle, request: WeighInRequest, opts: WeighInOpti
   const expiry = new Promise<typeof TIMED_OUT>((resolve) => {
     timer = setTimeout(() => { deadline.abort(); resolve(TIMED_OUT); }, opts.timeoutMs ?? POST_TIMEOUT_MS);
   });
-  let res: Response | typeof TIMED_OUT;
+  let res: Response | typeof TIMED_OUT, replacedKg: unknown;
+  const ask = async () => {
+    const answer = await accountFetch(h, ENDPOINT, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request), signal: deadline.signal }, { fetchImpl: opts.fetchImpl ?? fetch });
+    if (answer.ok) replacedKg = await answer.json().then((b: { replacedKg?: unknown } | null) => b?.replacedKg, () => undefined);
+    return answer;
+  };
   try {
-    res = await Promise.race([
-      accountFetch(h, ENDPOINT, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request), signal: deadline.signal }, { fetchImpl: opts.fetchImpl ?? fetch }),
-      expiry,
-    ]);
+    res = await Promise.race([ask(), expiry]);
   } catch (e) { rethrowAccountChanged(e); return { kind: "retry" }; }
   finally { clearTimeout(timer); }
   assertCurrent(h);
   if (res !== TIMED_OUT && await isWeightChanged(h, res)) return { kind: "changed" };
   if (res === TIMED_OUT || (!res.ok && res.status !== 422)) return { kind: "retry" }; // only 422 is final
-  if (res.ok) return { kind: "ok" };
+  if (res.ok) return { kind: "ok", ...(typeof replacedKg === "number" && replacedKg > 0 ? { replacedKg } : {}) };
   const message = await accountJson(h, res).then((b: unknown) => (b as { message?: string }).message).catch(() => undefined);
   return { kind: "refused", message: message ?? "Could not save that weight." };
 }
@@ -99,9 +106,12 @@ export async function saveWeighIn(localDate: string, lb: number, opts: WeighInOp
   const request: WeighInRequest = { localDate, lb, tz: zone(opts), ...(opts.over ? { over: opts.over } : {}) };
   const h = opts.account ?? accountHandle();
   const entry: PendingWeighIn = { userId: h.userId, request };
+  let waited = false;
   // Write-ahead so lost answers keep newest intent. `stored` is false when the phone could not keep it.
   const stored = await withPendingLock(async () => {
-    await writePendingWeighIns(h, [...await readPendingWeighIns(h), entry]);
+    const list = await readPendingWeighIns(h);
+    waited = list.some((e) => sameDay(e, entry));
+    await writePendingWeighIns(h, [...list, entry]);
     return lastIndexOf(await readPendingWeighIns(h), entry) >= 0;
   });
   assertCurrent(h);
@@ -121,6 +131,7 @@ export async function saveWeighIn(localDate: string, lb: number, opts: WeighInOp
     return result.kind === "changed" ? WEIGHT_CHANGED : result.message;
   }
   await updatePending(h, (list) => retireThrough(list, entry));
+  if (result.replacedKg !== undefined && !waited) opts.onReplaced?.(kgToTypedLb(result.replacedKg));
   return null;
 }
 

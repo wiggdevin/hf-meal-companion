@@ -31,10 +31,11 @@ const REFUSALS: Record<string, string> = {
 /** The one row that a typed weight has for a day. */
 const manualOf = (userId: string, date: string) => ({ user_id: userId, type: "body_mass", device_label: "manual", vendor_sample_id: `manual:${date}` });
 const changed = () => new HttpError(409, "weight_changed", "Your weight has changed since.");
-async function hasManual(userId: string, date: string): Promise<boolean> {
-  const { data, error } = await adminClient().from("health_samples").select("id").match(manualOf(userId, date)).limit(1);
+/** The kilograms that a day has now, null without a weigh-in. */
+async function manualKg(userId: string, date: string): Promise<number | null> {
+  const { data, error } = await adminClient().from("health_samples").select("value").match(manualOf(userId, date)).limit(1);
   if (error) throw new Error(`read health weigh-in: ${error.message}`);
-  return !!data?.length;
+  return data?.length ? Number(data[0].value) : null;
 }
 /** The check and the write are one statement, so a weight that another phone logs in between stays. */
 async function replaceSeen(userId: string, date: string, kg: number, over: (number | null)[]) {
@@ -43,7 +44,7 @@ async function replaceSeen(userId: string, date: string, kg: number, over: (numb
     .match(manualOf(userId, date)).in("value", over.flatMap((lb) => (lb === null ? [] : [lbToKg(lb)]))).select("id");
   if (error) throw new Error(`replace health weigh-in: ${error.message}`);
   if (data?.length) return { kg, sampleId: data[0].id as string };
-  if (!over.includes(null) || await hasManual(userId, date)) throw changed();
+  if (!over.includes(null) || await manualKg(userId, date) !== null) throw changed();
   return null;
 }
 
@@ -60,6 +61,8 @@ export async function POST(req: Request): Promise<Response> {
     const { localDate, tz, lb, over } = await readJson(req, envelope, 8 * 1024);
     const replaced = over ? await replaceSeen(userId, localDate, lbToKg(lb), over) : null;
     if (replaced) return Response.json(replaced);
+    // For Undo: this can be a weight from another phone, which the asking phone does not have. A weigh-in is saved without it too.
+    const replacedKg = over ? undefined : await manualKg(userId, localDate).catch(() => undefined);
     const { data, error } = await client.rpc("health_weigh_in", { p_local_date: localDate, p_tz: tz, p_kg: lbToKg(lb) });
     if (error) {
       const raise = Object.keys(REFUSALS).find((name) => error.message.includes(name));
@@ -67,7 +70,7 @@ export async function POST(req: Request): Promise<Response> {
     }
     const row = (data as { sample_id: string; kg: number }[] | null)?.[0];
     if (!row) throw new Error("health_weigh_in returned no row");
-    return Response.json({ kg: Number(row.kg), sampleId: row.sample_id });
+    return Response.json({ kg: Number(row.kg), sampleId: row.sample_id, ...(replacedKg === undefined ? {} : { replacedKg }) });
   });
 }
 
@@ -80,7 +83,7 @@ export async function DELETE(req: Request): Promise<Response> {
     const all = adminClient().from("health_samples").delete().match(manualOf(userId, date));
     const { data, error } = await (seen === null ? all : all.eq("value", lbToKg(lb))).select("id");
     if (error) throw new Error(`delete health weigh-in: ${error.message}`);
-    if (!data?.length && seen !== null && await hasManual(userId, date)) throw changed();
+    if (!data?.length && seen !== null && await manualKg(userId, date) !== null) throw changed();
     if (!data?.length) throw new HttpError(404, "not_found", "No weigh-in for that day.");
     return noContent();
   });

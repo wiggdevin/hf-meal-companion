@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountChanged, AccountNotBound } from "@/lib/device/account";
 import { __resetWeighInDrain, drainWeighIns, readPendingWeighIns, saveWeighIn, WEIGHT_CHANGED } from "@/lib/health/weigh-in-client";
+import { LB_PER_KG } from "@/lib/health/units";
 import { getDay, updateDay } from "@/lib/store";
 import {
   account, bodies, DATE_SEP, expectDrainIdle, fail, ok, okFetch, rec, reqBody,
@@ -38,6 +39,33 @@ describe("a weigh-in the server answers", () => {
     const later = okFetch();
     expect(await drainWeighIns(account(), { fetchImpl: later })).toEqual({ posted: 1, pending: 0 });
     expect(bodies(later)).toEqual([reqBody(DATE_SEP, 170)]);
+  });
+});
+
+describe("the weight that a weigh-in replaced", () => {
+  const save = async (answer: () => Response) => {
+    const onReplaced = vi.fn();
+    expect(await saveWeighIn(DATE_SEP, 170, { fetchImpl: vi.fn(async () => answer()), tz: TZ, onReplaced })).toBeNull();
+    return onReplaced.mock.calls;
+  };
+  it("comes in the pounds that somebody typed", async () => {
+    expect(await save(() => Response.json({ kg: 77.111, replacedKg: 81.647 }))).toEqual([[180]]);
+    expect(await save(() => Response.json({ kg: 77.111, replacedKg: 58.1 }))).toEqual([[58.1 * LB_PER_KG]]);
+  });
+  it.each([
+    ["the day had none", () => Response.json({ kg: 77.111, replacedKg: null })],
+    ["the server does not say it", () => Response.json({ kg: 77.111 })],
+    ["the answer cannot be read", () => new Response("<html>", { status: 200 })],
+    ["the server did not save it", () => fail(503)],
+  ])("is not told when %s", async (_why, answer) => { expect(await save(answer)).toEqual([]); });
+  it("is not told when a weight of this phone still waited for that day", async () => {
+    await saveOffline(DATE_SEP, 175);
+    expect(await save(() => Response.json({ kg: 77.111, replacedKg: 81.647 }))).toEqual([]);
+  });
+  it("does not hold the phone when the answer stops halfway", async () => {
+    const fetchImpl = vi.fn(async () => new Response(new ReadableStream({ start() { /* never ends */ } }), { status: 200 }));
+    expect(await saveWeighIn(DATE_SEP, 170, { fetchImpl, tz: TZ, timeoutMs: 20 })).toBeNull();
+    expect(await readPendingWeighIns(account())).toHaveLength(1);
   });
 });
 

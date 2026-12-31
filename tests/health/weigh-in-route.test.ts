@@ -35,10 +35,20 @@ describe("POST /api/health/weigh-in", () => {
   it("converts pounds to kg and calls the RPC as the user, never sending a user id", async () => {
     const res = await post(valid);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ kg: 77.111, sampleId: "sample-1" });
+    expect(await res.json()).toEqual({ kg: 77.111, sampleId: "sample-1", replacedKg: null });
     expect(rpc.mock.calls[0][0]).toBe("health_weigh_in");
     expect(rpc.mock.calls[0][1]).toEqual({ p_local_date: DATE_SEP, p_tz: TZ_LA, p_kg: 77.111 });
     expect(JSON.stringify(rpc.mock.calls[0][1])).not.toContain("user");
+  });
+  it("says which weight it replaced, as it was before the write", async () => {
+    db.there.mockImplementation(async () => ({ data: [{ value: rpc.mock.calls.length ? "77.111" : "80.5" }], error: null }));
+    expect(await (await post(valid)).json()).toEqual({ kg: 77.111, sampleId: "sample-1", replacedKg: 80.5 });
+    expect(db.there).toHaveBeenCalledTimes(1);
+  });
+  it("saves the weight also when it cannot read the one before", async () => {
+    db.there.mockResolvedValue({ data: null, error: { message: "timeout" } });
+    const res = await post(valid);
+    expect([res.status, await res.json()]).toEqual([200, { kg: 77.111, sampleId: "sample-1" }]);
   });
   it.each([
     ["weight_out_of_range", "That weight looks wrong. Check it and try again.", 10],
@@ -109,7 +119,7 @@ describe("DELETE /api/health/weigh-in", () => {
   it("409s when the day has another weight by now, and 404s when it has none", async () => {
     db.select.mockResolvedValue({ data: [], error: null });
     expect((await remove(DATE_SEP, "&lb=170")).status).toBe(404);
-    db.there.mockResolvedValue({ data: [{ id: "sample-1" }], error: null });
+    db.there.mockResolvedValue({ data: [{ value: 80 }], error: null });
     const res = await remove(DATE_SEP, "&lb=170");
     expect([res.status, await res.json()]).toEqual([409, CHANGED]);
   });
@@ -137,7 +147,7 @@ describe("POST /api/health/weigh-in of an Undo", () => {
     db.select.mockResolvedValue({ data: [], error: null });
     expect((await post({ ...valid, over: [180, null] })).status).toBe(200);
     expect(rpc).toHaveBeenCalledTimes(1);
-    db.there.mockResolvedValue({ data: [{ id: "sample-1" }], error: null });
+    db.there.mockResolvedValue({ data: [{ value: 80 }], error: null });
     expect((await post({ ...valid, over: [180, null] })).status).toBe(409);
     expect(rpc).toHaveBeenCalledTimes(1);
   });
