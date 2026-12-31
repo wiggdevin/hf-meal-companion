@@ -1,10 +1,12 @@
 // Pure formatting and parsing for training session figures. Unknown stays "Unknown", never 0.
+import type { Workout } from "@/lib/health/workouts";
 import type { SessionDetails, TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { liveSets, setNumber } from "@/lib/training/shared";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
+import { kindOf } from "@/lib/training/logged";
 
 export const UNKNOWN = "Unknown";
-const METRES: Record<DistanceUnit, number> = { km: 1000, mi: 1609.344 };
+export const METRES: Record<DistanceUnit, number> = { km: 1000, mi: 1609.344 };
 const KIND_TEXT: Record<TrainingSession["kind"], string> = { lift: "Lift", run: "Run", ride: "Ride" };
 const trimmed = (n: number, digits = 2) => String(Number(n.toFixed(digits)));
 const two = (n: number) => String(n).padStart(2, "0");
@@ -47,6 +49,29 @@ export function lengthText(ms: number): string {
 export const toMetres = (value: number, unit: DistanceUnit): number => Math.round(value * METRES[unit] * 100) / 100;
 export const fromMetres = (metres: number, unit: DistanceUnit): string => trimmed(metres / METRES[unit]);
 export const distanceText = (metres: number | null, unit: DistanceUnit): string => (metres === null ? UNKNOWN : `${fromMetres(metres, unit)} ${unit}`);
+
+/** Kilometres an hour that make a pace. Slower is no walk, and faster beats the world record for one kilometre, or any ride. */
+const SPEEDS = { run: [2, 27.3], ride: [2, 80] } as const;
+type Known<T> = T | null | undefined;
+/** The average pace of a run, or the speed of a ride, as a number and its unit. Cardio that can be either (`null`) gets a speed, which is
+ *  true of both. Null where the distance or the time is missing, or where they give a pace that nobody has. */
+export function pace(kind: TrainingSession["kind"] | null, metres: Known<number>, ms: Known<number>, unit: DistanceUnit): [string, string] | null {
+  if (kind === "lift" || !metres || !ms) return null;
+  const kmh = metres * 3600 / ms, [low, high] = SPEEDS[kind ?? "ride"];
+  if (!(kmh >= low && kmh <= high)) return null;
+  return kind === "run" ? [clockText(Math.round(ms * METRES[unit] / metres / 1000)), unit === "km" ? "per km" : "per mile"]
+    : [trimmed(kmh * 1000 / METRES[unit], 1), unit === "km" ? "km/h" : "mph"];
+}
+export const paceName = (kind: TrainingSession["kind"]): string => (kind === "ride" ? "Average speed" : "Average pace");
+export const heartText = (bpm: Known<number>): string | null => (bpm ? `${Math.round(bpm)} bpm on average` : null);
+/** How far, how fast and at what heart rate, each only where it is known. A walk or a swim (`undefined`) has no pace, and a lift goes nowhere. */
+export const factsText = (kind: Known<TrainingSession["kind"]>, metres: Known<number>, ms: Known<number>, unit: DistanceUnit, bpm?: Known<number>): string[] =>
+  [kind !== "lift" && metres && fromMetres(metres, unit) !== "0" ? distanceText(metres, unit) : null,
+    kind === undefined ? null : pace(kind, metres, ms, unit)?.join(" "), heartText(bpm)].filter((x) => typeof x === "string");
+/** The same for a workout of the log. Its time goes from start to end: the log knows no pauses. */
+export const loggedFacts = (w: Workout, unit: DistanceUnit): string[] =>
+  factsText(kindOf(w), w.distanceM, Date.parse(w.end) - Date.parse(w.start), unit, w.avgHrBpm);
+
 export const timeText = (at: string, tz: string): string => inZone(at, tz, { hour: "numeric", minute: "2-digit" });
 export const dayText = (at: string, tz: string): string => inZone(at, tz, { weekday: "short", month: "short", day: "numeric" });
 export const timeInput = (at: Date, tz: string): string => at.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" });

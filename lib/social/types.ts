@@ -1,4 +1,5 @@
 import type { RecipeCredit } from "@/lib/social/recipe";
+import type { SharedWorkout } from "@/lib/social/workout";
 
 export type Tribe = "sweet" | "salty"; // sweet = Just A Dash Of Sugar, salty = Just A Dash Of Salt
 /** Someone the viewer blocked. No name when they left. */
@@ -39,6 +40,8 @@ export type SocialPostView = {
     ingredients?: { name: string; grams?: number | null }[]; servings?: number | null; steps?: string[];
     credit?: RecipeCredit | null;
   } | null;
+  /** What a routine post holds for others to start. */
+  workout?: SharedWorkout;
   mealCostCents: number | null; spectrumScore: number;
   likeCount: number; commentCount: number; saveCount: number;
   viewerLiked: boolean; viewerSaved: boolean; createdAt: string;
@@ -110,7 +113,7 @@ export type ClubMember = Pick<SocialProfilePublic, "publicProfileId" | "handle" 
 export type DmAllowScope = "none" | "mutuals" | "members";
 export type DmPreferencesView = { allowDmsFrom: DmAllowScope; dailyCap: number; cooldownSeconds: number; updatedAt: string | null };
 
-export type ModerationReportTargetKind = "post" | "comment" | "message" | "club" | "profile";
+export type ModerationReportTargetKind = "post" | "comment" | "message" | "club" | "profile" | "event" | "challenge";
 export type ModerationReportReason = "harassment" | "unsafe_diet_advice" | "spam" | "minor_safety" | "impersonation" | "other";
 export type ModerationReportStatus = "open" | "reviewing" | "resolved" | "dismissed";
 export type ModerationReportView = {
@@ -124,6 +127,8 @@ export type ReviewAction = "keep" | "remove" | "suspend" | "restore" | "readmit"
 export type ReviewItem = {
   targetKind: ModerationReportTargetKind; targetId: string; title: string; text: string;
   media: "photo" | "video" | null; mediaUrl: string | null; posterUrl: string | null; up: boolean | null; gone: boolean; urgent: boolean;
+  /** What it said when it was reported, where that is not what it says now. The newest first. */
+  earlier: { text: string; at: string }[];
   person: { handle: string; name: string; active: boolean; you: boolean } | null;
   reports: { reason: string; detail: string; at: string }[]; decided?: { action: ReviewAction; at: string };
 };

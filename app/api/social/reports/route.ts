@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const reportPostSchema = z.object({
-  targetKind: z.enum(["post", "comment", "message", "club", "profile"]), targetId: z.string().uuid(),
+  targetKind: z.enum(["post", "comment", "message", "club", "profile", "event", "challenge"]), targetId: z.string().uuid(),
   reason: z.enum(["harassment", "unsafe_diet_advice", "spam", "minor_safety", "impersonation", "other"]),
   detail: z.string().trim().max(500).optional(),
 });

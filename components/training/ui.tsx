@@ -8,9 +8,7 @@ import { dismissSheet, pullSheet, restoreDialogFocus, tapFeedback } from "@/comp
 import Button from "@/components/ui/Button";
 import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
-import { loadStore } from "@/lib/store";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
-import { readTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
 import { movementMedia } from "@/lib/training/movement-clips";
 import { movementArtSrc } from "@/lib/training/movement-guide";
 import { WEEKDAY_LABELS, WEEKDAY_SHORT, type ProgramDoc } from "@/lib/training/program-builder";
@@ -23,8 +21,7 @@ export const H3_CLS = "m-0 text-body font-semibold text-charcoal outline-none";
 export const LIST_CLS = "m-0 flex list-none flex-col divide-y divide-hairline p-0";
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const equipLabel = (eq: Equipment) => (eq === "dumbbells" ? "Dumbbells" : "Bodyweight");
-export const preferredDistance = (h: AccountHandle): DistanceUnit =>
-  readTrainingPrefs(h).distanceUnit ?? (loadStore().settings.weightUnit === "kg" ? "km" : "mi");
+export { preferredDistance } from "@/lib/training/device-prefs";
 export const AccountGate = ({ h, children }: { h: AccountHandle; children: ReactNode }) =>
   useSyncExternalStore(onAccountGone, () => isCurrent(h), () => true) ? <Fragment key={`${h.userId}:${h.epoch}`}>{children}</Fragment> : null;
 export const StatusLine = ({ text, quiet = false }: { text: string; quiet?: boolean }) =>
