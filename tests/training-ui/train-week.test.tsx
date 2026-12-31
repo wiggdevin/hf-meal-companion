@@ -115,8 +115,18 @@ describe("a workout changed by tapping", () => {
     fireEvent.click(await button(/^Show all/)); const shown = within(pictures).getByRole("list").textContent; expect(shown).toContain("Weighted dead bug"); expect(shown).not.toMatch(/split squat|Push-up/i); // Not what it has, and nothing for other equipment.
     await chooseExercise("Dumbbell split squat"); expect((await screen.findByRole("alert")).textContent).toContain("Dumbbell split squat is in that workout already."); expect(pictures.isConnected).toBe(true);
     await chooseExercise("Farmer walk"); await said("Added Farmer walk, every week."); await focusOn(/^Farmer walk/); expect([exercises("2027-03-10")?.at(-1), exercises(NEXT)?.at(-1)]).toEqual(["Farmer walk", "Farmer walk"]);
-    await press("Add an exercise"); await press("Back"); await focusOn(/^Add an exercise/);
+    await press("Add an exercise"); type("Exercise", "plank"); expect(await button(/^Forearm plank/)).toBeTruthy(); await press("Back"); await focusOn(/^Add an exercise/); // A search finds all that the library has.
     fireEvent.click(row(/^Farmer walk/)); await sees(/^The library has no other one like this/);
+  });
+  it("says which weeks have an exercise that this day has not", async () => {
+    await start(); fireEvent.click(row(/^Split squat/)); await press("Remove Split squat"); await said("this day only"); await press("Every week"); await press("Add an exercise"); await chooseExercise("dumbbell split squat");
+    expect((await screen.findByRole("alert")).textContent).toContain("Split squat is in the other weeks already. Choose “Only this day” to add it here."); await press("Only this day"); await press("Use this exercise"); await said("Added Split squat, this day only."); expect(exercises("2027-03-10")).toHaveLength(B.exercises.length);
+  });
+  it("takes a second tap on the same thing for the same wish while the last change is on its way", async () => {
+    const send = globalThis.fetch; let answer = (_: Response) => {}; vi.stubGlobal("fetch", ((to: RequestInfo | URL, init?: RequestInit) => String(to) === "/api/training/routines" ? new Promise<Response>((r) => { answer = r; }) : send(to, init)) as typeof fetch);
+    await start(); await press("Every week"); fireEvent.click(row(/^Split squat/)); await press("Remove Split squat"); await said("every week"); await press("Only this day"); fireEvent.click(row(/^Arnold press/)); const swap = await button("Overhead press");
+    fireEvent.click(swap); await said("Saving the last change first"); fireEvent.click(swap); await act(async () => { answer(Response.json({}, { status: 500 })); });
+    await said("Swapped Arnold press for Overhead press, this day only."); expect(screen.queryByRole("alert")).toBeNull(); await press("Undo"); await said("Undone"); expect(exercises("2027-03-10")).toEqual(B.exercises.slice(1));
   });
   it("does not take out every week what only this day has", async () => {
     await start(); await press("Add an exercise"); await chooseExercise("Farmer walk"); await said("this day only"); await press("Every week"); fireEvent.click(row(/^Farmer walk/)); await press("Remove Farmer walk");
@@ -141,6 +151,15 @@ describe("a workout changed by tapping", () => {
     await start(""); pick(all(), "Wed, 17, Full Body B, planned"); await day("Wed 17, Full Body B"); await press("Change workout"); await press("Every week"); const list = await days();
     expect(list.getByRole("button", { name: /^Fridays/ }).textContent).toContain("Full Body C goes to Wednesdays"); await press(/^Thursdays/); await said("Full Body B is on Thursdays now, for 4 weeks."); await day("Thu 18, Full Body B");
     expect(names("2027-03-10", "2027-03-11", NEXT, "2027-03-18", "2027-04-01")).toBe("-B-BB");
+  });
+  it("names the workout of a weekday that begins next week, and says when no day is left", async () => {
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("strength-foundation", { today: "2027-03-10", days: 3, weekdays: [0, 2, 6] }))); await openTrain(); await press("Change workout"); await press("Every week"); // A today, B on Sunday, C from Monday.
+    expect((await days()).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["MondaysFull Body C goes to Wednesdays", "TuesdaysFree", "ThursdaysFree", "FridaysFree", "SaturdaysFree", "SundaysFull Body B goes to Wednesdays"]);
+    await wait(4 * 24 * 60); await day("Today, Full Body B"); await press("Change workout"); await press("Move to another day"); await sees("No other day is left in this week."); await press("Every week"); await press(/^Mondays/); await said("Full Body B is on Mondays now, for 3 weeks. Full Body C changed days too.");
+  });
+  it("leaves a day that is done alone when every week moves, also from a later week", async () => {
+    await start(""); await tap("Start Full Body B"); await button("Finish lift"); await wait(40); await tap("Finish lift"); await tap("Finish"); await tap("Done"); await button("See what you did");
+    pick(all(), "Fri, 19, Full Body C, planned"); await day("Fri 19, Full Body C"); await press("Change workout"); await press("Every week"); await days(); await press(/^Wednesdays/); await said("Full Body C is on Wednesdays now, for 3 weeks."); expect(names("2027-03-10", "2027-03-12", NEXT, "2027-03-19")).toBe("BCCB");
   });
   it("can only move a workout that was missed this week, and leaves the days before that and one that is done alone", async () => {
     await start(""); fireEvent.click(await within(week()).findByRole("button", { name: "Mon, 8, Full Body A, missed" })); await press("Move workout"); const list = within(await screen.findByRole("list", { name: "Move Full Body A to" })); noBtn("Add an exercise");

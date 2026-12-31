@@ -21,6 +21,7 @@ import { Aside, LIST_CLS, MovementArt, OptionPills, plural, useFocusOnStep } fro
 import LiftRow from "./LiftRow";
 import { dayName, moveName } from "./WeekView";
 
+const holds = (list: readonly string[], name: string) => list.some((x) => exerciseKey(x) === exerciseKey(name));
 type Undone = { ok: boolean; reason?: string };
 type Props = {
   h: AccountHandle; c: Calendar; /** The workout of the chosen day, while it can be changed. */ slot: PlanSlot | null; rows: readonly { move: Move; path: readonly WeekLift[] }[];
@@ -28,15 +29,17 @@ type Props = {
 };
 /** One workout of the program, changed by hand with what the coach uses for it. It stays after the change is made: its Undo is here. */
 export default function EditWorkout({ h, c, slot, rows, editing, onSelect, goTo }: Props) {
-  const { notice, notify, dismiss } = useActionFeedback(), turn = useRef<Promise<unknown>>(Promise.resolve()), busy = useRef(false);
+  const { notice, notify, dismiss } = useActionFeedback(), turn = useRef<Promise<unknown>>(Promise.resolve()), busy = useRef(false), asked = useRef("");
   const failed = (message: string, again?: () => void) => notify({ tone: "error", message, ...(again ? { action: { label: "Undo", action: again } } : {}) });
-  /** One after the other: each change, and each Undo, starts from what the one before it left. With a weak signal that one can take a while. */
-  const inTurn = (work: () => Promise<void>) => {
-    if (busy.current) notify({ tone: "changed", message: "Saving the last change first" });
+  /** One after the other: each change, and each Undo, starts from what the one before it left. With a weak signal that one can take a while,
+   *  and a person who sees nothing happen taps again: the same `what` is not asked for twice. */
+  const inTurn = (what: string, work: () => Promise<void>) => {
+    if (busy.current) { notify({ tone: "changed", message: "Saving the last change first" }); if (what === asked.current) return; }
+    asked.current = what;
     turn.current = turn.current.then(() => { busy.current = true; return work(); }).catch(() => failed("That did not save. Try again.")).finally(() => { busy.current = false; });
   };
   const say = (message: string, date: string, back: () => Promise<Undone>, moved = false) => {
-    const undo = () => inTurn(async () => {
+    const undo = () => inTurn("undo", async () => {
       const { ok, reason } = await back(); if (!ok) return failed(reason ?? "That did not save. Try again.", undo);
       // An exercise that came back has the focus already, when its list is open.
       if (moved || document.activeElement === document.body) goTo(date, moved); else onSelect(date);
@@ -44,9 +47,10 @@ export default function EditWorkout({ h, c, slot, rows, editing, onSelect, goTo 
     });
     notify({ tone: "success", message, action: { label: "Undo", action: undo } });
   };
-  const change = ({ date, day }: PlanSlot, every: boolean, one: ExerciseChange, onDone?: () => void) => inTurn(async () => {
-    const { remove, add } = one, often = every ? "every week" : "this day only";
-    if (every && remove && !c.program!.days.some((d) => d.name === day.name && d.exercises.includes(remove))) return failed(`${moveName(remove)} is in this day only. Choose “Only this day” to change it.`);
+  const change = ({ date, day }: PlanSlot, every: boolean, one: ExerciseChange, onDone?: () => void) => inTurn(JSON.stringify([date, every, one]), async () => {
+    const { remove, add } = one, often = every ? "every week" : "this day only", weekly = every ? c.program!.days.find((d) => d.name === day.name)!.exercises : day.exercises;
+    if (remove && !weekly.includes(remove)) return failed(`${moveName(remove)} is in this day only. Choose “Only this day” to change it.`);
+    if (add && holds(weekly, add) && !holds(day.exercises, add)) return failed(`${moveName(add)} is in the other weeks already. Choose “Only this day” to add it here.`);
     const going = changeWorkout(h, { workout: day.name, ...(every ? {} : { date }), changes: [one] }, c.today);
     // It answers at once when nothing changed. Null: the plan is changed, and its saved routine is still on the way to the account.
     const early = await Promise.race([going, null]); if (early?.state === "refused") return failed(early.reason);
@@ -55,10 +59,11 @@ export default function EditWorkout({ h, c, slot, rows, editing, onSelect, goTo 
     onDone?.(); say(said, date, back);
     const did = await going; if (did.state === "changed" && did.copyKept) say(`${said} Its saved routine may still have the old exercises.`, date, back);
   });
-  const move = ({ date, day: { name } }: PlanSlot, every: boolean, to: string) => inTurn(async () => {
-    // Every week starts with the first one that is still open, and not with the one on the screen.
-    const since = date < c.today ? date : c.today, from = every ? c.slots.find((s) => s.day.name === name && !s.done && s.date >= since && weekdayIndex(s.date) === weekdayIndex(date))?.date ?? date : date;
-    const done = moveWorkouts(h, { moves: [{ from, to: shiftCalendarDay(to, daysBetween(date, from)), workout: name }], everyWeek: every }, c.today);
+  const move = ({ date, day: { name } }: PlanSlot, every: boolean, to: string) => inTurn(JSON.stringify([date, every, to]), async () => {
+    // Every week starts with the first one that is still open, and not with the one on the screen. A week where the new day is done already stays as it is.
+    const since = date < c.today ? date : c.today, goes = (d: string) => shiftCalendarDay(to, daysBetween(date, d));
+    const from = every ? c.slots.find((s) => s.day.name === name && !s.done && s.date >= since && weekdayIndex(s.date) === weekdayIndex(date) && !c.slots.some((o) => o.done && o.date === goes(s.date)))?.date ?? date : date;
+    const done = moveWorkouts(h, { moves: [{ from, to: goes(from), workout: name }], everyWeek: every }, c.today);
     if (done.state === "refused") return failed(done.reason);
     const { weeks, swapped } = done.moved, doc = readActiveProgram(h);
     if (doc && programDayOn(doc, to)?.name === name) goTo(to, true); // Every week can start in the next one: then this day stays as it is.
@@ -74,7 +79,7 @@ function Editor({ c, slot, rows, change, move }: Pick<Props, "c" | "rows"> & {
   const [every, setEvery] = useState(false), [adding, setAdding] = useState(false);
   const list = useRef<HTMLUListElement>(null), picker = useRef<HTMLDivElement>(null), add = useRef<HTMLButtonElement>(null), at = useRef<number | null>(0);
   const { exercises } = slot.day, over = slot.date < c.today, { equipment } = c.program!, library = movementsFor(equipment);
-  const others = (names: readonly string[]) => names.filter((x) => !exercises.some((e) => exerciseKey(e) === exerciseKey(x)));
+  const others = (names: readonly string[]) => names.filter((x) => !holds(exercises, x));
   // What was pressed goes with the change: on to the row that took its place, or back to the button that opened the pictures.
   useFocusOnStep(`${adding} ${exercises}`, () => adding ? picker.current : at.current === null ? add.current : list.current?.children[Math.min(at.current, exercises.length - 1)]?.querySelector("button") ?? null);
   const edit = (i: number, one: ExerciseChange) => { at.current = i; change(slot, every, one); };
@@ -98,8 +103,11 @@ function Editor({ c, slot, rows, change, move }: Pick<Props, "c" | "rows"> & {
 /** The other days of that week, each with what the move does there. A day that cannot take the workout says why, and is no button. */
 function Days({ c, slot: { date, day }, every, onMove }: { c: Calendar; slot: PlanSlot; every: boolean; onMove: (to: string) => void }) {
   const on = (d: string) => every ? `${WEEKDAYS[weekdayIndex(d)]}s` : dayName(d, c.today), { start } = c.program!.schedule, end = shiftCalendarDay(start, c.program!.weeks * 7);
-  return <ul className={LIST_CLS} aria-label={`Move ${day.name} to`}>{weekCards(c, mondayFor(date)).filter((d) => d.date !== date && (every || (d.date >= c.today && d.date >= start && d.date < end))).map((d) => {
-    const there = c.slots.find((s) => s.date === d.date), done = there?.done && d.date >= c.today, stays = there && !every && date < c.today;
+  const days = weekCards(c, mondayFor(date)).filter((d) => d.date !== date && (every || (d.date >= c.today && d.date >= start && d.date < end)));
+  if (days.length === 0) return <Aside>No other day is left in this week.</Aside>;
+  return <ul className={LIST_CLS} aria-label={`Move ${day.name} to`}>{days.map((d) => {
+    // A program can begin in the middle of a week: a day before that holds its workout from the next week on.
+    const there = c.slots.find((s) => s.date === d.date) ?? c.slots.find((s) => every && !s.done && s.date > c.today && s.day.name !== day.name && weekdayIndex(s.date) === weekdayIndex(d.date)), done = there?.done && d.date >= c.today, stays = there && !every && date < c.today;
     return <li key={d.date}><ListRow title={<span className="inline-block first-letter:uppercase">{on(d.date)}</span>} onClick={done || stays ? undefined : () => onMove(d.date)}
       meta={!there ? d.state === "rest" ? "Free" : `${d.title} stays there too` : done ? `${there.day.name} is done` : stays ? `${there.day.name} is on that day` : `${there.day.name} goes to ${on(date)}`} /></li>;
   })}</ul>;
