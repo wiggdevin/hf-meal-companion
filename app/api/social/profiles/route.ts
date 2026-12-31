@@ -10,5 +10,5 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   await enforceRateLimit(`social:people:${auth.userId}`, 60, 60);
   const social = await readySocial(req, auth);
   const q = (new URL(req.url).searchParams.get("q") ?? "").trim().slice(0, 60);
-  return { people: await findPeople(social.admin, social.publicProfileId, q) };
+  return findPeople(social.admin, social.publicProfileId, q);
 });

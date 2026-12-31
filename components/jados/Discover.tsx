@@ -17,9 +17,10 @@ function postCardLabel(post: SocialPostView): string {
   return [subject, title && author ? `by ${author}` : null, post.mealCostCents == null ? null : fmtPrice(post.mealCostCents)]
     .filter(Boolean).join(", ");
 }
-/** The posts are the server's answer to `query`, page by page. `empty` takes their place when there are none. */
-export default function Discover({ posts, query, onQuery, empty, onSelectPost }: {
-  posts: SocialPostView[]; query: DiscoverQuery; onQuery: (next: DiscoverQuery) => void; empty?: ReactNode;
+/** The posts are the server's answer to `query`, page by page. `empty` takes their place when there are none, and `status` says for a
+ *  screen reader what is there now. */
+export default function Discover({ posts, query, onQuery, empty, status, onSelectPost }: {
+  posts: SocialPostView[]; query: DiscoverQuery; onQuery: (next: DiscoverQuery) => void; empty?: ReactNode; status?: string;
   onSelectPost?: (post: SocialPostView) => void;
 }) {
   const [typed, setTyped] = useState({ price: query.price, text: query.text });
@@ -34,6 +35,7 @@ export default function Discover({ posts, query, onQuery, empty, onSelectPost }:
   return <>
     <SearchField className="mx-3.5" label="Search posts" placeholder="Search meals, ingredients, tags" maxLength={60}
       value={typed.text} onValueChange={(text) => setTyped((t) => ({ ...t, text }))} />
+    <p className="sr-only" role="status">{status}</p>
     <Kit screen="community" className="community-discover">
     <div className="row discover"><b>Discover</b>
       <label>Max $<input type="number" inputMode="decimal" min="0" step=".01" placeholder="Any"
@@ -49,7 +51,7 @@ export default function Discover({ posts, query, onQuery, empty, onSelectPost }:
       {posts.filter((_, i) => i % 2 === col).map((post, idx) => {
         const image = post.kind === "video" || post.mediaIsVideo ? post.posterUrl : post.mediaUrl;
         const tile = (col + idx) % 2 === 1 ? "discover-masonry-tile-tall" : "discover-masonry-tile-std";
-        return <button key={post.id} type="button" className={`discover-masonry-tile ${tile}`} aria-label={postCardLabel(post)}
+        return <button key={post.id} id={`found-${post.id}`} type="button" className={`discover-masonry-tile ${tile}`} aria-label={postCardLabel(post)}
           onClick={() => onSelectPost ? onSelectPost(post)
             : document.getElementById(`post-${post.id}`)?.scrollIntoView({ block: "center" })}>
           {/* eslint-disable-next-line @next/next/no-img-element -- signed user media */}

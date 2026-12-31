@@ -28,10 +28,10 @@ async function openDiscover() {
   mockSocialFetch({ feedGet: (url) => {
     const p = new URL(url, "http://x").searchParams;
     asked.push([p.get("q"), p.get("maxCostCents"), p.get("pick"), p.get("cursor")].map((v) => v ?? "-").join(" "));
-    if (p.get("q") === "zzz") return Response.json({ items: [], nextCursor: null });
+    if (p.get("q") === "zzz" || p.get("q") === "old") return Response.json({ items: [], nextCursor: p.get("q") === "old" ? "c9" : null });
     const name = p.get("cursor") ? "Second page" : p.get("q") ? `Found ${p.get("q")}` : p.get("maxCostCents") ? "Cheap" : "Feed post";
     return Response.json({ items: [makePost({ id: name, caption: name })], nextCursor: p.get("q") && !p.get("cursor") ? "c2" : null });
-  } });
+  }, postsPost: (body) => Response.json({ post: makePost({ id: String(body.caption), caption: String(body.caption) }) }) });
   render(<CommunityWorkspace />);
   const views = within(await screen.findByRole("group", { name: "Community view" }));
   fireEvent.click(views.getByRole("button", { name: "Discover" }));
@@ -69,7 +69,34 @@ describe("Discover", () => {
     await waitFor(() => expect((screen.getByLabelText("Max $") as HTMLInputElement).value).toBe(""));
     expect(await screen.findByRole("button", { name: /^Feed post/ })).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search posts" }), { target: { value: "zzz" } });
-    expect(await screen.findByText("No posts match that. Try another word or filter.")).toBeTruthy();
+    expect(await screen.findAllByText("No posts match that. Try another word or filter.")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    // The server read the newest posts only, so the text does not say that nothing exists.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search posts" }), { target: { value: "old" } });
+    expect(await screen.findAllByText("Nothing in the newest posts. Load more looks further back.")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
+  });
+
+  it("says out loud what is there", async () => {
+    await openDiscover();
+    expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain("1 post");
+  });
+
+  it("puts a new post in the feed when nothing is searched, and not among the found ones", async () => {
+    await openDiscover();
+    const publish = async (caption: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "Create a post" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Tip" }));
+      fireEvent.change(screen.getByLabelText("Caption"), { target: { value: caption } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish post" }));
+    };
+    await publish("Mine");
+    expect(await screen.findByRole("button", { name: /^Mine/ })).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search posts" }), { target: { value: "oats" } });
+    await screen.findByRole("button", { name: /^Found oats/ });
+    await publish("Mine too");
+    expect(await screen.findByText("Your post is in the feed.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Mine/ })).toBeNull();
   });
 
   it("opens a found post as a card, and goes back to the same search", async () => {
@@ -80,7 +107,7 @@ describe("Discover", () => {
     expect(views.getByRole("button", { name: "Discover" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Back to Discover" }));
     expect((screen.getByRole("searchbox", { name: "Search posts" }) as HTMLInputElement).value).toBe("oats");
-    expect(screen.getByRole("button", { name: /^Found oats/ })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Found oats/ })));
     expect(asked).toHaveLength(2);
     fireEvent.click(views.getByRole("button", { name: "For You" }));
     await waitFor(() => expect(screen.getByRole("article").textContent).toContain("Feed post"));

@@ -29,7 +29,7 @@ import { readSwapFoods, type SwapFood } from "@/lib/server/swap-evidence";
 import { readWeightSharingAllowed } from "@/lib/server/target-eligibility";
 import { universeFoodRefs } from "@/lib/server/universe-refs";
 import type { AdaptMacros } from "@/lib/social/adapt-types";
-import { matchesPick, matchesText, type DiscoverPick } from "@/lib/social/discover";
+import { matchesPick, textMatcher, type DiscoverPick } from "@/lib/social/discover";
 import {JadasQualityGateError, ModerationUnavailableError, moderateSocialMedia, moderateSocialText, type ModerateMediaImage,
 } from "@/lib/social/moderation";
 import { citiesMatch, decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
@@ -171,7 +171,7 @@ export const pushTo = <K, V>(m: Map<K, V[]>, k: K, v: V) => {
   const list = m.get(k);
   if (list) list.push(v); else m.set(k, [v]);
 };
-const assertOptIn = (c: OptInLookupCache) => { if (c.failed) throw fail503(OPTIN_ERR); };
+export const assertOptIn = (c: OptInLookupCache) => { if (c.failed) throw fail503(OPTIN_ERR); };
 export const runPaged = async <T>(fn: () => Promise<T>, msg: string): Promise<T> => {
   try { return await fn(); } catch { throw fail503(msg); }
 };
@@ -642,19 +642,22 @@ async function hydratePosts(admin: SupabaseClient, rows: readonly SocialPostDbRo
   });
   return options.signMedia ? attachSignedUrls(admin, views, new Map(rows.map((r) => [r.id, r]))) : views;
 }
-/** The posts behind these ids that the viewer may see: published, from a visible author, with no block on either side. */
-export async function readVisiblePosts(admin: SupabaseClient, viewerId: string, ids: readonly string[]): Promise<SocialPostView[]> {
+/** The posts behind these ids that the viewer may see: published, from a visible author, with no block on either side.
+ *  `authors` are people that this viewer may see, when all posts are theirs. */
+export async function readVisiblePosts(admin: SupabaseClient, viewerId: string, ids: readonly string[], authors?: Map<string, SocialProfilePublic>,
+): Promise<SocialPostView[]> {
   const [rows, blocked] = await Promise.all([
     socByKeys<SocialPostDbRow>(admin, "posts", ids, (q, b) => q.select(POST_COLS as "*").in("id", b).eq("status", "published"), "Could not load posts."),
     getMutualBlockedIds(admin, viewerId),
   ]);
   const cache = createOptInCache();
-  const posts = await hydratePosts(admin, rows.filter((r) => !blocked.has(r.author_profile_id)), viewerId, { signMedia: true, cache });
+  const posts = await hydratePosts(admin, rows.filter((r) => !blocked.has(r.author_profile_id)), viewerId,
+    { signMedia: true, cache, prehydratedProfiles: authors });
   assertOptIn(cache);
   return posts;
 }
 async function fetchPublishedFeedCandidateRows(
-  admin: SupabaseClient, targetCount: number, asOfIso: string | null,
+  admin: SupabaseClient, targetCount: number, asOfIso: string | null, cheapest?: { maxCents?: number },
 ): Promise<SocialPostDbRow[]> {
   const out: SocialPostDbRow[] = [];
   const pageSize = Math.min(1000, targetCount);
@@ -662,6 +665,9 @@ async function fetchPublishedFeedCandidateRows(
     const to = Math.min(targetCount - 1, offset + pageSize - 1);
     let q = soc(admin, "posts").select(POST_COLS).eq("status", "published");
     if (asOfIso) q = q.lte("created_at", asOfIso);
+    // The lowest prices of all posts, and not those of the newest ones.
+    if (cheapest?.maxCents !== undefined) q = q.lte("meal_cost_cents", cheapest.maxCents);
+    if (cheapest) q = q.order("meal_cost_cents");
     const data = await mustData(q.order("created_at", { ascending: false }).range(offset, to), "Could not load social feed.");
     const rows = (data ?? []) as unknown as SocialPostDbRow[];
     out.push(...rows);
@@ -688,7 +694,8 @@ export async function listFeedPosts(
   if (query.cursor && !decoded) throw new HttpError(400, "invalid_cursor", "Invalid feed cursor.");
   const snapshotNowMs = decoded ? Date.parse(decoded.asOf) : Date.now();
   const [asOfIso, beforeId] = [decoded?.asOf ?? null, decoded?.beforeId ?? null];
-  const asOfMs = asOfIso ? Date.parse(asOfIso) : null;
+  const asOfMs = asOfIso ? Date.parse(asOfIso) : null, byPrice = query.sort === "price";
+  const hasText = query.q ? textMatcher(query.q) : null;
   const reactionIds = (kinds: string[], msg: string, until?: string) => socAll<{ post_id: string; created_at?: string }>(admin, "post_reactions", (q) => {
     const own = q.select("post_id,created_at").eq("viewer_profile_id", viewerId).in("kind", kinds);
     return (until ? own.lte("created_at", until) : own).order("post_id").order("kind");
@@ -701,13 +708,14 @@ export async function listFeedPosts(
     // Likes raise posts with the same tags, so every page counts the same ones: those given before the first page.
     reactionIds(["like", "save_recipe"], "Could not load viewer reactions.", asOfIso ?? new Date(snapshotNowMs).toISOString()),
     socAll<CircleRow>(admin, "circles", (q) => q.select(CIRCLE_COLS).order("id"), "Could not load circles."),
-    fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),]);
+    fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso, byPrice ? { maxCents: query.maxCostCents } : undefined),]);
   // What the viewer reported or hid since the first page stays in the ranking, so the cursor's offset still counts the
   // same posts. It is left out of the page below.
   const hiddenIds = new Set(hiddenRows.map((r) => r.post_id));
   const rankHiddenIds = new Set(hiddenRows.filter((r) => asOfMs === null || !(Date.parse(r.created_at ?? "") > asOfMs))
     .map((r) => r.post_id));
-  const hasMoreUnscanned = rawWindow.length >= MAX_FEED_CANDIDATE_SCAN;
+  // Older posts follow the newest ones. Nothing follows the cheapest ones.
+  const hasMoreUnscanned = !byPrice && rawWindow.length >= MAX_FEED_CANDIDATE_SCAN;
   const oldestScanned = rawWindow.at(-1) ?? null;
   const circleById = new Map(allCircles.map((c) => [c.id, c]));
   const joinedCircleCities = viewerCircles.map((r) => circleById.get(r.circle_id)?.city).filter((c): c is string => Boolean(c));
@@ -716,9 +724,9 @@ export async function listFeedPosts(
   let candidateRows = rawWindow.filter((row) => {
     if (blockedIds.has(row.author_profile_id)) return false;
     if (query.maxCostCents !== undefined && (row.meal_cost_cents ?? Infinity) > query.maxCostCents) return false;
-    if (query.pick || query.q) {
+    if (query.pick || hasText) {
       const post = { ...row, tags: row.tags ?? [], recipePayload: row.recipe_payload };
-      if ((query.pick && !matchesPick(post, query.pick)) || (query.q && !matchesText(post, query.q))) return false;
+      if ((query.pick && !matchesPick(post, query.pick)) || (hasText && !hasText(post))) return false;
     }
     if (asOfMs !== null && Number.isFinite(asOfMs)) {
       const createdMs = Date.parse(row.created_at);
@@ -790,7 +798,7 @@ export async function listFeedPosts(
       seenPostIds: new Set(), preferredTags,},
     candidates, nowMs: snapshotNowMs, tribeFilter: query.filter, cityFilter: effectiveCityFilter,
     tagFilter: query.tag, cursor: query.cursor, limit,
-    search: query.sort === "price" ? "cheapest" : query.q || query.pick ? "best" : undefined,});
+    search: byPrice ? "cheapest" : query.q || query.pick ? "best" : undefined,});
   let items: SocialPostView[] = [];
   const shown = ranked.items.filter((p) => !hiddenIds.has(p.id));
   if (shown.length) {
@@ -803,7 +811,8 @@ export async function listFeedPosts(
       return author ? [{ ...post, author, ...countsFor(counts, post.id) }] : [];
     });
     items = await attachSignedUrls(admin, page, new Map(visibleRows.map((r) => [r.id, r])));
-    try {
+    // A search is not a view in the feed. Counting it would push the posts that people look for down in every feed.
+    if (!query.q && !query.pick && !byPrice) try {
       await soc(admin, "feed_events").insert(items.map((item) => ({viewer_profile_id: viewerId, post_id: item.id, event_type: "impression",
       })));
     } catch { /* Non-fatal. */ }

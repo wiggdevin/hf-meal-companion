@@ -58,7 +58,9 @@ export function splitTopLevelCommas(input: string): string[] {
   return parts.filter(Boolean);
 }
 
-export function likeToRegex(pattern: string): RegExp {
+export function likeToRegex(given: string): RegExp {
+  // PostgREST turns every * into %, also one behind a backslash.
+  const pattern = given.replace(/\*/g, "%");
   let out = "^";
   for (let i = 0; i < pattern.length; i += 1) {
     const ch = pattern[i];
@@ -97,6 +99,10 @@ export function matchesFilters(row: Row, filters: Filter[]): boolean {
     if (f.kind === "is" && (f.val === null ? v !== null && v !== undefined : v !== f.val)) return false;
     if (f.kind === "not" && f.op === "is" && f.val === null && (v === null || v === undefined)) return false;
     if (f.kind === "ilike" && !likeToRegex(String(f.val ?? "")).test(String(v ?? ""))) return false;
+    if (f.kind === "lte" && typeof f.val === "number") {
+      if (typeof v !== "number" || v > f.val) return false;
+      continue;
+    }
     if (f.kind === "gte" && !(String(v ?? "") >= String(f.val))) return false;
     if (f.kind === "lte" && !(String(v ?? "") <= String(f.val))) return false;
     if (f.kind === "gt" && !(String(v ?? "") > String(f.val))) return false;

@@ -3,6 +3,8 @@ import type { RecipeCredit } from "@/lib/social/recipe";
 export type Tribe = "sweet" | "salty"; // sweet = Just A Dash Of Sugar, salty = Just A Dash Of Salt
 /** Someone the viewer blocked. No name when they left. */
 export type BlockedPerson = { publicProfileId: string; handle: string | null; displayName: string | null };
+/** A person in a search: enough to tell who it is and to open the profile. */
+export type FoundPerson = Pick<SocialProfilePublic, "publicProfileId" | "handle" | "displayName" | "city"> & { isFollowing: boolean };
 export type FlexMetric = "weight_milestone" | "avg_meal_cost" | "active_streak";
 export type PostKind = "photo" | "video" | "recipe" | "routine" | "tip";
 export type ModerationTextKind = "post" | "comment" | "dm" | "bio";

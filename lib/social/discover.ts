@@ -14,6 +14,9 @@ export const toCents = (maxPrice: string): number | null => {
 };
 export const isDiscoverPick = (f: string): f is DiscoverPick => (DISCOVER_PICKS as readonly string[]).includes(f);
 
+/** Whether a query can leave posts out, or order them in its own way. Sweet and Salty are plain feeds. */
+export const isSearch = ({ q, pick, maxCostCents }: { q?: string; pick?: DiscoverPick; maxCostCents?: number }): boolean =>
+  Boolean(q || pick) || maxCostCents !== undefined;
 /** The feed request for a query. With nothing chosen it is the plain For You request. */
 export function discoverParams({ filter, price, text }: DiscoverQuery) {
   // A typed price takes the place of $8.
@@ -38,10 +41,15 @@ export function matchesPick(post: Searched, pick: DiscoverPick): boolean {
   }
 }
 
-const words = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-/** Every typed word starts a word of the caption, the recipe, a tag or the city, so "oat" finds oats and not goat. */
-export function matchesText(post: Searched, text: string): boolean {
-  const recipe = post.recipePayload;
-  const said = words([post.caption, post.city, recipe?.title, ...post.tags, ...(recipe?.ingredients ?? []).map((i) => i.name)].filter(Boolean).join(" "));
-  return words(text).every((typed) => said.some((word) => word.startsWith(typed)));
+/** Some letters become many, so the length is limited after that step. */
+const words = (text: string) => text.normalize("NFKD").slice(0, 6000).replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Every typed word starts a word of the caption, the recipe, a tag or the city, so "oat" finds oats and not goat.
+ *  A text without a word finds nothing. */
+export function textMatcher(text: string): (post: Searched) => boolean {
+  const typed = words(text);
+  return (post) => {
+    const recipe = post.recipePayload;
+    const said = words([post.caption, post.city, recipe?.title, ...post.tags, ...(recipe?.ingredients ?? []).map((i) => i.name)].filter(Boolean).join(" "));
+    return typed.length > 0 && typed.every((start) => said.some((word) => word.startsWith(start)));
+  };
 }
