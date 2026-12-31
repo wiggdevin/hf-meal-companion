@@ -15,6 +15,7 @@ const fixture = vi.hoisted(() => ({ store: null as unknown as Store, day: null a
 const write = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => ({})));
 const eaten = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => ({})));
 const noteWrite = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => {}));
+const dayMark = vi.hoisted(() => vi.fn<(date: string, complete: boolean) => Promise<StoredDay>>());
 const logStates = vi.hoisted(() => ({ unsaved: new Set<string>(), retry: async (_id: string): Promise<unknown> => null }));
 const deferredState = vi.hoisted(() => ({ refused: false, retry: async (_id: string): Promise<unknown> => ({ status: "waiting", repinned: false }) }));
 
@@ -25,6 +26,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/store", async (o) => ({ ...(await o<typeof import("@/lib/store")>()), loadStore: () => fixture.store, saveStore: () => {}, getDay: () => fixture.stored }));
 vi.mock("@/lib/resolve", async (o) => ({ ...(await o<typeof import("@/lib/resolve")>()), resolveDay: (_s: Store, d: string) => ({ ...fixture.day, date: d }) }));
 vi.mock("@/lib/plan-day-client", async (o) => ({ ...(await o<typeof import("@/lib/plan-day-client")>()), saveItemOverride: write, saveEatenSlot: eaten }));
+vi.mock("@/lib/plan-day-mark", () => ({ saveDayComplete: dayMark }));
 vi.mock("@/lib/log/today-state", async (o) => ({ ...(await o<typeof import("@/lib/log/today-state")>()), savingElsewhere: async () => null }));
 vi.mock("@/lib/log-commit-client", async (o) => ({
   ...(await o<typeof import("@/lib/log-commit-client")>()),
@@ -172,6 +174,26 @@ describe("Today eaten feedback, write safety, and note Undo", () => {
     cleanup(); noteWrite.mockClear(); fixture.stored = { date: d, extras: [ENTRY] }; await saveNote("new note");
     const undo = btn("Undo", (await ftxt("Note saved.")).closest("[role=status]") as HTMLElement);
     await resetTestAccount(OTHER_USER); await act(async () => { fireEvent.click(undo); }); expect(noteWrite).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Today and the fully logged mark", () => {
+  it("shows the mark on the day strip at once, with the other meal places empty", async () => {
+    const d = todayIsoLocal(), stored: StoredDay = { date: d, eaten: { "meal-1": `${d}T08:00:00.000Z` } };
+    const [first, ...rest] = fixture.day.slots;
+    fixture.day = { ...fixture.day, slots: [{ ...first, eaten: true }, ...rest.map((s) => ({ ...s, meal: null }))] };
+    fixture.stored = stored; fixture.store = { ...fixture.store, days: { [d]: stored } };
+    dayMark.mockImplementation(async (date, complete) => {
+      fixture.stored = { ...stored, dayCompleteAt: complete ? `${date}T20:00:00.000Z` : undefined };
+      fixture.store = { ...fixture.store, days: { [date]: fixture.stored } };
+      return fixture.stored;
+    });
+    await mount();
+    const onStrip = (status: string) => waitFor(() =>
+      expect(document.querySelector(`button[data-date="${d}"]`)?.getAttribute("aria-label")).toContain(status));
+    await onStrip("partially done");
+    fireEvent.click(screen.getByRole("checkbox", { name: "I logged everything I ate today" }));
+    await onStrip("all done"); expect(dayMark).toHaveBeenCalledWith(d, true);
   });
 });
 

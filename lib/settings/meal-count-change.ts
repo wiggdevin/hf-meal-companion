@@ -1,4 +1,4 @@
-/** Pure 7-day preview of changing `Settings.mealsPerDay` via the real day resolvers. */
+/** Pure preview, 7 days unless told otherwise, of changing `Settings.mealsPerDay` via the real day resolvers. */
 import { SLOT_LABELS } from "@/lib/meals";
 import { mealCountFor, resolveSlotTimes } from "@/lib/plan";
 import { EATEN_ESTIMATE_NAME, EATEN_LOGGED_NAME, EATEN_UNKNOWN_NAME } from "@/lib/plan/eaten-estimate";
@@ -54,7 +54,7 @@ export function formatImpactItem(item: RemovedSlotImpact): string {
     : `${item.dayLabel} — ${item.slotLabel}: ${label} (hidden, not deleted)`;
 }
 export function describeMealCountChange(
-  store: Store, draftCount: number, today: string, acceptedSelections: readonly AcceptedRecipeSelection[] = [],
+  store: Store, draftCount: number, today: string, acceptedSelections: readonly AcceptedRecipeSelection[] = [], windowDays = PREVIEW_WINDOW_DAYS,
 ): MealCountChangeSummary {
   const currentCount = mealCountFor(store.settings, today);
   const nextCount = clampMealsPerDay(draftCount);
@@ -85,7 +85,7 @@ export function describeMealCountChange(
   const projectedStore = acceptedSelections.length ? withAcceptedRecipeSelections(store, acceptedSelections) : store;
   const nextStore: Store = { ...projectedStore, settings: nextSettings };
   const affectedItems: RemovedSlotImpact[] = [];
-  for (let offset = 0; offset < PREVIEW_WINDOW_DAYS; offset += 1) {
+  for (let offset = 0; offset < windowDays; offset += 1) {
     const date = addDays(today, offset);
     const storedDay = projectedStore.days[date];
     if (!storedDay) continue;

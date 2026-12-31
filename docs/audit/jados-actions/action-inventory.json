@@ -2038,6 +2038,31 @@
       "offlineBehaviour": "Requires network",
       "existingTest": "tests/coach/reminder-gate.test.ts, tests/coach/reminder-turn.test.ts, tests/coach/reminder-apply.test.ts",
       "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-082",
+      "description": "Set how many meals every day has",
+      "ownerModule": "lib/coach/apply-profile.ts:65",
+      "entryPoints": {
+        "ui": "components/settings/MealCountCard.tsx:22 -> components/settings/use-settings-controller.ts:186",
+        "dash": "lib/coach/actions/set-meal-count.ts:1 -> lib/coach/apply-meal-count.ts:38",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["set_meal_count"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "Account-scoped device storage and the synced user_settings row (syncProfileSettings; POST /api/sync/ops, requireUser)",
+      "requiredInputs": "count (2 to 6)",
+      "preview": "UI: the next 7 days (lib/settings/meal-count-change.ts:56); Dash: none, the card names the new times and the days that keep a meal",
+      "confirmation": "UI: yes; Dash: none (lib/coach/actions/confirm.ts:11)",
+      "idempotencyKey": "yes (lib/coach/apply-client.ts receipt per actionId)",
+      "revisionOrStalenessCheck": "none (the last number wins, as in Settings)",
+      "undo": "yes (lib/coach/apply-meal-count.ts undoMealCount; a number that changed since stays)",
+      "policyOrAllergyCheckAtExecution": "none",
+      "offlineBehaviour": "Saved on the phone at once; the user_settings op waits in the IDB outbox",
+      "existingTest": "tests/coach/meal-count-action.test.ts, tests/coach/meal-count-phone.test.ts, tests/settings/meal-count-change.test.ts",
+      "authorityClass": "direct request"
     }
   ],
   "readOnlyMcpTools": [
