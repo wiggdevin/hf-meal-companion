@@ -1,5 +1,6 @@
 /** Local calendar math (noon anchors avoid DST drift) and day-completion labels. Pure. */
-import type { ResolvedDay } from "@/lib/types";
+import { slotHasOwnLog } from "@/lib/plan/eaten-estimate";
+import type { ResolvedDay, StoredDay } from "@/lib/types";
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -21,13 +22,19 @@ export function weekCaption(monday: string): string {
   return monday.slice(0, 7) === sunday.slice(0, 7) ? month(monday) : `${month(monday)} – ${month(sunday)}`;
 }
 
-// Keep optional historical hot-chocolate slot from blocking a completed day.
-export function completionFor(day: ResolvedDay, today: string): DayCompletionStatus {
+/** An empty place still asks for a meal, unless a log is filed under it, the person cleared it or marked the day fully logged. */
+const hasOpenPlace = (day: ResolvedDay, stored: StoredDay | undefined) => !stored?.dayCompleteAt && day.slots.some((s) =>
+  s.slot.startsWith("meal-") && s.meal === null && !stored?.itemOverrides?.[s.slot]?.cleared && !slotHasOwnLog(day, s.slot));
+
+/** The one rule for the day strip and the Week grid. `stored` is the saved day: a resolved place does not say that it was cleared. */
+export function completionFor(day: ResolvedDay, today: string, stored: StoredDay | undefined): DayCompletionStatus {
   if (day.date > today) return "not due yet";
-  const required = day.slots.filter((s) => s.slot !== "hot-chocolate" && s.meal !== null);
-  if (!required.length) return day.extras.length > 0 ? "partially done" : "unplanned";
-  const eaten = required.filter((s) => s.eaten).length;
-  return eaten === 0 ? (day.date === today ? "not due yet" : "missed") : eaten === required.length ? "all done" : "partially done";
+  // Keep optional historical hot-chocolate slot from blocking a completed day.
+  const meals = day.slots.filter((s) => s.slot !== "hot-chocolate" && s.meal !== null);
+  if (!meals.length) return day.extras.length > 0 ? "partially done" : "unplanned";
+  const eaten = meals.filter((s) => s.eaten).length;
+  if (eaten === 0) return day.date === today ? "not due yet" : "missed";
+  return eaten === meals.length && !hasOpenPlace(day, stored) ? "all done" : "partially done";
 }
 
 export function dayHeading(date: string, today: string): { title: string; subtitle: string; short: string } {

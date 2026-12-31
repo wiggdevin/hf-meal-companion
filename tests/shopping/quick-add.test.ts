@@ -164,12 +164,22 @@ describe("a focus started after the open list's last day", () => {
   });
 });
 
+describe("an amount behind its food", () => {
+  it("stays with the food, also when two foods have the same one", () => {
+    expect(planQuickAdd("oats, 1 kg, rice, 1 kg; eggs, 12, bread, a loaf").items).toEqual(["oats 1 kg", "rice 1 kg", "eggs 12", "bread a loaf"]);
+  });
+  it("never takes a thing for an amount", () => {
+    expect(quickAddParts("plates, cups, bags, 2% milk, 7 up, 1 onion").map((p) => p.name)).toEqual(["plates", "cups", "bags", "2% milk", "7 up", "1 onion"]);
+    expect(quickAddParts("1 kg, rice").map((p) => p.name)).toEqual(["1 kg", "rice"]);
+  });
+});
 describe("a number with a thousands comma", () => {
   it("stays in one item when the part after it could not be an item", () => {
     expect(quickAddParts("1,000 g rice, 12,050 ml water; 2 avocados,oat milk").map((p) => p.name))
       .toEqual(["1000 g rice", "12050 ml water", "2 avocados", "oat milk"]);
     expect(quickAddParts("eggs,000, vitamin D3,000 tablets").map((p) => p.name))
       .toEqual(["eggs", "000", "vitamin D3", "000 tablets"]);
+    expect(quickAddParts("1,5 kg rice,0,5 l milk\n2 avocados,5 kg flour").map((p) => p.name)).toEqual(["1.5 kg rice", "0.5 l milk", "2 avocados", "5 kg flour"]);
     // Readers further down cut a name at its first comma, which would leave a food called "1".
     expect(["1,000 g rice", "1,000 g tofu"].map((t) => baseFoodName(quickAddParts(t)[0].name))).toEqual(["1000 g rice", "1000 g tofu"]);
     expect(boughtName("1,000 islands dressing, raw")).toBe("1,000 islands dressing");
