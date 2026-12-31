@@ -96,7 +96,9 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
   const store = loadStore();
   const prevRevId = store.settings.activeTargetProfile?.id ?? null;
   const effectiveKg = latestWeighInKg(targetDate, store.settings);
-  if (opts.skipTargets || !isProfileComplete(store.settings) || (beforeEffectiveKg !== null && effectiveKg === beforeEffectiveKg)) {
+  // The weight can be right already, taken over from another phone, while the targets still rest on the wrong one.
+  const made = targetRevisionOn(store.settings, targetDate)?.inputs, stale = made?.weightSource === "weigh-in" && effectiveKg === lbToKg(lb) && Math.abs(made.weightKg - effectiveKg) >= 0.001;
+  if (opts.skipTargets || !isProfileComplete(store.settings) || (beforeEffectiveKg !== null && effectiveKg === beforeEffectiveKg && !stale)) {
     return opts.detailed ? { ok: true, previousTargetRevisionId: null } : null; // No revision was written, so Undo has none to put back.
   }
   const inForce = targetRevisionOn(store.settings, targetDate), own = !!inForce && isOwnTarget(inForce);
