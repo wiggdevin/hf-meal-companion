@@ -14,6 +14,7 @@ export { applyBuildList, undoBuildList } from "@/lib/coach/apply-build-list";
 export const applyKitchenChange = told(kitchen.applyKitchenChange), undoKitchenChange = told(kitchen.undoKitchenChange);
 export { applyDayType, undoDayType } from "@/lib/coach/apply-day-type";
 export { applyCorrectAmount, undoCorrectAmount } from "@/lib/coach/apply-amount";
+export { applyRemoveLoggedFood, undoRemoveLoggedFood } from "@/lib/coach/apply-take-out";
 export { applyMarkEaten, undoMarkEaten } from "@/lib/coach/apply-eaten";
 export { backToPlan, inPlaceOfPlan } from "@/lib/coach/apply-instead";
 export { applyMealCount, undoMealCount } from "@/lib/coach/apply-meal-count";

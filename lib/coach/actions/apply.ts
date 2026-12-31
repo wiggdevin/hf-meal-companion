@@ -110,6 +110,10 @@ const BINDINGS: Bindings = {
     apply: (a, ctx) => online((m, acc) => m.applyCorrectAmount(a, acc), ctx.account),
     undo: (t) => online((m, acc) => m.undoCorrectAmount(t, acc)),
   },
+  remove_logged_food: {
+    apply: (a, ctx) => online((m, acc) => m.applyRemoveLoggedFood(a, acc), ctx.account),
+    undo: (t) => online((m, acc) => m.undoRemoveLoggedFood(t, acc)),
+  },
   mark_eaten: eaten, mark_not_eaten: eaten,
   note_meal: {
     apply: (a, ctx) => online((m, acc) => m.applyNote(a, acc), ctx.account),
