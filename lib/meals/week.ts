@@ -4,12 +4,12 @@ import { aisleOf } from "@/lib/foods/aisle";
 import type { CuisineRanking } from "@/lib/meals/cuisine";
 import { layDay, pickDay, planDay, quickFit, rankDay, type DayPlan, type DaySlot, type QuickRanking, type RankedSlot } from "@/lib/meals/day";
 import { clockMinutes, type OccasionOverrides } from "@/lib/meals/occasion";
-import { FIT_FIRST, type FocusRanking, type OpenRanking, type Plate } from "@/lib/meals/plate";
+import { FIT_FIRST, isDry, type FocusRanking, type OpenRanking, type Plate } from "@/lib/meals/plate";
 import type { TasteValues } from "@/lib/meals/preference";
 import type { MealEvidence } from "@/lib/meals/snapshot";
 import { searchWeek, weekCost, type WeekCost, type WeekMeal, type WeekProblem } from "@/lib/meals/week-search";
 import { familyKey, weekKey } from "@/lib/shopping/week/foods";
-import type { SlotId } from "@/lib/types";
+import type { Macros, SlotId } from "@/lib/types";
 
 /** A meal the week may not change: eaten, or set by the person. It counts for repeats, and its foods for the shopping. */
 export type FixedMeal = { slot: SlotId; clock?: string | null; main: string | null; foods: readonly string[] };
@@ -40,11 +40,17 @@ const POINTS = 1000;
 
 const dayNumber = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
 
-/** The plates the week may use for a meal: never a miss where the day planner fits, and none far below the best.
+const hasProduce = (p: Plate) => p.rows.some((r) => r.part === "veg" || r.part === "fruit");
+
+/** Gives up the fat, or the vegetable or fruit, that the day planner's own plate has. Only a breakfast or a snack can trade one for the other. */
+export const poorer = (plate: Plate, usual: Plate, target: Macros) =>
+  (isDry(plate.macros, target) && !isDry(usual.macros, target)) || (hasProduce(usual) && !hasProduce(plate));
+
+/** The plates the week may use for a meal: never a miss where the day planner fits, never poorer than its plate, and none far below the best.
  * Fits and misses each have their own best: a miss that scores high says nothing about which fits are good enough. */
-function optionsFor(ranked: readonly Plate[], usual: Plate, open: boolean): { plate: Plate; score: number }[] {
+function optionsFor(ranked: readonly Plate[], usual: Plate, target: Macros, open: boolean): { plate: Plate; score: number }[] {
   const scored = ranked.map((plate) => ({ plate, score: plate.score - (open && plate.fits ? FIT_FIRST : 0) }))
-    .filter(({ plate }) => plate.fits || !usual.fits);
+    .filter(({ plate }) => (plate.fits || !usual.fits) && !poorer(plate, usual, target));
   const ofMain = new Map<string, number>(), best = new Map<boolean, number>();
   const mainOf = ({ fits, anchorKey }: Plate) => JSON.stringify([fits, anchorKey]);
   for (const { plate, score } of scored) {
@@ -77,7 +83,7 @@ type BuildInput = Omit<WeekPlanInput, "days" | "evidence"> & { evidence?: MealEv
 
 /** Makes the week as numbers, one day at a time: ranking a day is work, and a screen can draw between two of them. */
 export function weekBuilder(input: BuildInput): { add: (day: WeekDay) => void; done: () => BuiltWeek } {
-  const mains = numbering(), foods = numbering(), fresh: boolean[] = [], atHome: boolean[] = [];
+  const mains = numbering(), foods = numbering(), same = numbering(), fresh: boolean[] = [], atHome: boolean[] = [];
   const isAtHome = homeCheck(input.atHome ?? []);
   const foodOf = (food: Pick<Food, "name"> & Partial<Food>) => {
     const id = foods.of(weekKey(food.name));
@@ -95,10 +101,10 @@ export function weekBuilder(input: BuildInput): { add: (day: WeekDay) => void; d
       if (!usual) return -1;
       // The day's own wishes come first: a quick day keeps quick plates, and no plate does less for the shopping focus.
       const allowed = ranked[i].plates.filter((p) => p === usual || ((!isQuick || isQuick(p)) && (p.coverage ?? 0) >= (usual.coverage ?? 0)));
-      const index = meals.length, options = optionsFor(allowed, usual, !!input.open), top = Math.max(...options.map((o) => o.score));
+      const index = meals.length, options = optionsFor(allowed, usual, ranked[i].slot.target, !!input.open), top = Math.max(...options.map((o) => o.score));
       plates.push(options.map((o) => o.plate));
       meals.push({ start: options.findIndex((o) => o.plate === usual), options: options.map(({ plate, score }) => ({
-        main: mainOf(plate.anchor?.name), foods: [...new Set(plate.rows.map((r) => foodOf(r.food)))],
+        main: mainOf(plate.anchor?.name), plate: same.of(plate.key), foods: [...new Set(plate.rows.map((r) => foodOf(r.food)))],
         fits: plate.fits, loss: Math.round((top - score) * POINTS) })) });
       return index;
     });
@@ -106,14 +112,14 @@ export function weekBuilder(input: BuildInput): { add: (day: WeekDay) => void; d
     for (const { slot, clock, main, foods: names } of fixed) {
       row.push({ index: meals.length, slot, clock });
       plates.push([]);
-      meals.push({ start: 0, options: [{ main: mainOf(main), foods: [...new Set(names.map((name) => foodOf({ name })))], fits: true, loss: 0 }] });
+      meals.push({ start: 0, options: [{ main: mainOf(main), plate: -1, foods: [...new Set(names.map((name) => foodOf({ name })))], fits: true, loss: 0 }] });
     }
     if (fixed.length) row.sort((a, b) => (clockMinutes(a.clock) ?? Infinity) - (clockMinutes(b.clock) ?? Infinity) || 0);
     const here = new Map<string, number>();
     row.forEach(({ index, slot }, i) => {
       if (index < 0) return;
       here.set(slot, index);
-      if (i > 0 && row[i - 1].index >= 0) apart.push([row[i - 1].index, index]);
+      for (const earlier of row.slice(0, i)) if (earlier.index >= 0) apart.push([earlier.index, index]);
       const yesterday = today - beforeDay === 1 ? before.get(slot) : undefined;
       if (yesterday !== undefined) apart.push([yesterday, index]);
     });

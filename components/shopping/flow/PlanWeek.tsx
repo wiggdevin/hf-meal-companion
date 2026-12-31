@@ -10,7 +10,7 @@ import type { ProposedMeal, WeekProposal } from "@/lib/shopping/week/plan";
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const headline = ({ before, after, varied }: PlanCounts) => { const other = varied ? "More variety" : "Other meals";
   return after < before ? `${count(after, "food")} to buy instead of ${before}` : after === before ? `${other}, and as many foods to buy` : `${other}, with ${count(after - before, "more food")} to buy`; };
-const repeatLine = ({ before, after }: WeekProposal["repeats"]) => (after >= before ? "" : after === 0 ? "No meal has the same main food as the one before it that day, or as the same meal the day before. " : "Main foods come back less often. ");
+const repeatLine = ({ before, after }: WeekProposal["repeats"]) => (after >= before ? "" : after === 0 ? "No main food comes twice in a day, or at the same meal two days running. " : "Main foods come back less often. ");
 const byDay = (meals: readonly ProposedMeal[]) => [...new Set(meals.map((m) => m.date))].map((date) => ({ date, meals: meals.filter((m) => m.date === date) }));
 
 /** The offer above the week's foods. The meals are shown before anything is saved. */
