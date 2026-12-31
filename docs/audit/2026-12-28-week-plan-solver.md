@@ -9,7 +9,7 @@ All three options were scored by one function (`weekCost` in `lib/meals/week-sea
 
 1. **Fits.** Where `planDay` finds a plate that fits its target, the week may only pick one that fits.
 2. **Repeats.** Meals over 3 with one main food, the same main in one slot on back-to-back days, and the same main in
-   neighbouring meals of a day (`planDay` avoids that last one already). Then the misses that are left.
+   any two meals of a day (neighbours only until 2026-12-31). The very same plate counts twice. Then the misses that are left.
 3. **Shopping.** Different foods to buy, plus one for each fresh food that only one meal uses. Fresh is the produce
    section: the repo has no shelf life, pack size or complete prices, so none is assumed.
 4. **Foods at home** that no meal uses.
@@ -17,6 +17,7 @@ All three options were scored by one function (`weekCost` in `lib/meals/week-sea
 
 The plates offered score at least 0.35 of the slot's best main (0.5 until 2026-12-31), and 0.8 of the best plate with the same main. Plates that
 fit and plates that miss are judged apart, so a miss is never measured against a plate that fits.
+A plate never gives up the fat, or the vegetable or fruit, that the day planner's own plate has.
 Without the second floor the shopping goal drops the vegetable: 76 of the 336 main meals measured kept one, against 336 with it.
 
 ## Result
@@ -47,6 +48,19 @@ then had 1,097 fits and 571 and 586 repeats, the same as CP-SAT. The change give
 TypeScript: first set 1,084 and 1,089 fitting plates, 963 and 532 repeats, 665 and 346 different foods to buy; second set
 1,079 and 1,092, 972 and 530, 697 and 373. The day plans vary more, so they need more foods; the week still brings the
 list down, and is better in all 72 weeks.
+
+**After the whole-day rule of the same date**, with repeats counted the new way: first set 1,084 and 1,087 fitting plates,
+1,257 and 810 repeats, 665 and 422 different foods to buy; second set 1,079 and 1,090, 1,286 and 792, 697 and 410. Before it
+the week saved food by serving one plate twice in a day. Over these 72 weeks and 12 with a new account's foods (2,604 meals):
+
+| | day by day | week before | week now |
+|---|---|---|---|
+| same plate twice in a day | 6 | 369 | 7 |
+| same main food twice in a day | 400 | 710 | 404 |
+| meals with under 45 % of their fat | 270 | 383 | 216 |
+| main meals with no vegetable | 23 | 26 | 19 |
+| breakfasts with no fruit or vegetable | 381 | 482 | 355 |
+| different foods to buy | 1,672 | 925 | 1,066 |
 
 The times of the two searches come on top of ranking the plates, which is most of the `planDay` time. The CP-SAT time
 leaves out the start of Python and any network call.
