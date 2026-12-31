@@ -1,6 +1,7 @@
 /** Client health reads/mutations with account-scoped localStorage cache for offline view. */
 import { nextQuestion, storeIfNewest } from "@/lib/health/cached-read";
 import type { DailyHealthResponse } from "@/lib/health/contract";
+import { followServerWeights } from "@/lib/health/phone-weights";
 import { jsonInit } from "@/lib/client-http";
 import { accountFetch, accountHandle, accountJson, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
@@ -72,7 +73,7 @@ export const writeCachedDaily = (h: AccountHandle, response: DailyHealthResponse
 export async function fetchDaily(
   h: AccountHandle, from: string, to: string, opts: { fetchImpl?: typeof fetch; cache?: boolean } = {},
 ): Promise<{ response: DailyHealthResponse | null; fetchedAt: string | null; offline: boolean; disabled: boolean }> {
-  const useCache = opts.cache !== false; const mine = nextQuestion();
+  const useCache = opts.cache !== false; const mine = nextQuestion(), follow = followServerWeights(h);
   const fallback = (offline: boolean, disabled: boolean) => {
     const cached = useCache ? readCachedDaily(h) : null;
     return { response: cached?.response ?? null, fetchedAt: cached?.fetchedAt ?? null, offline, disabled };
@@ -82,7 +83,9 @@ export async function fetchDaily(
     if (await isHealthFeatureOff(res)) return fallback(false, true);
     if (!res.ok) throw new Error(`daily failed with ${res.status}`);
     const response = normalizeDays(await accountJson<DailyHealthResponse>(h, res));
+    const known = readCachedDaily(h)?.response.days ?? [];
     if (useCache) storeIfNewest(h, HEALTH_DAILY_CACHE_NAME, mine, () => writeCachedDaily(h, response)); else assertCurrent(h);
+    await follow(response.days, known);
     return { response, fetchedAt: new Date().toISOString(), offline: false, disabled: false };
   } catch (e) {
     rethrowAccountChanged(e);
