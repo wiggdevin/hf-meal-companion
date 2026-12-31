@@ -14,7 +14,7 @@ setUp({ ny: true, quiet: true });
 const LEGS: SharedWorkout = { name: "Leg day", days: [{ name: "Leg day", exercises: ["Goblet squat", "Copenhagen plank"] }] };
 /** A program whose owner put another exercise in. */
 const doc = (today = "2026-12-14") => {
-  const d = buildProgramFromTemplate("strength-foundation", { today, days: 2 });
+  const d = buildProgramFromTemplate("strength-foundation", { today, days: 2, equipment: "bodyweight", lengthMinutes: 45, level: "regular" });
   return { ...d, days: d.days.map((day, i) => (i === 0 ? { ...day, exercises: ["Copenhagen plank", ...day.exercises.slice(1)] } : day)) };
 };
 let saves: { exercises: string[] }[] = [];
@@ -54,7 +54,7 @@ describe("a workout from a post", () => {
   it("waits for the session that is open", async () => {
     await openTrain(); await tap("Start ride"); await button("Finish ride");
     handToTrain(h, LEGS); await again();
-    await sees("“Leg day” from the post is here when this session is done"); noBtn(START);
+    await sees("“Leg day” from the post is here when this session is done"); noBtn(START); noBtn("Dismiss");
     await discardHere("Discard ride"); await tap(START); await button("Finish lift");
     expect((await held()).filter((s) => s.session.status === "active").map((s) => s.session.details.title)).toEqual(["Leg day"]);
   });
@@ -82,7 +82,8 @@ describe("a workout from a post", () => {
     });
     await tap(START); await sees(/That didn't work/); failing.mockRestore();
     expect(await held()).toHaveLength(0);
-    await tap(START); await button("Finish lift"); noText(/That didn't work/);
+    await tap("Log run"); await tap("Cancel"); await button(START); noText(/That didn't work/);
+    await tap(START); await button("Finish lift");
   });
 });
 
@@ -101,11 +102,16 @@ describe("a program from a post", () => {
     expect(mine.days.map((d) => d.exercises)).toEqual(doc().days.map((d) => d.exercises));
     expect(mine.schedule.start).not.toBe("2026-12-14");
     expect(saves.map((s) => s.exercises)).toEqual(doc().days.map((d) => d.exercises));
+    expect(mine).toMatchObject({ equipment: "bodyweight", minutesPerSession: 45 });
+    fireEvent.click(await sheet.findByRole("button", { name: "Done" }));
     await waitFor(() => expect(readFromPost(h)).toBeNull()); await gone("Set up this program");
   });
 
-  it("stays when its sheet was only looked at", async () => {
+  it("stays when its sheet was only looked at, or when it was taken back there", async () => {
     const sheet = await open(workoutOfProgram(doc()));
+    fireEvent.click(sheet.getByRole("button", { name: "Start this program" }));
+    fireEvent.click(await sheet.findByRole("button", { name: "Undo change" }));
+    await waitFor(() => expect(readActiveProgram(h)).toBeNull());
     fireEvent.click(sheet.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); await button("Set up this program");
   });
@@ -113,19 +119,19 @@ describe("a program from a post", () => {
   it("keeps the exercises of its author when other days or equipment were only looked at", async () => {
     const sheet = await open(workoutOfProgram(doc()));
     const press = (name: string) => fireEvent.click(sheet.getByRole("button", { name })), plank = () => sheet.queryByText(/Copenhagen plank/) !== null;
-    press("Dumbbells"); expect(plank()).toBe(true);
+    press("Bodyweight"); expect(plank()).toBe(true);
     press("3 days"); expect(plank()).toBe(false);
     press("2 days"); expect(plank()).toBe(true);
-    press("Bodyweight"); expect(plank()).toBe(false);
-    press("Dumbbells"); expect(plank()).toBe(true);
+    press("Dumbbells"); expect(plank()).toBe(false);
+    press("Bodyweight"); expect(plank()).toBe(true);
   });
 
-  it("is as hard as the program of who sets it up, not as that of its author", async () => {
-    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("mobility-recovery", { today: "2026-12-01", level: "new" })));
+  it("is as hard as suits who sets it up, on their own weekdays, and not as its author has it", async () => {
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(buildProgramFromTemplate("mobility-recovery", { today: "2026-12-01", days: 2, weekdays: [1, 5], level: "new" })));
     const shared = workoutOfProgram({ ...doc(), level: "regular" });
     expect(JSON.stringify(shared)).not.toContain("regular");
     fireEvent.click((await open(shared)).getByRole("button", { name: "Start this program" }));
-    await waitFor(() => expect(readActiveProgram(h)).toMatchObject({ templateId: "strength-foundation", level: "new" }));
+    await waitFor(() => expect(readActiveProgram(h)).toMatchObject({ templateId: "strength-foundation", level: "new", schedule: { weekdays: [1, 5] } }));
   });
 
   it("says so when this version of the app does not know it", async () => {

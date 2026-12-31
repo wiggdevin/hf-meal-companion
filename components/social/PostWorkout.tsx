@@ -32,7 +32,7 @@ export default function PostWorkout({ postId, workout, own }: { postId: string; 
   function openInTrain() {
     const h = currentAccountOrNull();
     if (h && handToTrain(h, workout)) router.push("/train");
-    else setSaid(FAILED);
+    else setSaid({ tone: "error", text: "This phone could not keep it. Free some storage, or leave private browsing, and try again." });
   }
   async function save() {
     const h = currentAccountOrNull();

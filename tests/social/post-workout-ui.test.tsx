@@ -71,7 +71,7 @@ describe("a workout under a post", () => {
     serveRoutines(); card(LEGS);
     const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
     press("Open in Train"); full.mockRestore();
-    expect(screen.getByText("That did not work. Check your connection and try again.")).toBeTruthy();
+    expect(screen.getByText(/This phone could not keep it/)).toBeTruthy();
     expect(nav.went).toEqual([]);
   });
 
