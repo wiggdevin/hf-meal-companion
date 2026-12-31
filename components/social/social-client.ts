@@ -157,7 +157,8 @@ export const createSocialPost = ({ file, ...input }: PostText & {
     // Each try uploads the file under a new name, so the draft goes by the file on the phone.
     JSON.stringify(["post", { ...input, mediaPath: null, previewFramesBase64: null }, file && [file.name, file.size, file.lastModified]]), save);
 };
-export const editSocialPost = (id: string, text: PostText) => req<{ post: SocialPostView }>(postPath(id), "publish", "PATCH", text);
+/** What is left out stays as it is. */
+export const editSocialPost = (id: string, text: Partial<PostText>) => req<{ post: SocialPostView }>(postPath(id), "publish", "PATCH", text);
 export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
 /** The server wrote the recipe, so the phone pulls it now and not at its next sync. */
 const thenSync = <T>(saved: T): T => { announceQueued(); return saved; };

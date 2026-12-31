@@ -11,13 +11,15 @@ export type AdaptPreviewResponse = {
   postId: string; title: string; servings: number; creator: { handle: string; displayName: string }; steps: string[];
   rulesToken: { rulesVersion: number; evidenceVersion: number }; before: AdaptMacros;
   ingredients: AdaptIngredientPreview[]; minIngredientsToOmit: 2;
+  /** Which recipe this is. The author can change it at any time, and the choices go by the place of an ingredient. */
+  recipeKey: string;
 };
 export type AdaptChoiceInput =
   | { seq: number; action: "keep" }
   | { seq: number; action: "replace"; foodRefId: string }
   | { seq: number; action: "omit" };
 export type AdaptSaveRequest = {
-  requestId: string; rulesToken: { rulesVersion: number; evidenceVersion: number }; choices: AdaptChoiceInput[];
+  requestId: string; rulesToken: { rulesVersion: number; evidenceVersion: number }; choices: AdaptChoiceInput[]; recipeKey?: string;
 };
 export type AdaptSaveResponse = {
   ok: true; idempotent: boolean;
