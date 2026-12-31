@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { APP_NAME } from "@/lib/brand";
 import { adminClient } from "@/lib/server/admin";
 import { afterFilter, byteStream } from "@/lib/server/backup-dump";
+import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import { loadRefMeta, streamFavorites, streamMeals, streamProgress, streamRecipes, streamWater, type ExportJson, type ExportOpts } from "@/lib/server/export";
 import { streamBodyData, streamBodyProfile } from "@/lib/server/export-body";
 import { EXPORT_TABLES, NOT_IN_THE_FILE, type ExportTable } from "@/lib/server/export-tables";
@@ -12,7 +13,7 @@ type Row = Record<string, unknown>;
 type Stream = (client: SupabaseClient, userId: string, opts: ExportOpts) => Promise<ExportJson<object>>;
 type Reader = { client: SupabaseClient; userId: string; profileId: () => Promise<string | null>; notices: Set<string> };
 const PAGE = 1000, KIND_PAGE = 500;
-/** No page starts after this. It leaves the last page and the end of the file a minute of the route's 300 s. */
+/** After this no page starts, and one that is still read is given up. The end of the file has the rest of the route's 300 s. */
 const BUDGET_MS = 240_000;
 const CUT = "This part is missing or cut short. Download your data again.";
 
@@ -24,7 +25,7 @@ const signIn: Stream = async (client) => {
 };
 const KINDS: readonly (readonly [name: string, stream: Stream])[] = [
   ["Sign-in", signIn], ["Body profile", streamBodyProfile], ["Logged meals", streamMeals], ["Daily totals", streamProgress],
-  ["Water", streamWater], ["Recipes", streamRecipes], ["Favorites", streamFavorites], ["Daily body data", streamBodyData],
+  ["Water", streamWater], ["Recipes", streamRecipes], ["Favorites", streamFavorites],
 ];
 async function* kindPages({ client, userId, notices }: Reader, stream: Stream): AsyncGenerator<Row[]> {
   let cursor: string | undefined;
@@ -78,17 +79,19 @@ export async function* accountFile(
   const end = now() + budgetMs, missing: string[] = [];
   let profile: Promise<string | null> | undefined;
   const reader: Reader = { client, userId, notices: new Set(), profileId: () => (profile ??= readProfileId(userId)) };
+  // The daily body data come last: they are worked out from the health readings, month by month, also over years without any.
   const parts = [...KINDS.map(([name, stream]) => ({ name, pages: kindPages(reader, stream) })),
-    ...EXPORT_TABLES.map((t) => ({ name: t.name, pages: tablePages(reader, t) }))];
-  yield `{"about":${JSON.stringify(`Everything ${APP_NAME} holds for your account, one list for each part.`)},\n"made_at":"${
+    ...EXPORT_TABLES.map((t) => ({ name: t.name, pages: tablePages(reader, t) })),
+    { name: "Daily body data", pages: kindPages(reader, streamBodyData) }];
+  yield `{"about":${JSON.stringify(`What ${APP_NAME} holds for your account, one list for each part.`)},\n"made_at":"${
     new Date(now()).toISOString()}",\n"not_in_this_file":${JSON.stringify(NOT_IN_THE_FILE)},\n"data":{`;
   for (const [i, { name, pages }] of parts.entries()) {
     const head = `${i ? "," : ""}\n${JSON.stringify(name)}:`;
     let open = false;
     try {
       for (;;) {
-        if (now() >= end) throw new Error("out of time");
-        const page = await pages.next();
+        const page = await beforeDeadline(() => pages.next(), Date.now() + end - now());
+        if (page === LATE) throw new Error("out of time");
         if (page.done) break;
         if (!page.value.length) continue;
         yield `${open ? "," : `${head}[`}\n${page.value.map((row) => JSON.stringify(row)).join(",\n")}`;

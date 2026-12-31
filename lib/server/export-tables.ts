@@ -104,7 +104,7 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   social("Chef application", "chef_partners", "status, listing, details, away, note, terms, terms_at, submitted_at, created_at, "
     + "checks:chef_partner_checks(kind, state, issuer, reference, expires_on, place)", "id", "user_id"),
   social("Chef reports you sent", "chef_reports", "kind, detail, created_at", "created_at,id", "user_id"),
-  // Last, because a phone or a ring can send hundreds of thousands: when time runs out, only this part is cut.
+  // Last, because a phone or a ring can send hundreds of thousands: when time runs out, only this part and the daily body data are cut.
   own("Health readings", "health_samples", "type, value, unit, start_time, end_time, tz, device_label", "start_time,id"),
 ];
 /** In the file inside another part: read by a kind of lib/server/export.ts, or as a list within a row above. */

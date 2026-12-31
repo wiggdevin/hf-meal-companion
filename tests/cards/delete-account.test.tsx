@@ -69,6 +69,16 @@ describe("DeleteAccountCard", () => {
     calls.download.mockRejectedValue(new Error("offline")); await press();
     expect([warning(), screen.getByRole("alert").textContent]).toEqual([null, "Could not download. Try again."]);
   });
+  it("does not delete the account while its download is still running, nor starts one while it deletes", async () => {
+    let end!: () => void; calls.download.mockReturnValue(new Promise<void>((done) => { end = done; })); calls.request.mockReturnValue(new Promise<string>(() => {}));
+    await open(); fireEvent.click(await findBtn("Download all my data")); typeAndSubmit(); await settle();
+    const submit = document.querySelector<HTMLButtonElement>("form button[type=submit]")!;
+    expect([submit.disabled, screen.queryByRole("button", { name: "Delete forever" })]).toEqual([true, null]);
+    expect(document.body.textContent).toContain("You can delete your account when the download is done.");
+    end(); await settle(); expect(submit.disabled).toBe(false);
+    typeAndSubmit(); fireEvent.click(await findBtn("Delete forever")); await settle();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Download all my data/ }).disabled).toBe(true);
+  });
   it("memberships off: reads no membership and says nothing about one", async () => {
     await open();
     expect([calls.running.mock.calls.length, warning(), screen.queryByRole("link")]).toEqual([0, null, null]);

@@ -29,6 +29,7 @@ export default function DeleteAccountCard() {
   const [account] = useState(currentAccountOrNull), [enabled, setEnabled] = useState(false);
   const [stage, setStage] = useState<"idle" | "explain" | "confirm" | "deleting" | "reauth" | "leaving">("idle");
   const [typed, setTyped] = useState(""), [error, setError] = useState<string | null>(null), [email, setEmail] = useState("");
+  const [saving, setSaving] = useState(false);
   /** False with memberships switched off: then nothing about them is read or shown. */
   const [membership, setMembership] = useState(false), [running, setRunning] = useState<boolean | "unknown">("unknown");
   useEffect(() => {
@@ -57,7 +58,8 @@ export default function DeleteAccountCard() {
   if (!enabled || !account) return null;
 
   const busy = stage === "deleting" || stage === "leaving";
-  const cancel = () => { setStage("idle"); setTyped(""); setError(null); };
+  const ready = typed.trim() === CONFIRM_WORD && !saving;
+  const cancel = () => { setStage("idle"); setTyped(""); setError(null); setSaving(false); };
   const remove = async () => {
     if (!isCurrent(account)) { setError(FAILURE.failed!); setStage("explain"); return; }
     setStage("deleting"); setError(null);
@@ -87,7 +89,8 @@ export default function DeleteAccountCard() {
         title={running === true ? "Deleting your account ends your membership at once." : "If you pay for a membership, deleting your account ends it at once."}>
         It also stops further payments. Deleting does not pay anything back by itself.{" "}
         <Link href="/refunds" className="tap font-medium text-charcoal underline">Read about refunds</Link></Notice>}
-      <DownloadAll account={account} />
+      <DownloadAll account={account} disabled={stage !== "explain"} onRunning={setSaving} />
+      {saving && <p role="status" className="m-0 text-caption font-normal text-graphite">You can delete your account when the download is done.</p>}
       {stage === "reauth" ? <div className="flex flex-col gap-3">
         <p role="status" className="m-0 text-caption font-normal text-graphite">
           To keep your account safe, confirm it is you. We sent a sign-in code{email ? ` to ${email}` : ""}. Enter it to delete your account.</p>
@@ -95,10 +98,10 @@ export default function DeleteAccountCard() {
           const failed = await verifyOtpCode(signInAuth(), email, code); if (failed) return failed; void remove(); return null;
         }} />
         <Button type="button" variant="tertiary" block onClick={cancel}>Cancel</Button>
-      </div> : <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (typed.trim() === CONFIRM_WORD) setStage("confirm"); }}>
+      </div> : <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (ready) setStage("confirm"); }}>
         <Field id="delete-account-confirm" label={`Type ${CONFIRM_WORD} to confirm`} value={typed} autoComplete="off"
           autoCapitalize="characters" spellCheck={false} disabled={busy} onChange={(e) => setTyped(e.target.value)} />
-        <Button type="submit" variant="danger" block disabled={typed.trim() !== CONFIRM_WORD || busy}
+        <Button type="submit" variant="danger" block disabled={!ready || busy}
           status={stage === "deleting" ? "pending" : "idle"}>Delete account</Button>
         <Button type="button" variant="tertiary" block disabled={busy} onClick={cancel}>Cancel</Button>
       </form>}

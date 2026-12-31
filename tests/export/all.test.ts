@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountFile } from "@/lib/server/export-all";
 import { EXPORT_TABLES, EXPORTED_WITHIN, LEFT_OUT, type ExportTable } from "@/lib/server/export-tables";
 import manifest from "../tenancy/table-ops.json";
-import { makeExportDb, type DbRow, type QueryState } from "./_helpers";
+import { makeExportDb, type DbRow } from "./_helpers";
 
 const [A, B] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
 const [PROFILE_A, PROFILE_B] = ["aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa", "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb"];
@@ -45,7 +45,7 @@ const rowsFor = (n = 1) => {
   tables.profiles = [{ user_id: A, public_profile_id: PROFILE_A, words: "mine" }, { user_id: B, public_profile_id: PROFILE_B, words: "theirs" }];
   return tables;
 };
-const setup = (tables: Record<string, DbRow[]>, onQuery?: (s: QueryState) => { data: null; error: { message: string } } | undefined) => {
+const setup = (tables: Record<string, DbRow[]>, onQuery?: NonNullable<Parameters<typeof makeExportDb>[1]>["onQuery"]) => {
   const db = makeExportDb(tables, { onQuery });
   Object.assign(db.client.auth, { getClaims: async () => ({ data: { claims: { sub: A, email: "a@example.test" } }, error: null }) });
   mocks.admin = mocks.client = db.client;
@@ -116,13 +116,20 @@ describe("the file", () => {
     setup(rowsFor());
     let calls = 0;
     const { text, file } = await read({ now: () => (calls += 1) * 1_000, budgetMs: 40_000 });
-    expect([file.complete, file.missing.at(-1), file.missing.includes("Sign-in")]).toEqual([false, "Health readings", false]);
+    expect([file.complete, file.missing.slice(-2), file.missing.includes("Sign-in")]).toEqual([false, ["Health readings", "Daily body data"], false]);
     setup(rowsFor());
     const none = await read({ budgetMs: 0 });
     expect(none.file.missing).toHaveLength(Object.keys(none.file.data).length);
     // The phone reads only this much of the end (LAST_LINE_BYTES in lib/export-client.ts).
     expect(Buffer.byteLength(none.text.slice(none.text.lastIndexOf("\n")))).toBeLessThan(6_000);
     expect(text.length).toBeGreaterThan(0);
+  });
+  it("gives up a part that does not answer in time, and still ends the file", async () => {
+    setup(rowsFor(), (s) => (s.table === "health_samples" ? new Promise<never>(() => {}) : undefined));
+    const { file } = await read({ budgetMs: 1_500 });
+    // The two parts that read every reading of a phone or a ring come last, so nothing else waits for them.
+    expect([file.complete, file.missing]).toEqual([false, ["Health readings", "Daily body data"]]);
+    expect([file.data["Health readings"], file.data["Coach chats"].length]).toEqual([expect.stringMatching(/^This part is missing/), 1]);
   });
 });
 
