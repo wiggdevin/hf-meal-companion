@@ -13,11 +13,13 @@ import { AccountChanged, AccountNotBound, accountHandle, assertCurrent, currentA
   type AccountHandle } from "@/lib/device/account";
 import { addManualShoppingLine, confirmPantryForLine, createShoppingPeriod, deleteShoppingLine, getShoppingPeriod,
   listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow, reconfirmPantryItem,
-  removePantryItem, ShoppingRequestFailed, ShoppingStaleRevision, updatePantryGrams,
+  removePantryItem, shoppingGone, ShoppingRequestFailed, ShoppingStaleRevision, updatePantryGrams,
   type ShoppingSnapshot } from "@/lib/shopping-client";
-import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
+import { SHOPPING_CHANGED } from "@/lib/shopping/changed";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { deleteShoppingPeriod, renameShoppingPeriod } from "@/lib/shopping/list-client";
+import { keepCopy, keptList, noAnswer } from "@/lib/shopping/offline/kept";
+import { forgetTicks, heldTicks, holdTick, sendTick, sendTicks, waitingTicks, withTicks, type Tick } from "@/lib/shopping/offline/ticks";
 import { cartUrl, krogerBanner } from "@/lib/shopping/kroger/banners";
 import type { CartReturn } from "@/lib/shopping/kroger/cart-result";
 import { listAsText } from "@/lib/shopping/quick-add";
@@ -25,10 +27,10 @@ import { cycleOrder, listName } from "@/lib/shopping/saved-lists";
 import type { ReceiptsMode } from "@/lib/shopping/receipt/read";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import { onStoresChange } from "@/lib/shopping/stores-client";
-import type { PantryItem, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
+import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { newShoppingDraft } from "@/lib/shopping/week/draft";
 import { usesMetric } from "@/lib/shopping/week/foods";
-import { laterFoods, shopRows } from "@/lib/shopping/week/rows";
+import { laterFoods, shopRows, type ShopRow } from "@/lib/shopping/week/rows";
 import { saveRunning } from "@/lib/shopping/week/save";
 import { loadStore } from "@/lib/store";
 import type { WeekStep } from "@/components/shopping/flow/WeekFlow";
@@ -40,6 +42,8 @@ const ReceiptsSheet = lazySheet(() => import("@/components/shopping/receipts/Rec
 const SHEETS = [WeekFlow, KitchenSheet, SavedListsSheet];
 /** The sheets the page can open. Only one is ever open. */
 export type ShopSheet = "week" | "lists" | "kitchen" | "receipts";
+/** How long a first read may take before the copy on the phone is shown, and how often the page asks again without a signal. */
+const SLOW_READ_MS = 1_200, ASK_AGAIN_MS = 30_000;
 const DELETE_HOLD_MS = 6_000, LIST_PAGE = 52, DELETE_HOLD_MARGIN_MS = 4_000;
 const PENDING_DELETE_MAX_MS = 7 * 86_400_000;
 const EMPTY_SNAPSHOT: ShoppingSnapshot = { period: null, lines: [] };
@@ -64,21 +68,21 @@ const editPendingDeletes = (uid: string, fn: (rows: PendingDelete[]) => PendingD
   const next = fn(readPendingDeletes(uid));
   writeStorage(keyOf("pending-deletes", uid), next.length ? JSON.stringify(next) : null);
 };
-const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const NO_CONNECTION = "No connection. Try again when you’re online.";
+const errText = (e: unknown, fallback: string) => (noAnswer(e) ? NO_CONNECTION : e instanceof Error ? e.message : fallback);
 const sameEpoch = (a: AccountHandle) => currentAccountOrNull()?.epoch === a.epoch;
+const NOT_YET = "Your list did not load yet. Try again.";
 const stale = (what: string) => `${what}. The latest shopping list could not refresh yet.`;
 const replaceById = <T extends IdRow>(rows: T[], row: T) => rows.map((r) => (r.id === row.id ? row : r));
 const upsertById = <T extends IdRow>(rows: T[], row: T) => [row, ...rows.filter((r) => r.id !== row.id)];
 const withoutId = <T extends IdRow>(rows: T[], id: string) => rows.filter((r) => r.id !== id);
-/** The row is already gone on the server. An account without Shopping also gets a 404, and that is not the same. */
-const goneRow = (c: unknown) => c instanceof ShoppingRequestFailed && c.status === 404 && c.message !== SHOPPING_COMING_SOON;
 /** The one store of the open lines. When they are for two stores there is no such store, and the person picks one.
  * A food that was put on the list without a store goes along. */
 function storeOf(lines: readonly ShoppingLine[], stores: readonly SavedStore[]): SavedStore | null {
   const ids = new Set(lines.flatMap((l) => (!l.checked && l.storePlaceId ? [l.storePlaceId] : [])));
   return ids.size === 1 ? stores.find((s) => ids.has(s.placeId)) ?? null : null;
 }
-const deleteLine = (line: ShoppingLine) => deleteShoppingLine(line).catch((c) => { if (!goneRow(c)) throw c; });
+const deleteLine = (line: ShoppingLine) => deleteShoppingLine(line).catch((c) => { if (!shoppingGone(c)) throw c; });
 /** `/shop#week` asks for the guided shop. It takes the same way as the button, which reads this week's list first. */
 function Begin({ onBegin }: { onBegin: (wanted: () => boolean) => void }) {
   const begin = useRef(onBegin);
@@ -86,6 +90,9 @@ function Begin({ onBegin }: { onBegin: (wanted: () => boolean) => void }) {
   return null;
 }
 const freshRefs = () => ({
+  /** What the page shows: nothing yet, this phone's copy from before, or what the server said. */
+  page: null as "copy" | "read" | null, first: null as Promise<unknown> | null,
+  /** The rows whose tick this page is sending. Their row says how it ended, so no read may show the tick before that. */ own: new Set<string>(),
   selectedId: null as string | null, hasSelection: false, /** The list on screen was read only in part. */ partial: false,
   // The list being opened, until it is on screen. A refresh that starts meanwhile must not go back to the old one.
   opening: undefined as string | null | undefined, blankRequestId: null as string | null,
@@ -121,6 +128,12 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const [pantry, setPantry] = useState<PantryItem[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
+  /** Why the page has to ask again by itself: there is no signal, or the server could not take the waiting ticks just now. */
+  const [behind, setBehind] = useState<"signal" | "server" | null>(null);
+  /** The list on screen is this phone's copy, and "said" once the person has put the line about it away. */
+  const [copy, setCopy] = useState<"shown" | "said" | null>(null);
+  /** The ticks that waited on this phone at the last read. They go out next. */
+  const [unsent, setUnsent] = useState<readonly string[]>([]);
   const [viewKey, setViewKey] = useState("new");
   const [flow, setFlow] = useState<{ start: WeekStep; savedTo?: string } | null>(null);
   /** The list that foods just went on, until it is read or the person opens another one. The ref is the same, for the reads. */
@@ -128,6 +141,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const [kitchenItem, setKitchenItem] = useState<string | null>(null);
   /** The step whose button was tapped, while its list is read first. */
   const [opening, setOpening] = useState<WeekStep | null>(null);
+  /** The step that was asked for while only the copy was there. It begins on the list that was read since. */
+  const [next, setNext] = useState<WeekStep | null>(null);
   const s = useRef(freshRefs());
   const serials = useRef({ refresh: 0, selection: 0, newView: 0 });
   const root = useRef<HTMLDivElement>(null), focused = useRef<Element | null>(null);
@@ -163,6 +178,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     const isFresh = () => serial === serials.current.refresh;
     if (chooseId !== undefined) s.current.opening = chooseId;
     const wanted = s.current.opening === undefined ? s.current.unread ?? undefined : s.current.opening;
+    // This read shows the ticks that were sent before it. One that goes out meanwhile is on neither side: the read may be from before it.
+    const old = heldTicks(account), before = old.filter((t) => !t.sent), known = new Set(old.flatMap((t) => (t.sent ? [t.at] : [])));
     try {
       const today = newShoppingDraft().startDate;
       const [rows, stock] = await Promise.all([listShoppingPeriods(), listPantry()]);
@@ -204,7 +221,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       if (next.period) next = { ...next, period: newest(next.period) };
       const changed = refs.selectedId !== (next.period?.id ?? null);
       if (changed) setViewKey(next.period?.id ?? `new:${++serials.current.newView}`);
-      refs.selectedId = next.period?.id ?? null; refs.hasSelection = true; refs.partial = next.readComplete === false;
+      refs.selectedId = next.period?.id ?? null; refs.hasSelection = true; refs.page = "read"; refs.partial = next.readComplete === false;
       refs.opening = undefined;
       if (next.period) {
         const listed = new Set(next.lines.map((line) => line.name));
@@ -213,12 +230,38 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
           if (periodId === next.period.id && listed.has(name.join(":"))) refs.itemRequests.delete(key);
         }
       }
-      setPeriods(live); setSnapshot(next); setPantry(stock);
+      const now = heldTicks(account), open = new Set(now.flatMap((t) => (t.sent ? [] : [t.at]))), waiting = waitingTicks(account);
+      const due = [...before.filter((t) => !open.has(t.at)), ...waiting];
+      setPeriods(live); setPantry(stock);
+      setSnapshot(withTicks(next, [...before, ...now.filter((t) => !known.has(t.at))].filter((t) => !refs.own.has(t.id))));
       if (next.period?.id === refs.unread) expectList(null);
-      setStatus("ready"); setError(null);
+      setStatus("ready"); setError(null); setCopy(null); setBehind((b) => (b === "server" && waiting.length ? b : null));
+      if (next.readComplete !== false) void keepCopy(account, "list", { periods: live, snapshot: next, pantry: stock }).then((kept) => { if (kept && sameEpoch(account)) forgetTicks(account, known); });
+      if (due.length) setUnsent(due.map((t) => t.at));
       return true;
     } catch (cause) { if (isFresh()) { s.current.opening = undefined; throw cause; } return false; }
   }, [newest, expectList]);
+  /** Puts the copy on this phone on the page while no read has landed. Answers false when nothing is on the page after it. */
+  const showKept = useCallback(async (account: AccountHandle): Promise<boolean> => {
+    if (s.current.page) return true;
+    const kept = await keptList(account);
+    if (!mounted.current || !sameEpoch(account) || s.current.page) return true;
+    if (!kept) return false;
+    const pending = new Set(readPendingDeletes(account.userId).map((row) => row.id)), id = kept.snapshot.period?.id;
+    if (id && pending.has(id)) return false;
+    setPeriods(kept.periods.filter((row) => !pending.has(row.id))); setPantry(kept.pantry);
+    setSnapshot(withTicks(kept.snapshot, heldTicks(account))); setViewKey(id ?? "new"); setStatus("ready");
+    s.current.page = "copy"; setCopy("shown");
+    return true;
+  }, []);
+  /** A read that nobody answered is no mistake: the list stays, or this phone's copy takes its place, and the page says once that there is no connection. */
+  const notRead = useCallback(async (account: AccountHandle, cause: unknown, text: string) => {
+    const before = s.current.page, there = await showKept(account);
+    if (!mounted.current || !sameEpoch(account) || (before !== "read" && s.current.page === "read")) return;
+    if (!there) { setStatus("error"); setError(text); }
+    else if (noAnswer(cause)) setBehind("signal");
+    else { setError(text); setBehind((b) => b && "server"); }
+  }, [showKept]);
   const sendDelete = useCallback((account: AccountHandle, entry: PendingDelete, name: string) => {
     if (sending.current.has(entry.id)) return;
     sending.current.add(entry.id);
@@ -251,22 +294,45 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     const resetView = (nextOwner: AccountHandle | null) => {
       resetRefs();
       setOwner(nextOwner); setSnapshot(EMPTY_SNAPSHOT); setPeriods([]); setPantry([]);
-      setViewKey("new"); setFlow(null); setOpening(null); setUnread(null); setStatus("loading");
+      setViewKey("new"); setFlow(null); setOpening(null); setUnread(null); setStatus("loading"); setBehind(null); setCopy(null); setNext(null); setUnsent([]);
     };
     const ready = onAccountReady((account) => {
       flushDeletes(account);
       resetView(account);
       const saving = saveRunning(account.userId);
-      void (saving ? saving.then(() => { if (sameEpoch(account)) return refresh(account); }) : refresh(account)).catch((cause) => {
-        if (sameEpoch(account)) { setStatus("error"); setError(errText(cause, "Shopping could not load.")); }
-      });
+      // A read that another one took over says nothing of how that one goes, so the copy waits for its time and not for the first read.
+      setTimeout(() => void showKept(account), navigator.onLine === false ? 0 : SLOW_READ_MS);
+      s.current.first = (saving ? saving.then(() => { if (sameEpoch(account)) return refresh(account); }) : refresh(account))
+        .catch((cause) => notRead(account, cause, errText(cause, "Shopping could not load.")));
     });
     const gone = onAccountGone(() => {
       for (const { timer } of held.current.values()) clearTimeout(timer);
       held.current.clear(); resetView(null); setError(null);
     });
     return () => { ready(); gone(); };
-  }, [refresh, flushDeletes, resetRefs]);
+  }, [refresh, flushDeletes, resetRefs, showKept, notRead]);
+  useEffect(() => {
+    const account = currentAccountOrNull();
+    if (!account || !unsent.length) return;
+    void sendTicks(account).then(() => "server" as const, (cause) => (noAnswer(cause) ? "signal" as const : "server" as const)).then((why) => {
+      if (!mounted.current || !sameEpoch(account)) return;
+      const left = new Set(waitingTicks(account).map((t) => t.at));
+      // The rows have moved on with their ticks: the next tap needs the newest ones.
+      if (left.size) setBehind(why);
+      if (unsent.some((at) => !left.has(at))) return refresh(account);
+    }).catch((cause) => notRead(account, cause, errText(cause, "Shopping could not refresh.")));
+  }, [unsent, refresh, notRead]);
+  useEffect(() => {
+    if (!behind) return;
+    const again = () => {
+      const account = currentAccountOrNull();
+      if (!account || document.visibilityState !== "visible" || saveRunning(account.userId)) return;
+      void refresh(account).catch((cause) => notRead(account, cause, errText(cause, "Shopping could not refresh.")));
+    };
+    const timer = setInterval(again, ASK_AGAIN_MS);
+    window.addEventListener("online", again);
+    return () => { clearInterval(timer); window.removeEventListener("online", again); };
+  }, [behind, refresh, notRead]);
   useEffect(() => {
     const onReturn = () => {
       if (document.visibilityState !== "visible") return;
@@ -275,16 +341,18 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       flushDeletes(account);
       // The end of a save reads the list. A read in the middle of it would show half of the foods.
       if (saveRunning(account.userId)) return;
-      void refresh(account).catch((cause) => { if (sameEpoch(account)) setError(errText(cause, "Shopping could not refresh.")); });
+      void refresh(account).catch((cause) => notRead(account, cause, errText(cause, "Shopping could not refresh.")));
     };
     document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener(SHOPPING_CHANGED, onReturn);
     window.addEventListener("pagehide", sendHeld);
     return () => {
       document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener(SHOPPING_CHANGED, onReturn);
       window.removeEventListener("pagehide", sendHeld);
       sendHeld();
     };
-  }, [refresh, flushDeletes, sendHeld]);
+  }, [refresh, flushDeletes, sendHeld, notRead]);
 
   // The server takes a removed store off every food. The page does the same at once, or a food would seem to be at that store still.
   useEffect(() => onStoresChange((change, epoch) => {
@@ -299,7 +367,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     setSnapshot((cur) => (!periodId || cur.period?.id === periodId ? { ...cur, lines: fn(cur.lines) } : cur));
   const updatePantryRow = (saved: PantryItem) => setPantry((cur) => replaceById(cur, saved));
   async function recoverStaleEdit(account: AccountHandle, cause: unknown, message?: string): Promise<never> {
-    if (!(cause instanceof ShoppingStaleRevision) && !goneRow(cause)) throw cause;
+    if (!(cause instanceof ShoppingStaleRevision) && !shoppingGone(cause)) throw cause;
     assertCurrent(account);
     try { await refresh(account); } catch {
       assertCurrent(account);
@@ -314,9 +382,19 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     const account = accountHandle();
     const saved = await run().catch((cause) => recoverStaleEdit(account, cause, staleMessage));
     assertCurrent(account); apply(saved);
-    try { await update(); } catch { if (sameEpoch(account)) setError(refreshError); }
+    try { await update(); } catch (cause) { notRead(account, cause, refreshError); }
     return saved;
   }
+  /** Without an answer the tick waits on this phone, and the row stays as the person left it. */
+  const tick = <T extends ShoppingLine | ShoppingPurchaseWindow>(row: T, line: Pick<ShoppingLine, "id" | "name">, checked: boolean,
+    send: () => Promise<T>, apply: (saved: T) => void, refreshError: string): Promise<T> => {
+    const what: Tick = { id: row.id, lineId: line.id, periodId: row.periodId, name: line.name, checked }, { own, page } = s.current;
+    return runMutation(async () => {
+      own.add(row.id);
+      // The rows of an old list have an old revision: such a tick goes out with the newest one, after the next read.
+      try { return await sendTick(accountHandle(), what, page !== "read" || behind !== null, send) ?? { ...row, checked }; } finally { own.delete(row.id); }
+    }, apply, refreshError);
+  };
   async function runLineBatch<T>(
     lines: ShoppingLine[], run: (line: ShoppingLine) => Promise<T>,
     apply: (ok: T[], cur: ShoppingLine[]) => ShoppingLine[], what: string,
@@ -326,7 +404,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     assertCurrent(account);
     const ok = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
     if (ok.length) setLines((cur) => apply(ok, cur));
-    try { await update(); } catch { if (ok.length && sameEpoch(account)) setError(stale(what)); }
+    try { await update(); } catch (cause) { if (ok.length) notRead(account, cause, stale(what)); }
     return lines.filter((_, i) => results[i].status === "rejected");
   }
   function createBlankPeriod(account: AccountHandle): Promise<ShoppingPeriod> {
@@ -415,6 +493,12 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     });
   }
 
+  /** Waits until the page shows what the server says, and throws what to tell the person when it does not. New foods never go on an old copy: this week's list can be another one. */
+  async function newestList(account: AccountHandle): Promise<void> {
+    await s.current.first;
+    try { if (s.current.page === "read" || await refresh(account) || await refresh(account)) return; } catch (cause) { throw new Error(errText(cause, NOT_YET)); }
+    throw new Error(NOT_YET);
+  }
   /** The list with the marks of the food rules of this moment, and all of it. A newer read that took over is waited for by reading once more. */
   async function recheckList(account: AccountHandle): Promise<boolean> {
     try { return (await refresh(account) || await refresh(account)) && !s.current.partial; } catch { return false; }
@@ -434,11 +518,16 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     lines, (line) => inTurn(line, account, (row) => patchShoppingLine(row, { storePlaceId: placeId }, account)),
     (ok, cur) => { const byId = new Map(ok.map((r) => [r.id, r])); return cur.map((r) => byId.get(r.id) ?? r); }, "Store saved");
   const actions: ShoppingViewActions = {
-    patchLine: (line, patch) => runMutation(
-      () => inTurn(line, accountHandle(), (row) => patchShoppingLine(row, patch)), (saved) => setLines((cur) => replaceById(cur, saved), line.periodId), stale("Item saved")),
-    patchWindow: (win, checked) => runMutation(() => patchShoppingPurchaseWindow(win, { checked }), (saved) => setSnapshot((cur) =>
-      cur.period?.id === win.periodId ? { ...cur, purchaseWindows: replaceById(cur.purchaseWindows ?? [], saved) } : cur),
-    stale("Week item saved")),
+    onQueued: (row: ShopRow, checked) => holdTick(accountHandle(), { id: row.week?.id ?? row.id, lineId: row.id, periodId: row.periodId, name: row.name, checked }),
+    patchLine: (line, patch) => {
+      const send = () => inTurn(line, accountHandle(), (row) => patchShoppingLine(row, patch));
+      const apply = (saved: ShoppingLine) => setLines((cur) => replaceById(cur, saved), line.periodId);
+      return typeof patch.checked === "boolean" && Object.keys(patch).length === 1 ? tick(line, line, patch.checked, send, apply, stale("Item saved"))
+        : runMutation(send, apply, stale("Item saved"));
+    },
+    patchWindow: (win, checked) => tick(win, { id: win.lineId, name: snapshot.lines.find((l) => l.id === win.lineId)?.name ?? "" }, checked,
+      () => patchShoppingPurchaseWindow(win, { checked }), (saved) => setSnapshot((cur) =>
+        cur.period?.id === win.periodId ? { ...cur, purchaseWindows: replaceById(cur.purchaseWindows ?? [], saved) } : cur), stale("Week item saved")),
     confirmPantry: async (line: ShoppingLine, grams: number) => {
       await runMutation(() => confirmPantryForLine(line, grams, pantry),
         (saved) => setPantry((cur) => [...withoutId(cur, saved.id), saved]), stale("Stock saved"),
@@ -446,9 +535,10 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     },
     addItems: async (names: string[]) => {
       const account = accountHandle();
-      if (!snapshot.period && unread && !await openList(account, unread)) throw new Error("Your list did not load yet. Try again.");
-      const gen = serials.current.selection;
-      const period = snapshot.period ?? (unread ? { id: unread } : await createBlankPeriod(account));
+      if (copy) await newestList(account);
+      else if (!snapshot.period && unread && !await openList(account, unread)) throw new Error(NOT_YET);
+      const gen = serials.current.selection, shown = s.current.selectedId;
+      const period = (copy ? shown && { id: shown } : snapshot.period) || (unread ? { id: unread } : await createBlankPeriod(account));
       const seen = new Map<string, number>();
       const keys = names.map((name) => {
         const n = (seen.get(name) ?? 0) + 1; seen.set(name, n); return `${period.id}:${n}:${name}`;
@@ -463,7 +553,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       const saved = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
       setLines((cur) => [...cur.filter((r) => !saved.some((l) => l.id === r.id)), ...saved], period.id);
       if (gen === serials.current.selection) {
-        try { await refresh(account, period.id); } catch { if (sameEpoch(account)) setError(stale("Items added")); }
+        try { await refresh(account, period.id); } catch (cause) { notRead(account, cause, stale("Items added")); }
       }
       const failed = results.length - saved.length;
       if (failed) throw new Error(failed === results.length ? "Those items did not save. Try again." : `${failed} of ${results.length} items did not save. Try again.`);
@@ -506,6 +596,14 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   /** Opens nothing when the list for these foods could not be read. `wanted` says that no other sheet opened meanwhile. */
   const start = async (step: WeekStep, wanted = () => sheetNow.current === null || sheetNow.current === "week") => {
     const turn = ++asked.current;
+    if (copy) {
+      setOpening(step);
+      const why = await newestList(owner).then(() => null, (cause: Error) => cause.message);
+      if (!mounted.current || turn !== asked.current) return;
+      setOpening(null);
+      if (why) { if (sheetNow.current === "week") onSheet?.(null); listFeedback.notify({ tone: "error", message: why }); } else if (wanted()) setNext(step);
+      return;
+    }
     // Foods went on a list that did not load since: read it first, or they are offered, and saved, a second time.
     // Next week's, an old or a finished list is on screen: this week's foods go on this week's list, so show that one first.
     const week = currentShoppingPeriod(periods, today)?.id, part = period && snapshot.readComplete === false ? period.id : null;
@@ -528,8 +626,11 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   return (
     <div ref={root} className="flex flex-col gap-4" onFocus={(e) => { focused.current = e.target; }}>
       <h2 className="sr-only">Shopping</h2>
+      {next && <Begin onBegin={() => { setNext(null); void start(next); }} />}
       {!flow && sheet === "week" && <Begin onBegin={(wanted) => void start("foods", wanted)} />}
       {error && <Notice tone="error" title={error} action={retryAction} />}
+      {behind === "signal" && <Notice tone="attention" title="No connection. This is your list from before.">Your ticks stay on this phone and go out when you’re online again.</Notice>}
+      {behind === "server" && waitingTicks(owner).length > 0 && <Notice tone="attention" title="Some ticks are not saved yet. We keep trying." />}
       {back && <CartBack back={back} store={store?.name ?? null} onDone={() => onBackSeen?.()} onRetry={store ? () => void start("ready") : undefined} />}
       {period && snapshot.readComplete === false && (
         <Notice tone="error" title="Part of this list didn't load. Ticks still save." action={retryAction} />
@@ -561,7 +662,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         onCreate={createList} onRename={renameList} onDelete={deleteList} />}
       {!open && receipts !== "off" && sheet === "receipts" && <ReceiptsSheet key={owner.epoch} account={owner} today={today} stores={extras.stores.map((s) => s.name)}
         sharing={receipts === "shared"} onClose={closeSheet} />}
-      <ActionFeedbackToast notice={listFeedback.notice} onDismiss={listFeedback.dismiss} />
+      <ActionFeedbackToast notice={listFeedback.notice ?? (copy === "shown" && !behind ? { tone: "changed", message: "Getting your newest list…" } : null)}
+        onDismiss={() => { listFeedback.dismiss(); setCopy((c) => c && "said"); }} />
     </div>
   );
 }
