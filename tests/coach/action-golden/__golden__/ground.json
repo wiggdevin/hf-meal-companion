@@ -966,6 +966,28 @@
     {
       "actions": [
         {
+          "kind": "change_shopping_list",
+          "periodId": "3f1b1a2c-0000-4000-8000-000000000011",
+          "lines": [
+            {
+              "lineId": "3f1b1a2c-0000-4000-8000-000000000012",
+              "name": "Whole milk",
+              "checked": true
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": [
+        "I could not read \"got it\", so I left that out.",
+        "I could not find butter on your shopping list.",
+        "Rice is on the list for the meals that you planned, so I did not remove it. I can tick it off."
+      ]
+    },
+    {
+      "actions": [
+        {
           "kind": "set_reminder",
           "text": "Stretch",
           "time": "08:00",
@@ -1746,6 +1768,19 @@
         "flagged": []
       },
       {
+        "kind": "change_shopping_list",
+        "periodId": "3f1b1a2c-0000-4000-8000-000000000011",
+        "lines": [
+          {
+            "lineId": "3f1b1a2c-0000-4000-8000-000000000012",
+            "name": "Whole milk",
+            "checked": true
+          }
+        ],
+        "actionId": "g43",
+        "flagged": []
+      },
+      {
         "kind": "set_reminder",
         "text": "Stretch",
         "time": "08:00",
@@ -1753,7 +1788,7 @@
           1,
           3
         ],
-        "actionId": "g43",
+        "actionId": "g44",
         "flagged": []
       },
       {
@@ -1775,7 +1810,7 @@
           ],
           "zone": "UTC"
         },
-        "actionId": "g44",
+        "actionId": "g45",
         "flagged": []
       },
       {
@@ -1793,13 +1828,13 @@
             "zone": "UTC"
           }
         ],
-        "actionId": "g45",
+        "actionId": "g46",
         "flagged": []
       },
       {
         "kind": "set_meal_count",
         "count": 5,
-        "actionId": "g46",
+        "actionId": "g47",
         "flagged": []
       }
     ],
@@ -1823,6 +1858,9 @@
       "What should the note on Meal 2 on Fri, Sep 18 say?",
       "Which meal is the note for? I left the notes as they are.",
       "I left out Meal 4 on Sat, Sep 19: I found no clear match with full nutrition facts for mystery.",
+      "I could not read \"got it\", so I left that out.",
+      "I could not find butter on your shopping list.",
+      "Rice is on the list for the meals that you planned, so I did not remove it. I can tick it off.",
       "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"
     ]
   },

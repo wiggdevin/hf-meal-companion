@@ -34,5 +34,6 @@
   "delete_reminder",
   "set_meal_count",
   "note_meal",
+  "change_shopping_list",
   "set_day_type"
 ]

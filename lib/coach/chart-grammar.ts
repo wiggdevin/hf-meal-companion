@@ -47,6 +47,21 @@ export function focusMacro(message: string): "protein" | "carbs" | "fat" | undef
   return named.length === 1 ? named[0] : undefined;
 }
 
+const BODY_SUBJECTS = [
+  ["sleep_trend", /\b(?:sleep|slept|sleeping)\b/i], ["steps_trend", /\bsteps?\b/i], ["water_trend", /\b(?:water|hydration)\b/i],
+  ["training_trend", /\b(?:training|trained|workouts?|(?:weight|strength)[- ]?(?:training|lifting)|lifting)\b/i],
+] as const;
+const OTHER_SUBJECT = /\b(?:weight|weigh[- ]?ins?|body mass|calories|calorie|kcal)\b/i;
+const ONE_DAY = /\b(?:today|tonight|yesterday|tomorrow)\b/i, AS_CHART = /\b(?:chart|graph|trend|minutes|hours)\b/i;
+/** The one chart of sleep, steps, water or training that these words name. "unclear" goes to the coach: two measures, one day only,
+ *  or "show my training this week", which can be the plan as well. */
+export function bodyChartOf(message: string): (typeof BODY_SUBJECTS)[number][0] | "unclear" | null {
+  const named = BODY_SUBJECTS.filter(([, re]) => re.test(message)), rest = message.replace(/\bweight[- ]?(?:training|lifting)\b/gi, " ");
+  if (!named.length) return null;
+  const chart = named[0][0], plan = chart === "training_trend" && (!AS_CHART.test(message) || /\b(?:plans?|program|routines?|schedule)\b/i.test(message));
+  return named.length > 1 || mentionsMacro(message) || OTHER_SUBJECT.test(rest) || ONE_DAY.test(message) || plan ? "unclear" : chart;
+}
+
 export const OVER_TIME = /\b(?:trends?|over time|lately|recently|by day|each day|daily|per day)\b|\bhow (?:has|have|is|are)\b.*\bbeen\b/i;
 const SPAN = `(?:(?:over|for|in|during|from) )?(?:the )?(?:(?:this|last|past) (?:${COUNT} )?|${COUNT} )${UNIT}`;
 const TREND_WINDOW = `(?:${SPAN}|lately|recently|over time|by day|each day|daily|per day)`;
@@ -57,3 +72,6 @@ const NUTRITION_TREND: readonly RegExp[] = [
   new RegExp(`^how (?:has|have|is|are) ${SUBJECT} been(?: doing)?(?: ${TREND_WINDOW})?$`),
 ];
 export const isNutritionTrendCommand = (message: string) => NUTRITION_TREND.some((form) => form.test(message));
+const BODY_TREND = new RegExp(`^(?:show|chart|graph) (?:me )?(?:my )?(?:sleep|steps|water|training|workouts)(?: trend| chart)?(?: ${TREND_WINDOW})?$`);
+/** Names a measure and a window, and nothing about how it went. */
+export const isBodyTrendCommand = (message: string) => BODY_TREND.test(message);

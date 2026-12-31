@@ -50,6 +50,7 @@ built at run time or passed to a helper as a string.
 | `RECIPE_PLANNING_USER_IDS` | list of account ids, or `*` | Not recorded |
 | `REFUND_REQUEST_DAYS` | a whole number of days; unset shows no refund button and no list | Not recorded |
 | `SHARED_PRICES_ENABLED` | `1`, `true` or `on`; needs `RECEIPT_SCAN_ENABLED` | Off: waits for migration `20270206090000`, per `docs/decisions/2026-12-31-shared-store-prices.md` |
+| `SOCIAL_REVIEWER_USER_IDS` | list of account ids; no `*`. Empty: nobody can act on Community reports | Not recorded |
 | `SUGGEST_VETO_LIVE` | exactly `1` | Not recorded |
 | `SUPPORT_REPLY_TEMPLATES` | list of approved reply templates; unset sends no reply | Not recorded |
 | `TASTE_CHIPS_ENABLED` | exactly `1` | `1`, set 2026-10-07 |

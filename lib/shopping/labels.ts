@@ -1,5 +1,8 @@
 import type { ShoppingPurchaseWindow } from "@/lib/shopping/types";
 
+/** The `slotId` of a source that is a recipe the person put on the list, not a planned meal. Its row says the meals in its note, next to the amount. */
+export const RECIPE_SLOT = "recipe";
+
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 export const shoppingDate = (date: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(new Date(`${date}T12:00:00Z`).getTime()) ? DAY.format(new Date(`${date}T12:00:00Z`)) : date;

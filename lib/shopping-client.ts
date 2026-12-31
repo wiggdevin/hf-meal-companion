@@ -1,5 +1,5 @@
 "use client";
-import type { IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import type { IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow, ShoppingSource } from "@/lib/shopping/types";
 import { AccountChanged, accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { defaultShoppingDraft, type ShoppingDraft, type ShoppingLinePatch, type ShoppingPreviewInput } from "@/lib/shopping/contracts";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
@@ -88,11 +88,11 @@ export const acceptShopping = async (previewId: string, requestId: string, accou
 export const getShoppingPeriod = async (periodId: string, account?: AccountHandle): Promise<ShoppingSnapshot> =>
   markSnapshot(await shoppingRequest<ShoppingSnapshot>(`${periodPath(periodId)}?partial=1`, {}, "search", account));
 export async function patchShoppingPurchaseWindow(
-  window: ShoppingPurchaseWindow, patch: Partial<Pick<ShoppingPurchaseWindow, "checked" | "note">>,
+  window: ShoppingPurchaseWindow, patch: Partial<Pick<ShoppingPurchaseWindow, "checked" | "note">>, account?: AccountHandle,
 ): Promise<ShoppingPurchaseWindow> {
   return (await shoppingRequest<{ purchaseWindow: ShoppingPurchaseWindow }>(
     `${periodPath(window.periodId)}/purchase-windows/${encodeURIComponent(window.id)}`,
-    jsonInit("PATCH", { expectedRevision: window.revision, requestId: crypto.randomUUID(), patch }), "commit")).purchaseWindow;
+    jsonInit("PATCH", { expectedRevision: window.revision, requestId: crypto.randomUUID(), patch }), "commit", account)).purchaseWindow;
 }
 export async function createShoppingPeriod(draft: ShoppingDraft, requestId = crypto.randomUUID(), account?: AccountHandle): Promise<ShoppingPeriod> {
   return (await shoppingRequest<{ period: ShoppingPeriod }>("/api/shopping/periods", jsonInit("POST", { period: draft, requestId }), "commit", account)).period;
@@ -106,8 +106,9 @@ export async function patchShoppingLine(line: ShoppingLine, change: ShoppingLine
     jsonInit("PATCH", { expectedRevision: line.revision, requestId: crypto.randomUUID(), patch }), "commit", account)).line);
 }
 /** `suggested`: the app proposed it. The taste history counts only foods the person added themselves.
+ * `sources`: the recipe that it is for.
  * `identity`: the food's record, so that the food rules read about the food itself on the list, not about its name. */
-export type ManualLineExtra = { note?: string | null; storePlaceId?: string | null; suggested?: boolean; identity?: IngredientIdentity | null };
+export type ManualLineExtra = { note?: string | null; storePlaceId?: string | null; suggested?: boolean; identity?: IngredientIdentity | null; sources?: ShoppingSource[] };
 export async function addManualShoppingLine(
   periodId: string, name: string, requestId: string, account?: AccountHandle, extra?: ManualLineExtra,
 ): Promise<ShoppingLine> {
@@ -119,13 +120,16 @@ async function postManualLine(
   const line: Omit<ShoppingLine, "id" | "periodId" | "revision"> = {
     origin: "manual", name, identity: extra.identity ?? null, category: "manual", needGrams: null,
     confirmedStockGrams: null, buyGrams: null, packageGrams: null,
-    purchaseConversionStatus: extra.suggested ? "estimated" : "unknown", sources: [], pinned: false, checked: false,
+    purchaseConversionStatus: extra.suggested ? "estimated" : "unknown", sources: extra.sources ?? [], pinned: false, checked: false,
     note: extra.note ?? null, ...(extra.storePlaceId ? { storePlaceId: extra.storePlaceId } : {}),
   };
   const result = await shoppingRequest<{ line: ShoppingLine; created?: boolean }>(
     `${periodPath(periodId)}/lines`, jsonInit("POST", { requestId, line }), "commit", account);
   return { line: withRuleMark(result.line), created: result.created === true };
 }
+/** Puts a line back that was removed. The same `requestId` puts it back once. */
+export const restoreShoppingLine = async (periodId: string, line: Omit<ShoppingLine, "id" | "periodId" | "revision">, requestId: string, account?: AccountHandle): Promise<ShoppingLine> =>
+  withRuleMark((await shoppingRequest<{ line: ShoppingLine }>(`${periodPath(periodId)}/lines`, jsonInit("POST", { requestId, line }), "commit", account)).line);
 export async function deleteShoppingLine(line: ShoppingLine, account?: AccountHandle): Promise<void> {
   await shoppingRequest<{ deleted: true }>(`${periodPath(line.periodId)}/lines/${encodeURIComponent(line.id)}`,
     jsonInit("DELETE", { expectedRevision: line.revision, requestId: crypto.randomUUID() }), "commit", account);
