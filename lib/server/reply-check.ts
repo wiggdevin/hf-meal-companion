@@ -7,6 +7,7 @@ import { capitalNames, foodsOfChoice, headingNames, maybeFoods, productsIn } fro
 import { cardLines, longerNames, namesAround, namesNoFood, readText, spoken, spokenName, spokenNames, withoutHow, wordKey, wordKeys, type CardLine, type CardTexts } from "@/lib/coach/card-words";
 import { highFodmapIn, highFodmapName } from "@/lib/coach/diet-words";
 import { withoutLogConfirmations } from "@/lib/coach/log-confirmation";
+import { avoidedInText } from "@/lib/coach/avoid-words";
 import { foodEvidenceFor } from "@/lib/coach/food-evidence";
 import { catalogFoodNames } from "@/lib/coach/food-names";
 import { plannedMealTitles, withoutPlannedMealTitles, withoutPlanReports, type PlanRead } from "@/lib/coach/plan-report";
@@ -63,6 +64,8 @@ export type ReplyScanInput = {
   loggedNames?: readonly string[]; pendingActions?: readonly { kind: string; names?: unknown; name?: unknown }[];
   /** For a generated card: its separate short texts, which `text` joins, and the names on the Avoid list (null: not readable). Every word that Dash wrote has to be known. */
   card?: CardTexts & { avoided: readonly string[] | null };
+  /** Every name on the Avoid list, where the turn could read it. */
+  avoided?: readonly string[] | null;
   /** When supplied, wins outright over raw claims; timeout exempts nothing (fail closed). */
   groundedLogged?: Promise<LoggedIdentities>;
 };
@@ -362,7 +365,7 @@ async function scan(input: ReplyScanInput, said: string, ports: ReplyCheckPorts,
     return { hardRulesActive: false, complete: true, failing: [] };
   }
   const failing: ReplyFailure[] = [];
-  const hasAvoid = () => Object.values(input.evidence).some((e) => e.onAvoidList);
+  const hasAvoid = () => !!input.avoided?.length || Object.values(input.evidence).some((e) => e.onAvoidList);
   if (!legacyActive && !rules && !hasAvoid() && ports.hasAvoidFoods) {
     const membership = await settleBy(ports.hasAvoidFoods(input.userId), deadlineAt);
     if (!membership.ok) return incomplete;
@@ -392,6 +395,7 @@ async function scan(input: ReplyScanInput, said: string, ports: ReplyCheckPorts,
     && (!s.foodRefId || logged.refs.has(s.foodRefId)) && !inText(prose, s.name);
   const advised = { ...input, named: input.named.filter((s) => !mirrorsLog(s)) };
   const held = heldMentions(advised, prose, failing);
+  failing.push(...avoidedInText(input.text, input.avoided ?? []).map((name) => ({ name, reason: "avoid_list" })));
   const live = await resolveByCatalog(searching, advised, held, failing);
   if (rules?.diet.includes("low_fodmap")) failing.push(...readHighFodmap(input.text, searching.shopping, live.mentions));
   return judgeAll(input, ports, { ...live, mentions: [...held, ...live.mentions] }, failing, legacyActive, rules, deadlineAt);

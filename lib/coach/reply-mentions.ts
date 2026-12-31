@@ -6,7 +6,7 @@ import { DISH_MARKERS } from "@/lib/search/rerank";
 
 export const MAX_SWEEP_CANDIDATES = 6;
 const MIN_WORD_LENGTH = 3;
-const STOPWORDS = new Set((
+export const STOPWORDS: ReadonlySet<string> = new Set((
   "the and for you your with that this have has had are is was were will would could should can today about some "
   + "more than then just like get got into onto from when what how why who let know want need feel feeling great "
   + "good nice try trying meal day days plan planned still also any other one two three much many lot lots each "
@@ -69,6 +69,8 @@ export function lexiconSpans(tokens: readonly string[], forms: ReadonlyMap<strin
   }
   return found;
 }
+/** The word list has this word, so the check of an answer looks it up. */
+export const isSearchedWord = (word: string): boolean => spacedForms().has(word);
 export const lexiconMentions = (text: string): string[] => [...new Set(lexiconSpans(words(text), lexiconForms()).map((span) => span.name))];
 
 export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>

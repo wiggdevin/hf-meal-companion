@@ -47,17 +47,18 @@ export type ModelState = {
   claimWithoutAction: boolean; replyClaimDropped: boolean; groundingLate: boolean;
   reminderCorrected: boolean; /** What the reply says about the reminders that are set, or why none is. */ reminderSaid: string | null; reminderRefused: string | null;
   lookupSources: LookupSource[]; suggestMessage: string | null; used: number; modelMs: number; groundMs: number;
+  /** The names on their Avoid list, as many as could be read. */ avoided: readonly string[] | null;
   learned: Learned; evidence: EvidenceByName; replyScan: { text: string; scan: Promise<ReplyScan> } | null;
 };
 
-export const newModelState = (transcript: string[], preGroundMs: number): ModelState => ({
+export const newModelState = (transcript: string[], preGroundMs: number, avoided: ModelState["avoided"] = null): ModelState => ({
   transcript, modelId: COACH_MODEL_ID, fallbackReason: null, toolCalls: [], toolsUsed: [], toolRuns: {},
   draft: null, composed: [], blocks: [], seenEntries: new Map(), planReads: [], shopping: null, busyDays: [],
   step: { kind: "abort", reason: "empty_tool_step" }, actions: [], rules: undefined,
   actionClarifications: [], recipeRefusals: [], logPolicyNotices: [],
   claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false, calendarCorrectionRequested: false, postCorrectionRequested: false, buyCorrectionRequested: false, freeCorrectionRequested: false,
   claimWithoutAction: false, replyClaimDropped: false, groundingLate: false, reminderCorrected: false, reminderSaid: null, reminderRefused: null,
-  lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, learned: NOTHING_LEARNED, evidence: {}, replyScan: null,
+  lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, avoided, learned: NOTHING_LEARNED, evidence: {}, replyScan: null,
 });
 
 /** Starts the reply scan alongside grounding/verify on its own deadline. */
@@ -73,7 +74,7 @@ export function scanReply(
       userId: turn.userId, text, named, evidence, profile: kit.profile, logNotices: state.logPolicyNotices,
       planReads: state.planReads.length ? planReadsForRequest(state.planReads, turn.question, turn.clock.date) : [],
       blockFoods: state.draft?.items.map(({ name, foodRefId }) => ({ name, foodRefId })) ?? [],
-      actions: state.actions, loggedNames, groundedLogged: completedGrounding, pendingActions, card,
+      actions: state.actions, loggedNames, groundedLogged: completedGrounding, pendingActions, card, avoided: state.avoided,
     }, kit.replyPorts, Math.min(turn.replyDeadlineAt, Date.now() + REPLY_CHECK_BUDGET_MS)),
   };
 }
