@@ -202,6 +202,13 @@ export async function cancelPendingTargetRevision(requestId: string, h: AccountH
   });
 }
 
+/** The targets that wait for a weight that is gone from this phone: sent later, they would go over the ones of the newer weight. */
+export const dropTargetsOfWeight = (h: AccountHandle, kg: number): Promise<void> =>
+  withPendingLock(async () => {
+    const pending = await readPendingTargetRevisions(h), rest = pending.filter((i) => i.direct || i.body.latestWeighInKg === null || Math.abs(i.body.latestWeighInKg - kg) >= 0.001);
+    if (rest.length < pending.length) await putMeta(h, PENDING_TARGET_REVISIONS_KEY, rest);
+  });
+
 export async function persistDerivedTargetRevisionSet(
   input: DeriveTargetRevisionInput,
   options: { fetchImpl?: typeof fetch; predecessor?: TargetPredecessor; queueOnFailure?: boolean; account?: AccountHandle; requestIds?: [string, string] } = {},
