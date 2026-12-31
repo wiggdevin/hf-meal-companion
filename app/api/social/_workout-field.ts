@@ -17,7 +17,7 @@ const exercises = z.array(line(MAX_EXERCISE_NAME)).min(1).max(MAX_EXERCISES)
 export const workoutField = z.object({
   name, days: z.array(z.object({ name, exercises })).min(1).max(4),
   program: z.object({
-    templateId: z.enum(PROGRAM_LIBRARY.map((t) => t.id)), equipment: z.enum(["dumbbells", "bodyweight"]),
+    templateId: z.enum(PROGRAM_LIBRARY.map((t) => t.id)), equipment: z.enum(["gym", "dumbbells", "bodyweight"]),
     minutes: z.union([z.literal(25), z.literal(35), z.literal(45)]),
   }).optional(),
 }).transform(({ name, days, program }, ctx): SharedWorkout => {
