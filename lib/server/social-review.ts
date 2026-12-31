@@ -164,7 +164,8 @@ export async function decideReport(admin: SupabaseClient, reviewerId: string, in
   const now = new Date().toISOString();
   if (hide && (hides || action === "restore")) {
     // Only from shown to hidden and back. What its author took down stays down.
-    const moved = await mustData(soc(admin, table).update({ [hide.column]: hides ? hide.down : hide.up, ...(targetKind !== "comment" && { updated_at: now }) })
+    // The date of a post stays: it says when its author last changed it, and a decision is not a change of the text.
+    const moved = await mustData(soc(admin, table).update({ [hide.column]: hides ? hide.down : hide.up, ...(targetKind === "club" && { updated_at: now }) })
       .eq(id, targetId).eq(hide.column, hides ? hide.up : hide.down).select(id) as never, "Could not save the decision.") as unknown[] | null;
     if (action === "restore" && !moved?.length && thing?.up !== true) throw changed();
   }

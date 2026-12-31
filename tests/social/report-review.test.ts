@@ -70,6 +70,7 @@ describe("acting on Community reports", () => {
 
   it("takes a post down for everyone, keeps a record, and can put it back", async () => {
     await report("post", POST);
+    const post = ctx.db!.tables["social.posts"].find((p) => p.id === POST)!, changedAt = post.updated_at;
     as(AUTHOR); expect(await feed()).toContain(POST);
     as(REVIEWER); expect(await decide("post", POST, "remove")).toBe(200);
     expect((await list()).items).toEqual([]);
@@ -79,6 +80,8 @@ describe("acting on Community reports", () => {
     as(AUTHOR); expect(await feed()).not.toContain(POST);
     as(REVIEWER); expect(await decide("post", POST, "restore")).toBe(200);
     as(AUTHOR); expect(await feed()).toContain(POST);
+    // The author changed nothing, so the date of the last change is as it was.
+    expect(ctx.db!.tables["social.posts"].find((p) => p.id === POST)!.updated_at).toBe(changedAt);
   });
 
   it("closes the reports of a post that is fine", async () => {
