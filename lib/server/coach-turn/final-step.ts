@@ -8,6 +8,7 @@ import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
 import { promisesCard } from "@/lib/coach/actions/confirm";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
+import { runsFirst } from "@/lib/coach/actions/change-runs";
 import { chainWorkouts } from "@/lib/coach/actions/log-workout";
 import { marksFirst } from "@/lib/coach/actions/mark-eaten";
 import { countFirst } from "@/lib/coach/actions/set-meal-count";
@@ -50,7 +51,7 @@ const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_e
 /** A week can lose some of its meals, and that is said too. */
 const wishes = (actions: readonly { kind: string; meals?: unknown; left?: unknown }[]) => actions.filter(mustSay)
   .reduce((n, { meals, left }) => n + (Array.isArray(meals) ? meals.length + (Array.isArray(left) ? left.length : 0) : 1), 0);
-const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string, plan: OpenTurn["req"]["trainingPlan"]) => marksFirst(countFirst(chainWorkouts(joinChanges(joinMoves(joinMeals(actions, today), plan)), today)));
+const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string, plan: OpenTurn["req"]["trainingPlan"]) => marksFirst(countFirst(chainWorkouts(runsFirst(joinChanges(joinMoves(joinMeals(actions, today), plan))), today)));
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(

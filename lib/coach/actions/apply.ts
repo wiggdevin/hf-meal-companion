@@ -10,7 +10,7 @@ import { applySetTargets, applyUpdateProfile, undoSettingsAction } from "@/lib/c
 import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedule";
 import { applyRestoreSlot, applySkipSlot, undoSkipSlot } from "@/lib/coach/apply-skip";
 import { applyMove, applyPlanMeals, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
-import { applyChangeExercises, applyMoveWorkout, undoChangeExercises, undoMoveWorkout } from "@/lib/coach/apply-training";
+import { applyChangeExercises, applyChangeRuns, applyMoveWorkout, undoChangeExercises, undoChangeRuns, undoMoveWorkout } from "@/lib/coach/apply-training";
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RegisteredTypes } from "@/lib/coach/actions";
 import type { ApplyBinding, SpecTypes } from "@/lib/coach/actions/spec";
@@ -86,6 +86,7 @@ const BINDINGS: Bindings = {
   log_gut: { apply: applyLogGut, undo: undoLogGut },
   move_workout: { apply: applyMoveWorkout, undo: undoMoveWorkout },
   change_exercises: { apply: applyChangeExercises, undo: undoChangeExercises },
+  change_runs: { apply: applyChangeRuns, undo: undoChangeRuns },
   log_workout: {
     apply: (a, ctx) => online((m, acc) => m.applyLogWorkout(a, { ...ctx, account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoLogWorkout(t, acc)),

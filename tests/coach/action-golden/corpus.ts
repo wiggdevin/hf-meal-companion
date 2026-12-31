@@ -66,6 +66,10 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a45", { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [0], was: STRETCH }), act("a46", { kind: "delete_reminder", reminders: [STRETCH] }),
   act("a47", { kind: "delete_reminder", reminders: [STRETCH, { ...STRETCH, text: "Take the chicken out", date: TODAY, days: null }] }),
   act("a48", { kind: "set_meal_count", count: 5 }),
+  act("a100", { kind: "change_runs", sport: "run", easier: [{ date: "2026-09-26", workout: "Long run" }] }), act("a101", { kind: "change_runs", sport: "run", planned: [{ date: "2026-09-26", workout: "Long run" }] }),
+  act("a102", { kind: "change_runs", sport: "run", pace: 317, perMile: true }), act("a103", { kind: "change_runs", sport: "run", pace: null }), act("a104", { kind: "change_runs", sport: "ride", stop: true }),
+  act("a105", { kind: "change_runs", sport: "run", start: "2026-09-21", was: "2026-09-07", pace: 330, easier: [{ date: "2026-09-26", workout: "Long run" }] }),
+  act("a106", { kind: "change_runs", sport: "ride", easier: [{ date: "2026-09-23", workout: "Steady ride" }, { date: "2026-09-26", workout: "Long ride" }], planned: [{ date: "2026-10-03", workout: "Long ride" }] }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -123,6 +127,7 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("move_workout", { stringArgs: ["once"] }), w("move_workout", { stringArgs: ["once", "Monday to Tuesday"] }), w("move_workout", { from: "2026-09-21", stringArgs: ["once", "2026-09-22"] }),
   w("change_exercises", { name: "Upper Body", date: "2026-09-21", stringArgs: ["Push-up -> Pike push-up"] }), w("change_exercises", { name: "Upper Body", stringArgs: ["weekly", "+ Forearm plank", "- Superman pull"] }),
   w("change_exercises", { stringArgs: ["- Superman pull"] }), w("change_exercises", { name: "Upper Body" }), w("change_exercises", { name: "Upper Body", date: "Monday", stringArgs: ["+ Forearm plank"] }),
+  w("change_runs", { stringArgs: ["run", "easier 2026-09-26", "pace 8:30 per mile"] }), w("change_runs", { stringArgs: ["ride", "start 2026-09-21", "stop"] }), w("change_runs", { stringArgs: ["run", "faster 2026-09-26"] }), w("change_runs", { stringArgs: ["run"] }), w("change_runs"),
   w("log_workout", { name: "Run", numericArgs: [30, 0, 0], stringArgs: ["", "cardio", "5 km"] }), w("log_workout", { name: "Leg day", date: "2026-09-17", numericArgs: [45, 7, 300], stringArgs: ["18:00", "strength", ""] }),
   w("note_meal", { date: TODAY, slot: "meal-2", stringArgs: ["add", "too salty"] }), w("note_meal", { entryId: ENTRY, date: TODAY, slot: "meal-2", stringArgs: ["Remove"] }), w("note_meal", { slot: "meal-2", stringArgs: ["replace", "less salt"] }),
   w("note_meal", { entryId: ENTRY, stringArgs: ["too salty"] }), w("note_meal", { slot: "snack", stringArgs: ["add", "too salty"] }),
@@ -160,6 +165,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "set_shopping_focus", on: true, days: 32 }, { kind: "set_shopping_focus", on: true },
   { kind: "move_workout", moves: [{ from: TODAY, to: "2026-09-22" }] }, { kind: "move_workout", moves: [] }, { kind: "move_workout", from: TODAY, to: "2026-09-22" },
   { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", changes: [{}] }, { kind: "change_exercises", workout: "Upper Body", changes: [] },
+  { kind: "change_runs", sport: "run", pace: null }, { kind: "change_runs", sport: "run" }, { kind: "change_runs", sport: "run", easier: ["soon"] },
   { kind: "log_workout", name: "Run", minutes: 30, distance: "5 km" }, { kind: "log_workout", minutes: 1441 }, { kind: "log_workout", minutes: 30, effort: 11 },
   { kind: "correct_amount", entryId: ENTRY, items: eggs50 }, { kind: "correct_amount", entryId: "lunch", items: eggs50 }, { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs", grams: 2001 }] },
   { kind: "mark_eaten", date: TODAY, slot: "meal-2" }, { kind: "mark_eaten", date: TODAY, slot: "lunch" }, { kind: "mark_not_eaten", slot: "meal-2" },

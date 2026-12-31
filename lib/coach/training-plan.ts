@@ -33,7 +33,7 @@ export const trainingPlanSchema = z.object({
 export type TrainingPlan = z.infer<typeof trainingPlanSchema>;
 
 /** The actions that change this plan. It lives on one phone, so only that phone can take them back. */
-export const changesPlan = (a: { kind: string }): boolean => a.kind === "move_workout" || a.kind === "change_exercises";
+export const changesPlan = (a: { kind: string }): boolean => a.kind === "move_workout" || a.kind === "change_exercises" || a.kind === "change_runs";
 
 /** The plans that a workout can move in, each on its own: the program or the week by name, then the runs and the rides. */
 export function movableIn({ covers, days, runs = [] }: TrainingPlan): MovablePlan[] {

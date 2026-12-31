@@ -19,6 +19,8 @@ const NOT_TRAINING = /\b(?:meals?|foods?|diet|eat(?:ing)?|nutrition|breakfast|lu
 /** "A protein plan for training" is about food. "A high protein workout plan" is one for training. */
 const NUTRIENTS = /\b(?:protein|macros?|calories?|kcal|carbs?|hydration|water|electrolytes?|supplements?|creatine)\b/i, ENDS_IN_TRAINING = new RegExp(`\\b(?:${TRAINING})\\s*$`, "i");
 const TIME_OF_DAY = /\b(?:bedtime|morning|evening)\b/i;
+/** The builder has no plan of runs or rides. The coach makes that one (`change_runs`), unless they want lifting with it. */
+const RUNS = /\b(?:running|cycling|biking|bike|run|ride)\s+plan\b/i, WITH_LIFTS = /\b(?:strength|lift(?:ing|s)?|weights?|gym|muscle|hypertrophy|workouts?|program(?:me)?|routine|split)\b/i;
 export const OPEN_PROGRAM_BUILDER_EVENT = "coach:open-program-builder";
 export type ProgramBuilderSource = { title?: string };
 /** `undo` is the committed program's own Undo, gone once it can do no more; `note` is what it answered, `partly` that a routine did not come back. */
@@ -41,6 +43,7 @@ const keyOf = (chat: BuilderChat | string | null | undefined) =>
  * What the question is about does not count: a recipe or a post can say "make this plan" too. */
 export function isProgramBuilderIntent(message: string): boolean {
   const text = questionOnly(message).replace(SECOND, "$1. Make ");
+  if (RUNS.test(text) && !WITH_LIFTS.test(text)) return false;
   if (NAMED.test(text) || MINE.test(text)) return true;
   return [...text.matchAll(NEW_ONE)].some(([, between, what, after]) => {
     if (NOT_TRAINING.test(between) || (NUTRIENTS.test(between) && !ENDS_IN_TRAINING.test(between) && !/^workout$/i.test(what))) return false;

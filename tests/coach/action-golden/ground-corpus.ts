@@ -68,6 +68,7 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_shopping_focus", on: true, days: 10 }, { kind: "set_shopping_focus", on: false },
   { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22" }], everyWeek: true }, { kind: "move_workout", moves: [{ from: "2026-09-22", to: "2026-09-23" }] },
   { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", workout: "Upper Body", everyWeek: true, changes: [{ remove: "Leg press" }] },
+  { kind: "change_runs", sport: "run", start: "2026-09-21", pace: 330, easier: ["2026-09-26"] }, { kind: "change_runs", sport: "ride", stop: true },
   { kind: "log_workout", name: "run", minutes: 30, distance: "3 mi", effort: 6 }, { kind: "log_workout", name: "Leg day", at: "7 am", minutes: 45, sport: "strength" }, { kind: "log_workout", name: "Leg day" },
   { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs", grams: 120.04 }] }, { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs" }] }, { kind: "correct_amount", entryId: ENTRY }, { kind: "correct_amount", entryId: REF1, items: [{ name: "eggs", grams: 10 }] },
   { kind: "mark_eaten", date: "2026-09-16", slot: "meal-2" }, { kind: "mark_eaten", date: "2026-09-19", slot: "meal-2" }, { kind: "mark_not_eaten", date: "2026-09-17", slot: "meal-5" },

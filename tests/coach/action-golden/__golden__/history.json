@@ -48,5 +48,12 @@
   "[action: set_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\" weekdays 0 09:00]",
   "[action: delete_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\"]",
   "[action: delete_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\", 3f1b1a2c-0000-4000-8000-000000000777 \"Take the chicken out\"]",
-  "[action: set_meal_count 5 every day]"
+  "[action: set_meal_count 5 every day]",
+  "[action: change_runs run: Long run 2026-09-26 easier]",
+  "[action: change_runs run: Long run 2026-09-26 as planned]",
+  "[action: change_runs run: pace 5:17 per km]",
+  "[action: change_runs run: no pace]",
+  "[action: change_runs ride: stopped the plan]",
+  "[action: change_runs run: new plan from 2026-09-21; Long run 2026-09-26 easier; pace 5:30 per km]",
+  "[action: change_runs ride: Steady ride 2026-09-23 easier; Long ride 2026-09-26 easier; Long ride 2026-10-03 as planned]"
 ]

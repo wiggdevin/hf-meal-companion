@@ -505,6 +505,35 @@
   {
     "ok": true,
     "data": {
+      "kind": "change_runs",
+      "sport": "run",
+      "easier": [
+        "2026-09-26"
+      ],
+      "pace": 317,
+      "perMile": true
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "change_runs",
+      "sport": "ride",
+      "start": "2026-09-21"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
       "kind": "log_workout",
       "name": "Run",
       "minutes": 30,

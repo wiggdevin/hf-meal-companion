@@ -873,6 +873,110 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a100",
+      "flagged": [],
+      "kind": "change_runs",
+      "sport": "run",
+      "easier": [
+        {
+          "date": "2026-09-26",
+          "workout": "Long run"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a101",
+      "flagged": [],
+      "kind": "change_runs",
+      "sport": "run",
+      "planned": [
+        {
+          "date": "2026-09-26",
+          "workout": "Long run"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a102",
+      "flagged": [],
+      "kind": "change_runs",
+      "sport": "run",
+      "pace": 317,
+      "perMile": true
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a103",
+      "flagged": [],
+      "kind": "change_runs",
+      "sport": "run",
+      "pace": null
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a104",
+      "flagged": [],
+      "kind": "change_runs",
+      "sport": "ride",
+      "stop": true
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a105",
+      "flagged": [],
+      "kind": "change_runs",
+      "sport": "run",
+      "easier": [
+        {
+          "date": "2026-09-26",
+          "workout": "Long run"
+        }
+      ],
+      "pace": 330,
+      "start": "2026-09-21",
+      "was": "2026-09-07"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a106",
+      "flagged": [],
+      "kind": "change_runs",
+      "sport": "ride",
+      "easier": [
+        {
+          "date": "2026-09-23",
+          "workout": "Steady ride"
+        },
+        {
+          "date": "2026-09-26",
+          "workout": "Long ride"
+        }
+      ],
+      "planned": [
+        {
+          "date": "2026-10-03",
+          "workout": "Long ride"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",
