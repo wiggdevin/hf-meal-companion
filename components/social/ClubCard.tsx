@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Flag } from "lucide-react";
+import { ChevronRight, Flag } from "lucide-react";
 import { Kit, Runner } from "@/components/jados/Kit";
 import { localIsoDate, type ClubChallengeInput } from "@/components/social/social-client";
 import Button from "@/components/ui/Button";
@@ -21,13 +21,15 @@ const initDraft = () => ({
 });
 
 export default function ClubCard({
-  club, isCreator, busyId, onToggleClub, onToggleChallenge, onCreateChallenge, onReportClub,
+  club, isCreator, busyId, onToggleClub, onToggleChallenge, onCreateChallenge, onReportClub, onOpen,
 }: {
   club: SocialClubView; isCreator: boolean; busyId: string | null;
   onToggleClub: (c: SocialClubView) => void;
   onToggleChallenge: (clubId: string, chId: string, joined: boolean) => void;
   onCreateChallenge: (input: ClubChallengeInput) => Promise<boolean>;
   onReportClub?: (c: SocialClubView) => void;
+  /** Opens the page of the club. Without it, the card stands on that page. */
+  onOpen?: (c: SocialClubView) => void;
 }) {
   const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState(initDraft);
@@ -69,7 +71,13 @@ export default function ClubCard({
       <div className="club-card-body">
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-col gap-1">
-            <h3 className="m-0 text-body-md font-semibold text-charcoal">{club.name}</h3>
+            <h3 className="m-0 text-body-md font-semibold text-charcoal">
+              {onOpen ? (
+                <button type="button" className="tap -my-2 flex min-h-11 items-center gap-1 text-left" onClick={() => onOpen(club)}>
+                  {club.name}<ChevronRight size={16} className="shrink-0" aria-hidden="true" />
+                </button>
+              ) : club.name}
+            </h3>
             {club.description && <p className="m-0 text-caption text-graphite">{club.description}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-1">

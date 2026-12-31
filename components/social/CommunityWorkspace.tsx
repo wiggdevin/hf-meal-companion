@@ -6,6 +6,7 @@ import { AnimatePresence, MotionConfig } from "motion/react";
 import CommunityTop from "@/components/jados/CommunityTop";
 import Discover from "@/components/jados/Discover";
 import { Kit, Runner } from "@/components/jados/Kit";
+import ClubPage from "@/components/social/ClubPage";
 import ClubsPanel from "@/components/social/ClubsPanel";
 import CommentsSheet from "@/components/social/CommentsSheet";
 import { OPT_IN_RULES_LINE } from "@/components/social/CommunityOptInCard";
@@ -32,7 +33,7 @@ import Tag from "@/components/ui/Tag";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import { currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { DISCOVER_ALL, discoverParams, isSearch, type DiscoverQuery } from "@/lib/social/discover";
-import type { SocialCircle, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
+import type { ClubMember, SocialCircle, SocialClubView, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
 const OptInSheet = lazySheet(() => import("@/components/social/OptInSheet"), "Join JADOS Community");
 const AdaptRecipeSheet = lazySheet(() => import("@/components/social/AdaptRecipeSheet"), "Adapt for me");
@@ -74,27 +75,30 @@ type FeedState = {
   posts: SocialPostView[]; nextCursor: string | null; loadingMore: boolean;
   /** Whose posts these are, when they are of one person. */
   person: SocialProfilePublic | null;
+  /** The club that these posts are from, and who is in it. Its members only get both. */
+  club: SocialClubView | null; members: ClubMember[];
   settledKey: string | null; error: string | null; errorKind: "initial" | "more";
   /** The count of ranking changes when this chain of pages began. */
   shift: number;
 };
 const INIT_FEED: FeedState = {
-  posts: [], person: null, nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial", shift: 0,
+  posts: [], person: null, club: null, members: [], nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial", shift: 0,
 };
 type FilterState = {
   section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string;
-  /** One of the member's own lists, or the handle of one person, in place of the feed. */
-  list: PostList | null; person: string | null;
+  /** One of the member's own lists, the handle of one person or the slug of one club, in place of the feed. */
+  list: PostList | null; person: string | null; club: string | null;
   /** What Discover asks for, and whether its posts are open as cards in place of the feed. */
   discover: DiscoverQuery; found: boolean;
 };
 const INIT_FILTER: FilterState = {
-  section: "feed", tab: "for_you", circle: null, search: "", list: null, person: null, discover: DISCOVER_ALL, found: false,
+  section: "feed", tab: "for_you", circle: null, search: "", list: null, person: null, club: null, discover: DISCOVER_ALL, found: false,
 };
 const isFound = (f: FilterState) => f.section === "discover" || f.found;
 function feedParams(f: FilterState) {
   if (f.list) return { list: f.list };
   if (f.person) return { author: f.person };
+  if (f.club) return { club: f.club };
   if (isFound(f)) return discoverParams(f.discover);
   // Following hides the circle chips and the search box, so a choice made on another tab must not narrow it.
   if (f.tab === "following") return { filter: f.tab };
@@ -107,6 +111,8 @@ function feedParams(f: FilterState) {
 }
 /** Two filters with the same request show the same feed. */
 const feedKeyOf = (f: FilterState) => JSON.stringify(feedParams(f));
+/** What the keyboard goes to when a view opens: the head of a person or a club, else the view itself. */
+const VIEWS = ["community-person", "community-club", "community-clubs", "community-feed"];
 const FOR_YOU_KEY = feedKeyOf(INIT_FILTER);
 
 function GateHero({ onJoin }: { onJoin: () => void }) {
@@ -171,6 +177,11 @@ export default function CommunityWorkspace() {
   const cardRefs = useRef(new Map<string, HTMLElement>());
 
   useIdlePreload(LAZY_SHEETS);
+  // An invite is a link to the page of a club. It waits in the filter for someone who has to join Community first.
+  useEffect(() => {
+    const club = new URLSearchParams(window.location.search).get("club")?.trim().toLowerCase();
+    if (club) setFilter((p) => ({ ...p, club }));
+  }, []);
   useEffect(() => { if (acct.leftNotice) leftNoticeRef.current?.focus(); }, [acct.leftNotice]);
 
   const { me } = acct;
@@ -290,7 +301,8 @@ export default function CommunityWorkspace() {
       if (!isLive() || feedEpochRef.current !== epoch) return;
       setFeed((p) => ({
         posts: cursor ? [...p.posts, ...res.items.filter((x) => !p.posts.some((y) => y.id === x.id))] : res.items,
-        person: cursor ? p.person : res.person ?? null, nextCursor: res.nextCursor ?? null, loadingMore: false,
+        person: cursor ? p.person : res.person ?? null, club: cursor ? p.club : res.club ?? null,
+        members: cursor ? p.members : res.members ?? [], nextCursor: res.nextCursor ?? null, loadingMore: false,
         settledKey: cursor ? p.settledKey : feedKey, error: null, errorKind: "initial",
         shift: cursor && !again ? p.shift : shift,
       }));
@@ -312,8 +324,8 @@ export default function CommunityWorkspace() {
   }, [canLoadFeed, feedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // An answer that arrives later acts on the view that is open then, not on the one that was open when it was asked for.
-  const latest = useRef({ fetchFeed, posts: feed.posts });
-  useEffect(() => { latest.current = { fetchFeed, posts: feed.posts }; }, [fetchFeed, feed.posts]);
+  const latest = useRef({ fetchFeed, posts: feed.posts, club: feed.club?.id });
+  useEffect(() => { latest.current = { fetchFeed, posts: feed.posts, club: feed.club?.id }; }, [fetchFeed, feed.posts, feed.club?.id]);
   // The control that was pressed left with its card, so the keyboard goes to the message that holds Undo.
   useEffect(() => { if (done && document.activeElement === document.body) doneRef.current?.focus({ preventScroll: true }); }, [done]);
 
@@ -334,9 +346,11 @@ export default function CommunityWorkspace() {
     }
   }
 
-  /** A list, a person or the posts of Discover stay open only when the change names them. */
+  /** A list, a person, a club or the posts of Discover stay open only when the change names them. */
   const updateFilter = (change: Partial<FilterState>) => {
-    const patch = { list: null, person: null, found: false, ...change };
+    const patch = { list: null, person: null, club: null, found: false, ...change };
+    // The address of an open club is its invite link.
+    if (patch.club !== filter.club) window.history.replaceState(null, "", window.location.pathname + (patch.club ? `?club=${patch.club}` : ""));
     // The feed loads again only for a new key, so it is emptied only then.
     if (feedKeyOf({ ...filter, ...patch }) !== feedKey) {
       feedEpochRef.current += 1;
@@ -347,7 +361,7 @@ export default function CommunityWorkspace() {
   };
 
   const activeSeg: CommunitySegment | null =
-    filter.section === "feed" && (filter.list || filter.person) ? null
+    filter.section === "feed" && (filter.list || filter.person) ? null : filter.club ? "clubs"
       : isFound(filter) ? "discover" : filter.section !== "feed" ? filter.section : filter.tab === "following" ? "following" : "for_you";
   const selectSeg = (next: CommunitySegment) => {
     if (next === "clubs" || next === "discover") { updateFilter({ section: next }); return; }
@@ -479,15 +493,19 @@ export default function CommunityWorkspace() {
   const shownRef = useRef<string | null>(null);
   const showPost = (post: SocialPostView) => {
     shownRef.current = post.id;
-    updateFilter({ section: "feed", list: filter.list, person: filter.person, found: isFound(filter) });
+    updateFilter({ section: "feed", list: filter.list, person: filter.person, club: filter.club, found: isFound(filter) });
     focusPost(post.id, true);
   };
   /** The control that was pressed is gone in the next view, so the keyboard goes to the top of that view. */
   const focusView = () => requestAnimationFrame(() =>
-    (document.getElementById("community-person") ?? document.getElementById("community-feed"))?.focus({ preventScroll: true }));
+    VIEWS.map((id) => document.getElementById(id)).find(Boolean)?.focus({ preventScroll: true }));
   const openPerson = (person: string) => {
     setSheet(null); setShowProfile(false); updateFilter({ section: "feed", person }); scrollTop(); focusView();
   };
+  const openClub = (club: string) => { updateFilter({ section: "feed", club }); scrollTop(); focusView(); };
+  const allClubs = () => { updateFilter({ section: "clubs" }); scrollTop(); focusView(); };
+  const reportClub = (c: SocialClubView) =>
+    setSheet({ kind: "report", target: { targetKind: "club", targetId: c.id, label: `club "${c.name}"` } });
   const allPosts = () => { updateFilter({}); focusView(); };
   const backToDiscover = () => {
     updateFilter({ section: "discover" });
@@ -536,7 +554,10 @@ export default function CommunityWorkspace() {
               <CardFrame as="section" size="md" title="18+ Community" meta="Private planning stays active">
                 <p className="m-0 pt-2 text-body-md text-graphite">Private planning stays active — JADOS Community requires 18+.</p>
               </CardFrame>
-            ) : (me || !acct.error) && <GateHero onJoin={() => setSheet({ kind: "optIn" })} />}
+            ) : (me || !acct.error) && <>
+              {filter.club && <Notice tone="info" title="You opened a link to a club. Join the community to see it." />}
+              <GateHero onJoin={() => setSheet({ kind: "optIn" })} />
+            </>}
             <PrivateLearningView
               eyebrow={acct.minorLocked ? "Private learning · Zero social access" : "Private learning · No opt-in needed"}
             />
@@ -625,9 +646,7 @@ export default function CommunityWorkspace() {
             {filter.section === "clubs" ? (
               <ClubsPanel
                 viewerHandle={me.profile?.handle ?? null}
-                onReportClub={(c) => setSheet({
-                  kind: "report", target: { targetKind: "club", targetId: c.id, label: `club "${c.name}"` },
-                })}
+                onReportClub={reportClub} onOpenClub={(c) => openClub(c.slug)}
               />
             ) : filter.section === "discover" ? (
               <Discover
@@ -659,6 +678,21 @@ export default function CommunityWorkspace() {
                         kind: "report", target: { targetKind: "profile", targetId: p.publicProfileId, label: `@${p.handle}` },
                       })}
                       onBlock={(p) => block(p, () => actOnPerson(p.handle, "block"))}
+                    />
+                  ) : filter.club ? (
+                    <ClubPage
+                      key={filter.club} club={feed.club} viewerHandle={me.profile?.handle ?? null}
+                      members={feed.members.filter((m) => !blocked.some((b) => b.publicProfileId === m.publicProfileId))}
+                      onBack={allClubs} onOpenPerson={openPerson} onReport={reportClub}
+                      onChange={(id, fn) => setFeed((f) => (f.club?.id === id ? { ...f, club: fn(f.club) } : f))}
+                      onMembership={(id) => {
+                        if (latest.current.club !== id) return;
+                        // Who left sees the members and their posts here no longer, and a new member sees them now.
+                        setFeed((f) => ({ ...f, posts: [], members: [], nextCursor: null, settledKey: null }));
+                        void latest.current.fetchFeed();
+                        // The button that was pressed was off for a moment, which takes the keyboard from it.
+                        if (document.activeElement === document.body) focusView();
+                      }}
                     />
                   ) : filter.found ? (
                     <div className="order-first px-3.5 pb-3">
@@ -699,6 +733,8 @@ export default function CommunityWorkspace() {
                     <EmptyState title="Nothing here yet" body={list.empty} />
                   ) : filter.person ? feed.person && !blocked.some((b) => b.publicProfileId === feed.person?.publicProfileId) && (
                     <EmptyState title="No posts yet" body={`Posts by @${filter.person} show here.`} />
+                  ) : filter.club ? feed.club?.joined && (
+                    <EmptyState title="No posts yet" body="Posts by the members of this club show here." />
                   ) : (
                     <EmptyState
                       title="No posts in this view yet"
@@ -754,7 +790,8 @@ export default function CommunityWorkspace() {
                   onPublished={sheet.post ? (c) => patchPosts((ps) => ps.map((p) => (p.id === c.id ? c : p))) : (c) => {
                     publishedRef.current += 1;
                     // A list, a search or another person's posts are the server's answer, so the new post stays out of them.
-                    if (filter.list || (isFound(filter) && isSearch(discoverParams(filter.discover))) || (filter.person && filter.person !== me.profile?.handle)) {
+                    if (filter.list || (isFound(filter) && isSearch(discoverParams(filter.discover))) || (filter.person && filter.person !== me.profile?.handle)
+                      || (filter.club && !feed.club?.joined)) {
                       setDone({ msg: "Your post is in the feed." });
                     } else patchPosts((ps) => [c, ...ps]);
                   }}

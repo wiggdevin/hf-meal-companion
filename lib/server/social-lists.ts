@@ -1,6 +1,7 @@
 /** A member's own lists (saved, liked, hidden, blocked), and the people of Community: one person's posts, a search, a follow. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
+import { chunk, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import { assertOptIn, blockProfile, createOptInCache, fail404, followProfile, getMutualBlockedIds, getViewerFollowedIds, hydrateProfiles,
   loadVisibleHandle, mustData, mustOk, readVisiblePosts, resolveVisibleProfileIdsStrict, soc, socAll, socByKeys } from "@/lib/server/social-store";
 import type { BlockedPerson, FoundPerson, SocialPostView, SocialProfilePublic } from "@/lib/social/types";
@@ -82,6 +83,30 @@ export async function listPostsOf(
   const gone = new Set(away.map((r) => r.post_id));
   const places = posts.filter((p) => !gone.has(p.id)).map((p) => ({ post_id: p.id, created_at: p.created_at }));
   return { ...await pageOf(admin, viewerId, places, cursor, limit, person), ...(!cursor && { person }) };
+}
+
+const NEWEST = 200;
+/** The posts of several people, newest first, without those the viewer reported or hid. Each page reads only the newest posts before the cursor.
+ *  The caller has checked that the viewer may see these people. */
+export async function listPostsBy(
+  admin: SupabaseClient, viewerId: string, authorIds: readonly string[], { cursor, limit = 20 }: { cursor?: string; limit?: number },
+): Promise<Page> {
+  const after = cursor ? readCursor(cursor) : null;
+  const [parts, away] = await Promise.all([
+    Promise.all(chunk(authorIds, IN_CHUNK_SIZE).map(async (ids) => {
+      let q = soc(admin, "posts").select("id,created_at").in("author_profile_id", ids).eq("status", "published");
+      if (after) q = q.lte("created_at", after.created_at);
+      const rows = (await mustData(q.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(NEWEST),
+        "Could not load posts.") ?? []) as { id: string; created_at: string }[];
+      return rows.map((p) => ({ post_id: p.id, created_at: p.created_at }));
+    })),
+    readMarks(admin, viewerId, ["report", "not_interested"]),
+  ]);
+  // A part that is full has older posts that were not read, so nothing older than its last one counts on this page.
+  const ends = parts.filter((p) => p.length === NEWEST).map((p) => p[NEWEST - 1]).sort(newestFirst), gone = new Set(away.map((r) => r.post_id));
+  const places = parts.flat().filter((p) => !gone.has(p.post_id) && (!ends[0] || newestFirst(p, ends[0]) <= 0));
+  const page = await pageOf(admin, viewerId, places, cursor, limit);
+  return { ...page, nextCursor: page.nextCursor ?? (ends[0] ? cursorOf(ends[0]) : null) };
 }
 
 const MOST_PEOPLE = 20, MOST_FOLLOWED = 200, ROWS = 100, MOST_ROUNDS = 5;

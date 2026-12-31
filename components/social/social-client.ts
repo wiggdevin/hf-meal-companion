@@ -4,7 +4,7 @@ import type { AdaptPreviewResponse, AdaptSaveRequest, AdaptSaveResponse } from "
 import type { DiscoverPick } from "@/lib/social/discover";
 import { allOps } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
-import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
+import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type ClubMember, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
   type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
   type FoundPerson, type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
@@ -49,7 +49,8 @@ export type SocialMeResponse = {
 };
 export type FeedTab = "for_you" | "sweet" | "salty" | "following";
 export type PostList = "saved" | "liked" | "hidden";
-export type SocialFeedResponse = { items: SocialPostView[]; nextCursor: string | null; totalEligible?: number; person?: SocialProfilePublic };
+export type SocialFeedResponse = { items: SocialPostView[]; nextCursor: string | null; totalEligible?: number; person?: SocialProfilePublic;
+  club?: SocialClubView; members?: ClubMember[] };
 export type ConversationSummary = {
   conversationId: string; peer: SocialProfilePublic; lastMessage: SocialMessageView | null; updatedAt: string;
 };
@@ -127,7 +128,7 @@ export const saveSocialProfile = (input: {
 export const leaveSocialCommunity = () =>
   req<{ ok: boolean; socialOptedIn: boolean; consents: Record<FlexMetric, boolean> }>("/api/social/profile", "prefs", "DELETE");
 export const getSocialFeed = (p: {
-  author?: string; list?: PostList; filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number;
+  club?: string; author?: string; list?: PostList; filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number;
   q?: string; pick?: DiscoverPick; sort?: "price"; cursor?: string | null; limit?: number;
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
 /** Without a text, the people this member follows. */

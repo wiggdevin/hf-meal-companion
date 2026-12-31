@@ -4,11 +4,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { chunk, fetchAllRows, fetchByKeyChunks, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
+import { listPostsBy } from "@/lib/server/social-lists";
 import {createId, createOptInCache, errCodeOf, fail404, fail503, getMutualBlockedIds, moderateAndAuditText,
   mustData, mustOk, pushTo, resolveVisibleProfileIdsStrict, runPaged, soc, socAll, socByKeys, socChunked, type OptInLookupCache,
 } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
-import type { ChallengeMetricKind, ClubFocus, ClubMemberRole, SocialChallengeView, SocialClubView } from "@/lib/social/types";
+import type { ChallengeMetricKind, ClubFocus, ClubMember, ClubMemberRole, SocialChallengeView, SocialClubView, SocialPostView } from "@/lib/social/types";
 type ClubRow = {id: string; slug: string; name: string; description: string; focus: ClubFocus;
   creator_profile_id: string; is_active: boolean; created_at: string; updated_at: string;
 };
@@ -142,18 +143,41 @@ export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfil
   return { next, clubs: await hydrateClubViews(admin, page, viewerProfileId, blockedIds,
     createOptInCache(seedUserId ? [seedUserId] : undefined), { joinedOnly: options.joinedOnly }) };
 }
-async function readVisibleClubOrThrow(admin: SupabaseClient, viewerProfileId: string, clubId: string,
+async function readVisibleClubOrThrow(admin: SupabaseClient, viewerProfileId: string, club: string | { slug: string },
   seedUserId?: string, existingBlocked?: Set<string>, existingCache?: OptInLookupCache,
 ): Promise<{ club: ClubRow; blockedIds: Set<string>; optInCache: OptInLookupCache }> {
+  const [column, value] = typeof club === "string" ? ["id", club] : ["slug", club.slug];
   const blockedIds = existingBlocked ?? await getMutualBlockedIds(admin, viewerProfileId);
-  const club = (await mustData(soc(admin, "clubs").select(CLUB_COLS).eq("id", clubId).eq("is_active", true).maybeSingle(),
+  const row = (await mustData(soc(admin, "clubs").select(CLUB_COLS).eq(column, value).eq("is_active", true).maybeSingle(),
     "Could not load club.") ?? null) as ClubRow | null;
-  if (!club || blockedIds.has(club.creator_profile_id)) throw clubNotFound();
+  if (!row || blockedIds.has(row.creator_profile_id)) throw clubNotFound();
   const optInCache = existingCache ?? createOptInCache(seedUserId ? [seedUserId] : undefined);
-  if (!(await resolveVisibleProfileIdsStrict(admin, [club.creator_profile_id], optInCache)).has(club.creator_profile_id)) {
+  if (!(await resolveVisibleProfileIdsStrict(admin, [row.creator_profile_id], optInCache)).has(row.creator_profile_id)) {
     throw clubNotFound();
   }
-  return { club, blockedIds, optInCache };
+  return { club: row, blockedIds, optInCache };
+}
+const MOST_NAMES = 50, MOST_AUTHORS = 3 * IN_CHUNK_SIZE;
+/** One club by the name in its link: what anyone may know, and for its members who is in it and what they post. The owner comes first,
+ *  then the newest members. Blocked people and people who left Community are in neither part. */
+export async function readClubPage(admin: SupabaseClient, viewerProfileId: string, slug: string, page: { cursor?: string; limit?: number },
+  seedUserId?: string): Promise<{ items: SocialPostView[]; nextCursor: string | null; club?: SocialClubView; members?: ClubMember[] }> {
+  const { club, blockedIds, optInCache } = await readVisibleClubOrThrow(admin, viewerProfileId, { slug }, seedUserId);
+  const rows = await socAll<ClubMemberRow>(admin, "club_members", (q) =>
+    q.select("club_id,profile_id,role,joined_at").eq("club_id", club.id).order("profile_id"), "Could not load club memberships.");
+  const isMember = rows.some((m) => m.profile_id === viewerProfileId);
+  const [view] = page.cursor ? [] : await hydrateClubViews(admin, [club], viewerProfileId, blockedIds, optInCache);
+  if (!page.cursor && !view) throw clubNotFound();
+  if (!isMember) return { items: [], nextCursor: null, ...(view && { club: view, members: [] }) };
+  const visible = await resolveVisibleProfileIdsStrict(admin, rows.map((m) => m.profile_id).filter((id) => !blockedIds.has(id)), optInCache);
+  const inside = rows.filter((m) => visible.has(m.profile_id))
+    .sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner") || b.joined_at.localeCompare(a.joined_at));
+  const [posts, names] = await Promise.all([
+    listPostsBy(admin, viewerProfileId, inside.slice(0, MOST_AUTHORS).map((m) => m.profile_id), page),
+    view ? loadVisibleCreatorSummaries(admin, inside.slice(0, MOST_NAMES).map((m) => m.profile_id), optInCache) : null,
+  ]);
+  const members = inside.slice(0, MOST_NAMES).flatMap((m) => { const who = names?.get(m.profile_id); return who ? [{ ...who, role: m.role }] : []; });
+  return { ...posts, ...(view && { club: view, members }) };
 }
 async function requireClubMembership(admin: SupabaseClient, clubId: string, profileId: string, message: string): Promise<void> {
   const data = await mustData(soc(admin, "club_members").select("role").eq("club_id", clubId).eq("profile_id", profileId).maybeSingle(),

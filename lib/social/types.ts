@@ -80,6 +80,9 @@ export type SocialClubView = {
   joined: boolean; viewerRole: ClubMemberRole | null; challenges: SocialChallengeView[]; createdAt: string;
 };
 
+/** Someone in a club, as the other members see them. */
+export type ClubMember = Pick<SocialProfilePublic, "publicProfileId" | "handle" | "displayName"> & { role: ClubMemberRole };
+
 export type DmAllowScope = "none" | "mutuals" | "members";
 export type DmPreferencesView = { allowDmsFrom: DmAllowScope; dailyCap: number; cooldownSeconds: number; updatedAt: string | null };
 

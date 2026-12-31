@@ -2,33 +2,30 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import ClubCard from "@/components/social/ClubCard";
-import { createClubChallenge, createSocialClub, getClubs, joinClubChallenge, joinSocialClub, leaveClubChallenge, leaveSocialClub,
-  socialErrMsg, type ClubChallengeInput } from "@/components/social/social-client";
+import { createSocialClub, getClubs, socialErrMsg } from "@/components/social/social-client";
+import { useClubActions } from "@/components/social/useClubActions";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import SearchField from "@/components/ui/SearchField";
-import type { ClubFocus, SocialChallengeView, SocialClubView } from "@/lib/social/types";
+import type { ClubFocus, SocialClubView } from "@/lib/social/types";
 
 const FOCUS_OPTS: readonly { id: ClubFocus | "all"; label: string }[] = [
   { id: "all", label: "All" }, { id: "running", label: "Running" }, { id: "strength", label: "Strength" },
   { id: "nutrition", label: "Nutrition" }, { id: "hybrid", label: "Hybrid" }, { id: "recovery", label: "Recovery" },
 ];
-const leaveCh = (ch: SocialChallengeView) => ({ ...ch, joined: false, participantCount: Math.max(0, ch.participantCount - 1) });
 
 export default function ClubsPanel({
-  viewerHandle, onReportClub,
-}: { viewerHandle: string | null; onReportClub?: (club: SocialClubView) => void }) {
+  viewerHandle, onReportClub, onOpenClub,
+}: { viewerHandle: string | null; onReportClub?: (club: SocialClubView) => void; onOpenClub?: (club: SocialClubView) => void }) {
   const [clubs, setClubs] = useState<SocialClubView[]>([]);
   const [settledKey, setSettledKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<ClubFocus | "all">("all");
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [draft, setDraft] = useState({ name: "", desc: "", focus: "hybrid" as ClubFocus });
   const [creating, setCreating] = useState(false);
@@ -41,8 +38,8 @@ export default function ClubsPanel({
   const search = query.trim();
   const requestKey = `${focus}:${search}:${attempt}`;
   const reload = () => setAttempt((n) => n + 1);
-  const patchClub = (id: string, fn: (c: SocialClubView) => SocialClubView) =>
-    setClubs((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
+  const { busyId, error, setError, toggleClub, toggleChallenge, createChallenge } = useClubActions((id, fn) =>
+    setClubs((prev) => prev.map((c) => (c.id === id ? fn(c) : c))));
 
   const filters = { q: search || undefined, focus: focus === "all" ? undefined : focus };
 
@@ -58,7 +55,7 @@ export default function ClubsPanel({
       .catch((c) => { if (live) setLoadError(socialErrMsg(c, "Could not load clubs.")); })
       .finally(() => { if (live) setSettledKey(requestKey); });
     return () => { live = false; };
-  }, [focus, search, requestKey]);
+  }, [focus, search, requestKey, setError]);
 
   async function showMore() {
     if (next === null || more === "loading") return;
@@ -70,12 +67,6 @@ export default function ClubsPanel({
       setClubs((prev) => [...prev, ...res.clubs.filter((c) => !prev.some((p) => p.id === c.id))]);
       setNext(res.next); setMore("idle");
     } catch { if (loads.current === load) setMore("failed"); }
-  }
-
-  async function runBusy(id: string, fb: string, fn: () => Promise<void>) {
-    if (busyId) return;
-    setBusyId(id); setError(null);
-    try { await fn(); } catch (c) { setError(socialErrMsg(c, fb)); } finally { setBusyId(null); }
   }
 
   async function handleCreateClub(e: FormEvent) {
@@ -90,42 +81,13 @@ export default function ClubsPanel({
     } catch (c) { setError(socialErrMsg(c, "Could not create club.")); } finally { setCreating(false); }
   }
 
-  const toggleClub = (club: SocialClubView) => runBusy(club.id, "Could not update club membership.", async () => {
-    if (!club.joined) { const res = await joinSocialClub(club.id); patchClub(club.id, () => res.club); return; }
-    await leaveSocialClub(club.id);
-    patchClub(club.id, (c) => ({
-      ...c, joined: false, viewerRole: null, memberCount: Math.max(0, c.memberCount - 1),
-      challenges: c.challenges.map((ch) => (ch.joined ? leaveCh(ch) : ch)),
-    }));
-  });
-
-  const toggleChallenge = (clubId: string, chId: string, joined: boolean) =>
-    runBusy(chId, "Could not update challenge.", async () => {
-      if (!joined) {
-        const res = await joinClubChallenge(chId);
-        patchClub(clubId, (c) => ({ ...c, challenges: c.challenges.map((x) => (x.id === chId ? res.challenge : x)) }));
-        return;
-      }
-      await leaveClubChallenge(chId);
-      patchClub(clubId, (c) => ({ ...c, challenges: c.challenges.map((x) => (x.id === chId ? leaveCh(x) : x)) }));
-    });
-
-  async function createChallenge(input: ClubChallengeInput): Promise<boolean> {
-    setError(null);
-    try {
-      const res = await createClubChallenge(input);
-      patchClub(input.clubId, (c) => ({ ...c, challenges: [res.challenge, ...c.challenges.filter((x) => x.id !== res.challenge.id)] }));
-      return true;
-    } catch (c) { setError(socialErrMsg(c, "Could not create challenge.")); return false; }
-  }
-
   return (
-    <section className="flex flex-col gap-3" aria-label="Community clubs and challenges" data-testid="clubs-panel">
-      <CardFrame as="div" size="md" title="Clubs & Challenges" meta="18+ adult groups · 07a">
+    <section id="community-clubs" tabIndex={-1} className="flex flex-col gap-3 outline-none" aria-label="Community clubs and challenges" data-testid="clubs-panel">
+      <CardFrame as="div" size="md" title="Clubs & Challenges" meta="Adults only (18+)">
         <div className="mt-2 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <p className="m-0 text-caption text-graphite">
-              Join training or nutrition clubs and opt into voluntary challenges. Free-text chat stays off until 07b moderation launches.
+              Join training or nutrition clubs and take part in their challenges. Open a club to see its members and their posts, or to invite someone.
             </p>
             <Button variant="secondary" size="sm" onClick={() => setCreateOpen((p) => !p)}>{createOpen ? "Close" : "New club"}</Button>
           </div>
@@ -172,7 +134,7 @@ export default function ClubsPanel({
                   key={club.id} club={club} isCreator={viewerHandle !== null && viewerHandle === club.creatorHandle}
                   busyId={busyId} onToggleClub={(t) => { void toggleClub(t); }}
                   onToggleChallenge={(cId, chId, j) => { void toggleChallenge(cId, chId, j); }}
-                  onCreateChallenge={createChallenge} onReportClub={onReportClub}
+                  onCreateChallenge={createChallenge} onReportClub={onReportClub} onOpen={onOpenClub}
                 />
               ))}
             </div>
