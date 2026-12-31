@@ -17,6 +17,8 @@ import { markEaten, markNotEaten } from "@/lib/coach/actions/mark-eaten";
 import { moveEntry } from "@/lib/coach/actions/move-entry";
 import { moveSlot } from "@/lib/coach/actions/move-slot";
 import { moveWorkout } from "@/lib/coach/actions/move-workout";
+import { NOTE_CLAIM } from "@/lib/coach/actions/note-claim";
+import { noteMeal } from "@/lib/coach/actions/note-meal";
 import { planMeals } from "@/lib/coach/actions/plan-meals";
 import { saveRecipe } from "@/lib/coach/actions/save-recipe";
 import { deleteReminder } from "@/lib/coach/actions/delete-reminder";
@@ -39,6 +41,7 @@ export const ACTION_SPECS = [
   setTargets, addToEats, removeFromEats, addToShoppingList,
   skipSlot, restoreSlot, setShoppingFocus, logGut, moveWorkout, changeExercisesOf, logWorkoutOf, correctAmount,
   markEaten, markNotEaten, setMealTimes, planMeals, setReminder, deleteReminder, setMealCount,
+  noteMeal,
   changeShoppingList, changeKitchen,
 ] as const;
 
@@ -72,7 +75,7 @@ const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|cor
 const MEAL_COUNT_CLAIM = /(?:^\s*|(?<!\b(?:should|shall|can|could|may|would|if|when|once|before|after)\s)\bI(?:['’]ve| have)?\s+)(?:changed|set|switched)\s+(?:(?:it|you|(?:your|the) (?:daily |meal |eating )?(?:plan|days?))\s+(?:from\s+\w+\s+(?:meals\s+)?(?:a day\s+)?)?(?:up\s+)?(?:to|for|with|at)\s+(?:\d|two|three|four|five|six)\s+meals\b|(?:\d|two|three|four|five|six)\s+meals\s+(?:a|per|each|every)\s+day\b)(?![^.!?]*\?)/i;
 /** "I put the rice in your kitchen." Not "Put it in your kitchen", which tells them to. */
 const KITCHEN_CLAIM = /(?:^\s*(?:(?:done|ok|okay|got it|sure)\W+)?took|(?<!\b(?:should|shall|can|could|may|would|did|if|when|once|before|after|what)\s)\bI(?:['’]ve| have)?\s+(?:put|took|taken))\s+(?!together\b|an?\s+look\b)(?:(?!\b(?:account|because|first|since|that|use|what|which)\b)[^.!?])*?\b(?:in(?:to)?|out of|from)\s+(?:your|the)\s+(?:kitchen|pantry)\b(?=\s*(?:[.!,;]|$|(?:and|for you|now|too)\b))/i;
-export const claimsAction = (text: string): boolean => KITCHEN_CLAIM.test(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
+export const claimsAction = (text: string): boolean => NOTE_CLAIM.test(text) || KITCHEN_CLAIM.test(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 export { LOG_SLOT_IDS } from "@/lib/coach/actions/fields";

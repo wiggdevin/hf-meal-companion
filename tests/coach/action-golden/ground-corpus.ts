@@ -74,6 +74,7 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs", grams: 120.04 }] }, { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs" }] }, { kind: "correct_amount", entryId: ENTRY }, { kind: "correct_amount", entryId: REF1, items: [{ name: "eggs", grams: 10 }] },
   { kind: "mark_eaten", date: "2026-09-16", slot: "meal-2" }, { kind: "mark_eaten", date: "2026-09-19", slot: "meal-2" }, { kind: "mark_not_eaten", date: "2026-09-17", slot: "meal-5" },
   lm("meal-3", [it("chicken", 150)], { title: "Chicken" }, { instead: true }),
+  { kind: "note_meal", how: "add", note: "too salty", entryId: ENTRY }, { kind: "note_meal", how: "add", note: "too salty", entryId: REF1 }, { kind: "note_meal", how: "remove", date: TODAY, slot: "meal-2" }, { kind: "note_meal", how: "add", date: TODAY, slot: "meal-2" }, { kind: "note_meal", how: "remove" },
   { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }] },
   { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [it("chicken", 150)] }, { date: "2026-09-19", slot: "meal-4", title: "Mystery", items: [it("mystery", 150)] }] },
   { kind: "change_shopping_list", wishes: [{ does: "tick", name: "milk" }, { does: "remove", name: "rice" }, { does: "tick", name: "butter" }], unread: ["got it"] },
