@@ -159,6 +159,19 @@ describe("coach shell attachment state", () => {
     tap("Scan"); await findBtn("Log it"); txt("Scanned Plain rice crackers");
     expect(mocks.postAttachmentTurn).toHaveBeenCalledOnce();
   });
+  it("says no food on the phone's saved copy is fine until the server answers, then what the server says", async () => {
+    const saved = (policy: unknown, blocked = false) => m("a2", "assistant", "Check it", 2, { blocks: [draft("barcode-block", "barcode",
+      { ...barcodeResponse, match: { ...barcodeResponse.match, policy } }, { policy: { blocked } })] }) as CachedMessage;
+    const open = async (policy: unknown, blocked = false) => {
+      const answer = deferred<unknown>(), fine = saved({ verdict: "allowed" });
+      mocks.cache = { messages: [fine], actions: [] }; mocks.getThread.mockReturnValue(answer.promise);
+      cleanup(); renderShell({ threadId: SHELL_THREAD, extras: true });
+      await findTxt("Not verified — check the pack"); expect(fine).toEqual(saved({ verdict: "allowed" }));
+      await act(async () => answer.resolve(p([saved(policy, blocked)], SHELL_THREAD)));
+    };
+    await open({ verdict: "allowed" }); await waitFor(() => noTxt("Not verified — check the pack"));
+    await open({ verdict: "blocked", reason: "allergen:peanut" }); await findTxt(/peanut/i); noTxt("Not verified — check the pack");
+  });
   it("keeps a photo on the user row and reruns the same media path once as label", async () => {
     const [first, second] = [deferred<CoachTurnResponse>(), deferred<CoachTurnResponse>()];
     mocks.postAttachmentTurn.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
