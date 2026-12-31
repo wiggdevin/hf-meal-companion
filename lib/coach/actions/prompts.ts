@@ -35,6 +35,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     prompt: { rank: 100, lines: [
       "  add_to_avoid / remove_from_avoid / add_to_eats / remove_from_eats { name } — your two",
       "    exclusive food lists. Use the action whose words match your request; never invert one.",
+      "    \"I don't eat olives\" is add_to_avoid too.",
     ] },
     example: { rank: 10, lines: () => [
       '  User: "Add watermelon to my avoid list"',
@@ -182,6 +183,32 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     example: { rank: 121, lines: () => [
       '  User: "got the milk, and take the bread off the list"',
       '  Final: { "kind": "final", "text": "Ticked off the milk and removed the bread.", "actions": [{ "kind": "change_shopping_list", "stringArgs": ["tick: milk", "remove: bread"] }] }',
+    ] },
+  },
+  build_shopping_list: {
+    prompt: { rank: 122, lines: [
+      "  build_shopping_list { numericArgs: [days, people] } — make their shopping list from their plan:",
+      "    every food that the next days need and that is not on the list or at home. days counts from",
+      "    today: 7 for a week, 14 at most, 0 when they name none; people is 0 unless they say how many",
+      "    eat. The phone reads the foods and the card names them, so look nothing up first and name no",
+      "    food in your text. Use add_to_shopping_list for foods that they name themselves.",
+    ] },
+    example: { rank: 122, lines: () => [
+      '  User: "build my shopping list for this week"',
+      '  Final: { "kind": "final", "text": "Making your list from the next 7 days of your plan. You find it on the Shop page.", "actions": [{ "kind": "build_shopping_list", "numericArgs": [7, 0] }] }',
+    ] },
+  },
+  change_kitchen: {
+    prompt: { rank: 122, lines: [
+      "  change_kitchen { stringArgs: [food, …] } — their kitchen, the foods that they keep at home, one",
+      "    string for each: \"have: 2 lb chicken\" with all that is there now, \"have: rice\" when they say no",
+      "    amount, \"gone: milk\" when it is used up or thrown away. For \"12 more eggs\" call get_shopping",
+      "    first and add them up. Only when they ask to keep it, tell what they have so that you know it,",
+      "    or say that something is gone. Never for \"I have eggs, what can I make?\" or a food they ate.",
+    ] },
+    example: { rank: 122, lines: () => [
+      '  User: "put 2 lb of chicken and a bag of rice in my kitchen, the milk is gone"',
+      '  Final: { "kind": "final", "text": "Added the chicken and the rice to your kitchen, and took the milk out.", "actions": [{ "kind": "change_kitchen", "stringArgs": ["have: 2 lb chicken", "have: 1 bag rice", "gone: milk"] }] }',
     ] },
   },
   set_day_type: {

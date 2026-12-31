@@ -30,7 +30,8 @@ export function groundPorts(over: Partial<GroundActionPorts> = {}): GroundAction
     loggedFoods: async () => ({ title: "Eggs", foods: [{ itemId: REF1, name: "Egg, whole, boiled", grams: 100 }] }),
     training: { plan: { days: [{ date: "2026-09-21", workout: "Upper Body" }], workouts: [{ name: "Upper Body", kind: "lift", minutes: 35, guide: null, exercises: ["Push-up", "Superman pull"] }] }, today: TODAY },
     clock: { now: new Date(`${TODAY}T16:00:00Z`), tz: "America/New_York" }, workoutsOn: async () => [],
-    shopLines: async () => ({ periodId: REF1, lines: [{ id: REF2, name: "Whole milk", manual: true, checked: false }, { id: REF3, name: "Rice", manual: false, checked: false }] }), ...over,
+    shopLines: async () => ({ periodId: REF1, lines: [{ id: REF2, name: "Whole milk", manual: true, checked: false }, { id: REF3, name: "Rice", manual: false, checked: false }] }),
+    kitchen: async (_user, typed) => ({ rows: [{ id: REF2, name: "Whole milk" }], foods: typed.map((name) => ({ typed: [name], name, grams: 500 })), refused: [] }), ...over,
   };
 }
 
@@ -67,6 +68,7 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_targets", dayType: "both", kcal: 2100, proteinG: null },
   { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] },
   { kind: "set_shopping_focus", on: true, days: 10 }, { kind: "set_shopping_focus", on: false },
+  { kind: "build_shopping_list" }, { kind: "build_shopping_list", days: 3, people: 2 }, { kind: "build_shopping_list", days: 30 }, { kind: "build_shopping_list", waits: true },
   { kind: "set_day_type", date: "2026-09-21", dayAs: "rest" }, { kind: "set_day_type", date: "2026-09-21", through: "2026-09-23", dayAs: "schedule" }, { kind: "set_day_type", dayAs: "rest" },
   { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22" }], everyWeek: true }, { kind: "move_workout", moves: [{ from: "2026-09-22", to: "2026-09-23" }] },
   { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", workout: "Upper Body", everyWeek: true, changes: [{ remove: "Leg press" }] },
@@ -78,6 +80,7 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }] },
   { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [it("chicken", 150)] }, { date: "2026-09-19", slot: "meal-4", title: "Mystery", items: [it("mystery", 150)] }] },
   { kind: "change_shopping_list", wishes: [{ does: "tick", name: "milk" }, { does: "remove", name: "rice" }, { does: "tick", name: "butter" }], unread: ["got it"] },
+  { kind: "change_kitchen", wishes: [{ does: "have", name: "500 g rice" }, { does: "gone", name: "milk" }, { does: "gone", name: "butter" }], unread: ["ate it"] },
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 3] },
   { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [1, 3], entryId: STRETCH.id }, { kind: "delete_reminder", ids: [STRETCH.id, STRETCH.id, "3f1b1a2c-0000-4000-8000-000000000778"] },
   { kind: "set_meal_count", count: 5 }, { kind: "set_meal_count", count: 7 },

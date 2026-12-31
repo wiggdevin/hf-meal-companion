@@ -12,7 +12,7 @@ Per-companion pond, water and outfit art is a separate art step (B267) and waits
 | Mood (`content`, `joyful`, `sleepy`) and vitality | `lib/today/pet-mood.ts`, computed from the viewed day | No. Never stored |
 | Seeds (points) | `care_points_ledger`, written by `care_points_sync` (`20261225090100`, fixed in `20270104090000`) | Yes, per account |
 | Shop, owned items, what is worn | `care_items`, `care_inventory`, `care_equipped` (`20261225090200`) | Yes, per account (one `equipped` map, one `rev`) |
-| Awards | `care_accolades` (`20261225090300`), including `seven-days`, `thirty-days`, `welcome-back` | Yes, per account |
+| Awards | `care_accolades` (`20261225090300`, rules last changed in `20270221090000`), including `seven-days`, `thirty-days`, `welcome-back` | Yes, per account |
 | The well's inbox | `care_messages` (`20261225090400`), type `streak` allowed | Yes, but only `accolade` rows are ever written |
 | "The log grew today" | `care_log_grew` (`20261225090500`), reads `change_log` + `log_entries` | No |
 

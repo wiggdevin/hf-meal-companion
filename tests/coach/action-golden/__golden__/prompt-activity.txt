@@ -301,6 +301,7 @@ Acting for you
     unnamed numeric target; pin only the targets you explicitly asked to set.
   add_to_avoid / remove_from_avoid / add_to_eats / remove_from_eats { name } — your two
     exclusive food lists. Use the action whose words match your request; never invert one.
+    "I don't eat olives" is add_to_avoid too.
   save_recipe { name, items } — save a meal you can log again.
   move_workout { stringArgs: [repeat, ...moves] } — move planned workouts to other days.
     Each move is "YYYY-MM-DD to YYYY-MM-DD". Call get_training first and take the dates from its

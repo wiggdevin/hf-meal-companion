@@ -3,7 +3,9 @@ import type { z } from "zod";
 import { buildActionSchemas } from "@/lib/coach/actions/schemas";
 import { addToShoppingList } from "@/lib/coach/actions/add-to-shopping-list";
 import { changeExercisesOf } from "@/lib/coach/actions/change-exercises";
+import { changeKitchen } from "@/lib/coach/actions/change-kitchen";
 import { changeShoppingList } from "@/lib/coach/actions/change-shopping-list";
+import { buildShoppingList } from "@/lib/coach/actions/build-shopping-list";
 import { DAY_TYPE_CLAIM } from "@/lib/coach/actions/day-type-claim";
 import { correctAmount } from "@/lib/coach/actions/correct-amount";
 import { deleteEntry } from "@/lib/coach/actions/delete-entry";
@@ -44,6 +46,7 @@ export const ACTION_SPECS = [
   markEaten, markNotEaten, setMealTimes, planMeals, setReminder, deleteReminder, setMealCount,
   noteMeal,
   changeShoppingList,
+  buildShoppingList, changeKitchen,
   setDayType,
 ] as const;
 
@@ -75,7 +78,13 @@ const MOVED_WORKOUT_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:swapped|switch
 const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|corrected|marked|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
 /** "Should I set 3 or 5 meals a day?" and "Set a goal of 3 meals a day" are no claims. */
 const MEAL_COUNT_CLAIM = /(?:^\s*|(?<!\b(?:should|shall|can|could|may|would|if|when|once|before|after)\s)\bI(?:['’]ve| have)?\s+)(?:changed|set|switched)\s+(?:(?:it|you|(?:your|the) (?:daily |meal |eating )?(?:plan|days?))\s+(?:from\s+\w+\s+(?:meals\s+)?(?:a day\s+)?)?(?:up\s+)?(?:to|for|with|at)\s+(?:\d|two|three|four|five|six)\s+meals\b|(?:\d|two|three|four|five|six)\s+meals\s+(?:a|per|each|every)\s+day\b)(?![^.!?]*\?)/i;
-export const claimsAction = (text: string): boolean => NOTE_CLAIM.test(text) || DAY_TYPE_CLAIM.test(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
+const MADE_LIST_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:(?:built|made|created|prepared|filled|put together)\s+(?:(?:you|up)\s+)?(?:(?:a|the|your|this|out)\s+)*(?:[\w'’-]+\s+){0,2}?(?:shopping|grocery)\s+list\b|put\s+(?:your|the)\s+(?:shopping\s+|grocery\s+)?list\s+together)(?![^.!?]*(?:[?:]|\bwith\b))|^\s*(?:I['’]m\s+)?(?:making|building|putting together)\s+your\s+(?:shopping\s+|grocery\s+)?list\b(?![^.!?]*[?:])|\byour\s+(?:shopping|grocery)\s+list\b[^.!?:]{0,40}?\bis\s+(?:now\s+)?(?:ready|made|built)\b(?![^.!?]*[?:])/i;
+/** A list in the words themselves ("I made you a shopping list: eggs, rice") is no claim. */
+const ROWS = /^\s*(?:[-*\u2022]|\d+[.)])\s/m;
+const claimsMadeList = (text: string): boolean => MADE_LIST_CLAIM.test(text) && !ROWS.test(text);
+/** "I put the rice in your kitchen." Not "Put it in your kitchen", which tells them to. */
+const KITCHEN_CLAIM = /(?:^\s*(?:(?:done|ok|okay|got it|sure)\W+)?took|(?<!\b(?:should|shall|can|could|may|would|did|if|when|once|before|after|what)\s)\bI(?:['’]ve| have)?\s+(?:put|took|taken))\s+(?!together\b|an?\s+look\b)(?:(?!\b(?:account|because|first|since|that|use|what|which)\b)[^.!?])*?\b(?:in(?:to)?|out of|from)\s+(?:your|the)\s+(?:kitchen|pantry)\b(?=\s*(?:[.!,;]|$|(?:and|for you|now|too)\b))/i;
+export const claimsAction = (text: string): boolean => NOTE_CLAIM.test(text) || DAY_TYPE_CLAIM.test(text) || KITCHEN_CLAIM.test(text) || claimsMadeList(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 export { LOG_SLOT_IDS } from "@/lib/coach/actions/fields";

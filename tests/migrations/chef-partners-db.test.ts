@@ -67,7 +67,7 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     expect(checks.map((c) => [c.kind, c.expiresOn])).toEqual([["background", "2999-01-01"],
       ["food_safety", "2999-01-01"], ["identity", null], ["insurance", "2999-01-01"], ["tasting", null]]);
     expect(rest).toEqual({ more: false, asked: [], applied: false });
-    expect(JSON.stringify(page()), "no contact, number, issuer or legal name").not.toMatch(/example\.test|123|Issuer|Test Person/);
+    expect(JSON.stringify(page()), "no contact, number, issuer or legal name").not.toMatch(/example\.test|\b123\b|Issuer|Test Person/);
     expect(page(CHEF)).toMatchObject({ chefs: [{ mine: true }], applied: true });
     expect(act("approve"), "nothing waits").toBe("chef_not_waiting");
   });

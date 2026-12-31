@@ -644,6 +644,46 @@
     {
       "actions": [
         {
+          "kind": "build_shopping_list",
+          "days": 7,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "build_shopping_list",
+          "days": 3,
+          "people": 2,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "I can put the next 14 days on your shopping list at most, so nothing changed. How many days do you want?"
+      ]
+    },
+    {
+      "actions": [
+        {
+          "kind": "build_shopping_list",
+          "days": 7,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [
+        {
           "kind": "set_day_type",
           "dates": [
             "2026-09-21"
@@ -983,6 +1023,34 @@
         "I could not read \"got it\", so I left that out.",
         "I could not find butter on your shopping list.",
         "Rice is on the list for the meals that you planned, so I did not remove it. I can tick it off."
+      ]
+    },
+    {
+      "actions": [
+        {
+          "kind": "change_kitchen",
+          "typed": [
+            "500 g rice"
+          ],
+          "have": [
+            {
+              "name": "500 g rice",
+              "grams": 500
+            }
+          ],
+          "gone": [
+            {
+              "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+              "name": "Whole milk"
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": [
+        "I could not read \"ate it\", so I left that out.",
+        "I could not find butter in your kitchen."
       ]
     },
     {
@@ -1590,12 +1658,31 @@
         "flagged": []
       },
       {
+        "kind": "build_shopping_list",
+        "days": 7,
+        "actionId": "g29",
+        "flagged": []
+      },
+      {
+        "kind": "build_shopping_list",
+        "days": 3,
+        "people": 2,
+        "actionId": "g30",
+        "flagged": []
+      },
+      {
+        "kind": "build_shopping_list",
+        "days": 7,
+        "actionId": "g31",
+        "flagged": []
+      },
+      {
         "kind": "set_day_type",
         "dates": [
           "2026-09-21"
         ],
         "dayAs": "rest",
-        "actionId": "g29",
+        "actionId": "g32",
         "flagged": []
       },
       {
@@ -1606,7 +1693,7 @@
           "2026-09-23"
         ],
         "dayAs": "schedule",
-        "actionId": "g30",
+        "actionId": "g33",
         "flagged": []
       },
       {
@@ -1619,7 +1706,7 @@
           }
         ],
         "everyWeek": true,
-        "actionId": "g31",
+        "actionId": "g34",
         "flagged": []
       },
       {
@@ -1632,7 +1719,7 @@
             "add": "Pike push-up"
           }
         ],
-        "actionId": "g32",
+        "actionId": "g35",
         "flagged": []
       },
       {
@@ -1645,7 +1732,7 @@
         "distanceM": 4828.03,
         "unit": "mi",
         "effort": 6,
-        "actionId": "g33",
+        "actionId": "g36",
         "flagged": []
       },
       {
@@ -1655,7 +1742,7 @@
         "start": "2026-09-18T11:00:00.000Z",
         "end": "2026-09-18T11:45:00.000Z",
         "tz": "America/New_York",
-        "actionId": "g34",
+        "actionId": "g37",
         "flagged": []
       },
       {
@@ -1670,21 +1757,21 @@
             "was": 100
           }
         ],
-        "actionId": "g35",
+        "actionId": "g38",
         "flagged": []
       },
       {
         "kind": "mark_eaten",
         "date": "2026-09-16",
         "slot": "meal-2",
-        "actionId": "g36",
+        "actionId": "g39",
         "flagged": []
       },
       {
         "kind": "mark_not_eaten",
         "date": "2026-09-17",
         "slot": "meal-5",
-        "actionId": "g37",
+        "actionId": "g40",
         "flagged": []
       },
       {
@@ -1706,7 +1793,7 @@
           }
         ],
         "instead": true,
-        "actionId": "g38",
+        "actionId": "g41",
         "flagged": []
       },
       {
@@ -1717,7 +1804,7 @@
           "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1"
         },
         "what": "eggs at 09:00",
-        "actionId": "g39",
+        "actionId": "g42",
         "flagged": []
       },
       {
@@ -1728,7 +1815,7 @@
           "slot": "meal-2"
         },
         "what": "Meal 2 on Fri, Sep 18",
-        "actionId": "g40",
+        "actionId": "g43",
         "flagged": []
       },
       {
@@ -1739,7 +1826,7 @@
             "time": "13:00"
           }
         ],
-        "actionId": "g41",
+        "actionId": "g44",
         "flagged": []
       },
       {
@@ -1764,7 +1851,7 @@
             ]
           }
         ],
-        "actionId": "g42",
+        "actionId": "g45",
         "flagged": []
       },
       {
@@ -1777,7 +1864,27 @@
             "checked": true
           }
         ],
-        "actionId": "g43",
+        "actionId": "g46",
+        "flagged": []
+      },
+      {
+        "kind": "change_kitchen",
+        "typed": [
+          "500 g rice"
+        ],
+        "have": [
+          {
+            "name": "500 g rice",
+            "grams": 500
+          }
+        ],
+        "gone": [
+          {
+            "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+            "name": "Whole milk"
+          }
+        ],
+        "actionId": "g47",
         "flagged": []
       },
       {
@@ -1788,7 +1895,7 @@
           1,
           3
         ],
-        "actionId": "g44",
+        "actionId": "g48",
         "flagged": []
       },
       {
@@ -1810,7 +1917,7 @@
           ],
           "zone": "UTC"
         },
-        "actionId": "g45",
+        "actionId": "g49",
         "flagged": []
       },
       {
@@ -1828,13 +1935,13 @@
             "zone": "UTC"
           }
         ],
-        "actionId": "g46",
+        "actionId": "g50",
         "flagged": []
       },
       {
         "kind": "set_meal_count",
         "count": 5,
-        "actionId": "g47",
+        "actionId": "g51",
         "flagged": []
       }
     ],
@@ -1846,6 +1953,7 @@
       "I could not find \"mystery\" — what should I log it as?",
       "I could not find that entry — which one do you mean?",
       "I could not find \"mystery\" — what should I log it as?",
+      "I can put the next 14 days on your shopping list at most, so nothing changed. How many days do you want?",
       "Which day do you mean? I left your days as they are.",
       "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?",
       "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull.",
@@ -1861,6 +1969,8 @@
       "I could not read \"got it\", so I left that out.",
       "I could not find butter on your shopping list.",
       "Rice is on the list for the meals that you planned, so I did not remove it. I can tick it off.",
+      "I could not read \"ate it\", so I left that out.",
+      "I could not find butter in your kitchen.",
       "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"
     ]
   },

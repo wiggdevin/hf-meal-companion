@@ -190,9 +190,16 @@
         "set_meal_count",
         "note_meal",
         "change_shopping_list",
+        "build_shopping_list",
+        "change_kitchen",
         "set_day_type"
       ],
       "type": "string"
+    },
+    "listDays": {
+      "maximum": 400,
+      "minimum": 0,
+      "type": "integer"
     },
     "meals": {
       "items": {
@@ -255,6 +262,11 @@
     "on": {
       "description": "Allowed values: \"on\", \"off\"; \"\" means absent.",
       "type": "string"
+    },
+    "people": {
+      "maximum": 400,
+      "minimum": 0,
+      "type": "integer"
     },
     "proteinG": {
       "anyOf": [
