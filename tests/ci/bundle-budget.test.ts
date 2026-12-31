@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { checkBudget, entryFiles } from "../../scripts/bundle-budget";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { checkBudget, entryFiles, measure } from "../../scripts/bundle-budget";
 import { ciWorkflow } from "./_helpers";
 describe("bundle budget", () => {
   it("reads the script manifest Next 16.5 writes, and never measures an unreadable one as empty", () => {
@@ -35,5 +39,26 @@ const m = {"moduleLoading":{"prefix":""},"clientModules":{"[project]/app/error.t
     const ci = ciWorkflow();
     expect(ci).toMatch(/^ {8}run: pnpm exec tsx scripts\/bundle-budget\.ts$/m);
     expect(ci).toMatch(/^ {10}node scripts\/page-gate\/gate\.mjs http:\/\/localhost:3000$/m);
+  });
+  it("leaves out the file for old browsers, unless a page needs it", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "next-build-")), file = (name: string) => `static/chunks/${name}.js`;
+    try {
+      mkdirSync(path.join(dir, "static/chunks"), { recursive: true });
+      const write = (name: string, kb: number) => writeFileSync(path.join(dir, file(name)), randomBytes(kb * 1024));
+      write("main", 20); write("lazy", 10); write("old", 5);
+      const manifest = (polyfillFiles?: string[]) => writeFileSync(path.join(dir, "build-manifest.json"), JSON.stringify({ rootMainFiles: [file("main")], polyfillFiles }));
+      manifest([file("old")]);
+      expect([Math.round(measure(dir).totalKb), Math.round(measure(dir).oldBrowserKb)]).toEqual([30, 5]);
+      manifest([file("old"), file("old"), "static/elsewhere.js"]);
+      expect(Math.round(measure(dir).totalKb), "listed twice, or not among the chunks").toBe(30);
+      manifest([file("old"), file("main")]);
+      expect(Math.round(measure(dir).totalKb)).toBe(30);
+      manifest();
+      expect(Math.round(measure(dir).totalKb)).toBe(35);
+      mkdirSync(path.join(dir, "server/app"), { recursive: true });
+      writeFileSync(path.join(dir, "server/app/page_client-reference-manifest.js"), `globalThis.__RSC_MANIFEST = {}; globalThis.__RSC_MANIFEST["/page"] = {"entryJSFiles":{"[project]/app/page":["${file("old")}"]}};`);
+      manifest([file("old")]);
+      expect([measure(dir).routes.length, Math.round(measure(dir).totalKb)], "a page needs it").toEqual([1, 35]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

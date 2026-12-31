@@ -138,6 +138,21 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
     expect([redir.store.has("/"), redir.store.has("/train")]).toEqual([true, false]);
   });
 
+  it("leaves the script for browsers without modules off the phone, also when it cannot be had", async () => {
+    let asked: string[] = [];
+    // As Next 16.5 writes it: one line, the file for old browsers first.
+    const html = '<script src="/_next/static/chunks/old.js" noModule="" nonce="n"></script><script src="/_next/static/chunks/app.js" nonce="n" async=""></script>';
+    const { listeners, store } = loadSw({ fetch: async (req) => {
+      const p = new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
+      asked = [...asked, p];
+      return p.endsWith("old.js") ? new Response("missing", { status: 404 }) : new Response(p.startsWith("/_next/") ? "// app" : html);
+    } });
+    await runEvent(listeners, "install");
+    expect(asked).not.toContain("/_next/static/chunks/old.js");
+    expect(store.has("/_next/static/chunks/app.js")).toBe(true);
+    expect(await store.get("/")?.text()).toBe(html);
+  });
+
   it("caches /training-art/ and /jados/ SVGs cache-first", async () => {
     let fetches = 0;
     const { listeners } = loadSw({ fetch: async () => (++fetches, new Response("<svg/>", { headers: { "Content-Type": "image/svg+xml" } })) });

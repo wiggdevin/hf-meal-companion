@@ -107,7 +107,8 @@ describe("ComingMeals", () => {
     expect(mocks.load).toHaveBeenCalledWith(THURSDAY, true);
     const row = rows()[2];
     expect(row.textContent).toContain("Test grain bowl");
-    expect(row.textContent).not.toContain(generated);
+    // The freed meal may come back later that day, so only its own place is checked.
+    expect(row.textContent).not.toContain(`Meal 2: ${generated}`);
     const slot = resolveStripDay(store, THURSDAY, { eligibleFoodIds: ids, accepted: { date: THURSDAY, rows: selections as never },
       recipeAccessEnabled: true, ruleReviewReady: true }).slots.find((s) => s.slot === "meal-2")!;
     expect(row.textContent).toContain(ruleMarkReason(plannedRuleMark(slot)!));

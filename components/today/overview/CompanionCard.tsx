@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import { DisclosureChevron, DisclosurePanel } from "@/components/ui/Disclosure";
+import AwardsButton from "@/components/today/care/AwardsButton";
 import CareLayer from "@/components/today/care/CareLayer";
 import { useCare } from "@/components/today/care/useCare";
 import SproutStage, { SproutFigure, type Glance } from "@/components/today/island/Sprout";
@@ -16,7 +17,7 @@ import styles from "@/components/today/overview/CompanionCard.module.css";
 
 export type CompanionPreview = { hour: number; open?: boolean; pond?: boolean };
 
-/** Collapsible Overview companion row with stage, pond view, and Seeds/care overlay. */
+/** Collapsible Overview companion row with stage, pond view, awards list, and Seeds/care overlay. */
 export default function CompanionCard({ data, mascot, active, onHide, preview }: {
   data: Pick<OverviewData, "targets" | "consumed" | "partial" | "water" | "when">;
   mascot: MascotKey; active: boolean; onHide?: () => void; preview?: CompanionPreview;
@@ -76,9 +77,12 @@ export default function CompanionCard({ data, mascot, active, onHide, preview }:
           {!preview && <CareLayer active={careOn && open && !shownPond} care={care} modalAt="screen" />}
         </div>
         <div className={styles.actions}>
-          {targets && <Button variant="secondary" size="sm" onClick={() => setPond((was) => !was)}>
-            {shownPond ? "Back" : "Visit the pond"}
-          </Button>}
+          <div className="flex flex-wrap gap-2">
+            {targets && <Button variant="secondary" size="sm" onClick={() => setPond((was) => !was)}>
+              {shownPond ? "Back" : "Visit the pond"}
+            </Button>}
+            {!preview && <AwardsButton />}
+          </div>
           {onHide && <button type="button" className={`tap text-caption text-muted ${styles.hide}`}
             onClick={onHide}>{`Hide ${name}`}</button>}
         </div>

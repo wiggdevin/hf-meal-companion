@@ -6,18 +6,24 @@ import { writeAccountItem } from "@/lib/device/account-storage";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { loadStore, saveStore } from "@/lib/store";
 import { PROGRAM_DOC_KEY, programDayOn, readActiveProgram } from "@/lib/training/active-program";
+import { rememberTrainingPrefs } from "@/lib/training/device-prefs";
 import { makeEndurancePlan } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import type { TrainingView } from "@/components/training/store";
 import { useCalendar } from "@/components/training/useCalendar";
+import { trackSummary, type Track } from "@/lib/training/track";
 import { liftPath } from "@/lib/training/week-calendar";
-import { button, chooseExercise, db, FAILED, finishedLift, h, net, noBtn, openRow, openTrain, sees, setUp, tap, type, USER_ID, wait, waitWorkouts } from "./_harness";
+import { button, chooseExercise, confirm, db, FAILED, finishedLift, h, net, noBtn, openRow, openTrain, sees, setUp, tap, type, USER_ID, wait, waitWorkouts } from "./_harness";
 
 setUp({ ny: true }); // Wednesday, 10 March 2027.
 const EXERCISES = ["Goblet squat", "Dumbbell floor press"];
 const program = (weekday = 2, start = "2027-03-08") => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId: "strength-foundation", name: "Strong", weeks: 4, equipment: "dumbbells",
   schedule: { start, count: 2, weekdays: [weekday] },
   days: [{ name: "Lower A", kind: "lift", focus: "Legs", routineId: null, exercises: EXERCISES, guide: { mode: "lift", sets: 3, reps: "6–10", restSeconds: 60 }, minutes: 35, weekday }] }));
+const runsPlan = (start: string) => writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan(start, "run", null)));
+const runProgram = (start = "2027-03-08") => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId: "hybrid-run-lift", name: "Hybrid", weeks: 4, equipment: "dumbbells", schedule: { start, count: 2, weekdays: [2] },
+  days: [{ name: "Easy Run", kind: "run", focus: "Aerobic run", routineId: null, exercises: ["Downward dog pedal"], guide: { mode: "interval", rounds: 1, workSeconds: 1800, restSeconds: 0 }, minutes: 30, weekday: 2 }] }));
+const finishRun = async (name: string) => { await button("Finish run"); expect(screen.getByRole("heading", { name })).toBeTruthy(); await wait(30); await tap("Finish run"); await confirm("Finish"); await tap("Done"); };
 beforeEach(() => {
   let saved: { id: string; rev: number; name: string; exercises: string[] }[] = []; const real = globalThis.fetch;
   vi.stubGlobal("fetch", (async (to: RequestInfo | URL, init?: RequestInit) => {
@@ -67,11 +73,37 @@ describe("the week", () => {
     const next = await within(week()).findByRole("button", { name: /^Next/ }); next.focus(); fireEvent.click(next);
     await day("Thu 11, Lower A"); expect(document.activeElement).toBe(within(week()).getByRole("heading", { level: 2 }));
   });
-  it("a run is logged under its name, so one made up later counts for its own day", async () => {
+  it("a run is started under its name, so one made up later counts for its own day", async () => {
     writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan("2027-03-07", "run", null))); await openTrain();
     fireEvent.click(await within(week()).findByRole("button", { name: "Tue, 9, Steady run, missed" })); expect((await day("Tue 9, Steady run")).querySelector("svg, img, .art-mask")).toBeNull(); await tap("Do it today");
-    await button("Save run"); type("Minutes", "30"); await tap("Save run"); await tap("Done"); await day("Today, Steady run");
+    await finishRun("Steady run"); await day("Today, Steady run");
     fireEvent.click(await within(week()).findByRole("button", { name: "Tue, 9, Steady run, done" })); expect((await day("Tue 9, Steady run")).textContent).toContain("Done on Wed 10");
+  });
+  it.each([["of a program", "Easy Run", () => runProgram()], ["of the runs plan", "Steady run", () => runsPlan("2027-02-15")]] as const)("a run day %s starts the timed run", async (_, name, plan) => {
+    plan(); await openTrain(); const card = await day(`Today, ${name}`); expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Start run", "Log it"]);
+    fireEvent.click(within(card).getByRole("button", { name: "Start run" })); await finishRun(name);
+    await waitWorkouts(); expect(db.sessions(USER_ID)).toMatchObject([{ kind: "run", status: "finished", title: name }]); expect((await day(`Today, ${name}`)).textContent).toContain("Done");
+  });
+  it("a run of today that is over can be logged on its card", async () => {
+    runProgram(); await openTrain(); await tap("Log it"); await button("Save run"); expect((await button("Today")).getAttribute("aria-pressed")).toBe("true"); type("Minutes", "30"); await tap("Save run"); await tap("Done");
+    expect((await day("Today, Easy Run")).textContent).toContain("30 min"); expect(db.sessions(USER_ID)).toMatchObject([{ title: "Easy Run" }]);
+  });
+  it("a run that was missed weeks ago is logged for that day, ticks it off and stands there in the history", async () => {
+    runProgram("2027-02-15"); await openTrain(); await day("Today, Easy Run"); for (let n = 0; n < 3; n++) pick(week(), "Week before");
+    fireEvent.click(await within(week()).findByRole("button", { name: "Wed, 17, Easy Run, missed" })); expect(within(await day("Wed 17, Easy Run")).queryByRole("button", { name: "Do it today" })).toBeNull();
+    await tap("Log this run"); await button("Date, 17 Feb 2027"); type("Minutes", "30"); type("Ended at", "18:30"); await button("Date, 17 Feb 2027"); await tap("Save run");
+    const card = await day("Wed 17, Easy Run"); await waitFor(() => expect(card.textContent).toContain("Done")); expect(card.textContent).not.toContain("Done on"); await waitFor(() => expect(document.activeElement?.textContent).toBe("See what you did"));
+    await waitWorkouts(); expect(db.workouts(USER_ID)).toMatchObject([{ start_time: "2027-02-17T23:00:00.000Z", end_time: "2027-02-17T23:30:00.000Z", title: "Easy Run" }]);
+    expect(all().textContent).toContain("1 of 4 workouts done"); await within(all()).findByRole("button", { name: "Wed, 24, Easy Run, missed" }); await openRow("History"); await sees("Run, Wed, Feb 17, 6:00 PM");
+  });
+  it("with only a runs plan and nothing done, a run missed weeks ago can still be turned back to and logged", async () => {
+    runsPlan("2027-02-15"); await openTrain(); await day("Today, Steady run"); for (let n = 0; n < 3; n++) pick(week(), "Week before");
+    expect((within(week()).getByRole("button", { name: "Week before" }) as HTMLButtonElement).disabled).toBe(true); fireEvent.click(await within(week()).findByRole("button", { name: "Wed, 17, Steady run, missed" }));
+    await tap("Log this run"); await button("Date, 17 Feb 2027"); type("Minutes", "30"); await tap("Save run"); expect((await day("Wed 17, Steady run")).textContent).toContain("30 min");
+  });
+  it("has nothing to log for a run that is still to come", async () => {
+    runsPlan("2027-02-15"); await openTrain(); await day("Today, Steady run"); fireEvent.click(await within(week()).findByRole("button", { name: "Sat, 13, Long run, planned" }));
+    expect(within(await day("Sat 13, Long run")).queryByRole("button")).toBeNull();
   });
   it("comes back to the day a session was opened from", async () => {
     program(0); await openTrain(); fireEvent.click(await within(week()).findByRole("button", { name: "Mon, 8, Lower A, missed" })); await tap("Do it today"); await button("Finish lift");
@@ -185,6 +217,28 @@ describe("workouts that were not done in Train", () => {
     expect(screen.getByText("1 session")).toBeTruthy(); expect(list.queryByRole("button", { name: /Strength/ })).toBeNull();
     db.tables.health_workouts.find((w) => w.id === id)!.deleted_at = "2027-03-10T18:00:00Z"; act(() => { window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); });
     await said("Mon, 8, Lower A, missed"); expect(list.queryByText(/From Apple Health/)).toBeNull();
+  });
+  it("says how far, how fast and at what heart rate a workout went, as far as the log knows", async () => {
+    rememberTrainingPrefs(h, { distanceUnit: "km" }); const add = (id: string, start: string, row: Record<string, unknown>) => { const made = watch(id, start, 30, "endurance"); Object.assign(db.tables.health_workouts.find((w) => w.id === made)!, row); };
+    add("r-1", "2027-03-09T15:00:00Z", { title: "Easy run", distance_m: 5000, avg_hr_bpm: 148.4 }); add("r-2", "2027-03-08T15:00:00Z", { distance_m: 6000 }); add("r-3", "2027-03-07T15:00:00Z", { title: "Dog walk", distance_m: 2000 });
+    await openTrain(); const list = await history(); await list.findByText("5 km · 6:00 per km · 148 bpm on average");
+    expect([/Mar 9/, /Mar 8/, /Mar 7/].map((day) => list.getByText(day).textContent)).toEqual(["From Apple Health, Tue, Mar 9, 10:00 AM 5 km · 6:00 per km · 148 bpm on average",
+      "From Apple Health, Mon, Mar 8, 10:00 AM 6 km · 12 km/h", "From Apple Health, Sun, Mar 7, 10:00 AM 2 km"]);
+  });
+  it("a run imported from a file ticks off the run of its day at once, and stands in the history", async () => {
+    writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan("2027-03-07", "run", null))); const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (to: RequestInfo | URL, init?: RequestInit) => { // What `save_workout_track` writes for a route of the recorder.
+      if (String(to) !== "/api/training/tracks") return real(to, init); if (init?.method !== "POST") return Response.json({ tracks: [] });
+      const track = JSON.parse(String(init.body)) as Track, summary = trackSummary(track, "0d5c7c1e-3a0b-4b8e-9d55-6a1f0f3f7b10"); expect(track.source).toBe("recorder");
+      db.insert("health_workouts", USER_ID, { user_id: USER_ID, id: summary.workoutId, source_id: null, request_id: `workout-track:${track.id}`, modality: "endurance", title: track.sport === "run" ? "Run" : "Ride",
+        start_time: track.start, end_time: track.end, tz: track.tz, distance_m: summary.distanceM }); return Response.json({ summary });
+    }) as typeof fetch);
+    await openTrain(); await said("Tue, 9, Steady run, missed"); await openRow("Runs and rides"); await tap("Private routes"); await button("Import route file");
+    const points = Array.from({ length: 181 }, (_, i) => `<trkpt lat="0.5" lon="${0.5 + i * 30 / 111_194.93}"><time>${new Date(Date.UTC(2027, 2, 9, 12, 0, i * 10)).toISOString()}</time></trkpt>`).join("");
+    fireEvent.change(screen.getByLabelText("Route file"), { target: { files: [new File([`<gpx><trk><type>running</type><trkseg>${points}</trkseg></trk></gpx>`], "run.gpx")] } });
+    await screen.findByRole("heading", { name: "Preview route" }); await tap("Save"); await sees("Run route saved.");
+    fireEvent.click(await said("Tue, 9, Steady run, done")); const card = await day("Tue 9, Steady run"); expect(card.textContent).toContain("30 min"); expect(card.textContent).toContain("Added by you");
+    const list = await history(); expect(list.getByText("Added by you, Tue, Mar 9, 7:00 AM")).toBeTruthy(); expect(list.getAllByRole("listitem")).toHaveLength(1);
   });
   it("a session of Train and the watch's record of it are one workout", async () => {
     program(); await openTrain(); await tap("Start Lower A"); await button("Finish lift"); await wait(40); watch("w-2", "2027-03-10T18:00:00Z", 42); await tap("Finish lift"); await tap("Finish"); await tap("Done");
