@@ -8,7 +8,7 @@ import { currentPrefStatus, isLatestFoodMembershipIntent, raiseFoodMembershipInt
   reserveFoodMembershipIntent, saveFoodNoteForRef, setFoodMembership } from "@/lib/foods/prefs-client";
 import { getFoods, setFoodNote, setFoodStatus } from "@/lib/store";
 import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
-import { confirmMealComponentRole } from "@/lib/coach/role-advice";
+import { confirmMealComponentRole } from "@/lib/coach/role-confirm";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { todayIso } from "@/lib/settings/date";
 
