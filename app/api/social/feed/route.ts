@@ -1,4 +1,5 @@
 import { assertSocialProfileReady, requireAdultSocialUser } from "@/lib/server/social-auth";
+import { readClubPage } from "@/lib/server/social-clubs";
 import { isPostList, listMarkedPosts, listPostsOf } from "@/lib/server/social-lists";
 import { withRuleChecks } from "@/lib/server/social-rule-check";
 import { listFeedPosts } from "@/lib/server/social-store";
@@ -27,6 +28,8 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
     ({ ...page, items: await withRuleChecks(social.client, social.userId, page.items) });
   const author = clean(sp.get("author"), 40);
   if (author) return checked(await listPostsOf(social.admin, social.publicProfileId, author, { cursor, limit }));
+  const club = clean(sp.get("club"), 48)?.toLowerCase();
+  if (club) return checked(await readClubPage(social.admin, social.publicProfileId, club, { cursor, limit }, social.userId));
   const list = sp.get("list");
   if (list !== null) {
     if (!isPostList(list)) throw new HttpError(400, "invalid_list", "list must be saved, liked, or hidden.");

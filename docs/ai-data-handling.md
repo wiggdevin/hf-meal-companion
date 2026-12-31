@@ -181,7 +181,7 @@ shop itself; there the shop's own terms apply. No order and no payment passes th
 
 The public `/privacy` page (`components/privacy/PrivacyNotice.tsx`), linked from Settings › Account, restates
 this file in plain words and lists every third-party processor (`PROCESSORS` in
-`components/settings/ProcessorsSection.tsx`); change both in the same PR as any change here.
+`components/settings/ProcessorsSection.tsx`), those that get no AI request included; change both in the same PR as any change here.
 
 Retention was checked on 2026-09-19 against TypeSafe's [privacy policy](https://typesafe.ai/legal/privacy-policy),
 last updated 2025-11-19. The page says TypeSafe collects API prompts and other input, does not train
@@ -409,10 +409,9 @@ OpenRouter answered 44 of 46 coach calls (96 %, p50 2.4 s).
   pair (`gemini-3.8-flash`, then `gemini-3.6-flash`) with the rest of the budget. A reply our
   schema refuses, or the spend cap, does not fall back. Without the key or the attestation,
   capture is the Gemini pair exactly as before.
-- **What stays on Gemini:** `voiceToItems` and `coach-transcribe` (audio — the OpenRouter
-  transport here sends text and images only). They still need the Gemini attestation pair above.
-  `coach-transcribe` retries a provider failure once on the capture lane's Gemini backup pin;
-  there is no pinned OpenRouter audio model. Both calls share the server's 7.5 s budget.
+- **What goes to Gemini first:** `voiceToItems` and `coach-transcribe` (audio). They still need the
+  Gemini attestation pair above. When Gemini fails and OpenRouter is configured and attested, the
+  voice note goes to the pinned OpenRouter voice model (`captureVoiceOpenRouterModel`) as the last try.
 - **Ledger:** the OpenRouter row records the Gemini payload's input hash, the same hash both
   providers log.
 - **Repeat guard (audit 2026-12-08 L4-1):** `lib/server/capture-claim.ts` claims each input hash

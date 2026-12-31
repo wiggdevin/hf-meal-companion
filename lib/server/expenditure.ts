@@ -63,11 +63,15 @@ export async function upsertEstimate(admin: SupabaseClient, userId: string, loca
   if (error) throw error;
   return String(data);
 }
+/** One value for each day up to the newest estimate, so that a place in the list is a date: a night without an estimate is a gap. */
 export async function weightTrendSeries(client: SupabaseClient, userId: string): Promise<(number | null)[]> {
   const { data, error } = await client.from("expenditure_estimates").select("local_date, weight_trend_kg")
     .eq("user_id", userId).order("local_date", { ascending: false }).limit(WEIGHT_TREND_SERIES_DAYS);
   if (error) throw error;
-  return (data ?? []).map((r: Record<string, unknown>) => numOrNull(r.weight_trend_kg)).reverse();
+  const kg = new Map((data ?? []).map((r: Record<string, unknown>) => [toDayNumber(String(r.local_date).slice(0, 10)), numOrNull(r.weight_trend_kg)]));
+  if (!kg.size) return [];
+  const last = Math.max(...kg.keys()), first = Math.max(Math.min(...kg.keys()), last + 1 - WEIGHT_TREND_SERIES_DAYS);
+  return Array.from({ length: last - first + 1 }, (_, i) => kg.get(first + i) ?? null);
 }
 /** `readToday` dates an account that has no estimate yet. */
 export async function latestEstimate(client: SupabaseClient, userId: string,

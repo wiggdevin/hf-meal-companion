@@ -153,7 +153,9 @@ describe("skip_slot, restore_slot & shift_schedule", () => {
     const prior = { "meal-4": { baseMealId: "meal-3", components: [], followPlan: true, time: "17:15" } };
     fake.store = shiftStore(prior);
     const token = expectAppliedToken(await applyShiftSchedule(shiftAct("all", 30)), "shift_schedule");
-    fake.savePlanDay.mockClear(); await undoShiftSchedule(token);
+    const moved = fake.savePlanDay.mock.lastCall![1].itemOverrides; fake.savePlanDay.mockClear();
+    expect(await undoShiftSchedule(token), "nothing is moved here").toEqual({ already: true }); expect(fake.savePlanDay).not.toHaveBeenCalled();
+    fake.store = shiftStore(moved); await undoShiftSchedule(token);
     expect(fake.savePlanDay.mock.calls[0][1].itemOverrides).toEqual(prior);
     fake.savePlanDay.mockClear(); const opts = { owner: TEST_USER, rules: STAMP, tz: "UTC" };
     const first = await applyCoachAction(shiftAct("remaining", 30, "same-id"), opts);
