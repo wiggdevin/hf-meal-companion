@@ -5,6 +5,7 @@ import { accountDay, isoDateIn } from "@/lib/server/account-day";
 import { recomputeFlexChips, FLEX_METRICS } from "@/lib/server/flex-chips";
 import { ADULT_REQUIRED_MESSAGE, SOCIAL_OPT_IN_REQUIRED_MESSAGE, readAccountAgeSignals, readSocialAccount,
   type SocialAccountRow } from "@/lib/server/social-auth";
+import { hideCounts } from "@/lib/server/social-challenges";
 import { countOpenReports, isSocialReviewer } from "@/lib/server/social-review";
 import { createOptInCache, hydrateProfiles, moderateAndAuditText, signSocialMediaUrl } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
@@ -178,6 +179,7 @@ export const PUT = (req: Request): Promise<Response> => socialRun(async () => {
     // Returners opt in last so a failed profile save never exposes them; re-check against concurrent leave.
     const cur = await readSocialAccount(client, userId);
     if (cur?.updated_at !== account.updated_at || cur.social_opted_in !== account.social_opted_in) throw changed();
+    if (!account.social_opted_in) await hideCounts(admin, publicProfileId);
     await saveProfile(); await saveAccount();
   } else { await saveAccount(); await saveProfile(); }
   if (input.consents) {
