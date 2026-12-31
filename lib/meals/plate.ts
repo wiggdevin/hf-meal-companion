@@ -5,6 +5,7 @@ import { cuisineFactor, type CuisineRanking } from "@/lib/meals/cuisine";
 import type { Occasion } from "@/lib/meals/occasion";
 import { byCode, carriesPart, displayName, foodKey, mealFamily, partsOf, proteinKind, unitBand, type Part } from "@/lib/meals/parts";
 import { generationPool, poolAnchors } from "@/lib/meals/pool";
+import { plateName } from "@/lib/meals/plate-name";
 import { hasTasteValues, tasteMultiplier, tasteZ, type TasteValues } from "@/lib/meals/preference";
 import { fitsTarget, macroFit, proteinFit, shapeFit, sizePlate, totalOf, type PlateRow, type SizedRow } from "@/lib/meals/size";
 import type { MealEvidence } from "@/lib/meals/snapshot";
@@ -44,8 +45,6 @@ const DRY_UNDER = 0.45, DRY = 0.85;
 /** Tofu and tempeh step back for a person who eats meat, unless their own meals, marks or cuisine say otherwise. */
 const MEAT: ReadonlySet<string> = new Set(["poultry", "beef", "pork", "lamb"]), BESIDE_MEAT = 0.75;
 const SIDE_PARTS: readonly Part[] = ["starch", "fruit", "veg", "fat", "protein"];
-const LEAD_WITH_FRUIT = new Set(["greek yogurt", "cottage cheese", "protein shake"]);
-const COOKING_FAT = /\b(?:oil|butter|ghee|lard)\b/i;
 const POOL_IDS = new Map<string, number>(), SIDE_ORDER = new Map<string, { at: number; score: number }[]>();
 const rotate = <T>(items: readonly T[], by: number): T[] => {
   if (!items.length) return [];
@@ -68,7 +67,6 @@ function byKind(foods: readonly Food[]): Food[] {
   const nth = foods.map((food) => { const kind = proteinKind(food), n = seen.get(kind) ?? 0; seen.set(kind, n + 1); return n; });
   return foods.map((food, i) => ({ food, i })).sort((a, b) => nth[a.i] - nth[b.i] || a.i - b.i).map((r) => r.food);
 }
-const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 function poolId(foods: readonly Food[]): number {
   const sig = foods.map((f) => f.name).join("\u0001");
   let id = POOL_IDS.get(sig);
@@ -106,22 +104,6 @@ function sideCandidates(anchor: Food | null, pools: PartPools, part: Part, templ
   const top = scored.filter((r) => r.score >= scored[0].score - SIDE_BAND);
   const first = rotate(top, turn(day + part.length, top.length)).slice(0, limit).map((r, i) => ({ ...r, worth: scored[0].score * (1 - SIDE_SPREAD * (i / top.length)) }));
   return [...first, ...scored.slice(top.length)].slice(0, limit);
-}
-
-function plateName(rows: readonly PlateRow[], template: TemplateKey): string {
-  const anchor = rows.find((r) => r.part === "anchor");
-  const family = anchor ? mealFamily(anchor.food.name)?.key ?? "" : "";
-  const order: Part[] = template !== "main" && LEAD_WITH_FRUIT.has(family) ? ["fruit", "starch", "veg", "protein"] : ["starch", "fruit", "veg", "protein"];
-  const named = rows.filter((r) => r.part !== "anchor" && r.part !== "fat").sort((a, b) => order.indexOf(a.part) - order.indexOf(b.part)).slice(0, 2);
-  const fat = rows.find((r) => r.part === "fat" && !COOKING_FAT.test(r.food.name));
-  if (named.length < 2 && fat) named.push(fat);
-  const lead = anchor ?? named.shift();
-  if (!lead) return "Meal";
-  const second = named.findIndex((r) => r.part === "protein");
-  const partner = second >= 0 ? named.splice(second, 1)[0] : null;
-  const words = named.map((r) => lowerFirst(displayName(r.food.name)));
-  const head = partner ? `${displayName(lead.food.name)} and ${lowerFirst(displayName(partner.food.name))}` : displayName(lead.food.name);
-  return words.length ? `${head} with ${words.length === 1 ? words[0] : `${words[0]} and ${words[1]}`}` : head;
 }
 
 const combinations = (options: readonly (Candidate | null)[][]) =>

@@ -56,10 +56,10 @@ describe("plates, O1 regressions, cuisines and schedule", () => {
     }],
     ["names plate after dish with second protein", () => {
       for (const { plate } of day().plates) {
-        expect(plate.name).toMatch(/^[A-Z][\w ]+( and [a-z][\w ]+)?( with [a-z][\w ]+( and [a-z][\w ]+)?)?$/);
+        expect(plate.name).toMatch(/^[A-Z][\w ]+( and (Greek|[a-z])[\w ]+)?( with (Greek|[a-z])[\w ]+( and (Greek|[a-z])[\w ]+)?)?$/);
       }
       expect(m("breakfast", eats(F.yogurt, F.blueberries, F.oats, F.almonds), BREAKFAST).plates[0].name)
-        .toBe("Greek yogurt with blueberries and oats");
+        .toBe("Yogurt oatmeal bowl with blueberries and almonds");
     }],
     ["keeps template, pairs and bands across occasions/targets", () => {
       for (const clock of ["07:30", "12:30", "15:30", "19:00", "02:00"]) {

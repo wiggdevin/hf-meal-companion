@@ -47,8 +47,8 @@ describe("account meal layout generation", () => {
         quinoa: makeFood("Quinoa", { role: "carb", unit: "cup", perUnit: { protein: 8, carbs: 39, fat: 4 } }),
         oil: makeFood("Avocado oil", { role: "fat", unit: "tbsp", perUnit: { protein: 0, carbs: 0, fat: 14 } }) };
       const [{ meal }] = layoutMealsForDay("2026-09-29", [{ id: "meal-1", target: { kcal: 360, protein: 20, carbs: 12, fat: 12 } }], foods);
-      const words = meal.name.replace(/^Lentils/, "").split(/ with | and /).filter(Boolean);
-      expect([meal.components.every((p) => p.qty > 0), meal.name.startsWith("Lentils"),
+      const words = meal.name.replace(/ bowl$/, "").split(/ with | and /);
+      expect([meal.components.every((p) => p.qty > 0), /^Lentils?\b/.test(meal.name),
         words.every((w) => meal.components.some((p) => p.name.toLowerCase().startsWith(w.toLowerCase())))]).toEqual([true, true, true]); }],
     ["drops a previously selected Eat when server eligibility revokes it", () => {
       const s = setup(); expect(dayOf(s).slots.every((sl) => sl.meal)).toBe(true);
