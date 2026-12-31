@@ -4,6 +4,7 @@
  */
 import { claimsListMark, withoutListMarkMirrors } from "@/lib/coach/list-mark-confirmation";
 import { claimsAction, type CoachAction } from "@/lib/coach/actions";
+import { withoutRename } from "@/lib/coach/actions/change-shopping-list";
 import { waitingText } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
@@ -108,15 +109,17 @@ export async function modelReply(
       const failed = new Set(verdict.failing.map((f) => normNameKey(f.name)));
       const blocked = (name: string) => !verdict.complete || failed.has(normNameKey(name));
       named = named.filter((card) => !blocked(card.name));
+      const dropped = shoppingItemNames(actions.filter((a) => a.kind === "add_to_shopping_list")).filter(blocked);
+      const kept = actions.flatMap((a) => (a.kind === "change_shopping_list" ? a.lines.flatMap((l) => (l.rename && blocked(l.rename) ? [`${l.name} to ${l.rename}`] : [])) : []));
       actions = actions.flatMap((a): typeof actions => {
+        if (a.kind === "change_shopping_list") { const lines = a.lines.flatMap((l) => (l.rename && blocked(l.rename) ? withoutRename(l) : [l])); return lines.length ? [{ ...a, lines }] : []; }
         if (a.kind !== "add_to_shopping_list") return [a];
         const names = a.names.filter((n) => !blocked(n));
         return names.length ? [{ ...a, names }] : [];
       });
-      const dropped = items.filter(blocked);
-      if (dropped.length) {
-        shoppingNotice = `I did not add ${dropped.join(", ")} to your shopping list: I could not confirm ${dropped.length === 1 ? "it fits" : "they fit"} your food rules.`;
-      }
+      const unsure = (n: number) => `I could not confirm ${n === 1 ? "it fits" : "they fit"} your food rules.`;
+      shoppingNotice = [...(dropped.length ? [`I did not add ${dropped.join(", ")} to your shopping list: ${unsure(dropped.length)}`] : []),
+        ...(kept.length ? [`I did not rename ${kept.join(" or ")}: ${unsure(kept.length)}`] : [])].join(" ") || null;
     }
   }
 
