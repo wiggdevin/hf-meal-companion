@@ -73,7 +73,7 @@ describe("applyLogEntry policy & partial-recipe checks", () => {
   });
 
   it("marks normalized base prefs when facets unavailable and fails safe on settings errors or non-array flags", async () => {
-    const db = (fail = false, flags: unknown = ["no_soy", "not-a-real-flag"]) => makeClient(catRows({}, ["soy"]), {
+    const db = (fail = false, flags: unknown = ["no_soy"]) => makeClient(catRows({}, ["soy"]), {
       settings: () => fail ? { data: null, error: { message: "boom" } } : { data: { diet_prefs: { flags } }, error: null },
     }).client;
     expect(await applyLogEntry(db(), "user-1", req(467)))
@@ -83,6 +83,20 @@ describe("applyLogEntry policy & partial-recipe checks", () => {
       { path: "items.0", message: "unverified:profile_rules:Your account's food rules could not be checked." },
     ] });
     expect(JSON.stringify(await applyLogEntry(db(false, "halal"), "user-1", req(467) as never))).toContain("unverified:food_rules");
+  });
+
+  it.each<[string, unknown, boolean]>([
+    ["an unknown name", { flags: ["no_soy", "not-a-real-flag"] }, true], ["a value that is no name", { flags: ["no_soy", 3] }, true],
+    ["only an unknown name", { flags: ["not-a-real-flag"] }, false], ["no list", { flags: null }, false],
+    ["text for the whole diet", "no_soy", false], ["a list for the whole diet", ["no_soy"], false],
+  ])("logs the food, says that a rule was not checked and keeps the rules it can read, with %s stored", async (_kind, diet_prefs, blocks) => {
+    const { client, rpc } = makeClient(catRows({}, ["soy"]), { settings: () => ({ data: { diet_prefs }, error: null }) });
+    const out = await applyLogEntry(client, "user-1", req(467)) as { status: string; flagged?: { message: string }[] };
+    const marks = (out.flagged ?? []).map((f) => f.message);
+    expect(out.status).toBe("ok");
+    expect(rpc).toHaveBeenCalledWith("apply_sync_op", expect.anything());
+    expect(marks).toContain("unverified:food_rules:Your food rules could not be checked.");
+    expect(marks.includes("blocked:allergen:soy")).toBe(blocks);
   });
 
   it("marks partly measured saved recipes, prefers recorded flags, and handles read failures", async () => {

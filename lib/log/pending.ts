@@ -2,6 +2,7 @@
 import { AccountChanged, type AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
 import type { LoggedFood } from "@/lib/types";
+import { readSpare, SPARE_DELETES, writeSpare } from "@/lib/log/spare-marks";
 import { underBoundedLock } from "@/lib/log/web-lock";
 import { getMeta, putMeta } from "@/lib/sync/idb";
 import { BACKOFF_MS, FREE_ATTEMPTS, MAX_ATTEMPTS, MAX_UNCONFIRMED, type PendingLogEntry, type PendingState } from "@/lib/log/pending-types";
@@ -11,15 +12,26 @@ export { BACKOFF_MS, FREE_ATTEMPTS, MAX_ATTEMPTS, MAX_UNCONFIRMED, type PendingL
 
 export const announceLog = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(LOG_QUEUED_EVENT)); };
 
+const spareDeletes = (h: AccountHandle) => readSpare<PendingLogEntry>(h, SPARE_DELETES);
 export async function readPendingOrNull(h: AccountHandle): Promise<PendingLogEntry[] | null> {
-  try { const s = await getMeta(h, PENDING_LOG_KEY); return Array.isArray(s) ? (s as PendingLogEntry[]) : []; }
-  catch (e) { if (e instanceof AccountChanged) throw e; return null; }
+  try {
+    const s = await getMeta(h, PENDING_LOG_KEY), list = Array.isArray(s) ? (s as PendingLogEntry[]) : [], deletes = spareDeletes(h);
+    return [...list.filter((r) => !(r.entryId in deletes)), ...Object.values(deletes)];
+  } catch (e) { if (e instanceof AccountChanged) throw e; return null; }
 }
-export const readPending = async (h: AccountHandle) => (await readPendingOrNull(h)) ?? [];
+export const readPending = async (h: AccountHandle) => (await readPendingOrNull(h)) ?? Object.values(spareDeletes(h));
 
 async function writePending(h: AccountHandle, list: PendingLogEntry[]): Promise<boolean> {
-  try { await putMeta(h, PENDING_LOG_KEY, list); return true; }
-  catch (e) { if (e instanceof AccountChanged) throw e; console.warn("Could not record which entries are still settling."); return false; }
+  try { await putMeta(h, PENDING_LOG_KEY, list); }
+  catch (e) {
+    if (e instanceof AccountChanged) throw e;
+    console.warn("Could not record which entries are still settling.");
+    // A delete that is forgotten brings the meal back, so it is kept where there is room, until this list can be written again.
+    writeSpare(h, SPARE_DELETES, Object.fromEntries(list.filter((r) => r.state === "deleted").map((r) => [r.entryId, r])));
+    return false;
+  }
+  writeSpare(h, SPARE_DELETES, {});
+  return true;
 }
 
 let chain: Promise<unknown> = Promise.resolve();
@@ -78,7 +90,7 @@ export const markDeleted = (h: AccountHandle, entryId: string, about: { userId?:
     confirmed: held?.confirmed ?? about.confirmed ?? false, baseRev: held?.baseRev ?? 0,
     ...(held?.durable === false ? { durable: false } : {}), ...(held?.localDate ? { localDate: held.localDate } : {}),
     ...(about.expectRev !== undefined ? { expectRev: about.expectRev } : {}),
-    attempts: held?.attempts ?? 0, nextAttemptAt: 0, markedAt: held?.markedAt ?? new Date().toISOString(),
+    attempts: held?.attempts ?? 0, nextAttemptAt: 0, markedAt: held?.state === "deleted" ? held.markedAt : new Date().toISOString(),
   }));
 
 export const confirmEntry = (h: AccountHandle, entryId: string) =>
@@ -127,6 +139,10 @@ export async function countAttempt(h: AccountHandle, entryId: string, now: numbe
   }));
   return capped;
 }
+
+/** "Sync now": what waits for its next try is due, and what gave up with something still to send gets new tries. */
+export const releasePending = (h: AccountHandle) => mutate(h, (list) => list.map((r) => r.state === "stale" && r.request === undefined ? r
+  : { ...r, state: r.state === "stale" ? "needs_reconcile" : r.state, attempts: 0, nextAttemptAt: 0 }), true);
 
 export async function claimForUser(h: AccountHandle, userId: string): Promise<PendingLogEntry[]> {
   const list = await readPending(h);

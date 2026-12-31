@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Food } from "@/lib/foods";
 import { planMealsForDay } from "@/lib/foods/layout-plan";
+import { STARTERS, starterFood } from "@/lib/foods/starter";
 import { planDay, type DaySlot, type QuickRanking } from "@/lib/meals/day";
 import { foodKey } from "@/lib/meals/parts";
 import { rankPlates, type FocusRanking, type Plate, type PlateInput } from "@/lib/meals/plate";
@@ -22,6 +23,16 @@ const MIXED = eats(F.eggs, F.yogurt, F.oats, F.toast, F.tuna, F.chicken, F.tofu,
   F.broccoli, F.oliveOil, F.bread, F.tomato, F.lentils);
 const DATES = datesFrom("2026-10-01", 30);
 describe("A061 quick meals, W102 shortage copy, and W11 shopping focus", () => {
+  it("leaves a day alone when all its meals are quick already", () => {
+    const few = ["tofu-firm", "egg-whole-large", "greek-yogurt-plain-nonfat", "white-bread", "green-beans-cooked", "edamame-cooked", "banana", "blueberries", "almonds"];
+    const pool = Object.fromEntries(STARTERS.filter((s) => few.includes(s.id)).map((s) => [s.id, starterFood(s.id, "eats")]));
+    expect(Object.keys(pool)).toHaveLength(few.length);
+    const names = (day: ReturnType<typeof planDay>) => day.plates.map(({ plate }) => plate.name);
+    const quickAlready = datesFrom("2027-01-01", 60).filter((d) => planDay(d, SLOTS, pool).plates.every(({ plate }) => quickFit(plate)));
+    expect(quickAlready.length).toBeGreaterThan(10);
+    for (const d of quickAlready) expect(names(quickDay(d, SLOTS, pool)), d).toEqual(names(planDay(d, SLOTS, pool)));
+  });
+
   it("picks quick fitting plates, preserves protein/pool/byte-identity, and keys planMealsForDay memo", () => {
     const pool = new Set(Object.keys(MIXED)); let swapped = 0;
     for (const d of DATES) {
@@ -77,8 +88,9 @@ describe("A061 quick meals, W102 shortage copy, and W11 shopping focus", () => {
     }
     const one: DaySlot[] = [{ id: "meal-2", target: MAIN, clock: "12:30" }];
     const tunaP = eats(F.tuna, F.rice, F.bread, F.broccoli, F.oliveOil);
-    const p1 = planDay("2026-10-01", one, tunaP).plates[0].plate, q1 = quickDay("2026-10-01", one, tunaP).plates[0].plate;
-    expect([quickFit(p1), rankPlates({ date: "2026-10-01", slot: "meal-2", occasion: p1.occasion, target: MAIN,
+    const slowDate = DATES.find((d) => !quickFit(planDay(d, one, tunaP).plates[0].plate))!;
+    const p1 = planDay(slowDate, one, tunaP).plates[0].plate, q1 = quickDay(slowDate, one, tunaP).plates[0].plate;
+    expect([quickFit(p1), rankPlates({ date: slowDate, slot: "meal-2", occasion: p1.occasion, target: MAIN,
       foods: Object.values(tunaP) }).plates.some(quickFit), q1.anchorKey, quickFit(q1)]).toEqual([false, true, p1.anchorKey, true]);
     const trio: DaySlot[] = ["12:30", "17:00", "19:00"].map((c, i) => ({ id: `meal-${i + 2}` as SlotId, target: MAIN, clock: c }));
     const trioF = eats(F.chicken, F.lentils, F.tuna, F.rice, F.bread, F.broccoli, F.oliveOil);

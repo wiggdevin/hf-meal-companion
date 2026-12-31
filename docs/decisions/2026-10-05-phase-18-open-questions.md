@@ -7,7 +7,7 @@ Nothing here replaces a review that names a human reviewer.
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Launch geography | Apply the U.S. prior only to accounts that chose the U.S. Every other account gets the neutral prior. No state or region question. |
+| 1 | Launch geography | Apply the U.S. prior only to accounts that chose the U.S. Every other account gets the neutral prior. No state or region question. (Changed on 2026-12-31 for accounts with no country: `docs/decisions/2026-12-31-no-country-us-prior.md`.) |
 | 2 | Third-party data rights | Ship without FlavorGraph. Add UK Biobank liking aggregates only after their reuse terms are confirmed; until then the `like` term is absent. Never use FlavorDB, FooDB, Recipe1M+, RecipeNLG, Instacart, Kilts NielsenIQ or Food.com. |
 | 3 | Universe and cuisine-tier sign-off | **A human review is required.** W1 may merge its code, data and an automated GPT-6 Sol evidence receipt, because the universe is inert while the W2b open-world gate is shut. W1's acceptance 4 (a named human reviewer) stays open until the owner records the review. The gate does not open before then. v1 ships only the cuisines that pass the W1 matrix with reviewed tiers. |
 | 4 | Accounts with a stated condition | An account with a stated condition opens only after all three are true: a qualified clinical reviewer approves the condition wording, the owner approves the condition-pack wording (`CONDITION_PACKS_ENABLED` stays off until then), and the user confirms each condition in that reviewed wording. Until then the account stays closed. |

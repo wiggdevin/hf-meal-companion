@@ -76,7 +76,9 @@ Mac; in a cloud thread these rules replace it:
 - Run `pnpm lint`, `pnpm exec tsc --noEmit` and the targeted `vitest` specs locally. The full
   suite, the integration tests (local Supabase) and the build run in CI; read CI, don't rerun it all.
 - Never apply a migration, touch Vercel env, or call production Supabase. A PR that needs a
-  migration in production says so in its first line; a Mac session applies it.
+  migration in production says so in its first line; a Mac session applies it. If the migration
+  must come before the code, the PR **stays a draft with the label `no-autopickup`** even when CI is
+  green: the auto-merger takes every ready, green PR. Comment "READY FOR MIGRATION" instead.
 - Second opinion: before marking a non-trivial PR ready, have a Claude reviewer subagent check
   the diff (BLOCK/WARN/NIT) and fix the verified findings. Say in the PR that Sol did not review it.
 - Parallel threads: one thread per branch, never two threads on the same files. A new migration
@@ -110,6 +112,10 @@ Read the rows for the area you touch before you change it. Entry points:
 - Favored favors and never limits in an open food world: a Favored food ranks higher, and a plate
   still uses another admitted food when that makes the better day (`tests/meals/favored-never-limits.test.ts`).
 - A calorie change never moves the protein portion.
+- The daily plan varies: sides near the best take turns by date, the day's sides and kinds of protein
+  differ where the food list allows it, and a plate the day had already is the last choice (a day of quick
+  meals, or one that uses up chosen foods, may repeat one). `appeal` (`lib/meals/templates.ts`) lowers a plate nobody would want (oil on fruit, peanut butter on rice, dry
+  protein powder) and never removes it (`tests/meals/day-variety.test.ts`).
 - Any date renders a complete day; there is no start date and no end date.
 - Jev is never on the allergy path (Phase 18 W2a). Allergy decisions read deterministic evidence
   only: label or ingredient text, legacy tags, the food's name, stored non-Jev evidence, the
@@ -145,8 +151,9 @@ Read the rows for the area you touch before you change it. Entry points:
   (`lib/meals/preference.ts`) imports nothing beyond `lib/meals/occasion.ts`, reads only the
   soft-rule score (no hard rule, allergy or Avoid) and returns no verdict field; a taste dislike
   lowers rank and never excludes. With no taste values
-  (`pref-0`, closed food-world accounts) `rankPlates` and `planDay` are byte-identical to Phase 17
-  (`tests/meals/ranking-boundary.test.ts`, `tests/meals/pref2-baseline.test.ts`; formulas and
+  (`pref-0`, closed food-world accounts) `rankPlates` and `planDay` are the plain ranking and match
+  its committed 365-date golden; a change to the plain ranking regenerates the golden and says why in
+  its pull request (`docs/decisions/2026-12-31-daily-plan-variety.md`; `tests/meals/ranking-boundary.test.ts`, `tests/meals/pref2-baseline.test.ts`; formulas and
   monotonicity in `tests/meals/preference.test.ts`).
 
 - No NHANES microdata and no race or ethnicity input (Phase 18 W1b, ruling

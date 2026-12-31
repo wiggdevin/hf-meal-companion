@@ -30,7 +30,8 @@ const PORTS: SavePorts = { create: createShoppingPeriod, add: addManualShoppingL
 const lost = (cause: unknown) => cause instanceof AccountChanged || cause instanceof AccountNotBound;
 
 export async function saveWeek({ account, job, draft, picks, storePlaceId, onProgress, ports = PORTS }: {
-  account: AccountHandle; job: SaveJob; draft: ShoppingDraft; picks: readonly WeekPick[]; storePlaceId: string | null;
+  /** `draft`: the list to make when the job has none yet. */
+  account: AccountHandle; job: SaveJob; draft: ShoppingDraft | null; picks: readonly WeekPick[]; storePlaceId: string | null;
   onProgress?: (saved: number) => void; ports?: SavePorts;
 }): Promise<{ periodId: string; failed: WeekPick[]; block: SaveBlock }> {
   // The server refuses one request id for two different writes, so an id goes with everything the write says.
@@ -39,7 +40,8 @@ export async function saveWeek({ account, job, draft, picks, storePlaceId, onPro
     job.ids.set(key, id);
     return id;
   };
-  const periodId = job.periodId ?? (await ports.create(draft, idFor(draft), account)).id;
+  if (!job.periodId && !draft) throw new Error("There is no list to put these foods on.");
+  const periodId = job.periodId ?? (await ports.create(draft!, idFor(draft), account)).id;
   job.periodId = periodId;
   assertCurrent(account);
   const queue = picks.filter((p) => !job.done.has(p.name)), failed: WeekPick[] = [];
