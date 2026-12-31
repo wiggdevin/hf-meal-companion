@@ -53,9 +53,9 @@ describe("editing a post from its card", () => {
     await screen.findByText("Edited");
     await waitFor(() => expect(sheet()).toBeNull());
     expect(sent).toEqual([{
-      url: "/api/social/posts/mine", caption: "Rice for four", tribe: "salty", city: "Los Angeles", tags: ["dinner", "prep"], mealCostCents: 120,
-      // The title came from the caption, so it follows it. The salt never had grams, and still has none.
+      // Only what changed. The title came from the caption, so it follows it. The salt never had grams, and still has none.
       recipePayload: { ...MINE.recipePayload, title: "Rice for four", carbsG: null, fatG: null, ingredients: [{ name: "Rice", grams: 400 }, { name: "Salt", grams: null }] },
+      url: "/api/social/posts/mine", caption: "Rice for four",
     }]);
     // The food rule mark belonged to the old text.
     expect(screen.queryByText("Breaks your food rules: Rice.")).toBeNull();
@@ -67,7 +67,31 @@ describe("editing a post from its card", () => {
     expect(field("Recipe title").value).toBe("Grandma's rice");
     caption("Rice for four");
     save();
-    await waitFor(() => expect(sent).toMatchObject([{ recipePayload: { title: "Grandma's rice" } }]));
+    await waitFor(() => expect(sent).toEqual([{ url: "/api/social/posts/mine", caption: "Rice for four" }]));
+  });
+
+  it("sends nothing when nothing changed", async () => {
+    const sent = await openEditor(MINE, () => Response.json({ post: EDITED }));
+    save();
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(sent).toEqual([]);
+  });
+
+  it("keeps what the form cannot show, and takes a new name for an ingredient without grams", async () => {
+    const recipe = { ...MINE.recipePayload!, title: "Grandma's rice", ingredients: [{ name: "Rcie" }, { name: "Flour", grams: 33.35 }], steps: ["Step 2", "1. Rinse"] };
+    const sent = await openEditor({ ...MINE, recipePayload: recipe }, () => Response.json({ post: EDITED }));
+    fireEvent.change(field("Tags (comma separated)"), { target: { value: "dinner" } });
+    fireEvent.change(field("Ingredient 1"), { target: { value: "Rice" } });
+    save();
+    await waitFor(() => expect(sent).toMatchObject([{ tags: ["dinner"], recipePayload: { ingredients: [{ name: "Rice", grams: null }, { name: "Flour", grams: 33.35 }] } }]));
+  });
+
+  it("keeps the likes of the post", async () => {
+    await openEditor({ ...MINE, likeCount: 7, viewerLiked: true }, () => Response.json({ post: { ...EDITED, likeCount: 0, viewerLiked: false } }));
+    caption("Rice for four");
+    save();
+    await screen.findByText("Edited");
+    expect(within(document.getElementById("post-mine")!).getByRole("button", { name: /like/i }).textContent).toContain("7");
   });
 
   it("says why a text was refused, and leaves the post as it was", async () => {

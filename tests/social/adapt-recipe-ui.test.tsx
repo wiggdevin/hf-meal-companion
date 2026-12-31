@@ -140,7 +140,7 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
 
     fireEvent.click(saveBtn);
     await within(dialog).findByText(/Your food rules changed/);
-    fireEvent.click(await within(dialog).findByRole("button", { name: /Re-check/i }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: /Check again/i }));
     await waitFor(() => {
       expect(fetchSpy.mock.calls.filter(([u, i]) => String(u) === adaptUrl && (i?.method ?? "GET").toUpperCase() === "GET").length).toBeGreaterThanOrEqual(2);
     });

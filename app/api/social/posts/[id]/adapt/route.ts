@@ -14,6 +14,7 @@ const adaptSaveSchema = z.object({
     z.object({ seq, action: z.literal("replace"), foodRefId: z.string().trim().min(1).max(128) }).strict(),
     z.object({ seq, action: z.literal("omit") }).strict(),
   ])).max(100).refine((rows) => new Set(rows.map((r) => r.seq)).size === rows.length, "Each ingredient may only have one choice."),
+  recipeKey: z.string().max(64).optional(),
 }).strict();
 
 export const GET = (req: Request, ctx: IdContext): Promise<Response> => socialRun(async () => {

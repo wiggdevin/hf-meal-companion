@@ -6,8 +6,9 @@ import { useIsPresent } from "motion/react";
 import Sheet from "@/components/Sheet";
 import { TribeChips } from "@/components/social/CommunityOptInCard";
 import { uploadMediaToSignedUrl } from "@/components/social/media-upload";
-import { createSocialPost, editSocialPost, extractVideoFrames, qualityOrErrMsg, requestUploadUrl } from "@/components/social/social-client";
-import { keepUnfinished, POST_KINDS, readUnfinished, sendUnfinished } from "@/components/social/unfinished-post";
+import { createSocialPost, editSocialPost, extractVideoFrames, qualityOrErrMsg, requestUploadUrl, SocialApiError,
+  type PostText } from "@/components/social/social-client";
+import { forgetSent, keepUnfinished, POST_KINDS, readUnfinished, sendUnfinished } from "@/components/social/unfinished-post";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Disclosure from "@/components/ui/Disclosure";
@@ -38,9 +39,10 @@ const BLANK: FormVals = {
   city: "", tags: "", cost: "", caption: "", recipeTitle: "", kcal: "", proteinG: "", carbsG: "", fatG: "",
   servings: "", steps: "", creditName: "", creditUrl: "",
 };
-const BLANK_INGS = [{ name: "", grams: "" }];
-const withIds = (rows: readonly { name: string; grams: string }[]) =>
-  (rows.length ? rows : BLANK_INGS).map(({ name, grams }, i) => ({ id: i + 1, name, grams }));
+/** `was` is the amount of a published ingredient. It can be missing or have more digits than the form takes, and stays until someone types another. */
+type IngRow = { id: number; name: string; grams: string; was?: { grams: number | null } };
+const BLANK_INGS: readonly Omit<IngRow, "id">[] = [{ name: "", grams: "" }];
+const withIds = (rows: readonly Omit<IngRow, "id">[]): IngRow[] => (rows.length ? rows : BLANK_INGS).map((r, i) => ({ ...r, id: i + 1 }));
 const titleFrom = (caption: string) => caption.slice(0, 120).trim();
 /** A published post as the form shows it. */
 function valsOf({ recipePayload: r, ...p }: SocialPostView): FormVals {
@@ -52,6 +54,55 @@ function valsOf({ recipePayload: r, ...p }: SocialPostView): FormVals {
     servings: numText(r?.servings), steps: (r?.steps ?? []).map((s) => s.replace(/\s+/g, " ")).join("\n"),
     creditName: r?.credit?.name ?? "", creditUrl: r?.credit?.url ?? "",
   };
+}
+const parseIngs = (rows: readonly IngRow[]) => rows.map(({ name: typed, grams: text, was }) => {
+  const name = typed.trim(), asItWas = was !== undefined && text.trim() === numText(was.grams);
+  const grams = asItWas ? was.grams : text.trim() ? Number.parseFloat(text) : NaN;
+  const valid = name.length > 0 && (asItWas || (grams !== null && Number.isFinite(grams) && grams > 0 && grams <= MAX_GRAMS));
+  return { name, grams, valid, hasInput: name.length > 0 || text.trim().length > 0 };
+});
+/** What the form holds, as the server takes it, or what is wrong with it. */
+function readForm(kind: PostKind, tribe: Tribe, vals: FormVals, ings: readonly IngRow[]): { text: Required<PostText> } | { problem: string } {
+  const caption = vals.caption.trim(), rows = parseIngs(ings);
+  const ingredients = rows.filter((r) => r.valid).map(({ name, grams }) => ({ name, grams }));
+  if (!caption) return { problem: "Write a short caption before posting." };
+  if (rows.some((r) => r.hasInput && !r.valid) || (kind === "recipe" && !ingredients.length)) {
+    return { problem: "In the recipe, every ingredient needs a name and grams (up to 5000g). Finish or clear the row." };
+  }
+  if (MACROS.some(([k]) => Number(vals[k]) < 0 || Number(vals[k]) > (k === "kcal" ? 10000 : 1000))) {
+    return { problem: "In the recipe, calories go from 0 to 10000, and protein, carbs and fat from 0 to 1000 g." };
+  }
+  const servings = vals.servings.trim() ? Number(vals.servings) : 1, steps = stepsFromText(vals.steps);
+  if (!Number.isInteger(servings) || servings < 1 || servings > MAX_SERVINGS) {
+    return { problem: `In the recipe, the servings are a whole number from 1 to ${MAX_SERVINGS}.` };
+  }
+  if (steps.length > MAX_STEPS || steps.some((s) => s.length > MAX_STEP_CHARS)) {
+    return { problem: `In the recipe, there is room for ${MAX_STEPS} steps of ${MAX_STEP_CHARS} characters each.` };
+  }
+  const typedLink = vals.creditUrl.trim(), link = creditLink(/^[a-z][a-z0-9+.-]*:/i.test(typedLink) ? typedLink : `https://${typedLink}`);
+  if (typedLink && !link) return { problem: "In the recipe, the link has to be a web page that starts with https://, of 1000 characters at most." };
+  const creditName = vals.creditName.trim() || link?.site.slice(0, 80), cost = vals.cost.trim() ? Number.parseFloat(vals.cost) : NaN;
+  const hasRecipe = kind === "recipe" || vals.recipeTitle.trim().length > 0 || ingredients.length > 0
+    || steps.length > 0 || servings > 1 || Boolean(creditName) || MACROS.some(([k]) => vals[k]);
+  return { text: {
+    caption, tribe, city: vals.city.trim() || null, tags: vals.tags.split(",").map((p) => p.trim().replace(/^#/, "")).filter(Boolean),
+    mealCostCents: Number.isFinite(cost) && cost >= 0 ? Math.round(cost * 100) : null,
+    recipePayload: hasRecipe ? {
+      title: vals.recipeTitle.trim() || titleFrom(caption),
+      kcal: numOrNull(vals.kcal), proteinG: numOrNull(vals.proteinG), carbsG: numOrNull(vals.carbsG), fatG: numOrNull(vals.fatG),
+      ...(ingredients.length > 0 ? { ingredients } : {}),
+      ...(servings > 1 ? { servings } : {}), ...(steps.length > 0 ? { steps } : {}),
+      ...(creditName ? { credit: { name: creditName, url: link?.href ?? null } } : {}),
+    } : null,
+  } };
+}
+const ingsOf = (post: SocialPostView): IngRow[] => withIds((post.recipePayload?.ingredients ?? []).map((i) => (
+  { name: i.name, grams: numText(i.grams), was: { grams: i.grams ?? null } })));
+/** Only what the author changed. The rest stays on the server as it is, also when the form cannot show all of it. */
+function changesOf(post: SocialPostView, text: PostText): Partial<PostText> {
+  const before = readForm(post.kind, post.tribe, valsOf(post), ingsOf(post));
+  if (!("text" in before)) return text;
+  return Object.fromEntries(Object.entries(text).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before.text[k as keyof PostText])));
 }
 
 function useCameraRecorder(onDone: (file: File, sec: number) => void, onErr: (msg: string) => void) {
@@ -125,11 +176,11 @@ export default function PostComposerSheet({
 }) {
   const [account] = useState(currentAccountOrNull);
   const [kept, setKept] = useState(() => (editing ? null : readUnfinished(account)));
+  const [draftId] = useState(() => kept?.id ?? crypto.randomUUID());
   const [kind, setKind] = useState<PostKind>(editing?.kind ?? kept?.kind ?? "photo");
   const [tribe, setTribe] = useState<Tribe>(editing?.tribe ?? kept?.tribe ?? defaultTribe);
   const [vals, setVals] = useState<FormVals>(() => (editing ? valsOf(editing) : { ...BLANK, city: defaultCity, ...kept?.vals }));
-  const [ings, setIngs] = useState(() => withIds(editing
-    ? (editing.recipePayload?.ingredients ?? []).map((i) => ({ name: i.name, grams: numText(i.grams) })) : kept?.ings ?? []));
+  const [ings, setIngs] = useState(() => (editing ? ingsOf(editing) : withIds(kept?.ings ?? [])));
   const [mediaMode, setMediaMode] = useState<"upload" | "camera">("upload");
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -162,75 +213,37 @@ export default function PostComposerSheet({
 
   // What is typed stays on the phone until it is published. A photo or video is too large to keep.
   const keptRef = useRef(kept !== null);
-  const media = file !== null;
+  const media = file !== null || kept?.media === true;
   useEffect(() => {
     if (editing) return;
     const typed = Object.entries(vals).some(([k, v]) => v.trim() && !(k === "city" && v === defaultCity))
       || ings.some((r) => r.name.trim() || r.grams.trim());
-    if (typed) keepUnfinished(account, { kind, tribe, vals, ings: ings.map(({ name, grams }) => ({ name, grams })), media });
-    else if (keptRef.current) keepUnfinished(account, null);
+    if (typed) keepUnfinished(account, draftId, { kind, tribe, vals, ings: ings.map(({ name, grams }) => ({ name, grams })), media });
+    else if (keptRef.current) keepUnfinished(account, draftId, null);
     keptRef.current = typed;
-  }, [editing, account, defaultCity, kind, tribe, vals, ings, media]);
+  }, [editing, account, draftId, defaultCity, kind, tribe, vals, ings, media]);
   const startOver = () => {
     setKept(null); setError(null); replacePreview(null);
     setKind("photo"); setTribe(defaultTribe); setVals({ ...BLANK, city: defaultCity }); setIngs(withIds([]));
     captionRef.current?.focus();
   };
 
-  // A post from another app can have an ingredient without grams. It stays as it is until someone types grams.
-  const noGrams = new Set(editing?.recipePayload?.ingredients?.filter((i) => i.grams == null).map((i) => i.name));
-  const parsed = ings.map((r) => {
-    const name = r.name.trim();
-    const grams = r.grams.trim() ? Number.parseFloat(r.grams) : NaN;
-    const asItWas = !r.grams.trim() && noGrams.has(name);
-    const valid = asItWas || (name.length > 0 && Number.isFinite(grams) && grams > 0 && grams <= MAX_GRAMS);
-    return { name, grams: asItWas ? null : grams, valid, hasInput: name.length > 0 || r.grams.trim().length > 0 };
-  });
-  const validIngs = parsed.filter((r) => r.valid).map(({ name, grams }) => ({ name, grams }));
-  const unfinished = parsed.some((r) => r.hasInput && !r.valid);
-  const recipeOk = kind !== "recipe" || (validIngs.length >= 1 && !unfinished);
+  const parsed = parseIngs(ings);
+  const recipeOk = kind !== "recipe" || (parsed.some((r) => r.valid) && !parsed.some((r) => r.hasInput && !r.valid));
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const caption = vals.caption.trim();
-    if (!caption || submitting) { if (!caption) setError("Write a short caption before posting."); return; }
-    if (unfinished || !recipeOk) {
-      setError("In the recipe, every ingredient needs a name and grams (up to 5000g). Finish or clear the row."); return;
-    }
-    if (MACROS.some(([k]) => Number(vals[k]) < 0 || Number(vals[k]) > (k === "kcal" ? 10000 : 1000))) {
-      setError("In the recipe, calories go from 0 to 10000, and protein, carbs and fat from 0 to 1000 g."); return;
-    }
-    const servings = vals.servings.trim() ? Number(vals.servings) : 1, steps = stepsFromText(vals.steps);
-    if (!Number.isInteger(servings) || servings < 1 || servings > MAX_SERVINGS) {
-      setError(`In the recipe, the servings are a whole number from 1 to ${MAX_SERVINGS}.`); return;
-    }
-    if (steps.length > MAX_STEPS || steps.some((s) => s.length > MAX_STEP_CHARS)) {
-      setError(`In the recipe, there is room for ${MAX_STEPS} steps of ${MAX_STEP_CHARS} characters each.`); return;
-    }
-    const typedLink = vals.creditUrl.trim(), link = creditLink(/^[a-z][a-z0-9+.-]*:/i.test(typedLink) ? typedLink : `https://${typedLink}`);
-    if (typedLink && !link) { setError("In the recipe, the link has to be a web page that starts with https://, of 1000 characters at most."); return; }
-    const creditName = vals.creditName.trim() || link?.site.slice(0, 80);
-    const tags = vals.tags.split(",").map((p) => p.trim().replace(/^#/, "")).filter(Boolean);
-    const cost = vals.cost.trim() ? Number.parseFloat(vals.cost) : NaN;
-    const hasRecipe = kind === "recipe" || vals.recipeTitle.trim().length > 0 || validIngs.length > 0
-      || steps.length > 0 || servings > 1 || Boolean(creditName) || MACROS.some(([k]) => vals[k]);
-    const text = {
-      caption, tribe, city: vals.city.trim() || null, tags,
-      mealCostCents: Number.isFinite(cost) && cost >= 0 ? Math.round(cost * 100) : null,
-      recipePayload: hasRecipe ? {
-        title: vals.recipeTitle.trim() || titleFrom(caption),
-        kcal: numOrNull(vals.kcal), proteinG: numOrNull(vals.proteinG),
-        carbsG: numOrNull(vals.carbsG), fatG: numOrNull(vals.fatG),
-        ...(validIngs.length > 0 ? { ingredients: validIngs } : {}),
-        ...(servings > 1 ? { servings } : {}), ...(steps.length > 0 ? { steps } : {}),
-        ...(creditName ? { credit: { name: creditName, url: link?.href ?? null } } : {}),
-      } : null,
-    };
+    if (submitting) return;
+    const form = readForm(kind, tribe, vals, ings);
+    if ("problem" in form) { setError(form.problem); return; }
+    const { text } = form, changes = editing ? changesOf(editing, text) : null;
+    if (changes && !Object.keys(changes).length) { onClose(); return; }
     setSubmitting(true); setError(null);
-    const answered = editing ? null : sendUnfinished(account);
+    // The same text with another photo is another post. A photo that is chosen again after a restart has the same name and size.
+    const sent = editing ? null : sendUnfinished(account, draftId, JSON.stringify([kind, text, file && [file.name, file.size]]));
     try {
-      if (editing) {
-        onPublished((await editSocialPost(editing.id, text)).post);
+      if (editing && changes) {
+        onPublished((await editSocialPost(editing.id, changes)).post);
         if (openRef.current) { holdFocus(); onClose(); }
         return;
       }
@@ -246,13 +259,14 @@ export default function PostComposerSheet({
         await uploadMediaToSignedUrl(up.signedUrl, file, mimeType);
         mediaPath = up.path;
       }
-      const { post } = await createSocialPost({ ...text, kind, mediaPath, mimeType, file, durationSec, previewFramesBase64: frames });
-      answered?.(true);
+      const { post } = await createSocialPost({ ...text, kind, mediaPath, mimeType, file, durationSec, previewFramesBase64: frames, requestId: sent?.requestId });
+      sent?.answered(true);
       onPublished(post);
       // onClose closes whatever sheet is open, which is another one when the person closed this one before.
-      if (openRef.current) { keepUnfinished(account, null); holdFocus(); onClose(); }
+      if (openRef.current) { holdFocus(); onClose(); }
     } catch (c) {
-      answered?.(false);
+      sent?.answered(false);
+      if (c instanceof SocialApiError && c.code === "post_removed") forgetSent(account, draftId);
       const message = qualityOrErrMsg(c, editing ? "Could not save the changes." : "Could not publish post.");
       if (openRef.current) { holdFocus(); setError(message); } else onFailed?.(`${editing ? "Changed post" : "New post"}: ${message}`);
     } finally { setSubmitting(false); }
@@ -279,7 +293,7 @@ export default function PostComposerSheet({
             <Field id={`post-ingredient-name-${r.id}`} label={`Ingredient ${i + 1}`} value={r.name}
               onChange={(e) => patchRow(r.id, { name: e.target.value })} placeholder="Chicken, breast, raw" />
             <Field id={`post-ingredient-grams-${r.id}`} label="Grams" type="number" min="0.1" max={MAX_GRAMS}
-              step="0.1" value={r.grams} onChange={(e) => patchRow(r.id, { grams: e.target.value })} placeholder="170" />
+              step="any" value={r.grams} onChange={(e) => patchRow(r.id, { grams: e.target.value })} placeholder="170" />
             <Button variant="ghost" size="sm" aria-label={`Remove ingredient ${i + 1}`} disabled={ings.length <= 1}
               onClick={() => setIngs((p) => (p.length <= 1 ? p : p.filter((x) => x.id !== r.id)))}>
               <Trash2 size={14} aria-hidden="true" />
@@ -310,6 +324,8 @@ export default function PostComposerSheet({
     </div>
   );
 
+  const [hadRecipe] = useState(() => Boolean(editing?.recipePayload) || Boolean(kept
+    && (MACROS.some(([k]) => vals[k]) || ings.some((r) => r.name || r.grams) || vals.recipeTitle || vals.servings || vals.steps || vals.creditName || vals.creditUrl)));
   const formId = "jadas-post-composer-form";
   return (
     <Sheet
@@ -405,7 +421,7 @@ export default function PostComposerSheet({
             {recipeFields}
           </div>
         ) : (
-          <Disclosure title="Add recipe & macros (optional)" variant="row" divider defaultOpen={Boolean(editing?.recipePayload)}>{recipeFields}</Disclosure>
+          <Disclosure title="Add recipe & macros (optional)" variant="row" divider defaultOpen={hadRecipe}>{recipeFields}</Disclosure>
         )}
       </form>
     </Sheet>
