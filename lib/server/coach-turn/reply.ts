@@ -181,7 +181,7 @@ export async function modelReply(
   const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile }, scan);
   const { draftChecks, textChecks } = checked;
   let { suggestions, content } = checked;
-  const { marks, said: marked, others, rest, undone: notDone, left, withLogs } = keptMarks(groundingLate ? [] : state.actions, checked, { question: turn.question, today: turn.clock.date });
+  const { marks, said: marked, others, rest, undone: notDone, left, withLogs } = keptMarks(groundingLate ? [] : state.actions, checked, { question: turn.question, today: turn.clock.date, log: env.context?.day.entries });
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.actions;
   if (checked.replaced && !groundingLate) {
