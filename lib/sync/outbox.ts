@@ -5,7 +5,7 @@ import { applyFoodMembershipResult, type SyncResult } from "./outbox-membership"
 import { dropSuperseded } from "./queued-marks";
 import { encodeKey } from "./keys";
 import type { Row } from "./merge";
-import { serverTimestampOf, settleConflict, TARGETS_CHANGED_EVENT } from "./outbox-conflict";
+import { resendGutState, serverTimestampOf, settleConflict, TARGETS_CHANGED_EVENT } from "./outbox-conflict";
 import { isRoleDelta } from "./role-delta";
 import { headOfLine, requeueInPlace, retryStaleRead, settleAppliedRow, settleDeletedRow, settleReplayedWater } from "./row-queue";
 import { projectMirroredPlanDay } from "./plan-days";
@@ -78,6 +78,7 @@ async function onConflict(h: AccountHandle, result: Extract<OpResult, { status: 
 
 async function applyApplied(h: AccountHandle, result: Extract<OpResult, { status: "applied" }>, op: OutboxOp, now: () => number): Promise<void> {
   if (op.entity === SETTINGS && op.kind !== "delete" && op.kind !== "restore") return settleUserSettings(h, op, { status: "applied", rev: result.rev }, now());
+  if (op.entity === "gut_log" && op.kind === "restore" && result.rev !== Number(op.base_rev) + 1 && await resendGutState(h, op, now())) return announceQueued();
   const at = new Date(now()).toISOString();
   const outcome = await settleAppliedRow(h, op, (local) =>
     op.kind === "delete" ? { ...(local ?? op.payload), deleted_at: at, rev: result.rev }

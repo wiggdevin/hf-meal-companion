@@ -1,6 +1,6 @@
 /** Conflict rebase logic split out of `./outbox.ts`. */
 import { deleteOp, getRow, opsAfter, putRow, wireOp, type AccountHandle, type OutboxOp, type QueuedSyncOp } from "./idb";
-import { replaceQueued } from "./row-queue";
+import { replaceQueued, requeueInPlace, retryStaleRead } from "./row-queue";
 import { carriedPlanDayStamps, mergeEntity, mergePlanDayFields, NEVER_MERGED, planDayStamps, rebaseOp, type Row } from "./merge";
 import { hasStoredRole, isRoleDelta } from "./role-delta";
 import { settleUserSettings } from "./settings";
@@ -47,14 +47,9 @@ function foldable(behind: readonly OutboxOp[], op: OutboxOp): OutboxOp[] {
 
 async function settleGut(h: AccountHandle, op: OutboxOp, seen: OutboxOp[], server: Row, currentRev: number, now: number): Promise<Rebase | null | undefined> {
   const last = seen.at(-1) ?? op;
-  if (op.undo || last.undo) {
-    const drop = last.undo ? [op, ...seen] : [op];
-    if (drop.length > seen.length) await putRow(h, op.entity, op.entity_id, server);
-    for (const o of drop) await deleteOp(h, o.op_id);
-    return null;
-  }
+  if (last.undo) { await replaceQueued(h, op, null, seen.map((o) => o.op_id), server, seen); return null; }
   // A removal on another phone takes the check-in it saw, never the one tapped here: that one is written again.
-  if (!server.deleted_at || op.kind === "delete") return undefined;
+  if (!server.deleted_at) return undefined;
   const mirror = ((await getRow(h, op.entity, op.entity_id)) ?? {}) as Row;
   const local = Object.assign({ ...server, ...mirror }, op.payload, ...seen.map((o) => o.payload)) as Row;
   const payload = { id: op.entity_id, local_date: server.local_date, tz: server.tz, state: local.state, note: local.note ?? server.note ?? null };
@@ -64,6 +59,15 @@ async function settleGut(h: AccountHandle, op: OutboxOp, seen: OutboxOp[], serve
     then: { op_id: crypto.randomUUID(), entity: op.entity, entity_id: op.entity_id, kind: "update", base_rev: currentRev + 1, payload, client_ts: last.client_ts },
   };
 }
+
+/** A restore that found the day live wrote nothing. Send the check-in itself: its old base makes the server answer with its row, and the later tap wins. */
+export const resendGutState = (h: AccountHandle, op: OutboxOp, now: number): Promise<boolean> => retryStaleRead(async () => {
+  const [seen, row] = [await opsAfter(h, op), (await getRow(h, op.entity, op.entity_id)) as Row | undefined];
+  if (seen.length > 0 || !row) return false;
+  const payload = { id: op.entity_id, local_date: row.local_date, tz: row.tz, state: row.state, note: row.note ?? null };
+  await requeueInPlace(h, op, { ...wireOp(op), op_id: crypto.randomUUID(), kind: "update", payload }, [], row, now, seen);
+  return true;
+});
 
 function rebasePlanDay(behind: OutboxOp[], op: OutboxOp, server: Row, currentRev: number, serverTs: string): Rebase | null {
   const ops = [op, ...foldable(behind, op)];
@@ -108,11 +112,12 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
   }
   const serverTs = serverTimestampOf(server, new Date(now()).toISOString(), result.at);
   if (op.entity === "plan_days") { const day = rebasePlanDay(seen, op, server, result.current_rev, serverTs); if (day) return day; }
-  const folded = foldable(seen, op);
+  // The last check-in tapped here decides, so an Undo or an older tap queued before it is never sent on its own.
+  const folded = op.entity === "gut_log" ? seen : foldable(seen, op);
   const local = Object.assign({ ...mirror }, op.payload, ...folded.map((o) => o.payload)) as Row;
   const merged = mergeEntity(op.entity, local, server, folded.at(-1)?.client_ts ?? op.client_ts, serverTs);
   // A later tap elsewhere won. Sent on with its state, this op would bring that check-in back after a removal.
-  if (op.entity === "gut_log" && folded.length === seen.length && merged.state === server.state && local.state !== server.state && (merged.note ?? null) === (server.note ?? null)) {
+  if (op.entity === "gut_log" && merged.state === server.state && local.state !== server.state && (merged.note ?? null) === (server.note ?? null)) {
     await replaceQueued(h, op, null, folded.map((o) => o.op_id), server, seen);
     return null;
   }
@@ -124,5 +129,6 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
   if (op.entity === "favorites_foods") { delete clean.tap_at; Object.assign(clean, tapOf(folded.at(-1) ?? op)); }
   // Water's next tap takes its base from the mirror, so it must queue behind this op, not beside it.
   const rev = result.current_rev + (op.entity === "water_log" ? 1 : 0);
-  return { op: rebaseOp(wireOp(op), clean, result.current_rev), retire: folded.map((o) => o.op_id), mirror: { ...merged, rev }, seen };
+  const head = folded.length > 0 ? { ...op, kind: "update" as const } : op;
+  return { op: rebaseOp(wireOp(head), clean, result.current_rev), retire: folded.map((o) => o.op_id), mirror: { ...merged, rev }, seen };
 }

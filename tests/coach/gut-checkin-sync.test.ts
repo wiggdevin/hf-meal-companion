@@ -111,4 +111,20 @@ describe("F-031 sync and Undo", () => {
     await drain(); expectAlive(r, "good"); expect(getDay(DAY)?.gut).toBe("good");
     await pull(); expect(await allRows(h, "gut_log")).toEqual([expect.objectContaining({ state: "good", deleted_at: null })]);
   });
+
+  /** Taps on phone A that wait to be sent: good, Undo, flare on a new day, or good again on a day whose check-in A undid. */
+  const waiting = {
+    "after an Undo": { ready: async () => undefined, tap: async () => { await undoLogGut(await log("good")); await log("flare"); }, state: "flare", kinds: ["create", "delete", "restore", "update"] },
+    "again after a sent Undo": { ready: async () => { const tok = await log("good"); await drain(); await undoLogGut(tok); await drain(); }, tap: () => log("good"), state: "good", kinds: ["restore"] },
+  };
+  it.each(Object.entries(waiting))("lets the later tap win for a check-in tapped %s, whichever phone made it", async (_name, { ready, tap, state, kinds }) => {
+    const other = async () => { await onDevice(b); tick(); await log("iffy"); await drain(); await onDevice(a); tick(); };
+    await ready(); await other();
+    await tap(); expect((await allOps(h)).map((op) => op.kind)).toEqual(kinds);
+    const r = await id(); await drain(); expectAlive(r, state); expect(getDay(DAY)?.gut).toBe(state);
+    await pull(); expect(await allRows(h, "gut_log")).toEqual([expect.objectContaining({ state })]);
+
+    await fresh(); await ready(); tick(); await tap(); await other();
+    await drain(); expectAlive(r, "iffy"); expect(getDay(DAY)?.gut).toBe("iffy");
+  });
 });
