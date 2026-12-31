@@ -23,6 +23,7 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/auth/exchange/route.ts": "sign-in (W052): exchanges PKCE code; IP-limited",
   "app/api/billing/webhook/route.ts": "payment provider callback: signature over the raw body",
   "app/api/calendar/callback/route.ts": "OAuth redirect: signed-in session bound to its oauth_states row",
+  "app/api/calendar/feed/[file]/route.ts": "calendar apps, signed out: secret token in the address, matched by hash; IP-limited",
   "app/api/client-errors/route.ts": "crash reports (W053): no session; IP-limited",
   "app/api/dev/sign-in/route.ts": "dev-only sign-in: refused outside local dev",
   "app/api/health/route.ts": "uptime probe: no session, no user data",
