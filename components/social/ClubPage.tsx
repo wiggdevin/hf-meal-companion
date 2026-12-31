@@ -11,11 +11,11 @@ import Notice from "@/components/ui/Notice";
 import type { ClubMember, SocialClubView } from "@/lib/social/types";
 
 /** A club that the posts of its members stand under. Until the answer is in, or when the club is gone, it holds the way back only. */
-export default function ClubPage({ club, members, viewerHandle, onBack, onChange, onMembership, onOpenPerson, onReport }: {
-  club: SocialClubView | null; members: readonly ClubMember[]; viewerHandle: string | null; onBack: () => void;
+export default function ClubPage({ slug, club, members, viewerHandle, onBack, onChange, onMembership, onOpenPerson, onReport }: {
+  slug: string; club: SocialClubView | null; members: readonly ClubMember[]; viewerHandle: string | null; onBack: () => void;
   onChange: (id: string, fn: (c: SocialClubView) => SocialClubView) => void;
   /** Joining or leaving changes what the viewer may see here. */
-  onMembership: (id: string) => void;
+  onMembership: () => void;
   onOpenPerson: (handle: string) => void; onReport: (c: SocialClubView) => void;
 }) {
   const { busyId, error, setError, toggleClub, toggleChallenge, createChallenge } = useClubActions(onChange);
@@ -33,18 +33,18 @@ export default function ClubPage({ club, members, viewerHandle, onBack, onChange
   }
 
   return (
-    <div id="community-club" role="region" aria-label={club ? `Club ${club.name}` : "Club"} tabIndex={-1}
+    <div id="community-club" role="region" aria-label={`Club ${club?.name ?? slug.replace(/-/g, " ")}`} tabIndex={-1}
       className="order-first flex flex-col gap-3 px-3.5 pb-3 outline-none">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button variant="ghost" size="md" onClick={onBack}>All clubs</Button>
         {club && <Button variant="secondary" size="md" leading={<UserPlus size={16} aria-hidden="true" />} onClick={() => { void invite(club); }}>Invite</Button>}
       </div>
-      {said && <Notice tone={said.tone} title={said.text} className="break-all" onDismiss={() => setSaid(null)} />}
+      {said && <Notice tone={said.tone} title={said.text} className="break-words" onDismiss={() => setSaid(null)} />}
       {error && <Notice tone="error" title={error} onDismiss={() => setError(null)} />}
       {club && <>
         <ClubCard
           club={club} isCreator={viewerHandle !== null && viewerHandle === club.creatorHandle} busyId={busyId}
-          onToggleClub={(c) => { void toggleClub(c).then((ok) => { if (ok) onMembership(c.id); }); }}
+          onToggleClub={(c) => { void toggleClub(c).then((ok) => { if (ok) onMembership(); }); }}
           onToggleChallenge={(cId, chId, joined) => { void toggleChallenge(cId, chId, joined); }}
           onCreateChallenge={createChallenge} onReportClub={onReport}
         />

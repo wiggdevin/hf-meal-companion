@@ -87,7 +87,7 @@ export default function ClubsPanel({
         <div className="mt-2 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <p className="m-0 text-caption text-graphite">
-              Join training or nutrition clubs and take part in their challenges. Open a club to see its members and their posts, or to invite someone.
+              Join training or nutrition clubs and take part in their challenges. Open a club to read about it or to invite someone. Its members also see each other and their posts.
             </p>
             <Button variant="secondary" size="sm" onClick={() => setCreateOpen((p) => !p)}>{createOpen ? "Close" : "New club"}</Button>
           </div>
