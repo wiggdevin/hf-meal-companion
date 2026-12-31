@@ -16,6 +16,8 @@ export type Weights = {
   part: boolean;
   /** Grams of one millilitre, as the food lies in a cup. */
   ml: number | null;
+  /** That is what a cup of it weighs cooked: the table has no other. */
+  mlCooked: boolean;
   /** It is poured, so a cup of it is a volume and not a weight. */
   liquid: boolean;
 };
@@ -28,6 +30,8 @@ const PART = /\b(?:slices?|strips?|stalks?|cloves?|sprigs?|spears?|wedges?|rings
 const IN_BUNCHES = /\b(?:green onions?|scallions?|radish(?:es)?|cherr(?:y|ies)(?! tomato)|dates?)\b/i;
 /** What people mean by the plain word. */
 const PLAIN: ReadonlyMap<string, string> = new Map([["rice", "white rice"], ["bread", "white bread"], ["pasta", "spaghetti"], ["macaroni", "spaghetti"], ["noodle", "egg noodle"]]);
+/** The table's plain name of it is the cooked one. */
+const DRY: ReadonlyMap<string, string> = new Map([["oat", "rolled oat, dry"]]);
 /** The table has only a leaf of these. A head weighs what a head of green cabbage does. */
 const LIKE = /\b(?:red|napa|savoy) cabbage\b/i;
 const headOf = (name: string) => readWanted(name)?.head.join(" ") ?? "";
@@ -51,18 +55,20 @@ function pieceOf(food: DbFood): Piece | null {
   const some = all.find((p) => PIECES.test(p.label)), count = Number(some && PIECES.exec(some.label)?.[1]);
   return some && count > 0 ? { grams: some.grams / count, part: PART.test(some.label) } : null;
 }
+/** The table has this very food, or its family. */
+export const isTableFood = (name: string) => { const { full, family } = foods(); return full.has(weekKey(name)) || family.has(familyKey(name)); };
 /** `cooked`: the amount is what lies on the plate. A cup of cooked broccoli weighs more than a cup of raw. `like`: another name of the same food, for a name the table does not know. */
 export function weightsOf(name: string, cooked: boolean, like?: string): Weights {
-  const { full, family, head } = foods(), key = weekKey(name), found = [full.get(PLAIN.get(key) ?? key), family.get(familyKey(name)), head.get(headOf(name))].find((rows) => rows?.length) ?? [];
+  const { full, family, head } = foods(), key = weekKey(name), found = [full.get((cooked ? undefined : DRY.get(key)) ?? PLAIN.get(key) ?? key), family.get(familyKey(name)), head.get(headOf(name))].find((rows) => rows?.length) ?? [];
   const from = <T,>(rows: readonly DbFood[], wantCooked: boolean, read: (food: DbFood) => T | null) =>
     [...rows.filter((f) => COOKED.test(f.name) === wantCooked), ...rows.filter((f) => COOKED.test(f.name) !== wantCooked)].map((f) => ({ of: f, got: read(f) })).find((r) => r.got !== null) ?? null;
-  const grams = (unit: "cup" | "tbsp") => from(found, cooked, (f) => accountUnitGrams({ name: f.name, unit }))?.got ?? null;
+  const grams = (unit: "cup" | "tbsp") => from(found, cooked, (f) => accountUnitGrams({ name: f.name, unit }));
   const piece = from(found, false, pieceOf) ?? (LIKE.test(name) ? from(full.get("cabbage") ?? [], false, pieceOf) : null);
   const poured = gramsPerMl(name) ?? gramsPerMl(found[0]?.name ?? ""), cup = grams("cup"), spoon = grams("tbsp");
   const own: Weights = { piece: piece?.got?.grams ?? null, pieceCooked: piece ? COOKED.test(piece.of.name) : false, part: (piece?.got?.part ?? false) || IN_BUNCHES.test(name),
-    ml: poured ?? (cup !== null ? cup / CUP_ML : spoon !== null ? spoon / (CUP_ML / 16) : null),
+    ml: poured ?? (cup?.got ? cup.got / CUP_ML : spoon?.got ? spoon.got / (CUP_ML / 16) : null), mlCooked: poured === null && COOKED.test((cup ?? spoon)?.of.name ?? ""),
     liquid: poured !== null || /\b(?:juice|milk|broth|stock|wine|beer|soda|cola|lemonade)$/i.test(name.split(",")[0].trim()) };
   if (!like || (own.piece !== null && own.ml !== null)) return own;
   const other = weightsOf(like, cooked);
-  return { ...(own.piece !== null ? own : { ...other, liquid: own.liquid }), ml: own.ml ?? other.ml, liquid: own.liquid || other.liquid };
+  return { ...(own.piece !== null ? own : { ...other, liquid: own.liquid }), ml: own.ml ?? other.ml, mlCooked: own.ml === null ? other.mlCooked : own.mlCooked, liquid: own.liquid || other.liquid };
 }
