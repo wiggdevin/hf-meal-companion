@@ -45,6 +45,8 @@ export type SocialMeResponse = {
   adultVerified: boolean; hasProfile: boolean; tribe: Tribe | null; socialOptedIn: boolean;
   profile: SocialProfilePublic | null; avatarUrl: string | null;
   consents: Record<FlexMetric, boolean>; badges: FlexChip[];
+  /** A health answer turns the weight badge off, so its switch is not offered. */
+  weightBadgeOff?: boolean;
   /** Only for a person who acts on reports: how many things wait. Null when that could not be read. */
   reports?: number | null;
 };

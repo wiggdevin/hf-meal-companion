@@ -25,6 +25,8 @@ const LEAKED_TECHNICAL_PATTERN = new RegExp([
 const NETWORK_ERROR_PATTERN =
   /^(?:failed to fetch|load failed|networkerror|network request failed|the internet connection appears to be offline|a server with the specified hostname could not be found|could not connect to the server|the network connection was lost|fetch failed)/i;
 const TIMEOUT_ERROR_PATTERN = /(?:timed?\s*out|timeout|the request timed out|aborterror|did not answer in time)/i;
+/** What the browsers say when a request reached nobody. */
+export const isNetworkMessage = (message: string): boolean => NETWORK_ERROR_PATTERN.test(message);
 const KNOWN_CODES = /\b(rate_limited|auth_rate_limited|rate_limit_unavailable|nous_unconfirmed|stale_preview|stale_revision|social_unavailable|upstream_unavailable|coach_unavailable|spend_cap|spend_unavailable)\b/i;
 export function formatRetryDuration(seconds: number | null | undefined): string {
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 90) return "a moment";

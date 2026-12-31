@@ -15,7 +15,8 @@ import Tag from "@/components/ui/Tag";
 import type { FlexMetric, SocialCircle, Tribe } from "@/lib/social/types";
 
 const FLEX_META: { metric: FlexMetric; title: string; desc: string }[] = [
-  { metric: "weight_milestone", title: "Weight milestone", desc: "Optional opt-in badge computed from your verified JADOS weigh-ins." },
+  { metric: "weight_milestone", title: "Weight trend",
+    desc: "The change in your average weight, in steps, never the weight itself. Only members who share theirs can see it. It needs about six weeks of weigh-ins, three a week." },
   { metric: "avg_meal_cost", title: "Est. avg meal cost", desc: "Optional opt-in badge computed from your saved shopping & meal prices." },
   { metric: "active_streak", title: "Active streak", desc: "Optional opt-in badge computed from your recent logged days." },
 ];
@@ -142,18 +143,20 @@ export default function ProfilePanel({
           <div className="flex flex-col gap-2" data-testid="flex-chips-settings">
             <h3 className="m-0 text-caption font-semibold text-charcoal">Opt-in Flex Chips (all default OFF)</h3>
             <p className="m-0 text-tiny text-muted">Only share what you explicitly switch on. Badges show verified server numbers.</p>
-            {FLEX_META.map((item) => {
+            {FLEX_META.filter((item) => item.metric !== "weight_milestone" || !me.weightBadgeOff || me.consents?.weight_milestone).map((item) => {
+              // Still listed when it was on before, so that it can be switched off for good.
+              const off = item.metric === "weight_milestone" && me.weightBadgeOff;
               const on = consents[item.metric];
               const badge = badges.get(item.metric);
               return (
                 <div key={item.metric} className="flex items-start justify-between gap-3 rounded-[16px] bg-fog p-3">
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="text-caption font-medium text-charcoal">{item.title}</span>
-                    <span className="text-tiny text-muted">{item.desc}</span>
-                    {on && <Tag tone="sage" size="md">{badge ? badge.displayValue : "Verified preview pending logs"}</Tag>}
+                    <span className="text-tiny text-muted">{off ? "Your health answers turn this badge off. Nobody sees it." : item.desc}</span>
+                    {on && !off && <Tag tone="sage" size="md">{badge ? badge.displayValue : "No badge yet"}</Tag>}
                   </div>
                   <Button variant={on ? "secondary" : "tertiary"} size="sm" role="switch" aria-checked={on}
-                    aria-label={`Share ${item.title}`} disabled={saving}
+                    aria-label={`Share ${item.title}`} disabled={saving || (off && !on)}
                     onClick={() => {
                       setTouched((prev) => new Set(prev).add(item.metric));
                       setConsents((prev) => ({ ...prev, [item.metric]: !prev[item.metric] }));

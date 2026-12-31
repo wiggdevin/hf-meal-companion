@@ -14,13 +14,13 @@ export type PolicyProfile = StoredProfile & { profileRules: ProfileRuleSet };
 
 export async function readPolicyProfile(
   client: SupabaseClient, userId: string, asOf: Date,
-): Promise<{ profile: PolicyProfile; rev: number; instances: ProfileInstance[]; agent?: AgentPrefs }> {
+): Promise<{ profile: PolicyProfile; rev: number; instances: ProfileInstance[]; dietFlags: readonly PolicyPreferenceFlag[]; agent?: AgentPrefs }> {
   const [{ profile, rev }, { stored, all, legacy }] = await Promise.all([
     getProfile(client, userId), readAccountProfileSets(client, userId),
   ]);
   return {
     profile: { ...profile, profileRules: activeHardRulesFor(stored, asOf), profileIds: all.map((i) => i.profileId) },
-    rev, instances: all, ...(legacy ? { agent: legacy.agent } : {}),
+    rev, instances: all, dietFlags: legacy?.flags ?? [], ...(legacy ? { agent: legacy.agent } : {}),
   };
 }
 

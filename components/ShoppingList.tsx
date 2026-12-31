@@ -19,6 +19,8 @@ const failCopy = (failed: ShoppingLine[], sing: string, plur: string) =>
 
 export type ShoppingListActions = {
   setChecked: (line: ShopRow, checked: boolean) => Promise<ShopRow | void>;
+  /** Keeps what the person wants of a row whose last tick is still on its way, so that it is not lost when the app closes. */
+  onQueued?: (line: ShopRow, checked: boolean) => void;
   removeLine: (line: ShoppingLine) => Promise<void>; removeLines?: (lines: ShoppingLine[]) => Promise<readonly ShoppingLine[]>;
   patchLine: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
   confirmPantry: (line: ShoppingLine, grams: number) => Promise<void>;
@@ -107,7 +109,7 @@ export default function ShoppingList({
     leave([line], next ? ", in cart" : ", to buy");
     setError(null); setMissed(({ want: { [line.id]: _again, ...want }, why }) => ({ want, why }));
     setTicks((cur) => ({ ...cur, [line.id]: { version: rowVersion(line), value: next, seq, hold: !!pending } }));
-    if (pending) { inFlight.current.set(line.id, { queued: next }); return; }
+    if (pending) { inFlight.current.set(line.id, { queued: next }); actions.onQueued?.(line, next); return; }
     const flight = send(line, next, seq); flights.current.set(line.id, flight);
     try { await flight; } finally { if (flights.current.get(line.id) === flight) flights.current.delete(line.id); }
   }

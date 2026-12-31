@@ -9,6 +9,7 @@ import { countOpenReports, isSocialReviewer } from "@/lib/server/social-review";
 import { createOptInCache, hydrateProfiles, moderateAndAuditText, signSocialMediaUrl } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
 import { evaluateStrictAdultEligibility } from "@/lib/social/adult";
+import { readTargetEligibility } from "@/lib/server/target-eligibility";
 import type { FlexChip, FlexMetric, SocialProfilePublic, Tribe } from "@/lib/social/types";
 import { enforceRateLimit, HttpError, readJson, requireUser, socialRun } from "../_social-route";
 
@@ -61,6 +62,9 @@ async function loadInputs(client: Client, userId: string, purpose: string) {
   ]);
   return { day, ageDate: isoDateIn(AGE_TZ), account, signals, consents };
 }
+/** A health answer or an unreadable one turns the weight badge off, and its switch is not offered. */
+const readWeightBadgeOff = (admin: Admin, userId: string, date: string): Promise<boolean> =>
+  readTargetEligibility(admin, userId, date).then((e) => e.minor || e.holds.length > 0, () => true);
 async function readProfile(admin: Admin, userId: string, cols: string, msg: string): Promise<ProfileRow | null> {
   const { data, error } = await admin.schema("social").from("profiles").select(cols).eq("user_id", userId).maybeSingle();
   if (error) throw err503(msg);
@@ -87,13 +91,16 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   const map = await hydrateProfiles(admin, [row.public_profile_id], row.public_profile_id, createOptInCache([userId]));
   let profile = map.get(row.public_profile_id) ?? null;
   if (!profile) throw err503("Could not load social profile.");
-  const avatarUrl = await signSocialMediaUrl(admin, row.avatar_path, true);
+  const [avatarUrl, weightBadgeOff] = await Promise.all([
+    signSocialMediaUrl(admin, row.avatar_path, true), readWeightBadgeOff(admin, userId, day.date),
+  ]);
   const badgeMap = new Map(profile.badges.map((b) => [b.metric, b]));
   if (FLEX_METRICS.some((m) => consents.flags[m] && (!badgeMap.get(m) || badgeMap.get(m)!.asOf < day.date))) {
     try { profile = { ...profile, badges: await recomputeFlexChips(admin, userId, row.public_profile_id, day.date) }; } catch {}
   }
   return {
     ...resBody(true, account?.tribe ?? profile.tribe ?? null, account?.social_opted_in ?? false, profile, avatarUrl, consents.flags, profile.badges),
+    weightBadgeOff,
     ...(isSocialReviewer(userId) && { reports: await countOpenReports(admin) }),
   };
 });
@@ -199,12 +206,13 @@ export const PUT = (req: Request): Promise<Response> => socialRun(async () => {
     );
   }
   const badges = await recomputeFlexChips(admin, userId, publicProfileId, day.date);
-  const [map, updatedConsents] = await Promise.all([
+  const [map, updatedConsents, weightBadgeOff] = await Promise.all([
     hydrateProfiles(admin, [publicProfileId], publicProfileId, createOptInCache([userId])), readConsents(client, userId),
+    readWeightBadgeOff(admin, userId, day.date),
   ]);
   const profile = map.get(publicProfileId) ?? null;
   const avatarUrl = profile ? await signSocialMediaUrl(admin, existing?.avatar_path, true) : null;
-  return resBody(true, input.tribe, true, profile, avatarUrl, updatedConsents.flags, badges);
+  return { ...resBody(true, input.tribe, true, profile, avatarUrl, updatedConsents.flags, badges), weightBadgeOff };
 });
 export const DELETE = (req: Request): Promise<Response> => socialRun(async () => {
   const { userId, client } = await requireUser(req);
