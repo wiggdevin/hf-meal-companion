@@ -8,7 +8,7 @@ import { WORKOUT_MODALITIES, type WorkoutModality } from "@/lib/health/contract"
 import { MODALITY_LABELS, WORKOUT_PRESET_MINUTES, summarizeWorkouts, workoutMinutes, type Workout } from "@/lib/health/workouts";
 import { lastSeen } from "@/lib/health/last-seen";
 import { currentAccountOrNull } from "@/lib/device/account";
-import { preferredDistance } from "@/lib/training/device-prefs";
+import { preferredDistance, type DistanceUnit } from "@/lib/training/device-prefs";
 import { loggedFacts } from "@/lib/training/figures";
 import type { WorkoutLogInput } from "@/components/body/useLiquidBody";
 
@@ -52,8 +52,8 @@ function Logger({ onLog }: { onLog: (input: WorkoutLogInput) => Promise<boolean>
   </CardFrame>;
 }
 
-function RecentRow({ workout: w, onDelete, onRpe }: {
-  workout: Workout; onDelete: (w: Workout) => Promise<boolean>; onRpe: (w: Workout, rpe: number | null) => Promise<boolean>;
+function RecentRow({ workout: w, unit, onDelete, onRpe }: {
+  workout: Workout; unit: DistanceUnit; onDelete: (w: Workout) => Promise<boolean>; onRpe: (w: Workout, rpe: number | null) => Promise<boolean>;
 }) {
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<boolean>) => { setBusy(true); await fn(); setBusy(false); };
@@ -63,7 +63,7 @@ function RecentRow({ workout: w, onDelete, onRpe }: {
       <div className="flex flex-wrap items-center gap-1.5">
         <Tag tone={w.source === "manual" ? "olive" : "sage"}>{sourceLabel(w.source)}</Tag>
         {w.activeKcal !== null && <Tag>{Math.round(w.activeKcal)} kcal</Tag>}
-        {loggedFacts(w, preferredDistance(currentAccountOrNull())).map((fact) => <Tag key={fact}>{fact}</Tag>)}
+        {loggedFacts(w, unit).map((fact) => <Tag key={fact}>{fact}</Tag>)}
       </div>
       <div className={GROUP} role="group" aria-label={`Effort for ${title}`}>
         {EFFORTS.map((e) => <Chip key={e.rpe} selected={w.rpe === e.rpe} disabled={busy}
@@ -83,7 +83,7 @@ export type ExerciseSectionProps = {
 
 export default function ExerciseSection({ workouts, offline, loading, onLog, onDelete, onRpe }: ExerciseSectionProps) {
   const recent = [...(workouts ?? [])].sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
-  const week = recent.length > 0 ? summarizeWorkouts(recent) : null;
+  const week = recent.length > 0 ? summarizeWorkouts(recent) : null, unit = preferredDistance(currentAccountOrNull());
   return <CardFrame as="section" className="jados-exercise" size="md" title="Exercise" meta={offline ? "Offline — last synced copy" : "Last 7 days"}>
     {loading && workouts === null && <p role="status" className={`m-0 ${MUTED}`}>Loading your sessions…</p>}
     {!loading && workouts === null && <p role="status" className={`m-0 ${MUTED}`}>Your sessions can’t be read right now.</p>}
@@ -101,7 +101,7 @@ export default function ExerciseSection({ workouts, offline, loading, onLog, onD
     <Training />
     {!offline && <Logger onLog={onLog} />}
     {recent.length > 0 && <ul className="m-0 flex list-none flex-col p-0" aria-label="Recent sessions">
-      {recent.map((w) => <RecentRow key={w.id} workout={w} onDelete={onDelete} onRpe={onRpe} />)}
+      {recent.map((w) => <RecentRow key={w.id} workout={w} unit={unit} onDelete={onDelete} onRpe={onRpe} />)}
     </ul>}
   </CardFrame>;
 }
