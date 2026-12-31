@@ -7,7 +7,7 @@ import { encodeKey } from "./keys";
 import type { Row } from "./merge";
 import { serverTimestampOf, settleConflict, TARGETS_CHANGED_EVENT } from "./outbox-conflict";
 import { isRoleDelta } from "./role-delta";
-import { headOfLine, requeueInPlace, retryStaleRead, settleAppliedRow, settleReplayedWater } from "./row-queue";
+import { headOfLine, requeueInPlace, retryStaleRead, settleAppliedRow, settleDeletedRow, settleReplayedWater } from "./row-queue";
 import { projectMirroredPlanDay } from "./plan-days";
 import { clearPulledUserSettings, mutateSettingsRow, USER_SETTINGS_KEY, settleUserSettings, selectAndFreezeSettings } from "./settings";
 import { OP_ENTITIES, type OpResult, type OpsResponse, type SyncOp } from "./types";
@@ -100,8 +100,7 @@ export async function applyResult(h: AccountHandle, result: SyncResult, op: Outb
   if (result.status === "deleted") {
     if (op.entity === SETTINGS) { await clearPulledUserSettings(h); return deleteOp(h, op.op_id); }
     if (op.entity === "gut_log" && !op.undo && (op.kind === "create" || op.kind === "update")) return putOp(h, { ...op, kind: "create", base_rev: null, next_attempt_at: now() });
-    await deleteRow(h, op.entity, op.entity_id);
-    return deleteOp(h, op.op_id);
+    return settleDeletedRow(h, op);
   }
   if (result.status === "unsupported") { console.warn(`sync: op ${op.op_id} (${op.entity} ${op.kind}) is unsupported by the server; dropping`); return dropOp(h, op); }
   if (result.status === "error") return result.retryable === true ? void (await backOffTransport(h, [op], now())) : parkOrRetry(h, op, result.message, now);

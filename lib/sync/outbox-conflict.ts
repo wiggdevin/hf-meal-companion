@@ -53,14 +53,15 @@ async function settleGut(h: AccountHandle, op: OutboxOp, seen: OutboxOp[], serve
     for (const o of drop) await deleteOp(h, o.op_id);
     return null;
   }
-  if (!server.deleted_at || (op.kind !== "create" && op.kind !== "update")) return undefined;
+  // A removal on another phone takes the check-in it saw, never the one tapped here: that one is written again.
+  if (!server.deleted_at || op.kind === "delete") return undefined;
   const mirror = ((await getRow(h, op.entity, op.entity_id)) ?? {}) as Row;
   const local = Object.assign({ ...server, ...mirror }, op.payload, ...seen.map((o) => o.payload)) as Row;
   const payload = { id: op.entity_id, local_date: server.local_date, tz: server.tz, state: local.state, note: local.note ?? server.note ?? null };
   return {
     op: restarAsRestore(op, currentRev, now), retire: seen.map((o) => o.op_id), seen,
     mirror: { ...server, ...payload, deleted_at: null, rev: currentRev + 2 },
-    then: { op_id: crypto.randomUUID(), entity: op.entity, entity_id: op.entity_id, kind: "update", base_rev: currentRev + 1, payload, client_ts: new Date(now).toISOString() },
+    then: { op_id: crypto.randomUUID(), entity: op.entity, entity_id: op.entity_id, kind: "update", base_rev: currentRev + 1, payload, client_ts: last.client_ts },
   };
 }
 
@@ -110,6 +111,11 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
   const folded = foldable(seen, op);
   const local = Object.assign({ ...mirror }, op.payload, ...folded.map((o) => o.payload)) as Row;
   const merged = mergeEntity(op.entity, local, server, folded.at(-1)?.client_ts ?? op.client_ts, serverTs);
+  // A later tap elsewhere won. Sent on with its state, this op would bring that check-in back after a removal.
+  if (op.entity === "gut_log" && folded.length === seen.length && merged.state === server.state && local.state !== server.state && (merged.note ?? null) === (server.note ?? null)) {
+    await replaceQueued(h, op, null, folded.map((o) => o.op_id), server, seen);
+    return null;
+  }
   const clean = { ...merged };
   // A queued restore of a star still stands, so the screen keeps what the last tap left there. A phone without the row takes the server's.
   if (op.kind === "restore" && held && FAVORITES.has(op.entity)) merged.deleted_at = mirror.deleted_at ?? null;

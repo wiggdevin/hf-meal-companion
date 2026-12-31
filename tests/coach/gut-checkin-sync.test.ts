@@ -100,4 +100,15 @@ describe("F-031 sync and Undo", () => {
     expect(server.row("gut_log", r2)).toMatchObject({ state: "iffy", deleted_at: null });
     expect(getDay(DAY)?.gut).toBe("iffy");
   });
+
+  it("keeps the state tapped again after an Undo here, not one another phone set and removed since", async () => {
+    const tok = await log("good"); const r = await id(); await drain(); await undoLogGut(tok); await drain();
+    await log("good"); expect((await allOps(h)).map((op) => op.kind)).toEqual(["restore"]);
+    for (const [kind, payload] of [["restore", {}], ["update", { state: "iffy" }], ["delete", {}]] as const) {
+      expect(server.apply({ op_id: crypto.randomUUID(), entity: "gut_log", entity_id: r, kind, payload,
+        base_rev: Number(server.row("gut_log", r)?.rev), client_ts: new Date().toISOString() }).status).toBe("applied");
+    }
+    await drain(); expectAlive(r, "good"); expect(getDay(DAY)?.gut).toBe("good");
+    await pull(); expect(await allRows(h, "gut_log")).toEqual([expect.objectContaining({ state: "good", deleted_at: null })]);
+  });
 });

@@ -103,6 +103,19 @@ export async function settleAppliedRow(
   return outcome;
 }
 
+/** The server holds no live row for `op`: drop it. The row leaves the phone only when no newer op waits, because that one decides. */
+export async function settleDeletedRow(h: AccountHandle, op: OutboxOp): Promise<void> {
+  const removed = await inRowTx(h, op.entity, async (tx) => {
+    const outbox = tx.objectStore(OUTBOX_STORE);
+    const last = queuedAfter((await outbox.getAll()) as OutboxOp[], op).length === 0;
+    assertCurrent(h);
+    if (last) await tx.objectStore(op.entity).delete(op.entity_id);
+    await outbox.delete(op.op_id);
+    return last;
+  });
+  if (removed) entityWritten(h, op.entity);
+}
+
 export async function settleReplayedWater(h: AccountHandle, op: OutboxOp): Promise<void> {
   const db = await openAccountDb(h);
   const [holds, revs] = (await Promise.all([PULL_HOLDS_KEY, PULL_HOLD_REVS_KEY].map((k) => db.get(META_STORE, k)))) as [Holds | undefined, Holds | undefined];
