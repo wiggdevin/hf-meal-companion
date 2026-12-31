@@ -135,32 +135,34 @@ export async function deleteShoppingLine(line: ShoppingLine, account?: AccountHa
     jsonInit("DELETE", { expectedRevision: line.revision, requestId: crypto.randomUUID() }), "commit", account);
 }
 async function putPantry(
-  h: AccountHandle, held: Pick<PantryItem, "id" | "revision" | "bought"> | undefined,
-  item: { name: string; identity: PantryItem["identity"]; confirmedGrams: number | null },
+  h: AccountHandle, held: Pick<PantryItem, "id" | "revision" | "bought"> | null | undefined,
+  item: { name: string; identity: PantryItem["identity"]; confirmedGrams: number | null }, requestId: string = crypto.randomUUID(),
 ): Promise<PantryItem> {
   // A food that only a list knows gets a row of its own now.
   const row = held?.bought ? undefined : held;
   const result = await shoppingRequest<{ item: PantryItem }>("/api/shopping/pantry",
-    jsonInit("PUT", { requestId: crypto.randomUUID(), expectedRevision: row?.revision ?? null, item: { ...(row ? { id: row.id } : {}), ...item } }), "commit", h);
+    jsonInit("PUT", { requestId, expectedRevision: row?.revision ?? null, item: { ...(row ? { id: row.id } : {}), ...item } }), "commit", h);
   void refreshShoppingFocus(h, true);
   return withRuleMark(result.item);
 }
 /** Foods as the person typed them. The server reads the amounts, and a food that is there already takes the new one. */
-export async function addTypedPantry(typed: readonly string[], h: AccountHandle = accountHandle()): Promise<{ items: PantryItem[]; failed: { name: string; message: string }[] }> {
+export async function addTypedPantry(typed: readonly string[], h: AccountHandle = accountHandle(), requestId: string = crypto.randomUUID()): Promise<{ items: PantryItem[]; failed: { name: string; message: string }[] }> {
   const { items, failed } = await shoppingRequest<{ items: PantryItem[]; failed: { name: string; message: string }[] }>("/api/shopping/pantry",
-    jsonInit("POST", { requestId: crypto.randomUUID(), typed }), "commit", h);
+    jsonInit("POST", { requestId, typed }), "commit", h);
   void refreshShoppingFocus(h, true);
   return { items: withRuleMarks(items), failed };
 }
-export async function removePantryItem(item: PantryItem): Promise<void> {
-  const h = accountHandle();
+export async function removePantryItem(item: PantryItem, h: AccountHandle = accountHandle()): Promise<void> {
   await shoppingRequest<{ deleted: true }>(`/api/shopping/pantry/${encodeURIComponent(item.id)}`,
     jsonInit("DELETE", { expectedRevision: item.bought ? null : item.revision, requestId: crypto.randomUUID() }), "commit", h);
   void refreshShoppingFocus(h, true);
 }
-export async function listPantry(): Promise<PantryItem[]> {
-  return withRuleMarks((await shoppingRequest<{ items: PantryItem[] }>("/api/shopping/pantry", {}, "search")).items);
+export async function listPantry(account?: AccountHandle): Promise<PantryItem[]> {
+  return withRuleMarks((await shoppingRequest<{ items: PantryItem[] }>("/api/shopping/pantry", {}, "search", account)).items);
 }
+/** A row as it was before a change: over the row `now`, or as a new one when it is gone. The same `requestId` never makes two. */
+export const restorePantryItem = ({ name, identity, confirmedGrams }: Pick<PantryItem, "name" | "identity" | "confirmedGrams">, now: PantryItem | null, h: AccountHandle, requestId?: string): Promise<PantryItem> =>
+  putPantry(h, now, { name, identity, confirmedGrams }, requestId);
 export const reconfirmPantryItem = (item: PantryItem): Promise<PantryItem> =>
   // Of a food that seemed to be used up, nobody said how much is left.
   putPantry(accountHandle(), item, { name: item.name, identity: item.identity, confirmedGrams: item.unsure ? null : item.confirmedGrams });

@@ -23,13 +23,15 @@ import { writeStoredPrefRefs } from "@/lib/foods/pref-ref-store";
 import type { Food } from "@/lib/foods";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { shoppingRuleMark } from "@/lib/shopping/rule-marks";
-import { weekFoods } from "@/lib/shopping/week/foods";
-import { dayParts, readWeek, WEEK_DAYS_MAX } from "@/lib/shopping/week/load";
+import { followWeek, isChanged, rememberWeek } from "@/lib/shopping/week/follow";
+import { listNote, weekFoods } from "@/lib/shopping/week/foods";
+import { dayParts, readWeek, stampNow, WEEK_DAYS_MAX } from "@/lib/shopping/week/load";
 import type { FoodComponent, ResolvedDay, ResolvedSlot, RuleMark, SlotId, Store, StoredDay } from "@/lib/types";
 import { F, food } from "@/tests/helpers/meal-foods";
 import { TEST_USER } from "@/tests/helpers/account";
 import { makeReadyStore } from "@/tests/today/_fixtures";
 import { PB_REF, ruleCtx, ruleFacts } from "./_s3_routes";
+import { mkLine } from "./_s3_ui";
 
 const [TODAY, TOMORROW] = ["2026-12-07", "2026-12-08"];
 const BLOCKED: RuleMark = { verdict: "blocked", reason: "It has peanut, which your rules exclude." };
@@ -224,7 +226,7 @@ describe("readWeek", () => {
     });
     mocks.recipes.mockResolvedValue([recipe([["cooked lentils", 200, "g"], ["cumin", 1, "teaspoon"]])]);
     const week = await readWeek(account, TODAY), today = await week.parts(1);
-    expect([...new Set(today.map((p) => p.mealKey))]).toEqual([`${TODAY}:meal-1`, `${TODAY}:meal-2`]);
+    expect([[...new Set(today.map((p) => p.mealKey))], [...week.eaten]]).toEqual([[`${TODAY}:meal-1`, `${TODAY}:meal-2`], [`${TODAY}:meal-3`]]);
     expect(today.map((p) => [p.name, p.unit, p.mark?.verdict ?? null])).toEqual([
       ["Halibut", "oz", "unknown"], ["Eggs, whole, cooked", "oz", null], ["cooked lentils", "g", null], ["cumin", "tsp", null]]);
     const two = await week.parts(2);
@@ -233,6 +235,29 @@ describe("readWeek", () => {
     const most = await week.parts(99);
     expect(new Set(most.map((p) => p.mealKey.slice(0, 10))).size).toBe(WEEK_DAYS_MAX);
     expect(await week.parts(0)).toEqual(today);
+  });
+  it("does not count as sure without a food rule check, and a day without targets or checked foods moves no list", async () => {
+    const own = [F.chicken, F.rice, F.broccoli, F.oliveOil, F.eggs], store = holdStore(own), week = await readWeek(account, TODAY), parts = await week.parts(2);
+    const memory = rememberWeek(parts, 1, TOMORROW), foods = weekFoods({ parts, liked: [], avoid: [], pantry: [], listed: [], people: 1, metric: false }).foods;
+    const rows = foods.map((f) => mkLine({ id: f.name, name: f.name, note: listNote(f, false), sources: f.sources }));
+    const change = async () => { const now = await readWeek(account, TODAY), its = await now.parts(2); return { sure: now.sure, ...followWeek({ parts: its, avoid: [], pantry: [], metric: false, rows, memory, eaten: now.eaten, people: 1, today: TODAY }) }; };
+    expect([week.sure, rows.length > 2, isChanged(await change())]).toEqual([true, true, false]);
+    store.settings.activeTargetProfile = null as unknown as Store["settings"]["activeTargetProfile"]; store.settings.targetHistory = [];
+    expect(await change().then((now) => [isChanged(now), now.sure])).toEqual([false, false]);
+    // One meal of their own on such a day is no reason to think that the others went.
+    const day = { [TODAY]: mine([comp("Chicken breast")]) }, alone = holdStore(own, day);
+    alone.settings.activeTargetProfile = null as unknown as Store["settings"]["activeTargetProfile"]; alone.settings.targetHistory = [];
+    expect((await change()).sure).toBe(false);
+    holdStore(own, day); expect((await change()).sure).toBe(true);
+    holdStore(own).settings.ruleReviewReady = false; expect((await change()).sure).toBe(false);
+    holdStore(own, {}, []); expect((await change()).sure).toBe(false);
+  });
+  it("gives the stamp of the meals it read, and the same one without planning them", async () => {
+    const week = await readWeek(account, TODAY); await week.parts(1);
+    expect(week.stamp()).toBe(await stampNow(account, TODAY));
+    mocks.recipes.mockResolvedValue([recipe([["cumin", 1, "teaspoon"]])]);
+    expect(await stampNow(account, TODAY)).not.toBe(week.stamp());
+    mocks.foodsRead.mockResolvedValue(false); await expect(stampNow(account, TODAY)).rejects.toThrow("Your foods could not be read.");
   });
   it("offers starters only to an account with no likes and no plan, and only ones its rules allow", async () => {
     await readWeek(account, TODAY);

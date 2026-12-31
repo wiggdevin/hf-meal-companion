@@ -28,6 +28,8 @@ import type { SavedStore } from "@/lib/shopping/saved-stores";
 import { onFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { removeStore, saveStore, StoreRequestFailed } from "@/lib/shopping/stores-client";
 import { listNote, weekFoods, type PlannedPart, type WeekFood } from "@/lib/shopping/week/foods";
+import { rememberWeek } from "@/lib/shopping/week/follow";
+import { keepWeek, keptWeek } from "@/lib/shopping/week/memory";
 import { readWeek, WEEK_DAYS_MAX, type WeekKnown } from "@/lib/shopping/week/load";
 import { PLAN_DAYS_MAX } from "@/lib/shopping/week/plan";
 import type { PlanPorts } from "@/lib/shopping/week/save-plan";
@@ -39,6 +41,8 @@ import { pickTrip } from "@/lib/shopping/week/trip";
 import { netGrams } from "@/lib/shopping/shared";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
+/** Rides along here, because it stands on the same parts: the page loads this file anyway. */
+export { default as WeekChanges } from "@/components/shopping/WeekChanges";
 export type WeekStep = "foods" | "store" | "ready";
 export type WeekFlowProps = {
   account: AccountHandle; country: string | null; today: string; start: WeekStep;
@@ -265,15 +269,19 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
           throw cause;
         }
         if (result.failed.length) { setLeft({ rows: result.failed, of: now.rows.length }); return false; }
-        setLeft(null); setSaved(now.rows);
+        setLeft(null); setSaved(now.rows); follow(result.periodId);
       }
       return land(at);
     });
   };
+  /** From here on the list follows these meals. */
+  const follow = (id: string) => {
+    if (plan && known) keepWeek(account, { ...rememberWeek(plan.parts, people, addDays(today, plan.days - 1), keptWeek(account, id)), periodId: id, stamp: known.stamp() });
+  };
   /** Goes on with the foods that did save. */
   const leaveOut = () => {
     const now = tried.current, made = job.current;
-    if (now && made?.periodId) void run(async () => { setSaved(now.rows.filter((r) => made.done.has(r.name))); setLeft(null); return land(now.at); });
+    if (now && made?.periodId) void run(async () => { setSaved(now.rows.filter((r) => made.done.has(r.name))); setLeft(null); follow(made.periodId!); return land(now.at); });
   };
 
   // The page reads the list again after a save. Until it has, the new foods are counted here.

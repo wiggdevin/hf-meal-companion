@@ -39,7 +39,7 @@ const ledgered = (userId: string, items: unknown[] = oat) => vi.fn(async (payloa
     model_id: "mock", sdk_version: "0", cost_estimate: 0, status: "ok", input_hash: inputHashFor(payload.parts, payload.media) });
   if (error) throw error; return { items, notes: [] };
 });
-const propose = (u: Awaited<ReturnType<typeof makeUser>>, input: ReturnType<typeof req>, runCapture: unknown) =>
+const propose = (u: Awaited<ReturnType<typeof makeUser>>, input: ReturnType<typeof req> & { again?: string }, runCapture: unknown) =>
   proposeDraft(u.client, admin, u.userId, input, { runCapture: runCapture as never, adviseRoles: noRoles });
 
 describe.skipIf(!HAS_BRANCH)("capture retry and swap grams (audit L4-1, L4-2)", () => {
@@ -89,6 +89,30 @@ describe.skipIf(!HAS_BRANCH)("capture retry and swap grams (audit L4-1, L4-2)", 
       input_hash: inputHashFor(payload.parts, payload.media), claim_id: randomUUID(), state: "pending",
       updated_at: new Date(Date.now() - 120_000).toISOString() })).error).toBeNull();
     expect([await outcome(propose(u5, i5, m5)), m5.mock.calls.length]).toEqual(["draft", 1]);
+  });
+  it("the same words after a save: a new draft once the meal was removed, or when the person had it again", async () => {
+    const u = await makeUser(), entryIds = [randomUUID(), randomUUID()];
+    const food = await seedCatalogFood(admin, u.userId, { sourceId: `${N}-tea`, description: `${N} oat tea`, per100g: { energy_kcal: 45 } });
+    const model = ledgered(u.userId, [{ label: `${N} oat tea`, grams: 240, qty: 240, unit: "g", confidence: 0.8 }]);
+    const input = req(`${N} oat tea ${randomUUID()}`);
+    const save = async (draftId: string, entry_id: string) => {
+      const saved = await applyLogEntry(u.client, u.userId, { entry_id, eaten_at: "2026-12-08T12:00:00.000Z",
+        tz: "UTC", local_date: "2026-12-08", slot: "meal-1", method: "text", draft_id: draftId,
+        items: [{ id: randomUUID(), seq: 0, food_ref_id: food.foodRefId, qty: 240, unit: "g", grams: 240 }] }, { admin });
+      return saved.status === "ok" ? saved.entry_id : saved.status;
+    };
+    const first = await propose(u, input, model);
+    expect(await save(first.draftId, entryIds[0])).toBe(entryIds[0]);
+    await expect(propose(u, input, model)).rejects.toMatchObject({ status: 409, entryId: entryIds[0] });
+    const second = await propose(u, { ...input, again: entryIds[0] }, model);
+    expect([(await propose(u, { ...input, again: entryIds[0] }, model)).draftId, model.mock.calls.length]).toEqual([second.draftId, 2]);
+    expect(await save(second.draftId, entryIds[1])).toBe(entryIds[1]);
+    expect(await save(first.draftId, randomUUID())).toBe(entryIds[0]);
+    await expect(propose(u, input, model)).rejects.toMatchObject({ entryId: entryIds[1] });
+    // The first meal is still on the log at that time with that food, so it goes too.
+    expect((await admin.from("log_entries").update({ deleted_at: new Date().toISOString() }).in("id", entryIds)).error).toBeNull();
+    const third = await propose(u, input, model);
+    expect([third.draftId === second.draftId, model.mock.calls.length]).toEqual([false, 3]);
   });
   it("L4-2: each alternative carries its own grams, and a swap uses them", async () => {
     const u = await makeUser();
