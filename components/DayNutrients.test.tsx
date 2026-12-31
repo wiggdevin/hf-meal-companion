@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { todayDismissalKey } from "@/lib/today/presentation";
@@ -148,6 +148,19 @@ describe("whose reference values the card uses", () => {
     const offline = open(WOMAN);
     await waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
     expect(offline.lines()[1]).toBe("Information only, not targets. Reference values for women aged 19 to 30.");
+  });
+  it("never carries one account's life stage, known or still on its way, to the next account on the phone", async () => {
+    const day = dayFor("2026-09-28"), waits = [0, 1, 2].map(() => Promise.withResolvers<Response>());
+    const answer = (i: number) => act(async () => { waits[i].resolve(Response.json({ stages: ["pregnancy"] })); });
+    let asked = 0; vi.stubGlobal("fetch", vi.fn(() => waits[asked++].promise));
+    const card = (id: string) => { bindAccount(id); return <DayNutrients day={day} profile={WOMAN} accountId={id} />; };
+    const { container, rerender } = render(card("user-a")), note = () => lines(container).at(-1);
+    rerender(card("user-b")); await answer(0);
+    expect(note()).toContain("women aged 19 to 30");
+    await answer(1);
+    expect(note()).toContain("pregnancy at ages 19 to 30");
+    rerender(card("user-c"));
+    expect([note(), asked]).toEqual(["Information only, not targets. Reference values for women aged 19 to 30.", 3]);
   });
 });
 

@@ -41,7 +41,7 @@ export default function DayNutrients({ day, profile, accountId = null }: {
   const coverage = microCoverage(totals, TRACKED_MICROS), partial = dayHasPartialNutrition(day);
   const reference = driReference(profile, day.date, stages), fiberRef = reference.rows?.find((r) => r.code === MACRO_CODES.fiber)?.value;
   const fiberLine = fiberG === null ? "No fibre logged yet"
-    : fiberRef !== undefined && fiberG >= fiberRef ? `At or above the ${fiberRef} g reference`
+    : fiberRef !== undefined && Math.round(fiberG * 10) / 10 >= fiberRef ? `At or above the ${fiberRef} g reference`
     : partial ? `At least ${formatAmount(MACRO_CODES.fiber, fiberG, "g")} counted`
     : fiberRef !== undefined ? `Under the ${fiberRef} g reference` : null;
 

@@ -26,6 +26,7 @@ describe("DayNutrients", () => {
   it.each([
     ["under", 24, "Under the 25 g reference"],
     ["at", 25, "At or above the 25 g reference"],
+    ["shown as 25.0 g", 24.96, "At or above the 25 g reference"],
     ["over", 40, "At or above the 25 g reference"],
   ])("reads a %s day off %s g of fibre", (_state, fiber, copy) => {
     expect(html(<DayNutrients day={dayWith(fiber as number)} profile={WOMAN} />)).toContain(copy as string);
