@@ -4,6 +4,7 @@ import { useState } from "react";
 import { UserPlus } from "lucide-react";
 import { Avatar, Kit } from "@/components/jados/Kit";
 import ClubCard from "@/components/social/ClubCard";
+import ClubEvents from "@/components/social/ClubEvents";
 import { useClubActions } from "@/components/social/useClubActions";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
@@ -18,7 +19,7 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
   onMembership: () => void;
   onOpenPerson: (handle: string) => void; onReport: (c: SocialClubView) => void;
 }) {
-  const { busyId, error, setError, toggleClub, toggleChallenge, showCount, createChallenge } = useClubActions(onChange);
+  const { busyId, error, setError, toggleClub, toggleChallenge, showCount, createChallenge } = useClubActions(onChange), plans = useClubActions(onChange);
   const [said, setSaid] = useState<{ tone: "success" | "info"; text: string } | null>(null);
 
   async function invite({ name, slug }: SocialClubView) {
@@ -48,6 +49,8 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
           onToggleChallenge={(cId, chId, joined) => { void toggleChallenge(cId, chId, joined); }}
           onShowCount={(cId, chId, shown) => { void showCount(cId, chId, shown); }} onCreateChallenge={createChallenge} onReportClub={onReport}
         />
+        {club.joined && club.events && <ClubEvents clubId={club.id} events={club.events} busy={plans.busyId !== null} error={plans.error} onErrorSeen={() => plans.setError(null)}
+          onCreate={plans.createEvent} onGo={(id, going) => { void plans.toggleEvent(club.id, id, going); }} onCancel={(id) => plans.cancelEvent(club.id, id)} />}
         {club.joined ? members.length > 0 && (
           <Disclosure title="Members" count={club.memberCount}>
             <ul className="m-0 flex list-none flex-col p-0" aria-label={`Members of ${club.name}`}>

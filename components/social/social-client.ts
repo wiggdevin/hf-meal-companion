@@ -6,7 +6,7 @@ import { allOps } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
 import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type ClubMember, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
-  type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
+  type ClubEventView, type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
   type FoundPerson, type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
 
 export class SocialApiError extends Error {
@@ -62,6 +62,7 @@ export type ClubChallengeInput = {
   clubId: string; title: string; summary?: string; metricKind: ChallengeMetricKind; startsOn: string; endsOn: string;
   target?: number;
 };
+export type ClubEventInput = { clubId: string; title: string; place: string; note?: string; startsAt: string; timeZone: string };
 type ErrPayload = { error?: string; code?: string; message?: string; reasonCodes?: string[] };
 
 async function parseRes<T>(h: AccountHandle, res: Response): Promise<T> {
@@ -213,6 +214,10 @@ export const createClubChallenge = (input: ClubChallengeInput) =>
 export const joinClubChallenge = (challengeId: string) => clubAct<{ challenge: SocialChallengeView }>("join_challenge", { challengeId });
 export const leaveClubChallenge = (challengeId: string) =>
   clubAct<{ ok: boolean; challengeId: string }>("leave_challenge", { challengeId });
+export const createClubEvent = (input: ClubEventInput) => clubCreate<{ event: ClubEventView }>("create_event", input);
+export const joinClubEvent = (eventId: string) => clubAct<{ event: ClubEventView }>("join_event", { eventId });
+export const leaveClubEvent = (eventId: string) => clubAct<{ ok: boolean }>("leave_event", { eventId });
+export const cancelClubEvent = (eventId: string) => clubAct<{ event: ClubEventView }>("cancel_event", { eventId });
 export const showChallengeCount = (challengeId: string, shown: boolean) =>
   clubAct<{ challenge: SocialChallengeView }>("show_count", { challengeId, shown });
 export const getDmPreferences = () => req<{ preferences: DmPreferencesView }>("/api/social/dm-preferences", "prefs");

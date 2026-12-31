@@ -891,7 +891,7 @@ export async function loadProfileByHandle(admin: SupabaseClient, viewerProfileId
 }
 const CREATE_NS = "6a0c1f52-7d8e-4c39-b1a4-2f9e5d7c8b10";
 /** A repeated request gets the same row id, so it finds the first row and adds no second one. */
-export const createId = async (kind: "club" | "challenge" | "post", profileId: string, requestId?: string): Promise<string> =>
+export const createId = async (kind: "club" | "challenge" | "event" | "post", profileId: string, requestId?: string): Promise<string> =>
   requestId ? uuidV5(CREATE_NS, `${kind}:${profileId}:${requestId}`) : randomUUID();
 type AuthorContext = AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic };
 async function viewOwnPost(admin: SupabaseClient, ctx: AuthorContext, row: SocialPostDbRow): Promise<SocialPostView> {

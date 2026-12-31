@@ -5,6 +5,7 @@ import { HttpError } from "@/lib/server/auth";
 import { chunk, fetchAllRows, fetchByKeyChunks, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
 import { showCount, withCounts } from "@/lib/server/social-challenges";
+import { eventsOf, leaveEvents } from "@/lib/server/social-events";
 import { listPostsBy } from "@/lib/server/social-lists";
 import {createId, createOptInCache, errCodeOf, fail404, fail503, getMutualBlockedIds, moderateAndAuditText,
   mustData, mustOk, pushTo, resolveVisibleProfileIdsStrict, runPaged, soc, socAll, socByKeys, socChunked, type OptInLookupCache,
@@ -148,7 +149,7 @@ export async function listClubsAndChallenges(admin: SupabaseClient, viewerProfil
   return { next, clubs: await hydrateClubViews(admin, page, viewerProfileId, blockedIds,
     createOptInCache(seedUserId ? [seedUserId] : undefined), { joinedOnly: options.joinedOnly }) };
 }
-async function readVisibleClubOrThrow(admin: SupabaseClient, viewerProfileId: string, club: string | { slug: string },
+export async function readVisibleClubOrThrow(admin: SupabaseClient, viewerProfileId: string, club: string | { slug: string },
   seedUserId?: string, existingBlocked?: Set<string>, existingCache?: OptInLookupCache,
 ): Promise<{ club: ClubRow; blockedIds: Set<string>; optInCache: OptInLookupCache }> {
   const [column, value] = typeof club === "string" ? ["id", club] : ["slug", club.slug];
@@ -177,15 +178,16 @@ export async function readClubPage(admin: SupabaseClient, viewerProfileId: strin
   const visible = await resolveVisibleProfileIdsStrict(admin, rows.map((m) => m.profile_id).filter((id) => !blockedIds.has(id)), optInCache);
   const inside = rows.filter((m) => visible.has(m.profile_id))
     .sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner") || b.joined_at.localeCompare(a.joined_at));
-  const [posts, names, challenges] = await Promise.all([
+  const [posts, names, challenges, events] = await Promise.all([
     listPostsBy(admin, viewerProfileId, inside.slice(0, MOST_AUTHORS).map((m) => m.profile_id), page),
     view ? loadVisibleCreatorSummaries(admin, inside.slice(0, MOST_NAMES).map((m) => m.profile_id), optInCache) : null,
     view ? withCounts(admin, { profileId: viewerProfileId, userId }, view.challenges, blockedIds, optInCache) : [],
+    view ? eventsOf(admin, { profileId: viewerProfileId, blockedIds, optInCache }, club) : [],
   ]);
   const members = inside.slice(0, MOST_NAMES).flatMap((m) => { const who = names?.get(m.profile_id); return who ? [{ ...who, role: m.role }] : []; });
-  return { ...posts, ...(view && { club: { ...view, challenges }, members }) };
+  return { ...posts, ...(view && { club: { ...view, challenges, events }, members }) };
 }
-async function requireClubMembership(admin: SupabaseClient, clubId: string, profileId: string, message: string): Promise<void> {
+export async function requireClubMembership(admin: SupabaseClient, clubId: string, profileId: string, message: string): Promise<void> {
   const data = await mustData(soc(admin, "club_members").select("role").eq("club_id", clubId).eq("profile_id", profileId).maybeSingle(),
     "Could not verify club membership.");
   if (!data) throw new HttpError(403, "club_membership_required", message);
@@ -252,6 +254,7 @@ export async function leaveClub(admin: SupabaseClient, viewerProfileId: string, 
     await mustOk(soc(admin, "challenge_participants").delete().in("challenge_id", batch).eq("profile_id", viewerProfileId),
       "Could not clean up club challenge memberships.");
   }
+  await leaveEvents(admin, viewerProfileId, clubId);
   return { clubId };
 }
 export async function createChallenge(admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string },

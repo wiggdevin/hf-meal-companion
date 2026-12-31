@@ -750,6 +750,14 @@
     "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
     "via": "@/app/api/social/blocks/route"
   },
+  "lib/server/social-events.ts": {
+    "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
+    "via": "@/app/api/social/clubs/route"
+  },
+  "lib/server/social-event-writes.ts": {
+    "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
+    "via": "@/app/api/social/clubs/route"
+  },
   "lib/server/social-challenges.ts": {
     "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
     "via": "@/app/api/social/clubs/route"

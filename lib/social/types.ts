@@ -82,10 +82,23 @@ export type ChallengeCount = {
   done: number; shown: boolean; others: (Pick<SocialProfilePublic, "publicProfileId" | "handle" | "displayName"> & { done: number })[];
 };
 
+export type ClubEventView = {
+  id: string; title: string; place: string; note: string;
+  /** A moment, and the zone of the phone that planned it. The time is shown the way a clock at the place shows it. */
+  startsAt: string; timeZone: string;
+  hostHandle: string; cancelled: boolean; going: boolean; goingCount: number;
+  /** Who else goes, by name. Empty for a viewer who does not go. */
+  with: string[];
+  /** Planned by the viewer. Who started the club can cancel it too. */
+  mine: boolean; canCancel: boolean;
+};
+
 export type SocialClubView = {
   id: string; slug: string; name: string; description: string; focus: ClubFocus;
   creatorHandle: string; creatorDisplayName: string; memberCount: number;
   joined: boolean; viewerRole: ClubMemberRole | null; challenges: SocialChallengeView[]; createdAt: string;
+  /** Only on the page of a club, for its members. */
+  events?: ClubEventView[];
 };
 
 /** Someone in a club, as the other members see them. */
