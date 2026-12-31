@@ -48,7 +48,7 @@ export default function BarcodeDraftEditor({
 }) {
   const first = draft.response.status === "resolved" ? draft.response.match
     : draft.response.status === "ambiguous" ? draft.response.matches[0] : null;
-  const [picked, setPicked] = useState<BarcodeMatch | null>(draft.response.status === "resolved" ? first : null);
+  const [picked, setPicked] = useState<BarcodeMatch | null>(null);
   const [portionId, setPortionId] = useState<number | null>(() => defPortion(first));
   const [qty, setQty] = useState(1), [explicitGrams, setExplicitGrams] = useState<number | null>(null);
   const [slot, setSlot] = useState(draft.slot), [starred, setStarred] = useState(false);

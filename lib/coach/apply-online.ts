@@ -12,6 +12,7 @@ export const applyShoppingChange = told(lines.applyShoppingChange), undoShopping
 /** This one tells the page itself, with the list that it is about. */
 export { applyBuildList, undoBuildList } from "@/lib/coach/apply-build-list";
 export const applyKitchenChange = told(kitchen.applyKitchenChange), undoKitchenChange = told(kitchen.undoKitchenChange);
+export { applyDayType, undoDayType } from "@/lib/coach/apply-day-type";
 export { applyCorrectAmount, undoCorrectAmount } from "@/lib/coach/apply-amount";
 export { applyMarkEaten, undoMarkEaten } from "@/lib/coach/apply-eaten";
 export { backToPlan, inPlaceOfPlan } from "@/lib/coach/apply-instead";

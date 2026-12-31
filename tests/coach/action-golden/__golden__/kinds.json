@@ -36,5 +36,6 @@
   "note_meal",
   "change_shopping_list",
   "build_shopping_list",
-  "change_kitchen"
+  "change_kitchen",
+  "set_day_type"
 ]
