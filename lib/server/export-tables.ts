@@ -154,4 +154,5 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "social.circles": "shared by everyone, without account data",
   "social.chef_partner_events": "what the review team did, and who of them",
   "social.moderation_audit": "scores of the automatic check, without an account",
+  "social.report_texts": "a copy of what was reported: its author would learn that someone reported them",
 };

@@ -35,12 +35,14 @@ export const offPlanFor = (item: { description?: string; brand?: string | null; 
   return reason ? [reason.replace(/^(?:allergen|category|facet):|^rule:(?:.*:|contains_)?/, "")] : [];
 };
 export const isUnverified = (item: { policy?: { verdict: string } | null }) => item.policy?.verdict === "unverified";
-/** The row and the opened food were judged apart, so the stricter one counts. Without a signal the last scan speaks for the food.
+/** A food that the server allows now, under rules that still stand, is allowed: the row is the older answer. Otherwise the two were
+ *  judged apart, so the stricter one counts. Without a signal the last scan speaks for the food.
  *  `stamp` was taken before the detail request: rules that arrived since leave both answers unchecked.
  *  `judged` is false for a star, which carries no verdict of its own. */
 export function openedVerdict(
   row: { offPlan: string[]; unverified?: boolean }, result: Extract<DetailResult, { kind: "ok" | "cached" }>, stamp: ScanRulesStamp, judged = true,
 ): { offPlan: string[]; unverified: boolean } {
+  if (result.kind === "ok" && result.detail.policy?.verdict === "allowed" && rulesStand(stamp)) return { offPlan: [], unverified: false };
   const opened = result.kind === "ok" ? result.detail : result.revision.policy ? { policy: savedPolicy(result.revision) } : {};
   const now = offPlanFor(opened);
   return { offPlan: now.length ? now : row.offPlan, unverified: !!row.unverified || isUnverified(opened) || !rulesStand(stamp) || (!judged && result.kind === "cached") };

@@ -38,6 +38,10 @@
     "date": {
       "type": "string"
     },
+    "dayAs": {
+      "description": "Allowed values: \"rest\", \"training\", \"schedule\"; \"\" means absent.",
+      "type": "string"
+    },
     "dayType": {
       "description": "Allowed values: \"training\", \"rest\", \"both\"; \"\" means absent.",
       "type": "string"
@@ -187,7 +191,8 @@
         "note_meal",
         "change_shopping_list",
         "build_shopping_list",
-        "change_kitchen"
+        "change_kitchen",
+        "set_day_type"
       ],
       "type": "string"
     },
