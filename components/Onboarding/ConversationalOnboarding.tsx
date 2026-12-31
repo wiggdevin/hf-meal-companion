@@ -56,7 +56,7 @@ import YourDayBeat from "./beats/YourDayBeat";
 import MinorStop from "./beats/MinorStop";
 import PrefsBeat from "./beats/PrefsBeat";
 import RewardPlateCard, { type RewardAnswerEdit, type RewardPlateFood, type RewardPlateTargets } from "./reward/RewardPlateCard";
-import SproutGuide, { type OnboardingPose } from "./SproutGuide";
+import SproutGuide, { type OnboardingPose } from "@/components/Onboarding/SproutGuide";
 import { OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut } from "./OnboardingSignOut";
 import FallingFoodPile from "./FallingFoodPile";
 import FoodsTopPickChips from "./FoodsTopPickChips";

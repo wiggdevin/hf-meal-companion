@@ -74,6 +74,13 @@ import { useCalendar } from "@/components/training/useCalendar";
 import { loadTaste } from "@/lib/foods/taste-client";
 import { loadDiet } from "@/lib/foods/diet-client";
 import { MotionConfig } from "motion/react";
+import StillBlocked from "@/components/StillBlocked";
+import { SavedRuleNotice } from "@/components/DietRuleNotices";
+import { applyFlagConstraints } from "@/lib/profile/choice-rules-client";
+import { clampMealsPerDay } from "@/lib/settings/meal-count-change";
+import { saveExtraNote } from "@/lib/log-note-client";
+import { withTicks } from "@/lib/shopping/offline/ticks";
+import { shopRows } from "@/lib/shopping/week/rows";
 
 // The bundler drops an import when nothing uses it and the module does nothing by itself, so these are named here.
 Object.freeze([OnboardingSignOutButton, isSavableText, readStashedTribePreference, remindersRequest,
@@ -81,4 +88,5 @@ Object.freeze([OnboardingSignOutButton, isSavableText, readStashedTribePreferenc
   canCorrect, parseAmount, PAPERS, FIELDS, useMascot, useHiddenCompanions, PhotoCapture, RuleReviewCard, FirstRun, recentMeals, ErrorScreen,
   SignInCodeForm, FoodWorldSection, fetchSleep, useTodayBody, chartDays, useNights, planHere, useOnline, PhotoPrivacyNotice, SettingsSection, MotionConfig,
   Card, NoticeTurn, useReminders, persistProfilePatch, nextMealKey, useAcceptedRecipes, rateLabel, TourLayer, signInAuth, readBodyCapability,
-  useCalendar, loadTaste, loadDiet]);
+  useCalendar, loadTaste, loadDiet, StillBlocked, SavedRuleNotice, applyFlagConstraints, clampMealsPerDay,
+  saveExtraNote, withTicks, shopRows]);
