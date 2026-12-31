@@ -48,7 +48,7 @@ export function makeClub(overrides: Partial<SocialClubView> = {}): SocialClubVie
       id: "22222222-2222-4222-8222-222222222299", clubId: "11111111-1111-4111-8111-111111111199",
       title: "10 steady sessions", summary: "Consistency over speed", metricKind: "sessions",
       startsOn: "2026-12-12", endsOn: "2026-12-26", createdByHandle: "peer_cook",
-      participantCount: 3, joined: false, createdAt: "2026-12-12T08:00:00.000Z",
+      target: null, participantCount: 3, joined: false, createdAt: "2026-12-12T08:00:00.000Z",
     }],
     createdAt: "2026-12-10T08:00:00.000Z", ...overrides,
   };

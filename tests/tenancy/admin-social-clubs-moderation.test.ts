@@ -100,6 +100,22 @@ describe("JADOS social clubs & 07b moderation tenancy canary", () => {
     }
   });
 
+  it("keeps the count of B's workouts from A until B shows it, and lets A change nobody's choice but their own", async () => {
+    const T = mocks.db!.tables, t1 = "2026-12-12T09:00:00.000Z";
+    T["social.challenge_participants"] = [{ challenge_id: CHALLENGE_B, profile_id: PROF_B, joined_at: t1, shares_count: false }];
+    T["public.health_workouts"] = [1, 2, 3].map((n) => ({ id: `w${n}`, user_id: USER_B, source_id: null, vendor_workout_id: null, deleted_at: null, start_time: t1, tz: "UTC", distance_m: 1000 }));
+    const act = async (body: Record<string, unknown>) => (await clubsRoute.POST(req("/clubs", "POST", body))).json();
+    await act({ action: "join_club", clubId: CLUB_B });
+    expect(await act({ action: "join_challenge", challengeId: CHALLENGE_B })).toMatchObject({ challenge: { count: { done: 0, shown: false, others: [] } } });
+    expect(await act({ action: "show_count", challengeId: CHALLENGE_B, shown: true })).toMatchObject({ challenge: { count: { done: 0, shown: true, others: [] } } });
+    expect(T["social.challenge_participants"].map((p) => [p.profile_id, p.shares_count])).toEqual([[PROF_B, false], [PROF_A, true]]);
+    mocks.authMode = "userB";
+    expect(await act({ action: "show_count", challengeId: CHALLENGE_B, shown: true })).toMatchObject({ challenge: { count: { done: 3, others: [{ handle: "canary_alpha", done: 0 }] } } });
+    mocks.authMode = "userA";
+    const seen = JSON.stringify(await act({ action: "join_challenge", challengeId: CHALLENGE_B }));
+    expect(seen).toContain('"handle":"canary_beta","displayName":"Canary Beta","done":3'); noneOf(seen, USER_B, t1);
+  });
+
   it("isolates B's canary reports, DM preferences, private messages, and blocked clubs from A", async () => {
     const reportsRes = await reportsRoute.GET(req("/reports"));
     expect(reportsRes.status).toBe(200);

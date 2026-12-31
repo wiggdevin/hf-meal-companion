@@ -23,6 +23,7 @@ export default function ChallengeRow({ challenge: ch, canJoin, busy, onToggle, o
   const { count, target } = ch, { label, one, many } = METRICS[ch.metricKind], today = localIsoDate(0);
   const amount = (n: number) => `${n} ${n === 1 ? one : many}`;
   const reached = count !== undefined && target !== null && count.done >= target;
+  const showOrHide = count?.shown ? "Hide my count" : "Show my count";
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -55,11 +56,12 @@ export default function ChallengeRow({ challenge: ch, canJoin, busy, onToggle, o
             <span className="text-tiny text-muted">
               {count.shown ? "The others in this challenge see your count." : "Only you see your count."}
             </span>
-            <Button variant={count.shown ? "secondary" : "tertiary"} size="sm" role="switch" aria-checked={count.shown}
-              aria-label={`Show my count in ${ch.title}`} disabled={busy} onClick={() => onShowCount(!count.shown)}>{count.shown ? "Shown" : "Show"}</Button>
+            {/* Not `disabled` while it is saved: that takes the keyboard away from the button. */}
+            <Button variant="tertiary" size="sm" className="shrink-0" aria-label={`${showOrHide} in ${ch.title}`}
+              aria-disabled={busy || undefined} onClick={() => { if (!busy) onShowCount(!count.shown); }}>{showOrHide}</Button>
           </div>
           {count.others.length > 0 && (
-            <Disclosure title="Others in this challenge" count={count.others.length} variant="plain">
+            <Disclosure title="Others in this challenge" count={count.others.length}>
               <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Counts in ${ch.title}`}>
                 {count.others.map((o) => (
                   <li key={o.publicProfileId} className="flex justify-between gap-3 text-caption text-charcoal">

@@ -170,6 +170,7 @@ export const PUT = (req: Request): Promise<Response> => socialRun(async () => {
     // Returners opt in last so a failed profile save never exposes them; re-check against concurrent leave.
     const cur = await readSocialAccount(client, userId);
     if (cur?.updated_at !== account.updated_at || cur.social_opted_in !== account.social_opted_in) throw changed();
+    if (!account.social_opted_in) await hideCounts(admin, publicProfileId);
     await saveProfile(); await saveAccount();
   } else { await saveAccount(); await saveProfile(); }
   if (input.consents) {
@@ -213,6 +214,5 @@ export const DELETE = (req: Request): Promise<Response> => socialRun(async () =>
   const { error } = await client.from("social_accounts").update({ social_opted_in: false, updated_at: nowIso }).eq("user_id", userId);
   if (error) throw err503("Could not leave the community.");
   await revokeConsents(client, userId, nowIso);
-  await hideCounts(adminClient(), userId);
   return { ok: true, socialOptedIn: false, consents: emptyFlags() };
 });

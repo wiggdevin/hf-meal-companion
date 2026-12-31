@@ -44,8 +44,7 @@ function serve(joined: boolean, handlers: FetchHandlers = {}) {
   });
   return asked;
 }
-/** The club stands above its challenges, which can be joined too. */
-const membership = (club: HTMLElement) => within(club).getAllByRole("button", { name: /^(Join|Leave)$/ })[0];
+const membership = (club: HTMLElement) => within(club).getByRole("button", { name: /^(Join|Leave)$/ });
 const page = () => screen.findByRole("region", { name: "Club Austin Tempo Runners" });
 const visit = (search: string) => { window.history.replaceState(null, "", `/community${search}`); render(<CommunityWorkspace />); };
 

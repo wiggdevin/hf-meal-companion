@@ -16,7 +16,7 @@ it("no join button takes a tap while another join is saved", async () => {
   });
   render(<ClubsPanel viewerHandle="me" />);
   const buttons = () => ["Tempo Crew", "Lift Crew"].flatMap((name) =>
-    within(screen.getByRole("heading", { name }).closest("article")!).getAllByRole<HTMLButtonElement>("button", { name: /^(Join|Leave)$/ }));
+    within(screen.getByRole("heading", { name }).closest("article")!).getAllByRole<HTMLButtonElement>("button", { name: /^(Join|Leave)/ }));
   await screen.findByRole("heading", { name: "Tempo Crew" });
   expect(buttons().map((b) => b.disabled)).toEqual([false, false, false]);
 

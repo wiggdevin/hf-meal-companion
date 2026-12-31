@@ -60,6 +60,7 @@ export type PostInteractionInput =
   | { action: "watch_event"; watchMs: number; completed?: boolean };
 export type ClubChallengeInput = {
   clubId: string; title: string; summary?: string; metricKind: ChallengeMetricKind; startsOn: string; endsOn: string;
+  target?: number;
 };
 type ErrPayload = { error?: string; code?: string; message?: string; reasonCodes?: string[] };
 
@@ -212,6 +213,8 @@ export const createClubChallenge = (input: ClubChallengeInput) =>
 export const joinClubChallenge = (challengeId: string) => clubAct<{ challenge: SocialChallengeView }>("join_challenge", { challengeId });
 export const leaveClubChallenge = (challengeId: string) =>
   clubAct<{ ok: boolean; challengeId: string }>("leave_challenge", { challengeId });
+export const showChallengeCount = (challengeId: string, shown: boolean) =>
+  clubAct<{ challenge: SocialChallengeView }>("show_count", { challengeId, shown });
 export const getDmPreferences = () => req<{ preferences: DmPreferencesView }>("/api/social/dm-preferences", "prefs");
 export const saveDmPreferences = (input: {
   allowDmsFrom: DmPreferencesView["allowDmsFrom"]; dailyCap: number; cooldownSeconds: number;

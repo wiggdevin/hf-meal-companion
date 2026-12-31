@@ -79,10 +79,7 @@ export async function showCount(admin: SupabaseClient, viewerProfileId: string, 
     .eq("challenge_id", challengeId).eq("profile_id", viewerProfileId).select("challenge_id"), "Could not save that. Try again.");
   return ((rows ?? []) as unknown[]).length > 0;
 }
-/** Who leaves Community shows no count when they come back, until they turn it on again. */
-export async function hideCounts(admin: SupabaseClient, userId: string): Promise<void> {
-  const me = await mustData(soc(admin, "profiles").select("public_profile_id").eq("user_id", userId).maybeSingle(), "Could not hide your challenge counts.") as
-    { public_profile_id: string } | null;
-  if (me) await mustOk(soc(admin, "challenge_participants").update({ shares_count: false }).eq("profile_id", me.public_profile_id).eq("shares_count", true),
+/** Who comes back to Community shows no count until they turn it on again. While they were away, nobody saw it. */
+export const hideCounts = (admin: SupabaseClient, profileId: string): Promise<void> =>
+  mustOk(soc(admin, "challenge_participants").update({ shares_count: false }).eq("profile_id", profileId).eq("shares_count", true),
     "Could not hide your challenge counts.");
-}

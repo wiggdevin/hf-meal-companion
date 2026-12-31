@@ -749,5 +749,9 @@
   "lib/server/social-lists.ts": {
     "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
     "via": "@/app/api/social/blocks/route"
+  },
+  "lib/server/social-challenges.ts": {
+    "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
+    "via": "@/app/api/social/clubs/route"
   }
 }

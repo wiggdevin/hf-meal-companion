@@ -70,7 +70,7 @@ describe("PrivateLearningView (07a fallback)", () => {
 });
 
 describe("ClubCard & ClubsPanel", () => {
-  const clubProps = { isCreator: false, busyId: null, onToggleClub: vi.fn(), onToggleChallenge: vi.fn(), onCreateChallenge: vi.fn(async () => true) };
+  const clubProps = { isCreator: false, busyId: null, onToggleClub: vi.fn(), onToggleChallenge: vi.fn(), onShowCount: vi.fn(), onCreateChallenge: vi.fn(async () => true) };
 
   it("unjoined with report control: renders metadata, Join, and Report callback", () => {
     const onReport = vi.fn();

@@ -38,7 +38,7 @@ export default function ClubsPanel({
   const search = query.trim();
   const requestKey = `${focus}:${search}:${attempt}`;
   const reload = () => setAttempt((n) => n + 1);
-  const { busyId, error, setError, toggleClub, toggleChallenge, createChallenge } = useClubActions((id, fn) =>
+  const { busyId, error, setError, toggleClub, toggleChallenge, showCount, createChallenge } = useClubActions((id, fn) =>
     setClubs((prev) => prev.map((c) => (c.id === id ? fn(c) : c))));
 
   const filters = { q: search || undefined, focus: focus === "all" ? undefined : focus };
@@ -134,6 +134,7 @@ export default function ClubsPanel({
                   key={club.id} club={club} isCreator={viewerHandle !== null && viewerHandle === club.creatorHandle}
                   busyId={busyId} onToggleClub={(t) => { void toggleClub(t); }}
                   onToggleChallenge={(cId, chId, j) => { void toggleChallenge(cId, chId, j); }}
+                  onShowCount={(cId, chId, shown) => { void showCount(cId, chId, shown); }}
                   onCreateChallenge={createChallenge} onReportClub={onReportClub} onOpen={onOpenClub}
                 />
               ))}

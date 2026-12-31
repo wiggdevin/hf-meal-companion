@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { createClubChallenge, joinClubChallenge, joinSocialClub, leaveClubChallenge, leaveSocialClub, socialErrMsg,
+import { createClubChallenge, joinClubChallenge, joinSocialClub, leaveClubChallenge, leaveSocialClub, showChallengeCount, socialErrMsg,
   type ClubChallengeInput } from "@/components/social/social-client";
 import type { SocialChallengeView, SocialClubView } from "@/lib/social/types";
 
-const leaveCh = (ch: SocialChallengeView) => ({ ...ch, joined: false, participantCount: Math.max(0, ch.participantCount - 1) });
+const leaveCh = (ch: SocialChallengeView) => ({ ...ch, joined: false, count: undefined, participantCount: Math.max(0, ch.participantCount - 1) });
 
 /** What a member does with a club, in the list of clubs and on its own page. One thing at a time: `busyId` is the club or challenge that waits.
  *  `patchClub` changes the club where it is shown. */
@@ -16,6 +16,9 @@ export function useClubActions(patchClub: (id: string, fn: (c: SocialClubView) =
     setBusyId(id); setError(null);
     try { await fn(); return true; } catch (c) { setError(socialErrMsg(c, fallback)); return false; } finally { setBusyId(null); }
   }
+
+  const patchChallenge = (clubId: string, ch: SocialChallengeView) =>
+    patchClub(clubId, (c) => ({ ...c, challenges: c.challenges.map((x) => (x.id === ch.id ? ch : x)) }));
 
   const toggleClub = (club: SocialClubView) => runBusy(club.id, "Could not update club membership.", async () => {
     if (!club.joined) { const res = await joinSocialClub(club.id); patchClub(club.id, () => res.club); return; }
@@ -30,12 +33,15 @@ export function useClubActions(patchClub: (id: string, fn: (c: SocialClubView) =
     runBusy(chId, "Could not update challenge.", async () => {
       if (!joined) {
         const res = await joinClubChallenge(chId);
-        patchClub(clubId, (c) => ({ ...c, challenges: c.challenges.map((x) => (x.id === chId ? res.challenge : x)) }));
+        patchChallenge(clubId, res.challenge);
         return;
       }
       await leaveClubChallenge(chId);
       patchClub(clubId, (c) => ({ ...c, challenges: c.challenges.map((x) => (x.id === chId ? leaveCh(x) : x)) }));
     });
+
+  const showCount = (clubId: string, chId: string, shown: boolean) =>
+    runBusy(chId, "Could not save that. Try again.", async () => patchChallenge(clubId, (await showChallengeCount(chId, shown)).challenge));
 
   async function createChallenge(input: ClubChallengeInput): Promise<boolean> {
     setError(null);
@@ -46,5 +52,5 @@ export function useClubActions(patchClub: (id: string, fn: (c: SocialClubView) =
     } catch (c) { setError(socialErrMsg(c, "Could not create challenge.")); return false; }
   }
 
-  return { busyId, error, setError, toggleClub, toggleChallenge, createChallenge };
+  return { busyId, error, setError, toggleClub, toggleChallenge, showCount, createChallenge };
 }

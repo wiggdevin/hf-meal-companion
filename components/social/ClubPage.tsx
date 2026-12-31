@@ -18,7 +18,7 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
   onMembership: () => void;
   onOpenPerson: (handle: string) => void; onReport: (c: SocialClubView) => void;
 }) {
-  const { busyId, error, setError, toggleClub, toggleChallenge, createChallenge } = useClubActions(onChange);
+  const { busyId, error, setError, toggleClub, toggleChallenge, showCount, createChallenge } = useClubActions(onChange);
   const [said, setSaid] = useState<{ tone: "success" | "info"; text: string } | null>(null);
 
   async function invite({ name, slug }: SocialClubView) {
@@ -46,7 +46,7 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
           club={club} isCreator={viewerHandle !== null && viewerHandle === club.creatorHandle} busyId={busyId}
           onToggleClub={(c) => { void toggleClub(c).then((ok) => { if (ok) onMembership(); }); }}
           onToggleChallenge={(cId, chId, joined) => { void toggleChallenge(cId, chId, joined); }}
-          onCreateChallenge={createChallenge} onReportClub={onReport}
+          onShowCount={(cId, chId, shown) => { void showCount(cId, chId, shown); }} onCreateChallenge={createChallenge} onReportClub={onReport}
         />
         {club.joined ? members.length > 0 && (
           <Disclosure title="Members" count={club.memberCount}>
