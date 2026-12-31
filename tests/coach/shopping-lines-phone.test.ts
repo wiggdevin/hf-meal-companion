@@ -6,7 +6,10 @@ import type { LineChange } from "@/lib/coach/actions/change-shopping-list";
 import { SHOPPING_UNAVAILABLE_REASON } from "@/lib/coach/apply-shopping";
 import { usedBefore } from "@/lib/coach/apply-shared";
 import { applyShoppingChange, undoShoppingChange } from "@/lib/coach/apply-shopping-lines";
-import { AccountChanged, bindAccount, unbindAccount } from "@/lib/device/account";
+import * as online from "@/lib/coach/apply-online";
+import { AccountChanged, accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
+import { SHOPPING_CHANGED } from "@/lib/shopping/changed";
+import { holdTick, waitingTicks } from "@/lib/shopping/offline/ticks";
 import { lineDraft, linePatch, purchaseWindowPatch } from "@/lib/shopping/validation";
 import type { ShoppingLine, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { TEST_USER } from "@/tests/helpers/account";
@@ -44,7 +47,7 @@ const ctx = { tz: "America/Denver", now: new Date("2026-10-02T12:00:00Z") };
 const act = (...lines: LineChange[]) => ({ kind: "change_shopping_list", periodId: "p1", lines, actionId: "a1", flagged: [] }) as Extract<CoachAction, { kind: "change_shopping_list" }>;
 const apply = (...lines: LineChange[]) => applyShoppingChange(act(...lines), ctx);
 const done = async (...lines: LineChange[]) => { const out = await apply(...lines); if (out.status !== "applied") throw new Error(JSON.stringify(out)); return out; };
-const undo = (out: Awaited<ReturnType<typeof done>>) => undoShoppingChange(out.token as Parameters<typeof undoShoppingChange>[0]);
+const undo = (out: Awaited<ReturnType<typeof done>>, run = undoShoppingChange) => run(out.token as Parameters<typeof undoShoppingChange>[0]);
 
 beforeEach(() => {
   localStorage.clear(); unbindAccount(); bindAccount(TEST_USER); withWebLocks();
@@ -65,6 +68,18 @@ describe("a change to the list", () => {
     expect(live("Whole milk")).toMatchObject({ checked: true, note: "2 cartons" }); expect(live("Bread")).toBeUndefined();
     expect(await undo(out)).toBeUndefined();
     expect(live("Whole milk")).toMatchObject({ checked: false, note: null }); expect(live("Bread")).toMatchObject({ note: "sliced", checked: true, storePlaceId: "store-1" });
+  });
+  it("sends a tick that waited on this phone first, so that it does not take the coach's change back later", async () => {
+    holdTick(accountHandle(), { id: "bread", lineId: "bread", periodId: "p1", name: "Bread", checked: false });
+    const out = await done({ lineId: "bread", name: "Bread", checked: true }); expect(live("Bread")).toMatchObject({ checked: true }); expect(waitingTicks(accountHandle())).toEqual([]);
+    await undo(out); expect(live("Bread")).toMatchObject({ checked: false });
+  });
+  it("tells an open Shop page to read the list again, after a change, a failed one and an Undo", async () => {
+    const heard = vi.fn(); window.addEventListener(SHOPPING_CHANGED, heard);
+    const out = await online.applyShoppingChange(act({ lineId: "milk", name: "Whole milk", checked: true }), ctx); expect(heard).toHaveBeenCalledTimes(1);
+    await undo(out as Awaited<ReturnType<typeof done>>, online.undoShoppingChange); expect(heard).toHaveBeenCalledTimes(2);
+    server.lines = []; await online.applyShoppingChange({ ...act({ lineId: "milk", name: "Whole milk", checked: true }), actionId: "a2" }, ctx); expect(heard).toHaveBeenCalledTimes(3);
+    window.removeEventListener(SHOPPING_CHANGED, heard);
   });
   it("Undo twice puts a removed line back once", async () => {
     const out = await done({ lineId: "bread", name: "Bread", remove: true });

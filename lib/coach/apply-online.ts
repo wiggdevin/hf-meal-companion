@@ -1,7 +1,13 @@
 "use client";
 /** Network-dependent coach writes bundled into one lazy chunk loaded on tap. */
-export { applyAddToShoppingList, undoAddToShoppingList } from "@/lib/coach/apply-shopping";
-export { applyShoppingChange, undoShoppingChange } from "@/lib/coach/apply-shopping-lines";
+import * as add from "@/lib/coach/apply-shopping";
+import * as lines from "@/lib/coach/apply-shopping-lines";
+import { shoppingChanged } from "@/lib/shopping/changed";
+
+/** An open Shop page reads the list again after it, also when only a part was saved. */
+const told = <A extends unknown[], R>(work: (...args: A) => Promise<R>) => (...args: A) => work(...args).finally(shoppingChanged);
+export const applyAddToShoppingList = told(add.applyAddToShoppingList), undoAddToShoppingList = told(add.undoAddToShoppingList);
+export const applyShoppingChange = told(lines.applyShoppingChange), undoShoppingChange = told(lines.undoShoppingChange);
 export { applyCorrectAmount, undoCorrectAmount } from "@/lib/coach/apply-amount";
 export { applyMarkEaten, undoMarkEaten } from "@/lib/coach/apply-eaten";
 export { backToPlan, inPlaceOfPlan } from "@/lib/coach/apply-instead";

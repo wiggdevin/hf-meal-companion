@@ -11,6 +11,7 @@ import { accountHandle, accountKey, assertCurrent, rethrowAccountChanged, type A
 import { recipeAccessForCurrentAccount } from "@/lib/recipe-access-client";
 import { todayIso } from "@/lib/settings/date";
 import { deleteShoppingLine, getShoppingPeriod, patchShoppingLine, patchShoppingPurchaseWindow, restoreShoppingLine, type ShoppingSnapshot } from "@/lib/shopping-client";
+import { sendTicks } from "@/lib/shopping/offline/ticks";
 import type { ShoppingLine } from "@/lib/shopping/types";
 import { shopRows, type ShopRow } from "@/lib/shopping/week/rows";
 
@@ -21,7 +22,9 @@ const AT_ONCE = 5, OFFLINE = "You are offline, so nothing changed. Try again whe
 const names = (all: readonly string[]) => { const own = [...new Set(all)]; return own.length < 2 ? own.join("") : `${own.slice(0, -1).join(", ")} and ${own.at(-1)}`; };
 const one = (all: readonly string[]) => new Set(all).size === 1;
 
+/** A tick that the person made without a signal can wait on this phone. It goes out first, or it would undo what is written now. */
 async function readList(periodId: string, h: AccountHandle): Promise<ShoppingSnapshot> {
+  await sendTicks(h).catch(rethrowAccountChanged);
   const list = await getShoppingPeriod(periodId, h);
   assertCurrent(h);
   if (!list.period || list.readComplete === false) throw new Error(UNREAD);
