@@ -4,8 +4,8 @@ import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage"
 import type { WeightUnit } from "@/lib/health/units";
 import { loadStore } from "@/lib/store";
 
-const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY] =
-  ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date"];
+const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY, NO_SIDES_KEY] =
+  ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date", "training-no-sides"];
 
 export type IntervalPhase = "ready" | "work" | "rest";
 export type IntervalTimerState = {
@@ -91,6 +91,10 @@ export function readPlanDate(h: AccountHandle, sessionId: string): string | null
   const { sessionId: of, date } = readRecord(h, PLAN_KEY); return of === sessionId && typeof date === "string" ? date : null;
 }
 export const keepPlanDate = (h: AccountHandle, sessionId: string, date: string): void => writeIfCurrent(h, PLAN_KEY, { sessionId, date });
+
+/** The person does this movement with both sides in one set, although the library has it one side at a time. */
+export const readNoSides = (h: AccountHandle, key: string): boolean => readRecord(h, NO_SIDES_KEY)[key] === true;
+export const rememberNoSides = (h: AccountHandle, key: string, off: boolean): void => writeIfCurrent(h, NO_SIDES_KEY, { ...readRecord(h, NO_SIDES_KEY), [key]: off });
 
 export const readHowToOpen = (h: AccountHandle, key: string): boolean => readRecord(h, HOWTO_KEY)[key] === true;
 export const rememberHowToOpen = (h: AccountHandle, key: string, open: boolean): void => writeIfCurrent(h, HOWTO_KEY, { ...readRecord(h, HOWTO_KEY), [key]: open });

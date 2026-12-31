@@ -1,12 +1,12 @@
 /** Scores a week of plates and searches for a better one. Knows only numbers: `week.ts` makes them from plates. Pure. */
 
 /** One plate a meal may have. `loss` is what its plate score gives up against the best plate of that meal, in whole points. */
-export type WeekOption = { main: number; foods: readonly number[]; fits: boolean; loss: number };
+export type WeekOption = { main: number; plate: number; foods: readonly number[]; fits: boolean; loss: number };
 /** `start` is the option the day planner picked. */
 export type WeekMeal = { options: readonly WeekOption[]; start: number };
 export type WeekProblem = {
   meals: readonly WeekMeal[];
-  /** Two meals that should not share a main food: neighbours in one day, or the same slot on back-to-back days. */
+  /** Two meals that should not share a main food, and still less be the same plate: any two of one day, or the same slot on back-to-back days. */
   apart: readonly (readonly [number, number])[];
   mains: number; maxPerMain: number;
   /** Per food: fresh produce, and already at home. */
@@ -31,6 +31,9 @@ const NEAR_EXACT: WeekWeights = { repeats: 12, misses: 6, shopping: 1, unusedAtH
 const PULL = 2;
 const HOT = 1.5, COLD = 0.08, STEPS = 30_000, RUNS = 12, ROUNDS = 100, SEED = 20_261_228;
 
+/** How much two meals that should differ are alike: 1 for the same main food, and 1 more for the very same plate. */
+const alike = (a: WeekOption, b: WeekOption) => Number(a.main >= 0 && a.main === b.main) + Number(a.plate >= 0 && a.plate === b.plate);
+
 /** Foods at home that some plate of the week could use. */
 const usableAtHome = ({ meals, atHome }: WeekProblem) =>
   new Set(meals.flatMap((m) => m.options.flatMap((o) => o.foods.filter((f) => atHome[f]))));
@@ -53,7 +56,7 @@ export function weekCost(problem: WeekProblem, picks: readonly number[]): WeekCo
   for (const o of chosen) { if (o.main >= 0) mainUses[o.main] += 1; for (const f of o.foods) foodUses[f] += 1; }
   return {
     repeats: mainUses.reduce((sum, n) => sum + Math.max(0, n - maxPerMain), 0)
-      + apart.filter(([a, b]) => chosen[a].main >= 0 && chosen[a].main === chosen[b].main).length,
+      + apart.reduce((sum, [a, b]) => sum + alike(chosen[a], chosen[b]), 0),
     misses: chosen.filter((o) => !o.fits).length,
     shopping: foodUses.reduce((sum, n, f) => sum + (atHome[f] || n === 0 ? 0 : fresh[f] && n === 1 ? 2 : 1), 0),
     unusedAtHome: [...usableAtHome(problem)].filter((f) => foodUses[f] === 0).length,
@@ -91,10 +94,8 @@ export function searchWeek(problem: WeekProblem): number[] {
   /** What an option adds to the week while its own meal is taken out. */
   const adds = (i: number, o: WeekOption, w: WeekWeights, pull = 0) => {
     let sum = o.loss * w.loss + (o.fits ? 0 : w.misses);
-    if (o.main >= 0) {
-      if (mainUses[o.main] >= maxPerMain) sum += w.repeats;
-      for (const j of near[i]) if (meals[j].options[picks[j]].main === o.main) sum += w.repeats;
-    }
+    if (o.main >= 0 && mainUses[o.main] >= maxPerMain) sum += w.repeats;
+    for (const j of near[i]) sum += w.repeats * alike(o, meals[j].options[picks[j]]);
     for (const f of o.foods) {
       const uses = foodUses[f];
       if (atHome[f]) sum -= uses === 0 ? w.unusedAtHome : 0;

@@ -3,7 +3,7 @@ import type { Workout } from "@/lib/health/workouts";
 import { kindOf } from "@/lib/training/logged";
 import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
-import { activeMs, exerciseKey, isLatestCopy, liveSets } from "@/lib/training/shared";
+import { activeMs, countSets, exerciseKey, isLatestCopy, liftedOf, liveSets } from "@/lib/training/shared";
 
 const [WEEK_MS, MAX_TRENDS] = [7 * 86_400_000, 3];
 export type ExerciseProgression = { exercise: string; latestBestLoad: number | null; unit: "kg" | "lb" | null; loadDelta: number | null; latestReps: number | null; repsDelta: number | null; direction: "up" | "steady" | "down" };
@@ -98,7 +98,7 @@ export function summarizeWeeklyTraining(input: { sessions: readonly LocalTrainin
       if (s.kind === "lift") {
         liftDetailCount += 1;
         const done = liveSets(s).filter((set) => set.done);
-        completedSets = (completedSets ?? 0) + done.length;
+        completedSets = (completedSets ?? 0) + countSets(liftedOf(s));
         for (const set of done) {
           if (set.load !== null && set.load > 0 && set.reps !== null && set.reps > 0) {
             if (set.unit === "kg") volumeKg = (volumeKg ?? 0) + set.load * set.reps;
