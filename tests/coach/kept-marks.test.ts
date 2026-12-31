@@ -78,6 +78,6 @@ it("reads the words that the prompt asks for as the change itself", () => {
 });
 it("makes no favorite of a name with a rule or an Avoid mark against another kind of it", () => {
   const curry = { kind: "add_to_eats", name: "Curry, vegetable", verdict: "allowed" } as never;
-  const of = (reason: string | null, mark = curry) => keptMarks([mark], { textChecks: [], replaced: { by: "reply_scan", reasons: [], incomplete: false, held: [{ name: "curry", reason }] } }).marks.length;
+  const of = (reason: string | null, mark = curry) => keptMarks([mark], { textChecks: [], replaced: { by: "reply_scan", reasons: [], incomplete: false, held: [{ name: "curry", reason }] } }, { question: "", today: "2026-11-15" }).marks.length;
   expect([of("allergen:peanut"), of("avoid_list"), of(null), of("avoid_list", { kind: "add_to_eats", name: "Curry", verdict: "blocked" } as never)]).toEqual([0, 0, 1, 1]);
 });

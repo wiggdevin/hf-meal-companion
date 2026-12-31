@@ -72,6 +72,12 @@ const nameOf = (w: { title?: string | null; modality: WorkoutModality }) => w.ti
 const whenOf = ({ start, end, tz }: Pick<Saved, "start" | "end" | "tz">) => `${dayLabel(dateInZone(new Date(start), tz) ?? start)}, ${timeText(start, tz)} to ${timeText(end, tz)}`;
 const figuresOf = (a: Saved) => [`${workoutMinutes(a)} min`, ...(a.distanceM ? [distanceText(a.distanceM, a.unit ?? "km")] : []), ...(a.effort ? [`effort ${a.effort} of 10`] : []), ...(a.burned ? [`${Math.round(a.burned)} kcal`] : [])];
 
+/** The model writes the name of a workout. In an answer that is held back it stays when each word is theirs or says what sport it was. */
+export function inTheirWords<A extends { title?: string }>(workout: A, question: string): A {
+  const { title, ...rest } = workout, theirs = new Set(question.toLowerCase().match(/\p{L}+/gu) ?? []);
+  return !title || (title.toLowerCase().match(/\p{L}+/gu) ?? []).every((word) => theirs.has(word) || SPORTS.some(([words]) => words.test(word))) ? workout : rest as A;
+}
+
 export const logWorkoutOf: ActionSpec<Types> = {
   kind: "log_workout", input,
   wire: {
