@@ -1,0 +1,47 @@
+/** What Discover asks for, and which posts answer it. The server applies it, so it holds for every page. */
+import type { SocialPostView } from "@/lib/social/types";
+
+export const DISCOVER_PICKS = ["high_protein", "quick", "routines"] as const;
+export type DiscoverPick = (typeof DISCOVER_PICKS)[number];
+export type DiscoverFilter = DiscoverPick | "all" | "under_8" | "sweet" | "salty";
+/** `price` and `text` are kept as typed. */
+export type DiscoverQuery = { filter: DiscoverFilter; price: string; text: string };
+export const DISCOVER_ALL: DiscoverQuery = { filter: "all", price: "", text: "" };
+
+export const toCents = (maxPrice: string): number | null => {
+  const num = maxPrice.trim() === "" ? NaN : Number(maxPrice);
+  return Number.isFinite(num) && num >= 0 ? Math.min(99_999, Math.round(num * 100)) : null;
+};
+export const isDiscoverPick = (f: string): f is DiscoverPick => (DISCOVER_PICKS as readonly string[]).includes(f);
+
+/** The feed request for a query. With nothing chosen it is the plain For You request. */
+export function discoverParams({ filter, price, text }: DiscoverQuery) {
+  // A typed price takes the place of $8.
+  const maxCostCents = toCents(price) ?? (filter === "under_8" ? 800 : undefined);
+  return {
+    filter: filter === "sweet" || filter === "salty" ? filter : "for_you" as const,
+    maxCostCents, sort: maxCostCents === undefined ? undefined : "price" as const,
+    pick: isDiscoverPick(filter) ? filter : undefined, q: text.trim() || undefined,
+  };
+}
+
+type Searched = Pick<SocialPostView, "kind" | "caption" | "city" | "recipePayload"> & { tags: readonly string[] };
+
+export function matchesPick(post: Searched, pick: DiscoverPick): boolean {
+  switch (pick) {
+    case "high_protein": return (post.recipePayload?.proteinG ?? 0) >= 30 || post.tags.some((t) => /protein/i.test(t));
+    case "quick":
+      // "breakfast", "2026" and "120g-protein" say nothing about time.
+      return post.tags.some((t) => /quick|\b(fast|express)\b|(^|\D)(15|20) ?min/i.test(t.replace(/[_-]/g, " ")))
+        || /\b(quick|fast|15[\s-]?min|20[\s-]?min)\b/i.test(post.caption);
+    case "routines": return post.kind === "routine";
+  }
+}
+
+const words = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Every typed word starts a word of the caption, the recipe, a tag or the city, so "oat" finds oats and not goat. */
+export function matchesText(post: Searched, text: string): boolean {
+  const recipe = post.recipePayload;
+  const said = words([post.caption, post.city, recipe?.title, ...post.tags, ...(recipe?.ingredients ?? []).map((i) => i.name)].filter(Boolean).join(" "));
+  return words(text).every((typed) => said.some((word) => word.startsWith(typed)));
+}

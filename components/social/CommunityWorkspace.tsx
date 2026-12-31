@@ -31,6 +31,7 @@ import SearchField from "@/components/ui/SearchField";
 import Tag from "@/components/ui/Tag";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import { currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
+import { DISCOVER_ALL, discoverParams, type DiscoverQuery } from "@/lib/social/discover";
 import type { SocialCircle, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
 const OptInSheet = lazySheet(() => import("@/components/social/OptInSheet"), "Join JADOS Community");
@@ -82,12 +83,17 @@ type FilterState = {
   section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string;
   /** One of the member's own lists, or the handle of one person, in place of the feed. */
   list: PostList | null; person: string | null;
+  /** What Discover asks for, and whether its posts are open as cards in place of the feed. */
+  discover: DiscoverQuery; found: boolean;
 };
-/** Two filters with the same key show the same feed. */
-const feedKeyOf = (f: FilterState) => f.list ?? (f.person ? `@${f.person}` : `${f.tab}:${f.circle ?? ""}:${f.search.trim()}`);
+const INIT_FILTER: FilterState = {
+  section: "feed", tab: "for_you", circle: null, search: "", list: null, person: null, discover: DISCOVER_ALL, found: false,
+};
+const isFound = (f: FilterState) => f.section === "discover" || f.found;
 function feedParams(f: FilterState) {
   if (f.list) return { list: f.list };
   if (f.person) return { author: f.person };
+  if (isFound(f)) return discoverParams(f.discover);
   // Following hides the circle chips and the search box, so a choice made on another tab must not narrow it.
   if (f.tab === "following") return { filter: f.tab };
   const t = f.search.trim(), isTag = t.startsWith("#") || t.includes("-"), isUnder8 = /^under\s*\$?8/i.test(t);
@@ -97,6 +103,9 @@ function feedParams(f: FilterState) {
     tag: t && !isUnder8 && isTag ? (t.startsWith("#") ? t.slice(1) : t).toLowerCase() : undefined,
   };
 }
+/** Two filters with the same request show the same feed. */
+const feedKeyOf = (f: FilterState) => JSON.stringify(feedParams(f));
+const FOR_YOU_KEY = feedKeyOf(INIT_FILTER);
 
 function GateHero({ onJoin }: { onJoin: () => void }) {
   return (
@@ -138,7 +147,7 @@ export default function CommunityWorkspace() {
   const [circles, setCircles] = useState<SocialCircle[]>([]);
   const [feed, setFeed] = useState<FeedState>(INIT_FEED);
   const [actionErr, setActionErr] = useState<{ msg: string; adaptPost?: SocialPostView } | null>(null);
-  const [filter, setFilter] = useState<FilterState>({ section: "feed", tab: "for_you", circle: null, search: "", list: null, person: null });
+  const [filter, setFilter] = useState<FilterState>(INIT_FILTER);
   /** What was just done, with a way back. */
   const [done, setDone] = useState<{ msg: string; undo?: () => void } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
@@ -189,7 +198,7 @@ export default function CommunityWorkspace() {
     setSessionEpoch(++epochRef.current);
     feedEpochRef.current += 1;
     setFeed(INIT_FEED); setActionErr(null); setDone(null); setCircles([]); setBlocked([]);
-    setFilter((p) => ({ ...p, section: "feed", list: null, person: null }));
+    setFilter((p) => ({ ...p, section: "feed", list: null, person: null, discover: DISCOVER_ALL, found: false }));
     setShowProfile(false); setSheet(null);
   }, []);
 
@@ -322,9 +331,9 @@ export default function CommunityWorkspace() {
     }
   }
 
-  /** A list or a person stays open only when the change names it. */
+  /** A list, a person or the posts of Discover stay open only when the change names them. */
   const updateFilter = (change: Partial<FilterState>) => {
-    const patch = { list: null, person: null, ...change };
+    const patch = { list: null, person: null, found: false, ...change };
     // The feed loads again only for a new key, so it is emptied only then.
     if (feedKeyOf({ ...filter, ...patch }) !== feedKey) {
       feedEpochRef.current += 1;
@@ -335,7 +344,8 @@ export default function CommunityWorkspace() {
   };
 
   const activeSeg: CommunitySegment | null =
-    filter.section === "feed" && (filter.list || filter.person) ? null : filter.section !== "feed" ? filter.section : filter.tab === "following" ? "following" : "for_you";
+    filter.section === "feed" && (filter.list || filter.person) ? null
+      : isFound(filter) ? "discover" : filter.section !== "feed" ? filter.section : filter.tab === "following" ? "following" : "for_you";
   const selectSeg = (next: CommunitySegment) => {
     if (next === "clubs" || next === "discover") { updateFilter({ section: next }); return; }
     const tab = next === "following" ? "following" : "for_you";
@@ -461,7 +471,7 @@ export default function CommunityWorkspace() {
   const scrollTop = () => window.scrollTo({ top: 0 });
   // The post cards are on the feed only, so Discover and Clubs go there first.
   const showPost = (post: SocialPostView) => {
-    updateFilter({ section: "feed", list: filter.list, person: filter.person });
+    updateFilter({ section: "feed", list: filter.list, person: filter.person, found: isFound(filter) });
     focusPost(post.id, true);
   };
   const openPerson = (person: string) => {
@@ -594,10 +604,15 @@ export default function CommunityWorkspace() {
                   kind: "report", target: { targetKind: "club", targetId: c.id, label: `club "${c.name}"` },
                 })}
               />
-            ) : filter.section === "discover" && !feed.posts.length && (feedLoading || feed.error) ? (
-              feedLoading && skeleton
             ) : filter.section === "discover" ? (
-              <Discover posts={visiblePosts} onSelectPost={showPost} />
+              <Discover
+                posts={visiblePosts} query={filter.discover} onQuery={(discover) => updateFilter({ section: "discover", discover })}
+                onSelectPost={showPost} empty={feedLoading ? skeleton : !feed.error && (
+                  <p className="postNotice" role="status">
+                    {feedKey === FOR_YOU_KEY ? "No posts yet." : "No posts match that. Try another word or filter."}
+                  </p>
+                )}
+              />
             ) : (
               <>
                 <div
@@ -621,6 +636,10 @@ export default function CommunityWorkspace() {
                       })}
                       onBlock={(p) => block(p, () => actOnPerson(p.handle, "block"))}
                     />
+                  ) : filter.found ? (
+                    <div className="order-first px-3.5 pb-3">
+                      <Button variant="secondary" size="md" onClick={() => { updateFilter({ section: "discover" }); scrollTop(); }}>Back to Discover</Button>
+                    </div>
                   ) : filter.tab !== "following" && (
                     <div className="flex flex-col gap-2" id="feed-filters">
                       {me.profile && (
@@ -683,18 +702,18 @@ export default function CommunityWorkspace() {
                     />
                   ))}
                 </div>
-                {feed.nextCursor && !feedLoading && (
-                  <div className="flex justify-center pt-1">
-                    <Button
-                      variant="secondary" size="md" disabled={feed.loadingMore}
-                      status={feed.loadingMore ? "pending" : "idle"}
-                      onClick={() => { void fetchFeed(feed.nextCursor ?? undefined); }}
-                    >
-                      Load more
-                    </Button>
-                  </div>
-                )}
               </>
+            )}
+            {filter.section !== "clubs" && feed.nextCursor && !feedLoading && (
+              <div className="flex justify-center pt-1">
+                <Button
+                  variant="secondary" size="md" disabled={feed.loadingMore}
+                  status={feed.loadingMore ? "pending" : "idle"}
+                  onClick={() => { void fetchFeed(feed.nextCursor ?? undefined); }}
+                >
+                  Load more
+                </Button>
+              </div>
             )}
             {(filter.section === "discover" || (filter.section === "feed" && !filter.list && !filter.person && !feedLoading && !visiblePosts.length && !feed.nextCursor)) && (
               <div className="pt-4"><PrivateLearningView eyebrow="Private learning · Only you see this" /></div>
@@ -704,7 +723,13 @@ export default function CommunityWorkspace() {
               {sheet?.kind === "composer" && (
                 <PostComposerSheet
                   defaultTribe={me.profile?.tribe ?? "sweet"} defaultCity={me.profile?.city ?? ""}
-                  onClose={closeSheet} onPublished={(c) => (filter.list || (filter.person && filter.person !== me.profile?.handle) ? setDone({ msg: "Your post is in the feed." }) : patchPosts((ps) => [c, ...ps]))}
+                  onClose={closeSheet}
+                  onPublished={(c) => {
+                    // A list, a search or another person's posts are the server's answer, so the new post stays out of them.
+                    if (filter.list || isFound(filter) || (filter.person && filter.person !== me.profile?.handle)) {
+                      setDone({ msg: "Your post is in the feed." });
+                    } else patchPosts((ps) => [c, ...ps]);
+                  }}
                   onFailed={(msg) => { if (getEpoch() === sessionEpoch) setActionErr({ msg }); }}
                 />
               )}

@@ -29,6 +29,7 @@ import { readSwapFoods, type SwapFood } from "@/lib/server/swap-evidence";
 import { readWeightSharingAllowed } from "@/lib/server/target-eligibility";
 import { universeFoodRefs } from "@/lib/server/universe-refs";
 import type { AdaptMacros } from "@/lib/social/adapt-types";
+import { matchesPick, matchesText, type DiscoverPick } from "@/lib/social/discover";
 import {JadasQualityGateError, ModerationUnavailableError, moderateSocialMedia, moderateSocialText, type ModerateMediaImage,
 } from "@/lib/social/moderation";
 import { citiesMatch, decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
@@ -129,6 +130,8 @@ export type FeedQuery = {
   filter?: "for_you" | "following" | "sweet" | "salty"; city?: string; circle?: string; tag?: string; cursor?: string; limit?: number;
   /** Keeps only posts with a price of at most this. A post without a price stays out. */
   maxCostCents?: number;
+  /** The search and the chips of Discover. */
+  q?: string; pick?: DiscoverPick; sort?: "price";
 };
 export type CreatePostInput = {
   kind: PostKind; caption: string; mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
@@ -712,6 +715,10 @@ export async function listFeedPosts(
   let candidateRows = rawWindow.filter((row) => {
     if (blockedIds.has(row.author_profile_id)) return false;
     if (query.maxCostCents !== undefined && (row.meal_cost_cents ?? Infinity) > query.maxCostCents) return false;
+    if (query.pick || query.q) {
+      const post = { ...row, tags: row.tags ?? [], recipePayload: row.recipe_payload };
+      if ((query.pick && !matchesPick(post, query.pick)) || (query.q && !matchesText(post, query.q))) return false;
+    }
     if (asOfMs !== null && Number.isFinite(asOfMs)) {
       const createdMs = Date.parse(row.created_at);
       if (Number.isFinite(createdMs) && (createdMs > asOfMs || (beforeId && createdMs === asOfMs && row.id >= beforeId))) return false;
@@ -781,7 +788,8 @@ export async function listFeedPosts(
       followedIds, blockedIds, hiddenPostIds: rankHiddenIds,
       seenPostIds: new Set(), preferredTags,},
     candidates, nowMs: snapshotNowMs, tribeFilter: query.filter, cityFilter: effectiveCityFilter,
-    tagFilter: query.tag, cursor: query.cursor, limit,});
+    tagFilter: query.tag, cursor: query.cursor, limit,
+    search: query.sort === "price" ? "cheapest" : query.q || query.pick ? "best" : undefined,});
   let items: SocialPostView[] = [];
   const shown = ranked.items.filter((p) => !hiddenIds.has(p.id));
   if (shown.length) {

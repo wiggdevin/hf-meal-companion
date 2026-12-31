@@ -2,6 +2,7 @@ import { assertSocialProfileReady, requireAdultSocialUser } from "@/lib/server/s
 import { isPostList, listMarkedPosts, listPostsOf } from "@/lib/server/social-lists";
 import { listFeedPosts } from "@/lib/server/social-store";
 import { parseLimit } from "@/lib/server/validate";
+import { isDiscoverPick } from "@/lib/social/discover";
 import { decodeCursor } from "@/lib/social/ranker";
 import { enforceRateLimit, HttpError, requireUser, socialRun } from "../_social-route";
 
@@ -28,12 +29,16 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
     return listMarkedPosts(social.admin, social.publicProfileId, list, { cursor, limit });
   }
   if (cursor !== undefined && !decodeCursor(cursor)) throw new HttpError(400, "invalid_cursor", "Invalid feed cursor.");
+  const pick = sp.get("pick"), sort = sp.get("sort");
+  if (pick !== null && !isDiscoverPick(pick)) throw new HttpError(400, "invalid_pick", "pick must be high_protein, quick, or routines.");
+  if (sort !== null && sort !== "price") throw new HttpError(400, "invalid_sort", "sort must be price.");
   const maxCost = sp.get("maxCostCents");
   if (maxCost !== null && !/^\d{1,5}$/.test(maxCost)) throw new HttpError(400, "invalid_price", "maxCostCents must be a whole number of cents.");
   return listFeedPosts(social.admin, social, {
     filter: filter as "for_you" | "following" | "sweet" | "salty",
     city: clean(sp.get("city"), 60), circle: clean(sp.get("circle"), 64), tag: clean(sp.get("tag"), 32),
     maxCostCents: maxCost === null ? undefined : Number(maxCost),
+    q: clean(sp.get("q"), 60), pick: pick ?? undefined, sort: sort ?? undefined,
     cursor, limit,
   });
 });
