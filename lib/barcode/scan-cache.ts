@@ -1,5 +1,5 @@
 /** Account-scoped offline barcode cache and reconnect retry queue. */
-import { evictOlderThan, getByGtin, putRevision, type CachedRevision } from "@/lib/db/catalog-cache";
+import { evictOlderThan, getByGtin, putRevision, savedCode, type CachedRevision } from "@/lib/db/catalog-cache";
 import { accountHandle, accountKey, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
 
 export const PENDING_SCANS_NAME = "pending_scans";
@@ -39,13 +39,13 @@ function writePendingScans(rows: PendingScan[]): void {
   try { localStorage.setItem(key, JSON.stringify(rows)); } catch { /* convenience queue */ }
 }
 
-export function addPendingScan(gtin14: string, at: string = new Date().toISOString()): void {
-  const rows = readPendingScans();
-  if (!rows.some((r) => r.gtin14 === gtin14)) writePendingScans([...rows, { gtin14, at }]);
+export function addPendingScan(code: string, at: string = new Date().toISOString()): void {
+  const rows = readPendingScans(), gtin14 = savedCode(code);
+  if (!rows.some((r) => savedCode(r.gtin14) === gtin14)) writePendingScans([...rows, { gtin14, at }]);
 }
 
-export const clearPendingScan = (gtin14: string): void =>
-  writePendingScans(readPendingScans().filter((r) => r.gtin14 !== gtin14));
+export const clearPendingScan = (code: string): void =>
+  writePendingScans(readPendingScans().filter((r) => savedCode(r.gtin14) !== savedCode(code)));
 
 export function startPendingScanReplay(replay: (gtin14: string) => Promise<void>): () => void {
   if (typeof window === "undefined") return () => {};

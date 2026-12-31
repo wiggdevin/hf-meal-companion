@@ -18,3 +18,14 @@ export async function readRulesToken(client: SupabaseClient, userId: string): Pr
   }
   return token;
 }
+
+/** What a kept verdict was judged under. The rules belong to the account; the evidence and the code are the same for everybody. */
+export type VerdictStamp = { rulesVersion: number; facts: { evidenceVersion: number; build: string | null } };
+/** Read before anything is judged, so a change in between makes the verdict old. Null when it cannot be read. */
+export const verdictStamp = (client: SupabaseClient, userId: string): Promise<VerdictStamp | null> =>
+  readRulesToken(client, userId).then(({ rulesVersion, evidenceVersion }) =>
+    ({ rulesVersion, facts: { evidenceVersion, build: process.env.VERCEL_GIT_COMMIT_SHA || null } }), () => null);
+export const sameFacts = (kept: unknown, now: VerdictStamp): boolean => {
+  const facts = (kept ?? {}) as Partial<VerdictStamp["facts"]>;
+  return facts.evidenceVersion === now.facts.evidenceVersion && facts.build === now.facts.build;
+};

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Add a Food and the two slot editors show the same food verdict the catalog search shows. */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FoodComponent, ResolvedSlot } from "@/lib/types";
 
@@ -50,6 +50,15 @@ it("marks Add a Food results", async () => {
   render(<AddFoodSheet existing={{}} onAdd={() => {}} onClose={() => {}} search={{ words: "milk" }} />);
   expect(await screen.findByText("off-plan: dairy")).toBeTruthy();
   expect(screen.getByText("Not verified")).toBeTruthy();
+});
+
+it("judges Add a Food results again when the food rules change", async () => {
+  state.row = { ...ROW, offPlan: ["dairy"] };
+  render(<AddFoodSheet existing={{}} onAdd={() => {}} onClose={() => {}} search={{ words: "milk" }} />);
+  await screen.findByText("off-plan: dairy");
+  state.row = ROW;
+  act(() => noteFoodRulesChanged());
+  await waitFor(() => expect(screen.queryByText("off-plan: dairy")).toBeNull());
 });
 
 const slotSheet = () => {
