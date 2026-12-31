@@ -45,8 +45,12 @@ const targetsNow = (s: Pick<Settings, "activeTargetProfile"> | undefined): strin
   const now = s?.activeTargetProfile, day = (name: string, m: { kcal: number; protein: number }) => `${name} day ${Math.round(m.kcal).toLocaleString("en-US")} kcal, ${Math.round(m.protein)} g protein`;
   return now ? [`Now: ${day("training", now.training)}; ${day("rest", now.rest)}.`] : [];
 };
-export function proposalLines(action: CoachAction, settings?: Pick<Settings, "activeTargetProfile">): string[] {
-  if (action.kind === "remove_from_avoid") return ["Your other food rules still apply."];
+/** `heldBy` gives the names on this phone's Avoid list that hold a food: "Eggs" for "Egg". */
+export function proposalLines(action: CoachAction, settings?: Pick<Settings, "activeTargetProfile">, heldBy: (name: string) => readonly string[] = () => []): string[] {
+  if (action.kind === "remove_from_avoid") {
+    const held = heldBy(action.name);
+    return [...(held.some((name) => name !== action.name) ? [`Confirming takes ${held.join(" and ")} off your Avoid list.`] : []), "Your other food rules still apply."];
+  }
   if (action.kind === "set_targets") return targetsNow(settings);
   if (action.kind === "update_profile") {
     const also = Object.keys(action).flatMap((k) => ALSO[k] ?? []);
@@ -59,7 +63,9 @@ export function proposalLines(action: CoachAction, settings?: Pick<Settings, "ac
   }
   if (action.kind === "plan_meals") return ["This takes the place of what is planned there."];
   if (action.kind !== "add_to_eats") return [];
-  return [action.verdict === "blocked"
-    ? `${action.name} is on your Avoid list. Confirming takes it off.`
+  const held = heldBy(action.name);
+  if (held.length > 1) return [`${held.join(" and ")} are on your Avoid list. Confirming takes them off.`];
+  return [held.length === 1 || action.verdict === "blocked"
+    ? `${held[0] ?? action.name} is on your Avoid list. Confirming takes it off.`
     : `${action.name} could not be checked against your food rules.`];
 }

@@ -341,11 +341,11 @@
       "ownerModule": "lib/store.ts:1",
       "entryPoints": {
         "ui": "components/today/DayCard.tsx:1, components/MealCardActions.tsx:21 -> lib/store.ts:1 (day_overrides / plan_days sync op)",
-        "dash": "none",
+        "dash": "lib/coach/actions/set-day-type.ts:1 -> lib/coach/apply-day-type.ts:1 (day type), lib/coach/actions/mark-eaten.ts:1 (ticks: see its own row)",
         "mcp": "none",
         "native": "none"
       },
-      "dashActionKinds": [],
+      "dashActionKinds": ["set_day_type"],
       "dashInteractiveBlocks": [],
       "mcpTools": [],
       "accountScopeAndAuth": "requireUser (app/api/sync/ops/route.ts:150); RLS apply_sync_op",
@@ -354,10 +354,10 @@
       "confirmation": "none",
       "idempotencyKey": "yes (app/api/sync/ops/route.ts:104 op_id)",
       "revisionOrStalenessCheck": "none",
-      "undo": "none",
+      "undo": "Dash: yes (lib/coach/apply-day-type.ts undoDayType; a day that was set since stays); UI: none",
       "policyOrAllergyCheckAtExecution": "none",
       "offlineBehaviour": "Persists locally and queues day_overrides / plan_days op in IDB outbox",
-      "existingTest": "tests/today/day-type-toggle.test.tsx, tests/today/count-logged.test.ts",
+      "existingTest": "tests/coach/day-type.test.ts, tests/today/day-type-toggle.test.tsx, tests/today/count-logged.test.ts",
       "authorityClass": "direct request"
     },
     {
@@ -1316,11 +1316,11 @@
       "ownerModule": "app/api/shopping/pantry/route.ts:21",
       "entryPoints": {
         "ui": "app/api/shopping/pantry/route.ts:21, app/api/shopping/pantry/[id]/route.ts:12",
-        "dash": "none",
+        "dash": "lib/coach/actions/change-kitchen.ts:1 -> lib/coach/apply-kitchen.ts:31",
         "mcp": "none",
         "native": "none"
       },
-      "dashActionKinds": [],
+      "dashActionKinds": ["change_kitchen"],
       "dashInteractiveBlocks": [],
       "mcpTools": [],
       "accountScopeAndAuth": "requireRecipeAccess (app/api/shopping/pantry/route.ts:21, app/api/shopping/pantry/[id]/route.ts:12)",
@@ -1329,10 +1329,10 @@
       "confirmation": "none",
       "idempotencyKey": "yes (app/api/shopping/pantry/route.ts:7 requestId)",
       "revisionOrStalenessCheck": "yes (app/api/shopping/pantry/route.ts:11 expectedRev)",
-      "undo": "none",
+      "undo": "Dash: yes (lib/coach/apply-kitchen.ts:65 undoKitchenChange; a food that changed since stays); else none",
       "policyOrAllergyCheckAtExecution": "none",
       "offlineBehaviour": "Requires network",
-      "existingTest": "tests/shopping/pantry-value.test.ts, tests/shopping/pantry-focus-refresh.test.ts",
+      "existingTest": "tests/coach/kitchen-action.test.ts, tests/coach/kitchen-phone.test.ts, tests/shopping/pantry-value.test.ts, tests/shopping/pantry-focus-refresh.test.ts",
       "authorityClass": "direct request"
     },
     {
@@ -2062,6 +2062,31 @@
       "policyOrAllergyCheckAtExecution": "none",
       "offlineBehaviour": "Saved on the phone at once; the user_settings op waits in the IDB outbox",
       "existingTest": "tests/coach/meal-count-action.test.ts, tests/coach/meal-count-phone.test.ts, tests/settings/meal-count-change.test.ts",
+      "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-083",
+      "description": "Make the shopping list from the plan of the next days",
+      "ownerModule": "lib/shopping/week/save.ts:42",
+      "entryPoints": {
+        "ui": "components/shopping/flow/WeekFlow.tsx:1 -> lib/shopping/week/save.ts:42",
+        "dash": "lib/coach/actions/build-shopping-list.ts:1 -> lib/coach/apply-build-list.ts:1",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["build_shopping_list"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "requireUser and Shopping access (POST /api/shopping/periods and /api/shopping/periods/:id/lines)",
+      "requiredInputs": "days (1 to 14, 7 when absent), people (1 to 30, else as the open list says)",
+      "preview": "UI: the checklist of foods; Dash: none, the card names the foods, what is at home or on the list already, and what could not be checked",
+      "confirmation": "UI: yes; Dash: none, and no list while a change to the plan waits for Confirm (lib/coach/actions/build-shopping-list.ts listLast)",
+      "idempotencyKey": "yes (a request id for each line; a second run reads the list first and adds only what is not on it)",
+      "revisionOrStalenessCheck": "yes (food rules read again before saving; Undo removes a line only at the revision it was made with)",
+      "undo": "yes (lib/coach/apply-build-list.ts undoBuildList; a line they changed stays)",
+      "policyOrAllergyCheckAtExecution": "yes (lib/shopping/week/load.ts: blocked and Avoid foods left out, unchecked foods named and not added)",
+      "offlineBehaviour": "Requires network",
+      "existingTest": "tests/coach/build-list-action.test.ts, tests/coach/build-list-phone.test.ts",
       "authorityClass": "direct request"
     },
     {
