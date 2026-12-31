@@ -6,7 +6,9 @@ import type { ScoredHit } from "@/lib/capture/grounding";
 import type { DraftItem } from "@/lib/capture/types";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { groundItem, labelFoodOf, proposeDraft } from "@/lib/server/capture";
-import { rowsClient } from "@/tests/server/_ports_helpers";
+import { markDraftSaved, savedDraftEntry } from "@/lib/server/capture-claim";
+import { makeFakeSupabase, type DbRow } from "@/tests/server/_helpers";
+import { deferred, rowsClient } from "@/tests/server/_ports_helpers";
 import { BASE_HIT as HIT, BASE_REQ as REQ, BASE_RULES as RULES, makeProposeDb, sizedPng, uId } from "./_helpers";
 
 const ITEM: CaptureItem = { label: "Rice crackers", grams: 40, qty: 1, unit: "whole", confidence: 0.9 };
@@ -157,50 +159,122 @@ describe("a kept draft after the shared food evidence or the app changed", () =>
   });
 });
 
-describe("the same words after their saved meal was removed and brought back", () => {
-  type Row = Record<string, unknown>;
-  const ENTRY = "99999999-9999-4999-8999-999999999999";
-  /** A saved claim for the input; entries and the claim honour their filters. */
-  function fakes(entries: Row[]) {
-    const base = makeProposeDb({ constraints: OPEN });
-    const inner = base.client as unknown as { from: (t: string) => Row; rpc: (n: string, a?: Row) => Promise<unknown> };
-    const chain = (answer: (filters: Row) => unknown) => {
-      const filters: Row = {}, c: Row = {};
-      c.select = () => c; c.delete = () => c;
-      c.eq = (k: string, v: unknown) => { filters[k] = v; return c; };
-      c.match = (m: Row) => { Object.assign(filters, m); return c; };
-      c.maybeSingle = async () => answer(filters);
-      c.then = (resolve: (v: unknown) => void) => resolve(answer(filters));
-      return c;
-    };
-    let held = true;
-    const claimRows = (): Row => {
-      let removing = false;
-      const c = chain(() => {
-        const data = held ? { entry_id: ENTRY } : null;
-        if (removing) held = false;
-        return { data, error: null };
-      });
-      c.delete = () => { removing = true; return c; };
-      c.update = () => chain(() => ({ error: null }));
-      return c;
+describe("the same words after their meal was saved", () => {
+  const AT = "2026-09-11T12:00:00+00:00", OFF = "2026-09-11T12:05:00+00:00";
+  /** `capture_attempts` and `log_entries` as rows, with the claim function of migration 20270110140000. */
+  function setup() {
+    const attempts: DbRow[] = [], entries: DbRow[] = [];
+    const base = makeProposeDb({ constraints: OPEN }).client as unknown as { from: (t: string) => unknown; rpc: (n: string, a?: DbRow) => Promise<unknown> };
+    let hold: { reached: () => void; until: Promise<void> } | undefined, broken = false;
+    const rows = makeFakeSupabase({ capture_attempts: attempts, log_entries: entries }, {
+      onQuery: (s) => {
+        if (s.table !== "log_entries") return undefined;
+        if (broken) return { data: null, error: { message: "log down" } };
+        if (!hold || s.mode !== "many") return undefined;
+        const { reached, until } = hold;
+        hold = undefined; reached(); return until.then(() => ({ data: [], error: null }));
+      },
+    });
+    const claim = (a: DbRow) => {
+      const held = attempts.find((r) => r.user_id === a.p_user_id && r.purpose === a.p_purpose && r.input_hash === a.p_input_hash);
+      if (held) return { claimed: false, state: held.state, draft: held.draft };
+      attempts.push({ user_id: a.p_user_id, purpose: a.p_purpose, input_hash: a.p_input_hash, claim_id: a.p_claim_id, state: "pending", draft: null });
+      return { claimed: true, state: "pending", draft: null };
     };
     const client = {
-      ...inner,
-      from: (t: string) => t === "capture_attempts" ? claimRows() : t === "log_entries"
-        ? chain((f) => ({ data: entries.find((e) => e.id === f.id && e.user_id === f.user_id) ?? null, error: null }))
-        : inner.from(t),
-      rpc: (n: string, a: Row = {}) => n === "capture_attempt_claim" && held
-        ? Promise.resolve({ data: [{ claimed: false, state: "saved", draft: null }], error: null }) : inner.rpc(n, a),
+      ...base, from: (t: string) => t === "capture_attempts" || t === "log_entries" ? rows.from(t) : base.from(t),
+      rpc: async (n: string, a: DbRow = {}) => n === "capture_attempt_claim" ? { data: [claim(a)], error: null } : base.rpc(n, a),
     } as never;
-    return proposeDraft(client, client, "u1", REQ as never, { runCapture: capture, searchFoods: searchOf(CERTAIN) } as never);
+    const type = (again?: string) => proposeDraft(client, client, "u1", { ...REQ, again } as never,
+      { runCapture: capture, searchFoods: searchOf(CERTAIN) } as never);
+    const meal = (id: string, food = "ref-egg"): DbRow =>
+      ({ id, user_id: "u1", rev: 1, local_date: "2026-09-11", eaten_at: AT, deleted_at: null, items: [{ food_ref_id: food }] });
+    return {
+      type, meal, entries,
+      /** The next request reads that the meal is off the log, and waits there until `go`. */
+      holdNext: () => {
+        const reached = deferred<void>(), until = deferred<void>();
+        hold = { reached: () => reached.resolve(), until: until.promise };
+        return { reached: reached.promise, go: () => until.resolve() };
+      },
+      breakLog: () => { broken = true; },
+      save: async (draftId: string, id: string): Promise<string> => {
+        const kept = await savedDraftEntry(client, client, "u1", { entry_id: id, draft_id: draftId });
+        if (kept) return kept.id;
+        entries.push(meal(id)); await markDraftSaved(client, "u1", draftId, id); return id;
+      },
+      remove: (id: string) => { entries.find((e) => e.id === id)!.deleted_at = OFF; },
+      onLog: () => entries.filter((e) => e.deleted_at === null).map((e) => e.id),
+    };
   }
-  it("still refuses, since Undo puts the meal back under another id", async () => {
-    // Coach delete, then Undo: the old row stays deleted and the copy has a new id the claim does not know.
-    const entries = [{ id: ENTRY, user_id: "u1", deleted_at: "2026-09-11T12:00:00.000Z" },
-      { id: "88888888-8888-4888-8888-888888888888", user_id: "u1", deleted_at: null }];
-    await expect(fakes(entries)).rejects.toMatchObject({ code: "duplicate_request" });
-    expect(capture).not.toHaveBeenCalled();
+  const [E1, E2, E3] = [uId(1), uId(2), uId(3)];
+  const refused = (entryId?: string) => ({ status: 409, code: "duplicate_request", entryId });
+
+  it("opens a new draft once the meal was removed", async () => {
+    const t = setup(), first = await t.type();
+    await t.save(first.draftId, E1); t.remove(E1);
+    const second = await t.type();
+    expect(second.draftId).not.toBe(first.draftId);
+    await t.save(second.draftId, E2);
+    expect(t.onLog()).toEqual([E2]);
+    await expect(t.type()).rejects.toMatchObject(refused(E2));
+  });
+  it("names the meal that is still on the log, and opens a new draft when the person had it again", async () => {
+    const t = setup(), first = await t.type();
+    await t.save(first.draftId, E1);
+    await expect(t.type()).rejects.toMatchObject({ ...refused(E1), message: "You logged this a few minutes ago." });
+    const second = await t.type(E1);
+    // Its answer was lost: the same tap, or the same words, bring the same draft.
+    expect([(await t.type(E1)).draftId, (await t.type()).draftId]).toEqual([second.draftId, second.draftId]);
+    await t.save(second.draftId, E2);
+    // A late save of the first draft is still the first meal.
+    expect([await t.save(first.draftId, E3), t.onLog()]).toEqual([E1, [E1, E2]]);
+    // A late copy of the tap was about the first meal, so it opens nothing more.
+    await expect(t.type(E1)).rejects.toMatchObject(refused(E2));
+  });
+  it.each([["the meal was removed", undefined], ["the person had it again", E1]])("makes one draft of two requests at once when %s", async (_, again) => {
+    const t = setup();
+    await t.save((await t.type()).draftId, E1);
+    if (!again) t.remove(E1);
+    capture.mockClear();
+    const both = await Promise.allSettled([t.type(again), t.type(again)]);
+    const drafts = both.flatMap((r) => r.status === "fulfilled" ? [r.value.draftId] : []);
+    expect(both.flatMap((r) => r.status === "rejected" ? [r.reason.code] : [])).toEqual(["duplicate_request"]);
+    expect([(await t.type(again)).draftId, capture.mock.calls.length]).toEqual([drafts[0], 1]);
+  });
+  it("refuses a retry while the first request still runs", async () => {
+    const t = setup(), answer = await capture(), model = deferred<typeof answer>();
+    await t.save((await t.type()).draftId, E1); t.remove(E1);
+    capture.mockClear(); capture.mockImplementationOnce(() => model.promise);
+    const running = t.type();
+    await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
+    await expect(t.type()).rejects.toMatchObject(refused());
+    model.resolve(answer); const draft = await running;
+    expect([(await t.type()).draftId, capture.mock.calls.length]).toEqual([draft.draftId, 1]);
+  });
+  it("a request that was overtaken does not open the meal that was saved in between", async () => {
+    const t = setup();
+    await t.save((await t.type()).draftId, E1); t.remove(E1);
+    const held = t.holdNext(), slow = t.type();
+    await held.reached;
+    await t.save((await t.type()).draftId, E2);
+    held.go();
+    await expect(slow).rejects.toMatchObject({ code: "duplicate_request" });
+    expect(t.onLog()).toEqual([E2]);
+  });
+  it("still refuses when Undo put the meal back under another id, but not for another meal at that time", async () => {
+    const t = setup();
+    await t.save((await t.type()).draftId, E1); t.remove(E1);
+    t.entries.push(t.meal(E2));
+    await expect(t.type()).rejects.toMatchObject(refused(E1));
+    t.entries.splice(1, 1, t.meal(E3, "ref-toast"));
+    expect((await t.type()).items).toHaveLength(1);
+  });
+  it("refuses and keeps the way on when the log cannot be read", async () => {
+    const t = setup();
+    await t.save((await t.type()).draftId, E1); t.remove(E1); t.breakLog();
+    await expect(t.type()).rejects.toMatchObject(refused(E1));
+    expect((await t.type(E1)).items).toHaveLength(1);
   });
 });
 

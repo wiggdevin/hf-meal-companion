@@ -32,7 +32,7 @@ import { normalizeFoodName } from "@/lib/policy/profiles/food-preference-rule";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
-import { claimUnderRules, releaseClaim, storeDraft, type ClaimKey, type KeptDraft } from "@/lib/server/capture-claim";
+import { claimOrReopen, releaseClaim, storeDraft, type ClaimKey, type KeptDraft } from "@/lib/server/capture-claim";
 import { adviseDraftFoodRoles } from "@/lib/server/food-role-advice";
 import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
 import { searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
@@ -44,8 +44,9 @@ import { sameFacts, verdictStamp, type VerdictStamp } from "@/lib/server/rules-c
 
 export const MAX_CAPTURE_PHOTO_BYTES = 2.5 * 1024 * 1024;
 export class DuplicateRequest extends HttpError {
-  constructor(public aiCallId: string | null = null) {
-    super(409, "duplicate_request", "That capture is already open. Check the draft you have.");
+  /** `entryId`: the meal this input was saved as, for "I had it again". */
+  constructor(public aiCallId: string | null = null, public entryId?: string) {
+    super(409, "duplicate_request", entryId ? "You logged this a few minutes ago." : "That capture is already open. Check the draft you have.");
   }
 }
 export type CaptureDeps = {
@@ -311,9 +312,10 @@ export async function proposeDraft(
   const capsRead = readCaps(admin, userId); capsRead.catch(() => undefined);
   const key: ClaimKey = { userId, purpose, inputHash };
   const stamp = verdictStamp(client, userId);
-  const claim = await claimUnderRules(admin, key, stamp.then((s) => s?.rulesVersion ?? null));
+  const claim = await claimOrReopen(client, admin, key, stamp.then((s) => s?.rulesVersion ?? null), req.again);
   if (claim.kind === "ready") return draftOfToday(client, userId, req.method, deps, purpose, claim, stamp);
-  if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
+  if (claim.kind === "saved") throw new DuplicateRequest(null, claim.entryId);
+  if (claim.kind === "running") throw new DuplicateRequest();
   const claimId = claim.kind === "claimed" ? claim.claimId : null;
   try {
     const { response, judgedUnder, read } = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead, stamp });

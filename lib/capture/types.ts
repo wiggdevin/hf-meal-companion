@@ -20,9 +20,9 @@ export const signRequestSchema: z.ZodType<SignRequest> = z.object({
   bytes: z.number().int().min(1).max(MAX_SIGN_BYTES),
 });
 
-export type ProposeRequest =
-  | { method: "text"; localDate: string; tz: string; slot?: string; text: string }
-  | { method: "voice" | "label" | "photo"; localDate: string; tz: string; slot?: string; mediaPath: string };
+/** `again`: the entry a 409 named, when the person says they had the same thing again. */
+export type ProposeRequest = { localDate: string; tz: string; slot?: string; again?: string } & (
+  | { method: "text"; text: string } | { method: "voice" | "label" | "photo"; mediaPath: string });
 
 /** Mirrors `MealComponentRoleAdvice` without importing Jev code into client graphs. */
 export type DraftRoleAdvice = {
@@ -58,7 +58,7 @@ export type ProposeResponse = {
   provenance?: Provenance;
 };
 
-const baseFields = { localDate: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), tz: z.string().min(1).max(64), slot: z.enum(SLOT_IDS).optional() };
+const baseFields = { localDate: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), tz: z.string().min(1).max(64), slot: z.enum(SLOT_IDS).optional(), again: z.guid().optional() };
 export const proposeRequestSchema = z.discriminatedUnion("method", [
   z.object({ method: z.literal("text"), ...baseFields, text: z.string().min(1).max(2000) }),
   z.object({ method: z.enum(["voice", "label", "photo"]), ...baseFields, mediaPath: z.string().regex(MEDIA_PATH, "must be media/<uid>/<uuid>.<ext>") }),
