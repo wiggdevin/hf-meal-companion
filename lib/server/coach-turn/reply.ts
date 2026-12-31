@@ -24,7 +24,8 @@ import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { CALENDAR_READY } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
 import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
-import { reaskMessage, reaskNextStep } from "@/lib/coach/reask";
+import { reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
+import { waitingLogs } from "@/lib/coach/waiting-log";
 import { honest, withoutTastes } from "@/lib/coach/learn";
 import { foodRulesTold } from "@/lib/coach/rule-told";
 import { accountFoodNames } from "@/lib/coach/memory";
@@ -158,6 +159,12 @@ export async function modelReply(
       const names = retained.flatMap((a) => a.kind === "log_meal" ? a.items.map((i) => i.name) : []);
       const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
       content = ["Your food record is ready. I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
+    } else if (turn.req.confirmsLogs && !clarifying && !blocks.some((b) => b.kind === "dietary_profile_proposal")) {
+      const { logs, others } = waitingLogs(turn.question, state.actions, profile?.avoid_allergens ?? []);
+      if (logs.length) {
+        actions = logs; suggestions = [];
+        content = [waitingLogMessage(checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })), logs.length, others), ...logPolicyNotices].join(" ");
+      }
     }
   }
   const retainedRecord = checked.replaced !== undefined && actions.some((a) => a.kind === "log_meal");

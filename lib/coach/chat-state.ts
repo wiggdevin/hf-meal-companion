@@ -64,6 +64,8 @@ const LIST_KINDS: ReadonlySet<string> = new Set(LIST_MARK_KINDS);
 /** What an action marks or, when it waits for a tap, what it would set. */
 function targetsOf(a: CoachAction): string[] {
   if (LIST_KINDS.has(a.kind)) return [normalizeFoodName((a as { name: string }).name)];
+  // "Make it 200 g" after a log that still waits: one tap on each would log the same food twice.
+  if (a.kind === "log_meal") return a.items.map((i) => `:log:${a.date}:${a.slot}:${i.foodRefId}`);
   if (!needsConfirmation(a) || mealsOf(a).length) return [];
   const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
   return a.kind === "set_targets" ? (a.dayType === "both" ? ["training", "rest"] : [a.dayType]).flatMap((day) => fields.map((f) => `:${day}:${f}`)) : fields.map((f) => `:profile:${f}`);

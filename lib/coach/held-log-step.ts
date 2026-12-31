@@ -40,13 +40,18 @@ export function typedDish(message: string): string | null {
   return null;
 }
 
+/** An illness, an allergy or a condition that they tell of now is in none of the saved rules. */
+export const tellsHealth = (message: string): boolean => tellsIllness(message.toLowerCase()) || CONDITION.test(message);
+/** The whole message is read, as "overnight oats for breakfast with peanuts" names the peanuts after the dish. */
+export const namesOwnAllergen = (message: string, allergens: readonly string[]): boolean =>
+  withCrustaceanAllowance(allergens).some((key) => textNames(key, message));
+
 /** Only for a hold that says "could not check". A rule that matched (allergy, condition, pregnancy) gets no step. */
 export function heldLogDish(
   message: string, held: { reasons: readonly string[]; incomplete: boolean }, allergens: readonly string[],
 ): string | null {
   const unchecked = held.reasons.length > 0 && held.reasons.every((r) => r === "unverified" || r === "unchecked_id");
-  if (!unchecked || held.incomplete || tellsIllness(message.toLowerCase()) || CONDITION.test(message)) return null;
+  if (!unchecked || held.incomplete || tellsHealth(message)) return null;
   const dish = typedDish(message);
-  // The whole message is read, as "overnight oats for breakfast with peanuts" names the peanuts after the dish.
-  return dish && !withCrustaceanAllowance(allergens).some((key) => textNames(key, message)) ? dish : null;
+  return dish && !namesOwnAllergen(message, allergens) ? dish : null;
 }

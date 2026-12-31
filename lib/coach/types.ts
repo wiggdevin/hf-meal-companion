@@ -43,6 +43,8 @@ export type CoachTurnRequest = {
   recentEntries?: { entryId: string; what: string }[]; shownDay?: ShownDay; trainingPlan?: TrainingPlan;
   /** Set by a chat that shows under a reply what the coach remembered. Without it the coach learns nothing. */
   showsMemory?: boolean;
+  /** Set by a chat that shows Confirm on a log that waits (`waiting-log.ts`). A chat without it would save such a log at once. */
+  confirmsLogs?: boolean;
 };
 
 export type CoachSuggestion = {
@@ -78,7 +80,7 @@ export const coachTurnRequestSchema: z.ZodType<CoachTurnRequest> = z.object({
   recentEntries: z.array(z.object({ entryId: z.uuid(), what: z.string().min(1).max(120) })).max(20).optional(),
   // What only the phone has is an extra: a malformed copy is dropped and never costs the person their question.
   shownDay: shownDaySchema.optional().catch(undefined), trainingPlan: trainingPlanSchema.optional().catch(undefined),
-  attachment: coachAttachmentSchema.optional(), scope: coachScopeSchema.optional(), showsMemory: z.boolean().optional(),
+  attachment: coachAttachmentSchema.optional(), scope: coachScopeSchema.optional(), showsMemory: z.boolean().optional(), confirmsLogs: z.boolean().optional(),
 }).superRefine((value, ctx) => {
   const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
   if (value.scope && (value.surface || value.planningSlot || value.planSlot)) {
