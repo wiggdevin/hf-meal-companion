@@ -64,6 +64,7 @@ export type FetchHandlers = {
   clubsPost?: (body: Record<string, unknown>) => Response | Promise<Response>;
   postsPost?: (body: Record<string, unknown>) => Response | Promise<Response>;
   postDelete?: (url: string) => Response | Promise<Response>;
+  postPatch?: (url: string, body: Record<string, unknown>) => Response | Promise<Response>;
   uploadUrlPost?: (body: Record<string, unknown>) => Response | Promise<Response>;
   interactPost?: (url: string, body: Record<string, unknown>) => Response | Promise<Response>;
   adaptGet?: (url: string) => Response | Promise<Response>;
@@ -96,6 +97,7 @@ export function mockSocialFetch(handlers: FetchHandlers = {}, defaults?: { me?: 
     if (url.startsWith("/api/social/clubs") && method === "POST" && handlers.clubsPost) return handlers.clubsPost(body);
     if (url === "/api/social/posts" && method === "POST" && handlers.postsPost) return handlers.postsPost(body);
     if (url.startsWith("/api/social/posts/") && method === "DELETE" && handlers.postDelete) return handlers.postDelete(url);
+    if (url.startsWith("/api/social/posts/") && method === "PATCH" && handlers.postPatch) return handlers.postPatch(url, body);
     if (url === "/api/social/media/upload-url" && method === "POST") {
       return handlers.uploadUrlPost
         ? handlers.uploadUrlPost(body)

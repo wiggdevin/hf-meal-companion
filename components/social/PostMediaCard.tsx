@@ -25,14 +25,14 @@ export type PostMediaCardProps = {
   onShareDm?: (p: SocialPostView) => void; onToggleFollow: (p: SocialPostView) => void;
   onHide?: (p: SocialPostView, hide: boolean) => void; hidden?: boolean;
   onBlock: (p: SocialPostView) => void; onReport: (p: SocialPostView) => void;
-  onWithdraw: (p: SocialPostView) => void; onTagClick?: (tag: string) => void;
+  onWithdraw: (p: SocialPostView) => void; onEdit?: (p: SocialPostView) => void; onTagClick?: (tag: string) => void;
   onOpenAuthor?: (handle: string) => void;
   registerRef?: (el: HTMLElement | null) => void;
 };
 
 export default function PostMediaCard({
   post, active, viewerProfileId, onLike, onSaveRecipe, onAdaptRecipe, onOpenComments,
-  onShareDm, onToggleFollow, onHide, hidden = false, onBlock, onReport, onWithdraw, onTagClick, onOpenAuthor, registerRef,
+  onShareDm, onToggleFollow, onHide, hidden = false, onBlock, onReport, onWithdraw, onEdit, onTagClick, onOpenAuthor, registerRef,
 }: PostMediaCardProps) {
   const [confirm, setConfirm] = useState<null | "safety" | "withdraw">(null);
   const [expanded, setExpanded] = useState(false);
@@ -143,10 +143,14 @@ export default function PostMediaCard({
         <div className="flex flex-wrap items-center gap-1.5">
           <Tag tone={post.tribe === "sweet" ? "yellow" : "olive"}>{tribeLabel}</Tag>
           {post.city && <Tag tone="neutral">{post.city}</Tag>}
+          {post.edited && <Tag tone="neutral">Edited</Tag>}
           {post.tags.map((t) => <Button key={t} variant="ghost" size="sm" onClick={() => onTagClick?.(t)}>#{t}</Button>)}
           {isSelf && (
-            <Button variant="ghost" size="md" className="ml-auto" aria-expanded={confirm === "withdraw"}
-              onClick={() => setConfirm((c) => (c === "withdraw" ? null : "withdraw"))}>Withdraw post</Button>
+            <div className="ml-auto flex flex-wrap justify-end">
+              {onEdit && <Button variant="ghost" size="md" onClick={() => onEdit(post)}>Edit post</Button>}
+              <Button variant="ghost" size="md" aria-expanded={confirm === "withdraw"}
+                onClick={() => setConfirm((c) => (c === "withdraw" ? null : "withdraw"))}>Withdraw post</Button>
+            </div>
           )}
         </div>
         {post.ruleCheck && <p className={`m-0 rounded-[16px] p-3 text-tiny ${RULE_TONE[post.ruleCheck.level]}`}>{post.ruleCheck.text}</p>}

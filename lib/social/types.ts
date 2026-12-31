@@ -44,6 +44,8 @@ export type SocialPostView = {
   viewerLiked: boolean; viewerSaved: boolean; createdAt: string;
   /** Absent for a post that is not a meal, and for a reader without food rules. */
   ruleCheck?: MealRuleCheck;
+  /** The author changed the text after it was published. */
+  edited?: boolean;
 };
 
 export type SocialCommentView = {

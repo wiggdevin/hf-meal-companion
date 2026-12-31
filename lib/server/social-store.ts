@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dbFood, type DbFood } from "@/lib/food-db";
 import { baseFoodName } from "@/lib/foods/base-name";
@@ -48,7 +49,7 @@ const MAX_FEED_CANDIDATE_SCAN = 2000;
 const MARK_RETRY_MS = 2_000;
 const CLONE_NS = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
 const POST_COLS = "id,author_profile_id,kind,caption,media_path,poster_path,mime_type,duration_sec," +
-  "tribe,city,tags,recipe_payload,meal_cost_cents,status,spectrum_score,created_at";
+  "tribe,city,tags,recipe_payload,meal_cost_cents,status,spectrum_score,created_at,updated_at";
 const PROFILE_COLS = "public_profile_id,user_id,handle,display_name,bio,avatar_path,tribe,city,is_adult,is_active";
 const VIS_COLS = "public_profile_id,user_id,is_adult,is_active";
 const MSG_COLS = "id,conversation_id,sender_profile_id,body,shared_post_id,spectrum_score,created_at";
@@ -100,6 +101,8 @@ export type SocialPostDbRow = {
   mime_type: string | null; duration_sec: number | null; tribe: Tribe; city: string | null; tags: string[] | null;
   recipe_payload: RecipePayload | null; meal_cost_cents: number | null;
   status: "pending_review" | "published" | "rejected" | "removed"; spectrum_score: number | null; created_at: string;
+  /** The database sets it with `created_at`. After that, only an edit of a published post moves it. */
+  updated_at?: string;
 };
 type ProfileVisibilityRow = { public_profile_id: string; user_id: string; is_adult: boolean; is_active: boolean };
 type ProfileRow = ProfileVisibilityRow & {
@@ -601,7 +604,8 @@ const buildPostShell = (row: SocialPostDbRow, author: SocialProfilePublic, count
   mimeType: row.mime_type, durationSec: row.duration_sec, tribe: row.tribe, city: row.city,
   tags: Array.isArray(row.tags) ? row.tags : [], recipePayload: row.recipe_payload ?? null,
   mealCostCents: row.meal_cost_cents, spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
-  ...counts, createdAt: row.created_at,});
+  ...counts, createdAt: row.created_at,
+  ...(row.updated_at && Date.parse(row.updated_at) > Date.parse(row.created_at) ? { edited: true } : {}),});
 async function attachSignedUrls(admin: SupabaseClient, posts: SocialPostView[], rowById: ReadonlyMap<string, SocialPostDbRow>,
 ): Promise<SocialPostView[]> {
   return mapWithConcurrency(posts, 8, async (post) => {
@@ -889,8 +893,28 @@ const CREATE_NS = "6a0c1f52-7d8e-4c39-b1a4-2f9e5d7c8b10";
 /** A repeated request gets the same row id, so it finds the first row and adds no second one. */
 export const createId = async (kind: "club" | "challenge" | "post", profileId: string, requestId?: string): Promise<string> =>
   requestId ? uuidV5(CREATE_NS, `${kind}:${profileId}:${requestId}`) : randomUUID();
+type AuthorContext = AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic };
+async function viewOwnPost(admin: SupabaseClient, ctx: AuthorContext, row: SocialPostDbRow): Promise<SocialPostView> {
+  try {
+    const [hydrated] = await hydratePosts(admin, [row], ctx.publicProfileId, { signMedia: true, cache: createOptInCache([ctx.userId]) });
+    if (hydrated) return hydrated;
+  } catch (error) {
+    console.error("own post could not be re-read; answering from the stored row", { error: errMsg(error) });
+  }
+  return (await attachSignedUrls(admin, [buildPostShell(row, ctx.profile, emptyCounts())], new Map([[row.id, row]])))[0];
+}
+/** Every text of a post that its readers see in the caption and the recipe. */
+const postText = (caption: string, rp: RecipePayload | null | undefined): string => [
+  caption, ...(rp ? [rp.title, ...(rp.ingredients ?? []).map((i) => i.name), ...(rp.steps ?? []), rp.credit?.name ?? "", rp.credit?.url ?? ""] : []),
+].map((s) => s.trim()).filter(Boolean).join("\n");
+/** What the author typed, as the table stores it. */
+const typedColumns = (input: Pick<CreatePostInput, "caption" | "tribe" | "city" | "tags" | "recipePayload" | "mealCostCents">) => ({
+  caption: input.caption.trim(), tribe: input.tribe, city: input.city ? input.city.trim().slice(0, 60) || null : null,
+  tags: normalizeSocialTags(input.tags), recipe_payload: input.recipePayload ?? null,
+  meal_cost_cents: typeof input.mealCostCents === "number" ? Math.round(input.mealCostCents) : null,
+});
 export async function createPublishedPost(
-  admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic }, input: CreatePostInput,
+  admin: SupabaseClient, ctx: AuthorContext, input: CreatePostInput,
 ): Promise<SocialPostView> {
   const authorId = ctx.publicProfileId;
   let mediaPath = input.mediaPath ? assertOwnedMediaPath(authorId, input.mediaPath, "mediaPath") : null;
@@ -899,21 +923,12 @@ export async function createPublishedPost(
     throw new HttpError(400, "media_required", "Photo and video posts require uploaded media.");
   }
   const postId = await createId("post", authorId, input.requestId);
-  const viewOf = async (row: SocialPostDbRow): Promise<SocialPostView> => {
-    try {
-      const [hydrated] = await hydratePosts(admin, [row], authorId, { signMedia: true, cache: createOptInCache([ctx.userId]) });
-      if (hydrated) return hydrated;
-    } catch (error) {
-      console.error("published post could not be re-read; answering from the stored row", { error: errMsg(error) });
-    }
-    return (await attachSignedUrls(admin, [buildPostShell(row, ctx.profile, emptyCounts())], new Map([[row.id, row]])))[0];
-  };
   const savedRow = async () => await mustData(soc(admin, "posts").select(POST_COLS).eq("id", postId).eq("author_profile_id", authorId).maybeSingle(),
     "Could not check for an earlier request.") as SocialPostDbRow | null;
   const answerWith = async (row: SocialPostDbRow): Promise<SocialPostView> => {
     if (row.status === "removed") throw new HttpError(409, "post_removed", "That post was taken down. Publish again to post it anew.");
     if (row.status === "rejected") throw new HttpError(409, "post_moderated", "That post was removed by moderation.");
-    return viewOf(row);
+    return viewOwnPost(admin, ctx, row);
   };
   const saved = input.requestId ? await savedRow() : null;
   if (saved) {
@@ -957,20 +972,14 @@ export async function createPublishedPost(
         reasonCodes: ["media_frames_required"],});
       throw new HttpError(400, "media_frames_required", "Media posts require at least one image frame for safety review.");
     }
-    const rp = input.recipePayload;
-    const recipeText = rp ? [rp.title, ...(rp.ingredients ?? []).map((i) => i.name), ...(rp.steps ?? []),
-      rp.credit?.name ?? "", rp.credit?.url ?? ""] : [];
     const textMod = await moderateAndAuditText(admin, {
-      subjectType: "post", subjectId: postId, text: [input.caption, ...recipeText].map((s) => s.trim()).filter(Boolean).join("\n"),
-      kind: "post", userId: ctx.userId,});
+      subjectType: "post", subjectId: postId, text: postText(input.caption, input.recipePayload), kind: "post", userId: ctx.userId,});
     const mediaMod = frames.length ? await runAuditedModeration(admin, "media", postId, () =>
           moderateSocialMedia({ images: frames, caption: input.caption, isAdultUser: true, userId: ctx.userId })) : textMod;
     const { data, error } = await soc(admin, "posts").insert({
-      id: postId, author_profile_id: authorId, kind: input.kind, caption: input.caption.trim(), media_path: mediaPath,
+      id: postId, author_profile_id: authorId, kind: input.kind, ...typedColumns(input), media_path: mediaPath,
       poster_path: posterPath, mime_type: media?.type ?? input.mimeType ?? null,
-      duration_sec: typeof input.durationSec === "number" ? Math.round(input.durationSec) : null, tribe: input.tribe,
-      city: input.city ? input.city.trim().slice(0, 60) || null : null, tags: normalizeSocialTags(input.tags),
-      recipe_payload: rp ?? null, meal_cost_cents: typeof input.mealCostCents === "number" ? Math.round(input.mealCostCents) : null,
+      duration_sec: typeof input.durationSec === "number" ? Math.round(input.durationSec) : null,
       status: "published", spectrum_score: Math.min(textMod.spectrumScore, mediaMod.spectrumScore),
     }).select(POST_COLS).single();
     if (error || !data) {
@@ -987,7 +996,35 @@ export async function createPublishedPost(
     await removeQuarantinedMedia(admin, taken);
     throw err;
   }
-  return viewOf(insertedRow);
+  return viewOwnPost(admin, ctx, insertedRow);
+}
+export type EditPostInput = Partial<Pick<CreatePostInput, "caption" | "tribe" | "city" | "tags" | "recipePayload" | "mealCostCents">>;
+/** The same content with every empty value left out, because the database orders keys in its own way and clients send null or nothing. */
+const plainJson = (value: unknown): unknown =>
+  JSON.parse(JSON.stringify({ value }, (_key, v: unknown) => (v === null ? undefined : v)));
+/** Changes what the author typed. A field that is left out stays. The kind and the photo or video always stay. */
+export async function editOwnPost(admin: SupabaseClient, ctx: AuthorContext, postId: string, input: EditPostInput): Promise<SocialPostView> {
+  const authorId = ctx.publicProfileId;
+  const row = await mustData(soc(admin, "posts").select(POST_COLS).eq("id", postId).eq("author_profile_id", authorId).eq("status", "published")
+    .maybeSingle(), "Could not load post.") as SocialPostDbRow | null;
+  if (!row) throw postNotFound();
+  const before = typedColumns({ caption: row.caption, tribe: row.tribe, city: row.city, tags: row.tags ?? [],
+    recipePayload: row.recipe_payload, mealCostCents: row.meal_cost_cents });
+  const next = typedColumns({
+    caption: input.caption ?? row.caption, tribe: input.tribe ?? row.tribe, city: input.city === undefined ? row.city : input.city,
+    tags: input.tags ?? row.tags ?? [], recipePayload: input.recipePayload === undefined ? row.recipe_payload : input.recipePayload,
+    mealCostCents: input.mealCostCents === undefined ? row.meal_cost_cents : input.mealCostCents,
+  });
+  if (isDeepStrictEqual(plainJson(before), plainJson(next))) return viewOwnPost(admin, ctx, row);
+  // A text that fails the review throws here, and the post stays as it was.
+  const review = await moderateAndAuditText(admin, {
+    subjectType: "post", subjectId: postId, text: postText(next.caption, next.recipe_payload), kind: "post", userId: ctx.userId });
+  // The photo or video is not looked at again, so its part of the score never goes up. A post that was taken down in the meantime stays down.
+  const saved = await mustData(soc(admin, "posts").update({
+    ...next, spectrum_score: Math.min(review.spectrumScore, row.spectrum_score ?? review.spectrumScore), updated_at: new Date().toISOString(),
+  }).eq("id", postId).eq("author_profile_id", authorId).eq("status", "published").select(POST_COLS).maybeSingle(), "Could not save the changes.") as SocialPostDbRow | null;
+  if (!saved) throw postNotFound();
+  return viewOwnPost(admin, ctx, saved);
 }
 export async function withdrawOwnPost(
   admin: SupabaseClient, userId: string, postId: string,

@@ -141,12 +141,15 @@ export const getFreshMediaUrl = async (post: SocialPostView): Promise<string | n
   (await req<{ post: SocialPostView }>(postPath(post.id), "search")).post.mediaUrl;
 export const requestUploadUrl = (input: { mimeType: string; byteLength: number; durationSec?: number }) =>
   req<{ bucket: string; path: string; signedUrl: string; token: string | null }>("/api/social/media/upload-url", "prefs", "POST", input);
+/** What the author types. */
+export type PostText = {
+  caption: string; tribe: Tribe; city?: string | null; tags?: string[]; mealCostCents?: number | null; recipePayload?: SocialPostView["recipePayload"];
+};
 /** The server reads and stores the whole photo or video here, and has it reviewed. */
-export const createSocialPost = ({ file, ...input }: {
-  kind: PostKind; caption: string; tribe: Tribe; city?: string | null; tags?: string[];
+export const createSocialPost = ({ file, ...input }: PostText & {
+  kind: PostKind;
   mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null; file?: File | null; requestId?: string;
-  durationSec?: number | null; previewFramesBase64?: string[]; mealCostCents?: number | null;
-  recipePayload?: SocialPostView["recipePayload"];
+  durationSec?: number | null; previewFramesBase64?: string[];
 }) => {
   const save = (requestId: string) => req<{ post: SocialPostView }>("/api/social/posts", "publish", "POST", { ...input, requestId });
   // A draft of the coach brings its own id, which stays the same after a reload.
@@ -154,6 +157,7 @@ export const createSocialPost = ({ file, ...input }: {
     // Each try uploads the file under a new name, so the draft goes by the file on the phone.
     JSON.stringify(["post", { ...input, mediaPath: null, previewFramesBase64: null }, file && [file.name, file.size, file.lastModified]]), save);
 };
+export const editSocialPost = (id: string, text: PostText) => req<{ post: SocialPostView }>(postPath(id), "publish", "PATCH", text);
 export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
 /** The server wrote the recipe, so the phone pulls it now and not at its next sync. */
 const thenSync = <T>(saved: T): T => { announceQueued(); return saved; };

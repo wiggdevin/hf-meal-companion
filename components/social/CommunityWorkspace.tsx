@@ -59,7 +59,9 @@ const LISTS: readonly { id: PostList; label: string; empty: string }[] = [
 ];
 type SheetState =
   | null
-  | { kind: "optIn" | "composer" | "people" }
+  | { kind: "optIn" | "people" }
+  /** With a post, the sheet changes that post. `run` tells the sheet of a published post, which may still be on its way out, from the next one. */
+  | { kind: "composer"; post?: SocialPostView; run?: number }
   | { kind: "comments" | "adapt"; post: SocialPostView }
   | { kind: "dm"; post: SocialPostView | null; recipient: SocialProfilePublic | null }
   | { kind: "report"; target: ReportTarget };
@@ -161,6 +163,7 @@ export default function CommunityWorkspace() {
   const epochRef = useRef(0);
   const feedEpochRef = useRef(0);
   const savingRef = useRef(new Set<string>());
+  const publishedRef = useRef(0);
   // An unlike, block, unfollow or withdrawal changes the ranking that the cursor's offset counts.
   const shiftRef = useRef(0);
   const mountedRef = useRef(true);
@@ -563,7 +566,7 @@ export default function CommunityWorkspace() {
               posts={visiblePosts} me={me.profile} saved={filter.list !== null} activeSegment={activeSeg} onSelectSegment={selectSeg}
               onSelectPost={showPost}
               messages={() => setSheet({ kind: "dm", post: null, recipient: null })}
-              create={() => setSheet({ kind: "composer" })}
+              create={() => setSheet({ kind: "composer", run: publishedRef.current })}
               profile={() => { setShowProfile((p) => !p); scrollTop(); }}
               discover={() => { updateFilter({ section: "discover" }); scrollTop(); }}
               following={() => selectSeg("following")}
@@ -700,7 +703,7 @@ export default function CommunityWorkspace() {
                     <EmptyState
                       title="No posts in this view yet"
                       body="Share a meal, under-$8 find, recipe, or routine to kick off this circle."
-                      action={<Button variant="primary" size="md" onClick={() => setSheet({ kind: "composer" })}>Create first post</Button>}
+                      action={<Button variant="primary" size="md" onClick={() => setSheet({ kind: "composer", run: publishedRef.current })}>Create first post</Button>}
                     />
                   ))}
                   {visiblePosts.map((post) => (
@@ -715,6 +718,7 @@ export default function CommunityWorkspace() {
                         kind: "dm", post: p, recipient: p.author.publicProfileId === me.profile?.publicProfileId ? null : p.author,
                       })}
                       onToggleFollow={onFollow} onHide={onHide} hidden={filter.list === "hidden"} onBlock={onBlock} onWithdraw={onWithdraw}
+                      onEdit={(p) => { setActionErr(null); setSheet({ kind: "composer", post: p }); }}
                       onReport={(p) => setSheet({
                         kind: "report", target: { targetKind: "post", targetId: p.id, label: `post by @${p.author.handle}` },
                       })}
@@ -743,9 +747,12 @@ export default function CommunityWorkspace() {
             <AnimatePresence>
               {sheet?.kind === "composer" && (
                 <PostComposerSheet
+                  key={sheet.post?.id ?? `new-${sheet.run}`} editing={sheet.post}
                   defaultTribe={me.profile?.tribe ?? "sweet"} defaultCity={me.profile?.city ?? ""}
                   onClose={closeSheet}
-                  onPublished={(c) => {
+                  // The whole post, because a mark or a recipe that is gone has no field in the answer.
+                  onPublished={sheet.post ? (c) => patchPosts((ps) => ps.map((p) => (p.id === c.id ? c : p))) : (c) => {
+                    publishedRef.current += 1;
                     // A list, a search or another person's posts are the server's answer, so the new post stays out of them.
                     if (filter.list || (isFound(filter) && isSearch(discoverParams(filter.discover))) || (filter.person && filter.person !== me.profile?.handle)) {
                       setDone({ msg: "Your post is in the feed." });
