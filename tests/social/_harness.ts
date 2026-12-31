@@ -299,7 +299,7 @@ export function createMockDb(opts: MockDbOptions = {}) {
     for (const item of payload.items) {
       const per = opts.per100g?.(String(item.food_ref_id));
       if (!per) continue;
-      const share = Number(item.grams) / 100;
+      const share = Number(item.grams) / 100 / Number(payload.servings);
       total.protein += per.protein * share;
       total.carbohydrate += per.carbs * share;
       total.fat_total += per.fat * share;

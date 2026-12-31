@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateStructured, type GenerateDeps } from "@/lib/ai/adapter";
-import { socialTextModerationPayload, socialVisionModerationPayload } from "@/lib/ai/gemini-payloads";
+import { MAX_MODERATION_TEXT, socialTextModerationPayload, socialVisionModerationPayload } from "@/lib/ai/gemini-payloads";
 import { SOCIAL_MODERATION_MAX_OUTPUT_TOKENS, socialTextModerationSchema,
   socialVisionModerationSchema } from "@/lib/ai/social-moderation-prompt";
 import { adminClient } from "@/lib/server/admin";
@@ -98,15 +98,28 @@ async function runModerationModel(
   };
 }
 
+/** The model reads a limited text at a time, so a longer one goes in parts, cut between lines where it can be. */
+function readableParts(text: string): string[] {
+  const parts: string[] = [];
+  for (let rest = text; rest;) {
+    const line = rest.length > MAX_MODERATION_TEXT ? rest.lastIndexOf("\n", MAX_MODERATION_TEXT) : -1;
+    const end = line > 0 ? line : MAX_MODERATION_TEXT;
+    parts.push(rest.slice(0, end)); rest = rest.slice(end);
+  }
+  return parts.filter((part) => part.trim());
+}
+
 export async function moderateSocialText(args: ModerateTextArgs, deps: ModerationDeps = {}): Promise<ModerationResult> {
   if (!args.isAdultUser) return failResult(0, ["adult_only"]);
   const prefilter = fastPrefilterText(args.text);
   if (prefilter.blocked) return failResult(prefilter.spectrumScore, prefilter.reasonCodes);
   if (!args.text.trim()) return failResult(0, ["empty_text"]);
 
-  const parsed = await runModerationModel(
-    socialTextModerationPayload({ text: args.text, kind: args.kind, parentTopic: args.parentTopic }),
-    socialTextModerationSchema, args.userId, deps, false);
+  const read = await Promise.all(readableParts(args.text).map((text) => runModerationModel(
+    socialTextModerationPayload({ text, kind: args.kind, parentTopic: args.parentTopic }), socialTextModerationSchema, args.userId, deps, false)));
+  const parsed = {
+    domainOk: read.every((r) => r.domainOk), spectrumScore: Math.min(...read.map((r) => r.spectrumScore)), reasonCodes: [...new Set(read.flatMap((r) => r.reasonCodes))],
+  };
   const passed = parsed.domainOk && parsed.spectrumScore >= JADAS_SPECTRUM_PASS_THRESHOLD;
   return passed
     ? { passed: true, spectrumScore: parsed.spectrumScore, domainOk: true, visualOk: true, reasonCodes: parsed.reasonCodes }

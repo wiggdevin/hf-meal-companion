@@ -9,7 +9,7 @@ import { coverageOf, defaultFocusEnd, endOfLocalDay, FOCUS_DEFAULT_DAYS, FOCUS_M
   shoppingFocusActive } from "@/lib/shopping/focus";
 import { preserveEditedLines } from "@/lib/shopping/preserve";
 import { recipePreviewBody, shoppingPreviewBody } from "@/lib/shopping/preview-contract";
-import { boughtName, listAsText, parseListText, parseQuickAdd, planQuickAdd, quickAddParts } from "@/lib/shopping/quick-add";
+import { boughtName, listAsText, parseListText, parseQuickAdd, planQuickAdd, quickAddParts, withoutAmount } from "@/lib/shopping/quick-add";
 import { shopLine } from "./_s2_plan";
 
 const list = (id: string, startDate: string, endDate: string, updatedAt?: string) => ({ id, startDate, endDate, updatedAt });
@@ -166,7 +166,11 @@ describe("a focus started after the open list's last day", () => {
 
 describe("an amount behind its food", () => {
   it("stays with the food, also when two foods have the same one", () => {
-    expect(planQuickAdd("oats, 1 kg, rice, 1 kg; eggs, 12, bread, a loaf").items).toEqual(["oats 1 kg", "rice 1 kg", "eggs 12", "bread a loaf"]);
+    expect(planQuickAdd("oats, 0.5 kg, rice, 0.5 kg; eggs, 12, bread, a loaf").items).toEqual(["oats 0.5 kg", "rice 0.5 kg", "eggs 12", "bread a loaf"]);
+  });
+  it("is taken off to compare two names", () => {
+    expect(["2 lb chicken", "a dozen eggs", "eggs 12", "a bag of rice", "half an onion", "oats 1.5 kg", "2% milk", "Milk, whole", "7up"].map(withoutAmount))
+      .toEqual(["chicken", "eggs", "eggs", "rice", "onion", "oats", "2% milk", "Milk, whole", "7up"]);
   });
   it("never takes a thing for an amount", () => {
     expect(quickAddParts("plates, cups, bags, 2% milk, 7 up, 1 onion").map((p) => p.name)).toEqual(["plates", "cups", "bags", "2% milk", "7 up", "1 onion"]);

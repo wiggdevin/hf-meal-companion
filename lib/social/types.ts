@@ -1,3 +1,5 @@
+import type { RecipeCredit } from "@/lib/social/recipe";
+
 export type Tribe = "sweet" | "salty"; // sweet = Just A Dash Of Sugar, salty = Just A Dash Of Salt
 /** Someone the viewer blocked. No name when they left. */
 export type BlockedPerson = { publicProfileId: string; handle: string | null; displayName: string | null };
@@ -33,7 +35,9 @@ export type SocialPostView = {
   tribe: Tribe; city: string | null; tags: string[];
   recipePayload: {
     title: string; kcal?: number | null; proteinG?: number | null; carbsG?: number | null; fatG?: number | null;
-    ingredients?: { name: string; grams?: number | null }[]; steps?: string[];
+    /** The ingredients are for all servings. The calories and macros are for one. */
+    ingredients?: { name: string; grams?: number | null }[]; servings?: number | null; steps?: string[];
+    credit?: RecipeCredit | null;
   } | null;
   mealCostCents: number | null; spectrumScore: number;
   likeCount: number; commentCount: number; saveCount: number;
