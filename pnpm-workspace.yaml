@@ -23,13 +23,15 @@ overrides:
   'source-map-js': '1.2.2'
   # Loop 056 (2026-12-16): same-major security patches for transitive deps.
   #   Batch 1 (runtime-tree Critical/High):
-  #   ws >=8.0.0 <8.23.0 (via @google/genai) — GHSA-37g9-w4hg-h9qr (High)
+  #   ws >=8.0.0 <8.23.4 (via @google/genai) — GHSA-37g9-w4hg-h9qr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525 (High)
   #   cross-spawn >=7.0.0 <7.1.1 (via @google/genai>@modelcontextprotocol/sdk, eslint, execa) — GHSA-ghv9-86vm-4v8m (Critical), GHSA-m6qr-m48x-3xhh (High), GHSA-w3gc-668g-rf8f (High)
   #   body-parser >=2.0.0 <2.4.0 (via @google/genai>@modelcontextprotocol/sdk>express) — GHSA-27r3-jxmh-p828 (High)
   # minimatch 10 (lint tools only) has its two Moderate fixes only in 11. Lint passes with 11.
   'minimatch@10': '>=11.0.25 <12'
   'minimatch@11': '>=11.0.25 <12'
-  'ws@8': '>=8.23.0 <9'
+  'ws@8': '>=8.23.4 <9'
+  'js-yaml@4': '>=4.3.3 <5'
+  'parse5@8': '>=8.1.1 <9'
   'cross-spawn@7': '>=7.1.1 <8'
   'body-parser@2': '>=2.4.0 <3'
   #   Batch 2 (dev/test-only Critical/High):
