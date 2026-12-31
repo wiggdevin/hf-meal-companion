@@ -29,7 +29,7 @@ export function nearestLevel(confirmedGrams: number | null, fullGrams: number | 
     Math.abs(ratio - opt.fraction) < Math.abs(ratio - best.fraction) ? opt : best).key;
 }
 export function formatLevelSummary(confirmedGrams: number | null, fullGrams: number | null): string {
-  if (confirmedGrams === null) return "quantity not confirmed";
+  if (confirmedGrams === null) return "how much?";
   const rounded = wholeGrams(confirmedGrams);
   const level = nearestLevel(confirmedGrams, fullGrams);
   return level ? `${levelOption(level).label} · ${rounded} g` : `${rounded} g`;

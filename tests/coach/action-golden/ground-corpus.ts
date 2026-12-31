@@ -76,4 +76,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [it("chicken", 150)] }, { date: "2026-09-19", slot: "meal-4", title: "Mystery", items: [it("mystery", 150)] }] },
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 3] },
   { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [1, 3], entryId: STRETCH.id }, { kind: "delete_reminder", ids: [STRETCH.id, STRETCH.id, "3f1b1a2c-0000-4000-8000-000000000778"] },
+  { kind: "set_meal_count", count: 5 }, { kind: "set_meal_count", count: 7 },
 ] as CoachActionInput[];
