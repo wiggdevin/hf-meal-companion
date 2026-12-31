@@ -22,6 +22,9 @@ const community = (user: string, profile: string, word: string, other: string) =
   with club as (insert into social.clubs (slug, name, focus, creator_profile_id)
       values ('${word.replaceAll("_", "-")}', '${word} club', 'running', '${profile}') returning id),
     joined as (insert into social.club_members (club_id, profile_id) select id, '${profile}' from club),
+    event as (insert into social.club_events (club_id, title, place, starts_at, time_zone, created_by)
+      select id, '${word} event', '${word} park', '2026-12-10T07:00Z', 'UTC', '${profile}' from club returning id),
+    going as (insert into social.club_event_guests (event_id, profile_id) select id, '${profile}' from event),
     challenge as (insert into social.challenges (club_id, title, metric_kind, starts_on, ends_on, created_by)
       select id, '${word} challenge', 'sessions', '2026-12-01', '2026-12-31', '${profile}' from club returning id)
     insert into social.challenge_participants (challenge_id, profile_id) select id, '${profile}' from challenge;
