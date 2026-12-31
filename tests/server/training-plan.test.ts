@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_HEADER } from "@/lib/server/auth";
 import { memoryRateLimitStore, resetRateLimits, setRateLimitStore } from "@/lib/server/ratelimit";
 import { MAX_PLAN_REQUEST_BYTES, trainingPlanSaveSchema, type StoredTrainingPlan } from "@/lib/server/training-plan";
+import { shiftCalendarDay } from "@/lib/today/calendar";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { PROGRAM_LIBRARY } from "@/lib/training/program-library";
+import { raceProgram } from "@/lib/training/race-plan";
 import { claimsOf, expectJson, jsonReq, makeFakeSupabase, repeatUuid, type DbRow, type QueryState } from "./_helpers";
 
 const [A, B] = [repeatUuid("a"), repeatUuid("b")];
@@ -105,6 +107,11 @@ describe("what it does not take", () => {
       const made = JSON.parse(JSON.stringify(buildProgramFromTemplate(template.id, { today: "2027-03-10", days, equipment }))) as DbRow;
       expect(trainingPlanSaveSchema.safeParse(plan(0, { program: made })).success, `${template.id} ${equipment} ${days}`).toBe(true);
     }
+  });
+  it("but the longest race plan, held back and with every run moved, in less than the limit", async () => {
+    const race = raceProgram({ race: "marathon", date: "2027-09-05", weekly: 50_000, longest: 20_000, runs: 4, lifts: 2, unit: "mi" }, { start: "2027-03-08", weeks: 26 }, buildProgramFromTemplate("hybrid-run-lift", { today: "2027-03-08" }));
+    const moves = race.race!.dates.map(({ date }) => ({ from: date, to: shiftCalendarDay(date, 400) })), made = JSON.parse(JSON.stringify({ ...race, moves, race: { ...race.race!, held: { week: 1, why: "long", before: race.race!.dates } } })) as DbRow, body = plan(0, { program: made });
+    expect(JSON.stringify(body).length).toBeLessThan(MAX_PLAN_REQUEST_BYTES * 0.75); expect(await ok(await post(body))).toEqual({ rev: 1, program: made, week }); expect(await ok(await get())).toEqual({ rev: 1, program: made, week });
   });
   it("a program nested so deep that reading it would fail", async () => {
     const body = JSON.stringify(plan(0, { program: { ...program, note: "NOTE" } })).replace('"NOTE"', "[".repeat(5_000) + "]".repeat(5_000));

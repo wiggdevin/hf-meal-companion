@@ -3,13 +3,12 @@ import { shiftCalendarDay } from "@/lib/today/calendar";
 
 const DATE = /^\d{4}-\d\d-\d\d$/;
 export type WorkoutMove = { from: string; to: string };
-/** The longest that a program, or a week planned by name, runs. */
-export const PLAN_WEEKS = 4;
-const MAX_MOVES = PLAN_WEEKS * 7;
+/** How long a program, or a week planned by name, runs, and the longest that a race plan does. */
+export const PLAN_WEEKS = 4, MAX_PLAN_WEEKS = 26;
 
 /** Moves that are damaged move nothing: the plan then stands as it was made. */
-export function parseMoves(value: unknown): WorkoutMove[] {
-  if (!Array.isArray(value) || value.length > MAX_MOVES) return [];
+export function parseMoves(value: unknown, weeks = PLAN_WEEKS): WorkoutMove[] {
+  if (!Array.isArray(value) || value.length > weeks * 7) return [];
   const moves = value.filter((m): m is WorkoutMove => typeof m === "object" && m !== null && DATE.test(m.from) && DATE.test(m.to) && m.from !== m.to);
   const once = (dates: string[]) => new Set(dates).size === dates.length;
   return moves.length === value.length && once(moves.map((m) => m.from)) && once(moves.map((m) => m.to)) ? moves.map(({ from, to }) => ({ from, to })) : [];
@@ -55,7 +54,7 @@ export function askProblem({ moves, everyWeek }: MoveAsk): string | null {
 export function planMoves(plan: MovablePlan, ask: MoveAsk, today: string): PlannedMoves | NoMove {
   const wrong = askProblem(ask); if (wrong) return { reason: wrong };
   // One week more: the day can be in the week before a plan that starts on a later weekday.
-  const weeks = ask.everyWeek ? Array.from({ length: PLAN_WEEKS + 1 }, (_, n) => n * 7) : [0], wanted: { name: string; origin: string; from: string; to: string }[] = [];
+  const weeks = ask.everyWeek ? Array.from({ length: (plan.end > shiftCalendarDay(plan.start, PLAN_WEEKS * 7) ? MAX_PLAN_WEEKS : PLAN_WEEKS) + 1 }, (_, n) => n * 7) : [0], wanted: { name: string; origin: string; from: string; to: string }[] = [];
   for (const { from, to, workout } of ask.moves) {
     // The workout that stands on the day. For every week also the one that the plan gives that day, when it was moved away from there.
     const found = weeks.flatMap((days) => {

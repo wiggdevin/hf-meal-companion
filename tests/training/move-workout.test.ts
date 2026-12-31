@@ -7,7 +7,8 @@ import { shiftCalendarDay } from "@/lib/today/calendar";
 import { activeProgramProgress, PROGRAM_CHANGED, PROGRAM_DOC_KEY, programDayOn, readActiveProgram, workoutAfter, workoutOn } from "@/lib/training/active-program";
 import { moveWorkouts, undoWorkoutMove, type MoveReceipt } from "@/lib/training/move-client";
 import { parseMoves, type WorkoutMove } from "@/lib/training/moves";
-import { buildProgram, prefillAnswers } from "@/lib/training/program-builder";
+import { buildProgram, buildProgramFromTemplate, prefillAnswers } from "@/lib/training/program-builder";
+import { raceProgram } from "@/lib/training/race-plan";
 import { parseSchedule, plannedOn, SCHEDULE_CHANGED, SCHEDULE_KEY } from "@/lib/training/schedule";
 
 const [USER_A, USER_B] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
@@ -22,6 +23,22 @@ const on = (date: string) => workoutOn(readActiveProgram(h), plannedOn(parseSche
 const [A, B, C] = program().days.map((d) => d.name);
 const receiptOf = (r: ReturnType<typeof moveWorkout>): MoveReceipt => { if (r.state !== "moved") throw new Error(r.reason); return r.receipt; };
 beforeEach(() => { localStorage.clear(); unbindAccount(); h = bindAccount(USER_A); });
+
+describe("moving a run of a race plan", () => {
+  const RACE = "2027-05-23", ask = { race: "10k", date: RACE, weekly: 20_000, longest: 8000, runs: 3, lifts: 0, unit: "km" } as const;
+  beforeEach(() => { writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(raceProgram(ask, { start: MON, weeks: 11 }, buildProgramFromTemplate("hybrid-run-lift", { today: MON })))); });
+  const metres = (date: string) => { const g = programDayOn(readActiveProgram(h)!, date)?.guide; return g?.mode === "distance" ? g.metres : null; };
+  it("takes its distance along, also in every week up to the race", () => {
+    expect(moveWorkout(h, { from: TUE, to: WED }, MON)).toMatchObject({ state: "moved", moved: { names: ["Easy Run"], weeks: 1 } }); expect([on(TUE), on(WED), metres(WED)]).toEqual([null, "Easy Run", 6000]);
+    expect(moveWorkout(h, { from: THU, to: FRI, everyWeek: true }, MON)).toMatchObject({ moved: { names: ["Steady Run"], weeks: 11 } });
+    expect([shiftCalendarDay(FRI, 63), shiftCalendarDay(FRI, 70)].map((d) => [on(d), metres(d)])).toEqual([["Steady Run", 8500], ["Steady Run", 4500]]); expect(readActiveProgram(h)!.moves).toHaveLength(12);
+  });
+  it("never moves the race, and puts nothing in its place", () => {
+    const why = "The race stays on its day. For another date, make a new race plan.", before = readAccountItem(h, PROGRAM_DOC_KEY);
+    for (const [from, to] of [[RACE, "2027-05-22"], ["2027-05-20", RACE]]) expect(moveWorkout(h, { from, to }, MON)).toEqual({ state: "refused", reason: why }); expect(readAccountItem(h, PROGRAM_DOC_KEY)).toBe(before);
+    expect(moveWorkout(h, { from: THU, to: "2027-03-14", everyWeek: true }, MON), "the last week has no place on that day").toMatchObject({ moved: { weeks: 10 } }); expect([on(RACE), on("2027-05-20")]).toEqual(["Race day", "Steady Run"]);
+  });
+});
 
 describe("moving a workout", () => {
   beforeEach(() => { writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); });

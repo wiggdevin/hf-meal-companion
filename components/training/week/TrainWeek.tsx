@@ -7,6 +7,7 @@ import { programOver } from "@/lib/training/active-program";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import { plannedOn } from "@/lib/training/schedule";
 import { dayCard, liftPath, nextCard, weekCards, type Calendar, type DayCard } from "@/lib/training/week-calendar";
+import { raceNow, raceSteps } from "@/lib/training/race-plan";
 import { weekSteps } from "@/lib/training/week-plan";
 import { focusAfter } from "../place";
 import LiftRow from "./LiftRow";
@@ -51,7 +52,7 @@ export default function TrainWeek({ c, selected, onSelect, action, mainRef, prob
     </section>
     {running && <section aria-label="Your program" className="flex flex-col gap-4">
       <div className="flex items-center gap-3"><div className="flex-1"><h2 className="m-0 text-title font-semibold text-charcoal">{running.name}</h2>
-        <p className="m-0 text-caption text-muted">{`${c.slots.filter((s) => s.done).length} of ${c.slots.length} workouts done`}</p></div><Button variant="ghost" size="sm" onClick={onChange}>Change</Button></div>
+        <p className="m-0 text-caption text-muted">{running.race ? raceNow(running, today) : `${c.slots.filter((s) => s.done).length} of ${c.slots.length} workouts done`}</p></div><Button variant="ghost" size="sm" onClick={onChange}>Change</Button></div>
       <ProgramWeeks c={c} doc={running} selected={selected} onSelect={(date) => {
         goTo(date); top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
       }} /></section>}
@@ -59,7 +60,7 @@ export default function TrainWeek({ c, selected, onSelect, action, mainRef, prob
 }
 /** Every week of the program: what is new in it, and its days. */
 function ProgramWeeks({ c, doc, selected, onSelect }: { c: Calendar; doc: ProgramDoc; selected: string; onSelect: (date: string) => void }) {
-  const weeks = useMemo(() => weekSteps(doc).map((step) => ({ ...step, days: Array.from({ length: 7 }, (_, n) => dayCard(c, shiftCalendarDay(doc.schedule.start, (step.week - 1) * 7 + n))) })), [c, doc]);
+  const weeks = useMemo(() => (doc.race ? raceSteps(doc, c.distanceUnit) : weekSteps(doc)).map((step) => ({ ...step, days: Array.from({ length: 7 }, (_, n) => dayCard(c, shiftCalendarDay(doc.schedule.start, (step.week - 1) * 7 + n))) })), [c, doc]);
   return <div><div className="week-names" aria-hidden="true">{weeks[0].days.map((d) => <span key={d.date}>{WEEKDAYS[weekdayIndex(d.date)].slice(0, 3)}</span>)}</div>
     <ol className="program-weeks">{weeks.map(({ week, title, detail, days }) => {
     const now = days.some((d) => d.date === c.today);

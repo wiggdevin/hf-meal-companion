@@ -28,8 +28,8 @@ function Row({ title, children }: { title: string; children: () => ReactNode }) 
   return <Disclosure title={title} variant="row" divider open={open} onOpenChange={(next) => { setOpen(next); setWas(true); }} bodyClassName="flex flex-col gap-4 pb-5 pt-1">{was && children()}</Disclosure>;
 }
 /** Everything that is not this week's plan, behind one row. */
-export default function MoreTraining({ h, store, view, workouts, tz, runningId, startLift, problem, onStart, onLog, onProgram, onHelp, onOpenSession }: {
-  h: AccountHandle; store: TrainingStore; view: TrainingView; /** The workout log, null while nothing of it is known. */ workouts: readonly Workout[] | null; tz: string; /** The template of the program that runs. */ runningId: string | null; startLift: Ref<HTMLButtonElement>; /** Why a start from here did nothing. */ problem: ReactNode;
+export default function MoreTraining({ h, store, view, workouts, tz, runningId, onRace, startLift, problem, onStart, onLog, onProgram, onHelp, onOpenSession }: {
+  h: AccountHandle; store: TrainingStore; view: TrainingView; /** The workout log, null while nothing of it is known. */ workouts: readonly Workout[] | null; tz: string; /** The template of the program that runs. */ runningId: string | null; onRace: () => void; startLift: Ref<HTMLButtonElement>; /** Why a start from here did nothing. */ problem: ReactNode;
   /** With the button that was pressed. */ onStart: (kind: "lift" | "ride", from: Element) => void; onLog: (kind: DistanceKind, from: Element) => void; onProgram: (t: ProgramTemplate) => void; onHelp: () => void; onOpenSession: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false), logged = useMemo(() => loggedOnly(workouts ?? [], finishedSessions(view.sessions ?? [], view.recent)), [workouts, view.sessions, view.recent]);
@@ -43,7 +43,7 @@ export default function MoreTraining({ h, store, view, workouts, tz, runningId, 
           trailing={<MovementArt exercise={t.coverExercise} size="sm" decorative />} meta={t.id === runningId ? "Your program now" : `${t.minutesRange.toLowerCase()} · ${t.equipment.length === 2 ? "Dumbbells or bodyweight" : equipLabel(t.equipment[0])}`} /></li>)}</ul>
         <Button className="self-start" onClick={onHelp}>Help me pick</Button><Training /><StrengthProgram store={store} tz={tz} /></>}</Row>
       <Routines store={store} tz={tz} shown={open} />
-      <Row title="Runs and rides">{() => <><EndurancePlan store={store} tz={tz} /><PrivateTracks h={h} /><ActivityShares h={h} /></>}</Row>
+      <Row title="Runs and rides">{() => <><Button className="self-start" onClick={onRace}>Train for a race</Button><EndurancePlan store={store} tz={tz} /><PrivateTracks h={h} /><ActivityShares h={h} /></>}</Row>
       <Row title="History">{() => <><TrainingInsights view={view} logged={logged} unit={preferredDistance(h)} />
         <RecentSessions view={view} logged={logged} onOpen={onOpenSession} onRetry={() => { void store.sync(true); }} /><NutritionReview h={h} /></>}</Row>
       <div className="border-t border-hairline pt-1"><CoachingRow h={h} /></div></div>

@@ -8,6 +8,7 @@ import { PROGRAM_CHANGED, PROGRAM_DOC_KEY } from "@/lib/training/active-program"
 import { dropPlan, keepPlan, keptPlans, keptPlansNow, planName, subscribeKeptPlans, switchPlan } from "@/lib/training/other-plan";
 import { syncTrainingPlan } from "@/lib/training/plan-sync";
 import { buildProgramFromTemplate, type ProgramDoc } from "@/lib/training/program-builder";
+import { raceProgram } from "@/lib/training/race-plan";
 import { SCHEDULE_CHANGED, SCHEDULE_KEY } from "@/lib/training/schedule";
 import { claimsOf, makeFakeSupabase, repeatUuid, type DbRow } from "@/tests/server/_helpers";
 
@@ -65,6 +66,10 @@ describe("one account on several phones", () => {
     phone("one"); await sync(); expect(held()).toEqual([moved(MARCH), MARCH_WEEK]);
     put(null, null); await sync(); expect(stored()).toEqual([[A, 3, null, null]]); phone("two"); await sync(); expect(held()).toEqual([null, null]);
     phone("three"); await sync(); expect([held(), rows[0].rev]).toEqual([[null, null], 3]);
+  });
+  it("brings a race plan to the other phone, with the distance of every date", async () => {
+    const race = raceProgram({ race: "marathon", date: "2027-09-19", weekly: 40_000, longest: 16_000, runs: 4, lifts: 2, unit: "km" }, { start: "2027-04-12", weeks: 23 }, build("2027-04-10", 4)), week = weekOf(race);
+    put(race, week); await sync(); expect(stored()).toEqual([[A, 1, race, week]]); phone("two"); put(MARCH, MARCH_WEEK); await sync(); expect([held(), kept()]).toEqual([[race, week], ["Strength Foundation"]]);
   });
   it("does not take an empty phone for a removed plan", async () => {
     put(MARCH, MARCH_WEEK); await sync(); localStorage.clear(); await sync(); expect([held(), rows[0].rev]).toEqual([[MARCH, MARCH_WEEK], 1]);

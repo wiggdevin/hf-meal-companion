@@ -7,7 +7,7 @@ import { dayInWeek, programDayInWeek, weekGuide, weekSteps } from "@/lib/trainin
 
 const START = "2027-03-08"; // A Monday.
 const lift = (reps: string, sets = 3): DayGuide => ({ mode: "lift", sets, reps, restSeconds: 90, rpe: "RPE 7" });
-const reps = (g: DayGuide) => (g.mode === "lift" ? `${g.sets} × ${g.reps}` : `${g.rounds} × ${g.workSeconds}/${g.restSeconds}`);
+const reps = (g: DayGuide) => (g.mode === "distance" ? `${g.metres}` : g.mode === "lift" ? `${g.sets} × ${g.reps}` : `${g.rounds} × ${g.workSeconds}/${g.restSeconds}`);
 const weeks = (g: DayGuide, equipment: "dumbbells" | "bodyweight" = "dumbbells") => [1, 2, 3, 4].map((w) => reps(weekGuide(g, w, equipment)));
 const lifted = (load: number, each: number[]): PriorPerformance => ({ sessionId: "s", startedAt: `${START}T09:00:00Z`,
   sets: each.map((n) => ({ load, unit: "lb" as const, reps: n, rpe: null, side: null, bodyweight: false })) });
@@ -65,7 +65,7 @@ describe("the weeks of a program", () => {
       for (const day of doc.days) {
         const load = [1, 2, 3, 4].map((w) => {
           const g = weekGuide(day.guide, w, equipment), range = repRange(g);
-          if (g.mode === "interval") return g.rounds * g.workSeconds;
+          if (g.mode !== "lift") return g.mode === "interval" ? g.rounds * g.workSeconds : g.metres ?? 0;
           return g.sets * (range!.low + (w > 2 && equipment === "dumbbells" ? 4 : 0)); // More weight for fewer reps is no step back.
         });
         expect([load[1] >= load[0], load[3] >= load[1], load[3] >= load[2]], `${t.id} ${day.name} ${load}`).toEqual([true, true, true]);
