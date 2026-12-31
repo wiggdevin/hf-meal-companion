@@ -50,8 +50,8 @@ describe("food rules on the meals of the feed", () => {
     meal(1, "Satay bowl", ["Chicken breast", "Peanut butter"]);
     meal(2, "Salad", ["Tomatoes, red, ripe, raw", "Broccoli"]);
     const found = await marks(PEANUT);
-    expect(found[id(1)]).toEqual({ level: "breaks", text: "Breaks your food rules. Peanut butter has peanut." });
-    expect(found[id(2)]).toEqual({ level: "breaks", text: "Breaks your food rules. Tomatoes, red, ripe, raw is on your Avoid list." });
+    expect(found[id(1)]).toEqual({ level: "breaks", text: "Breaks your food rules: Peanut butter (has peanut)." });
+    expect(found[id(2)]).toEqual({ level: "breaks", text: "Breaks your food rules: Tomatoes, red, ripe, raw (on your Avoid list)." });
   });
 
   it("says that a meal fits only when every ingredient is allowed by name", async () => {
@@ -70,6 +70,54 @@ describe("food rules on the meals of the feed", () => {
     meal(1, title, ["Chicken breast"], extra);
     expect((await marks(PEANUT))[id(1)]).toEqual({ level: "open", text: "Not verified for your food rules. Its text names a food that your rules exclude." });
   });
+
+  // What a second reader of this change got a "fits" for.
+  const rules = (over: Row) => Object.assign(rulesRow(), over);
+  const custom = (kind: string, text: string) => ({ id: "66000000-0000-4000-8000-000000000a01", kind, text });
+  const avoid = (...names: string[]) => { state.db!.tables["public.food_membership_revisions"] = names.map((name_norm) => ({ user_id: PEANUT, name_norm, status: "avoid" })); };
+  it.each<[string, Row, string[], string]>([
+    ["a health condition", { conditions: ["Celiac disease"] }, ["Chicken breast"], "No ingredient breaks your food rules by its name. Not checked: your health conditions."],
+    ["a cuisine rule", { custom_rules: [custom("cuisine", "Indian")] }, ["Chicken breast"], "No ingredient breaks your food rules by its name. Not checked: your rules on cuisines and habits."],
+    ["a food that the food list holds back", { avoid_allergens: ["soy"] }, ["Shrimp, cooked"], "Not verified for your food rules: Shrimp, cooked."],
+    ["an ingredient without a name", {}, ["Chicken breast", " "], "Not verified for your food rules: an ingredient without a name."],
+  ])("never says that a meal fits with %s", async (_what, over, names, text) => {
+    rules(over); meal(1, "Dinner", names);
+    expect((await marks(PEANUT))[id(1)]).toEqual({ level: "open", text });
+  });
+
+  it("does not say that a meal fits when only a tag names an excluded food", async () => {
+    meal(1, "Chicken", ["Chicken breast"], { tags: ["peanut"] });
+    expect((await marks(PEANUT))[id(1)]?.level).toBe("open");
+  });
+
+  it.each([["peach", "Peaches"], ["olive oil", "Oil, olive"], ["cookie", "Cookies"], ["jalapeno", "Jalapeños, raw"]])(
+    "knows an avoided %s as %s", async (avoided, name) => {
+      avoid(avoided); meal(1, "Dinner", ["Chicken breast", name]);
+      expect((await marks(PEANUT))[id(1)]).toEqual({ level: "breaks", text: `Breaks your food rules: ${name} (on your Avoid list).` });
+    });
+
+  it.each<[string, string, string]>([
+    ["dairy", "Butter beans", "open"], ["dairy", "Dairy-free cheese", "open"], ["dairy", "Vegan cheese", "open"], ["dairy", "Cheddar cheese", "breaks"],
+    ["shellfish", "Oyster mushrooms", "open"], ["egg", "Egg-free mayo", "open"], ["peanut", "Peanut-free granola", "open"],
+    ["peanut", "Sugar-free peanut butter", "breaks"], ["egg", "Free-range eggs", "breaks"], ["dairy", "Butter beans in butter", "breaks"],
+  ])("with a %s allergy, reads %s as %s", async (allergen, name, level) => {
+    rules({ avoid_allergens: [allergen] }); meal(1, "Dinner", [name]);
+    expect((await marks(PEANUT))[id(1)]?.level).toBe(level);
+  });
+
+  it("needs no proof for a name when the reader only keeps an Avoid list", async () => {
+    rules({ avoid_allergens: [] }); meal(1, "Dinner", ["Rice", "Broccoli"]); meal(2, "Lunch", ["Rice", "Tomato soup"]);
+    const found = await marks(PEANUT);
+    expect(found[id(1)]?.level).toBe("fits"); expect(found[id(2)]?.level).toBe("open");
+  });
+
+  it.each<[string, unknown]>([["an ingredient list of another shape", { title: "Bowl", ingredients: { name: "Rice" } }],
+    ["steps that are numbers", { title: "Bowl", ingredients: [{ name: "Chicken breast" }], steps: [1] }], ["a number for a title", { title: 7 }]])(
+    "still shows the page with %s", async (_what, recipe_payload) => {
+      meal(1, "Bowl", null, { recipe_payload }); meal(2, "Satay", ["Peanut butter"]);
+      const found = await marks(PEANUT);
+      expect(found[id(1)]?.level).toBe("open"); expect(found[id(2)]?.level).toBe("breaks");
+    });
 
   it("says that a meal without an ingredient list is not checked, and leaves other posts alone", async () => {
     meal(1, "Mystery bowl", null);

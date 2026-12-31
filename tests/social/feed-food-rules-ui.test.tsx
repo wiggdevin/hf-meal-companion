@@ -7,7 +7,7 @@ import type { MealRuleCheck } from "@/lib/social/types";
 import { makePost, setupSocialUi } from "./_ui-harness";
 
 setupSocialUi();
-const BREAKS: MealRuleCheck = { level: "breaks", text: "Breaks your food rules. Peanut butter has peanut." };
+const BREAKS: MealRuleCheck = { level: "breaks", text: "Breaks your food rules: Peanut butter (has peanut)." };
 const card = (ruleCheck?: MealRuleCheck) => render(<PostMediaCard post={makePost({ kind: "recipe", ruleCheck })} active={false} viewerProfileId="prof-1"
   onLike={vi.fn()} onSaveRecipe={vi.fn()} onToggleFollow={vi.fn()} onBlock={vi.fn()} onReport={vi.fn()} onWithdraw={vi.fn()} />);
 
