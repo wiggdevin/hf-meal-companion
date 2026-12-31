@@ -213,7 +213,7 @@ const uiMeal = z.object({
 const uiProgress = z.object({ type: z.literal("progress"), items: z.array(z.object({ nutrient: z.enum(UI_NUTRIENTS), value: nonNeg(20000), target: pos(20000) }).strict()).min(1).max(4) }).strict();
 const uiNote = z.object({ type: z.literal("note"), eyebrow: optStr(40), text: str(280) }).strict();
 /** The pages a card can open, by name only: a card never holds an address (lib/genui/pages.ts). */
-export const UI_PAGES = ["today", "week", "shop", "train", "foods", "settings"] as const;
+export const UI_PAGES = ["today", "week", "shop", "train", "foods", "avoids", "settings"] as const;
 const uiQuestion = z.object({ type: z.literal("question"), ask: str(160), pick: z.enum(["one", "many"]), options: z.array(str(40)).min(2).max(8) }).strict();
 const uiLink = z.object({ type: z.literal("link"), page: z.enum(UI_PAGES) }).strict();
 /** One schema per part, for the catalog of generated UI (lib/genui/catalog.ts). */

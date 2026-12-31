@@ -33,7 +33,7 @@ export default function TrainWeek({ h, c, selected, onSelect, action, mainRef, p
     if (up) top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   };
   const monday = mondayFor(selected), thisMonday = mondayFor(today), days = useMemo(() => weekCards(c, monday), [c, monday]), after = nextCard(c, selected), running = isRunning(c) ? program : null;
-  const first = [c.trained[0]?.date ?? today, program?.schedule.start ?? today].reduce((a, b) => (a < b ? a : b));
+  const first = [c.trained[0]?.date ?? today, program?.schedule.start ?? today, ...c.endurance.map((e) => e.start)].reduce((a, b) => (a < b ? a : b));
   const last = [...(program ? [shiftCalendarDay(program.schedule.start, program.weeks * 7 - 1)] : []), ...c.endurance.map((e) => shiftCalendarDay(e.start, 27)),
     ...(c.schedule ? [shiftCalendarDay(c.schedule.start, 27)] : []), shiftCalendarDay(today, 7)].reduce((a, b) => (a > b ? a : b));
   const turn = (by: number) => { const to = shiftCalendarDay(selected, by); onSelect(mondayFor(to) === thisMonday ? today : to); };

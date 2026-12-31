@@ -83,9 +83,9 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
   afterAll(async () => { vi.unstubAllEnvs(); await purge([a.id, b.id]); });
 
   it("coach route: A's turn carries no canary of B's, and B's thread id gets A nothing", async () => {
-    const turn = async (cookie: string, threadId: string | null) => {
+    const turn = async (cookie: string, threadId: string | null, text = "which food on my eats list has the most fiber") => {
       const res = await coachPOST(req("/api/coach", cookie, "POST", {
-        threadId, messageId: crypto.randomUUID(), text: "what is on my eats list",
+        threadId, messageId: crypto.randomUUID(), text,
       }));
       return { status: res.status, body: await res.text() };
     };
@@ -99,6 +99,16 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
       expect(prompts.join("\n")).not.toContain(CANARY);
       expect(fresh.body + stolen.body).not.toContain(CANARY);
     });
+  });
+
+  it("coach route: the app reads out the list of its caller only, and calls no model", async () => {
+    const read = async (cookie: string) => (await coachPOST(req("/api/coach", cookie, "POST", {
+      threadId: null, messageId: crypto.randomUUID(), text: "what is on my eats list",
+    }))).text();
+    prompts.length = 0;
+    expect(await read(bCookie)).toContain(CANARY);
+    expect(await read(aCookie)).toContain("Nothing is on your Favored list.");
+    expect(prompts).toEqual([]);
   });
 
   it("MCP route: A's token reads and writes only A's account", async () => {
