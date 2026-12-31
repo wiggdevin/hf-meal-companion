@@ -17,6 +17,7 @@ import { countsFor, countsToday, type DayCard } from "@/lib/training/week-calend
 import { useOnline } from "@/lib/use-online";
 import CoachCorner, { CoachSheets } from "./coach/CoachCorner";
 import NextMealRow from "./NextMeal";
+import FromPost from "./FromPost";
 import { focusAfter } from "./place";
 import ProgramSheet from "./ProgramSheet";
 import RunForm from "./RunForm";
@@ -163,6 +164,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {!shown && logging && <RunForm {...logging} store={store} tz={tz}
         onLogged={(id, end) => { setLogging(null); if (localIsoDate(end) === todayIso()) { setChosen(id); setArrived(id); } }} onCancel={() => setLogging(null)} />}
       <CoachSheets h={h} />
+      <FromPost h={h} store={store} live={liveId !== null} onProgram={setSheet} onProblem={setRefusal} />
       {added && <Notice tone={!added.undone ? "success" : added.undone.undid === "part" ? "attention" : "info"} title={added.undone?.message ?? `${added.doc.name} is your program now`}
         onDismiss={() => setAdded(null)} action={added.undone && !added.undone.again ? undefined : { label: "Undo", onClick: () => { void added.undo().then((undone) => setAdded((now) => (now === added || (!now && undone.undid === "part") ? { ...added, undone } : now))); } }} />}
       {!shown && !logging && <>
