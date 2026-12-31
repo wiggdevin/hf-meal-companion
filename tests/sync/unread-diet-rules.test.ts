@@ -300,6 +300,18 @@ describe("a change that the app version before left unsent", () => {
       expect(diet(server)).toEqual({ flags });
     });
 
+  it.each<[string, string[], string[], string[]]>([
+    ["is taken off, also when another phone saved it under the new name", ["halal"], ["no_peanuts", "halal"], ["halal"]],
+    ["stays off when another phone took it off, whatever else was changed", ["no_peanuts", "halal", "no_eggs"], ["halal"], ["halal", "no_eggs"]],
+  ])("a rule read under its old name %s", async (_name, waiting, elsewhere, flags) => {
+    const server = await read(["no_nuts", "halal"]);
+    await setFlags(waiting);
+    await inOldForm();
+    server.moveTo(withDiet({ flags: elsewhere }, 5));
+    await sync(server);
+    expect(diet(server)).toEqual({ flags });
+  });
+
   it("takes off a cuisine that they took off behind a change of the oldest form", async () => {
     const saved = { ...withDiet({ flags: ["no_beef"] }), cuisines: ["italian", "korean"] }, server = casServer(saved);
     await sync(server, 1);
@@ -501,8 +513,15 @@ describe("a list changed before the saved settings were read", () => {
   });
 });
 
-// The old name and the new name are kept as two entries: taking one off never takes off the other.
+// Both names are one rule. Only a rule that someone else just added under the other name stays on.
 describe("the old and the new name of the peanut rule", () => {
+  /** The waiting change as the app version before stored it, with each name as a rule of its own. */
+  const asBefore = async (flags: SettingsIntent["flags"]) => {
+    const stored = <T extends { intents?: SettingsIntent[] }>(x: T): T => ({ ...x, intents: x.intents?.map((i) => ({ ...i, flags })) });
+    await putMeta(h, BASELINE_KEY, stored((await getMeta<SettingsBaseline>(h, BASELINE_KEY))!));
+    for (const op of await allOps(h)) await putOp(h, stored(op as SettingsOp));
+  };
+
   it("keeps the saved rule when two waiting writes switch the old name on and off before the settings were read", async () => {
     const server = casServer(withDiet({ flags: ["no_peanuts"] }, 5));
     await enqueueLegacy(h, withDiet({ flags: ["no_nuts"] }), { base_rev: 4 });
@@ -511,11 +530,95 @@ describe("the old and the new name of the peanut rule", () => {
     expect(diet(server)).toEqual({ flags: ["no_peanuts"] });
   });
 
-  it("keeps the new name saved elsewhere when the old one is taken off here", async () => {
+  it.each([["no_nuts", "no_peanuts"], ["no_peanuts", "no_nuts"]])(
+    "takes off %s when another phone saved it as %s, also offline and after a switch", async (shown, elsewhere) => {
+      const [a, b] = [casServer(withDiet({ flags: [shown, "halal"] })), casServer(withDiet({ flags: [elsewhere] }))];
+      h = await resetTestAccount(USER_A);
+      await sync(a, 1);
+      await setFlags(["halal"]);
+      await pushOutbox(h, { fetchFn: offline });
+      a.moveTo(withDiet({ flags: [elsewhere, "halal", "no_eggs"] }, 5));
+      h = await resetTestAccount(USER_B);
+      await sync(b, 1);
+      expect(diet(b)).toEqual({ flags: [elsewhere] });
+      h = await resetTestAccount(USER_A);
+      await later(() => sync(a));
+      expect(diet(a)).toEqual({ flags: ["halal", "no_eggs"] });
+    });
+
+  it("takes it off for a change that the app version before stored under the old name only", async () => {
     const server = casServer(withDiet({ flags: ["no_nuts", "halal"] }));
     await sync(server, 1);
     await setFlags(["halal"]);
+    await asBefore({ add: [], remove: ["no_nuts"] });
     server.moveTo(withDiet({ flags: ["no_peanuts", "halal"] }, 5));
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: ["halal"] });
+  });
+
+  it.each([["both names", ["no_nuts", "no_peanuts"]], ["the old name", ["no_nuts"]]])(
+    "stays on when the app version before only dropped the old one of two names, with %s saved now", async (_name, flags) => {
+      const server = casServer(withDiet({ flags: ["no_nuts", "no_peanuts"] }));
+      await sync(server, 1);
+      await setFlags(["no_peanuts", "no_eggs"]);
+      await asBefore({ add: ["no_eggs"], remove: ["no_nuts"] });
+      await setWater({ unit: "ml" });
+      server.moveTo(withDiet({ flags }, 5));
+      await sync(server);
+      expect([...(diet(server) as { flags: string[] }).flags].sort()).toEqual(["no_eggs", "no_peanuts"]);
+    });
+
+  it("stays on when a damaged list kept it after a take-off here and the next change still has it", async () => {
+    const server = casServer(withDiet({ flags: ["no_nuts", 3, "halal"] }));
+    await sync(server, 1);
+    await setFlags(["halal"]);
+    expect(await mirrored()).toEqual({ flags: ["no_nuts", 3, "halal"] });
+    await setFlags(["no_peanuts", "halal", "no_eggs"]);
+    await sync(server);
+    expect([...(diet(server) as { flags: string[] }).flags].sort()).toEqual(["halal", "no_eggs", "no_peanuts"]);
+  });
+
+  it("does not bring it back with another change when another phone took it off", async () => {
+    const server = casServer(withDiet({ flags: ["no_nuts", "halal"] }));
+    await sync(server, 1);
+    await setFlags(["no_peanuts", "halal", "no_eggs"]);
+    server.moveTo(withDiet({ flags: ["halal"] }, 5));
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: ["halal", "no_eggs"] });
+  });
+
+  it("stays on when it is taken off and put back here", async () => {
+    const server = casServer(withDiet({ flags: ["no_nuts"] }));
+    await sync(server, 1);
+    await setFlags([]);
+    await setFlags(["no_peanuts"]);
+    server.moveTo(withDiet({ flags: ["no_nuts", "halal"] }, 5));
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: ["halal", "no_peanuts"] });
+  });
+
+  it("keeps the one another phone just added when this phone takes back its own, until it is taken off here too", async () => {
+    const server = casServer(withDiet({ flags: ["halal"] }));
+    await sync(server, 1);
+    await setFlags(["halal", "no_peanuts"]);
+    await setFlags(["halal"]);
+    server.moveTo(withDiet({ flags: ["halal", "no_nuts"] }, 5));
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: ["halal", "no_nuts"] });
+    await setFlags(["halal"]);
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: ["halal"] });
+  });
+
+  it("keeps it when this phone took back its own, then read and kept the one that another phone added", async () => {
+    const server = casServer(withDiet({ flags: [] }));
+    await sync(server, 1);
+    await setFlags(["no_peanuts"]);
+    await setFlags([]);
+    server.moveTo(withDiet({ flags: ["no_nuts"] }, 5));
+    await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+    await setFlags(["no_peanuts"]);
+    server.moveTo(withDiet({ flags: ["no_peanuts", "halal"] }, 6));
     await sync(server);
     expect(diet(server)).toEqual({ flags: ["no_peanuts", "halal"] });
   });

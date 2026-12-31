@@ -32,8 +32,8 @@ export type WeekPlanInput = {
 export type WeekPlan = { days: (DayPlan & { date: string })[]; cost: WeekCost; dayByDay: WeekCost };
 
 export const MAX_PER_MAIN = 3;
-// The day planner counts a repeated main at half its score, so it takes another main down to half the best one. The week goes no lower.
-const MAIN_FLOOR = 0.5;
+// Mains take turns by date, so a good one can stand at a third of the best on the day it is last. The week goes no lower.
+const MAIN_FLOOR = 0.35;
 // A plate without its vegetable scores 0.6 of the same plate with it, so a shorter list does not cost the vegetable.
 const SIDE_FLOOR = 0.8;
 const POINTS = 1000;

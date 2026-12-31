@@ -17,6 +17,8 @@ const SHELL_URLS = ["/", "/train", "/shop", "/manifest.webmanifest", "/icon-192.
 // leaves the old cache intact; icons stay best effort.
 // Stop at backslash so Next 16 RSC flight strings (`\"/_next/static/chunks/id.js\"`) don't capture `\`.
 const ASSET_PATTERN = /\/_next\/static\/[^"'\s)\\]+/g;
+// Next's stand-ins for browsers without JavaScript modules. No browser that Next 16 supports runs them, so they stay off the phone.
+const OLD_BROWSER_SCRIPT = /<script\b[^>]*\bnomodule\b[^>]*>/gi;
 // Dynamically imported chunk paths embedded in Next.js/Turbopack JS bundles.
 const DYNAMIC_CHUNK_PATTERN = /(?:"|')(?:\/_next\/)?(static\/chunks\/[A-Za-z0-9_./-]+\.js)(?:"|')/g;
 
@@ -44,7 +46,7 @@ function cacheDocumentWithAssets(cache, pathname, required, followDynamicChunks)
         .clone()
         .text()
         .then((html) => {
-          const assets = Array.from(new Set(html.match(ASSET_PATTERN) || []));
+          const assets = Array.from(new Set(html.replace(OLD_BROWSER_SCRIPT, "").match(ASSET_PATTERN) || []));
           const seen = new Set(assets);
           const dynamicUrls = new Set();
           return Promise.all(

@@ -3,10 +3,12 @@ import { assertCurrent, type AccountHandle, currentAccountOrNull, rethrowAccount
 import { commitLogEntry, type CommitResult } from "@/lib/log-commit-client";
 import { refreshCatalogPicks, type CurrentRevision } from "@/lib/log/deferred-refresh";
 import { inEntryTurn } from "@/lib/log/entry-turn";
+import { lateEdits, queueLateEdits } from "@/lib/log/late-edits";
 import { outcomeFor } from "@/lib/log/outcome";
 import { announceLog, unsavedRequest } from "@/lib/log/pending";
 import { localOnlyCard, preparePickedCommit, provisionalPickedEntry, type CatalogRefResolver, type NotSent, type PickedCommit, type PickedCommitInput, type RefMinter } from "@/lib/log/picked-commit";
 import { deferredKey as keyFor, patchDeferred, readAllDeferred, readDeferred, takeDeferred, type DeferredEdits, type DeferredPickedCommit } from "@/lib/log/deferred-store";
+import { dropSpare, SPARE_SENDING } from "@/lib/log/spare-marks";
 import { removeExtra, updateExtra, upsertExtra } from "@/lib/store";
 import { deleteMeta, putMeta } from "@/lib/sync/idb";
 import type { LoggedFood } from "@/lib/types";
@@ -80,8 +82,9 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
   await inEntryTurn(h, record.entryId, async () => {
     const held = await takeDeferred(h, record.entryId);
     if (!held) return;
-    const { edits } = held, entry = editedCard(prepared.entry, edits);
-    const req = { ...prepared.req, ...noteEdit(edits), ...(edits?.at ? { eaten_at: edits.at, tz: edits.tz ?? prepared.req.tz } : {}) };
+    const entry = editedCard(prepared.entry, held.edits);
+    const withEdits = (e?: DeferredEdits) => ({ ...prepared.req, ...noteEdit(e), ...(e?.at ? { eaten_at: e.at, tz: e.tz ?? prepared.req.tz } : {}) });
+    const req = withEdits(held.sent);
     const result = await commitLogEntry(req, { optimistic: { date: prepared.date, entry }, account: h, automatic: true, fetchImpl: opts.fetchImpl });
     if (result.status === "owned_elsewhere") { report.waiting.push(record.entryId); return; }
     // Neither the outbox nor the pending records took it, so this record is the last copy.
@@ -90,14 +93,28 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
     const removed = result.status === "gone" || result.status === "deleted";
     if (!removed && isRefusal(result)) {
       const reason = refusalReason(result), refused = { status: result.status, reason, at: new Date().toISOString() };
+      // This send did not arrive, but an earlier one that got no answer still can have.
+      const sent = held.sending && held.sent;
       // The commit took the card down. It goes back unless the person removed the entry, also when the refusal cannot be saved.
-      if (await patchDeferred(h, record.entryId, (r) => ({ ...r, sending: undefined, refused })).catch((e) => { rethrowAccountChanged(e); return true; })) {
+      if (await patchDeferred(h, record.entryId, (r) => ({ ...r, sending: held.sending, sent, refused })).then((there) => { dropSpare(h, SPARE_SENDING, record.entryId); return there; }, (e) => { rethrowAccountChanged(e); return true; })) {
         upsertExtra(record.localDate, { ...localOnlyCard(entry), notSaved: reason });
         report.refused.push({ entryId: record.entryId, result, reason });
       }
       return;
     }
-    try { await deleteMeta(h, keyFor(record.entryId)); } catch (e) { rethrowAccountChanged(e); }
+    // What was edited since the first send goes after it. Without room for that, this record keeps the edits and the meal is sent once more.
+    const waits = removed || result.status === "discarded" ? undefined : await readDeferred(h, record.entryId);
+    const wanted = withEdits(waits?.edits), late = waits && lateEdits(req, wanted);
+    if (waits && late) {
+      assertCurrent(h); updateExtra(record.localDate, record.entryId, late);
+      if (!await queueLateEdits(h, req, wanted, waits.editedAt ?? waits.createdAt, waits.movedAt)) return waitLonger(h, record.entryId, now, report);
+    }
+    try { await deleteMeta(h, keyFor(record.entryId)); dropSpare(h, SPARE_SENDING, record.entryId); }
+    catch (e) {
+      rethrowAccountChanged(e);
+      // The queue has these edits now, so the next one is made on them.
+      if (waits) await patchDeferred(h, record.entryId, (r) => ({ ...r, sent: waits.edits ?? r.sent })).catch(rethrowAccountChanged);
+    }
     assertCurrent(h);
     if (removed) removeExtra(record.localDate, record.entryId);
     // A refusal that could not be saved leaves its words on the card, and the card merge keeps them.
@@ -114,7 +131,7 @@ export async function deferAgain(h: AccountHandle, record: DeferredPickedCommit)
   const made = await provisionalPickedEntry({ picks, slot: record.slot, meal: record.meal, at: new Date(record.at), tz: record.tz, entryId, account: h }, h);
   if (!made) throw new Error("That entry did not come back.");
   const card = editedCard(made.entry, record.edits);
-  await putMeta(h, keyFor(entryId), { ...record, entryId, picks, card, sending: undefined, attempts: 0, nextAttemptAt: 0 } satisfies DeferredPickedCommit);
+  await putMeta(h, keyFor(entryId), { ...record, entryId, picks, card, sending: undefined, sent: undefined, attempts: 0, nextAttemptAt: 0 } satisfies DeferredPickedCommit);
   assertCurrent(h);
   upsertExtra(record.localDate, record.refused ? { ...localOnlyCard(card), notSaved: record.refused.reason } : card);
   announceLog();
