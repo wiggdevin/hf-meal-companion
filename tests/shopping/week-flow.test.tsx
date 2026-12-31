@@ -24,6 +24,7 @@ import { defaultShoppingDraft } from "@/lib/shopping/contracts";
 import { ShoppingRequestFailed } from "@/lib/shopping-client";
 import { StoreRequestFailed } from "@/lib/shopping/stores-client";
 import { PLACES, type PlacesPort } from "@/lib/shopping/week/places";
+import { keptWeek } from "@/lib/shopping/week/memory";
 import { saveRunning, trackSave } from "@/lib/shopping/week/save";
 import { shopLine } from "./_s2_plan";
 
@@ -31,7 +32,7 @@ const TODAY = "2026-12-14", UNSURE = { verdict: "unknown" as const, reason: "It 
 const part = (name: string, qty: number, unit: string, over: Partial<PlannedPart> = {}): PlannedPart =>
   ({ mealKey: `${TODAY}:meal-1`, name, qty, unit, role: null, mark: null, ...over });
 const known = (over: Partial<WeekKnown> = {}): WeekKnown => ({
-  today: TODAY, metric: false, avoid: ["Peanuts"], pantry: [{ name: "Brown rice", grams: null, fresh: true, cooked: false }], holds: async () => true, propose: async () => null,
+  today: TODAY, metric: false, eaten: new Set(), sure: true, stamp: () => "read", avoid: ["Peanuts"], pantry: [{ name: "Brown rice", grams: null, fresh: true, cooked: false }], holds: async () => true, propose: async () => null,
   liked: [{ name: "Avocado", why: "starred", role: null, mark: null }, { name: "Peanuts", why: "often", role: null, mark: null }],
   parts: async (days) => [
     ...Array.from({ length: days }, (_, i) => part("Chicken breast, cooked", 8, "oz", { mealKey: `day-${i}:meal-3` })),
@@ -281,6 +282,13 @@ describe("saving the list", () => {
     expect(m.ports.add.mock.calls[1][4]).toEqual({ note: "About 3.5 lb cooked · 7 meals", storePlaceId: "n/2", suggested: true, identity: expect.objectContaining({ foodRefId: null, variantKey: "offered:chicken breast" }) });
     expect([m.onSaved.mock.calls, m.onClose.mock.calls]).toEqual([[["list-1"]], []]);
     sheet("Your list is ready"); expect(screen.getByText("3 things to get at Alder Market")).toBeTruthy();
+  });
+
+  it("remembers what the meals asked for once the list is made, also of a food that was not ticked", async () => {
+    const account = bindAccount("u1"), m = await mount({ account }); m.ports.add.mockImplementationOnce(offline);
+    tick("Eggs"); await tap(NEXT); await tap("Make my list"); expect(keptWeek(account, "list-1")).toBeNull();
+    await tap("Try again");
+    expect(keptWeek(account, "list-1")).toMatchObject({ people: 1, until: "2026-12-20", stamp: "read", meals: { "day-6:meal-3": { "chicken breast": expect.any(String) }, [`${TODAY}:meal-1`]: { egg: expect.any(String) } } });
   });
 
   it("saves the record of a food with it, so the server can check it, and says which foods it picked itself", async () => {

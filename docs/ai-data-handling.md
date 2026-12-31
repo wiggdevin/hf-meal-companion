@@ -418,9 +418,13 @@ OpenRouter answered 44 of 46 coach calls (96 %, p50 2.4 s).
   in `capture_attempts` before the model call. A repeat within ten minutes gets the stored draft
   back with no second model call. A repeat while the first is still running gets 409. A capture
   that fails before it has a draft frees the input, so it can be retried at once. Saving the
-  draft (`POST /api/log/commit`) marks the row saved and drops the draft: a repeat then gets 409
-  ("If you saved it, it is on Today"), and a second save of that draft returns the first entry.
-  Until then the row holds the built draft (health data). It is service-role only and not
+  draft (`POST /api/log/commit`) marks the row saved and drops the draft. A second save of that
+  draft returns the first entry. A repeat then gets 409 with the `entryId` of the meal while it is
+  on the log ("You logged this a few minutes ago"), also when Undo put it back under another id.
+  Once the meal was removed, or when the repeat sends that id as `again` ("I had it again"), the
+  saved row moves to a key of its own and the input is claimed as new. Only a row that still names
+  that entry moves, so two taps open one draft.
+  Until a save the row holds the built draft (health data). It is service-role only and not
   backed up. Each claim deletes every account's rows older than ten minutes; no job sweeps the
   table, so a row stays until the next capture by any account, or until its account is deleted.
 - **Unreadable labels:** the label schema requires `labelReadable`. The prompt makes it `false`

@@ -6,7 +6,7 @@ import { isPlainTapWater, rawPurchaseName } from "@/lib/shopping/purchase-form";
 import { boughtName } from "@/lib/shopping/quick-add";
 import { RECIPE_SLOT } from "@/lib/shopping/labels";
 import { OFFERED_NAME } from "@/lib/shopping/name-key";
-import type { IngredientIdentity, ShoppingSource } from "@/lib/shopping/types";
+import type { IngredientIdentity, ShoppingLine, ShoppingSource } from "@/lib/shopping/types";
 import type { RuleMark, Settings } from "@/lib/types";
 
 /** One food in one planned meal. `mealKey` names the meal, so a food used twice in it counts once. */
@@ -102,8 +102,9 @@ function unitText(unit: string, qty: number, metric: boolean): string | null {
 export const gramsText = (grams: number, metric: boolean) => unitText("g", grams, metric);
 const COUNTED: ReadonlySet<string> = new Set(["whole", "can", "pouch"]);
 export const isCooked = (part: Pick<PlannedPart, "name" | "cooked">) => part.cooked ?? COOKED.test(part.name);
-/** How much the meals use. A cooked amount says so, because the raw food weighs something else in the shop. The two are never added up. */
-export function amountText(parts: readonly Pick<PlannedPart, "name" | "qty" | "unit" | "cooked">[], people: number, metric: boolean): string | null {
+type Amount = Pick<PlannedPart, "name" | "qty" | "unit" | "cooked">;
+/** What these parts come to, for each unit. A cooked amount stands alone, because the raw food weighs something else in the shop. */
+export function sumsOf(parts: readonly Amount[], people: number): ReadonlyMap<string, { unit: string; qty: number; cooked: boolean }> {
   const sums = new Map<string, { unit: string; qty: number; cooked: boolean }>();
   for (const p of parts) {
     if (!(p.qty > 0) || !p.unit) continue;
@@ -112,7 +113,11 @@ export function amountText(parts: readonly Pick<PlannedPart, "name" | "qty" | "u
     const cooked = !COUNTED.has(unit) && isCooked(p), key = `${cooked}:${unit}`;
     sums.set(key, { unit, cooked, qty: (sums.get(key)?.qty ?? 0) + qty * people });
   }
-  const words = [...sums.values()].flatMap(({ unit, qty, cooked }) => { const text = unitText(unit, qty, metric); return text ? [cooked ? `${text} cooked` : text] : []; });
+  return sums;
+}
+/** How much the meals use. A cooked amount says so. */
+export function amountText(parts: readonly Amount[], people: number, metric: boolean): string | null {
+  const words = [...sumsOf(parts, people).values()].flatMap(({ unit, qty, cooked }) => { const text = unitText(unit, qty, metric); return text ? [cooked ? `${text} cooked` : text] : []; });
   return words.length ? `About ${words.join(" + ")}` : null;
 }
 /** Raw rice weighs three to four times as much when it is cooked, and nothing people cook gains more. */
@@ -137,7 +142,7 @@ export const weekNote = (food: Pick<WeekFood, "amount" | "meals">): string | nul
 /** What the server takes. */
 const UNIT_MAX = 40;
 /** Which meal asks for how much, exactly. None when a part does not say its meal: half of it would read as all of it. */
-const sourcesOf = (parts: readonly PlannedPart[], people: number): ShoppingSource[] => (parts.every((p) => p.of) ? parts.map((p) => ({
+export const sourcesOf = (parts: readonly PlannedPart[], people: number): ShoppingSource[] => (parts.every((p) => p.of) ? parts.map((p) => ({
   ...p.of!, batchId: null, requiredGrams: null, ...(p.qty > 0 && p.unit ? { amount: { qty: p.qty * people, unit: p.unit.slice(0, UNIT_MAX), ...(isCooked(p) ? { cooked: true as const } : {}) } } : {}),
 })) : []);
 /** The note of a row, from the meals that it is for. Null when one of them does not say how much. */
@@ -145,6 +150,12 @@ export function noteOf(sources: readonly ShoppingSource[], metric: boolean): str
   const parts = sources.flatMap((s) => (s.amount ? [{ name: "", ...s.amount }] : []));
   if (!parts.length || parts.length < sources.length) return null;
   return weekNote({ amount: amountText(parts, 1, metric), meals: new Set(sources.map((s) => (s.slotId === RECIPE_SLOT ? s.recipeId : `${s.localDate}:${s.slotId}`))).size });
+}
+/** The app wrote what this row says about its amount: from meals, or not at all. A row that says the person's own words, or an amount of a plan, is not the app's to change. */
+export function isAppsRow(row: Pick<ShoppingLine, "origin" | "note" | "needGrams" | "buyGrams" | "sources">): boolean {
+  const own = row.note?.trim() ? row.note : null;
+  return row.origin === "manual" && row.needGrams === null && row.buyGrams === null
+    && (row.sources.length ? own !== null && [true, false].some((m) => noteOf(row.sources, m) === own) : own === null);
 }
 /** The note that a food takes to the list. From its meals where they are known, so that the app knows its own note again. */
 export const listNote = (food: Pick<WeekFood, "amount" | "meals" | "sources">, metric: boolean) => noteOf(food.sources, metric) ?? weekNote(food);
