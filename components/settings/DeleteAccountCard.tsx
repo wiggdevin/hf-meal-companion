@@ -79,13 +79,15 @@ export default function DeleteAccountCard() {
   };
   return <section aria-label="Delete account" className="flex flex-col gap-3 py-3">
     {stage === "idle" ? <div className="flex items-center justify-between gap-3">
-      <p className={`m-0 min-w-0 ${CAPTION}`}>Delete your account and everything in it.</p>
+      <p className={`m-0 min-w-0 ${CAPTION}`}>Delete your account for good.</p>
       <Button ref={start} variant="secondary" size="sm" className="shrink-0" onClick={() => { setStage("explain"); setError(null); }}>Delete account</Button>
     </div> : <div className="flex flex-col gap-3">
       <h3 ref={title} tabIndex={-1} className="m-0 text-heading-sm text-charcoal outline-none">Delete account</h3>
       <p className="m-0 text-caption font-normal text-graphite">This deletes your account for good. It cannot be undone. We delete:</p>
       <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption font-normal text-graphite">
         {DELETED_ITEMS.map((i) => <li key={i}>{i}</li>)}</ul>
+      <p className="m-0 text-caption font-normal text-graphite">A few records stay, such as backup copies{membership && " and, if you ever paid, the records of your payments"}.{" "}
+        <Link href="/privacy#delete" className="tap font-medium text-charcoal underline">Read what stays</Link></p>
       {membership && running !== false && <Notice tone="attention"
         title={running === true ? "Deleting your account ends your membership at once." : "If you pay for a membership, deleting your account ends it at once."}>
         It also stops further payments. Deleting does not pay anything back by itself.{" "}
@@ -112,6 +114,6 @@ export default function DeleteAccountCard() {
     {stage === "confirm" && <OnPage><ConfirmSheet title="Delete your account?" destructive confirmLabel="Delete forever"
       onConfirm={() => void remove()} onCancel={() => setStage("explain")}>
       {copy.unsaved && "You asked for a copy of your data. It does not look saved yet. "}
-      Your account and everything in it are deleted for good. This cannot be undone.</ConfirmSheet></OnPage>}
+      Your account and everything on the list are deleted for good. This cannot be undone.{membership && " If you ever paid, we keep the records of your payments."}</ConfirmSheet></OnPage>}
   </section>;
 }

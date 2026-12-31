@@ -7,4 +7,6 @@ export const TODAY_COMPANION_CARDS: CardManifestEntry[] = [
   c("components/settings/CompanionSection.tsx", "CompanionSection", "components/today/island/companion-today.test.tsx",
     "a companion chosen", "a save that fails goes back", "a pull moves the picker", "the switch hides the companion",
     "a hidden companion carries a Hidden tag"),
+  c("components/today/care/AwardsSheet.tsx", "AwardsSheet", "components/today/care/care-today.test.tsx",
+    "earned ones with their day", "open ones with what earns them"),
 ];

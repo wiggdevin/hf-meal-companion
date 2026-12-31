@@ -4,7 +4,7 @@ import { AnimatePresence } from "motion/react";
 import Button from "@/components/ui/Button";
 import AwardPlayer from "@/components/today/care/AwardPlayer";
 import CareNotes, { nextNote, type CareNote } from "@/components/today/care/CareNotes";
-import { AWARDS, awardByKey, type Award } from "@/components/today/care/awards";
+import { LISTED_AWARDS, awardByKey, type Award } from "@/components/today/care/awards";
 import { SproutFigure } from "@/components/today/island/SproutFigure";
 import { unlockAudio } from "@/components/today/care/sound";
 import { GalleryMain } from "@/app/design/gallery-ui";
@@ -33,7 +33,7 @@ export default function AwardsGallery() {
       <span key={glint} aria-hidden="true" className={s.glint} /></section>
     <H2>Messages</H2><div className="flex flex-wrap gap-2">
       {SAMPLES.map((x) => <Button key={x.id} variant="secondary" size="sm" onClick={() => push(x)}>{x.type}</Button>)}</div>
-    <H2>Awards</H2><ul className="m-0 flex list-none flex-col gap-2 p-0">{AWARDS.map((a) => (
+    <H2>Awards</H2><ul className="m-0 flex list-none flex-col gap-2 p-0">{LISTED_AWARDS.map((a) => (
       <li key={a.key} className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 flex-col"><span className="text-[14px] font-semibold text-charcoal">{a.title}</span>
           <span className="text-caption text-muted">{a.material} · {a.scene} · {a.trigger}</span></span>

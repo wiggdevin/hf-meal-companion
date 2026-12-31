@@ -15,6 +15,7 @@ import { addManualShoppingLine, addTypedPantry, confirmPantryForLine, createShop
   listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow, reconfirmPantryItem,
   removePantryItem, shoppingGone, ShoppingRequestFailed, ShoppingStaleRevision, updatePantryGrams,
   type ShoppingSnapshot } from "@/lib/shopping-client";
+import { identityKey } from "@/lib/shopping/aggregate";
 import { SHOPPING_CHANGED } from "@/lib/shopping/changed";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { deleteShoppingPeriod, renameShoppingPeriod } from "@/lib/shopping/list-client";
@@ -225,7 +226,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       if (next.period) next = { ...next, period: newest(next.period) };
       const changed = refs.selectedId !== (next.period?.id ?? null);
       if (changed) setViewKey(next.period?.id ?? `new:${++serials.current.newView}`);
-      refs.selectedId = next.period?.id ?? null; refs.hasSelection = true; refs.page = "read"; refs.partial = next.readComplete === false;
+      // Without a list there is nothing to stay on: the first one that is made, here or by the coach, is the one to show.
+      refs.selectedId = next.period?.id ?? null; refs.hasSelection = refs.selectedId !== null; refs.page = "read"; refs.partial = next.readComplete === false;
       refs.open = new Set(next.lines.flatMap((l) => (l.checked ? [] : [normalizedNameKey(l.name)])));
       refs.opening = undefined;
       if (next.period) {
@@ -348,16 +350,21 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       if (saveRunning(account.userId)) return;
       void refresh(account).catch((cause) => notRead(account, cause, errText(cause, "Shopping could not refresh.")));
     };
+    const onChanged = (event: Event) => {
+      const id = (event as CustomEvent<string | null>).detail, saving = saveRunning(currentAccountOrNull()?.userId ?? "");
+      if (id) expectList(id);
+      if (saving) void saving.then(onReturn); else onReturn();
+    };
     document.addEventListener("visibilitychange", onReturn);
-    window.addEventListener(SHOPPING_CHANGED, onReturn);
+    window.addEventListener(SHOPPING_CHANGED, onChanged);
     window.addEventListener("pagehide", sendHeld);
     return () => {
       document.removeEventListener("visibilitychange", onReturn);
-      window.removeEventListener(SHOPPING_CHANGED, onReturn);
+      window.removeEventListener(SHOPPING_CHANGED, onChanged);
       window.removeEventListener("pagehide", sendHeld);
       sendHeld();
     };
-  }, [refresh, flushDeletes, sendHeld, notRead]);
+  }, [refresh, flushDeletes, sendHeld, notRead, expectList]);
 
   // The server takes a removed store off every food. The page does the same at once, or a food would seem to be at that store still.
   useEffect(() => onStoresChange((change, epoch) => {
@@ -370,7 +377,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const update = () => refresh(accountHandle());
   const setLines = (fn: (cur: ShoppingLine[]) => ShoppingLine[], periodId?: string) =>
     setSnapshot((cur) => (!periodId || cur.period?.id === periodId ? { ...cur, lines: fn(cur.lines) } : cur));
-  const updatePantryRow = (saved: PantryItem) => setPantry((cur) => replaceById(cur, saved));
+  /** A food that only a list knew gets a row, and an id, of its own with the first change. */
+  const updatePantryRow = (before: PantryItem) => (saved: PantryItem) => setPantry((cur) => cur.map((r) => (r.id === before.id ? saved : r)));
   async function recoverStaleEdit(account: AccountHandle, cause: unknown, message?: string): Promise<never> {
     if (!(cause instanceof ShoppingStaleRevision) && !shoppingGone(cause)) throw cause;
     assertCurrent(account);
@@ -535,17 +543,22 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         cur.period?.id === win.periodId ? { ...cur, purchaseWindows: replaceById(cur.purchaseWindows ?? [], saved) } : cur), stale("Week item saved")),
     confirmPantry: async (line: ShoppingLine, grams: number) => {
       await runMutation(() => confirmPantryForLine(line, grams, pantry),
-        (saved) => setPantry((cur) => [...withoutId(cur, saved.id), saved]), stale("Stock saved"),
+        (saved) => setPantry((cur) => [...cur.filter((r) => r.id !== saved.id && !(r.bought && identityKey(r.identity) === identityKey(saved.identity))), saved]), stale("Stock saved"),
         "The pantry amount changed elsewhere. Check it and try again.");
     },
     addItems: async (typed: string[]) => {
-      const account = accountHandle(), before = s.current.selectedId;
+      const account = accountHandle(), before = s.current.selectedId, saving = copy || snapshot.period ? null : saveRunning(account.userId);
       if (copy) await newestList(account);
+      else if (saving) {
+        // The coach is making this week's list just now: the foods go on that one, and not on a second one.
+        await saving; assertCurrent(account);
+        const made = s.current.unread ?? s.current.selectedId; if (made && !await showList(account, made)) throw new Error(NOT_YET);
+      }
       else if (!snapshot.period && unread && !await openList(account, unread)) throw new Error(NOT_YET);
       assertCurrent(account);
-      const gen = serials.current.selection, shown = s.current.selectedId, names = copy ? typed.filter((name) => !s.current.open.has(normalizedNameKey(name))) : typed;
+      const gen = serials.current.selection, shown = s.current.selectedId, fresh = copy || saving, names = fresh ? typed.filter((name) => !s.current.open.has(normalizedNameKey(name))) : typed;
       if (!names.length) return;
-      const period = (copy ? shown && { id: shown } : snapshot.period) || (unread ? { id: unread } : await createBlankPeriod(account));
+      const period = (fresh ? shown && { id: shown } : snapshot.period) || (unread ? { id: unread } : await createBlankPeriod(account));
       const seen = new Map<string, number>();
       const keys = names.map((name) => {
         const n = (seen.get(name) ?? 0) + 1; seen.set(name, n); return `${period.id}:${n}:${name}`;
@@ -564,8 +577,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       }
       const failed = names.filter((_, i) => results[i].status === "rejected");
       if (!failed.length) return;
-      // Another list took the place of the copy, and the box with the typed words went with it.
-      if (copy && shown !== before) listFeedback.notify({ tone: "error", message: `Not saved: ${failed.join(", ")}. Try again.` });
+      // Another list took the place of the one on the page, and the box with the typed words went with it.
+      if (fresh && shown !== before) listFeedback.notify({ tone: "error", message: `Not saved: ${failed.join(", ")}. Try again.` });
       throw new Error(failed.length === results.length ? "Those items did not save. Try again." : `${failed.length} of ${results.length} items did not save. Try again.`);
     },
     removeLine: async (line: ShoppingLine) => {
@@ -585,12 +598,10 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       await runMutation(() => removePantryItem(item), () => setPantry((cur) => withoutId(cur, item.id)), stale("Removed"));
     },
     onReconfirm: async (item: PantryItem) => {
-      await runMutation(() => reconfirmPantryItem(item), updatePantryRow, stale("Stock confirmed"));
+      await runMutation(() => reconfirmPantryItem(item), updatePantryRow(item), stale("Stock confirmed"));
     },
-    onUpdateGrams: async (item: PantryItem, grams: number | null) => {
-      await runMutation(() => updatePantryGrams(item, grams), updatePantryRow,
-        "Amount saved. The latest pantry could not refresh yet.", "Changed on another device. The latest amount loaded; try again.");
-    },
+    onUpdateGrams: (item: PantryItem, grams: number | null) => runMutation(() => updatePantryGrams(item, grams), updatePantryRow(item),
+      "Amount saved. The latest pantry could not refresh yet.", "Changed on another device. The latest amount loaded; try again."),
     onPhoto: putStock,
   };
   const retryAction = { label: "Retry", onClick: () => { void update().catch((c) => setError(errText(c, "Shopping could not refresh."))); } };
@@ -610,9 +621,11 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const running = covers && (lines.length === 0 || lines.some((l) => !l.checked)) ? period.id : null;
   /** Opens nothing when the list for these foods could not be read. `wanted` says that no other sheet opened meanwhile. */
   const start = async (step: WeekStep, wanted = () => sheetNow.current === null || sheetNow.current === "week") => {
-    const turn = ++asked.current;
-    if (copy) {
+    const turn = ++asked.current, saving = saveRunning(owner.userId);
+    // The coach can still be making the list. Its foods are not offered again after that.
+    if (copy || saving) {
       setOpening(step);
+      await saving;
       const why = await newestList(owner).then(() => null, (cause: Error) => cause.message);
       if (!mounted.current || turn !== asked.current || !sameEpoch(owner)) return;
       setOpening(null);

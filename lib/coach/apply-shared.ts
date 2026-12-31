@@ -26,10 +26,11 @@ export type ApplyContext = {
   deleted?: readonly Extract<UndoToken, { kind: "delete_entry" }>[];
   tz: string; now?: Date; fetchImpl?: typeof fetch; fastPath?: boolean; onSettled?: (result: ApplyResult | AlreadyDone) => void;
   threadId?: string | null; source?: { messageId: string; cardIndex: number }; account?: AccountHandle;
-  recheck?: () => Promise<void>; rules?: RulesStamp | null; confirmed?: boolean;
+  recheck?: () => Promise<void>; rules?: RulesStamp | null; confirmed?: boolean; /** What the card said is on Avoid when they confirmed. */ named?: readonly string[];
   /** The answer that the action came in, and if this phone tried the action before. */
   messageId?: string | null; again?: boolean;
 };
+/** `rules`: those that the change was made under. `null`: another phone made it and its record does not say. */
 export type UndoWriteContext = { account?: AccountHandle; rules?: RulesStamp | null; now?: Date };
 export type ApplyActionContext = ApplyContext & { owner: string | null; rules: RulesStamp | null };
 export type SlotContext = { baseMealId: string | null; components: FoodComponent[]; planned: FoodComponent[]; previous: SlotOverride | null };

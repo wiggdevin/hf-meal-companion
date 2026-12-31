@@ -59,10 +59,11 @@ describe("CompanionCard and CompanionSlot", () => {
   it("hidden skips care reads; Hide offers Undo and reverts on error", async () => {
     shown.hidden = ["blueberry"]; const v1 = renderReduced(<CompanionSlot data={DATA} active />);
     expect([v1.container.textContent, care.reads]).toEqual(["", 0]); v1.unmount();
-    shown.hidden = []; const v2 = renderReduced(<CompanionSlot data={DATA} active />); fireEvent.click(row());
+    shown.hidden = []; const v2 = renderReduced(<CompanionSlot data={DATA} active />); expect(qBtn("Awards")).toBeNull();
+    fireEvent.click(row()); expect(qBtn("Awards")).toBeTruthy();
     await act(async () => { clickBtn("Hide Blu"); }); expect(shown.writes).toEqual([["blueberry", false]]);
     v2.rerender(reduced(<CompanionSlot data={DATA} active />));
-    expect([qBtn(/^Blu:/), Boolean(txt("Blu is hidden. Show it again in Settings."))]).toEqual([null, true]);
+    expect([qBtn(/^Blu:/), qBtn("Awards"), Boolean(txt("Blu is hidden. Show it again in Settings."))]).toEqual([null, null, true]);
     await act(async () => { clickBtn("Undo"); }); expect(shown.writes).toEqual([["blueberry", false], ["blueberry", true]]);
     v2.rerender(reduced(<CompanionSlot data={DATA} active />)); expect(row()).toBeTruthy(); v2.unmount();
     shown.fail = true; renderReduced(<CompanionSlot data={DATA} active />); fireEvent.click(row());

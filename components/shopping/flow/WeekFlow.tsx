@@ -33,7 +33,7 @@ import { PLAN_DAYS_MAX } from "@/lib/shopping/week/plan";
 import type { PlanPorts } from "@/lib/shopping/week/save-plan";
 import type { PlacesPort } from "@/lib/shopping/week/places";
 import { stillToBuy } from "@/lib/shopping/week/rows";
-import { newSaveJob, saveWeek, trackSave, type SaveJob, type SavePorts, type WeekPick } from "@/lib/shopping/week/save";
+import { newSaveJob, saveRunning, saveWeek, trackSave, type SaveJob, type SavePorts, type WeekPick } from "@/lib/shopping/week/save";
 import { priceOf, storeKey } from "@/lib/shopping/week/store-prices";
 import { pickTrip } from "@/lib/shopping/week/trip";
 import { netGrams } from "@/lib/shopping/shared";
@@ -191,6 +191,8 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
   /** One save at a time. `work` answers true when all of it was saved. */
   async function run(work: () => Promise<boolean>) {
     if (running.current) return;
+    // The coach can be making the same list. What it adds is read after that, and is not saved a second time.
+    if (saveRunning(account.userId)) { setProblem("Your list is still being made. Try again in a moment."); return; }
     running.current = true; setBusy(true); setProgress([0, 0]); setProblem(null); setFull(false); setGone(null);
     let done = false;
     try { done = await trackSave(account.userId, work()); } catch (cause) {

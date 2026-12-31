@@ -99,6 +99,15 @@ describe("a person's profile", () => {
     expect(await screen.findByText("You blocked @ben.")).toBeTruthy();
   });
 
+  it("says which clubs a block took the member out of, also after Undo", async () => {
+    await open({ act: () => Response.json({ ok: true, left: ["Tempo Crew", "Oat Club"] }) });
+    click("Open the profile of @ben");
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Profile of @ben" })).findByRole("button", { name: "Block" }));
+    expect(await screen.findByText("You blocked @ben and left Tempo Crew and Oat Club.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText(/^You unblocked @ben\..* You are still out of Tempo Crew and Oat Club\. Join again if you want\.$/)).toBeTruthy();
+  });
+
   it("blocks from the profile, goes back to the feed and offers Undo", async () => {
     const { sent } = await open();
     click("Open the profile of @ben");

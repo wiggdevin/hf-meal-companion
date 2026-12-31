@@ -18,6 +18,7 @@ vi.mock("@/lib/server/constraints", async (orig) => ({ ...(await orig<object>())
 const { loadShoppingRuleContext } = await import("@/lib/server/shopping-rule-marks");
 const { eligibleFoods } = await import("@/lib/server/eligible-foods");
 const { storedEntryFlags } = await import("@/lib/server/log");
+const { readMenuProfile, screenMenu } = await import("@/lib/server/plan-menu");
 
 const DAMAGED: [string, unknown][] = [["an unknown name", ["vegetarian", "vegetariann"]], ["a number", ["vegetarian", 3]]];
 const line = (name: string, foodRefId: string | null, foodDbId: string | null = null): MarkableItem =>
@@ -39,6 +40,10 @@ const use = (flags: unknown) => {
 };
 const evidenceFor = (...refs: string[]) =>
   loadSuggestionEvidence(A, refs.map((foodRefId) => ({ foodRefId, catalogFoodRevisionId: null })), { needsNoCook: false });
+const menuPicks = async (client: ReturnType<typeof use>) => {
+  const dishes = ["Chicken breast", "Garden salad"].map((name) => ({ name, kcal: 600, protein: 30, carbs: 40, fat: 15, tip: null, check: null, ingredients: [name] }));
+  return (await screenMenu(A, dishes, 600, await readMenuProfile(client, A), async () => [])).map((p) => [p.name, p.check]);
+};
 beforeEach(() => { for (const m of ["info", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {}); });
 
 describe.each(DAMAGED)("a vegetarian list damaged by %s", (_kind, flags) => {
@@ -77,6 +82,10 @@ describe.each(DAMAGED)("a vegetarian list damaged by %s", (_kind, flags) => {
     expect(at(1)).not.toEqual([]);
   });
 
+  it("still leaves meat off the picks from a restaurant menu, and says check it for the rest", async () => {
+    expect(await menuPicks(use(flags))).toEqual([["Garden salad", "Check it against your food rules"]]);
+  });
+
   it("still says blocked in a plan and in the list of eligible foods, and allows nothing", async () => {
     const client = use(flags);
     const evidence = await evidenceFor("ref-chicken", "ref-bread");
@@ -86,4 +95,9 @@ describe.each(DAMAGED)("a vegetarian list damaged by %s", (_kind, flags) => {
     expect([found.eligibleRefIds, found.preferenceFlags]).toEqual([[], undefined]);
     expect(Object.fromEntries(found.excluded.map((r) => [r.refId, r.verdict]))).toEqual({ "ref-chicken": "blocked", "ref-bread": "unknown" });
   });
+});
+
+it("clears no dish of a restaurant menu when the only choice has a name that this app does not know", async () => {
+  expect(await menuPicks(use(["a_newer_rule"]))).toEqual(["Chicken breast", "Garden salad"].map((name) => [name, "Check it against your food rules"]));
+  expect(await menuPicks(use([]))).toEqual([["Chicken breast", null], ["Garden salad", null]]);
 });

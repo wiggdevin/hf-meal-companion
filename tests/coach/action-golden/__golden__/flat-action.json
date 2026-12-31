@@ -184,9 +184,16 @@
         "set_reminder",
         "delete_reminder",
         "set_meal_count",
-        "note_meal"
+        "note_meal",
+        "change_shopping_list",
+        "build_shopping_list"
       ],
       "type": "string"
+    },
+    "listDays": {
+      "maximum": 400,
+      "minimum": 0,
+      "type": "integer"
     },
     "meals": {
       "items": {
@@ -249,6 +256,11 @@
     "on": {
       "description": "Allowed values: \"on\", \"off\"; \"\" means absent.",
       "type": "string"
+    },
+    "people": {
+      "maximum": 400,
+      "minimum": 0,
+      "type": "integer"
     },
     "proteinG": {
       "anyOf": [
@@ -351,6 +363,14 @@
     "weightUnit": {
       "description": "Allowed values: \"lb\", \"kg\"; \"\" means absent.",
       "type": "string"
+    },
+    "wishes": {
+      "items": {
+        "maxLength": 700,
+        "type": "string"
+      },
+      "maxItems": 8,
+      "type": "array"
     }
   },
   "required": [

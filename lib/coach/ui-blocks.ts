@@ -99,12 +99,15 @@ export const logDraftBlockV1Schema = z.object({
 });
 
 const isoDate = z.iso.date();
-const TIME_CHARTS = new Set(["weight_trend", "kcal_week", "macros_trend"]);
-const NUTRITION_TRENDS = new Set(["kcal_week", "macros_trend"]);
+const BODY_TRENDS = ["sleep_trend", "steps_trend", "water_trend", "training_trend"] as const;
+const CHARTS = ["weight_trend", "macros_today", "kcal_week", "macros_trend", ...BODY_TRENDS] as const;
+const TIME_CHARTS = new Set<string>(["weight_trend", "kcal_week", "macros_trend", ...BODY_TRENDS]);
+/** Their points can be unknown (null) or a day that is still going (partial). */
+const OPEN_TRENDS = new Set<string>(["kcal_week", "macros_trend", ...BODY_TRENDS]);
 const MAX_RANGE_DAYS = 90;
 
 export const chartBlockV1Schema = z.object({
-  ...blockHead("chart"), chart: z.enum(["weight_trend", "macros_today", "kcal_week", "macros_trend"]),
+  ...blockHead("chart"), chart: z.enum(CHARTS),
   days: z.number().int().min(1).max(90).optional(), start: isoDate.optional(), end: isoDate.optional(),
   focus: z.enum(["protein", "carbs", "fat"]).optional(),
   series: z.array(z.object({
@@ -122,7 +125,7 @@ export const chartBlockV1Schema = z.object({
   b.series.forEach((series, s) => series.points.forEach((pt, p) => {
     if (TIME_CHARTS.has(b.chart) && !isoDate.safeParse(pt.x).success) issue(["series", s, "points", p, "x"], "x must be an ISO date");
     if (b.start && b.end && (pt.x < b.start || pt.x > b.end)) issue(["series", s, "points", p, "x"], "x must lie inside start..end");
-    if (!NUTRITION_TRENDS.has(b.chart) && (pt.y === null || pt.partial)) issue(["series", s, "points", p], "only nutrition trends hold null or partial points");
+    if (!OPEN_TRENDS.has(b.chart) && (pt.y === null || pt.partial)) issue(["series", s, "points", p], "this chart holds no null or partial points");
   }));
 });
 
@@ -210,7 +213,7 @@ const uiMeal = z.object({
 const uiProgress = z.object({ type: z.literal("progress"), items: z.array(z.object({ nutrient: z.enum(UI_NUTRIENTS), value: nonNeg(20000), target: pos(20000) }).strict()).min(1).max(4) }).strict();
 const uiNote = z.object({ type: z.literal("note"), eyebrow: optStr(40), text: str(280) }).strict();
 /** The pages a card can open, by name only: a card never holds an address (lib/genui/pages.ts). */
-export const UI_PAGES = ["today", "week", "shop", "train", "foods", "settings"] as const;
+export const UI_PAGES = ["today", "week", "shop", "train", "foods", "avoids", "settings"] as const;
 const uiQuestion = z.object({ type: z.literal("question"), ask: str(160), pick: z.enum(["one", "many"]), options: z.array(str(40)).min(2).max(8) }).strict();
 const uiLink = z.object({ type: z.literal("link"), page: z.enum(UI_PAGES) }).strict();
 /** One schema per part, for the catalog of generated UI (lib/genui/catalog.ts). */
