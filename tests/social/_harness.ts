@@ -58,7 +58,9 @@ export function splitTopLevelCommas(input: string): string[] {
   return parts.filter(Boolean);
 }
 
-export function likeToRegex(pattern: string): RegExp {
+export function likeToRegex(given: string): RegExp {
+  // PostgREST turns every * into %, also one behind a backslash.
+  const pattern = given.replace(/\*/g, "%");
   let out = "^";
   for (let i = 0; i < pattern.length; i += 1) {
     const ch = pattern[i];

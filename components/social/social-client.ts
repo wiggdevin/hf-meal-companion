@@ -3,10 +3,10 @@ import { formatUnknownError, formatUserError } from "@/lib/errors/user-message";
 import type { AdaptPreviewResponse, AdaptSaveRequest, AdaptSaveResponse } from "@/lib/social/adapt-types";
 import { allOps } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
-import { JADAS_QUALITY_GATE_MESSAGE, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
+import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
   type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
-  type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
+  type FoundPerson, type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
 
 export class SocialApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly reasonCodes: string[] = []) {
@@ -49,12 +49,13 @@ export type SocialMeResponse = {
   weightBadgeOff?: boolean;
 };
 export type FeedTab = "for_you" | "sweet" | "salty" | "following";
-export type SocialFeedResponse = { items: SocialPostView[]; nextCursor: string | null; totalEligible?: number };
+export type PostList = "saved" | "liked" | "hidden";
+export type SocialFeedResponse = { items: SocialPostView[]; nextCursor: string | null; totalEligible?: number; person?: SocialProfilePublic };
 export type ConversationSummary = {
   conversationId: string; peer: SocialProfilePublic; lastMessage: SocialMessageView | null; updatedAt: string;
 };
 export type PostInteractionInput =
-  | { action: "like" | "unlike" | "save_recipe" | "follow" | "unfollow" | "not_interested" | "block" }
+  | { action: "like" | "unlike" | "save_recipe" | "follow" | "unfollow" | "not_interested" | "interested" | "block" }
   | { action: "report"; reason?: string }
   | { action: "watch_event"; watchMs: number; completed?: boolean };
 export type ClubChallengeInput = {
@@ -127,8 +128,14 @@ export const saveSocialProfile = (input: {
 export const leaveSocialCommunity = () =>
   req<{ ok: boolean; socialOptedIn: boolean; consents: Record<FlexMetric, boolean> }>("/api/social/profile", "prefs", "DELETE");
 export const getSocialFeed = (p: {
-  filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number; cursor?: string | null; limit?: number;
+  author?: string; list?: PostList; filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number; cursor?: string | null; limit?: number;
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
+/** Without a text, the people this member follows. */
+export const findPeople = (q: string) => req<{ people: FoundPerson[]; more: boolean }>(withQuery("/api/social/profiles", { q }), "search");
+export const actOnPerson = (handle: string, action: "follow" | "unfollow" | "block") =>
+  req<{ ok: boolean }>(`/api/social/profiles/${encodeURIComponent(handle)}`, "prefs", "POST", { action });
+export const getBlockedPeople = () => req<{ people: BlockedPerson[] }>("/api/social/blocks", "prefs");
+export const unblockPerson = (profileId: string) => req<{ ok: boolean }>(withQuery("/api/social/blocks", { profileId }), "prefs", "DELETE");
 /** A media link lives for five minutes. Fails when the post can no longer be seen. */
 export const getFreshMediaUrl = async (post: SocialPostView): Promise<string | null> =>
   (await req<{ post: SocialPostView }>(postPath(post.id), "search")).post.mediaUrl;
