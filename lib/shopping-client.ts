@@ -135,10 +135,10 @@ export async function deleteShoppingLine(line: ShoppingLine, account?: AccountHa
 }
 async function putPantry(
   h: AccountHandle, expectedRevision: number | null,
-  item: { id?: string; name: string; identity: PantryItem["identity"]; confirmedGrams: number | null },
+  item: { id?: string; name: string; identity: PantryItem["identity"]; confirmedGrams: number | null }, requestId = crypto.randomUUID() as string,
 ): Promise<PantryItem> {
   const result = await shoppingRequest<{ item: PantryItem }>("/api/shopping/pantry",
-    jsonInit("PUT", { requestId: crypto.randomUUID(), expectedRevision, item }), "commit", h);
+    jsonInit("PUT", { requestId, expectedRevision, item }), "commit", h);
   void refreshShoppingFocus(h, true);
   return withRuleMark(result.item);
 }
@@ -149,15 +149,17 @@ export async function addTypedPantry(typed: readonly string[], h: AccountHandle 
   void refreshShoppingFocus(h, true);
   return { items: withRuleMarks(items), failed };
 }
-export async function removePantryItem(item: PantryItem): Promise<void> {
-  const h = accountHandle();
+export async function removePantryItem(item: PantryItem, h: AccountHandle = accountHandle()): Promise<void> {
   await shoppingRequest<{ deleted: true }>(`/api/shopping/pantry/${encodeURIComponent(item.id)}`,
     jsonInit("DELETE", { expectedRevision: item.revision, requestId: crypto.randomUUID() }), "commit", h);
   void refreshShoppingFocus(h, true);
 }
-export async function listPantry(): Promise<PantryItem[]> {
-  return withRuleMarks((await shoppingRequest<{ items: PantryItem[] }>("/api/shopping/pantry", {}, "search")).items);
+export async function listPantry(account?: AccountHandle): Promise<PantryItem[]> {
+  return withRuleMarks((await shoppingRequest<{ items: PantryItem[] }>("/api/shopping/pantry", {}, "search", account)).items);
 }
+/** A row as it was before a change: over the row `now`, or as a new one when it is gone. The same `requestId` never makes two. */
+export const restorePantryItem = ({ name, identity, confirmedGrams }: Pick<PantryItem, "name" | "identity" | "confirmedGrams">, now: PantryItem | null, h: AccountHandle, requestId?: string): Promise<PantryItem> =>
+  putPantry(h, now?.revision ?? null, { ...(now ? { id: now.id } : {}), name, identity, confirmedGrams }, requestId);
 export const reconfirmPantryItem = (item: PantryItem): Promise<PantryItem> =>
   putPantry(accountHandle(), item.revision, { id: item.id, name: item.name, identity: item.identity, confirmedGrams: item.confirmedGrams });
 export function updatePantryGrams(item: PantryItem, confirmedGrams: number | null): Promise<PantryItem> {

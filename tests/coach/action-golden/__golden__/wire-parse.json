@@ -887,6 +887,40 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "change_kitchen",
+      "wishes": [
+        {
+          "does": "have",
+          "name": "2 lb chicken"
+        },
+        {
+          "does": "gone",
+          "name": "milk"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "change_kitchen",
+      "unread": [
+        "ate milk"
+      ],
+      "wishes": [
+        {
+          "does": "gone",
+          "name": "eggs"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {

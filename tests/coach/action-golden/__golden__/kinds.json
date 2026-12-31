@@ -33,5 +33,6 @@
   "set_reminder",
   "delete_reminder",
   "set_meal_count",
-  "change_shopping_list"
+  "change_shopping_list",
+  "change_kitchen"
 ]

@@ -184,6 +184,19 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Ticked off the milk and removed the bread.", "actions": [{ "kind": "change_shopping_list", "stringArgs": ["tick: milk", "remove: bread"] }] }',
     ] },
   },
+  change_kitchen: {
+    prompt: { rank: 122, lines: [
+      "  change_kitchen { stringArgs: [food, …] } — their kitchen, the foods that they keep at home, one",
+      "    string for each: \"have: 2 lb chicken\" with all that is there now, \"have: rice\" when they say no",
+      "    amount, \"gone: milk\" when it is used up or thrown away. For \"12 more eggs\" call get_shopping",
+      "    first and add them up. Only when they ask to keep it, tell what they have so that you know it,",
+      "    or say that something is gone. Never for \"I have eggs, what can I make?\" or a food they ate.",
+    ] },
+    example: { rank: 122, lines: () => [
+      '  User: "put 2 lb of chicken and a bag of rice in my kitchen, the milk is gone"',
+      '  Final: { "kind": "final", "text": "Added the chicken and the rice to your kitchen, and took the milk out.", "actions": [{ "kind": "change_kitchen", "stringArgs": ["have: 2 lb chicken", "have: 1 bag rice", "gone: milk"] }] }',
+    ] },
+  },
   skip_slot: {
     prompt: { rank: 45, lines: [
       "  skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.",

@@ -19,8 +19,8 @@ type Action = Extract<CoachAction, { kind: "change_shopping_list" }>;
 type Token = Extract<UndoToken, { kind: "change_shopping_list" }>;
 type Patched = Extract<LineWas, { lineId: string }>;
 const AT_ONCE = 5, OFFLINE = "You are offline, so nothing changed. Try again when you are connected.", UNREAD = "Your shopping list did not load, so nothing changed. Try again.";
-const names = (all: readonly string[]) => { const own = [...new Set(all)]; return own.length < 2 ? own.join("") : `${own.slice(0, -1).join(", ")} and ${own.at(-1)}`; };
-const one = (all: readonly string[]) => new Set(all).size === 1;
+export const names = (all: readonly string[]) => { const own = [...new Set(all)]; return own.length < 2 ? own.join("") : `${own.slice(0, -1).join(", ")} and ${own.at(-1)}`; };
+export const one = (all: readonly string[]) => new Set(all).size === 1;
 
 /** A tick that the person made without a signal can wait on this phone. It goes out first, or it would undo what is written now. */
 async function readList(periodId: string, h: AccountHandle): Promise<ShoppingSnapshot> {
@@ -38,7 +38,7 @@ const oldLine = ({ id: _id, periodId: _period, revision: _revision, ruleMark: _m
 const sameName = (a: { name: string }, b: { name: string }) => foodNameKey(a.name) === foodNameKey(b.name);
 
 /** A few at a time. Each answer is kept, so that one that fails does not hide the others. */
-async function each<T, R>(all: readonly T[], work: (one: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+export async function each<T, R>(all: readonly T[], work: (one: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
   const done: PromiseSettledResult<R>[] = [];
   for (let i = 0; i < all.length; i += AT_ONCE) done.push(...await Promise.allSettled(all.slice(i, i + AT_ONCE).map(work)));
   for (const result of done) if (result.status === "rejected") rethrowAccountChanged(result.reason);

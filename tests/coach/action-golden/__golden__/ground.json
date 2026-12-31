@@ -896,6 +896,34 @@
     {
       "actions": [
         {
+          "kind": "change_kitchen",
+          "typed": [
+            "500 g rice"
+          ],
+          "have": [
+            {
+              "name": "500 g rice",
+              "grams": 500
+            }
+          ],
+          "gone": [
+            {
+              "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+              "name": "Whole milk"
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": [
+        "I could not read \"ate it\", so I left that out.",
+        "I could not find butter in your kitchen."
+      ]
+    },
+    {
+      "actions": [
+        {
           "kind": "set_reminder",
           "text": "Stretch",
           "time": "08:00",
@@ -1647,6 +1675,26 @@
         "flagged": []
       },
       {
+        "kind": "change_kitchen",
+        "typed": [
+          "500 g rice"
+        ],
+        "have": [
+          {
+            "name": "500 g rice",
+            "grams": 500
+          }
+        ],
+        "gone": [
+          {
+            "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+            "name": "Whole milk"
+          }
+        ],
+        "actionId": "g40",
+        "flagged": []
+      },
+      {
         "kind": "set_reminder",
         "text": "Stretch",
         "time": "08:00",
@@ -1654,7 +1702,7 @@
           1,
           3
         ],
-        "actionId": "g40",
+        "actionId": "g41",
         "flagged": []
       },
       {
@@ -1676,7 +1724,7 @@
           ],
           "zone": "UTC"
         },
-        "actionId": "g41",
+        "actionId": "g42",
         "flagged": []
       },
       {
@@ -1694,13 +1742,13 @@
             "zone": "UTC"
           }
         ],
-        "actionId": "g42",
+        "actionId": "g43",
         "flagged": []
       },
       {
         "kind": "set_meal_count",
         "count": 5,
-        "actionId": "g43",
+        "actionId": "g44",
         "flagged": []
       }
     ],
@@ -1723,6 +1771,8 @@
       "I could not read \"got it\", so I left that out.",
       "I could not find butter on your shopping list.",
       "Rice is on the list for the meals that you planned, so I did not remove it. I can tick it off.",
+      "I could not read \"ate it\", so I left that out.",
+      "I could not find butter in your kitchen.",
       "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"
     ]
   },

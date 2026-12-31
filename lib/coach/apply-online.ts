@@ -1,5 +1,6 @@
 "use client";
 /** Network-dependent coach writes bundled into one lazy chunk loaded on tap. */
+import * as kitchen from "@/lib/coach/apply-kitchen";
 import * as add from "@/lib/coach/apply-shopping";
 import * as lines from "@/lib/coach/apply-shopping-lines";
 import { shoppingChanged } from "@/lib/shopping/changed";
@@ -8,6 +9,7 @@ import { shoppingChanged } from "@/lib/shopping/changed";
 const told = <A extends unknown[], R>(work: (...args: A) => Promise<R>) => (...args: A) => work(...args).finally(shoppingChanged);
 export const applyAddToShoppingList = told(add.applyAddToShoppingList), undoAddToShoppingList = told(add.undoAddToShoppingList);
 export const applyShoppingChange = told(lines.applyShoppingChange), undoShoppingChange = told(lines.undoShoppingChange);
+export const applyKitchenChange = told(kitchen.applyKitchenChange), undoKitchenChange = told(kitchen.undoKitchenChange);
 export { applyCorrectAmount, undoCorrectAmount } from "@/lib/coach/apply-amount";
 export { applyMarkEaten, undoMarkEaten } from "@/lib/coach/apply-eaten";
 export { backToPlan, inPlaceOfPlan } from "@/lib/coach/apply-instead";

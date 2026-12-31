@@ -777,6 +777,34 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a48",
+      "flagged": [],
+      "kind": "change_kitchen",
+      "typed": [
+        "2 lb chicken",
+        "1 bag rice"
+      ],
+      "have": [
+        {
+          "name": "Chicken",
+          "grams": 907.2
+        },
+        {
+          "name": "Rice",
+          "grams": null
+        }
+      ],
+      "gone": [
+        {
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+          "name": "Whole milk"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "a43",
       "flagged": [],
       "kind": "set_reminder",

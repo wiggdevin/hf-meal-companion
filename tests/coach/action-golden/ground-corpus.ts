@@ -30,7 +30,8 @@ export function groundPorts(over: Partial<GroundActionPorts> = {}): GroundAction
     loggedFoods: async () => ({ title: "Eggs", foods: [{ itemId: REF1, name: "Egg, whole, boiled", grams: 100 }] }),
     training: { plan: { days: [{ date: "2026-09-21", workout: "Upper Body" }], workouts: [{ name: "Upper Body", kind: "lift", minutes: 35, guide: null, exercises: ["Push-up", "Superman pull"] }] }, today: TODAY },
     clock: { now: new Date(`${TODAY}T16:00:00Z`), tz: "America/New_York" }, workoutsOn: async () => [],
-    shopLines: async () => ({ periodId: REF1, lines: [{ id: REF2, name: "Whole milk", manual: true, checked: false }, { id: REF3, name: "Rice", manual: false, checked: false }] }), ...over,
+    shopLines: async () => ({ periodId: REF1, lines: [{ id: REF2, name: "Whole milk", manual: true, checked: false }, { id: REF3, name: "Rice", manual: false, checked: false }] }),
+    kitchen: async (_user, typed) => ({ rows: [{ id: REF2, name: "Whole milk" }], foods: typed.map((name) => ({ typed: [name], name, grams: 500 })), refused: [] }), ...over,
   };
 }
 
@@ -76,6 +77,7 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }] },
   { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [it("chicken", 150)] }, { date: "2026-09-19", slot: "meal-4", title: "Mystery", items: [it("mystery", 150)] }] },
   { kind: "change_shopping_list", wishes: [{ does: "tick", name: "milk" }, { does: "remove", name: "rice" }, { does: "tick", name: "butter" }], unread: ["got it"] },
+  { kind: "change_kitchen", wishes: [{ does: "have", name: "500 g rice" }, { does: "gone", name: "milk" }, { does: "gone", name: "butter" }], unread: ["ate it"] },
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 3] },
   { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [1, 3], entryId: STRETCH.id }, { kind: "delete_reminder", ids: [STRETCH.id, STRETCH.id, "3f1b1a2c-0000-4000-8000-000000000778"] },
   { kind: "set_meal_count", count: 5 }, { kind: "set_meal_count", count: 7 },

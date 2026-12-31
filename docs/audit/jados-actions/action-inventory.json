@@ -1316,11 +1316,11 @@
       "ownerModule": "app/api/shopping/pantry/route.ts:21",
       "entryPoints": {
         "ui": "app/api/shopping/pantry/route.ts:21, app/api/shopping/pantry/[id]/route.ts:12",
-        "dash": "none",
+        "dash": "lib/coach/actions/change-kitchen.ts:1 -> lib/coach/apply-kitchen.ts:31",
         "mcp": "none",
         "native": "none"
       },
-      "dashActionKinds": [],
+      "dashActionKinds": ["change_kitchen"],
       "dashInteractiveBlocks": [],
       "mcpTools": [],
       "accountScopeAndAuth": "requireRecipeAccess (app/api/shopping/pantry/route.ts:21, app/api/shopping/pantry/[id]/route.ts:12)",
@@ -1329,10 +1329,10 @@
       "confirmation": "none",
       "idempotencyKey": "yes (app/api/shopping/pantry/route.ts:7 requestId)",
       "revisionOrStalenessCheck": "yes (app/api/shopping/pantry/route.ts:11 expectedRev)",
-      "undo": "none",
+      "undo": "Dash: yes (lib/coach/apply-kitchen.ts:65 undoKitchenChange; a food that changed since stays); else none",
       "policyOrAllergyCheckAtExecution": "none",
       "offlineBehaviour": "Requires network",
-      "existingTest": "tests/shopping/pantry-value.test.ts, tests/shopping/pantry-focus-refresh.test.ts",
+      "existingTest": "tests/coach/kitchen-action.test.ts, tests/coach/kitchen-phone.test.ts, tests/shopping/pantry-value.test.ts, tests/shopping/pantry-focus-refresh.test.ts",
       "authorityClass": "direct request"
     },
     {

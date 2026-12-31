@@ -31,7 +31,7 @@ export const SHOPPING_LOOKUP_PROMPT = [
   "- For a meal from what is at home, call compose_meal with those foods named in the `wish`.",
   "",
 ].join("\n");
-const SHOPPING_KINDS: ReadonlySet<string> = new Set(["add_to_shopping_list", "change_shopping_list", "set_shopping_focus"]);
+const SHOPPING_KINDS: ReadonlySet<string> = new Set(["add_to_shopping_list", "change_shopping_list", "change_kitchen", "set_shopping_focus"]);
 type Offered = { shoppingEnabled: boolean; remindersOn: boolean };
 const offered = (kind: string, on: Offered): boolean =>
   SHOPPING_KINDS.has(kind) ? on.shoppingEnabled : (kind !== "set_reminder" && kind !== "delete_reminder") || on.remindersOn;

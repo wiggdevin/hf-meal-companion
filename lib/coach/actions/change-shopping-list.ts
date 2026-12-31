@@ -35,16 +35,16 @@ function wishOf(text: string): Wish | null {
   if (!name || name.length > MAX_NAME || (takesTo && to === undefined) || (does === "rename" && (!to || to.length > MAX_NAME)) || (to?.length ?? 0) > MAX_NOTE) return null;
   return { does, name, ...(to === undefined ? {} : { to }) };
 }
-const quoted = (names: readonly string[], last = "and") => { const all = [...new Set(names)]; return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} ${last} ${all.at(-1)}`; };
-const isAre = (names: readonly string[]) => (new Set(names).size === 1 ? "is" : "are");
+export const quoted = (names: readonly string[], last = "and") => { const all = [...new Set(names)]; return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} ${last} ${all.at(-1)}`; };
+export const isAre = (names: readonly string[]) => (new Set(names).size === 1 ? "is" : "are");
 
 /** Words that leave a food what it is. "Peanut butter" is no butter, and "Whole milk" is milk. */
 const SAME_FOOD = new Set("baby basmati bell big black boneless brown canned cheddar cherry dried extra fat feta free fresh frozen gold gouda greek green ground iceberg jasmine large lean light low medium mozzarella olive organic parmesan plain plum range raw red ripe rolled roma romaine russet rye salted skim skimmed skinless sliced small sourdough swiss unsalted virgin wheat white whole wholegrain wholemeal yellow yukon".split(" "));
-const isThat = (line: string, said: string): boolean => {
+export const isThat = (line: string, said: string): boolean => {
   if (foodNameKey(line) === foodNameKey(said) || catalogNameMatches(line, said)) return true;
   const more = foodNameKey(line.split(",")[0]).split(/[ -]+/); return more.slice(0, more.length - foodNameKey(said).split(/[ -]+/).length).every((word) => SAME_FOOD.has(word) || /^\d/.test(word));
 };
-const THE = /^(?:the|my|our|some|any|an?|this|that|these|those)\s+(?=\S)/i;
+export const THE = /^(?:the|my|our|some|any|an?|this|that|these|those)\s+(?=\S)/i;
 
 type Found = { lines: ShopLine[] } | { missing: true } | { either: string[] } | { other: string[] };
 /** A tick is for a line that has none yet, when there is one: with "Oat milk" in the cart, "tick the milk" is the other one. */

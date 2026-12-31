@@ -43,6 +43,7 @@
   "[action: plan_meals 2026-09-18 meal-4 → Chicken: chicken 150 g; 2026-09-19 meal-4 → Chicken & cake: chicken 150 g, cake 80 g]",
   "[action: change_shopping_list Whole milk: ticked; Bread: removed; Rice: now Brown rice, note \"2 bags\"]",
   "[action: change_shopping_list Whole milk: ticked]",
+  "[action: change_kitchen have Chicken 907 g; have Rice; Whole milk is gone]",
   "[action: set_reminder \"Take the chicken out\" 2026-09-18 17:00]",
   "[action: set_reminder \"Stretch\" weekdays 1,2,3,4,5 08:00]",
   "[action: set_reminder 3f1b1a2c-0000-4000-8000-000000000777 \"Stretch\" weekdays 0 09:00]",

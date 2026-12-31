@@ -23,6 +23,8 @@ export type LoggedFoods = { title: string; fixed?: "logged_by" | { food: string 
 export type PlannedMeal = { eaten: boolean; none?: true; logged: string[]; plate?: { title: string; kcal: number; clear: boolean; recipe?: true } };
 /** A line of today's shopping list. `manual`: they added it themselves, so it can go or get another name. */
 export type ShopLine = { id: string; name: string; manual: boolean; checked: boolean };
+/** A food that they have at home, as the Shop page keeps it. */
+export type KitchenRow = { id: string; name: string };
 export type GroundActionPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   newActionId: () => string;
@@ -37,6 +39,8 @@ export type GroundActionPorts = {
   loggedFoods?: (userId: string, entryId: string) => Promise<LoggedFoods | null>;
   /** The shopping list of today as the Shop page shows it. Null when there is none. */
   shopLines?: (userId: string) => Promise<{ periodId: string; lines: ShopLine[] } | null>;
+  /** The kitchen, and how the server reads what they say that they have. Null when Shopping is off for the account. */
+  kitchen?: (userId: string, typed: readonly string[]) => Promise<{ rows: KitchenRow[]; foods: { typed: string[]; name: string; grams: number | null }[]; refused: string[] } | null>;
   /** Null when the day could not be read. */
   plannedMeal?: (userId: string, date: string, slot: SlotId) => Promise<PlannedMeal | null>;
   /** The workouts that began on this date, typed in or measured. */
