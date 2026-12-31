@@ -23,6 +23,9 @@ export type RecapView = { lines: RecapLine[]; none: string[]; unread: string[] }
 /** The fewest days on both sides behind a change from the period before. */
 export const ENOUGH_DAYS: Record<RecapSpan, number> = { week: 4, month: 14 };
 
+/** Food, workouts, sleep, steps and weigh-ins: only when `none` names them all was nothing recorded. One that is off or hidden is not named. */
+export const RECAP_KINDS = 5;
+
 const firstOfMonth = (date: string, add: number): string => {
   const at = Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1 + add;
   return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, "0")}-01`;
@@ -129,7 +132,7 @@ export function recapView({ store, today, periods, read }: { store: Store; today
     };
     if (now.weight) {
       const text = moved(now.weight.kg);
-      add("Weight trend", text[0].toUpperCase() + text.slice(1), `The line through ${now.weight.weighIns} weigh-ins.`, before.weight && `${earlier} ${moved(before.weight.kg)}.`);
+      add("Weight trend", text[0].toUpperCase() + text.slice(1), `From ${now.weight.weighIns} weigh-ins.`, before.weight && `${earlier} ${moved(before.weight.kg)}.`);
     } else if (now.weighIns > 0) add("Weight trend", "Not known", "It needs about three weigh-ins a week.");
     else none.push("weigh-ins");
   }

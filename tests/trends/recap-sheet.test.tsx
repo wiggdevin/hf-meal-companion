@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { DEADLINES } from "@/lib/fetch-with-deadline";
 import { NO_HOLDS, targetEligibility, type TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { defaultStore } from "@/lib/store";
 import type { HealthWindow, NightWindow, WorkoutWindow } from "@/lib/trends/sources";
@@ -60,6 +61,33 @@ describe("Recap in Your week", () => {
     expect([Boolean(sheet.getByText("September 2026")), asked.health.at(-1)]).toEqual([true, "2026-07-18..2026-09-30"]);
     fireEvent.click(sheet.getAllByRole("button", { name: "Close" })[0]);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Recap" })).toBeNull());
+  });
+
+  it("names its figures after its own tabs, not after the tabs of the card behind it", async () => {
+    const sheet = await open();
+    expect(sheet.getByRole("tabpanel", { name: "Week" })).toBeTruthy();
+    fireEvent.click(sheet.getByRole("tab", { name: "Month" })); await settle();
+    expect(sheet.getByRole("tabpanel", { name: "Month" })).toBeTruthy();
+    const ids = [...document.querySelectorAll("[id]")].map((el) => el.id);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+
+  it("shows what the phone holds when an answer never comes, and says what is missing", async () => {
+    const limit = DEADLINES.foods; DEADLINES.foods = 30;
+    try {
+      set({ nights: new Promise(() => {}) as never });
+      const sheet = await open();
+      await waitFor(() => expect(sheet.getByText("Sleep can't be read right now.")).toBeTruthy());
+      expect(labels(sheet)).toEqual(["Days logged", "Days on target", "Calories", "Protein", "Workouts", "Steps", "Weight trend"]);
+    } finally { DEADLINES.foods = limit; }
+  });
+
+  it("does not say that nothing was recorded where a weigh-in is only hidden", async () => {
+    const store = makeStore(); store.days = {};
+    set({ holds: targetEligibility({ conditions: ["Pregnant"] }), health: { status: "ok", rows: [healthRow("2026-10-14", { body_mass_kg: 70 })] },
+      nights: { status: "ok", minutes: new Map() }, workouts: { status: "ok", workouts: [] } });
+    const sheet = await open(store);
+    expect([sheet.queryByText(/^Nothing was recorded/), Boolean(sheet.getByText("No food, workouts, sleep or steps recorded."))]).toEqual([null, true]);
   });
 
   it("shows a distance in the unit picked in Train", async () => {

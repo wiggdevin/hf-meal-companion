@@ -113,7 +113,7 @@ describe("weight", () => {
   /** 0.1 kg down a day, on every second day. */
   const falling = windowDates("2026-10-18", 34).filter((_, i) => i % 2 === 1).map((d, i): [string, number] => [d, 80 - 0.2 * i]);
   it("is the change of the trend line, which one odd weigh-in on the last day does not move", () => {
-    const line = { label: "Weight trend", value: "Down 0.7 kg", note: "The line through 11 weigh-ins.", change: "The week before: down 0.7 kg." };
+    const line = { label: "Weight trend", value: "Down 0.7 kg", note: "From 11 weigh-ins.", change: "The week before: down 0.7 kg." };
     expect(lineOf(view(store(), read({ health: weights(falling) })), "Weight trend")).toEqual(line);
     const odd = falling.map(([d, kg]): [string, number] => [d, d === "2026-10-18" ? kg + 2 : kg]);
     expect(lineOf(view(store(), read({ health: weights(odd) })), "Weight trend")?.value).toBe("Down 0.7 kg");
