@@ -72,6 +72,14 @@ export type SocialChallengeView = {
   id: string; clubId: string; title: string; summary: string; metricKind: ChallengeMetricKind;
   startsOn: string; endsOn: string; createdByHandle: string;
   participantCount: number; joined: boolean; createdAt: string;
+  /** Workouts, active days or kilometres, by `metricKind`. Null = no goal. */
+  target: number | null;
+  /** Only on the page of a club, for a challenge that the viewer is in. */
+  count?: ChallengeCount;
+};
+/** The viewer's own count, whether the others in the challenge see it, and the counts that they show, the highest first. */
+export type ChallengeCount = {
+  done: number; shown: boolean; others: (Pick<SocialProfilePublic, "publicProfileId" | "handle" | "displayName"> & { done: number })[];
 };
 
 export type SocialClubView = {

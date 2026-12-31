@@ -26,10 +26,11 @@ const clubsPostSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_challenge"), clubId: uuid, title: z.string().trim().min(2).max(80),
     summary: z.string().trim().max(300).optional(), metricKind: z.enum(METRICS),
-    startsOn: z.string().regex(DATE_RE), endsOn: z.string().regex(DATE_RE), requestId,
-  }),
+    startsOn: z.string().regex(DATE_RE), endsOn: z.string().regex(DATE_RE), target: z.number().positive().max(10_000).multipleOf(0.1).optional(), requestId,
+  }).refine((v) => v.metricKind === "distance_km" || v.target === undefined || Number.isInteger(v.target), { path: ["target"], message: "Use a whole number." }),
   z.object({ action: z.literal("join_challenge"), challengeId: uuid }),
   z.object({ action: z.literal("leave_challenge"), challengeId: uuid }),
+  z.object({ action: z.literal("show_count"), challengeId: uuid, shown: z.boolean() }),
 ]);
 
 export const GET = (req: Request): Promise<Response> => socialRun(async () => {
@@ -54,6 +55,7 @@ export const POST = (req: Request): Promise<Response> => socialRun(async () => {
     case "leave_club": return { ok: true, ...(await leaveClub(social.admin, social.publicProfileId, input.clubId)) };
     case "create_challenge": return socialJson({ challenge: await createChallenge(social.admin, social, input) }, { status: 201 });
     case "join_challenge": return { challenge: await joinChallenge(social.admin, social.publicProfileId, input.challengeId, social.userId) };
+    case "show_count": return { challenge: await joinChallenge(social.admin, social.publicProfileId, input.challengeId, social.userId, input.shown) };
     case "leave_challenge": return { ok: true, ...(await leaveChallenge(social.admin, social.publicProfileId, input.challengeId)) };
   }
 });

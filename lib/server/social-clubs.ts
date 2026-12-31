@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { chunk, fetchAllRows, fetchByKeyChunks, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
+import { showCount, withCounts } from "@/lib/server/social-challenges";
 import { listPostsBy } from "@/lib/server/social-lists";
 import {createId, createOptInCache, errCodeOf, fail404, fail503, getMutualBlockedIds, moderateAndAuditText,
   mustData, mustOk, pushTo, resolveVisibleProfileIdsStrict, runPaged, soc, socAll, socByKeys, socChunked, type OptInLookupCache,
@@ -15,12 +16,12 @@ type ClubRow = {id: string; slug: string; name: string; description: string; foc
 };
 type ClubMemberRow = { club_id: string; profile_id: string; role: ClubMemberRole; joined_at: string };
 type ChallengeRow = {id: string; club_id: string; title: string; summary: string; metric_kind: ChallengeMetricKind;
-  starts_on: string; ends_on: string; created_by: string; is_active: boolean; created_at: string;
+  starts_on: string; ends_on: string; created_by: string; is_active: boolean; created_at: string; target: number | string | null;
 };
 type ChallengeParticipantRow = { challenge_id: string; profile_id: string; joined_at: string };
 type CreatorSummary = { publicProfileId: string; handle: string; displayName: string };
 const CLUB_COLS = "id,slug,name,description,focus,creator_profile_id,is_active,created_at,updated_at";
-const CHALLENGE_COLS = "id,club_id,title,summary,metric_kind,starts_on,ends_on,created_by,is_active,created_at";
+const CHALLENGE_COLS = "id,club_id,title,summary,metric_kind,starts_on,ends_on,created_by,is_active,created_at,target";
 const DEFAULT_CLUB_LIMIT = 100;
 const readCreated = async <T>(admin: SupabaseClient, tbl: string, cols: string, id: string, requestId?: string): Promise<T | null> =>
   requestId ? (await mustData(soc(admin, tbl).select(cols).eq("id", id).eq("is_active", true).maybeSingle(),
@@ -41,7 +42,8 @@ const clubView = (club: ClubRow, creator: { handle: string; displayName: string 
   memberCount, joined, viewerRole, challenges, createdAt: club.created_at,});
 const challengeView = (ch: ChallengeRow, createdByHandle: string, participantCount: number, joined: boolean): SocialChallengeView => ({
   id: ch.id, clubId: ch.club_id, title: ch.title, summary: ch.summary ?? "", metricKind: ch.metric_kind,
-  startsOn: ch.starts_on, endsOn: ch.ends_on, createdByHandle, participantCount, joined, createdAt: ch.created_at,});
+  startsOn: ch.starts_on, endsOn: ch.ends_on, createdByHandle, participantCount, joined, createdAt: ch.created_at,
+  target: ch.target === null || ch.target === undefined ? null : Number(ch.target),});
 const moderatePair = (admin: SupabaseClient, id: string, title: string, detail: string, userId: string) => moderateAndAuditText(admin, {
     subjectType: "post", subjectId: id, text: [title, detail].filter(Boolean).join("\n"), kind: "post", userId,});
 async function loadVisibleCreatorSummaries(admin: SupabaseClient, profileIds: readonly string[], cache: OptInLookupCache,
@@ -161,8 +163,8 @@ const MOST_NAMES = 50, MOST_AUTHORS = 3 * IN_CHUNK_SIZE;
 /** One club by the name in its link: what anyone may know, and for its members who is in it and what they post. The owner comes first,
  *  then the newest members. Blocked people and people who left Community are in neither part. */
 export async function readClubPage(admin: SupabaseClient, viewerProfileId: string, slug: string, page: { cursor?: string; limit?: number },
-  seedUserId?: string): Promise<{ items: SocialPostView[]; nextCursor: string | null; club?: SocialClubView; members?: ClubMember[] }> {
-  const { club, blockedIds, optInCache } = await readVisibleClubOrThrow(admin, viewerProfileId, { slug }, seedUserId);
+  userId: string): Promise<{ items: SocialPostView[]; nextCursor: string | null; club?: SocialClubView; members?: ClubMember[] }> {
+  const { club, blockedIds, optInCache } = await readVisibleClubOrThrow(admin, viewerProfileId, { slug }, userId);
   const rows = await socAll<ClubMemberRow>(admin, "club_members", (q) =>
     q.select("club_id,profile_id,role,joined_at").eq("club_id", club.id).order("profile_id"), "Could not load club memberships.");
   const isMember = rows.some((m) => m.profile_id === viewerProfileId);
@@ -172,12 +174,13 @@ export async function readClubPage(admin: SupabaseClient, viewerProfileId: strin
   const visible = await resolveVisibleProfileIdsStrict(admin, rows.map((m) => m.profile_id).filter((id) => !blockedIds.has(id)), optInCache);
   const inside = rows.filter((m) => visible.has(m.profile_id))
     .sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner") || b.joined_at.localeCompare(a.joined_at));
-  const [posts, names] = await Promise.all([
+  const [posts, names, challenges] = await Promise.all([
     listPostsBy(admin, viewerProfileId, inside.slice(0, MOST_AUTHORS).map((m) => m.profile_id), page),
     view ? loadVisibleCreatorSummaries(admin, inside.slice(0, MOST_NAMES).map((m) => m.profile_id), optInCache) : null,
+    view ? withCounts(admin, { profileId: viewerProfileId, userId }, view.challenges, blockedIds, optInCache) : [],
   ]);
   const members = inside.slice(0, MOST_NAMES).flatMap((m) => { const who = names?.get(m.profile_id); return who ? [{ ...who, role: m.role }] : []; });
-  return { ...posts, ...(view && { club: view, members }) };
+  return { ...posts, ...(view && { club: { ...view, challenges }, members }) };
 }
 async function requireClubMembership(admin: SupabaseClient, clubId: string, profileId: string, message: string): Promise<void> {
   const data = await mustData(soc(admin, "club_members").select("role").eq("club_id", clubId).eq("profile_id", profileId).maybeSingle(),
@@ -250,10 +253,14 @@ export async function leaveClub(admin: SupabaseClient, viewerProfileId: string, 
 }
 export async function createChallenge(admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string },
   input: { clubId: string; title: string; summary?: string; metricKind: ChallengeMetricKind; startsOn: string; endsOn: string;
-    requestId?: string },
+    target?: number; requestId?: string },
 ): Promise<SocialChallengeView> {
   if (!isCalendarDate(input.startsOn) || !isCalendarDate(input.endsOn) || input.endsOn < input.startsOn) {
     throw new HttpError(400, "invalid_date_range", "Challenge dates must be valid YYYY-MM-DD dates with endsOn on or after startsOn.");
+  }
+  const days = Math.round((Date.parse(input.endsOn) - Date.parse(input.startsOn)) / 86_400_000) + 1;
+  if (input.metricKind === "consistency_learning" && (input.target ?? 0) > days) {
+    throw new HttpError(400, "invalid_target", `This challenge has ${days} ${days === 1 ? "day" : "days"}. Choose a goal of that many days or fewer.`);
   }
   await readVisibleClubOrThrow(admin, ctx.publicProfileId, input.clubId, ctx.userId);
   await requireClubMembership(admin, input.clubId, ctx.publicProfileId, "Join this club before creating a challenge.");
@@ -265,7 +272,7 @@ export async function createChallenge(admin: SupabaseClient, ctx: AdultSocialCon
     await moderatePair(admin, challengeId, cleanTitle, cleanSummary, ctx.userId);
     const { data, error } = await soc(admin, "challenges").insert({
       id: challengeId, club_id: input.clubId, title: cleanTitle, summary: cleanSummary, metric_kind: input.metricKind,
-      starts_on: input.startsOn, ends_on: input.endsOn, created_by: ctx.publicProfileId, is_active: true,
+      starts_on: input.startsOn, ends_on: input.endsOn, created_by: ctx.publicProfileId, is_active: true, target: input.target ?? null,
       created_at: new Date().toISOString(),
     }).select(CHALLENGE_COLS).single();
     challenge = !error ? data as ChallengeRow | null : errCodeOf(error) === "23505" ? await readSaved() : null;
@@ -274,24 +281,31 @@ export async function createChallenge(admin: SupabaseClient, ctx: AdultSocialCon
   await upsertMem(admin, "challenge_participants",
     { challenge_id: challengeId, profile_id: ctx.publicProfileId, joined_at: challenge.created_at },
     "challenge_id,profile_id", "Could not enroll challenge creator.");
-  return challengeView(challenge, ctx.profile?.handle ?? "", 1, true);
+  const [view] = await withCounts(admin, { profileId: ctx.publicProfileId, userId: ctx.userId },
+    [challengeView(challenge, ctx.profile?.handle ?? "", 1, true)], new Set(), createOptInCache([ctx.userId]));
+  return view;
 }
-export async function joinChallenge(admin: SupabaseClient, viewerProfileId: string, challengeId: string, seedUserId?: string,
+/** Joins a challenge or, with `shown`, shows or hides the viewer's count in one that they are in. */
+export async function joinChallenge(admin: SupabaseClient, viewerProfileId: string, challengeId: string, userId: string, shown?: boolean,
 ): Promise<SocialChallengeView> {
   const blockedIds = await getMutualBlockedIds(admin, viewerProfileId);
   const challenge = (await mustData(soc(admin, "challenges").select(CHALLENGE_COLS).eq("id", challengeId)
     .eq("is_active", true).maybeSingle(), "Could not load challenge.") ?? null) as ChallengeRow | null;
   if (!challenge || blockedIds.has(challenge.created_by)) throw chalNotFound();
-  const optInCache = createOptInCache(seedUserId ? [seedUserId] : undefined);
-  const { club } = await readVisibleClubOrThrow(admin, viewerProfileId, challenge.club_id, seedUserId, blockedIds, optInCache);
+  const optInCache = createOptInCache([userId]);
+  const { club } = await readVisibleClubOrThrow(admin, viewerProfileId, challenge.club_id, userId, blockedIds, optInCache);
   if (!(await resolveVisibleProfileIdsStrict(admin, [challenge.created_by], optInCache)).has(challenge.created_by)) throw chalNotFound();
   await requireClubMembership(admin, challenge.club_id, viewerProfileId, "Join this club before joining its challenges.");
-  await upsertMem(admin, "challenge_participants", { challenge_id: challengeId, profile_id: viewerProfileId,
-    joined_at: new Date().toISOString() }, "challenge_id,profile_id", "Could not join challenge.");
+  if (shown === undefined) {
+    await upsertMem(admin, "challenge_participants", { challenge_id: challengeId, profile_id: viewerProfileId,
+      joined_at: new Date().toISOString() }, "challenge_id,profile_id", "Could not join challenge.");
+  } else if (!(await showCount(admin, viewerProfileId, challengeId, shown))) {
+    throw new HttpError(409, "not_in_challenge", "Join this challenge first.");
+  }
   const view = (await hydrateClubViews(admin, [club], viewerProfileId, blockedIds, optInCache))[0]
     ?.challenges.find((c) => c.id === challengeId);
   if (!view) throw chalNotFound();
-  return view;
+  return (await withCounts(admin, { profileId: viewerProfileId, userId }, [view], blockedIds, optInCache))[0];
 }
 export async function leaveChallenge(
   admin: SupabaseClient, viewerProfileId: string, challengeId: string,

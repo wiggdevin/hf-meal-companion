@@ -5,6 +5,7 @@ import { accountDay, isoDateIn } from "@/lib/server/account-day";
 import { recomputeFlexChips, FLEX_METRICS } from "@/lib/server/flex-chips";
 import { ADULT_REQUIRED_MESSAGE, SOCIAL_OPT_IN_REQUIRED_MESSAGE, readAccountAgeSignals, readSocialAccount,
   type SocialAccountRow } from "@/lib/server/social-auth";
+import { hideCounts } from "@/lib/server/social-challenges";
 import { createOptInCache, hydrateProfiles, moderateAndAuditText, signSocialMediaUrl } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
 import { evaluateStrictAdultEligibility } from "@/lib/social/adult";
@@ -212,5 +213,6 @@ export const DELETE = (req: Request): Promise<Response> => socialRun(async () =>
   const { error } = await client.from("social_accounts").update({ social_opted_in: false, updated_at: nowIso }).eq("user_id", userId);
   if (error) throw err503("Could not leave the community.");
   await revokeConsents(client, userId, nowIso);
+  await hideCounts(adminClient(), userId);
   return { ok: true, socialOptedIn: false, consents: emptyFlags() };
 });
