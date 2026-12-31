@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchDaily } from "@/lib/health-client";
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { emptyDay } from "@/lib/health/daily";
+import { defaultStore, saveStore } from "@/lib/store";
+import { closeAllAccountDbs } from "@/lib/sync/idb";
+import { persistDerivedTargetRevisionSet, readPendingTargetRevisions } from "@/lib/targets/client";
 import { LB_PER_KG, lbToKg } from "@/lib/health/units";
-import { saveWeighIn } from "@/lib/health/weigh-in-client";
+import { drainWeighIns, saveWeighIn } from "@/lib/health/weigh-in-client";
 import { getDay, updateDay } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { account, okFetch, resetWeighInWorld, saveOffline, signOut, TZ } from "./weigh-in-harness";
@@ -40,6 +43,35 @@ describe("a day that another phone changed", () => {
     await read(() => answer(row(DAY, null)), false);
     expect(held()).toBeUndefined();
   });
+  const logged = async (date: string, lb: number) => { updateDay(date, { weightLb: lb }); await saveWeighIn(date, lb, { fetchImpl: okFetch(), tz: TZ }); };
+  it("lets go of one that was taken back before this phone read the days again", async () => {
+    await logged(DAY, 180);
+    await read(() => answer(row(DAY, null)));
+    expect(held()).toBeUndefined();
+  });
+  it("lets go of one that was taken back while the page showed other days", async () => {
+    await logged(DAY, 180);
+    await read(() => answer(row(DAY, lbToKg(180)))); await read(() => answer(row(OTHER, null)));
+    await read(() => answer(row(DAY, null)));
+    expect(held()).toBeUndefined();
+  });
+  it("lets go of one at the next read when a waiting weight went out during the first", async () => {
+    await logged(BEFORE, 180);
+    updateDay(DAY, { weightLb: 171 }); await saveOffline(DAY, 171);
+    await read(async () => { await drainWeighIns(account(), { fetchImpl: okFetch() }); return answer(row(BEFORE, null), row(DAY, null)); });
+    await read(() => answer(row(BEFORE, null), row(DAY, lbToKg(171))));
+    expect([held(BEFORE), held()]).toEqual([undefined, 171]);
+  });
+  it("sends no targets any more that wait for the old weight", async () => {
+    const settings = { ...defaultStore().settings, sex: "female" as const, birthYear: 1992, heightCm: 165, weightKg: 58, activityLevel: "moderate" as const, goal: "maintain" as const, trainingWeekdays: [1, 3, 5] };
+    saveStore({ ...defaultStore(), settings }); await logged(DAY, 187.39);
+    const wait = (kg: number) => persistDerivedTargetRevisionSet({ settings, latestWeighInKg: kg, today: DAY, trainingWeekdays: [1, 3, 5] }, { fetchImpl: vi.fn(async () => { throw new TypeError("offline"); }), queueOnFailure: true }).catch(() => {});
+    await wait(lbToKg(187.39)); expect(await readPendingTargetRevisions(account())).toHaveLength(1);
+    await read(() => answer(row(DAY, 58.1)));
+    expect(await readPendingTargetRevisions(account())).toEqual([]);
+    await wait(58.1); await read(() => answer(row(DAY, 58.1)));
+    expect(await readPendingTargetRevisions(account())).toHaveLength(1);
+  });
   it("does not bring a weight to a day that has none here", async () => {
     updateDay(BEFORE, { weightLb: 129 });
     await read(() => answer(row(BEFORE, lbToKg(129)), row(DAY, 58.1)));
@@ -57,6 +89,14 @@ describe("a weight of this phone stays", () => {
   ])("when %s", async (_why, day) => {
     await read(() => answer(day));
     expect([held(), told]).toEqual([180.004, 0]);
+  });
+  it("when it could not be queued, and the server still has the one from before", async () => {
+    await saveWeighIn(DAY, 180.004, { fetchImpl: okFetch(), tz: TZ });
+    await closeAllAccountDbs();
+    vi.stubGlobal("indexedDB", { open: () => { throw new Error("blocked"); } });
+    updateDay(DAY, { weightLb: 171 }); await saveOffline(DAY, 171);
+    await read(() => answer(row(DAY, lbToKg(180.004))));
+    expect(held()).toBe(171);
   });
   it("when the server does not answer", async () => {
     await read(() => { throw new TypeError("offline"); });
@@ -93,5 +133,15 @@ describe("a weight of this phone stays", () => {
     await vi.waitFor(() => expect(typeof days).toBe("function"));
     signOut(); days(answer(row(DAY, 58.1))); await reading;
     expect(told).toBe(0);
+  });
+});
+
+// The last one: its storage never answers, so no other test can come after it.
+describe("the storage of the phone does not answer", () => {
+  it("shows the days all the same", async () => {
+    updateDay(DAY, { weightLb: 180 }); await closeAllAccountDbs();
+    vi.stubGlobal("indexedDB", { open: () => new (globalThis as unknown as { IDBOpenDBRequest: new () => unknown }).IDBOpenDBRequest() });
+    expect(await read(() => answer(row(DAY, 58.1)))).toMatchObject({ offline: false, response: { days: [{ body_mass_kg: 58.1 }] } });
+    expect(held()).toBe(180);
   });
 });

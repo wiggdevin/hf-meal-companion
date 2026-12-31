@@ -11,6 +11,7 @@ export { isHealthFeatureOff };
 const APPLE_SOURCE_KINDS = new Set(["apple_health_shortcut", "health_auto_export", "apple_healthkit"]);
 export const APPLE_SYNC_STALE_HOURS = 36;
 export const HEALTH_DAILY_CACHE_NAME = "health_daily";
+const FOLLOW_MS = 1_000;
 export type AppleHealthConnectionState = {
   status: string; detail: string | null; action: "Connect" | "Manage"; hasActiveSource: boolean;
 };
@@ -85,7 +86,9 @@ export async function fetchDaily(
     const response = normalizeDays(await accountJson<DailyHealthResponse>(h, res));
     const known = readCachedDaily(h)?.response.days ?? [];
     if (useCache) storeIfNewest(h, HEALTH_DAILY_CACHE_NAME, mine, () => writeCachedDaily(h, response)); else assertCurrent(h);
-    await follow(response.days, known);
+    // The days are here: a phone whose storage does not answer still shows them.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([follow(response.days, known), new Promise<void>((done) => { timer = setTimeout(done, FOLLOW_MS); })]).finally(() => clearTimeout(timer));
     return { response, fetchedAt: new Date().toISOString(), offline: false, disabled: false };
   } catch (e) {
     rethrowAccountChanged(e);

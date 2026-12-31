@@ -1,6 +1,7 @@
 // Client half of morning weigh-ins: write-ahead pending list in IDB meta, serialized across tabs, drained post-sync.
 import { accountFetch, accountHandle, accountJson, assertCurrent, isCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
-import { kgToTypedLb } from "@/lib/health/units";
+import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
+import { kgToTypedLb, lbToKg } from "@/lib/health/units";
 import { getDay, updateDay } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { getMeta, putMeta } from "@/lib/sync/idb";
@@ -79,7 +80,23 @@ const stillNewest = (h: AccountHandle, entry: PendingWeighIn) =>
 /** Goes up when a weigh-in starts and when its answer is there. While it stands still, no weight was written by this tab. */
 let writes = 0;
 export const weighInWrites = () => writes;
-const post = (h: AccountHandle, request: WeighInRequest, opts: WeighInOptions): Promise<PostResult> => { writes += 1; return postOnce(h, request, opts).finally(() => { writes += 1; }); };
+/** The kilograms that the server had for the days with a copy here, when this phone last heard of them. */
+const SEEN = "seen_weights";
+export function seenWeights(h: AccountHandle): Record<string, number> {
+  try { return (JSON.parse(readAccountItem(h, SEEN) ?? "{}") as Record<string, number> | null) ?? {}; } catch { return {}; }
+}
+export function noteSeenWeights(h: AccountHandle, seen: Record<string, number>): void {
+  const next = Object.entries({ ...seenWeights(h), ...seen }).filter(([date]) => typeof getDay(date)?.weightLb === "number");
+  writeAccountItem(h, SEEN, JSON.stringify(Object.fromEntries(next)));
+}
+async function post(h: AccountHandle, request: WeighInRequest, opts: WeighInOptions): Promise<PostResult> {
+  writes += 1;
+  try {
+    const result = await postOnce(h, request, opts);
+    if (result.kind === "ok" && isCurrent(h)) noteSeenWeights(h, { [request.localDate]: lbToKg(request.lb) });
+    return result;
+  } finally { writes += 1; }
+}
 async function postOnce(h: AccountHandle, request: WeighInRequest, opts: WeighInOptions): Promise<PostResult> {
   assertCurrent(h);
   const deadline = new AbortController();
