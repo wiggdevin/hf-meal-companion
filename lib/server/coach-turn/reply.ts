@@ -23,6 +23,7 @@ import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { CALENDAR_READY } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
+import { allergyNames, newAllergies, provesOthers } from "@/lib/server/coach-turn/allergy-names";
 import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
 import { reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
 import { waitingLogs } from "@/lib/coach/waiting-log";
@@ -64,18 +65,23 @@ import type { UiBlock } from "@/lib/coach/ui-blocks";
 
 const EVENTS_HELD = "I made no card for your calendar, because I could not check the foods in it against your food rules.";
 /** What they wrote can bring a card for a new food rule. That one has a Confirm of its own, and is no action. */
-export const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null;
+export const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null || allergyNames(text).length > 0;
 
-async function proposalBlock(instances: readonly ProfileInstance[], text: string, newId: () => string): Promise<UiBlock | null> {
+async function proposalBlock(instances: readonly ProfileInstance[], allergens: readonly string[], text: string, newId: () => string): Promise<UiBlock | null> {
   const [{ proposeProfileFromMessage }, hydrate] = await Promise.all([
     import("@/lib/coach/profile-propose"), import("@/lib/coach/blocks/hydrate-dietary-profile"),
   ]);
   const proposal = detectProfileCandidates(text).length > 0 ? proposeProfileFromMessage(text, instances) : null;
-  const catalogCard = proposal ? hydrate.hydrateDietaryProfileProposal(newId(), proposal) : null;
-  // Unfilled template facets ("contains_ingredient:<name>") say less than the food the user named.
-  if (catalogCard && !catalogCard.items.some((item) => item.facet.includes("<"))) return catalogCard;
+  const told = allergyNames(text), names = newAllergies(text, { profiles: instances.map((i) => i.profileId), foods: allergens });
+  // One allergy that has a profile keeps that card. The profile holds one food, so two or more go on the card with names.
+  const covered = proposal !== null && names.length > 0 && newAllergies(text, { profiles: [proposal.id], foods: allergens }).length === 0;
+  if (names.length && !covered) return hydrate.hydrateNamedAllergies(newId(), names, names.filter((name) => !provesOthers(name)));
+  if (told.length && !names.length && proposal?.id.startsWith("allergy_")) return null;
+  // An empty place ("contains_ingredient:<name>") is no rule: saved, it would leave every food unchecked.
+  const items = proposal?.items.filter((item) => !item.facet.includes("<")) ?? [];
+  if (proposal && items.length) return hydrate.hydrateDietaryProfileProposal(newId(), { ...proposal, items });
   const pref = detectFoodPreference(text);
-  if (!pref) return catalogCard;
+  if (!pref) return null;
   const facet = foodNamedFacet(pref.foodName);
   const stated = instances.find((i) => i.profileId === FOOD_PREFERENCE_PROFILE_ID)?.rules
     .some((r) => r.facet === facet && r.strength === pref.strength);
@@ -139,7 +145,7 @@ export async function modelReply(
   // "I hate goblet squats, swap them" is about a workout: no food rule comes of it.
   const forPlan = step.kind === "final" && step.actions?.some(changesPlan);
   if (!blocks.length && !groundingLate && !forPlan && mayPropose(turn.question)) {
-    try { const p = await proposalBlock(profileInstances, turn.question, newId); if (p) blocks = validatedBlocks(p); }
+    try { const p = await proposalBlock(profileInstances, profile?.avoid_allergens ?? [], turn.question, newId); if (p) blocks = validatedBlocks(p); }
     catch (error) { console.error("dietary profile proposal failed", { error: errMsg(error) }); }
   }
 

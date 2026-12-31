@@ -127,13 +127,14 @@ describe("what a turn learns", () => {
   it("says where an allergy belongs when nothing took it, beside the card for a taste too", async () => {
     const reply = "Got it, I'll avoid that in your meals.", own = "They belong in your food rules";
     const told = async (text: string, tables: Record<string, Row[]> = {}) => { const { res, calls } = await say(ME, text, { text: reply }, { tables }); return { said: replyOf(res), kinds: ((calls.blocks ?? []) as Row[]).map((b) => b.kind) }; };
-    const kiwi = await told("I get hives from kiwi"); expect(kiwi.said).toContain(own); expect(kiwi.kinds).not.toContain("dietary_profile_proposal");
-    const both = await told("I hate mushrooms. Also kiwi gives me hives"); expect(both.said).toContain(own);
+    const none = await told("I get hives from stone fruit"); expect(none.said).toContain(own); expect(none.kinds).not.toContain("dietary_profile_proposal");
+    const both = await told("I hate mushrooms. Also stone fruit gives me hives"); expect(both.kinds).toContain("dietary_profile_proposal"); expect(both.said).toContain(own);
+    const kiwi = await told("I get hives from kiwi"); expect(kiwi.kinds).toContain("dietary_profile_proposal"); expect(kiwi.said, "the card takes it").not.toContain(own);
     const card = await told("I'm vegan"); expect(card.kinds).toContain("dietary_profile_proposal"); expect(card.said, "the card takes it").not.toContain(own);
     const held = { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: ["egg"], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] }] };
     expect((await told("I can't have eggs, what can I eat?", held)).said, "their rules hold it").not.toContain(own);
     expect((await told("I can't have eggs or kiwi, what can I eat?", held)).said, "the rules hold one of the two").toContain(own);
-    const two = await told("I'm vegan and allergic to kiwi"); expect(two.kinds).toContain("dietary_profile_proposal"); expect(two.said, "the card takes the diet alone").toContain(own);
+    const two = await told("I'm vegan and allergic to kiwi"); expect(two.kinds).toContain("dietary_profile_proposal"); expect(two.said, "the card takes the kiwi alone").toContain(own);
     expect((await told("Vegan dinner ideas please")).said).not.toContain(own);
     const pointed = async (text: string, quote: string, tables: Record<string, Row[]> = {}) => replyOf((await say(ME, text, { text: reply, memory: [`rule||${quote}`] }, { tables })).res);
     expect(await pointed("Soy alérgico a los cacahuetes", "Soy alérgico a los cacahuetes"), "the model points at it").toContain(own);
@@ -147,7 +148,7 @@ describe("what a turn learns", () => {
       expect((calls.actions as Row[]).map((a) => a.kind)).toEqual(["add_to_avoid"]); return replyOf(res);
     };
     expect(await mark("I'm allergic to kiwi, put kiwi on my avoid list", "kiwi")).not.toContain(own);
-    expect(await mark("I'm allergic to kiwi. Also put mushrooms on my avoid list", "mushrooms")).toContain(own);
+    expect(await mark("I'm allergic to stone fruit. Also put mushrooms on my avoid list", "mushrooms")).toContain(own);
   });
   it("keeps the line when the meal check writes the message again", async () => {
     const seen: unknown[] = [], sanity = (_c: unknown, _u: string, _m: string, calls: Row) => { seen.push(calls); return { actions: [], settled: Promise.resolve() }; };

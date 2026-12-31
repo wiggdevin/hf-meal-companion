@@ -9,11 +9,13 @@ import { captureProposal } from "@/tests/coach/editors/fixtures";
 
 const confirmProfileInstance = vi.fn();
 const confirmFoodPreference = vi.fn();
+const addAllergens = vi.fn();
 const seen = vi.hoisted(() => [] as Array<{ block: LogDraftBlockV1; used?: boolean }>);
 vi.mock("@/lib/profile/instances-client", () => ({
   confirmProfileInstance: (...a: unknown[]) => confirmProfileInstance(...a),
   confirmFoodPreference: (...a: unknown[]) => confirmFoodPreference(...a),
 }));
+vi.mock("@/lib/constraints-client", () => ({ addAllergens: (...a: unknown[]) => addAllergens(...a) }));
 vi.mock("@/components/coach/blocks", () => ({
   renderBlock: (block: LogDraftBlockV1, ctx: { rerunAsLabel: () => void; rerunAsLabelUsed?: boolean }) => {
     seen.push({ block, used: ctx.rerunAsLabelUsed });
@@ -22,7 +24,7 @@ vi.mock("@/components/coach/blocks", () => ({
 }));
 const { bindAccount, unbindAccount } = await import("@/lib/device/account");
 const { default: Block } = await import("@/components/coach/blocks/dietary_profile");
-const { hydrateDietaryProfileProposal, hydrateFoodPreferenceProposal } =
+const { hydrateDietaryProfileProposal, hydrateFoodPreferenceProposal, hydrateNamedAllergies } =
   await import("@/lib/coach/blocks/hydrate-dietary-profile");
 const { profileSummary } = await import("@/lib/policy/profiles/catalog-summary");
 const { profileDefinition } = await import("@/lib/policy/profiles/catalog");
@@ -34,6 +36,7 @@ afterEach(() => { cleanup(); seen.length = 0; });
 beforeEach(() => {
   confirmProfileInstance.mockReset().mockResolvedValue({ profileId: "vegan", rules: [] });
   confirmFoodPreference.mockReset().mockResolvedValue({ profileId: "food_preferences", rules: [] });
+  addAllergens.mockReset().mockResolvedValue(undefined);
   unbindAccount(); bindAccount("u1");
 });
 
@@ -81,6 +84,24 @@ describe("DietaryProfileProposalBlock and label rerun state", () => {
     const [h, food, str] = confirmFoodPreference.mock.calls[0];
     expect([h.userId, food, str]).toEqual(["u1", "cilantro", "avoid"]);
     expect(confirmProfileInstance).not.toHaveBeenCalled(); await waitFor(() => hasText("Added to your profile."));
+  });
+
+  it("saves an allergy by name with the allergens of the food rules, one Confirm for each of two", async () => {
+    render(<Block block={hydrateNamedAllergies("a1", ["kiwi"], [])} />);
+    click("Yes, add this"); await waitFor(() => hasText("Added to your food rules. You can remove it in Foods › Avoids."));
+    expect(addAllergens.mock.calls.map(([names, o]) => [names, o.account.userId])).toEqual([[["kiwi"], "u1"]]);
+    cleanup(); addAllergens.mockClear();
+
+    render(<Block block={hydrateNamedAllergies("a2", ["tree-nut", "peanut"], [])} />); noText("Yes, add this");
+    click("Confirm contains peanut"); await waitFor(() => noRole("button", "Confirm contains peanut")); noText(/^Added to your/);
+    addAllergens.mockRejectedValueOnce(new Error("Could not save."));
+    click("Confirm contains tree nut"); await waitFor(() => hasText("That did not save. Try again.")); noText(/^Added to your/);
+    click("Confirm contains tree nut"); await waitFor(() => hasText(/^Added to your food rules/));
+    expect(addAllergens.mock.calls.map(([names]) => names)).toEqual([["peanut"], ["tree-nut"], ["tree-nut"]]);
+    expect(confirmProfileInstance).not.toHaveBeenCalled();
+  });
+  it("shows nothing to confirm on an old card with an empty place", () => {
+    expect(show("allergy_other_named").container.textContent).toBe("");
   });
 
   it("says a saved rule is not on yet when the server keeps it off, and 'Added' only when it is on", async () => {
