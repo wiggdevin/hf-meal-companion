@@ -47,9 +47,11 @@ export function reaskNextStep(
   return foods.length ? { foods, options: [...foods.map((n) => addToEatsOption(n)!), REASK_SOMETHING_ELSE] } : null;
 }
 
+const blockedLine = (f: ReaskFailure) => `${f.name.charAt(0).toUpperCase()}${f.name.slice(1)} ${reasonFragment(f.reason)}`;
+
 export function reaskMessage(failures: readonly ReaskFailure[], offerEats: readonly string[] = []): string {
   const { blocked, unchecked, incomplete } = sorted(failures);
-  const parts = blocked.slice(0, MAX_NAMED).map((f) => `${f.name.charAt(0).toUpperCase()}${f.name.slice(1)} ${reasonFragment(f.reason)}`);
+  const parts = blocked.slice(0, MAX_NAMED).map(blockedLine);
   const shown = unchecked.slice(0, MAX_NAMED);
   if (shown.length > 0) {
     parts.push(`I couldn’t check ${listOf(shown)} against your food rules yet, so I left ${shown.length === 1 ? "it" : "them"} out.`);
@@ -62,6 +64,16 @@ export function reaskMessage(failures: readonly ReaskFailure[], offerEats: reado
   if (!parts.length) return incomplete ? REASK_INCOMPLETE : abortMessage("unverified_text_food");
   if (incomplete) parts.push("I couldn’t finish checking the rest of that answer either.");
   return [...parts, REASK_TAIL].join(" ");
+}
+
+/** What did not pass, for logs that wait for a tap: every name, because their tap can depend on it. It offers no other food, and says what else of the message is not done. */
+export function waitingLogMessage(failures: readonly ReaskFailure[], logs: number, others: boolean): string {
+  const { blocked, unchecked, incomplete } = sorted(failures);
+  return [...blocked.map(blockedLine),
+    ...(unchecked.length ? [`I couldn’t check ${listOf(unchecked)} against your food rules.`] : []),
+    ...(incomplete || (!blocked.length && !unchecked.length) ? ["I couldn’t finish checking my answer against your food rules."] : []),
+    `${logs === 1 ? "The log waits" : "The logs wait"} for you, and I left out the rest of my answer.`,
+    ...(others ? ["Your other changes to your log, plan, lists or profile are not done, so ask me for those again."] : [])].join(" ");
 }
 
 export const isReask = (text: string): boolean =>

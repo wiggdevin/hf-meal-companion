@@ -25,7 +25,8 @@ const isPlanSlot = (slot: LogSlot) => (MEAL_SLOT_IDS as readonly string[]).inclu
 
 export const logMeal: ActionSpec<{
   kind: "log_meal"; input: Input; loose: Omit<Input, "title"> & { title?: string };
-  action: GroundedBase & { kind: "log_meal"; date: string; slot: LogSlot; title?: string; items: GroundedActionItem[]; note?: string; at?: string; instead?: true };
+  action: GroundedBase & { kind: "log_meal"; date: string; slot: LogSlot; title?: string; items: GroundedActionItem[]; note?: string; at?: string; instead?: true;
+    /** The server alone sets these: the log waits for a tap, and when they asked for it (`waiting-log.ts`). */ confirm?: true; askedAt?: string };
   token: { kind: "log_meal"; date: string; entryId: string; baseRev: number | null; eatenAt?: string; instead?: TookPlace };
 }> = {
   kind: "log_meal", input,
@@ -42,6 +43,7 @@ export const logMeal: ActionSpec<{
     ...groundedBaseSchema, kind: z.literal("log_meal"), date: z.string().regex(LOCAL_DATE),
     slot: z.enum(LOG_SLOT_IDS), title: mealTitle, items: z.array(groundedActionItemSchema).min(1).max(8),
     note: z.string().max(2000).optional(), at: z.string().regex(CLOCK_TIME).optional(), instead: z.literal(true).optional(),
+    confirm: z.literal(true).optional(), askedAt: z.string().regex(CLOCK_TIME).optional(),
   }),
   normalizeReplay: withDerivedTitle,
   ground: async ({ instead, ...rawInput }, kit) => {
@@ -51,7 +53,7 @@ export const logMeal: ActionSpec<{
     return "missing" in grounded ? clarify(...grounded.missing)
       : act((actionId) => ({ ...rawInput, title, ...(instead && isPlanSlot(rawInput.slot) ? { instead: true as const } : {}), actionId, flagged: flagged(grounded.items), items: grounded.items }));
   },
-  history: (a) => ` ${a.slot}${a.at ? ` at ${a.at}` : ""}${a.instead ? " in place of the plan" : ""} → ${a.items.map(itemLine).join(", ")}`,
+  history: (a) => ` ${a.slot}${a.at ? ` at ${a.at}` : ""}${a.instead ? " in place of the plan" : ""} → ${a.items.map(itemLine).join(", ")}${a.confirm ? ` (it waits on a card with Confirm: it is logged only if the entries of ${a.date} have it, so look there before you log it again)` : ""}`,
   card: {
     title: (a) => a.slot === "snack" ? `Logged a snack${a.at ? ` at ${a.at}` : ""}` : `Logged ${slotName(a.slot)}`,
     lines: (a) => a.items, macroItems: (a) => a.items,

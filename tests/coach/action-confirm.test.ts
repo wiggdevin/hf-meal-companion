@@ -30,6 +30,7 @@ const GATED = [
   { actionId: "g5", kind: "update_profile", weightKg: 50, goal: "maintain", flagged: [] },
   { actionId: "g6", kind: "update_profile", activityLevel: "light", flagged: [] },
   { actionId: "g7", kind: "set_slot_meal", slot: "meal-1", items: [], dates: ["2026-12-08", "2026-12-09"], from: "2026-12-08", flagged: [] },
+  { actionId: "g8", kind: "log_meal", date: "2026-12-08", slot: "snack", title: "Peanuts", items: [{ ...named("unverified"), grams: 30 }], confirm: true, flagged: [] },
 ] as CoachAction[];
 const UNGATED = [
   { actionId: "u1", kind: "add_to_eats", flagged: [], ...named("allowed") },
@@ -38,6 +39,7 @@ const UNGATED = [
   { actionId: "u4", kind: "set_slot_meal", slot: "meal-1", items: [], dates: ["2026-12-08", "2026-12-08"], from: "2026-12-08", flagged: [] },
   { actionId: "u5", kind: "update_profile", weightKg: 50, birthYear: 1990, trainingWeekdays: [1], flagged: [] },
   { actionId: "u6", kind: "delete_entry", entryId: "e1", what: "breakfast", flagged: [] },
+  { actionId: "u7", kind: "log_meal", date: "2026-12-08", slot: "snack", title: "Peanuts", items: [{ ...named("unverified"), grams: 30 }], flagged: [] },
 ] as CoachAction[];
 const turn = (actions: CoachAction[], state = initialChatState("t1"), id = "m1", seq = 2) =>
   nextChatState(state, { type: "turn", response: { threadId: "t1", suggestions: [], actions, draft: null, deflected: false,
