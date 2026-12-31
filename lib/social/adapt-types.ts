@@ -29,7 +29,8 @@ export type AdaptSaveResponse = {
 
 const MACRO_KEYS = ["kcal", "proteinG", "carbsG", "fatG"] as const;
 const round2 = (v: number): number => Math.round(v * 100) / 100;
-function sumMacros(items: readonly (AdaptMacros | null)[]): AdaptMacros {
+/** For one of `servings`. */
+function sumMacros(items: readonly (AdaptMacros | null)[], servings: number): AdaptMacros {
   const out: AdaptMacros = { kcal: null, proteinG: null, carbsG: null, fatG: null };
   if (items.length === 0) return out;
   for (const key of MACRO_KEYS) {
@@ -39,14 +40,14 @@ function sumMacros(items: readonly (AdaptMacros | null)[]): AdaptMacros {
       if (typeof value !== "number" || !Number.isFinite(value)) { unknown = true; break; }
       total += value;
     }
-    out[key] = unknown ? null : round2(total);
+    out[key] = unknown ? null : round2(total / servings);
   }
   return out;
 }
-export const computeBeforeMacros = (ingredients: readonly AdaptIngredientPreview[]): AdaptMacros =>
-  sumMacros(ingredients.map((ing) => ing.nutrition));
+export const computeBeforeMacros = (ingredients: readonly AdaptIngredientPreview[], servings = 1): AdaptMacros =>
+  sumMacros(ingredients.map((ing) => ing.nutrition), servings);
 export function computeAfterMacros(
-  ingredients: readonly AdaptIngredientPreview[], choices: ReadonlyMap<number, AdaptChoiceInput>,
+  ingredients: readonly AdaptIngredientPreview[], choices: ReadonlyMap<number, AdaptChoiceInput>, servings = 1,
 ): AdaptMacros {
   const active: (AdaptMacros | null)[] = [];
   for (const ing of ingredients) {
@@ -55,7 +56,7 @@ export function computeAfterMacros(
     active.push(choice?.action === "replace"
       ? (ing.replacements.find((r) => r.foodRefId === choice.foodRefId)?.nutrition ?? null) : ing.nutrition);
   }
-  return sumMacros(active);
+  return sumMacros(active, servings);
 }
 export function canOmitIngredient(
   ingredients: readonly AdaptIngredientPreview[], choices: ReadonlyMap<number, AdaptChoiceInput>, seq: number, minRemaining = 2,
