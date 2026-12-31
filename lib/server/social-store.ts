@@ -36,6 +36,7 @@ import {JadasQualityGateError, ModerationUnavailableError, moderateSocialMedia, 
 import { WEIGHT_BADGE_LABEL, WEIGHT_BADGE_MAX_AGE_DAYS } from "@/lib/social/weight-badge";
 import { citiesMatch, decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
 import { servingsOf, type RecipeCredit } from "@/lib/social/recipe";
+import { workoutLines, type SharedWorkout } from "@/lib/social/workout";
 import {JADAS_SPECTRUM_PASS_THRESHOLD, type FlexChip, type ModerationResult, type ModerationTextKind, type PostKind,
   type SocialCircle, type SocialCommentView, type SocialMessageView, type SocialPostView, type SocialProfilePublic, type Tribe,
 } from "@/lib/social/types";
@@ -50,7 +51,7 @@ const MAX_FEED_CANDIDATE_SCAN = 2000;
 const MARK_RETRY_MS = 2_000;
 const CLONE_NS = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
 const POST_COLS = "id,author_profile_id,kind,caption,media_path,poster_path,mime_type,duration_sec," +
-  "tribe,city,tags,recipe_payload,meal_cost_cents,status,spectrum_score,created_at,updated_at";
+  "tribe,city,tags,recipe_payload,workout,meal_cost_cents,status,spectrum_score,created_at,updated_at";
 const PROFILE_COLS = "public_profile_id,user_id,handle,display_name,bio,avatar_path,tribe,city,is_adult,is_active";
 const VIS_COLS = "public_profile_id,user_id,is_adult,is_active";
 const MSG_COLS = "id,conversation_id,sender_profile_id,body,shared_post_id,spectrum_score,created_at";
@@ -100,7 +101,7 @@ export type RecipePayload = {
 export type SocialPostDbRow = {
   id: string; author_profile_id: string; kind: PostKind; caption: string; media_path: string | null; poster_path: string | null;
   mime_type: string | null; duration_sec: number | null; tribe: Tribe; city: string | null; tags: string[] | null;
-  recipe_payload: RecipePayload | null; meal_cost_cents: number | null;
+  recipe_payload: RecipePayload | null; workout?: SharedWorkout | null; meal_cost_cents: number | null;
   status: "pending_review" | "published" | "rejected" | "removed"; spectrum_score: number | null; created_at: string;
   /** The database sets it with `created_at`. After that, only an edit of a published post moves it. */
   updated_at?: string;
@@ -141,7 +142,7 @@ export type FeedQuery = {
 export type CreatePostInput = {
   kind: PostKind; caption: string; mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
   durationSec?: number | null; previewFramesBase64?: string[]; tribe: Tribe; city?: string | null;
-  tags?: string[]; recipePayload?: RecipePayload | null; mealCostCents?: number | null; requestId?: string;
+  tags?: string[]; recipePayload?: RecipePayload | null; workout?: SharedWorkout | null; mealCostCents?: number | null; requestId?: string;
 };
 export type PublishedPostCreator = { handle: string; displayName: string };
 export type PostInteractionInput = | { action: "like" | "unlike" | "follow" | "unfollow" | "not_interested" | "interested" | "block" }
@@ -620,7 +621,7 @@ const buildPostShell = (row: SocialPostDbRow, author: SocialProfilePublic, count
   ...(mimeOfPath(row.media_path ?? "").startsWith("video/") ? { mediaIsVideo: true } : {}),
   mimeType: row.mime_type, durationSec: row.duration_sec, tribe: row.tribe, city: row.city,
   tags: Array.isArray(row.tags) ? row.tags : [], recipePayload: row.recipe_payload ?? null,
-  mealCostCents: row.meal_cost_cents, spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
+  ...(row.workout && { workout: row.workout }), mealCostCents: row.meal_cost_cents, spectrumScore: row.spectrum_score ?? JADAS_SPECTRUM_PASS_THRESHOLD,
   ...counts, createdAt: row.created_at,
   ...(row.updated_at && Date.parse(row.updated_at) > Date.parse(row.created_at) ? { edited: true } : {}),});
 async function attachSignedUrls(admin: SupabaseClient, posts: SocialPostView[], rowById: ReadonlyMap<string, SocialPostDbRow>,
@@ -921,8 +922,8 @@ async function viewOwnPost(admin: SupabaseClient, ctx: AuthorContext, row: Socia
   return (await attachSignedUrls(admin, [buildPostShell(row, ctx.profile, emptyCounts())], new Map([[row.id, row]])))[0];
 }
 /** Every text of a post that its readers see. */
-const postText = ({ caption, city, tags, recipe_payload: rp }: ReturnType<typeof typedColumns>): string => [
-  caption, city ?? "", tags.map((t) => `#${t}`).join(" "), ...(rp ? [rp.title, ...(rp.ingredients ?? []).map((i) => i.name), ...(rp.steps ?? []), rp.credit?.name ?? "", rp.credit?.url ?? ""] : []),
+const postText = ({ caption, city, tags, recipe_payload: rp }: ReturnType<typeof typedColumns>, workout: SharedWorkout | null | undefined): string => [
+  caption, city ?? "", tags.map((t) => `#${t}`).join(" "), ...(rp ? [rp.title, ...(rp.ingredients ?? []).map((i) => i.name), ...(rp.steps ?? []), rp.credit?.name ?? "", rp.credit?.url ?? ""] : []), ...(workout ? workoutLines(workout) : []),
 ].map((s) => s.trim()).filter(Boolean).join("\n");
 /** What the author typed, as the table stores it. */
 const typedColumns = (input: Pick<CreatePostInput, "caption" | "tribe" | "city" | "tags" | "recipePayload" | "mealCostCents">) => ({
@@ -991,11 +992,11 @@ export async function createPublishedPost(
     }
     const typed = typedColumns(input);
     const textMod = await moderateAndAuditText(admin, {
-      subjectType: "post", subjectId: postId, text: postText(typed), kind: "post", userId: ctx.userId,});
+      subjectType: "post", subjectId: postId, text: postText(typed, input.workout), kind: "post", userId: ctx.userId,});
     const mediaMod = frames.length ? await runAuditedModeration(admin, "media", postId, () =>
           moderateSocialMedia({ images: frames, caption: input.caption, isAdultUser: true, userId: ctx.userId })) : textMod;
     const { data, error } = await soc(admin, "posts").insert({
-      id: postId, author_profile_id: authorId, kind: input.kind, ...typed, media_path: mediaPath,
+      id: postId, author_profile_id: authorId, kind: input.kind, ...typed, workout: input.workout ?? null, media_path: mediaPath,
       poster_path: posterPath, mime_type: media?.type ?? input.mimeType ?? null,
       duration_sec: typeof input.durationSec === "number" ? Math.round(input.durationSec) : null,
       status: "published", spectrum_score: Math.min(textMod.spectrumScore, mediaMod.spectrumScore),
@@ -1029,7 +1030,7 @@ async function storedImage(admin: SupabaseClient, row: SocialPostDbRow): Promise
   const { bytes, type } = await readUpload(blob, false);
   return { mimeType: type, dataBase64: Buffer.from(bytes).toString("base64") };
 }
-/** Changes what the author typed. A field that is left out stays. The kind and the photo or video always stay. */
+/** Changes what the author typed. A field that is left out stays. The kind, the photo or video and the workout always stay. */
 export async function editOwnPost(admin: SupabaseClient, ctx: AuthorContext, postId: string, input: EditPostInput): Promise<SocialPostView> {
   const authorId = ctx.publicProfileId;
   const row = await mustData(soc(admin, "posts").select(POST_COLS).eq("id", postId).eq("author_profile_id", authorId).eq("status", "published")
@@ -1045,7 +1046,7 @@ export async function editOwnPost(admin: SupabaseClient, ctx: AuthorContext, pos
   if (isDeepStrictEqual(plainJson(before), plainJson(next))) return viewOwnPost(admin, ctx, row);
   // A text that fails the review throws here, and the post stays as it was.
   const review = await moderateAndAuditText(admin, {
-    subjectType: "post", subjectId: postId, text: postText(next), kind: "post", userId: ctx.userId });
+    subjectType: "post", subjectId: postId, text: postText(next, row.workout), kind: "post", userId: ctx.userId });
   // A caption can say something else next to the photo than it says by itself.
   const image = next.caption === before.caption ? null : await storedImage(admin, row);
   const seen = image && await runAuditedModeration(admin, "media", postId, () =>

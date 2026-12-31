@@ -35,5 +35,6 @@
   "set_meal_count",
   "note_meal",
   "change_shopping_list",
-  "build_shopping_list"
+  "build_shopping_list",
+  "change_kitchen"
 ]

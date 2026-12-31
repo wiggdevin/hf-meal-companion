@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const preferredRegion = ["sfo1"];
 export const maxDuration = 30;
 const MAX_BYTES = 8 * 1024;
-/** POST /api/log/propose — rate limit, identity, body (§8); 409 carries aiCallId. */
+/** POST /api/log/propose — rate limit, identity, body (§8); 409 carries aiCallId and, for a meal that is on the log, its entryId. */
 export async function POST(req: Request): Promise<Response> {
   return route(async () => {
     await enforceRateLimit(rateLimitKey(req), 30, 60);
@@ -18,7 +18,7 @@ export async function POST(req: Request): Promise<Response> {
     return proposeDraft(client, adminClient(), userId, body);
   }, {
     onError: (e) => (e instanceof DuplicateRequest
-      ? Response.json({ error: e.code, message: e.message, aiCallId: e.aiCallId }, { status: 409 })
+      ? Response.json({ error: e.code, message: e.message, aiCallId: e.aiCallId, entryId: e.entryId }, { status: 409 })
       : null),
   });
 }

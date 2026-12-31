@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { fetchAllChunked, fetchAllRows } from "@/lib/server/paged-read";
+import { keepReportedText } from "@/lib/server/social-review";
 import { createOptInCache, getMutualBlockedIds, resolveVisibleProfileIdsStrict } from "@/lib/server/social-store";
 import type { DmAllowScope, DmPreferencesView, ModerationReportReason, ModerationReportStatus,
   ModerationReportTargetKind, ModerationReportView } from "@/lib/social/types";
@@ -121,6 +122,18 @@ async function assertReportTargetAccessible(
     if (!club || !club.is_active) throw reportNotFound("club");
     return requireVisible([club.creator_profile_id]);
   }
+  if (targetKind === "event" || targetKind === "challenge") {
+    const plan = await readOne<{ club_id: string; created_by: string; is_active: boolean }>(targetKind === "event" ? "club_events" : "challenges", "id, club_id, created_by, is_active");
+    const club = plan?.is_active ? await readOne<{ creator_profile_id: string; is_active: boolean }>("clubs", "id, creator_profile_id, is_active", plan.club_id) : null;
+    if (!plan || !club?.is_active) throw reportNotFound(targetKind);
+    if (targetKind === "event") {
+      const { data, error } = await admin.schema("social").from("club_members").select("profile_id").eq("club_id", plan.club_id).eq("profile_id", reporterProfileId).maybeSingle();
+      if (error) throw unavail("Could not verify report target.");
+      // Only the members of a club see its events.
+      if (!data) throw reportNotFound("event");
+    }
+    return requireVisible([...new Set([plan.created_by, club.creator_profile_id])]);
+  }
   const msg = await readOne<{ conversation_id: string; sender_profile_id: string }>("messages", "id, conversation_id, sender_profile_id");
   if (!msg || blockedIds.has(msg.sender_profile_id)) throw reportNotFound("message");
   const { data: memberData, error: memErr } = await admin.schema("social").from("conversation_members").select("profile_id")
@@ -168,7 +181,9 @@ export async function submitModerationReport(
     }
     throw unavail("Could not submit safety report.");
   }
-  return finish(inserted as ReportRow, false);
+  const made = inserted as ReportRow;
+  await keepReportedText(admin, { ...input, id: made.id, at: made.created_at });
+  return finish(made, false);
 }
 export async function listMyModerationReports(admin: SupabaseClient, reporterProfileId: string): Promise<ModerationReportView[]> {
   const { data, error } = await admin.schema("social").from("moderation_reports").select(REPORT_COLS)
