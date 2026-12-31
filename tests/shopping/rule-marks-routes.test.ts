@@ -370,7 +370,8 @@ describe("food-recalls cron, refreshFoodRecalls, GET /api/shopping/recalls, and 
     const part = await callApi();
     expect([part.status, await part.json()]).toEqual([503, expect.objectContaining({ error: "recalls_unavailable" })]);
     mocks.getPeriod.mockRejectedValueOnce(new HttpError(404, "not_found", "No such list."));
-    expect([(await callApi()).status, (await callApi("periodId=not-a-uuid")).status]).toEqual([404, 400]);
+    expect([(await callApi()).status, (await callApi("periodId=not-a-uuid")).status, (await callApi("of=lines")).status]).toEqual([404, 400, 400]);
+    expect(await (await callApi("of=foods")).json()).toEqual({ foods: [] });
     mocks.auth.mockRejectedValueOnce(new HttpError(404, "recipe_pilot_unavailable", "off"));
     expect((await callApi()).status).toBe(404);
     const r = await callApi(); const b = await r.json();
@@ -380,7 +381,8 @@ describe("food-recalls cron, refreshFoodRecalls, GET /api/shopping/recalls, and 
       b.alerts[0].identityKey.includes(REF)]).toEqual(["F-0002-2026", "Class II", true, true]);
     expect(mocks.getPeriod).toHaveBeenCalledWith(expect.anything(), "u1", PERIOD);
     expect(calls.filter((c) => c.table === "shopping_pantry" && c.method === "eq").map((c) => c.args)).toContainEqual(["user_id", "u1"]);
-    expect([calls.find((c) => c.method === "gte")!.args[0], calls.find((c) => c.method === "lte")!.args[0]])
+    const reports = calls.filter((c) => c.table === "food_recalls");
+    expect([reports.find((c) => c.method === "gte")!.args[0], reports.find((c) => c.method === "lte")!.args[0]])
       .toEqual(["report_date", "report_date"]);
     mocks.getPeriod.mockResolvedValueOnce({
       period: { id: PERIOD }, purchaseWindows: [], readComplete: true,

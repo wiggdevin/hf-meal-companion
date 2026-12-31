@@ -23,7 +23,9 @@ vi.mock("@/lib/targets/client", async (orig) => ({
 vi.mock("@/lib/today/water-and-weight", async (orig) => ({
   ...(await orig<typeof import("@/lib/today/water-and-weight")>()), saveMorningWeight: mocks.saveMorningWeight,
 }));
-vi.mock("@/lib/health/weigh-in-client", () => ({ drainWeighIns: mocks.drainWeighIns, saveWeighIn: mocks.saveWeighIn }));
+vi.mock("@/lib/health/weigh-in-client", async (orig) => ({
+  ...(await orig<typeof import("@/lib/health/weigh-in-client")>()), drainWeighIns: mocks.drainWeighIns, saveWeighIn: mocks.saveWeighIn,
+}));
 vi.mock("@/lib/coach/apply-profile", () => ({
   targetBasis: vi.fn(() => "[]"), targetChoices: vi.fn(() => "[]"), targetPredecessorFor: vi.fn(() => undefined), syncProfileSettings: mocks.syncProfileSettings,
 }));
@@ -91,10 +93,10 @@ describe("coach body logging", () => {
   it("converts kg to lb and restores prior weight and target on undo", async () => {
     const token = await weight("weight", { tz: "America/Denver", now: new Date(`${DATE}T12:00:00`) });
     expect(mocks.saveMorningWeight).toHaveBeenCalledWith(DATE, expect.closeTo(128.09, 2), expect.any(Function),
-      { tz: "America/Denver", fetchImpl: undefined, targetDate: DATE, detailed: true, predecessor: undefined });
+      { tz: "America/Denver", fetchImpl: undefined, targetDate: DATE, detailed: true, predecessor: undefined, onReplaced: expect.any(Function) });
     await undoLogWeight(token, { now: new Date("2026-09-20T12:00:00") });
     expect(mocks.updateDay).toHaveBeenCalledWith(DATE, { weightLb: 125 });
-    expect(mocks.saveWeighIn).toHaveBeenCalledWith(DATE, 125, { tz: "America/Denver", fetchImpl: expect.any(Function), account: h });
+    expect(mocks.saveWeighIn).toHaveBeenCalledWith(DATE, 125, { tz: "America/Denver", fetchImpl: expect.any(Function), account: h, over: [expect.closeTo(128.09, 2), 125] });
     expect(mocks.drainWeighIns).toHaveBeenCalledWith(h, { tz: "America/Denver", fetchImpl: undefined });
     expect(mocks.updateDay.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.drainWeighIns.mock.invocationCallOrder[0]);
     expect(mocks.restoreTargetRevisionOnline).toHaveBeenCalledWith(PREV_ID, "2026-09-20", undefined, h);
@@ -164,7 +166,7 @@ describe("coach body logging", () => {
     if (saveRes) mocks.saveWeighIn.mockResolvedValueOnce(saveRes);
     if (pending) mocks.drainWeighIns.mockResolvedValueOnce({ posted: 0, pending });
     await expect(undoLogWeight(await weight(`w-${_l}`, { tz: "UTC", fetchImpl }))).rejects.toThrow(KEPT);
-    if (check === "saveWeighIn") expect(mocks.saveWeighIn).toHaveBeenCalledWith(DATE, 125, { tz: "UTC", fetchImpl: expect.any(Function), account: h });
+    if (check === "saveWeighIn") expect(mocks.saveWeighIn).toHaveBeenCalledWith(DATE, 125, { tz: "UTC", fetchImpl: expect.any(Function), account: h, over: [expect.closeTo(128.09, 2), 125] });
     else if (check === "drainWeighIns") expect(mocks.drainWeighIns).toHaveBeenCalledWith(h, { tz: "UTC", fetchImpl });
     else expect(fetchImpl).not.toHaveBeenCalled();
     expect(mocks.updateDay).not.toHaveBeenCalled();
@@ -177,14 +179,14 @@ describe("coach body logging", () => {
     await undoLogWeight(await weight("weight-new", { tz: "UTC", fetchImpl: okFetch }));
     expect(mocks.updateDay).toHaveBeenCalledWith(DATE, { weightLb: undefined });
     expect(mocks.drainWeighIns).toHaveBeenCalledTimes(1);
-    expect(okFetch).toHaveBeenCalledWith(`/api/health/weigh-in?date=${DATE}`, expect.objectContaining({ method: "DELETE" }));
+    expect(okFetch).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^/api/health/weigh-in\\?date=${DATE}&lb=128\\.08`)), expect.objectContaining({ method: "DELETE" }));
     expect(mocks.updateDay.mock.invocationCallOrder[0]).toBeGreaterThan(okFetch.mock.invocationCallOrder[0]);
     expect(mocks.saveWeighIn).not.toHaveBeenCalled();
 
     mocks.updateDay.mockClear();
     const failFetch = vi.fn(async () => new Response(null, { status: 500 }));
     await expect(undoLogWeight(await weight("weight-del-fail", { tz: "UTC", fetchImpl: failFetch }))).rejects.toThrow(KEPT);
-    expect(failFetch).toHaveBeenCalledWith(`/api/health/weigh-in?date=${DATE}`, expect.objectContaining({ method: "DELETE" }));
+    expect(failFetch).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^/api/health/weigh-in\\?date=${DATE}&lb=128\\.08`)), expect.objectContaining({ method: "DELETE" }));
     expect(mocks.updateDay).not.toHaveBeenCalled();
 
     const switchFetch = vi.fn(async () => new Response(null, { status: 204 }));

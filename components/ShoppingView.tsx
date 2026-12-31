@@ -29,12 +29,13 @@ export type ShoppingViewProps = {
   overrides?: ReadonlyMap<string, Aisle>; onMoveSection?: (name: string, section: Aisle | null) => Promise<void>;
   onStart: () => void; onStore: () => void; onAddFoods: () => void; onReceipt?: () => void; opening?: WeekCardProps["opening"]; onKitchen: (itemId: string) => void;
   onShare?: (lines: ShoppingLine[]) => void; metric?: boolean; actions: ShoppingViewActions;
+  /** Watches the meals. `changed`: it asks something now, in the place of the week's card. */ changes?: ReactNode; changed?: boolean;
 };
 const NO_FOODS: readonly Pick<Food, "name" | "status">[] = [];
 
 /** The whole Shop page: what to do next, and the list. */
 export default function ShoppingView({ period, lines, pantry = [], recalls, foods = NO_FOODS, storeName = null, title,
-  attention, overrides, onMoveSection, onStart, onStore, onAddFoods, onReceipt, opening, onKitchen, onShare, metric, actions }: ShoppingViewProps) {
+  attention, overrides, onMoveSection, onStart, onStore, onAddFoods, onReceipt, opening, onKitchen, onShare, metric, actions, changes, changed = false }: ShoppingViewProps) {
   const today = localToday(), left = lines.filter((l) => !l.checked).length;
   const art = useMemo(() => weekArt(lines.filter((l) => !l.checked && !l.ruleMark).map((l) => l.name), foods), [foods, lines]);
   const pantryCheckAction = (line: ShoppingLine) => {
@@ -43,7 +44,8 @@ export default function ShoppingView({ period, lines, pantry = [], recalls, food
     return match ? () => onKitchen(match.id) : undefined;
   };
   return <div className="jados-shopping flex flex-col gap-4">
-    <WeekCard total={lines.length} left={left} storeName={storeName} art={art} onStart={onStart} onStore={onStore} onAddFoods={onAddFoods} onReceipt={onReceipt} opening={opening} />
+    {changes}
+    {!changed && <WeekCard total={lines.length} left={left} storeName={storeName} art={art} onStart={onStart} onStore={onStore} onAddFoods={onAddFoods} onReceipt={onReceipt} opening={opening} />}
     <ShoppingList primaryCard title={title ?? (period ? shoppingRange(period.startDate, period.endDate) : "This week")} lines={lines}
       recalls={recalls} attention={attention} overrides={overrides} onShare={onShare} metric={metric}
       onMoveSection={onMoveSection ? (l, section) => onMoveSection(l.name, section) : undefined}

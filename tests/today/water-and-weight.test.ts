@@ -94,6 +94,11 @@ describe("water line, morning weight, scrub, and input guards", () => {
     saveStore({ ...loadStore(), days: { "2026-09-18": { date: "2026-09-18", weightLb: 165 } } });
     const back = vi.fn(); await saveMorningWeight("2026-09-17", 170, () => {}, { fetchImpl: okWeight(), writeTargets: back, targetDate: "2026-09-19" });
     expect(back).not.toHaveBeenCalled();
+    // The copy took the right weight over from another phone, and the targets still rest on the wrong one.
+    saveStore({ ...loadStore(), days: { "2026-09-19": { date: "2026-09-19", weightLb: 170 } }, settings: { ...loadStore().settings, activeTargetProfile: { ...r2, inputs: { ...r2.inputs, weightKg: 85, weightSource: "weigh-in" } }, targetHistory: undefined } });
+    const right = vi.fn(async () => ({ revision: rev("000000000002", 3, "2026-09-19", { inputs: { ...r2.inputs, weightKg: 77.111, weightSource: "weigh-in" } }) }));
+    for (let i = 0; i < 2; i += 1) await saveMorningWeight("2026-09-19", 170, () => {}, { fetchImpl: okWeight(), writeTargets: right as never, targetDate: "2026-09-19" });
+    expect(right).toHaveBeenCalledTimes(1);
     resetProfile(); const reqId = "00000000-0000-4000-8000-000000000099";
     expect(await saveMorningWeight("2026-09-19", 170, () => {}, { detailed: true, fetchImpl: okWeight(),
       writeTargets: vi.fn(async () => { throw new TargetRevisionQueuedError(reqId); }), targetDate: "2026-09-19" }))

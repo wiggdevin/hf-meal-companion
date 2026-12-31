@@ -88,6 +88,11 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         save after that. Other people see your listing once it is approved.
         A chef does not see who asked for their contact or who reported a problem.
       </p>
+      <p className={CAPTION}>
+        If you join Community, other members see your profile and what you post. When someone reports one of them, the app keeps
+        its text as it was at that moment, for the people who act on reports. It keeps that text until they find nothing wrong
+        with it, or until you delete your account.
+      </p>
     </Section>
     <Section title="Health information">
       <ul className={LIST}>{HEALTH_ITEMS.map((item) => <li key={item}>{item}</li>)}</ul>
@@ -98,6 +103,10 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         <li key={p.name} className="flex flex-col gap-1">
           <span className="text-body font-medium text-charcoal">{p.name}</span><span className={CAPTION}>{p.what}</span>
         </li>)}</ul>
+      <p className={CAPTION}>
+        If you turn on a calendar address in Settings, the company behind your calendar and anyone who has the address can read
+        when your meals and planned workouts are. They see names only if you allow it.
+      </p>
     </Section>
     <Section title="Download your data">
       <p className={BODY}>

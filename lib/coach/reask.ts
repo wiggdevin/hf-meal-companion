@@ -66,6 +66,9 @@ export function reaskMessage(failures: readonly ReaskFailure[], offerEats: reado
   return [...parts, REASK_TAIL].join(" ");
 }
 
+export const OTHERS_NOT_DONE = "Your other changes to your log, plan, lists or profile are not done, so ask me for those again.";
+/** Beside a change that is done. "Ask me again" would do it two times. */
+export const REST_INCOMPLETE = "I couldn’t finish checking the rest of my answer against your food rules. Ask me for that part again.";
 /** What did not pass, for logs that wait for a tap: every name, because their tap can depend on it. It offers no other food, and says what else of the message is not done. */
 export function waitingLogMessage(failures: readonly ReaskFailure[], logs: number, others: boolean): string {
   const { blocked, unchecked, incomplete } = sorted(failures);
@@ -73,7 +76,7 @@ export function waitingLogMessage(failures: readonly ReaskFailure[], logs: numbe
     ...(unchecked.length ? [`I couldn’t check ${listOf(unchecked)} against your food rules.`] : []),
     ...(incomplete || (!blocked.length && !unchecked.length) ? ["I couldn’t finish checking my answer against your food rules."] : []),
     `${logs === 1 ? "The log waits" : "The logs wait"} for you, and I left out the rest of my answer.`,
-    ...(others ? ["Your other changes to your log, plan, lists or profile are not done, so ask me for those again."] : [])].join(" ");
+    ...(others ? [OTHERS_NOT_DONE] : [])].join(" ");
 }
 
 export const isReask = (text: string): boolean =>

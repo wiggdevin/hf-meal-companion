@@ -5,7 +5,7 @@ import { dateInZone } from "@/lib/zoned-time";
 
 export { distanceMeters };
 export const MAX_TRACK_BYTES = 2 * 1024 * 1024;
-const [MAX_POINTS, MAX_SEGMENTS] = [10_000, 128];
+export const [MAX_POINTS, MAX_SEGMENTS] = [10_000, 128];
 const id = z.uuid().transform((s) => s.toLowerCase());
 const instant = z.iso.datetime({ offset: true }).max(40)
   .refine((s) => /(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.test(s))
@@ -52,6 +52,31 @@ export function trackSummary(track: Track, workoutId: string): TrackSummary {
   }
   const { version, source, id, sport, start, end, tz } = track;
   return { version, source, id, sport, start, end, tz, workoutId, distanceM: Math.round(distance), pointCount, segmentCount: track.segments.length };
+}
+
+/** Time on the way. A gap is what lies between two segments: a pause, for which the route has no points. Its time counts nowhere, and
+ *  neither does the line across it (`trackSummary`). Two points far apart in one segment are no gap: their time and their distance count. */
+export const movingMs = (segments: Track["segments"]): number =>
+  segments.reduce((sum, s) => sum + Date.parse(s.at(-1)!.at) - Date.parse(s[0].at), 0);
+
+export type Split = { metres: number; ms: number; /** The last one, where it ends before its mark. */ partial: boolean };
+/** The time on the way of every `every` metres. A mark between two points is passed when the distance says so. Only for a route that has a
+ *  pace: one that jumps around the world would have millions of them. */
+export function trackSplits(segments: Track["segments"], every: number): Split[] {
+  const splits: Split[] = [];
+  let [metres, ms] = [0, 0];
+  for (const segment of segments) for (let i = 1; i < segment.length; i++) {
+    const length = distanceMeters(segment[i - 1], segment[i]), time = Date.parse(segment[i].at) - Date.parse(segment[i - 1].at);
+    let left = length;
+    for (let need = every - metres; left > need; need = every) {
+      splits.push({ metres: every, ms: ms + time * need / length, partial: false });
+      [metres, ms, left] = [0, 0, left - need];
+    }
+    metres += left; ms += length > 0 ? time * left / length : time;
+  }
+  // A part that two decimals show as nothing is none, and one that they show as a whole is whole.
+  if (metres >= every * 0.005) splits.push({ metres, ms, partial: metres < every * 0.995 });
+  return splits;
 }
 
 export function exampleTrack(): Track {

@@ -12,6 +12,7 @@ import type { CaptureItem, CaptureItems, CapturePurpose, LabelNutrients } from "
 import { capState, hardCap, softCap, type CapState } from "@/lib/ai/spend";
 import { isMethodEnabled } from "@/lib/capture/flags";
 import { withoutCutWords } from "@/lib/capture/photo-names";
+import { doubtDraft } from "@/lib/capture/unchecked";
 import { pickCandidate, topAlternatives, type ScoredHit } from "@/lib/capture/grounding";
 import { allergenTagsFromIngredients, buildDraft, type GroundedItem } from "@/lib/capture/propose";
 import { gramsFor, matchPortion, parseAmount, type CapturePortion } from "@/lib/capture/quantity";
@@ -31,7 +32,7 @@ import { normalizeFoodName } from "@/lib/policy/profiles/food-preference-rule";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
-import { claimUnderRules, releaseClaim, storeDraft, type ClaimKey } from "@/lib/server/capture-claim";
+import { claimOrReopen, releaseClaim, storeDraft, type ClaimKey, type KeptDraft } from "@/lib/server/capture-claim";
 import { adviseDraftFoodRoles } from "@/lib/server/food-role-advice";
 import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
 import { searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
@@ -39,12 +40,13 @@ import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { judgeFood, readVerdictProfile, type VerdictProfile } from "@/lib/server/policy-profile";
 import { mintCatalogFoodRef } from "@/lib/server/query-helpers";
-import { readRulesToken } from "@/lib/server/rules-clock";
+import { sameFacts, verdictStamp, type VerdictStamp } from "@/lib/server/rules-clock";
 
 export const MAX_CAPTURE_PHOTO_BYTES = 2.5 * 1024 * 1024;
 export class DuplicateRequest extends HttpError {
-  constructor(public aiCallId: string | null = null) {
-    super(409, "duplicate_request", "That capture is already open. Check the draft you have.");
+  /** `entryId`: the meal this input was saved as, for "I had it again". */
+  constructor(public aiCallId: string | null = null, public entryId?: string) {
+    super(409, "duplicate_request", entryId ? "You logged this a few minutes ago." : "That capture is already open. Check the draft you have.");
   }
 }
 export type CaptureDeps = {
@@ -296,9 +298,6 @@ const unproven = (r: GroundResult): GroundResult => {
     grounded: { ...r.grounded, alternatives: r.grounded.alternatives.map((a) => (a.policy ? { ...a, policy: held(a.policy) } : a)) } };
 };
 
-const rulesVersionOf = (client: SupabaseClient, userId: string): Promise<number | null> =>
-  readRulesToken(client, userId).then((token) => token.rulesVersion, () => null);
-
 export async function proposeDraft(
   client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps = {},
 ): Promise<ProposeResponse> {
@@ -312,16 +311,16 @@ export async function proposeDraft(
   const inputHash = inputHashFor(payload.parts, payload.media);
   const capsRead = readCaps(admin, userId); capsRead.catch(() => undefined);
   const key: ClaimKey = { userId, purpose, inputHash };
-  // Read before the rules themselves, so a change in between makes the kept draft old.
-  const rules = rulesVersionOf(client, userId);
-  const claim = await claimUnderRules(admin, key, rules);
-  if (claim.kind === "ready") return claim.draft;
-  if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
+  const stamp = verdictStamp(client, userId);
+  const claim = await claimOrReopen(client, admin, key, stamp.then((s) => s?.rulesVersion ?? null), req.again);
+  if (claim.kind === "ready") return draftOfToday(client, userId, req.method, deps, purpose, claim, stamp);
+  if (claim.kind === "saved") throw new DuplicateRequest(null, claim.entryId);
+  if (claim.kind === "running") throw new DuplicateRequest();
   const claimId = claim.kind === "claimed" ? claim.claimId : null;
   try {
-    const { response, rulesVersion } = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead, rules });
+    const { response, judgedUnder, read } = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead, stamp });
     // A draft that never settled says not verified. It keeps the first version read, so a repeat cannot open a second one.
-    if (claimId) await storeDraft(admin, key, claimId, response, rulesVersion);
+    if (claimId) await storeDraft(admin, key, claimId, response, judgedUnder, read);
     return response;
   } catch (error) { if (claimId) await releaseClaim(admin, key, claimId); throw error; }
 }
@@ -329,8 +328,8 @@ export async function proposeDraft(
 async function proposeClaimed(
   client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps,
   c: { purpose: CapturePurpose; media: Media | null; text: string | undefined;
-    payload: ReturnType<typeof capturePayload>; inputHash: string; capsRead: Promise<CapRead>; rules: Promise<number | null> },
-): Promise<{ response: ProposeResponse; rulesVersion: number | null }> {
+    payload: ReturnType<typeof capturePayload>; inputHash: string; capsRead: Promise<CapRead>; stamp: Promise<VerdictStamp | null> },
+): Promise<Judged & { read: ModelRead }> {
   const { purpose, media, text, payload, inputHash } = c;
   const caps = await c.capsRead;
   if (caps.state === "blocked") {
@@ -347,10 +346,40 @@ async function proposeClaimed(
     : { userId, admin, openRouter: openRouterPayload, inputHash };
   const modelStarted = Date.now();
   const output = await (deps.runCapture ?? runCaptureImpl)(payload, captureCtx);
-  const modelMs = Date.now() - modelStarted;
-  const label = purpose === "labelToNutrients" ? (output as LabelNutrients) : null;
-  if (label?.labelReadable === false) throw new HttpError(422, "schema_invalid", "The model returned a shape we do not accept.");
-  const read: CaptureItems = !label ? output as CaptureItems : {
+  const modelMs = Date.now() - modelStarted, read = output as ModelRead, path = mediaPathOf(req);
+  if ((read as Partial<LabelNutrients>).labelReadable === false) throw new HttpError(422, "schema_invalid", "The model returned a shape we do not accept.");
+  return { read, ...await judgeRead(client, userId, req.method, deps, {
+    purpose, read, stamp: c.stamp, draftId: path ? (draftIdFromPath(path) ?? randomUUID()) : randomUUID(), modelMs,
+    spend: { usedToday: caps.usedToday, softCap: caps.soft },
+    notes: caps.state === "warn" ? ["You’ve logged a lot today. A few more and quick logging pauses until tomorrow; you can still add foods by hand."] : [],
+  }) };
+}
+
+type ModelRead = CaptureItems | LabelNutrients;
+type Judged = { response: ProposeResponse; judgedUnder: VerdictStamp | null };
+
+/** A kept draft whose food evidence or code moved on is judged again from what the model read. It stays the same draft, so one
+ *  meal cannot be saved twice. What cannot be judged again is not verified. */
+async function draftOfToday(
+  client: SupabaseClient, userId: string, method: ProposeRequest["method"], deps: CaptureDeps, purpose: CapturePurpose,
+  { draft, facts, read }: KeptDraft, stamp: Promise<VerdictStamp | null>,
+): Promise<ProposeResponse> {
+  const now = await stamp;
+  if (now && sameFacts(facts, now)) return draft;
+  if (!read) return doubtDraft(draft);
+  try {
+    const { response } = await judgeRead(client, userId, method, deps, { purpose, read: read as ModelRead, stamp,
+      draftId: draft.draftId, spend: draft.spend, notes: [], modelMs: draft.timings?.model ?? 0, kept: true });
+    return { ...response, notes: draft.notes };
+  } catch (error) { console.error("kept draft could not be judged again", { userId, error }); return doubtDraft(draft); }
+}
+
+async function judgeRead(
+  client: SupabaseClient, userId: string, method: ProposeRequest["method"], deps: CaptureDeps,
+  c: Pick<ProposeResponse, "draftId" | "spend" | "notes"> & { purpose: CapturePurpose; read: ModelRead; stamp: Promise<VerdictStamp | null>; modelMs: number; kept?: true },
+): Promise<Judged> {
+  const { purpose } = c, label = purpose === "labelToNutrients" ? (c.read as LabelNutrients) : null;
+  const read: CaptureItems = !label ? c.read as CaptureItems : {
     items: [{ label: label.name, grams: label.servingGrams, qty: 1, unit: "whole", confidence: 0.9, ...(label.brand ? { brand: label.brand } : {}) }],
     notes: [],
   };
@@ -360,27 +389,27 @@ async function proposeClaimed(
   const judge = async () => {
     const profile = await readVerdictProfile(client, userId);
     return { profile, results: await Promise.all(parsed.items.map((item) =>
-      groundItem(client, userId, item, label, profile, searchFoods).catch((e: unknown) => ungroundable(item, e)))) };
+      groundItem(client, userId, item, label, profile, searchFoods).catch((e: unknown) => {
+        if (c.kept) throw e; // the kept draft still has its match
+        return ungroundable(item, e);
+      }))) };
   };
-  let judged = await judge(), rulesVersion = await c.rules, settled = false;
+  let judged = await judge(), stamp = await c.stamp, settled = false;
   // A rule saved while the foods were judged: judge them again under it. The number of turns is only a stop.
   for (let turn = 0; ; turn += 1) {
-    const now = await rulesVersionOf(client, userId);
-    if (now === rulesVersion) { settled = now !== null; break; }
+    const now = await verdictStamp(client, userId);
+    if (now?.rulesVersion === stamp?.rulesVersion) { settled = now !== null; break; }
     if (turn === 3) break;
-    rulesVersion = now; judged = await judge();
+    stamp = now; judged = await judge();
   }
   const { profile } = judged, results = settled ? judged.results : judged.results.map(unproven);
   const groundMs = Date.now() - groundStarted;
-  const path = mediaPathOf(req);
   const labelFood = labelFoodOf(label, profile, results[0]?.storedEvidence,
     results[0]?.checkedAllergens, results[0]?.allergenTags, results[0]?.ingredientsUnread === true);
   const { deterministicSanity } = await import("@/lib/log/sanity");
   const draft = buildDraft(parsed, results.map((r) => r.grounded), results.map((r) => r.verdict), {
-    draftId: path ? (draftIdFromPath(path) ?? randomUUID()) : randomUUID(),
-    method: req.method, spend: { usedToday: caps.usedToday, softCap: caps.soft },
-    notes: caps.state === "warn" ? ["You’ve logged a lot today. A few more and quick logging pauses until tomorrow; you can still add foods by hand."] : [],
-    timings: { model: modelMs, ground: groundMs }, ...(labelFood ? { labelFood } : {}),
+    draftId: c.draftId, method, spend: c.spend, notes: c.notes,
+    timings: { model: c.modelMs, ground: groundMs }, ...(labelFood ? { labelFood } : {}),
   }, deterministicSanity);
   const advice = await (deps.adviseRoles ?? ((ids) => adviseDraftFoodRoles(client, userId, ids)))(
     draft.items.map((item) => item.foodRefId)).catch(() => new Map<string, MealComponentRoleAdvice>());
@@ -388,5 +417,5 @@ async function proposeClaimed(
     const roleAdvice = item.foodRefId ? advice.get(item.foodRefId) : undefined;
     return roleAdvice ? { ...item, roleAdvice } : item;
   });
-  return { response: { ...draft, items, provenance: byModel(purpose) }, rulesVersion: settled ? rulesVersion : await c.rules };
+  return { response: { ...draft, items, provenance: byModel(purpose) }, judgedUnder: settled ? stamp : await c.stamp };
 }

@@ -10,7 +10,8 @@ const LISTS: Record<FoodListName, { name: string; does: string; alone: string }>
   // "My favorite!" is what they say to an idea, and "my favorites" can be the answer to a question of the coach.
   eats: { name: `(?:favou?red|favou?rites|favou?rite(?= (?:list|${FOODS}))|eats)(?: ${FOODS})?`, does: "(?:favou?r(?:ing|ed)?|marked? as (?:a )?favou?rites?)", alone: "(?:favou?red|favou?rites?|eats) lists?" },
 };
-const HELLO = `^(?:(?:hey|hi|hello|good (?:morning|afternoon|evening)|thanks|thank you|ok|okay|please|pls|and|so|coach|${ASSISTANT_NAME}|(?:can|could|would|will) (?:you|u|i)|i (?:want|would like|'d like) to|i'd like to|do you know|let me|remind me)[\\s,.!]+)*`;
+/** What can stand before the question. */
+export const HELLO = `^(?:(?:hey|hi|hello|good (?:morning|afternoon|evening)|thanks|thank you|ok|okay|please|pls|and|so|coach|${ASSISTANT_NAME}|(?:can|could|would|will) (?:you|u|i)|i (?:want|would like|'d like) to|i'd like to|do you know|let me|remind me)[\\s,.!]+)*`;
 const END = `(?:[\\s,.!?]+(?:lists?|now|right now|currently|at the moment|again|please|pls|so far|these days|thanks|thank you|coach|${ASSISTANT_NAME}|out loud|to me))*[^\\p{L}\\p{N}]*$`;
 const SHOW = "(?:show|list|read|give|see|view|tell|open|check)(?: me)?(?: out)?(?: what(?:'?s| is| are))?(?: all)?(?: of)?";
 const THERE = "(?:do i have|have i (?:put|got)|did i put|are(?: there)?|is(?: there)?)";

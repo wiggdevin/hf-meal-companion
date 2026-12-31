@@ -7,7 +7,7 @@ import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { localToday } from "@/lib/shopping/labels";
 import { fdaRecordLink, identityKey } from "@/lib/shopping/recall-alerts";
 import type { PantryItem, ShoppingLine } from "@/lib/shopping/types";
-import { bindReady, btn, clickBtn, dlg, fBtn, jsonRes, mkLine, mkPantry, mkPeriod, mkPlanLine, mkStore } from "../shopping/_s3_ui";
+import { bindReady, btn, clickBtn, dlg, fBtn, jsonRes, mkLine, mkPantry, mkPeriod, mkPlanLine, mkStore, mkWindow } from "../shopping/_s3_ui";
 import { identity } from "../shopping/fixture";
 
 const api = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ vi.mock("@/lib/shopping-client", async (orig) => ({
 vi.mock("@/lib/shopping/stores-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/shopping/stores-client")>()), loadStores: api.stores,
 }));
-vi.mock("@/lib/shopping/week/load", () => ({ WEEK_DAYS_MAX: 14, readWeek: api.week }));
+vi.mock("@/lib/shopping/week/load", () => ({ WEEK_DAYS_MAX: 14, readWeek: api.week, stampNow: api.week }));
 import ShopView from "@/app/shop/ShopView";
 
 const today = localToday(), WEEK = mkPeriod("p1", addDays(today, -1), addDays(today, 5), "Big shop");
@@ -138,5 +138,20 @@ describe("your kitchen", () => {
     expect(screen.getByText("A food in your kitchen has a recall report.")).toBeTruthy(); clickBtn("See it");
     const sheet = await screen.findByRole("dialog", { name: "Your kitchen" });
     expect(await within(sheet).findByText("Recall report")).toBeTruthy();
+  });
+  it("names a product they ate above the list, unless a row on the page shows its report", async () => {
+    const ate = { id: identityKey(eggs).split("|")[0], name: "Farm eggs", ateOn: today, alerts: [{ ...alert("line", "eggs"), kind: "food" }] };
+    vi.stubGlobal("fetch", vi.fn((url: string) => (String(url).startsWith("/api/shopping/recalls")
+      ? Promise.resolve(jsonRes(String(url).includes("of=foods") ? { foods: [ate] } : { periodId: "p1", alerts: [alert("line", "eggs")] })) : new Promise(() => {}))));
+    const MONTH = mkPeriod("p1", today, addDays(today, 30), "Month"), from = async (start: string) => {
+      list([EGGS, LINES[1]]); api.periods.mockResolvedValue([MONTH]);
+      api.period.mockResolvedValue({ period: MONTH, lines: [EGGS, LINES[1]], purchaseWindows: [mkWindow("w1", start, addDays(start, 6), { lineId: "eggs", buyGrams: 100 })], readComplete: true });
+      await openPage();
+    };
+    await from(today); expect(await within(screen.getByRole("region", { name: "Shopping list" })).findByText("Recall report")).toBeTruthy();
+    expect(screen.queryByText("Farm eggs")).toBeNull(); cleanup();
+    // The eggs are for the next week of this list, so no row says it.
+    await from(addDays(today, 7)); expect(await screen.findByText("Farm eggs")).toBeTruthy();
+    clickBtn("Got it"); await waitFor(() => expect(document.activeElement?.closest("[data-primary-card=week]")).not.toBeNull());
   });
 });

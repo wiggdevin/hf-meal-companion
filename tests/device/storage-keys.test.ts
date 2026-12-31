@@ -20,7 +20,7 @@ const STORAGE_FILES = [
   "lib/health/capability.ts", "lib/log/held-log-intent.ts", "lib/profile/onboarding-state.ts", "lib/recipes/session-checks.ts",
   "lib/sync/idb.ts", "lib/training/tab-lock.ts", "components/AuthGate.tsx", "components/DayNutrients.tsx",
   "components/InstallPrompt.tsx", "components/InstallPromptCapture.tsx", "components/RecipeResults.tsx",
-  "components/ShoppingRoot.tsx", "lib/shopping/week/places.ts", "lib/shopping/legacy-store-picks.ts",
+  "components/ShoppingRoot.tsx", "lib/shopping/recall-client.ts", "lib/shopping/week/memory.ts", "lib/shopping/week/places.ts", "lib/shopping/legacy-store-picks.ts",
   "lib/shopping/pantry-levels.ts", "components/coach/RoleConfirm.tsx", "components/coach/coach-resume.ts",
   "components/coach/taste-chips-storage.ts", "components/coach/MemoryLine.tsx", "components/Onboarding/v2/draft-store.ts", "components/today/care/sound.ts",
 ];

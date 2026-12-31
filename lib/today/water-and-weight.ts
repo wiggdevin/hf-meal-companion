@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AccountChanged, accountFetch, accountHandle, currentAccountOrNull, isCurrent, rethrowAccountChanged } from "@/lib/device/account";
 import { bodyMassSource, pillWeightLb } from "@/lib/health/daily";
 import { lbToKg } from "@/lib/health/units";
-import { saveWeighIn, type WeighInOptions } from "@/lib/health/weigh-in-client";
+import { isWeightChanged, saveWeighIn, WEIGHT_CHANGED, type WeighInOptions } from "@/lib/health/weigh-in-client";
 import { readCachedDaily } from "@/lib/health-client";
 import { isOwnTarget, targetSourceFor } from "@/lib/profile/derive";
 import { isProfileComplete } from "@/lib/profile/energy";
@@ -96,7 +96,9 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
   const store = loadStore();
   const prevRevId = store.settings.activeTargetProfile?.id ?? null;
   const effectiveKg = latestWeighInKg(targetDate, store.settings);
-  if (opts.skipTargets || !isProfileComplete(store.settings) || (beforeEffectiveKg !== null && effectiveKg === beforeEffectiveKg)) {
+  // The weight can be right already, taken over from another phone, while the targets still rest on the wrong one.
+  const made = targetRevisionOn(store.settings, targetDate)?.inputs, stale = made?.weightSource === "weigh-in" && effectiveKg === lbToKg(lb) && Math.abs(made.weightKg - effectiveKg) >= 0.001;
+  if (opts.skipTargets || !isProfileComplete(store.settings) || (beforeEffectiveKg !== null && effectiveKg === beforeEffectiveKg && !stale)) {
     return opts.detailed ? { ok: true, previousTargetRevisionId: null } : null; // No revision was written, so Undo has none to put back.
   }
   const inForce = targetRevisionOn(store.settings, targetDate), own = !!inForce && isOwnTarget(inForce);
@@ -127,10 +129,12 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
 }
 
 export type DeleteMorningWeightResult = { ok: true } | { ok: false; reason: string };
-export async function deleteMorningWeight(viewedDate: string, opts: Pick<WeighInOptions, "fetchImpl" | "account"> = {}): Promise<DeleteMorningWeightResult> {
-  const reason = "Weight kept — log the right weight to replace it";
+/** With `lb`, only that weight goes: a newer one from another phone stays. */
+export async function deleteMorningWeight(viewedDate: string, opts: Pick<WeighInOptions, "fetchImpl" | "account"> & { lb?: number } = {}): Promise<DeleteMorningWeightResult> {
+  const reason = "Weight kept — log the right weight to replace it", h = opts.account ?? accountHandle();
   try {
-    const res = await accountFetch(opts.account ?? accountHandle(), `/api/health/weigh-in?date=${encodeURIComponent(viewedDate)}`, { method: "DELETE" }, { budget: "commit", fetchImpl: opts.fetchImpl });
+    const res = await accountFetch(h, `/api/health/weigh-in?date=${encodeURIComponent(viewedDate)}${opts.lb === undefined ? "" : `&lb=${opts.lb}`}`, { method: "DELETE" }, { budget: "commit", fetchImpl: opts.fetchImpl });
+    if (await isWeightChanged(h, res)) return { ok: false, reason: WEIGHT_CHANGED };
     return res.ok || res.status === 404 ? { ok: true } : { ok: false, reason };
   } catch (e) { rethrowAccountChanged(e); return { ok: false, reason }; }
 }

@@ -134,13 +134,15 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
     start: (kind: SessionKind, tz: string, title: string | null) =>
       starts(() => client.startTrainingSession(h, { kind, origin: "web", tz, title, startedAt: new Date().toISOString() }, opts())),
     /** `planDate` is the date of the program it is the workout of. */
-    startRoutine: (tz: string, title: string, exercises: readonly string[], bodyweight = false, planDate: string | null = null) => {
+    /** `made` is told when this session was started, and not when another one was in the way. */
+    startRoutine: (tz: string, title: string, exercises: readonly string[], bodyweight = false, planDate: string | null = null, made?: () => void) => {
       const startedAt = new Date().toISOString();
       const sets = exercises.map((exercise) => ({ type: "set_add" as const, at: startedAt, setId: crypto.randomUUID(),
         exercise, ...(bodyweight ? { fields: { bodyweight: true } } : {}) }));
       return starts(async () => {
         const { session } = await client.startTrainingSession(h, { kind: "lift", origin: "web", tz, title, startedAt }, opts(), () => sets);
         if (planDate !== null) keepPlanDate(h, session.id, planDate);
+        made?.();
       });
     },
     /** `made` hears the new session's id; it is saved only when no refusal comes back. */

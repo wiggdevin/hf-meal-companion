@@ -98,9 +98,24 @@ it("asks before it calls an event off, and then says so", async () => {
   expect(focused()).toBe(list);
 });
 
+it("gives the keyboard to the list in the same moment as the answer shows", async () => {
+  const mine = { ...RUN, mine: true, going: true, canCancel: true };
+  open([mine], [() => Response.json({ event: { ...mine, cancelled: true, canCancel: false } })]);
+  const list = section().querySelector("[tabindex='-1']");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel event: Easy run" }));
+  // Runs right after each change of the page, before anything that waits for a later moment.
+  let first: Element | null | undefined;
+  const watch = new MutationObserver(() => { if (first === undefined && screen.queryByText("Cancelled")) first = document.activeElement; });
+  watch.observe(document.body, { childList: true, subtree: true });
+  fireEvent.click(screen.getByRole("button", { name: "Yes, cancel it" }));
+  await screen.findByText("Cancelled");
+  watch.disconnect();
+  expect(first).toBe(list);
+});
+
 it("closes the question when the event is off by now, and leaves the keyboard where the person has moved on to", () => {
   const mine = { ...RUN, mine: true, going: true, canCancel: true }, off = { ...mine, cancelled: true, canCancel: false };
-  const props = { clubId: "c", busy: false, error: null, onErrorSeen: vi.fn(), onCreate: vi.fn(), onGo: vi.fn(), onCancel: vi.fn() };
+  const props = { clubId: "c", busy: false, error: null, onErrorSeen: vi.fn(), onCreate: vi.fn(), onGo: vi.fn(), onCancel: vi.fn(), onReport: vi.fn() };
   const { rerender } = render(<ClubEvents {...props} events={[mine]} />);
   const ask = () => fireEvent.click(screen.getByRole("button", { name: "Cancel event: Easy run" }));
   ask();

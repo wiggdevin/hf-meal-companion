@@ -66,7 +66,7 @@ describe("Settings › Cuisines and country", () => {
     await waitFor(() => expect(place.savePlaceSetting).toHaveBeenLastCalledWith({ countryCode: "US" }));
     fireEvent.change(country, { target: { value: "" } });
     await waitFor(() => expect(place.savePlaceSetting).toHaveBeenLastCalledWith({ countryCode: null }));
-    expect(screen.getByText(/only the United States will change your food ideas/)).toBeTruthy();
+    expect(screen.getByText(/what people in the United States often eat, unless you choose another country/)).toBeTruthy();
   });
   it("shows a cuisine added on another device after its edit settles and keeps it on the next tap", async () => {
     const { rerender } = renderSection({ cuisines: ["korean"] });

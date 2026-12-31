@@ -9,6 +9,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import type { Workout } from "@/lib/health/workouts";
 import { loggedOnly } from "@/lib/training/logged";
 import { PROGRAM_LIBRARY, type ProgramTemplate } from "@/lib/training/program-library";
+import type { SessionKind } from "@/lib/training/schema";
 import { exerciseKey } from "@/lib/training/shared";
 import { finishedSessions } from "@/lib/training/trained";
 import ActivityShares from "../ActivityShares";
@@ -43,12 +44,12 @@ function ByExercise({ view }: { view: TrainingView }) {
 /** Everything that is not this week's plan, behind one row. */
 export default function MoreTraining({ h, store, view, workouts, tz, runningId, startLift, problem, onStart, onLog, onProgram, onHelp, onOpenSession }: {
   h: AccountHandle; store: TrainingStore; view: TrainingView; /** The workout log, null while nothing of it is known. */ workouts: readonly Workout[] | null; tz: string; /** The template of the program that runs. */ runningId: string | null; startLift: Ref<HTMLButtonElement>; /** Why a start from here did nothing. */ problem: ReactNode;
-  /** With the button that was pressed. */ onStart: (kind: "lift" | "ride", from: Element) => void; onLog: (kind: DistanceKind, from: Element) => void; onProgram: (t: ProgramTemplate) => void; onHelp: () => void; onOpenSession: (id: string) => void;
+  /** With the button that was pressed. */ onStart: (kind: SessionKind, from: Element) => void; onLog: (kind: DistanceKind, from: Element) => void; onProgram: (t: ProgramTemplate) => void; onHelp: () => void; onOpenSession: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false), logged = useMemo(() => loggedOnly(workouts ?? [], finishedSessions(view.sessions ?? [], view.recent)), [workouts, view.sessions, view.recent]);
   return <Disclosure title="More" variant="row" divider open={open} onOpenChange={setOpen} bodyClassName="flex flex-col pb-3">
     <Stack><BtnRow>
-      <Button ref={startLift} onClick={(e) => onStart("lift", e.currentTarget)}>Start lift</Button><Button onClick={(e) => onStart("ride", e.currentTarget)}>Start ride</Button>
+      <Button ref={startLift} onClick={(e) => onStart("lift", e.currentTarget)}>Start lift</Button><Button onClick={(e) => onStart("run", e.currentTarget)}>Start run</Button><Button onClick={(e) => onStart("ride", e.currentTarget)}>Start ride</Button>
       <Button onClick={(e) => onLog("run", e.currentTarget)}>Log run</Button><Button onClick={(e) => onLog("ride", e.currentTarget)}>Log ride</Button></BtnRow>{problem}<RideHint /></Stack>
     <div className="mt-4 flex flex-col">
       <Row title="Programs">{() => <>
@@ -58,7 +59,7 @@ export default function MoreTraining({ h, store, view, workouts, tz, runningId, 
       <Routines store={store} tz={tz} shown={open} />
       <Row title="Runs and rides">{() => <><EndurancePlan store={store} tz={tz} /><PrivateTracks h={h} /><ActivityShares h={h} /></>}</Row>
       <Row title="History">{() => <><TrainingInsights view={view} logged={logged} unit={preferredDistance(h)} /><ByExercise view={view} />
-        <RecentSessions view={view} logged={logged} onOpen={onOpenSession} onRetry={() => { void store.sync(true); }} /><NutritionReview h={h} /></>}</Row>
+        <RecentSessions view={view} logged={logged} unit={preferredDistance(h)} onOpen={onOpenSession} onRetry={() => { void store.sync(true); }} /><NutritionReview h={h} /></>}</Row>
       <div className="border-t border-hairline pt-1"><CoachingRow h={h} /></div></div>
   </Disclosure>;
 }
