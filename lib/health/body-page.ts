@@ -6,6 +6,8 @@ import { useBodyProfile, type BodyProfileRead } from "@/lib/body-profile-client"
 import { chartDays, TDEE_WINDOW_DAYS } from "@/lib/body-window";
 import { fetchExpenditure, fetchProposals, fetchTargets, type Fresh } from "@/lib/estimator-client";
 import { fetchDaily } from "@/lib/health-client";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
+import { withPhoneWeights } from "@/lib/health/daily";
 import type { DailyHealthRow } from "@/lib/health/contract";
 import type { ExpenditureResponse, ProposalSummary } from "@/lib/api-types";
 import { loadStore, saveStore } from "@/lib/store";
@@ -36,6 +38,7 @@ export function useBodyDashboard(today?: string): BodyDashboardData {
   const [pendingProposal, setPendingProposal] = useState<Fresh<ProposalSummary[]> | null>(null);
   const profile = useBodyProfile();
   const dailyRead = useRef(0);
+  const [phoneDays, setPhoneDays] = useState(() => loadStore().days);
 
   const reload = useCallback(async () => {
     const read = ++dailyRead.current;
@@ -49,6 +52,7 @@ export function useBodyDashboard(today?: string): BodyDashboardData {
     if (!h) return;
     let [live, busy, again] = [true, false, false];
     const read = () => {
+      setPhoneDays(loadStore().days); // Before the server answers, and without it.
       if (busy) { again = true; return; }
       busy = true;
       const mine = ++dailyRead.current;
@@ -58,8 +62,8 @@ export function useBodyDashboard(today?: string): BodyDashboardData {
         .finally(() => { busy = false; if (live && again) { again = false; read(); } });
     };
     read();
-    window.addEventListener(SYNCED_EVENT, read);
-    return () => { live = false; window.removeEventListener(SYNCED_EVENT, read); };
+    const events = [SYNCED_EVENT, BODY_CHANGED_EVENT]; events.forEach((n) => window.addEventListener(n, read));
+    return () => { live = false; events.forEach((n) => window.removeEventListener(n, read)); };
   }, [today]);
 
   useEffect(() => {
@@ -94,5 +98,6 @@ export function useBodyDashboard(today?: string): BodyDashboardData {
     window.dispatchEvent(new Event(SYNCED_EVENT));
   }, []);
 
-  return { daily, chart: chartDays(daily?.response?.days ?? []), estimate, estimateStatus, retryEstimate, pendingProposal, profile, reload, onProposalDecided };
+  const chart = chartDays(withPhoneWeights(daily?.response?.days ?? [], phoneDays, today ?? isoDate(0)));
+  return { daily, chart, estimate, estimateStatus, retryEstimate, pendingProposal, profile, reload, onProposalDecided };
 }

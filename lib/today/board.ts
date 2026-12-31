@@ -53,7 +53,7 @@ export function weekSummary(store: Store, viewed: string, today: string, eligibl
     const day = resolveDay(store, date, 0, eligibleIds);
     return {
       date, letter, kcal: Math.round(day.consumed.kcal), partial: dayHasPartialNutrition(day),
-      target: day.targets ? Math.round(day.targets.kcal) : null, status: completionFor(day, today),
+      target: day.targets ? Math.round(day.targets.kcal) : null, status: completionFor(day, today, store.days[date]),
       isToday: date === today, isViewed: date === viewed,
     };
   });

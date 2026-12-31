@@ -4,7 +4,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
-const FORBIDDEN = ["lib/server/", "lib/foods/facets", "lib/coach/suggest-policy"];
+const FORBIDDEN = ["lib/server/", "lib/foods/facets", "lib/coach/suggest-policy", "lib/ai/payloads"];
 const baseOf = (file: string, spec: string) => (spec.startsWith("@/") ? spec.slice(2) : path.join(path.dirname(file), spec));
 
 function moduleSpecifiers(file: string, source: string): string[] {
@@ -45,7 +45,7 @@ const clientModules = (dir: string): string[] => readdirSync(dir, { withFileType
 });
 
 describe("coach client import boundaries", () => {
-  it("keeps every use-client coach module out of server recipe evidence", () => {
+  it("keeps every use-client coach module out of server recipe evidence and the questions for the model", () => {
     const entries = clientModules(path.join(ROOT, "lib/coach"));
     expect(entries).toContain("lib/coach/apply-entries.ts");
     expect(graphFrom("lib/coach/apply-client.ts").seen.size).toBeGreaterThan(10);
