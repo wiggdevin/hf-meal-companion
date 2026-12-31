@@ -92,6 +92,9 @@ create or replace function public.shopping_receipt_remove(p_user_id uuid, p_rece
 declare
   v_lines integer;
 begin
+  -- A save of this receipt that is still running ends first, so that it is found and wiped too.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('receipt:' || p_user_id::text || ':' || p_receipt_id::text, 0));
   update public.user_price_quotes q set deleted_at = now(), food_key = 'removed', name = 'removed',
       store_name = null, chain = null, region = null, basis = 'package', amount = 1, quantity = 1,
       unit = 'g', grams_per_unit = null, average_key = null, average_ratio = null,

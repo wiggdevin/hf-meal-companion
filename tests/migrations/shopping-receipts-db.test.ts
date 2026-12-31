@@ -37,6 +37,11 @@ describe.skipIf(!HAS_PG)("receipts in the price book on Postgres", () => {
     expect(save()).toEqual({ status: "existing", saved: 2, removed: true });
     expect([remove(), pg.must("select max(deleted_at) from public.user_price_quotes"), rows()]).toEqual(["2", first, "2"]);
   });
+  it("waits with a removal until a save of the same receipt has ended: both hold one lock", () => {
+    const locks = (...calls: string[]) => server(`begin; ${calls.map((call) => `do $x$ begin perform ${call.replace(/^select /, "")}; end $x$;`).join(" ")} select 'locks ' || count(*) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid(); commit`).match(/locks (\d+)/)?.[1];
+    const removal = (receipt = R) => `select public.shopping_receipt_remove('${A}', '${receipt}')`;
+    expect([locks(removal()), locks(record(), removal()), locks(record(), removal(B))]).toEqual(["1", "1", "2"]);
+  });
   it("saves all lines or none", () => {
     for (const lines of [[EGGS, { ...OATS, amount: 0 }], [EGGS, { ...OATS, average_ratio: 1 }], [EGGS, { ...OATS, unit: "each" }], [], {}, Array.from({ length: 61 }, () => EGGS)])
       expect(pg.sql(record(A, lines), { role: "service_role" }).ok, JSON.stringify(lines).slice(0, 120)).toBe(false);
