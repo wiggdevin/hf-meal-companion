@@ -28,7 +28,7 @@ export async function readOutFoodLists(turn: OpenTurn): Promise<TurnOutcome | nu
   const lists = await beforeDeadline(() => foodLists(client, userId), turn.replyDeadlineAt)
     .catch((error: unknown) => { console.error("coach food list failed", { error: errMsg(error) }); return null; });
   const content = lists === LATE || lists === null ? "I could not read your food lists just now. Try again, or open your foods." : asked.map((list) => listed(list, lists)).join("\n\n");
-  const blocks = validatedBlocks({ kind: "ui", v: 1, id: newId(), root: { type: "card", children: [{ type: "link", page: "foods" }] } });
+  const blocks = validatedBlocks({ kind: "ui", v: 1, id: newId(), root: { type: "card", children: [{ type: "link", page: asked[0] === "avoid" ? "avoids" : "foods" }] } });
   return {
     kind: "fast_path", content, messages: "full", provenance: BY_APP, telemetry: async () => undefined,
     toolCalls: { calls: [], actions: [], suggestions: [], composed: [], blocks, fastPath: true },

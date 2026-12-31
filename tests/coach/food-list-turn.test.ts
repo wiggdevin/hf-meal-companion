@@ -34,11 +34,12 @@ async function ask(text: string, tables: Record<string, Row[]>, opts: Parameters
 it("reads the Avoid list out, with every name on it", async () => {
   const { said, blocks } = await ask("What's on my Avoid list?", lists(["Paella", "Halloumi, fried", "Peanuts", "Shrimp"], ["Rice"]));
   expect(said).toBe("4 foods are on your Avoid list:\n• Halloumi, fried\n• Paella\n• Peanuts\n• Shrimp");
-  expect(JSON.stringify(blocks)).toContain('"page":"foods"');
+  expect(JSON.stringify(blocks)).toContain('"page":"avoids"');
   expect((await ask("my avoid list", lists(["Paella"]))).said).toBe("1 food is on your Avoid list:\n• Paella");
 });
 it("reads the Favored list out, or both", async () => {
-  expect((await ask("What are my favorites?", lists(["Paella"], ["Rice"]))).said).toBe("1 food is on your Favored list:\n• Rice");
+  const eats = await ask("What are my favorites?", lists(["Paella"], ["Rice"]));
+  expect(eats.said).toBe("1 food is on your Favored list:\n• Rice"); expect(JSON.stringify(eats.blocks)).toContain('"page":"foods"');
   expect((await ask("show me my avoid and favored lists", lists([], ["Rice"]))).said).toBe("Nothing is on your Avoid list. Tell me a food to leave out, and I put it there.\n\n1 food is on your Favored list:\n• Rice");
 });
 it("says how many more there are", async () => {
