@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import PantryPhotoCapture from "@/components/PantryPhotoCapture";
 import Sheet from "@/components/Sheet";
 import ShoppingFocusToggle from "@/components/ShoppingFocusToggle";
@@ -7,6 +7,7 @@ import PantryPanel from "@/components/shopping/PantryPanel";
 import QuickAddBar from "@/components/shopping/QuickAddBar";
 import { errMsg } from "@/components/shopping/shared";
 import Notice from "@/components/ui/Notice";
+import { formatLevelSummary } from "@/lib/shopping/pantry-levels";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import type { PantryItem, ShoppingLine } from "@/lib/shopping/types";
 import { pantryNeedsReconfirm } from "@/lib/shopping/value";
@@ -17,7 +18,7 @@ export type KitchenSheetProps = {
   focusId?: string | null;
   /** Takes the typed words. It throws with what to say when a food did not save. */
   onAdd: (typed: string[]) => Promise<void>;
-  onRemove: (item: PantryItem) => Promise<void>; onUpdateGrams: (item: PantryItem, grams: number | null) => Promise<void>;
+  onRemove: (item: PantryItem) => Promise<void>; onUpdateGrams: (item: PantryItem, grams: number | null) => Promise<PantryItem | void>;
   onReconfirm: (item: PantryItem) => Promise<void>; onPhoto: (items: PantryItem[]) => void; onClose: () => void;
 };
 
@@ -25,9 +26,11 @@ export type KitchenSheetProps = {
 const NOTHING: readonly ShoppingLine[] = [];
 
 /** What is at home already. The photo step takes the place of the list, so no sheet opens on this one. */
-export default function KitchenSheet({ pantry, today, recalls, focusId = null, onAdd, onRemove, onUpdateGrams, onReconfirm, onPhoto, onClose }: KitchenSheetProps) {
+export default function KitchenSheet({ pantry: known, today, recalls, focusId = null, onAdd, onRemove, onUpdateGrams, onReconfirm, onPhoto, onClose }: KitchenSheetProps) {
   const [snapping, setSnapping] = useState(false), [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set()), [asking, setAsking] = useState<string | null>(null);
+  // Of last week's shop the app cannot say what is left. It is a reason to look when the next list is made, and no stock to show here.
+  const pantry = useMemo(() => known.filter((i) => !(i.bought && i.unsure)), [known]);
   const due = pantry.filter((i) => pantryNeedsReconfirm(i, today)), first = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (focusId) { first.current?.scrollIntoView?.({ block: "center" }); first.current?.focus({ preventScroll: true }); } }, [focusId]);
 
@@ -57,17 +60,17 @@ export default function KitchenSheet({ pantry, today, recalls, focusId = null, o
   if (snapping) return <Sheet title="Snap your kitchen" subtitle="Review every item and amount before anything is saved." onClose={onClose}>
     <div ref={body} role="group" aria-label="Snap your kitchen" tabIndex={-1} className="outline-none">
       <PantryPhotoCapture initialOpen onConfirmed={onPhoto} onClose={() => setSnapping(false)} /></div></Sheet>;
-  return <Sheet title="Your kitchen" subtitle="What you have already stays off your list." onClose={onClose}>
+  return <Sheet title="Your kitchen" subtitle="What you buy comes in and what you eat goes out. The rest stays off your list." onClose={onClose}>
     <div ref={body} role="group" aria-label="Your kitchen" tabIndex={-1} className="flex flex-col gap-4 outline-none">
       {error && <Notice tone="error" title={error} />}
       {due.length > 0 && <section aria-label="Still have it?" className="flex flex-col gap-1">
         <h3 className="m-0 text-body font-semibold">Still have it?</h3>
         <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm">{due.map((i) => (
           <li key={i.id} className="flex min-h-11 items-center justify-between gap-2">
-            <span>{i.name}{i.confirmedGrams === null ? "" : ` · ${i.confirmedGrams} g`}</span>
+            <span>{i.name}{i.unsure ? " · used up?" : i.confirmedGrams === null ? "" : ` · ${formatLevelSummary(i.confirmedGrams, null)}`}</span>
             <button type="button" ref={i.id === focusId ? first : undefined} className="tap min-h-11 rounded-full px-4 text-sm font-medium"
               data-pantry-reconfirm={i.id} disabled={asking !== null} aria-busy={asking === i.id || undefined}
-              aria-label={`Yes, I still have ${i.name}`} onClick={() => void confirm(i)}>Yes, still have it</button></li>
+              aria-label={`Yes, I still have ${i.name}`} onClick={() => void confirm(i)}>Yes</button></li>
         ))}</ul>
       </section>}
       <PantryPanel pantry={pantry} removing={removing} error={null} recalls={recalls} onRemove={(item) => void remove(item)}

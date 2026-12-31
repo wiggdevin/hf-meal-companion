@@ -132,11 +132,13 @@ export async function deleteShoppingLine(line: ShoppingLine, account?: AccountHa
     jsonInit("DELETE", { expectedRevision: line.revision, requestId: crypto.randomUUID() }), "commit", account);
 }
 async function putPantry(
-  h: AccountHandle, expectedRevision: number | null,
-  item: { id?: string; name: string; identity: PantryItem["identity"]; confirmedGrams: number | null },
+  h: AccountHandle, held: Pick<PantryItem, "id" | "revision" | "bought"> | undefined,
+  item: { name: string; identity: PantryItem["identity"]; confirmedGrams: number | null },
 ): Promise<PantryItem> {
+  // A food that only a list knows gets a row of its own now.
+  const row = held?.bought ? undefined : held;
   const result = await shoppingRequest<{ item: PantryItem }>("/api/shopping/pantry",
-    jsonInit("PUT", { requestId: crypto.randomUUID(), expectedRevision, item }), "commit", h);
+    jsonInit("PUT", { requestId: crypto.randomUUID(), expectedRevision: row?.revision ?? null, item: { ...(row ? { id: row.id } : {}), ...item } }), "commit", h);
   void refreshShoppingFocus(h, true);
   return withRuleMark(result.item);
 }
@@ -150,24 +152,25 @@ export async function addTypedPantry(typed: readonly string[], h: AccountHandle 
 export async function removePantryItem(item: PantryItem): Promise<void> {
   const h = accountHandle();
   await shoppingRequest<{ deleted: true }>(`/api/shopping/pantry/${encodeURIComponent(item.id)}`,
-    jsonInit("DELETE", { expectedRevision: item.revision, requestId: crypto.randomUUID() }), "commit", h);
+    jsonInit("DELETE", { expectedRevision: item.bought ? null : item.revision, requestId: crypto.randomUUID() }), "commit", h);
   void refreshShoppingFocus(h, true);
 }
 export async function listPantry(): Promise<PantryItem[]> {
   return withRuleMarks((await shoppingRequest<{ items: PantryItem[] }>("/api/shopping/pantry", {}, "search")).items);
 }
 export const reconfirmPantryItem = (item: PantryItem): Promise<PantryItem> =>
-  putPantry(accountHandle(), item.revision, { id: item.id, name: item.name, identity: item.identity, confirmedGrams: item.confirmedGrams });
+  // Of a food that seemed to be used up, nobody said how much is left.
+  putPantry(accountHandle(), item, { name: item.name, identity: item.identity, confirmedGrams: item.unsure ? null : item.confirmedGrams });
 export function updatePantryGrams(item: PantryItem, confirmedGrams: number | null): Promise<PantryItem> {
   if (confirmedGrams !== null && (!Number.isFinite(confirmedGrams) || confirmedGrams < 0)) throw new Error("Enter a valid amount in grams.");
-  return putPantry(accountHandle(), item.revision, { id: item.id, name: item.name, identity: item.identity, confirmedGrams });
+  return putPantry(accountHandle(), item, { name: item.name, identity: item.identity, confirmedGrams });
 }
 /** `shown` is the pantry on the screen: its revision lets the server refuse an amount that another device has changed since. */
 export async function confirmPantryForLine(line: ShoppingLine, grams: number, shown: readonly PantryItem[]): Promise<PantryItem> {
   if (!line.identity || !Number.isFinite(grams) || grams < 0) throw new Error("Choose a mapped ingredient and a valid amount.");
   const h = accountHandle();
   const existing = shown.find((item) => identityKey(item.identity) === identityKey(line.identity!));
-  return putPantry(h, existing?.revision ?? null, { id: existing?.id, name: line.name, identity: line.identity, confirmedGrams: grams });
+  return putPantry(h, existing, { name: line.name, identity: line.identity, confirmedGrams: grams });
 }
 export async function addToCurrentShoppingList(
   names: readonly string[], today: string, timezone: string,

@@ -38,6 +38,10 @@ export type PantryItem = {
   id: string; userId: string; name: string; identity: IngredientIdentity;
   confirmedGrams: number | null; confirmedAt: string; revision: number;
   source: "manual" | "photo"; ruleMark?: RuleMark | null;
+  /** Known only from a tick on a list, whose line gives the id: the kitchen has no saved row of it yet. */
+  bought?: true;
+  /** It was here, and by now it can be used up. */
+  unsure?: true;
 };
 export type ShoppingPurchaseWindow = {
   id: string; periodId: string; lineId: string; windowStartDate: string; windowEndDate: string;

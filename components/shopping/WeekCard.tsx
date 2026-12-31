@@ -44,7 +44,7 @@ export default function WeekCard({ total, left, storeName, art, onStart, onStore
       <button type="button" className="week-quiet tap" aria-busy={foods || undefined} onClick={onAddFoods}>{foods ? OPENING : "Add this week's foods"}</button>
     </> : <>
       <h2>{total ? "All picked up." : "Get this week's groceries"}</h2>
-      <p>We pick foods from your meals and what you like, then find the store.</p>
+      <p>{total ? "Your kitchen has it now. " : ""}We pick foods from your meals and what you like, then find the store.</p>
       <Button variant="primary" size="lg" block aria-busy={foods || undefined} onClick={onStart}>{foods ? OPENING : "Get my groceries"}</Button>
       {total > 0 && onReceipt && <button type="button" className="week-quiet tap" aria-haspopup="dialog" onClick={onReceipt}>Add your receipt</button>}
     </>}

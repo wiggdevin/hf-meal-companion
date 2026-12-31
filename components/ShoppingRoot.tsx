@@ -15,6 +15,7 @@ import { addManualShoppingLine, addTypedPantry, confirmPantryForLine, createShop
   listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow, reconfirmPantryItem,
   removePantryItem, shoppingGone, ShoppingRequestFailed, ShoppingStaleRevision, updatePantryGrams,
   type ShoppingSnapshot } from "@/lib/shopping-client";
+import { identityKey } from "@/lib/shopping/aggregate";
 import { SHOPPING_CHANGED } from "@/lib/shopping/changed";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { deleteShoppingPeriod, renameShoppingPeriod } from "@/lib/shopping/list-client";
@@ -370,7 +371,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const update = () => refresh(accountHandle());
   const setLines = (fn: (cur: ShoppingLine[]) => ShoppingLine[], periodId?: string) =>
     setSnapshot((cur) => (!periodId || cur.period?.id === periodId ? { ...cur, lines: fn(cur.lines) } : cur));
-  const updatePantryRow = (saved: PantryItem) => setPantry((cur) => replaceById(cur, saved));
+  /** A food that only a list knew gets a row, and an id, of its own with the first change. */
+  const updatePantryRow = (before: PantryItem) => (saved: PantryItem) => setPantry((cur) => cur.map((r) => (r.id === before.id ? saved : r)));
   async function recoverStaleEdit(account: AccountHandle, cause: unknown, message?: string): Promise<never> {
     if (!(cause instanceof ShoppingStaleRevision) && !shoppingGone(cause)) throw cause;
     assertCurrent(account);
@@ -535,7 +537,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         cur.period?.id === win.periodId ? { ...cur, purchaseWindows: replaceById(cur.purchaseWindows ?? [], saved) } : cur), stale("Week item saved")),
     confirmPantry: async (line: ShoppingLine, grams: number) => {
       await runMutation(() => confirmPantryForLine(line, grams, pantry),
-        (saved) => setPantry((cur) => [...withoutId(cur, saved.id), saved]), stale("Stock saved"),
+        (saved) => setPantry((cur) => [...cur.filter((r) => r.id !== saved.id && !(r.bought && identityKey(r.identity) === identityKey(saved.identity))), saved]), stale("Stock saved"),
         "The pantry amount changed elsewhere. Check it and try again.");
     },
     addItems: async (typed: string[]) => {
@@ -585,12 +587,10 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       await runMutation(() => removePantryItem(item), () => setPantry((cur) => withoutId(cur, item.id)), stale("Removed"));
     },
     onReconfirm: async (item: PantryItem) => {
-      await runMutation(() => reconfirmPantryItem(item), updatePantryRow, stale("Stock confirmed"));
+      await runMutation(() => reconfirmPantryItem(item), updatePantryRow(item), stale("Stock confirmed"));
     },
-    onUpdateGrams: async (item: PantryItem, grams: number | null) => {
-      await runMutation(() => updatePantryGrams(item, grams), updatePantryRow,
-        "Amount saved. The latest pantry could not refresh yet.", "Changed on another device. The latest amount loaded; try again.");
-    },
+    onUpdateGrams: (item: PantryItem, grams: number | null) => runMutation(() => updatePantryGrams(item, grams), updatePantryRow(item),
+      "Amount saved. The latest pantry could not refresh yet.", "Changed on another device. The latest amount loaded; try again."),
     onPhoto: putStock,
   };
   const retryAction = { label: "Retry", onClick: () => { void update().catch((c) => setError(errText(c, "Shopping could not refresh."))); } };

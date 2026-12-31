@@ -1,5 +1,6 @@
 import type { IngredientIdentity } from "@/lib/shopping/types";
 import type { RecipeIngredient } from "@/lib/recipe-catalog/types";
+import { OFFERED_NAME } from "@/lib/shopping/name-key";
 import { purchaseStateFor } from "@/lib/shopping/purchase-form";
 
 /**
@@ -16,3 +17,8 @@ export function ingredientIdentity(item: RecipeIngredient): IngredientIdentity |
     catalogFoodRevisionId: item.catalogFoodRevisionId,
     purchaseState, variantKey: purchaseState };
 }
+const onlyName = (key: string): IngredientIdentity => ({ foodRefId: null, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: key.slice(0, 120) });
+/** A food in the kitchen of which only the name is known. */
+export const nameIdentity = (name: string) => onlyName(name.trim().toLowerCase());
+/** The same for a food that comes from the list, where a name without a record has no mark of its own. */
+export const listedIdentity = (name: string) => onlyName(`${OFFERED_NAME}${name.trim().toLowerCase()}`);

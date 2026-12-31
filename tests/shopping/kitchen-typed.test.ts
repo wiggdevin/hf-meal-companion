@@ -10,18 +10,21 @@ vi.mock("@/lib/server/recipe-access", () => ({ requireRecipeUser: mocks.auth }))
 vi.mock("@/lib/server/shopping-rule-marks", () => ({
   markShoppingItems: async (_client: unknown, _user: string, items: DbRow[]) => items.map((item) => ({ ...item, ruleMark: null })),
 }));
-const { POST } = await import("@/app/api/shopping/pantry/route");
+const { GET, POST } = await import("@/app/api/shopping/pantry/route");
+const { DELETE } = await import("@/app/api/shopping/pantry/[id]/route");
 const { addTypedStock } = await import("@/lib/server/kitchen-add");
 const { readStock } = await import("@/lib/shopping/kitchen-typed");
 
+const DAY = 86_400_000, YESTERDAY = new Date(Date.now() - DAY).toISOString(), LONG_AGO = new Date(Date.now() - 30 * DAY).toISOString();
 const said = (...rows: string[]) => readStock(rows).foods.map((food) => [food.name, food.grams]);
 const stock = (id: string, name: string, grams: number | null, over: DbRow = {}): DbRow => ({ id, user_id: USER, name, confirmed_grams: grams, rev: 1,
-  confirmed_at: "2026-01-01T00:00:00Z", source: "manual", deleted_at: null, request_id: id,
+  confirmed_at: YESTERDAY, source: "manual", deleted_at: null, request_id: id,
   identity: { foodRefId: null, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: name.toLowerCase() }, ...over });
 /** The kitchen as the database holds it. */
-function kitchen(rows: DbRow[] = [], refuse: (row: DbRow) => { code: string } | null = () => null) {
+function kitchen(rows: DbRow[] = [], refuse: (row: DbRow) => { code: string } | null = () => null, down?: string) {
   const tables = { shopping_pantry: rows };
   const client = makeFakeSupabase(tables, { onQuery: (query) => {
+    if (query.table === down) return { data: null, error: { message: "down" } };
     if (query.op !== "insert") return undefined;
     const error = refuse(query.payload as DbRow);
     if (error) return { data: null, error: { ...error, message: "refused" } };
@@ -80,7 +83,18 @@ describe("what is written", () => {
     const home = kitchen([stock("a", "Egg", 100), stock("b", "Oats", 400), stock("c", "Milk", 0)]);
     const { written } = await home.add(["12 eggs", "oats", "milk"]);
     expect(home.now()).toEqual([["Egg", 600], ["Oats", 400], ["Milk", null]]);
-    expect(written.map((item) => [item.id, item.revision, item.confirmedAt > "2026-06"])).toEqual([["a", 2, true], ["b", 2, true], ["c", 2, true]]);
+    expect(written.map((item) => [item.id, item.revision, item.confirmedAt > YESTERDAY])).toEqual([["a", 2, true], ["b", 2, true], ["c", 2, true]]);
+  });
+  it("does not give an amount from a month ago the date of today: nobody knows what was eaten since", async () => {
+    const home = kitchen([stock("a", "Oats", 400, { confirmed_at: LONG_AGO }), stock("b", "Rice", 400, { confirmed_at: LONG_AGO })]);
+    await home.add(["oats", "1 kg rice"]);
+    expect(home.now()).toEqual([["Oats", null], ["Rice", 1000]]);
+  });
+  it("does not say again how much there was when the meals cannot be read", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {}), home = kitchen([stock("a", "Apples", 1000)], undefined, "log_entries");
+    await home.add(["apples"]);
+    expect(home.now()).toEqual([["Apples", null]]);
+    quiet.mockRestore();
   });
   it("takes the old amount away when the new one cannot be weighed", async () => {
     const home = kitchen([stock("a", "Rice", 5000), stock("b", "Milk", 3899), stock("c", "Butter", 200)]);
@@ -135,4 +149,17 @@ describe("POST /api/shopping/pantry", () => {
     const home = kitchen(); mocks.auth.mockResolvedValue({ userId: USER, client: home.client });
     expect([(await post(body)).status, home.now()]).toEqual([400, []]);
   });
+});
+
+it("GET answers with what was ticked too, and DELETE takes such a food out without a revision", async () => {
+  const id = "33333333-3333-4333-8333-333333333333", tables = { shopping_pantry: [] as DbRow[], shopping_periods: [],
+    shopping_lines: [{ id, user_id: USER, period_id: "p", name: "Rice", note: null, buy_grams: 500, need_grams: null, checked: true, checked_at: new Date().toISOString(), updated_at: new Date().toISOString(), deleted_at: null, identity: null, rev: 4 }] };
+  mocks.auth.mockResolvedValue({ userId: USER, client: makeFakeSupabase(tables) });
+  const url = "http://test/api/shopping/pantry";
+  expect((await expectJson<{ items: DbRow[] }>(await GET(jsonReq(url)), 200)).items).toEqual([expect.objectContaining({ id, name: "Rice", confirmedGrams: 500, bought: true })]);
+  const remove = (expectedRevision: unknown) => DELETE(jsonReq(`${url}/${id}`, { expectedRevision, requestId: REQUEST }, { method: "DELETE" }), { params: Promise.resolve({ id }) });
+  expect([(await remove("no")).status, (await remove(4)).status, tables.shopping_pantry]).toEqual([400, 404, []]);
+  expect((await remove(null)).status).toBe(200);
+  expect(tables.shopping_pantry).toEqual([expect.objectContaining({ user_id: USER, name: "Rice", deleted_at: expect.any(String) })]);
+  expect((await expectJson<{ items: DbRow[] }>(await GET(jsonReq(url)), 200)).items).toEqual([]);
 });

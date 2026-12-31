@@ -182,7 +182,7 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
       const rows = await accepted(), stores = new Map(dates(count).map((date) => [date, inputsOf(store, date, rows).store]));
       const proposal = await proposeWeek({ dates: [...stores.keys()], storeOf: (date) => stores.get(date)!, eligible, search, cleared: (name) => markOf(name) === null && !nameOnAvoid(account, name),
         // A food seen too long ago is on the list to check, so it is no reason to cook with it.
-        atHome: pantry.filter((i) => pantryAmountCounts(i.confirmedGrams) && isPantryStockFresh(i, today)).map((i) => i.name),
+        atHome: pantry.filter((i) => !i.unsure && pantryAmountCounts(i.confirmedGrams) && isPantryStockFresh(i, today)).map((i) => i.name),
         partsOf: (_date, day) => dayParts(day, rows, markOf, avoids, recordOf),
         between: async () => { await breathe(); assertCurrent(account); if (eligible.revoked) throw new RulesMoved(); },
         stands: async (asked) => {
