@@ -24,6 +24,7 @@ import { guideOf } from "@/lib/training/session-guide";
 import { activeMs, countSets, DETAILS, exerciseKey, liftedOf, refuseChanged } from "@/lib/training/shared";
 import { useOnline } from "@/lib/use-online";
 import { dateInZone } from "@/lib/zoned-time";
+import HistoryButton from "./HistoryButton";
 import { focusAfter } from "./place";
 import { BUSY, DistanceField, EffortAndEnergy, parseDistance, parseEffort, parseEnergy, SetRow, setsByExercise } from "./sets";
 import { distanceConflictOf, type Refusal, type TimedOp, type TrainingStore } from "./store";
@@ -122,6 +123,7 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
         <Figure label="Effort" value={details.rpe === null ? UNKNOWN : `${details.rpe} of 10`} />
         <Figure label="Active energy" value={details.activeKcal === null ? UNKNOWN : `${Math.round(details.activeKcal)} kcal`} />
         {details.notes && <Figure label="Notes" value={details.notes} />}</dl>
+      {session.kind === "run" && <HistoryButton exercise={null} className="self-start text-caption font-semibold text-charcoal underline">See all your runs</HistoryButton>}
       {!readOnly && <div>
         <Button ref={correct} variant="secondary" aria-expanded={editing} aria-controls={panel}
           onClick={() => setEditing(!editing)}>{editing ? "Close details" : "Correct details"}</Button>
@@ -132,7 +134,7 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
         <AccountGate h={store.h}><NextTime store={store} session={session} synced={synced} /></AccountGate>)}
       {!readOnly && session.status === "finished" && <ImportLinkRow key={session.id} h={store.h}
         session={session} synced={synced} refreshKey={reconnectTick} />}</CardFrame>
-    {setsByExercise(session).map(({ name, sets }) => <CardFrame key={exerciseKey(name)} as="section" size="sm" title={name}>
+    {setsByExercise(session).map(({ name, sets }) => <CardFrame key={exerciseKey(name)} as="section" size="sm" title={<HistoryButton exercise={name} className="break-words underline">{name}</HistoryButton>}>
       <ol className={LIST_CLS}>{sets.map((s) => <SetRow key={s.id} store={store} session={session} set={s} readOnly={readOnly}
         onRemoved={(pressed) => focusAfter(pressed, correct.current)} />)}</ol>
     </CardFrame>)}

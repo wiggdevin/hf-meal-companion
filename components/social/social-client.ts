@@ -6,7 +6,7 @@ import { allOps } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
 import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
-  type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
+  type ReviewAction, type ReviewList, type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
   type FoundPerson, type SocialPostView, type SocialProfilePublic, type Tribe } from "@/lib/social/types";
 
 export class SocialApiError extends Error {
@@ -48,6 +48,8 @@ export type SocialMeResponse = {
   consents: Record<FlexMetric, boolean>; badges: FlexChip[];
   /** A health answer turns the weight badge off, so its switch is not offered. */
   weightBadgeOff?: boolean;
+  /** Only for a person who acts on reports: how many things wait. Null when that could not be read. */
+  reports?: number | null;
 };
 export type FeedTab = "for_you" | "sweet" | "salty" | "following";
 export type PostList = "saved" | "liked" | "hidden";
@@ -215,6 +217,9 @@ export const saveDmPreferences = (input: {
 export const submitSafetyReport = (input: {
   targetKind: ModerationReportTargetKind; targetId: string; reason: ModerationReportReason; detail?: string;
 }) => req<{ report: ModerationReportView; duplicate: boolean }>("/api/social/reports", "prefs", "POST", input);
+export const getReports = (show: "open" | "closed", take: number) => req<ReviewList>(withQuery("/api/social/review", { show, take }), "search");
+export const sendDecision = (input: { targetKind: ModerationReportTargetKind; targetId: string; action: ReviewAction; seen?: string }) =>
+  req<{ ok: boolean }>("/api/social/review", "prefs", "POST", input);
 const waitVideo = (v: HTMLVideoElement, ev: "onloadedmetadata" | "onseeked", ms: number, run: () => void) =>
   new Promise<boolean>((resolve) => {
     const t = setTimeout(() => resolve(false), ms);

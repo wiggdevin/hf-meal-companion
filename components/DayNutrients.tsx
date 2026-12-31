@@ -2,26 +2,22 @@
 
 import { useId, useRef, useState } from "react";
 import { DisclosureChevron, DisclosurePanel } from "@/components/ui/Disclosure";
-import { FIBER_BAND_G, MACRO_CODES, nutrientLabel, TRACKED_MICROS } from "@/lib/nutrients/codes";
-import { DRI_FEMALE_19_30, fiberBandState, percentDri } from "@/lib/nutrients/dri";
+import { MACRO_CODES, nutrientLabel, TRACKED_MICROS } from "@/lib/nutrients/codes";
+import { driReference, lifeStageCounts, percentDri } from "@/lib/nutrients/dri";
 import { formatAmount } from "@/lib/nutrients/format";
+import { useLifeStages } from "@/lib/nutrients/life-stage-client";
 import { microCoverage } from "@/lib/nutrients/totals";
 import { dayHasPartialNutrition, dayNutrientTotals } from "@/lib/resolve";
 import { PARTIAL_DAY_LINE } from "@/lib/nutrition-display";
 import { PRESS_SLOP_PX, SWIPE_REVEAL_PX, swipeDismissDecision, todayDismissalKey } from "@/lib/today/presentation";
-import type { ResolvedDay } from "@/lib/types";
+import type { ResolvedDay, Settings } from "@/lib/types";
 
-const DRI_BY_CODE = new Map(DRI_FEMALE_19_30.map((row) => [row.code, row]));
-const BAND_COPY = {
-  under: `Under the ${FIBER_BAND_G.min}–${FIBER_BAND_G.max} g reference range`,
-  "in-band": `In the ${FIBER_BAND_G.min}–${FIBER_BAND_G.max} g reference range`,
-  over: `Over the ${FIBER_BAND_G.min}–${FIBER_BAND_G.max} g reference range`,
-  unknown: "No fibre logged yet",
-} as const;
 const readDismissed = (k: string) => { try { return typeof window !== "undefined" && window.sessionStorage.getItem(k) === "1"; } catch { return false; } };
 const writeDismissed = (k: string) => { try { window.sessionStorage.setItem(k, "1"); } catch {} };
 
-export default function DayNutrients({ day, accountId = null }: { day: ResolvedDay; accountId?: string | null }) {
+export default function DayNutrients({ day, profile, accountId = null }: {
+  day: ResolvedDay; profile: Pick<Settings, "sex" | "birthYear">; accountId?: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const [dismissedHere, setDismissedHere] = useState<ReadonlySet<string>>(() => new Set());
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
@@ -32,7 +28,9 @@ export default function DayNutrients({ day, accountId = null }: { day: ResolvedD
   const suppressClick = useRef(false);
 
   const totals = dayNutrientTotals(day);
-  if (!totals.size || dismissedHere.has(cardKey) || (accountId !== null && readDismissed(cardKey))) return null;
+  const hidden = !totals.size || dismissedHere.has(cardKey) || (accountId !== null && readDismissed(cardKey));
+  const stages = useLifeStages(accountId, !hidden && lifeStageCounts(profile, day.date));
+  if (hidden) return null;
   const revealed = revealedKey === cardKey, rest = revealed ? -SWIPE_REVEAL_PX : 0, offset = dragX ?? rest;
   const dismiss = () => { if (accountId !== null) writeDismissed(cardKey); setDismissedHere((k) => new Set(k).add(cardKey)); setRevealedKey(null); setDragX(null);
     // The card leaves with the button that had focus: the plan heading below it takes focus.
@@ -40,7 +38,12 @@ export default function DayNutrients({ day, accountId = null }: { day: ResolvedD
     if (next) { next.tabIndex = -1; next.focus({ preventScroll: true }); }
   };
   const fiber = totals.get(MACRO_CODES.fiber), fiberG = fiber && fiber.itemsWithValue > 0 ? fiber.amount : null;
-  const band = fiberBandState(fiberG), coverage = microCoverage(totals, TRACKED_MICROS), partial = dayHasPartialNutrition(day);
+  const coverage = microCoverage(totals, TRACKED_MICROS), partial = dayHasPartialNutrition(day);
+  const reference = driReference(profile, day.date, stages), fiberRef = reference.rows?.find((r) => r.code === MACRO_CODES.fiber)?.value;
+  const fiberLine = fiberG === null ? "No fibre logged yet"
+    : fiberRef !== undefined && Math.round(fiberG * 10) / 10 >= fiberRef ? `At or above the ${fiberRef} g reference`
+    : partial ? `At least ${formatAmount(MACRO_CODES.fiber, fiberG, "g")} counted`
+    : fiberRef !== undefined ? `Under the ${fiberRef} g reference` : null;
 
   return (
     <section id="day-nutrients" className="relative" aria-label="Nutrients today">
@@ -78,7 +81,7 @@ export default function DayNutrients({ day, accountId = null }: { day: ResolvedD
                 className="tap -my-2 -mr-2 flex h-11 items-center justify-center rounded-full px-3 text-caption text-muted focus-visible:outline-2 focus-visible:outline-primary">Clear</button>
             </span>
           </div>
-          <p className="text-caption font-normal text-graphite">{partial && band === "under" ? `At least ${formatAmount(MACRO_CODES.fiber, fiberG, "g")} counted` : BAND_COPY[band]}</p>
+          {fiberLine && <p className="text-caption font-normal text-graphite">{fiberLine}</p>}
           {partial && <p className="text-caption font-normal text-muted" data-partial-day="">{PARTIAL_DAY_LINE}</p>}
           <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls={open ? microsId : undefined} className="pill tap self-start">
             <span className="pill-in flex h-11 items-center gap-1.5 px-4 text-caption text-graphite">
@@ -87,8 +90,8 @@ export default function DayNutrients({ day, accountId = null }: { day: ResolvedD
           </button>
           <DisclosurePanel id={microsId} open={open} keepMounted={false}>
             <dl className="flex flex-col gap-1.5 border-t border-hairline pt-3">
-              {TRACKED_MICROS.map((code) => {
-                const total = totals.get(code), measured = total && total.itemsWithValue > 0, pct = percentDri(total, DRI_BY_CODE.get(code));
+              {TRACKED_MICROS.map((code, i) => {
+                const total = totals.get(code), measured = total && total.itemsWithValue > 0, pct = percentDri(total, reference.rows?.[i]);
                 return <div key={code} className="flex items-baseline justify-between gap-3">
                   <dt className="truncate text-caption font-normal text-graphite">{nutrientLabel(code)}</dt>
                   <dd className="shrink-0 text-caption tabular-nums text-charcoal ">
@@ -99,7 +102,7 @@ export default function DayNutrients({ day, accountId = null }: { day: ResolvedD
               })}
             </dl>
           </DisclosurePanel>
-          <p className="text-tiny font-normal text-text-faint">Information only. These are reference values, not targets.</p>
+          <p className="text-tiny font-normal text-text-faint">Information only, not targets. {reference.note}</p>
         </div>
       </div>
     </section>
