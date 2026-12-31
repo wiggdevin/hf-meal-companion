@@ -1,5 +1,6 @@
 /** "What's on my Avoid list?": the list as the account holds it, without a model. A model answer that names an avoided food is held back. */
 import { foodListsAsked, type FoodListName } from "@/lib/coach/food-list-ask";
+import type { UiPage } from "@/lib/coach/ui-blocks";
 import { BY_APP } from "@/lib/provenance";
 import { foodLists, type FoodLists } from "@/lib/server/coach-context";
 import { errMsg } from "@/lib/server/coach-helpers";
@@ -22,17 +23,20 @@ function listed(list: FoodListName, lists: FoodLists): string {
     ...(more ? [`And ${more} more. Your foods page has them all.`] : []), ...(all ? [] : [unread])].join("\n");
 }
 
+/** An answer in the words of the app, with a button to the page that holds what it says. */
+export const saidByApp = ({ newId }: OpenTurn, content: string, page: UiPage): TurnOutcome => ({
+  kind: "fast_path", content, messages: "full", provenance: BY_APP, telemetry: async () => undefined,
+  toolCalls: { calls: [], actions: [], suggestions: [], composed: [], fastPath: true,
+    blocks: validatedBlocks({ kind: "ui", v: 1, id: newId(), root: { type: "card", children: [{ type: "link", page }] } }) },
+  body: { suggestions: [], actions: [], draft: null, composed: [], fastPath: true, deflected: false, toolsUsed: [],
+    model: { provider: "gemini", modelId: "" }, timings: { model: 0, ground: 0 } },
+});
+
 export async function readOutFoodLists(turn: OpenTurn): Promise<TurnOutcome | null> {
-  const { client, userId, question, req, newId } = turn, asked = question === req.text ? foodListsAsked(question) : [];
+  const { client, userId, question, req } = turn, asked = question === req.text ? foodListsAsked(question) : [];
   if (!asked.length) return null;
   const lists = await beforeDeadline(() => foodLists(client, userId), turn.replyDeadlineAt)
     .catch((error: unknown) => { console.error("coach food list failed", { error: errMsg(error) }); return null; });
   const content = lists === LATE || lists === null ? "I could not read your food lists just now. Try again, or open your foods." : asked.map((list) => listed(list, lists)).join("\n\n");
-  const blocks = validatedBlocks({ kind: "ui", v: 1, id: newId(), root: { type: "card", children: [{ type: "link", page: asked[0] === "avoid" ? "avoids" : "foods" }] } });
-  return {
-    kind: "fast_path", content, messages: "full", provenance: BY_APP, telemetry: async () => undefined,
-    toolCalls: { calls: [], actions: [], suggestions: [], composed: [], blocks, fastPath: true },
-    body: { suggestions: [], actions: [], draft: null, composed: [], fastPath: true, deflected: false, toolsUsed: [],
-      model: { provider: "gemini", modelId: "" }, timings: { model: 0, ground: 0 } },
-  };
+  return saidByApp(turn, content, asked[0] === "avoid" ? "avoids" : "foods");
 }
