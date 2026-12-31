@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
-import { Flag, ShieldBan } from "lucide-react";
+import { Eye, EyeOff, Flag, ShieldBan } from "lucide-react";
 import AskDash from "@/components/jados/AskDash";
 import { Avatar, Icon, Kit } from "@/components/jados/Kit";
 import PostLike from "@/components/jados/PostLike";
@@ -20,6 +20,7 @@ export type PostMediaCardProps = {
   onLike: (p: SocialPostView) => void; onSaveRecipe: (p: SocialPostView) => void;
   onAdaptRecipe?: (p: SocialPostView) => void; onOpenComments?: (p: SocialPostView) => void;
   onShareDm?: (p: SocialPostView) => void; onToggleFollow: (p: SocialPostView) => void;
+  onHide?: (p: SocialPostView, hide: boolean) => void; hidden?: boolean;
   onBlock: (p: SocialPostView) => void; onReport: (p: SocialPostView) => void;
   onWithdraw: (p: SocialPostView) => void; onTagClick?: (tag: string) => void;
   registerRef?: (el: HTMLElement | null) => void;
@@ -27,7 +28,7 @@ export type PostMediaCardProps = {
 
 export default function PostMediaCard({
   post, active, viewerProfileId, onLike, onSaveRecipe, onAdaptRecipe, onOpenComments,
-  onShareDm, onToggleFollow, onBlock, onReport, onWithdraw, onTagClick, registerRef,
+  onShareDm, onToggleFollow, onHide, hidden = false, onBlock, onReport, onWithdraw, onTagClick, registerRef,
 }: PostMediaCardProps) {
   const [confirm, setConfirm] = useState<null | "safety" | "withdraw">(null);
   const [expanded, setExpanded] = useState(false);
@@ -68,7 +69,7 @@ export default function PostMediaCard({
                   aria-pressed={Boolean(post.author.isFollowing)} onClick={() => onToggleFollow(post)}>
                   {post.author.isFollowing ? "Following" : "Follow"}
                 </button>
-                <button type="button" className="glass-pill post-more-btn" aria-label={`Report or block @${post.author.handle}`}
+                <button type="button" className="glass-pill post-more-btn" aria-label={`Hide, report or block @${post.author.handle}`}
                   aria-expanded={confirm === "safety"} onClick={() => setConfirm((c) => (c === "safety" ? null : "safety"))}>
                   <Icon name="dots" size={18} />
                 </button>
@@ -155,6 +156,12 @@ export default function PostMediaCard({
             <div className="flex flex-wrap items-center gap-2">
               {confirm === "safety" ? (
                 <>
+                  {onHide && (
+                    <Button variant="secondary" size="sm" onClick={() => { setConfirm(null); onHide(post, !hidden); }}
+                      leading={hidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}>
+                      {hidden ? "Show again" : "Hide post"}
+                    </Button>
+                  )}
                   <Button variant="secondary" size="sm" leading={<Flag size={14} aria-hidden="true" />}
                     onClick={() => onReport(post)}>Report</Button>
                   <Button variant="danger" size="sm" leading={<ShieldBan size={14} aria-hidden="true" />}

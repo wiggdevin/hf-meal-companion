@@ -9,7 +9,7 @@ const interactSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("like") }), z.object({ action: z.literal("unlike") }),
   z.object({ action: z.literal("save_recipe"), removed: z.array(z.string().max(64)).max(100).optional() }),
   z.object({ action: z.literal("follow") }),
-  z.object({ action: z.literal("unfollow") }), z.object({ action: z.literal("not_interested") }),
+  z.object({ action: z.literal("unfollow") }), z.object({ action: z.literal("not_interested") }), z.object({ action: z.literal("interested") }),
   z.object({ action: z.literal("block") }),
   z.object({ action: z.literal("report"), reason: z.string().trim().max(200).optional() }),
   z.object({ action: z.literal("watch_event"), watchMs: z.number().min(0).max(3_600_000), completed: z.boolean().optional() }),

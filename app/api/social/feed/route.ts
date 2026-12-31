@@ -1,4 +1,5 @@
 import { assertSocialProfileReady, requireAdultSocialUser } from "@/lib/server/social-auth";
+import { isPostList, listMarkedPosts } from "@/lib/server/social-lists";
 import { listFeedPosts } from "@/lib/server/social-store";
 import { parseLimit } from "@/lib/server/validate";
 import { decodeCursor } from "@/lib/social/ranker";
@@ -18,7 +19,12 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   const sp = new URL(req.url).searchParams;
   const filter = clean(sp.get("filter"), 24) ?? "for_you";
   if (!ALLOWED_FILTERS.has(filter)) throw new HttpError(400, "invalid_filter", "filter must be for_you, following, sweet, or salty.");
-  const cursor = sp.get("cursor") || undefined;
+  const cursor = sp.get("cursor") || undefined, limit = parseLimit(sp.get("limit"), { max: 50, fallback: 20 });
+  const list = sp.get("list");
+  if (list !== null) {
+    if (!isPostList(list)) throw new HttpError(400, "invalid_list", "list must be saved, liked, or hidden.");
+    return listMarkedPosts(social.admin, social.publicProfileId, list, { cursor, limit });
+  }
   if (cursor !== undefined && !decodeCursor(cursor)) throw new HttpError(400, "invalid_cursor", "Invalid feed cursor.");
   const maxCost = sp.get("maxCostCents");
   if (maxCost !== null && !/^\d{1,5}$/.test(maxCost)) throw new HttpError(400, "invalid_price", "maxCostCents must be a whole number of cents.");
@@ -26,6 +32,6 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
     filter: filter as "for_you" | "following" | "sweet" | "salty",
     city: clean(sp.get("city"), 60), circle: clean(sp.get("circle"), 64), tag: clean(sp.get("tag"), 32),
     maxCostCents: maxCost === null ? undefined : Number(maxCost),
-    cursor, limit: parseLimit(sp.get("limit"), { max: 50, fallback: 20 }),
+    cursor, limit,
   });
 });

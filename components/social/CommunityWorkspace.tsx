@@ -17,7 +17,8 @@ import PrivateLearningView from "@/components/social/PrivateLearningView";
 import ProfilePanel, { LeaveCommunityControl } from "@/components/social/ProfilePanel";
 import ReportSheet, { type ReportTarget } from "@/components/social/ReportSheet";
 import { getCircles, getSocialFeed, getSocialMe, interactPost, isAdultRequiredError, isSocialRevocationError, onSocialRevocation,
-  socialErrMsg, SocialApiError, withdrawSocialPost, type FeedTab, type SocialMeResponse } from "@/components/social/social-client";
+  socialErrMsg, SocialApiError, withdrawSocialPost, type FeedTab, type PostList,
+  type SocialMeResponse, unblockPerson } from "@/components/social/social-client";
 import { readStashedTribePreference } from "@/components/social/tribe-preference";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
@@ -48,6 +49,11 @@ const SAMPLES = [
   { id: "sample-run", title: "Hill intervals · 30 min", meta: "Eastside Run Club" },
   { id: "sample-oats", title: "Overnight berry oats", meta: "$3.20 · Sugar tribe", image: "/meal-art/oats-porridge.webp" },
 ] as const;
+const LISTS: readonly { id: PostList; label: string; empty: string }[] = [
+  { id: "saved", label: "Saved", empty: "Save a recipe from a post, and the post is kept here." },
+  { id: "liked", label: "Liked", empty: "Posts you like are kept here." },
+  { id: "hidden", label: "Hidden", empty: "Posts you hide are kept here, so you can show them again." },
+];
 type SheetState =
   | null
   | { kind: "optIn" | "composer" }
@@ -68,10 +74,11 @@ type FeedState = {
 const INIT_FEED: FeedState = {
   posts: [], nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial", shift: 0,
 };
-type FilterState = { section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string };
+type FilterState = { section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string; list: PostList | null };
 /** Two filters with the same key show the same feed. */
-const feedKeyOf = (f: FilterState) => `${f.tab}:${f.circle ?? ""}:${f.search.trim()}`;
+const feedKeyOf = (f: FilterState) => f.list ?? `${f.tab}:${f.circle ?? ""}:${f.search.trim()}`;
 function feedParams(f: FilterState) {
+  if (f.list) return { list: f.list };
   // Following hides the circle chips and the search box, so a choice made on another tab must not narrow it.
   if (f.tab === "following") return { filter: f.tab };
   const t = f.search.trim(), isTag = t.startsWith("#") || t.includes("-"), isUnder8 = /^under\s*\$?8/i.test(t);
@@ -122,8 +129,9 @@ export default function CommunityWorkspace() {
   const [circles, setCircles] = useState<SocialCircle[]>([]);
   const [feed, setFeed] = useState<FeedState>(INIT_FEED);
   const [actionErr, setActionErr] = useState<{ msg: string; adaptPost?: SocialPostView } | null>(null);
-  const [filter, setFilter] = useState<FilterState>({ section: "feed", tab: "for_you", circle: null, search: "" });
-  const [savedOnly, setSavedOnly] = useState(false);
+  const [filter, setFilter] = useState<FilterState>({ section: "feed", tab: "for_you", circle: null, search: "", list: null });
+  /** What was just done, with a way back. */
+  const [done, setDone] = useState<{ msg: string; undo: () => void } | null>(null);
   const [blocked, setBlocked] = useState<SocialPostView[]>([]);
   const [showProfile, setShowProfile] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -146,8 +154,8 @@ export default function CommunityWorkspace() {
   const canLoadFeed = Boolean(me?.adultVerified && me.socialOptedIn && me.hasProfile);
   const feedKey = feedKeyOf(filter);
   const feedLoading = canLoadFeed && feed.settledKey !== feedKey;
-  const visiblePosts = useMemo(() => savedOnly || blocked.length ? feed.posts.filter((p) => (!savedOnly || p.viewerSaved)
-    && !blocked.some((b) => b.author.publicProfileId === p.author.publicProfileId)) : feed.posts, [feed.posts, savedOnly, blocked]);
+  const visiblePosts = useMemo(() => blocked.length ? feed.posts.filter((p) =>
+    !blocked.some((b) => b.author.publicProfileId === p.author.publicProfileId)) : feed.posts, [feed.posts, blocked]);
   const isMember = Boolean(canLoadFeed && me?.profile && !acct.minorLocked);
   const currentPostId = visiblePosts.some((p) => p.id === activePostId) ? activePostId : (visiblePosts[0]?.id ?? null);
 
@@ -169,9 +177,9 @@ export default function CommunityWorkspace() {
   const clearSocial = useCallback(() => {
     setSessionEpoch(++epochRef.current);
     feedEpochRef.current += 1;
-    setFeed(INIT_FEED); setActionErr(null); setCircles([]); setBlocked([]);
-    setFilter((p) => ({ ...p, section: "feed" }));
-    setShowProfile(false); setSavedOnly(false); setSheet(null);
+    setFeed(INIT_FEED); setActionErr(null); setDone(null); setCircles([]); setBlocked([]);
+    setFilter((p) => ({ ...p, section: "feed", list: null }));
+    setShowProfile(false); setSheet(null);
   }, []);
 
   const handleRevoke = useCallback((error: SocialApiError) => {
@@ -286,13 +294,14 @@ export default function CommunityWorkspace() {
 
   async function runOpt(apply: () => void, req: () => Promise<unknown>, rollback: () => void, fb: string, adapt?: SocialPostView) {
     const session = epochRef.current, epoch = feedEpochRef.current;
-    setActionErr(null); apply();
-    try { await req(); } catch (c) {
-      if (epochRef.current !== session) return;
+    setActionErr(null); setDone(null); apply();
+    try { await req(); return epochRef.current === session && feedEpochRef.current === epoch; } catch (c) {
+      if (epochRef.current !== session) return false;
       // A feed loaded since then is already the server's answer, so only the message is still owed.
       if (feedEpochRef.current === epoch) rollback();
       const canAdapt = adapt && c instanceof SocialApiError && (c.code === "recipe_policy_blocked" || c.code === "recipe_unverified");
       setActionErr({ msg: c instanceof SocialApiError ? c.message : fb, adaptPost: canAdapt ? adapt : undefined });
+      return false;
     }
   }
 
@@ -301,24 +310,24 @@ export default function CommunityWorkspace() {
     if (feedKeyOf({ ...filter, ...patch }) !== feedKey) {
       feedEpochRef.current += 1;
       setFeed(INIT_FEED);
-      setActionErr(null);
+      setActionErr(null); setDone(null);
     }
     setFilter((p) => ({ ...p, ...patch }));
   };
 
-  const activeSeg: CommunitySegment =
-    filter.section !== "feed" ? filter.section : filter.tab === "following" ? "following" : "for_you";
+  const activeSeg: CommunitySegment | null =
+    filter.section === "feed" && filter.list ? null : filter.section !== "feed" ? filter.section : filter.tab === "following" ? "following" : "for_you";
   const selectSeg = (next: CommunitySegment) => {
-    if (next === "clubs" || next === "discover") { updateFilter({ section: next }); return; }
+    if (next === "clubs" || next === "discover") { updateFilter({ section: next, list: null }); return; }
     const tab = next === "following" ? "following" : "for_you";
-    updateFilter({ section: "feed", tab });
+    updateFilter({ section: "feed", tab, list: null });
   };
 
   // Following hides the search box, so a tag tapped there opens For You, where the filter can be seen and cleared.
   /** Counted when the answer is in, also a lost one: the server can have applied it. */
   const shifting = (sent: Promise<unknown>) => sent.finally(() => { shiftRef.current += 1; });
 
-  const onTag = (tag: string) => updateFilter({ tab: filter.tab === "following" ? "for_you" : filter.tab, search: `#${tag}` });
+  const onTag = (tag: string) => updateFilter({ list: null, tab: filter.tab === "following" ? "for_you" : filter.tab, search: `#${tag}` });
   const onLike = (post: SocialPostView) => {
     const liked = !post.viewerLiked;
     void runOpt(
@@ -365,14 +374,36 @@ export default function CommunityWorkspace() {
       () => set(Boolean(post.author.isFollowing)), "Could not update follow status.",
     );
   };
+  const unblocked = (id: string) => {
+    shiftRef.current += 1;
+    setBlocked((b) => b.filter((x) => x.author.publicProfileId !== id));
+    // Their posts are not in the pages read since the block.
+    void fetchFeed();
+  };
   const onBlock = (post: SocialPostView) => {
+    const { publicProfileId, handle } = post.author;
     void runOpt(
       // The posts are hidden, not removed: a page that arrives later can hold more of them, and a failed block shows them again.
       () => setBlocked((b) => [...b, post]),
       () => thenCount(shifting(interactPost(post.id, { action: "block" })))
         .catch((c) => { setBlocked((b) => b.filter((x) => x !== post)); throw c; }),
       () => {}, "Could not block account.",
-    );
+    ).then((ok) => ok && setDone({ msg: `You blocked @${handle}.`, undo: () => {
+      void runOpt(() => {}, () => unblockPerson(publicProfileId).then(() => unblocked(publicProfileId)), () => {}, "Could not unblock account.");
+    } }));
+  };
+  const putBack = (post: SocialPostView, idx: number) => patchPosts((ps) => {
+    if (ps.some((p) => p.id === post.id)) return ps;
+    const n = [...ps]; n.splice(idx >= 0 ? Math.min(idx, n.length) : 0, 0, post); return n;
+  });
+  const onHide = (post: SocialPostView, hide: boolean) => {
+    const idx = feed.posts.findIndex((p) => p.id === post.id);
+    const send = (on: boolean) => on ? interactPost(post.id, { action: "not_interested" }) : shifting(interactPost(post.id, { action: "interested" }));
+    const remove = () => patchPosts((ps) => ps.filter((p) => p.id !== post.id));
+    void runOpt(remove, () => send(hide), () => putBack(post, idx), hide ? "Could not hide the post." : "Could not show the post again.")
+      .then((ok) => ok && setDone({ msg: hide ? "Post hidden. You find it under Hidden." : "The post is back in the feed.", undo: () => {
+        void runOpt(() => putBack(post, idx), () => send(!hide), remove, "Could not undo that.");
+      } }));
   };
   const onWithdraw = (post: SocialPostView) => {
     const idx = feed.posts.findIndex((p) => p.id === post.id);
@@ -383,10 +414,7 @@ export default function CommunityWorkspace() {
         if (actionErr?.adaptPost?.id === post.id) setActionErr(null);
       },
       () => shifting(withdrawSocialPost(post.id)),
-      () => patchPosts((ps) => {
-        if (ps.some((p) => p.id === post.id)) return ps;
-        const n = [...ps]; n.splice(idx >= 0 ? Math.min(idx, n.length) : 0, 0, post); return n;
-      }),
+      () => putBack(post, idx),
       "Could not withdraw post.",
     );
   };
@@ -406,6 +434,7 @@ export default function CommunityWorkspace() {
   const skeleton = (
     <div className="flex flex-col gap-3 px-4" role="status" aria-label="Loading posts"><div className="community-skeleton-hero" /></div>
   );
+  const list = LISTS.find((l) => l.id === filter.list);
   const circleChips = circles.length > 0 ? circles.map((c) => ({ slug: c.slug, label: c.name })) : QUICK_CIRCLES;
 
   return (
@@ -466,19 +495,18 @@ export default function CommunityWorkspace() {
         {isMember && me && (
           <>
             <CommunityTop
-              posts={visiblePosts} me={me.profile} saved={savedOnly} activeSegment={activeSeg} onSelectSegment={selectSeg}
+              posts={visiblePosts} me={me.profile} saved={filter.list !== null} activeSegment={activeSeg} onSelectSegment={selectSeg}
               onSelectPost={showPost}
               messages={() => setSheet({ kind: "dm", post: null, recipient: null })}
               create={() => setSheet({ kind: "composer" })}
               profile={() => { setShowProfile((p) => !p); scrollTop(); }}
-              discover={() => { updateFilter({ section: "discover" }); scrollTop(); }}
+              discover={() => { updateFilter({ section: "discover", list: null }); scrollTop(); }}
               following={() => selectSeg("following")}
-              showSaved={() => { updateFilter({ section: "feed" }); setSavedOnly((p) => !p); scrollTop(); }}
+              showSaved={() => { updateFilter({ section: "feed", list: filter.list ? null : "saved" }); scrollTop(); }}
             />
             <div className="community-train-row">
               <Link href="/train" className={buttonClasses({ variant: "ghost", size: "md" })}>1-to-1 activity shares on Train</Link>
             </div>
-            {savedOnly && <Button variant="secondary" onClick={() => setSavedOnly(false)}>Saved in this feed · Show all</Button>}
             {showProfile && (
               <ProfilePanel
                 key={sessionEpoch} me={me} circles={circles}
@@ -488,7 +516,7 @@ export default function CommunityWorkspace() {
                   shiftRef.current += 1;
                   setCircles((p) => p.map((c) => (c.id === id ? { ...c, joined } : c)));
                 }}
-                onLeft={handleLeft} onClose={() => setShowProfile(false)}
+                onLeft={handleLeft} onClose={() => setShowProfile(false)} onUnblocked={unblocked}
               />
             )}
 
@@ -501,6 +529,10 @@ export default function CommunityWorkspace() {
                   onClick: () => { const p = actionErr.adaptPost!; setActionErr(null); setSheet({ kind: "adapt", post: p }); },
                 } : undefined}
               />
+            )}
+            {done && (
+              <Notice className="sticky top-[calc(var(--safe-top)+12px)] z-30" tone="success" title={done.msg} onDismiss={() => setDone(null)}
+                action={{ label: "Undo", onClick: done.undo }} />
             )}
             {feed.error && filter.section !== "clubs" && (
               <Notice
@@ -531,7 +563,14 @@ export default function CommunityWorkspace() {
                   className="flex snap-y snap-mandatory flex-col overflow-y-auto"
                   data-testid="community-feed" aria-label="JADOS Community feed"
                 >
-                  {filter.tab !== "following" && (
+                  {filter.list ? (
+                    <div className="order-first mb-3 flex flex-wrap items-center gap-1 px-3" role="group" aria-label="Your lists">
+                      {LISTS.map((l) => (
+                        <Chip key={l.id} selected={filter.list === l.id} onClick={() => updateFilter({ list: l.id })}>{l.label}</Chip>
+                      ))}
+                      <Button variant="ghost" size="md" className="ml-auto" onClick={() => updateFilter({ list: null })}>All posts</Button>
+                    </div>
+                  ) : filter.tab !== "following" && (
                     <div className="flex flex-col gap-2" id="feed-filters">
                       {me.profile && (
                         <Tag tone={me.profile.tribe === "sweet" ? "yellow" : "olive"}>
@@ -562,7 +601,9 @@ export default function CommunityWorkspace() {
                       />
                     </div>
                   )}
-                  {visiblePosts.length === 0 && (feedLoading ? skeleton : (
+                  {visiblePosts.length === 0 && (feedLoading ? skeleton : list ? (
+                    <EmptyState title="Nothing here yet" body={list.empty} />
+                  ) : (
                     <EmptyState
                       title="No posts in this view yet"
                       body="Share a meal, under-$8 find, recipe, or routine to kick off this circle."
@@ -580,7 +621,7 @@ export default function CommunityWorkspace() {
                       onShareDm={(p) => setSheet({
                         kind: "dm", post: p, recipient: p.author.publicProfileId === me.profile?.publicProfileId ? null : p.author,
                       })}
-                      onToggleFollow={onFollow} onBlock={onBlock} onWithdraw={onWithdraw}
+                      onToggleFollow={onFollow} onHide={onHide} hidden={filter.list === "hidden"} onBlock={onBlock} onWithdraw={onWithdraw}
                       onReport={(p) => setSheet({
                         kind: "report", target: { targetKind: "post", targetId: p.id, label: `post by @${p.author.handle}` },
                       })}

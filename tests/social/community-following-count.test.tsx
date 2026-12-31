@@ -28,7 +28,7 @@ describe("the Following number", () => {
   }
   const tap = async (name: string) => fireEvent.click(await screen.findByRole("button", { name, pressed: name === "Following" }));
   const block = async () => {
-    fireEvent.click(await screen.findByRole("button", { name: "Report or block @peer_chef" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Hide, report or block @peer_chef" }));
     fireEvent.click(screen.getByRole("button", { name: "Block" }));
   };
   const answer = (held: ReturnType<typeof server>, i: number, r: Response) => act(async () => held.waiting[i]!(r));

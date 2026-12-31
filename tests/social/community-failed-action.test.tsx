@@ -20,7 +20,7 @@ beforeEach(async () => {
   }, { me: makeMe() });
   render(<CommunityWorkspace />);
   await screen.findByText(POST.caption);
-  fireEvent.click(screen.getByRole("button", { name: "Report or block @peer_chef" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hide, report or block @peer_chef" }));
   fireEvent.click(screen.getByRole("button", { name: "Block" }));
   expect(screen.queryByText(POST.caption)).toBeNull();
   settle = (answer) => act(async () => { resolve(answer); });

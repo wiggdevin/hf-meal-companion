@@ -22,6 +22,7 @@ vi.mock("@/lib/social/moderation", async () => ({
   moderateSocialText: vi.fn(async () => ({ passed: true, spectrumScore: 88, domainOk: true, visualOk: true, reasonCodes: ["ok"] })),
 }));
 
+import * as blocksRoute from "@/app/api/social/blocks/route";
 import * as clubsRoute from "@/app/api/social/clubs/route";
 import * as dmPrefsRoute from "@/app/api/social/dm-preferences/route";
 import * as reportsRoute from "@/app/api/social/reports/route";
@@ -84,6 +85,8 @@ describe("JADOS social clubs & 07b moderation tenancy canary", () => {
       () => dmPrefsRoute.GET(req("/dm-preferences")),
       () => dmPrefsRoute.PUT(req("/dm-preferences", "PUT", { allowDmsFrom: "none", dailyCap: 10, cooldownSeconds: 30 })),
       () => reportsRoute.GET(req("/reports")),
+      () => blocksRoute.GET(req("/blocks")),
+      () => blocksRoute.DELETE(req(`/blocks?profileId=${PROF_B}`, "DELETE")),
       () => reportsRoute.POST(req("/reports", "POST", { targetKind: "club", targetId: CLUB_B, reason: "spam" })),
     ];
     for (const [mode, status] of [["unauth", 401], ["mismatch", 409], ["minorC", 403]] as const) {
@@ -105,6 +108,10 @@ describe("JADOS social clubs & 07b moderation tenancy canary", () => {
     expect(mocks.db!.tables["social.dm_preferences"].find((r) => r.profile_id === PROF_B))
       .toMatchObject({ allow_dms_from: "mutuals", daily_cap: 7, cooldown_seconds: 120 });
     mocks.db!.tables["social.blocks"].push({ blocker_profile_id: PROF_B, blocked_profile_id: PROF_A });
+    // A does not learn that B blocked them, and cannot take that block back.
+    expect(await (await blocksRoute.GET(req("/blocks"))).json()).toEqual({ people: [] });
+    expect((await blocksRoute.DELETE(req(`/blocks?profileId=${PROF_B}`, "DELETE"))).status).toBe(200);
+    expect(mocks.db!.tables["social.blocks"]).toHaveLength(1);
     noneOf(await (await clubsRoute.GET(req("/clubs"))).text(),
       "Canary Beta Secret Club", "Canary Beta Secret Challenge", USER_B, "1990-07-07");
     expect((await clubsRoute.POST(req("/clubs", "POST", { action: "join_club", clubId: CLUB_B }))).status).toBe(404);

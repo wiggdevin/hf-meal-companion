@@ -136,7 +136,7 @@ export type CreatePostInput = {
   tags?: string[]; recipePayload?: RecipePayload | null; mealCostCents?: number | null; requestId?: string;
 };
 export type PublishedPostCreator = { handle: string; displayName: string };
-export type PostInteractionInput = | { action: "like" | "unlike" | "follow" | "unfollow" | "not_interested" | "block" }
+export type PostInteractionInput = | { action: "like" | "unlike" | "follow" | "unfollow" | "not_interested" | "interested" | "block" }
   /** `removed`: recipes that the phone has removed while the removal itself is still on its way. */
   | { action: "save_recipe"; removed?: string[] }
   | { action: "report"; reason?: string } | { action: "watch_event"; watchMs: number; completed?: boolean };
@@ -637,6 +637,17 @@ async function hydratePosts(admin: SupabaseClient, rows: readonly SocialPostDbRo
     return author ? [buildPostShell(row, author, countsFor(counts, row.id))] : [];
   });
   return options.signMedia ? attachSignedUrls(admin, views, new Map(rows.map((r) => [r.id, r]))) : views;
+}
+/** The posts behind these ids that the viewer may see: published, from a visible author, with no block on either side. */
+export async function readVisiblePosts(admin: SupabaseClient, viewerId: string, ids: readonly string[]): Promise<SocialPostView[]> {
+  const [rows, blocked] = await Promise.all([
+    socByKeys<SocialPostDbRow>(admin, "posts", ids, (q, b) => q.select(POST_COLS as "*").in("id", b).eq("status", "published"), "Could not load posts."),
+    getMutualBlockedIds(admin, viewerId),
+  ]);
+  const cache = createOptInCache();
+  const posts = await hydratePosts(admin, rows.filter((r) => !blocked.has(r.author_profile_id)), viewerId, { signMedia: true, cache });
+  assertOptIn(cache);
+  return posts;
 }
 async function fetchPublishedFeedCandidateRows(
   admin: SupabaseClient, targetCount: number, asOfIso: string | null,
@@ -1281,6 +1292,10 @@ export async function interactWithPost(admin: SupabaseClient, client: SupabaseCl
   switch (input.action) {
     case "like": return recordAndOk("like", { liked: true });
     case "not_interested": return recordAndOk("not_interested");
+    case "interested":
+      await mustOk(soc(admin, "post_reactions").delete().eq("post_id", postId).eq("viewer_profile_id", viewerId).eq("kind", "not_interested"),
+        "Could not show the post again.");
+      return { ok: true, action: "interested" };
     case "unlike":
       await mustOk(soc(admin, "post_reactions").delete().eq("post_id", postId).eq("viewer_profile_id", viewerId).eq("kind", "like"),
         "Could not remove like.");
