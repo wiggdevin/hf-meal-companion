@@ -4,7 +4,7 @@ import type { Food } from "@/lib/foods";
 import { baseFoodName } from "@/lib/foods/base-name";
 import { universeFood, universeIdOf, universePoolId } from "@/lib/foods/universe/food";
 import { universeEntry } from "@/lib/foods/universe/manifest";
-import { universeAvoidNames } from "@/lib/foods/world/avoid-names";
+import { inAvoidFamily, universeAvoidNames } from "@/lib/foods/world/avoid-names";
 import type { RulesToken } from "@/lib/foods/world/freshness";
 import type { Occasion } from "@/lib/meals/occasion";
 import { byCode, foodKey } from "@/lib/meals/parts";
@@ -55,7 +55,7 @@ function avoided(id: string, food: Food, { families, ids }: ReturnType<typeof lo
   const uid = universeIdOf(id);
   if (uid && ids.has(uid)) return true;
   const row = uid ? dbFood(uid) : undefined;
-  return [food.name, ...(row ? universeAvoidNames(row) : [])].some((n) => { const k = baseFoodName(n); return k.length > 0 && families.has(k); });
+  return inAvoidFamily([food.name, ...(row ? universeAvoidNames(row) : [])], families);
 }
 
 export function livePool(open: Pick<OpenWorldInputs, "foods">, foods: Readonly<Record<string, Food>>): Record<string, Food> {

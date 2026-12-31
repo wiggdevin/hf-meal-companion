@@ -2,7 +2,7 @@
 import { baseFoodName } from "@/lib/foods/base-name";
 import { ALLERGEN_KEYS, deriveItem, universePolicyEvidence, type UniverseItem } from "@/lib/foods/universe/derive";
 import { universeEntry } from "@/lib/foods/universe/manifest";
-import { universeAvoidNames } from "@/lib/foods/world/avoid-names";
+import { inAvoidFamily, universeAvoidNames } from "@/lib/foods/world/avoid-names";
 import { usableForGeneration } from "@/lib/meals/pool";
 import { macroKcal } from "@/lib/scaling";
 import { evaluatePolicy, type ConstraintProfile, type PolicyVerdict } from "@/lib/policy/constraints";
@@ -16,13 +16,12 @@ export type UniverseAdmission = { admitted: string[]; excluded: ExcludedCandidat
 export type RefFacts = Readonly<{ refId: string; name: string | null; nutrition: Readonly<{ protein: number; carbs: number; fat: number }> | null }>;
 export type GraphEdge = Readonly<{ from: string; to: string; weight: number }>;
 
+export { inAvoidFamily };
 export function avoidFamilies(names: Iterable<string>): Set<string> {
   const out = new Set<string>();
   for (const name of names) { const key = baseFoodName(name); if (key) out.add(key); }
   return out;
 }
-export const inAvoidFamily = (names: readonly (string | null | undefined)[], families: ReadonlySet<string>) =>
-  names.some((name) => { const key = baseFoodName(name ?? ""); return key.length > 0 && families.has(key); });
 
 export function admissionEvidence(item: UniverseItem): ReturnType<typeof universePolicyEvidence> {
   const states = ALLERGEN_KEYS.map((key) => [key, item.allergens[key]] as const);

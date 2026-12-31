@@ -52,7 +52,7 @@ const Section = ({ title, id, children }: { title: string; id?: string; children
 export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: boolean }) {
   const deleteCopy = deletionEnabled
     ? "In Settings, under Account, Delete account removes your account and everything in it for good, "
-      + "except what is listed below. A running membership ends at once. You can download your food log first."
+      + "except what is listed below. A running membership ends at once. You can download your data first."
     : "Self-serve deletion is not switched on in this test version yet. "
       + "Send feedback from Settings asking us to delete your account.";
   return <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-10">
@@ -99,9 +99,10 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
           <span className="text-body font-medium text-charcoal">{p.name}</span><span className={CAPTION}>{p.what}</span>
         </li>)}</ul>
     </Section>
-    <Section title="Download your food log">
+    <Section title="Download your data">
       <p className={BODY}>
-        In Settings, under Account, Download your data saves your logged meals and your daily totals as spreadsheets.</p>
+        In Settings, under Account, Download your data saves what your account holds in one file. The file starts with a list of
+        what it leaves out, such as photos. Your logged meals and your daily totals are also there as spreadsheets.</p>
     </Section>
     <Section title="Delete your account" id="delete"><p className={BODY}>{deleteCopy}</p>
       <p className={BODY}>This stays after an account is deleted:</p>
