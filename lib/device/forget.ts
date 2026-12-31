@@ -7,12 +7,13 @@ import { DEFERRED_KEY_PREFIX } from "@/lib/log/deferred-store";
 import { PENDING_LOG_KEY } from "@/lib/log/pending";
 import { PENDING_WEIGH_INS_KEY } from "@/lib/health/weigh-in-client";
 import { PENDING_TARGET_REVISIONS_KEY } from "@/lib/targets/client";
+import { ticksToSend, TICKS_ITEM } from "@/lib/shopping/offline/ticks-item";
 import { TRAINING_SESSIONS_KEY } from "@/lib/training/storage-key";
 
 export const DEVICE_ACCOUNTS_KEY = "smc:device:accounts";
 type Registered = { userId: string; lastUsedAt: number };
-type PendingWork = { ops: number; logRecords: number; targetRevisions: number; weighIns: number; workouts: number; drafts: number; scans: number };
-const NONE: PendingWork = { ops: 0, logRecords: 0, targetRevisions: 0, weighIns: 0, workouts: 0, drafts: 0, scans: 0 };
+type PendingWork = { ops: number; logRecords: number; targetRevisions: number; weighIns: number; workouts: number; drafts: number; scans: number; ticks: number };
+const NONE: PendingWork = { ops: 0, logRecords: 0, targetRevisions: 0, weighIns: 0, workouts: 0, drafts: 0, scans: 0, ticks: 0 };
 const listLength = (v: unknown) => (Array.isArray(v) ? v.length : 0);
 /** One per workout, matching the "pending" state in training/sessions-client.ts: an unsent start or any queued change. */
 const unsentWorkouts = (v: unknown) => (Array.isArray(v) ? v.filter((e) => e?.start || listLength(e?.queue) > 0).length : 0);
@@ -29,13 +30,13 @@ export function touchAccount(userId: string, now: number = Date.now()): void {
   catch { /* ignore */ }
 }
 
-function storageWork(userId: string): Pick<PendingWork, "drafts" | "scans"> {
+function storageWork(userId: string): Pick<PendingWork, "drafts" | "scans" | "ticks"> {
   const prefix = `${ACCOUNT_KEY_PREFIX}${userId}:`;
   const keys = listAccountKeys(userId).map((k) => k.slice(prefix.length));
   let scans = 0;
   try { scans = listLength(JSON.parse(safeLocalStorage()?.getItem(`${prefix}pending_scans`) ?? "[]")); }
   catch { scans = keys.includes("pending_scans") ? 1 : 0; }
-  return { drafts: keys.filter((k) => k.startsWith("draft:")).length, scans };
+  return { drafts: keys.filter((k) => k.startsWith("draft:")).length, scans, ticks: ticksToSend(safeLocalStorage()?.getItem(`${prefix}${TICKS_ITEM}`)) };
 }
 
 /** Checks `indexedDB.databases()` before opening so we never create an empty DB for a missing account. */
