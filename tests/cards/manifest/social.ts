@@ -14,5 +14,6 @@ export const SOCIAL_CARDS: CardManifestEntry[] = [
   c(D + "ReportSheet.tsx", "ReportSheet", R0, "reason selection form", "submitted confirmation"),
   c(D + "DmPreferencesCard.tsx", "DmPreferencesCard", R0, "collapsed disclosure", "expanded and saved preferences"),
   c(D + "OptInSheet.tsx", "OptInSheet", R2, "3-step opt-in stepper with consent beside Join", "under-18 DOB locks cleanly"),
+  c(D + "FindPeopleSheet.tsx", "FindPeopleSheet", "tests/social/community-people-ui.test.tsx", "starts with the people followed", "searches after a pause"),
   c(D + "PostMediaCard.tsx", "PostMediaCard", R2, "editorial tip poster backdrop", "recipe post with Adapt and Save controls"),
 ];
