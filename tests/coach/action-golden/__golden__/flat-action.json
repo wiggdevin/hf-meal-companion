@@ -86,6 +86,10 @@
       "description": "Allowed values: \"ft_in\", \"cm\"; \"\" means absent.",
       "type": "string"
     },
+    "how": {
+      "description": "Allowed values: \"add\", \"replace\", \"remove\"; \"\" means absent.",
+      "type": "string"
+    },
     "ids": {
       "items": {
         "type": "string"
@@ -184,6 +188,7 @@
         "set_reminder",
         "delete_reminder",
         "set_meal_count",
+        "note_meal",
         "set_day_type"
       ],
       "type": "string"

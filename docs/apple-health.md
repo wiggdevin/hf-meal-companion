@@ -7,6 +7,11 @@ connection code is shown once; copy it before you close the sheet.
 Apple may delay either method while your phone is locked. Run the Shortcut or a Manual Export once
 if the Settings row says the connection needs attention.
 
+Both methods send to the same address: `https://<your site>/api/health/ingest`. The part
+`https://<your site>` is the address where you open Meal Companion. The steps in the app show the full
+address with a **Copy** button. A preview or a copy on a developer's machine shows none, because its
+address does not last.
+
 ## Free Shortcut
 
 In Settings → Connections → Apple Health, create a connection code. If **Add Shortcut** is
@@ -34,7 +39,8 @@ actions:
    **Add to Variable** named **Samples**. Stable `vendor_sample_id` is
    `shortcut:<type>:<Local Day>`; `vendor_updated_at` is Sent At so a rerun corrects that daily
    summary.
-8. Add a top-level **Dictionary**, then **URL** with `/api/health/ingest`, then
+8. Add a top-level **Dictionary**, then **URL** with
+   `https://<your site>/api/health/ingest`, then
    **Get Contents of URL**: Method **POST**; Request Body **JSON**; Header **Authorization** =
    `Bearer <Connection Code>`; Header **Content-Type** = `application/json`. Add **Show Result** for
    the first manual run.
@@ -66,7 +72,7 @@ and advances `vendor_updated_at`, so the newer summary replaces the older one.
    **Weight & Body Mass**, and **Sleep Analysis**.
 2. In Settings → Connections → Apple Health, create and copy a connection code.
 3. In Health Auto Export, choose Automations → Add Automation → **REST API**.
-4. Set the endpoint to `/api/health/ingest`; Method **POST**; Format **JSON**; Header
+4. Set the endpoint to `https://<your site>/api/health/ingest`; Method **POST**; Format **JSON**; Header
    **Authorization** = `Bearer <Connection Code>`.
 5. Choose Data Type **Health Metrics** and only the four metrics above.
 6. Turn **Summarize Data** on. Choose Time Grouping **Day**, Date Range **Previous 7 Days**, and

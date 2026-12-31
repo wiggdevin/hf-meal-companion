@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IntervalTimer from "@/components/training/IntervalTimer";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { writeAccountItem } from "@/lib/device/account-storage";
-import { keepIntervalState, keepPlanDate, readPlanDate } from "@/lib/training/device-prefs";
+import { keepIntervalState, keepPlanDate, readPlanDate, rememberTrainingPrefs } from "@/lib/training/device-prefs";
 import { localIsoDate } from "@/lib/settings/date";
 import { shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
+import { FakeContext, useFakeMusic } from "@/tests/fixtures/fake-music";
 import { addLater, addSet, button, chooseExercise, clock, db, EFFORT, figures, finishedLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, pickUp, record, reopen, SAVED, seedSession, sees, sets,
   setUp, signal, sync, tabletBegin, tap, type, USER_ID, wait } from "./_harness";
 
@@ -35,6 +36,47 @@ describe("RestPanel", () => {
     await tap("2 more reps"); await sees("2 more reps left. Effort 8 saved with the set.");
     expect((await sets()).map((s) => [s.reps, s.rpe, s.done])).toEqual([[5, 8, true]]);
     expect((await button("2 more reps")).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("the tone at the end of a rest", () => {
+  const vibrate = vi.fn(() => true), settled = () => act(() => new Promise((r) => setTimeout(r, 50)));
+  const over = async (minutes: number) => { await wait(minutes); await sees("Rest is over."); await settled(); return [FakeContext.notes, vibrate.mock.calls.length]; };
+  beforeEach(() => { useFakeMusic(); vibrate.mockClear(); Object.defineProperty(navigator, "vibrate", { configurable: true, value: vibrate }); });
+  afterEach(() => { vi.unstubAllGlobals(); Reflect.deleteProperty(navigator, "vibrate"); });
+  it("is heard and felt once, and again only for a rest made longer", async () => {
+    await lift(); await addSet(); await settled(); expect(FakeContext.notes).toEqual([]);
+    expect(await over(1.5)).toEqual([[880], 1]); expect(await over(1.51)).toEqual([[880], 1]);
+    await tap("2 more reps"); await sees(/Effort 8 saved/); await settled(); expect(FakeContext.notes).toEqual([880]);
+    await tap("+30 s, add 30 seconds of rest"); await gone("Time to lift"); expect(await over(2.02)).toEqual([[880, 880], 2]);
+  });
+  it("is not made up for when the phone was locked and the rest ended a while ago", async () => {
+    await lift(); await addSet(); expect(await over(1.6)).toEqual([[], 0]);
+  });
+  it("is left to the tab that was tapped last", async () => {
+    await lift(); await addSet(); rememberTrainingPrefs(h, { soundTab: "another tab" }); expect(await over(1.5)).toEqual([[], 0]);
+  });
+  it("waits for no one who paused the lift", async () => {
+    await lift(); await addSet(); await tap("Pause"); await button("Resume"); noBtn(/^Sound/); expect(await over(1.5)).toEqual([[], 0]);
+  });
+  it("can be turned off, which is remembered, and is heard once when it is turned on", async () => {
+    // Its words change with it, so it is no pressed button too: "Sound off, not pressed" would say the opposite.
+    await lift(); await addSet(); await tap("Sound on"); expect((await button("Sound off")).hasAttribute("aria-pressed")).toBe(false);
+    await reopen(); await button("Sound off"); expect(await over(1.5)).toEqual([[], 0]);
+    await tap("Sound off"); await button("Sound on"); await settled(); expect(FakeContext.notes).toEqual([880]);
+  });
+  it("asks for a tap when the page was loaded again, because it cannot be heard yet", async () => {
+    await lift(); await addSet(); rememberTrainingPrefs(h, { soundTab: "the page before" }); cleanup(); await pickUp("phone"); await openTrain(false);
+    await tap("Tap for sound"); await button("Sound on"); await settled(); expect(FakeContext.notes).toEqual([880]);
+  });
+  it("says so when another tab takes the sound, and a tap anywhere brings it back", async () => {
+    await lift(); await addSet(); const told = () => act(() => { window.dispatchEvent(new StorageEvent("storage")); });
+    rememberTrainingPrefs(h, { soundTab: "another tab" }); told(); await button("Tap for sound");
+    fireEvent.click(screen.getByRole("timer", { name: "Rest left" })); await button("Sound on");
+    rememberTrainingPrefs(h, { sound: false }); told(); await button("Sound off");
+  });
+  it("leaves the lift itself no button: a tap handler on it would read the whole screen out as one", async () => {
+    await lift(); expect(document.querySelector<HTMLElement>(".lift-studio")!.onclick).toBeNull();
   });
 });
 

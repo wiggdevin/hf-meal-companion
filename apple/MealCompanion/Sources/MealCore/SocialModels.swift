@@ -225,16 +225,25 @@ public struct SocialRecipeIngredient: Sendable, Hashable, Codable {
         (name, grams) = try (c.req("name"), c.opt("grams"))
     }
 }
+public struct SocialRecipeCredit: Sendable, Hashable, Codable {
+    public var name: String
+    public var url: String?
+    public init(name: String, url: String? = nil) { (self.name, self.url) = (name, url) }
+}
 public struct SocialRecipeSummary: Sendable, Hashable, Codable {
     public var title: String
+    /// For one serving. The ingredients are for all `servings`.
     public var kcal, proteinG, carbsG, fatG: Double?
     public var ingredients: [SocialRecipeIngredient]
+    public var servings: Int
     public var steps: [String]
+    public var credit: SocialRecipeCredit?
     public var kcalPerServing: Double? { get { kcal } set { kcal = newValue } }
     public init(title: String, kcal: Double? = nil, proteinG: Double? = nil, carbsG: Double? = nil,
-                fatG: Double? = nil, ingredients: [SocialRecipeIngredient] = [], steps: [String] = []) {
+                fatG: Double? = nil, ingredients: [SocialRecipeIngredient] = [], servings: Int = 1, steps: [String] = [],
+                credit: SocialRecipeCredit? = nil) {
         (self.title, self.kcal, self.proteinG, self.carbsG, self.fatG) = (title, kcal, proteinG, carbsG, fatG)
-        (self.ingredients, self.steps) = (ingredients, steps)
+        (self.ingredients, self.servings, self.steps, self.credit) = (ingredients, max(1, servings), steps, credit)
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.anyContainer()
@@ -243,12 +252,17 @@ public struct SocialRecipeSummary: Sendable, Hashable, Codable {
         carbsG = try c.decodeFirstPresent("carbsG", "carbs_g")
         fatG = try c.decodeFirstPresent("fatG", "fat_g")
         (ingredients, steps) = try (c.opt("ingredients") ?? [], c.opt("steps") ?? [])
+        let count: Int? = try c.opt("servings")
+        servings = max(1, count ?? 1)
+        credit = try c.opt("credit")
     }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.anyContainer()
         try c.write(.set("title", title), .opt("kcal", kcal), .opt("proteinG", proteinG), .opt("carbsG", carbsG), .opt("fatG", fatG))
         if !ingredients.isEmpty { try c.encode(ingredients, forKey: "ingredients") }
+        if servings > 1 { try c.encode(servings, forKey: "servings") }
         if !steps.isEmpty { try c.encode(steps, forKey: "steps") }
+        try c.encodeIfPresent(credit, forKey: "credit")
     }
 }
 public struct SocialPost: Sendable, Hashable, Codable, Identifiable {

@@ -99,6 +99,10 @@ const BINDINGS: Bindings = {
     undo: (t) => online((m, acc) => m.undoCorrectAmount(t, acc)),
   },
   mark_eaten: eaten, mark_not_eaten: eaten,
+  note_meal: {
+    apply: (a, ctx) => online((m, acc) => m.applyNote(a, acc), ctx.account),
+    undo: (t) => online((m, acc) => m.undoNote(t, acc)),
+  },
   set_meal_times: {
     apply: (a, ctx) => online((m, acc) => m.applyMealTimes(a, acc, ctx), ctx.account),
     undo: (t) => online((m, acc) => m.undoMealTimes(t, acc)),
