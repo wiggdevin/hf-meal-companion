@@ -20,7 +20,8 @@ export type Move = { exercise: string; load: number | null; unit: "kg" | "lb" | 
 export type DayCard = {
   date: string; state: DayState; kind: SessionKind | null; title: string;
   /** What stands for it on the calendar: a letter or two, a number, or "run" and "ride". */ mark: string | null; /** Whole minutes, planned or trained. */ minutes: number | null;
-  /** What it asks for, or how far it went. */ line: string | null; note: string | null; moves: Move[]; sets: number | null; sessionId: string | null;
+  /** What it asks for, or how far it went. */ line: string | null; note: string | null; moves: Move[]; sets: number | null;
+  /** Null too where only the workout log has it: there is nothing to open. */ sessionId: string | null;
 };
 
 /** A past date without a session is a miss only where every session of that date is known. */
@@ -42,11 +43,11 @@ export function workoutOf(c: Calendar, date: string): TodaysWorkout {
   return { planned: plan ? { name: plan.name, kind: plan.kind, minutes: plan.minutes } : null, done, met: plan ? !open : done.length > 0 };
 }
 /** A lift started from a saved routine is called "Program · Day": the day says enough. */
-const nameOf = (s: Trained) => s.name?.split(" · ").at(-1) ?? kindText(s.kind);
+const nameOf = (s: Trained) => s.name?.split(" · ").at(-1) ?? (s.kind ? kindText(s.kind) : "Cardio");
 const short = (date: string) => `${WEEKDAYS[weekdayIndex(date)].slice(0, 3)} ${Number(date.slice(8))}`;
 const LETTER = /\s([A-Z])$/;
 /** "Full Body C" is C, and UA where "Lower A" is an A too. A day of the program without a letter is its number, a run or a ride its picture. */
-function markOf(c: Pick<Calendar, "program">, name: string, kind: SessionKind): string | null {
+function markOf(c: Pick<Calendar, "program">, name: string, kind: SessionKind | null): string | null {
   if (kind !== "lift") return kind;
   const letter = LETTER.exec(name)?.[1], days = c.program?.days ?? [], at = days.findIndex((d) => d.name === name);
   if (letter) return days.some((d) => d.name !== name && LETTER.exec(d.name)?.[1] === letter) ? name.charAt(0) + letter : letter;
@@ -72,10 +73,10 @@ export function dayCard(c: Calendar, date: string): DayCard {
   }
   const did = here.find((s) => plans[0]?.done === s) ?? here[0] ?? elsewhere;
   if (!did) return { date, state: "rest", kind: null, title: emptyTitle(c, date), mark: null, minutes: null, line: null, note: null, moves: [], sets: null, sessionId: null };
-  const others = here.filter((s) => s !== did).map(nameOf), plan = plans.find((p) => p.done === did), title = plan?.name ?? nameOf(did);
-  return { date, state: "done", kind: did.kind, title, mark: markOf(c, title, did.kind), minutes: did.minutes === null ? null : Math.round(did.minutes), sessionId: did.id,
+  const others = here.filter((s) => s !== did).map(nameOf), plan = plans.find((p) => p.done === did), title = plan?.name ?? nameOf(did), kind = plan?.kind ?? did.kind;
+  return { date, state: "done", kind, title, mark: markOf(c, title, kind), minutes: did.minutes === null ? null : Math.round(did.minutes), sessionId: did.logged ? null : did.id,
     line: did.distanceM === null ? null : distanceText(did.distanceM, c.distanceUnit), sets: did.lifts && did.kind === "lift" ? did.lifts.reduce((n, x) => n + x.sets.length, 0) : null,
-    note: [did.date !== date && `Done on ${short(did.date)}`, others.length > 0 && `Also ${others.join(", ")}`,
+    note: [did.date !== date && `Done on ${short(did.date)}`, did.logged, did.logged && kind === "lift" && "The exercises were not recorded", others.length > 0 && `Also ${others.join(", ")}`,
       open.length > 0 && `${open.map((p) => p.name).join(", ")} was planned`].filter(Boolean).join(". ") || null,
     moves: (did.lifts ?? []).map((x) => ({ exercise: x.exercise, ...figure(lifted(x)) })) };
 }

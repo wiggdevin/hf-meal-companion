@@ -27,10 +27,12 @@ export default function WeighInField({
   unit, disabled, value, onValueChange, onAsk, onClose, writer = coachWeightWriter,
 }: {
   unit: WeightUnit; disabled?: boolean; value: string; onValueChange: (v: string) => void;
-  onAsk: (text: string) => void; onClose: () => void; writer?: WeightWriter;
+  /** Asks the chat what comes next. Outside a chat there is nobody to ask, so those buttons stay away. */
+  onAsk?: (text: string) => void; onClose: () => void; writer?: WeightWriter;
 }) {
   const id = useId(), input = useRef<HTMLInputElement | null>(null);
   const undoButton = useRef<HTMLButtonElement | null>(null), trendButton = useRef<HTMLButtonElement | null>(null);
+  const closeButton = useRef<HTMLButtonElement | null>(null);
   const windowOver = useRef(false), undoing = useRef(false), cycle = useRef(0);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]), log = useButtonStatus(), undo = useButtonStatus();
   const [hint, setHint] = useState<string | null>(null), [failure, setFailure] = useState<string | null>(null);
@@ -39,12 +41,12 @@ export default function WeighInField({
   const later = (ms: number, run: () => void) => { timers.current.push(setTimeout(run, ms)); };
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   useEffect(() => {
-    if (phase === "after") (undoButton.current ?? trendButton.current)?.focus({ preventScroll: true });
+    if (phase === "after") (undoButton.current ?? trendButton.current ?? closeButton.current)?.focus({ preventScroll: true });
     else input.current?.focus({ preventScroll: true });
   }, [phase]);
   function closeUndo() {
     windowOver.current = true; if (undoing.current) return;
-    if (undoButton.current === document.activeElement) trendButton.current?.focus();
+    if (undoButton.current === document.activeElement) (trendButton.current ?? closeButton.current)?.focus();
     setUndoOpen(false);
   }
   async function submit() {
@@ -108,10 +110,10 @@ export default function WeighInField({
                 <circle cx="8" cy="8" r="6" pathLength={1} className={styles.ringLeft} />
               </svg>}>Undo</Button>
           </Swapped>}</AnimatePresence>
-          <Button ref={trendButton} variant="secondary" size="sm" onClick={() => onAsk(TREND_ASK)}>Your trend</Button>
-          <Button variant="secondary" size="sm" onClick={() => onAsk(SUGGESTIONS_ASK)}>Suggestions</Button>
+          {onAsk && <><Button ref={trendButton} variant="secondary" size="sm" onClick={() => onAsk(TREND_ASK)}>Your trend</Button>
+            <Button variant="secondary" size="sm" onClick={() => onAsk(SUGGESTIONS_ASK)}>Suggestions</Button></>}
         </div>
-        <CloseButton label="Close weigh-in" onClick={onClose} className={styles.close} />
+        <CloseButton buttonRef={closeButton} label="Close weigh-in" onClick={onClose} className={styles.close} />
       </Swapped>}
     </AnimatePresence></AutoHeight>
     {(hint || failure) && <div className="px-2 pb-2">{hint
