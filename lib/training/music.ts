@@ -20,7 +20,7 @@ const claimSound = (type: "playback" | "auto") => {
   const session = (navigator as { audioSession?: { type: string } }).audioSession;
   if (session) try { session.type = type; } catch { /* not allowed just now */ }
 };
-const contextClass = () => (typeof window === "undefined" ? undefined
+export const contextClass = () => (typeof window === "undefined" ? undefined
   : window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext);
 
 export function createMusic(now: () => number = Date.now) {

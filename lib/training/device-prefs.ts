@@ -1,4 +1,4 @@
-// Per-account device-only training UI state: units, rest length, next-set draft, interval timer, how-to toggles.
+// Per-account device-only training UI state: units, rest length, sound, next-set draft, interval timer, how-to toggles.
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { WeightUnit } from "@/lib/health/units";
@@ -12,7 +12,8 @@ export type IntervalTimerState = {
   restSeconds: number; phaseSeconds: number; endsAt: string; pausedLeftSeconds?: number;
 };
 export type DistanceUnit = "km" | "mi";
-export type TrainingPrefs = { loadUnit?: WeightUnit; distanceUnit?: DistanceUnit; restSeconds?: number };
+/** `sound`: the tone when time is up, on unless turned off. `soundTab`: the tab that makes it. */
+export type TrainingPrefs = { loadUnit?: WeightUnit; distanceUnit?: DistanceUnit; restSeconds?: number; sound?: boolean; soundTab?: string };
 export type LoadKind = "weight" | "bodyweight" | "assisted";
 export type SetDraft = { exercise: string; load: string; unit: WeightUnit; reps: string; rpe: string; side: "left" | "right" | null; kind: LoadKind };
 /** What is typed on a live run or ride, with the revision it was typed over: a newer figure from another device is never replaced by it. */
@@ -36,11 +37,13 @@ const readScoped = (h: AccountHandle, key: string, field: string, sessionId: str
 };
 
 export function readTrainingPrefs(h: AccountHandle): TrainingPrefs {
-  const { loadUnit, distanceUnit, restSeconds } = readRecord(h, PREFS_KEY);
+  const { loadUnit, distanceUnit, restSeconds, sound, soundTab } = readRecord(h, PREFS_KEY);
   return {
     loadUnit: oneOf(loadUnit, ["kg", "lb"] as const),
     distanceUnit: oneOf(distanceUnit, ["km", "mi"] as const),
     restSeconds: typeof restSeconds === "number" && Number.isInteger(restSeconds) && restSeconds >= 0 && restSeconds <= 3600 ? restSeconds : undefined,
+    sound: oneOf(sound, [true, false] as const),
+    soundTab: typeof soundTab === "string" ? soundTab : undefined,
   };
 }
 export const rememberTrainingPrefs = (h: AccountHandle, patch: TrainingPrefs): void => writeIfCurrent(h, PREFS_KEY, { ...readTrainingPrefs(h), ...patch });
