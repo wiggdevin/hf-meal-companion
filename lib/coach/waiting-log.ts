@@ -32,6 +32,8 @@ function claimed(claim: string, food: readonly string[], text: string): boolean 
   const parts = text.split(/[.!?;:,\n]+/).map(plain).filter((part) => !ONLY_ASKS.test(part));
   return parts.some((part) => part.split(claim).slice(1).some((after) => after.split(/ (?:and|or|but) /)[0].trim().split(" ").slice(0, 4).some((word) => food.includes(word))));
 }
+/** "Safe for celiacs" in a note, when they did not say it: the coach never writes that a food is safe. */
+export const unsaidClaim = (text: string, said: string) => (plain(text).match(CLAIM) ?? []).some((claim) => !NO_RULE.test(claim) && !plain(said).includes(claim));
 /** A claim that is not theirs. The names of their own foods are: "Log my usual breakfast" can bring "gluten-free bread". */
 const addsClaim = (log: LogAction, texts: readonly string[]) => log.items.some(({ name }) => {
   const food = plain(name).replace(CLAIM, " ").split(/[^\p{L}]+/u).filter((word) => word.length > 2);

@@ -11,8 +11,8 @@ describe.skipIf(!HAS_BRANCH)("a recipe saved from a community post (real sync wr
   let a: Member, b: Member, admin: SupabaseClient, foodRefId: string;
   const recipeId = randomUUID();
 
-  const save = (client: SupabaseClient) => persistVerifiedRecipeDraft(admin, {
-    client, userId: a.userId, recipeId, name: "Rice bowl", totalGrams: 200, checkItemsMatch: false,
+  const save = (client: SupabaseClient, servings = 1) => persistVerifiedRecipeDraft(admin, {
+    client, userId: a.userId, recipeId, name: "Rice bowl", totalGrams: 200, servings, checkItemsMatch: false,
     items: [{ seq: 0, foodRefId, grams: 200, catalogRevisionId: null }],
     displayNutrition: { kcal: 260, proteinG: 5.4, carbsG: 56, fatG: 0.6 },
   });
@@ -48,6 +48,11 @@ describe.skipIf(!HAS_BRANCH)("a recipe saved from a community post (real sync wr
       },
     });
     expect(await recipeChanges(b)).toEqual([]);
+  });
+
+  it("writes the nutrition of one serving when the recipe is for more", async () => {
+    expect(await save(a.client, 2)).toMatchObject({ outcome: "created" });
+    expect((await recipeChanges(a))[0]).toMatchObject({ current: { servings: 2, nutrients_per_serving: { energy_kcal: 130, protein: 2.7, carbohydrate: 28, fat_total: 0.3 } } });
   });
 
   it("brings a recipe to the phone that was saved before without a change-log row", async () => {

@@ -12,6 +12,7 @@ import Chip from "@/components/ui/Chip";
 import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
+import { creditLink, MAX_SERVINGS, MAX_STEP_CHARS, MAX_STEPS, stepsFromText } from "@/lib/social/recipe";
 import type { PostKind, SocialPostView, Tribe } from "@/lib/social/types";
 
 const MAX_VIDEO_SEC = 60;
@@ -27,6 +28,7 @@ const MACROS = [
 type FormVals = {
   city: string; tags: string; cost: string; caption: string;
   recipeTitle: string; kcal: string; proteinG: string; carbsG: string; fatG: string;
+  servings: string; steps: string; creditName: string; creditUrl: string;
 };
 const baseMime = (raw: string | null | undefined, fb = "") => (raw ?? "").split(";")[0].trim().toLowerCase() || fb;
 const numOrNull = (s: string) => (s ? Number(s) : null);
@@ -102,6 +104,7 @@ export default function PostComposerSheet({
   const [tribe, setTribe] = useState<Tribe>(defaultTribe);
   const [vals, setVals] = useState<FormVals>({
     city: defaultCity, tags: "", cost: "", caption: "", recipeTitle: "", kcal: "", proteinG: "", carbsG: "", fatG: "",
+    servings: "", steps: "", creditName: "", creditUrl: "",
   });
   const [ings, setIngs] = useState([{ id: 1, name: "", grams: "" }]);
   const [mediaMode, setMediaMode] = useState<"upload" | "camera">("upload");
@@ -150,6 +153,16 @@ export default function PostComposerSheet({
     if (MACROS.some(([k]) => Number(vals[k]) < 0 || Number(vals[k]) > (k === "kcal" ? 10000 : 1000))) {
       setError("In the recipe, calories go from 0 to 10000, and protein, carbs and fat from 0 to 1000 g."); return;
     }
+    const servings = vals.servings.trim() ? Number(vals.servings) : 1, steps = stepsFromText(vals.steps);
+    if (!Number.isInteger(servings) || servings < 1 || servings > MAX_SERVINGS) {
+      setError(`In the recipe, the servings are a whole number from 1 to ${MAX_SERVINGS}.`); return;
+    }
+    if (steps.length > MAX_STEPS || steps.some((s) => s.length > MAX_STEP_CHARS)) {
+      setError(`In the recipe, there is room for ${MAX_STEPS} steps of ${MAX_STEP_CHARS} characters each.`); return;
+    }
+    const typedLink = vals.creditUrl.trim(), link = creditLink(/^[a-z][a-z0-9+.-]*:/i.test(typedLink) ? typedLink : `https://${typedLink}`);
+    if (typedLink && !link) { setError("In the recipe, the link has to be a web page that starts with https://, of 1000 characters at most."); return; }
+    const creditName = vals.creditName.trim() || link?.site.slice(0, 80);
     setSubmitting(true); setError(null);
     try {
       let mediaPath: string | null = null;
@@ -168,12 +181,14 @@ export default function PostComposerSheet({
       const cost = vals.cost.trim() ? Number.parseFloat(vals.cost) : NaN;
       const mealCostCents = Number.isFinite(cost) && cost >= 0 ? Math.round(cost * 100) : null;
       const hasRecipe = kind === "recipe" || vals.recipeTitle.trim().length > 0 || validIngs.length > 0
-        || MACROS.some(([k]) => vals[k]);
+        || steps.length > 0 || servings > 1 || Boolean(creditName) || MACROS.some(([k]) => vals[k]);
       const recipePayload = hasRecipe ? {
         title: vals.recipeTitle.trim() || caption.slice(0, 120),
         kcal: numOrNull(vals.kcal), proteinG: numOrNull(vals.proteinG),
         carbsG: numOrNull(vals.carbsG), fatG: numOrNull(vals.fatG),
         ...(validIngs.length > 0 ? { ingredients: validIngs } : {}),
+        ...(servings > 1 ? { servings } : {}), ...(steps.length > 0 ? { steps } : {}),
+        ...(creditName ? { credit: { name: creditName, url: link?.href ?? null } } : {}),
       } : null;
       const { post } = await createSocialPost({
         kind, caption, tribe, city: vals.city.trim() || null, tags, mediaPath, mimeType, file,
@@ -194,13 +209,16 @@ export default function PostComposerSheet({
     <div className="flex flex-col gap-3 pt-2">
       <Field id="post-recipe-title" label="Recipe title" value={vals.recipeTitle}
         onChange={(e) => setV("recipeTitle", e.target.value)} placeholder="Crispy chicken & rice bowl" />
-      <div className="flex flex-col gap-2">
+      <Field id="post-servings" label="Servings" inputMode="numeric" maxLength={3} value={vals.servings}
+        onChange={(e) => setV("servings", e.target.value)} placeholder="1" />
+      <div className="flex flex-col gap-2" role="group" aria-label="Ingredients" aria-describedby="post-ingredients-hint">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-caption text-muted">Ingredients (exact verified food + grams)</span>
+          <span className="text-caption text-muted">Ingredients</span>
           <Button variant="secondary" size="sm" onClick={() => setIngs((p) => [...p, { id: nextIdRef.current++, name: "", grams: "" }])}>
             + Add ingredient
           </Button>
         </div>
+        <span id="post-ingredients-hint" className="text-tiny text-muted">The exact name of a verified food, and the grams for all servings together.</span>
         {ings.map((r, i) => (
           <div key={r.id} className="grid grid-cols-[1fr_6.5rem_auto] items-end gap-2">
             <Field id={`post-ingredient-name-${r.id}`} label={`Ingredient ${i + 1}`} value={r.name}
@@ -217,10 +235,22 @@ export default function PostComposerSheet({
           <p className="m-0 text-tiny text-muted">Add at least 1 ingredient with a positive gram weight (up to 5000g) to publish.</p>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <label htmlFor="post-steps" className="text-caption text-muted">Steps, one per line (optional)</label>
+      <textarea id="post-steps" rows={4} value={vals.steps} onChange={(e) => setV("steps", e.target.value)}
+        placeholder={"Cook the rice.\nFry the chicken for 6 minutes."}
+        className="well min-h-11 w-full bg-transparent p-3 text-body-md text-charcoal outline-none placeholder:text-muted" />
+      <span id="post-macros-hint" className="text-tiny text-muted">The numbers for one serving</span>
+      <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby="post-macros-hint">
         {MACROS.map(([k, id, label]) => (
           <Field key={k} id={id} label={label} type="number" value={vals[k]} onChange={(e) => setV(k, e.target.value)} />
         ))}
+      </div>
+      <span id="post-credit-hint" className="text-tiny text-muted">Not your own recipe? Say whose it is: a person, a book or a site.</span>
+      <div className="grid grid-cols-2 gap-2" role="group" aria-label="Credit" aria-describedby="post-credit-hint">
+        <Field id="post-credit-name" label="Recipe from" maxLength={80} value={vals.creditName}
+          onChange={(e) => setV("creditName", e.target.value)} placeholder="Grandma" />
+        <Field id="post-credit-url" label="Link" inputMode="url" autoCapitalize="none" value={vals.creditUrl}
+          onChange={(e) => setV("creditUrl", e.target.value)} placeholder="https://…" />
       </div>
     </div>
   );
@@ -302,7 +332,7 @@ export default function PostComposerSheet({
             id="post-city" label="City (optional)" value={vals.city}
             onChange={(e) => setV("city", e.target.value)} placeholder="Los Angeles"
           />
-          <Field id="post-cost" label="Meal cost $ (optional)" type="number" min="0" step="0.01"
+          <Field id="post-cost" label="Cost per person ($)" type="number" min="0" step="0.01"
             value={vals.cost} onChange={(e) => setV("cost", e.target.value)} placeholder="7.42" />
         </div>
         <Field id="post-tags" label="Tags (comma separated)" value={vals.tags}

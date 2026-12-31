@@ -826,6 +826,56 @@
     {
       "actions": [
         {
+          "kind": "note_meal",
+          "how": "add",
+          "note": "too salty",
+          "at": {
+            "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1"
+          },
+          "what": "eggs at 09:00",
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "I could not find that entry — which one do you mean?"
+      ]
+    },
+    {
+      "actions": [
+        {
+          "kind": "note_meal",
+          "how": "remove",
+          "at": {
+            "date": "2026-09-18",
+            "slot": "meal-2"
+          },
+          "what": "Meal 2 on Fri, Sep 18",
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "What should the note on Meal 2 on Fri, Sep 18 say?"
+      ]
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "Which meal is the note for? I left the notes as they are."
+      ]
+    },
+    {
+      "actions": [
+        {
           "kind": "set_meal_times",
           "times": [
             {
@@ -1610,6 +1660,28 @@
         "flagged": []
       },
       {
+        "kind": "note_meal",
+        "how": "add",
+        "note": "too salty",
+        "at": {
+          "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1"
+        },
+        "what": "eggs at 09:00",
+        "actionId": "g37",
+        "flagged": []
+      },
+      {
+        "kind": "note_meal",
+        "how": "remove",
+        "at": {
+          "date": "2026-09-18",
+          "slot": "meal-2"
+        },
+        "what": "Meal 2 on Fri, Sep 18",
+        "actionId": "g38",
+        "flagged": []
+      },
+      {
         "kind": "set_meal_times",
         "times": [
           {
@@ -1617,7 +1689,7 @@
             "time": "13:00"
           }
         ],
-        "actionId": "g37",
+        "actionId": "g39",
         "flagged": []
       },
       {
@@ -1642,7 +1714,7 @@
             ]
           }
         ],
-        "actionId": "g38",
+        "actionId": "g40",
         "flagged": []
       },
       {
@@ -1653,7 +1725,7 @@
           1,
           3
         ],
-        "actionId": "g39",
+        "actionId": "g41",
         "flagged": []
       },
       {
@@ -1675,7 +1747,7 @@
           ],
           "zone": "UTC"
         },
-        "actionId": "g40",
+        "actionId": "g42",
         "flagged": []
       },
       {
@@ -1693,13 +1765,13 @@
             "zone": "UTC"
           }
         ],
-        "actionId": "g41",
+        "actionId": "g43",
         "flagged": []
       },
       {
         "kind": "set_meal_count",
         "count": 5,
-        "actionId": "g42",
+        "actionId": "g44",
         "flagged": []
       },
       {
@@ -1716,7 +1788,7 @@
           "was": "Eggs",
           "now": "Toast"
         },
-        "actionId": "g43",
+        "actionId": "g45",
         "flagged": []
       }
     ],
@@ -1735,6 +1807,9 @@
       "Which food in eggs at 09:00 was it, and how much?",
       "I could not find that entry — which one do you mean?",
       "Sat, Sep 19 has not come yet, so I did not mark Meal 2.",
+      "I could not find that entry — which one do you mean?",
+      "What should the note on Meal 2 on Fri, Sep 18 say?",
+      "Which meal is the note for? I left the notes as they are.",
       "I left out Meal 4 on Sat, Sep 19: I found no clear match with full nutrition facts for mystery.",
       "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?",
       "Which food in eggs at 09:00 should I take out?",

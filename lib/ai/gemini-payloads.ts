@@ -79,7 +79,7 @@ export const onboardingExtractPayload = (text: string): GeminiPayload<"onboardin
   return gemini("onboarding-extract", [{ text: ONBOARDING_EXTRACT_SYSTEM }, { text: onboardingExtractUserText(text) }]);
 };
 const SOCIAL_TEXT_KINDS: readonly ModerationTextKind[] = ["post", "comment", "dm", "bio"];
-const MAX_MODERATION_TEXT = 8_000;
+export const MAX_MODERATION_TEXT = 8_000;
 const MAX_MODERATION_TOPIC = 300;
 const SUPPORTED_VISION_IMAGE = /^image\/(jpeg|jpg|png|webp|gif|heic|heif)$/i;
 export type SocialTextModerationInput = { text: string; kind: ModerationTextKind; parentTopic?: string };

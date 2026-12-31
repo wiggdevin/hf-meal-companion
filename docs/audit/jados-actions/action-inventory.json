@@ -87,15 +87,15 @@
     },
     {
       "id": "ACT-004",
-      "description": "Edit or clear the note on an existing logged meal entry",
+      "description": "Edit or clear the note on an existing logged meal entry, or on a planned meal",
       "ownerModule": "lib/sync/log-entry-ops.ts:90",
       "entryPoints": {
-        "ui": "components/MealCardTray.tsx:1 -> lib/sync/log-entry-ops.ts:90",
-        "dash": "none",
+        "ui": "components/NoteSheet.tsx:1 -> lib/log-note-client.ts:1, components/EditSlotSheet.tsx:1 -> lib/plan-day-client.ts:1",
+        "dash": "lib/coach/actions/note-meal.ts:1 -> lib/coach/apply-note.ts:1",
         "mcp": "none",
         "native": "none"
       },
-      "dashActionKinds": [],
+      "dashActionKinds": ["note_meal"],
       "dashInteractiveBlocks": [],
       "mcpTools": [],
       "accountScopeAndAuth": "requireUser (app/api/sync/ops/route.ts:150); RLS apply_sync_op",
@@ -104,10 +104,10 @@
       "confirmation": "none",
       "idempotencyKey": "yes (app/api/sync/ops/route.ts:104 op_id in op_receipts)",
       "revisionOrStalenessCheck": "yes (lib/sync/log-entry-ops.ts:90 base_rev + note_base merge)",
-      "undo": "none",
+      "undo": "Dash: yes (lib/coach/apply-note.ts undoNote; a note that changed since stays); UI: yes for a logged entry (app/page.tsx undoNote)",
       "policyOrAllergyCheckAtExecution": "none",
       "offlineBehaviour": "Enqueues log_entries update op in IDB outbox with base_rev rebase",
-      "existingTest": "tests/today/meal-note.test.ts, tests/sync/log-note-two-device.test.ts",
+      "existingTest": "tests/coach/note-meal.test.ts, tests/sync/outbox-rebase.test.ts",
       "authorityClass": "direct request"
     },
     {

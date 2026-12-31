@@ -7,9 +7,11 @@ import AskDash from "@/components/jados/AskDash";
 import { Avatar, Icon, Kit } from "@/components/jados/Kit";
 import PostLike from "@/components/jados/PostLike";
 import PostArt from "@/components/social/PostArt";
+import PostRecipe from "@/components/social/PostRecipe";
 import Button from "@/components/ui/Button";
 import KcalText from "@/components/ui/KcalText";
 import Tag from "@/components/ui/Tag";
+import { servingsOf } from "@/lib/social/recipe";
 import type { SocialPostView } from "@/lib/social/types";
 
 const FeedVideoPlayer = dynamic(() => import("@/components/social/FeedVideoPlayer"), { ssr: false });
@@ -44,8 +46,10 @@ export default function PostMediaCard({
   const isLong = post.caption.trim().length > (recipeTitle ? 110 : 40);
   const kcal = post.recipePayload?.kcal;
   const proteinG = post.recipePayload?.proteinG;
+  const servings = servingsOf(post.recipePayload);
   const source = [
     post.caption,
+    servings > 1 ? `Makes ${servings} servings, with these ingredients together:` : null,
     ings.map((i) => i.name + (i.grams == null ? "" : ` ${i.grams} g`)).join(", "),
     post.mealCostCents === null ? null : `${fmtPrice(post.mealCostCents)} / meal`,
   ].filter(Boolean).join("\n");
@@ -104,6 +108,7 @@ export default function PostMediaCard({
                     {typeof kcal === "number" && <KcalText text={`${kcal} kcal`} />}
                     {typeof kcal === "number" && typeof proteinG === "number" && " · "}
                     {typeof proteinG === "number" && `${proteinG} g protein`}
+                    {servings > 1 && " a serving"}
                   </span>
                 )}
                 {post.author.badges.map((b) => <span key={b.metric} className="post-chip">{b.displayValue}</span>)}
@@ -145,14 +150,7 @@ export default function PostMediaCard({
           )}
         </div>
         {post.ruleCheck && <p className={`m-0 rounded-[16px] p-3 text-tiny ${RULE_TONE[post.ruleCheck.level]}`}>{post.ruleCheck.text}</p>}
-        {hasIngs && (
-          <p className="m-0 text-tiny text-muted">
-            {ings.map((i) => (typeof i.grams === "number" ? `${i.name} (${i.grams}g)` : i.name)).join(" · ")}
-          </p>
-        )}
-        {!hasIngs && (post.recipePayload || post.kind === "recipe") && (
-          <p className="m-0 text-tiny text-muted">Verified ingredients required to save to Recipes.</p>
-        )}
+        <PostRecipe post={post} />
         {((confirm === "safety" && !isSelf) || (confirm === "withdraw" && isSelf)) && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-fog p-3">
             <span className="text-tiny text-graphite">
