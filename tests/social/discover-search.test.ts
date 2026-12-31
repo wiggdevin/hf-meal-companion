@@ -70,6 +70,27 @@ describe("GET /api/social/feed with a search", () => {
     expect(new Set(found.map((p) => p.id)).size).toBe(30);
   });
 
+  it("does not count a search as a view in the feed", async () => {
+    await page("q=lentil"); await page("pick=routines"); await page("maxCostCents=800&sort=price");
+    expect(state.db!.tables["social.feed_events"]).toEqual([]);
+    await page("limit=5");
+    expect(state.db!.tables["social.feed_events"].length).toBeGreaterThan(0);
+  });
+
+  it("reads past the newest 2,000 posts, and starts with the lowest price of all", async () => {
+    state.db!.tables["social.posts"][0].meal_cost_cents = 100;
+    for (let n = 1001; n <= 3050; n += 1) {
+      seedPost(state.db!, { id: id(n), author_profile_id: CAT_P, kind: "tip", caption: `Newer ${n}`, tags: [], city: null, recipe_payload: null,
+        meal_cost_cents: n === 1500 ? 700 : null, created_at: new Date(Date.UTC(2026, 11, 3, 0, n)).toISOString() });
+    }
+    const first = await page("q=lentil");
+    expect([first.items.length, Boolean(first.nextCursor)]).toEqual([0, true]);
+    expect(await all("q=lentil")).toHaveLength(12);
+    const cheap = await all("maxCostCents=800&sort=price&limit=20");
+    expect(cheap.map((p) => p.mealCostCents)).toEqual([100, ...cheap.slice(1).map((p) => p.mealCostCents!)].sort((a, b) => a! - b!));
+    expect(cheap).toHaveLength(32);
+  });
+
   it("leaves out a post that was hidden, and a person with a block", async () => {
     seedPost(state.db!, { id: id(200), author_profile_id: CAT_P, caption: "Lentil by Cat", created_at: "2026-12-02T00:00:00Z" });
     state.db!.tables["social.blocks"].push({ blocker_profile_id: CAT_P, blocked_profile_id: BEN_P });

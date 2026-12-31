@@ -31,7 +31,7 @@ import SearchField from "@/components/ui/SearchField";
 import Tag from "@/components/ui/Tag";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import { currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
-import { DISCOVER_ALL, discoverParams, type DiscoverQuery } from "@/lib/social/discover";
+import { DISCOVER_ALL, discoverParams, isSearch, type DiscoverQuery } from "@/lib/social/discover";
 import type { SocialCircle, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
 const OptInSheet = lazySheet(() => import("@/components/social/OptInSheet"), "Join JADOS Community");
@@ -471,7 +471,9 @@ export default function CommunityWorkspace() {
   const closeSheet = () => setSheet(null);
   const scrollTop = () => window.scrollTo({ top: 0 });
   // The post cards are on the feed only, so Discover and Clubs go there first.
+  const shownRef = useRef<string | null>(null);
   const showPost = (post: SocialPostView) => {
+    shownRef.current = post.id;
     updateFilter({ section: "feed", list: filter.list, person: filter.person, found: isFound(filter) });
     focusPost(post.id, true);
   };
@@ -482,6 +484,15 @@ export default function CommunityWorkspace() {
     setSheet(null); setShowProfile(false); updateFilter({ section: "feed", person }); scrollTop(); focusView();
   };
   const allPosts = () => { updateFilter({}); focusView(); };
+  const backToDiscover = () => {
+    updateFilter({ section: "discover" });
+    requestAnimationFrame(() => {
+      const tile = document.getElementById(`found-${shownRef.current}`);
+      if (tile) tile.focus(); else scrollTop();
+    });
+  };
+  const nothingFound = feedKey === FOR_YOU_KEY ? "No posts yet." : feed.nextCursor
+    ? "Nothing in the newest posts. Load more looks further back." : "No posts match that. Try another word or filter.";
   const getEpoch = useCallback(() => epochRef.current, []);
   const skeleton = (
     <div className="flex flex-col gap-3 px-4" role="status" aria-label="Loading posts"><div className="community-skeleton-hero" /></div>
@@ -616,11 +627,9 @@ export default function CommunityWorkspace() {
             ) : filter.section === "discover" ? (
               <Discover
                 posts={visiblePosts} query={filter.discover} onQuery={(discover) => updateFilter({ section: "discover", discover })}
-                onSelectPost={showPost} empty={feedLoading ? skeleton : !feed.error && (
-                  <p className="postNotice" role="status">
-                    {feedKey === FOR_YOU_KEY ? "No posts yet." : "No posts match that. Try another word or filter."}
-                  </p>
-                )}
+                onSelectPost={showPost} empty={feedLoading ? skeleton : !feed.error && <p className="postNotice">{nothingFound}</p>}
+                status={feedLoading ? "Loading posts" : feed.error ? "" : visiblePosts.length
+                  ? `${visiblePosts.length} ${visiblePosts.length === 1 ? "post" : "posts"}` : nothingFound}
               />
             ) : (
               <>
@@ -648,7 +657,7 @@ export default function CommunityWorkspace() {
                     />
                   ) : filter.found ? (
                     <div className="order-first px-3.5 pb-3">
-                      <Button variant="secondary" size="md" onClick={() => { updateFilter({ section: "discover" }); scrollTop(); }}>Back to Discover</Button>
+                      <Button variant="secondary" size="md" onClick={backToDiscover}>Back to Discover</Button>
                     </div>
                   ) : filter.tab !== "following" && (
                     <div className="flex flex-col gap-2" id="feed-filters">
@@ -736,7 +745,7 @@ export default function CommunityWorkspace() {
                   onClose={closeSheet}
                   onPublished={(c) => {
                     // A list, a search or another person's posts are the server's answer, so the new post stays out of them.
-                    if (filter.list || isFound(filter) || (filter.person && filter.person !== me.profile?.handle)) {
+                    if (filter.list || (isFound(filter) && isSearch(discoverParams(filter.discover))) || (filter.person && filter.person !== me.profile?.handle)) {
                       setDone({ msg: "Your post is in the feed." });
                     } else patchPosts((ps) => [c, ...ps]);
                   }}
