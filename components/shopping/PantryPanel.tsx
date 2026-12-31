@@ -19,7 +19,7 @@ export default function PantryPanel({
   pantry, removing, onRemove, onUpdateGrams, onSnapPantry, error, capture, children, recalls, primaryCard = false,
 }: {
   pantry: readonly PantryItem[]; removing: ReadonlySet<string>; onRemove?: (item: PantryItem) => void;
-  onUpdateGrams?: (item: PantryItem, grams: number | null) => Promise<void>; onSnapPantry?: () => void;
+  onUpdateGrams?: (item: PantryItem, grams: number | null) => Promise<PantryItem | void>; onSnapPantry?: () => void;
   error: string | null; capture?: ReactNode; children?: ReactNode;
   recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>; primaryCard?: boolean;
 }) {
@@ -34,8 +34,9 @@ export default function PantryPanel({
     if (!onUpdateGrams) return;
     setSavingId(item.id); setEditError(null);
     try {
-      await onUpdateGrams(item, nextGrams);
-      if (account && nextFull && nextFull > 0) { setFullGrams(account, item.id, nextFull); setFullVersion((v) => v + 1); }
+      // A food that only a list knew has a row, and an id, of its own now.
+      const id = (await onUpdateGrams(item, nextGrams))?.id ?? item.id;
+      if (account && nextFull && nextFull > 0) { setFullGrams(account, id, nextFull); setFullVersion((v) => v + 1); }
     } catch (c) {
       const stale = c instanceof ShoppingStaleRevision
         || (c instanceof Error && /changed elsewhere|changed on another device/i.test(c.message));
@@ -54,7 +55,7 @@ export default function PantryPanel({
         // More in stock than one pack holds: the kept size is of an older, smaller pack, so ask again.
         const pack = fullMap[item.id] ?? null, stock = item.confirmedGrams ?? 0;
         const fullGrams = pack !== null && (Number.isInteger(pack) ? Math.round(stock) : stock) > pack ? null : pack;
-        const summary = formatLevelSummary(item.confirmedGrams, fullGrams);
+        const summary = item.unsure ? "used up?" : formatLevelSummary(item.confirmedGrams, fullGrams);
         const open = expandedId === item.id; const panelId = `pantry-level-${item.id}`;
         return <li key={item.id} className="flex flex-col"><div className="flex min-h-11 items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 flex-col gap-1 py-1">

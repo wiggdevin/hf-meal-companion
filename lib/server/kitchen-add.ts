@@ -1,16 +1,15 @@
 import "server-only";
-/** Writes what a person typed about their kitchen, and holds what every new name-only stock row is made of. */
+/** Writes what a person typed about their kitchen. */
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readKitchen } from "@/lib/server/at-home";
 import { HttpError } from "@/lib/server/auth";
+import { nameIdentity } from "@/lib/shopping/ingredient-identity";
 import { readStock, type TypedRefusal, type TypedStock } from "@/lib/shopping/kitchen-typed";
-import { listPantry, putPantry } from "@/lib/shopping/repository";
-import type { IngredientIdentity, PantryItem } from "@/lib/shopping/types";
+import { putPantry } from "@/lib/shopping/repository";
+import type { PantryItem } from "@/lib/shopping/types";
 import { isCooked, weekKey } from "@/lib/shopping/week/foods";
 
-export const nameIdentity = (name: string): IngredientIdentity => ({
-  foodRefId: null, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: name.trim().toLowerCase().slice(0, 120),
-});
 /** Deterministic UUID v4 derived from batch requestId + index so `shopping_pantry.request_id` stays uuid-typed and retry-idempotent. */
 export function itemRequestId(requestId: string, index: number): string {
   const hex = createHash("sha256").update(`${requestId}:${index}`).digest("hex").slice(0, 32);
@@ -27,18 +26,21 @@ function heldRows(food: TypedStock, held: readonly PantryItem[]): PantryItem[] {
  * Without an amount the row keeps the one it has, and counts as seen today. An amount that nobody can weigh ("1 bag") takes the old one away. */
 export async function addTypedStock(client: SupabaseClient, userId: string, rows: readonly string[],
   requestId: string): Promise<{ written: PantryItem[]; failed: TypedRefusal[] }> {
-  const { foods, refused } = readStock(rows), held = foods.length ? await listPantry(client, userId) : [];
+  const { foods, refused } = readStock(rows), { items: held, whole } = foods.length ? await readKitchen(client, userId) : { items: [], whole: true };
+  /** The amount that is there, for a food typed without one. Not when the meals could not be read: it can be eaten by now. */
+  const kept = (item: PantryItem | undefined) => (whole && item?.confirmedGrams) || null;
   const written: PantryItem[] = [];
   let failed: TypedRefusal[] = refused;
   for (const [index, food] of foods.entries()) {
-    const [row, twin] = heldRows(food, held), id = itemRequestId(requestId, index);
+    // A food that only a list knows has no row to write on: it gets one now, and what is typed counts from here.
+    const same = heldRows(food, held), [row, twin] = same.filter((item) => !item.bought), listed = same.find((item) => item.bought), id = itemRequestId(requestId, index);
     const refuse = (message: string) => { failed = [...failed, ...food.typed.map((name) => ({ name, message }))]; };
     // Writing one of the two would leave the other beside it, and the week would count both.
     if (twin) { refuse(`Your kitchen has "${row.name}" and "${twin.name}". Remove one, then type it again.`); continue; }
     try {
       written.push(row
-        ? await putPantry(client, userId, { id: row.id, name: row.name, identity: row.identity, confirmedGrams: food.grams ?? (food.open ? null : row.confirmedGrams || null) }, row.revision, id)
-        : await putPantry(client, userId, { name: food.name, identity: nameIdentity(food.name), confirmedGrams: food.grams }, null, id));
+        ? await putPantry(client, userId, { id: row.id, name: row.name, identity: row.identity, confirmedGrams: food.grams ?? (food.open ? null : kept(row)) }, row.revision, id)
+        : await putPantry(client, userId, { name: listed?.name ?? food.name, identity: listed?.identity ?? nameIdentity(food.name), confirmedGrams: food.grams ?? (food.open ? null : kept(listed)) }, null, id));
     } catch (error) {
       if (!(error instanceof HttpError)) console.error("kitchen add: unexpected write failure", { error });
       refuse(error instanceof HttpError && error.status === 409 ? "It changed on another device. Try again." : "It did not save. Try again.");
