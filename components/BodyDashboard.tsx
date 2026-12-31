@@ -21,6 +21,7 @@ import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import LiquidBody from "@/components/body/LiquidBody";
+import { springScrollTo } from "@/lib/dom/spring-scroll";
 
 export { lastSeen };
 export const kgToLb = (kg: number): number => kilogramsToPounds(kg);
@@ -67,6 +68,13 @@ export const movementPattern = (ctx?: ActivityContextV1): MovementPattern => ({
   currentCoverage: `${ctx?.currentDays ?? 0} of 7 recent days`, baselineCoverage: `${ctx?.baselineDays ?? 0} of 28 usual-range days`,
 });
 
+/** The entry opens under its button, which can be at the end of the screen. The middle of the screen is still above a phone's keyboard.
+ * Not `scrollIntoView`: the field takes the focus in the same moment, and a browser then drops a smooth scroll. */
+const upToMiddle = (el: HTMLElement | null) => {
+  const box = el?.getBoundingClientRect(), below = box ? box.top + box.height / 2 - window.innerHeight / 2 : 0;
+  return below > 0 ? springScrollTo(window.scrollY + below, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) : undefined;
+};
+
 export default function BodyDashboard({
   response, chart, fetchedAt, offline, onOpenSources, estimate = null, estimateStatus,
   onRetryEstimate, profile = PROFILE_UNAVAILABLE, profileFailed, onRetryProfile,
@@ -104,8 +112,8 @@ export default function BodyDashboard({
           </div>
         </CardFrame>}
         <DisclosurePanel id={weighId} open={weighing} keepMounted={false} spring="snappy" className="pt-3">
-          <WeighInField unit={weightUnit} value={draft.unit === weightUnit ? draft.text : ""}
-            onValueChange={(text) => setDraft({ unit: weightUnit, text })} onClose={closeWeighIn} />
+          <div ref={upToMiddle}><WeighInField unit={weightUnit} value={draft.unit === weightUnit ? draft.text : ""}
+            onValueChange={(text) => setDraft({ unit: weightUnit, text })} onClose={closeWeighIn} /></div>
         </DisclosurePanel>
       </div>
       {!empty && <>

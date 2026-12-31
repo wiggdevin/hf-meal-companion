@@ -22,10 +22,10 @@ const tellPage = () => window.dispatchEvent(new Event(BODY_CHANGED_EVENT));
 export const coachWeightWriter: WeightWriter = {
   async log(kg) {
     const action: Extract<CoachAction, { kind: "log_weight" }> = { kind: "log_weight", kg, actionId: crypto.randomUUID(), flagged: [] };
-    const res = await applyLogWeight(action, { tz: zone(), now: new Date() });
+    // Also after a refusal: a page that read the phone meanwhile shows the weight that did not save.
+    const res = await applyLogWeight(action, { tz: zone(), now: new Date() }).finally(tellPage);
     if (res.status === "failed") throw new Error(res.reason);
     if (res.token.kind !== "log_weight") throw new Error("That weight did not save.");
-    tellPage();
     return { token: res.token as WeightToken, note: "partial" in res ? res.message : null };
   },
   // An Undo that fails on the targets can have taken the weight back already.
