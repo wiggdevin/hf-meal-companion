@@ -19,6 +19,8 @@ type Settle = { conditions?: readonly string[]; added?: readonly PreferenceFlag[
 /**
  * `flags` are the choices now on. Only the rules of `added` are put back when a list lacks them; an editor that sends all its
  * answers leaves it out. `off` are the choices just turned off. With `ask`, what they added stays, and the person decides.
+ * For `off`, `loadConstraints` gives the rules as they were before the choice was saved: a rule that somebody writes from then on
+ * makes the first write a conflict, and is not taken off without asking.
  */
 export async function applyFlagConstraints(
   h: AccountHandle, flags: readonly PreferenceFlag[], deps: ConstraintWrites, { conditions = [], added = flags, off = [], ask = false }: Settle = {},
@@ -41,8 +43,8 @@ export async function applyFlagConstraints(
   return { constraintsSaved: true, ...(left ? { left } : {}) };
 }
 
-/** For an editor that saves the choices by itself. Null when no choice that stands for rules changed. */
-export async function settleDietRules(was: readonly PreferenceFlag[], now: readonly PreferenceFlag[], ask = false): Promise<AppliedChoices | null> {
-  const added = now.filter((f) => !was.includes(f)), changed = dietChoices(added, was.filter((f) => !now.includes(f)));
-  return changed && applyFlagConstraints(accountHandle(), now, { loadConstraints: () => loadConstraints(), saveConstraints }, { added, off: changed.off, ask });
-}
+/** For an editor that saves the choices by itself. `changed` are the choices whose rules have to follow, and `now` the ones that are on. */
+export const settleDietRules = (changed: readonly PreferenceFlag[], now: readonly PreferenceFlag[], ask: boolean,
+  load: ConstraintWrites["loadConstraints"] = () => loadConstraints()): Promise<AppliedChoices> =>
+  applyFlagConstraints(accountHandle(), now, { loadConstraints: load, saveConstraints },
+    { added: now.filter((f) => changed.includes(f)), off: changed.filter((f) => !now.includes(f)), ask });

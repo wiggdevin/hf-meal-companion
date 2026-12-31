@@ -17,9 +17,11 @@ export type DietChoices = { on: string[]; off: string[]; ask?: true };
 /** Each rule with the choices that need it. */
 export type RuleSources = Record<string, string[]>;
 
+/** The ones among them that stand for rules. */
+export const withRules = <T extends string>(choices: readonly T[]): T[] => choices.filter((c) => rulesOf([c]).length > 0);
 /** The choices that stand for rules, or null when there are none. */
 export function dietChoices(on: readonly string[], off: readonly string[], ask = false): DietChoices | null {
-  const [now, gone] = [on, off].map((choices) => choices.filter((c) => rulesOf([c]).length > 0));
+  const now = withRules(on), gone = withRules(off);
   return now.length + gone.length === 0 ? null : { on: now, off: gone, ...(ask && gone.length > 0 ? { ask } : {}) };
 }
 

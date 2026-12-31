@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 // Turning a diet choice off takes off the rule it added. A rule nobody can place stays, and one tap answers for it.
+import "fake-indexeddb/auto";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountHandle } from "@/lib/device/account";
 import { applyFlagConstraints } from "@/lib/profile/choice-rules-client";
-import { persistCompletedOnboarding, type OnboardingPersistence } from "@/lib/profile/onboarding-client";
+import { persistCompletedOnboarding, savedAsOff, saveOnboardingSettings, type OnboardingPersistence } from "@/lib/profile/onboarding-client";
 import { createOnboardingState, onboardingReducer, type PreferenceFlag } from "@/lib/profile/onboarding-state";
+import { putRow } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { answeredProfile, makePersistence } from "@/tests/onboarding/_helpers";
 import { rulesAccount } from "./_rules-account";
@@ -23,7 +25,7 @@ const SAYS = "Your allergy list still blocks peanuts.";
 const tap = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 beforeEach(async () => { await resetTestAccount(); });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("Edit profile", () => {
   const opened = { ...answeredProfile(), dietPrefs: { text: "", flags: ["no_peanuts"] as PreferenceFlag[] } };
@@ -57,6 +59,23 @@ describe("Edit profile", () => {
     expect(await applyFlagConstraints(accountHandle(), [], { loadConstraints: b.load, saveConstraints: b.save as never }, { off: ["no_peanuts"], ask: true }))
       .toMatchObject({ constraintsSaved: true, left: { rules: ["peanut"] } });
     expect([a.rules(), b.rules()]).toEqual([["peanut"], ["peanut"]]);
+  });
+  it("only asks when another phone turned the choice on while this one saved it as off", async () => {
+    const a = await chosen();
+    expect((await save(a, { saveSynced: async () => { await a.put({}, { on: ["no_peanuts"] }); } })).left).toMatchObject({ rules: ["peanut"] });
+    expect(a.rules()).toEqual(["peanut"]);
+  });
+  it("takes nothing off while the choice only waits on this phone", async () => {
+    const a = await chosen(); vi.stubGlobal("fetch", async () => { throw new TypeError("no connection"); });
+    const queued = await save(a, { saveSynced: (settings, mode, pins, id, stamp, diet) =>
+      saveOnboardingSettings(settings, mode, pins, async () => undefined as never, undefined, id, stamp, diet), savedAsOff });
+    expect([queued.constraintsSaved, queued.left?.rules, a.rules()]).toEqual([true, ["peanut"], ["peanut"]]);
+  });
+  it("counts a choice as off only when the saved row says so", async () => {
+    const h = await resetTestAccount("22222222-2222-4222-8222-222222222222"), row = (flags: string[]) => putRow(h, "user_settings", "settings", { rev: 3, diet_prefs: { text: "", flags } });
+    expect(await savedAsOff(["no_peanuts"])).toBe(false);
+    await row(["no_nuts", "vegan"]); expect(await savedAsOff(["no_peanuts"])).toBe(false);
+    await row(["vegan"]); expect(await savedAsOff(["no_peanuts"])).toBe(true);
   });
 });
 
@@ -110,6 +129,23 @@ describe("Diet style in Foods", () => {
     await screen.findByText("Your allergy rules didn’t save. Try again.");
     await act(async () => tap("Try again")); await screen.findByText(SAYS);
     expect(a.rules()).toEqual(["peanut"]);
+  });
+  it("only asks when another phone turned the choice on while this one saved it as off", async () => {
+    const a = await chosen(); await open();
+    m.dSave.mockImplementationOnce(async (flags: PreferenceFlag[]) => { await a.put({}, { on: ["no_peanuts"] }); return { dietPrefs: { text: "", flags }, rev: 9 }; });
+    await toggle("No peanuts"); await screen.findByText(SAYS);
+    expect(a.rules()).toEqual(["peanut"]);
+  });
+  it("keeps the question on screen through a change that has nothing to do with rules", async () => {
+    serve(rulesAccount({ avoid_allergens: ["peanut"] })); await open();
+    await toggle("No peanuts"); await toggle("Vegan");
+    expect(screen.getByText(SAYS)).toBeTruthy();
+  });
+  it("still adds a rule that did not save when the next choice is saved", async () => {
+    const a = serve(rulesAccount()); await open([]); m.load.mockResolvedValueOnce(null);
+    await toggle("No peanuts"); await toggle("Vegan"); screen.getByText("Your allergy rules didn’t save. Try again.");
+    await toggle("No eggs");
+    expect([a.rules(), screen.queryByText("Your allergy rules didn’t save. Try again.")]).toEqual([["peanut", "egg"], null]);
   });
   it("puts back no rule that the person took off by hand under a choice that stays on", async () => {
     const a = await chosen(); await open(["no_peanuts", "no_soy", "low_fodmap"]);

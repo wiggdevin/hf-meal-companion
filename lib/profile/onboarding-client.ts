@@ -6,7 +6,7 @@ import { bodyMassSource } from "@/lib/health/daily";
 import { lbToKg } from "@/lib/health/units";
 import { publishBodyProfile } from "@/lib/body-profile-client";
 import { loadConstraints, saveConstraints } from "@/lib/constraints-client";
-import { dietChoices, type RulesLeft } from "@/lib/profile/choice-rules";
+import { withRules, type RulesLeft } from "@/lib/profile/choice-rules";
 import { applyFlagConstraints, CONSTRAINT_SAVE_WARNING, CONSTRAINTS_UNAVAILABLE, type ConstraintWrites } from "@/lib/profile/choice-rules-client";
 import { localIsoDay, todayIso } from "@/lib/settings/date";
 import { isProfileComplete } from "@/lib/profile/energy";
@@ -14,6 +14,7 @@ import { targetSourceFor } from "@/lib/profile/derive";
 import { getDay, loadStore, saveStore } from "@/lib/store";
 import { getRow } from "@/lib/sync/idb";
 import { openFoodWorldAtOnboarding } from "@/lib/foods/world-open-client";
+import { flushOutboxNow } from "@/lib/sync/client";
 import { mutateUserSettings, USER_SETTINGS_KEY } from "@/lib/sync/outbox";
 import { settingsProfileFromRow, settingsProfileToRow, type ProfileDietPrefs, type ProfileSettings, type UserSettingsProfileRow } from "@/lib/sync/user-settings";
 import { persistDerivedTargetRevision, settingsWithTargetRevision } from "@/lib/targets/client";
@@ -142,10 +143,18 @@ export type OnboardingPersistence = ConstraintWrites & {
   localDate: () => string;
   hasWeighIn: (localDate: string) => boolean;
   openFoodWorld: (h: AccountHandle) => Promise<void>;
+  /** Without it, a rule never leaves the lists by itself. */
+  savedAsOff?: (off: readonly string[]) => Promise<boolean>;
 };
 
 export async function openFoodWorld(h: AccountHandle): Promise<void> {
   await openFoodWorldAtOnboarding(h);
+}
+/** `saveSynced` only puts the choice in line on this phone. The server can still refuse it, and another phone's answer can win. */
+export async function savedAsOff(off: readonly string[]): Promise<boolean> {
+  if (!await flushOutboxNow(accountHandle())) return false;
+  const saved = await mirroredProfile();
+  return saved !== null && !normalizePreferenceFlags(saved.dietPrefs?.flags).some((f) => off.includes(f));
 }
 const persistence: OnboardingPersistence = {
   saveLocal: (settings) => saveStore({ ...loadStore(), settings }),
@@ -153,7 +162,7 @@ const persistence: OnboardingPersistence = {
     saveOnboardingSettings(settings, mode, pinFields, undefined, undefined, targetRequestId, omitOnboardedAt, loadedDiet),
   saveWeighIn: (date, lb) => saveMorningWeight(date, lb, () => {}, { skipTargets: true }),
   loadConstraints: () => loadConstraints(), saveConstraints: (patch, rev) => saveConstraints(patch, rev),
-  localDate: todayIso, hasWeighIn: (localDate) => typeof getDay(localDate)?.weightLb === "number", openFoodWorld,
+  localDate: todayIso, hasWeighIn: (localDate) => typeof getDay(localDate)?.weightLb === "number", openFoodWorld, savedAsOff,
 };
 /** With `off`, the choices whose first try did not land: their rules stay, and `onLeft` hears which ones still block. */
 export async function retryOnboardingConstraints(
@@ -255,14 +264,16 @@ export async function persistCompletedOnboarding(
   const syncArgs: Parameters<OnboardingPersistence["saveSynced"]> = deferStamp || loadedDiet
     ? [settings, "complete", changed, targetRequestId, deferStamp, loadedDiet]
     : targetRequestId !== undefined ? [settings, "complete", changed, targetRequestId] : [settings, "complete", changed];
-  const off = dietChoices([], normalizePreferenceFlags(loadedDiet?.flags).filter((f) => !state.flags.includes(f)))?.off ?? [];
+  const off = withRules(normalizePreferenceFlags(loadedDiet?.flags).filter((f) => !state.flags.includes(f)));
   // Setup in the chat can also drop a choice because it read the words another way. Only a tap takes a rule off the lists.
   const tapped = off.every((f) => tappedOff.some((t) => t === f));
-  const settleRules = () => applyFlagConstraints(h, state.flags, deps, { off, ask: !tapped });
+  const seen = off.length > 0 ? await deps.loadConstraints() : null;
+  assertCurrent(h);
   const saving = deps.saveSynced(...syncArgs);
-  // A rule leaves the lists only after the choice itself is saved as off.
-  const [revision, constraints] = off.length > 0 ? [await saving, await settleRules()] : await Promise.all([saving,
-    conditions.length > 0 ? Promise.resolve({ constraintsSaved: true } as const) : settleRules()]);
+  // A rule leaves the lists only after the account itself has the choice as off.
+  const [revision, constraints] = off.length > 0
+    ? [await saving, await applyFlagConstraints(h, state.flags, { ...deps, loadConstraints: async () => seen }, { off, ask: !tapped || !await deps.savedAsOff?.(off) })]
+    : await Promise.all([saving, conditions.length > 0 ? Promise.resolve({ constraintsSaved: true } as const) : applyFlagConstraints(h, state.flags, deps)]);
   const savedSettings = await withSavedDiet(revision ? settingsWithTargetRevision(settings, revision) : settings, loadedDiet);
   assertCurrent(h);
   if (deferStamp) {
