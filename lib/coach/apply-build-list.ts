@@ -14,7 +14,7 @@ import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { sendTicks } from "@/lib/shopping/offline/ticks";
 import type { ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 import { newShoppingDraft } from "@/lib/shopping/week/draft";
-import { weekFoods, weekNote, type WeekFood, type WeekFoods } from "@/lib/shopping/week/foods";
+import { listNote, weekFoods, type WeekFood, type WeekFoods } from "@/lib/shopping/week/foods";
 import { shopRows } from "@/lib/shopping/week/rows";
 import { newSaveJob, saveRunning, saveWeek, trackSave, type WeekPick } from "@/lib/shopping/week/save";
 
@@ -46,13 +46,13 @@ async function openList(h: AccountHandle, today: string): Promise<OpenList> {
 class NoList extends Error {}
 /** The foods of these days, under the rules of this moment. They are read again when the rules changed meanwhile, and `null` when they do not hold still.
  * The list is read last: they can add a food to it while the plan is read. */
-async function foodsFor(h: AccountHandle, today: string, days: number, asked: number | undefined): Promise<{ week: WeekFoods; list: OpenList } | null> {
+async function foodsFor(h: AccountHandle, today: string, days: number, asked: number | undefined): Promise<{ week: WeekFoods; list: OpenList; metric: boolean } | null> {
   const { readWeek } = await import("@/lib/shopping/week/load");
   for (let round = 0; round < 2; round += 1) {
     const known = await readWeek(h, today), parts = await known.parts(days);
     if (!await known.holds()) continue;
     const list = await openList(h, today).catch((e: unknown) => { rethrowAccountChanged(e); throw new NoList(); });
-    return { list, week: weekFoods({ parts, liked: known.liked, avoid: known.avoid, pantry: known.pantry, listed: list.lines.map((l) => l.name), people: asked ?? list.people, metric: known.metric }) };
+    return { list, metric: known.metric, week: weekFoods({ parts, liked: known.liked, avoid: known.avoid, pantry: known.pantry, listed: list.lines.map((l) => l.name), people: asked ?? list.people, metric: known.metric }) };
   }
   return null;
 }
@@ -97,7 +97,7 @@ async function build({ days, people }: Action, h: AccountHandle, today: string):
   if (read === null) return fail("Your food rules changed just now, so nothing changed. Try again.");
   const { week, list: { period, lines } } = read, eaters = people ?? read.list.people;
   if (week.from !== "plan") return { status: "applied", notices: nothingPlanned(week, days) };
-  const picks = week.foods.filter((f) => f.ticked).map((f): WeekPick => ({ name: f.name, note: weekNote(f), suggested: true, identity: f.identity }));
+  const picks = week.foods.filter((f) => f.ticked).map((f): WeekPick => ({ name: f.name, note: listNote(f, read.metric), suggested: true, identity: f.identity, sources: f.sources }));
   if (!picks.length) return { status: "applied", notices: [`Nothing to add for ${nextDays(days)}.`, ...said(week, [], null, days, eaters)] };
 
   const made: ShoppingLine[] = [], job = newSaveJob(period?.id ?? null);

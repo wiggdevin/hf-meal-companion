@@ -77,6 +77,11 @@ describe("the list from the plan", () => {
       "I could not check Oat milk against your food rules, so I left it off. You can add it on the Shop page.", "2 foods that your food rules exclude are not on it."]);
     expect((out.token as { lines: object[] }).lines).toHaveLength(1);
   });
+  it("keeps with each food which meal asks for how much, for all of the people", async () => {
+    const of = { localDate: TODAY, slotId: "meal-1", recipeId: null, recipeRevisionId: null, ingredientSeq: 1 }; open(); plan.parts = [part("Eggs", { qty: 2, unit: "whole", of }), part("Oats")];
+    await done(); const by = Object.fromEntries(server.lines.map((l) => [l.name, l]));
+    expect(by.Eggs).toMatchObject({ note: "About 4 · 1 meal", sources: [{ ...of, batchId: null, requiredGrams: null, amount: { qty: 4, unit: "whole" } }] }); expect(by.Oats, "a meal that is not known is not made up").toMatchObject({ note: "About 8 oz · 1 meal", sources: [] });
+  });
   it("adds nothing twice when it is asked again", async () => {
     await done(); const again = await done(); expect(names()).toHaveLength(3); expect(again).toEqual({ status: "applied", notices: ["Nothing to add for the next 7 days.", "3 foods were on your list already."] });
   });
