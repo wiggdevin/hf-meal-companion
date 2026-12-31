@@ -18,6 +18,11 @@ const CONVERSIONS: Record<string, Record<string, number>> = {
 const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
 export const lbToKg = (lb: number): number => Math.round((lb / LB_PER_KG) * 1000) / 1000;
 export const kgToLb = (kg: number): number => kg * LB_PER_KG;
+/** The server keeps grams, so 180 lb comes back as 180.0006. This gives the pounds that somebody typed, when they make the same grams. */
+export const kgToTypedLb = (kg: number): number => {
+  const lb = kgToLb(kg), typed = Math.round(lb * 100) / 100;
+  return lbToKg(typed) === kg ? typed : lb;
+};
 export const formatWeight = (kg: number | null, unit: WeightUnit): string =>
   kg === null || !Number.isFinite(kg) ? "—" : `${Math.round((unit === "lb" ? kgToLb(kg) : kg) * 10) / 10} ${unit}`;
 

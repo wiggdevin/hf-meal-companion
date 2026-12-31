@@ -93,7 +93,7 @@ describe("coach body logging", () => {
   it("converts kg to lb and restores prior weight and target on undo", async () => {
     const token = await weight("weight", { tz: "America/Denver", now: new Date(`${DATE}T12:00:00`) });
     expect(mocks.saveMorningWeight).toHaveBeenCalledWith(DATE, expect.closeTo(128.09, 2), expect.any(Function),
-      { tz: "America/Denver", fetchImpl: undefined, targetDate: DATE, detailed: true, predecessor: undefined });
+      { tz: "America/Denver", fetchImpl: undefined, targetDate: DATE, detailed: true, predecessor: undefined, onReplaced: expect.any(Function) });
     await undoLogWeight(token, { now: new Date("2026-09-20T12:00:00") });
     expect(mocks.updateDay).toHaveBeenCalledWith(DATE, { weightLb: 125 });
     expect(mocks.saveWeighIn).toHaveBeenCalledWith(DATE, 125, { tz: "America/Denver", fetchImpl: expect.any(Function), account: h, over: [expect.closeTo(128.09, 2), 125] });
