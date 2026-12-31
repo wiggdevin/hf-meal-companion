@@ -329,7 +329,11 @@ one next step, then a companion row and a week row. The week row opens "Your wee
 charts over a week or a month for calories, protein, water, sleep, activity and weight, streaks (on
 plan, fully logged, water) and up to three plain insights. A day with no data is a gap, never 0; no
 target is drawn before the first revision; a streak never counts a partial day; an insight needs at
-least 7 days and 3 on each side, and none is built by a model. Details: AGENTS.md, DESIGN.md Day card.
+least 7 days and 3 on each side, and none is built by a model. Activity counts the finished workouts of
+the shown days with their total time, from Train, Apple Health and hand logs, each one once; a dot marks
+a day that had one, and a tap on the day names it. Someone with workouts and no active calories sees the
+workouts, and while they load or cannot be read nothing is said about how many there were. Details:
+AGENTS.md, DESIGN.md Day card.
 
 ## Today simplification (2026-09-15)
 
