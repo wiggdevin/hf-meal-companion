@@ -11,6 +11,7 @@ import type { PhotoRead, PlanSource } from "@/lib/plan/inspire-types";
 import { inspireSource, recipeSearchFor } from "@/lib/plan/quick-picks";
 import { searchCatalogRecipes } from "@/lib/recipe-catalog-client";
 import type { RecipeCandidate, RecipeSearch } from "@/lib/recipe-catalog/types";
+import { asksMedicineEmergency } from "@/lib/coach/onboarding-safety";
 import { chipPrompt, eatenStatement, hubSearchFor, type AskChip } from "@/lib/recipes-hub/hub";
 import { recipesJudgedNow, useRecipeReader } from "@/lib/recipes/recipe-freshness";
 import type { Provenance } from "@/lib/types";
@@ -87,6 +88,8 @@ export function useHubAsk({ day, recipesOn, onLogged }: { day: HubDay; recipesOn
   }
   function send(text: string): Promise<boolean> {
     const q = text.trim(); if (!q || busyRef.current) return Promise.resolve(false);
+    // "I had my metformin twice" is no meal to log and no wish for a recipe: the answer is the emergency reply.
+    if (asksMedicineEmergency(q)) return turn({ label: q, text: q }, null);
     if (eatenStatement(q)) { run.current += 1; reset({ label: q, text: q }); dropCat(); setConfirm(q); return Promise.resolve(true); }
     return turn({ label: q, text: q }, hubSearchFor({ wish: q }));
   }

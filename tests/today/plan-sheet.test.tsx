@@ -164,7 +164,7 @@ describe("Today plan sheet", () => {
     cleanup(); open();
     await sendWish("healthy tacos"); await waitFor(() => expect(postTurn).toHaveBeenCalledTimes(1));
     await fclick(NOT_THIS); await waitFor(() => expect(postTurn).toHaveBeenCalledTimes(2));
-    expect(postTurn.mock.calls[1][0].text).toMatch(/^healthy tacos — /);
+    expect(postTurn.mock.calls[1][0].text).toMatch(/^healthy tacos\n— /);
     expect(postTurn.mock.calls[1][0].planSkipped).toEqual(["Egg and rice bowl"]);
     expect(postTurn.mock.calls[1][0].text).not.toContain("Egg and rice bowl");
     cleanup();

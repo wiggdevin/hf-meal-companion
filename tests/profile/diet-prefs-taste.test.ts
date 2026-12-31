@@ -127,6 +127,6 @@ describe("taste parser and diet_prefs inventory", () => {
     "lib/foods/rule-marks.ts", "lib/foods/eligible-client.ts", "lib/foods/starter-seed.ts", "lib/foods/world/admission.ts",
     "app/api/foods/diet/route.ts", "components/AvoidsView.tsx", "components/settings/CuisinesSection.tsx",
     "components/MyFoods.rule-marks.ts", "lib/shopping/week/draft.ts", "lib/shopping/week/load.ts",
-    "lib/favorite-meals-client.ts", "lib/trends/sources.ts", "components/HalalKosherNote.tsx",
+    "lib/favorite-meals-client.ts", "lib/trends/sources.ts", "components/HalalKosherNote.tsx", "lib/server/social-rule-check.ts",
   ]);
 });
