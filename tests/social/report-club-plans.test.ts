@@ -100,6 +100,10 @@ describe("reports on what a club plans", () => {
     expect(await act(HOST, { action: "cancel_event", eventId: RUN })).toBe(404);
     expect(await act(MEMBER, { action: "join_challenge", challengeId: STREAK })).toBe(404);
     expect(table("club_events")[0].cancelled_at).toBeNull();
+    // Cancelled as well, it would stay on the page of who wanted to go.
+    table("club_events")[0].cancelled_at = "2026-12-20T11:00:00.000Z";
+    ctx.db!.tables["social.club_event_guests"] = [{ event_id: RUN, profile_id: prof(MEMBER), joined_at: "2026-12-02T00:00:00.000Z" }];
+    expect((await page(MEMBER)).events).toEqual([]);
   });
 
   it("does not count an event that was taken down among the five that a member can have planned", async () => {

@@ -434,6 +434,7 @@ it("reports an event or a challenge that someone else made, and never one's own"
   visit("?club=austin-tempo");
   const names = within(await page()).getAllByRole("button", { name: /^Report (event|challenge)/ }).map((b) => b.getAttribute("aria-label"));
   expect(names).toEqual(["Report challenge 10 steady sessions", "Report event: Night run", "Report event: Called off"]);
+  expect(screen.getAllByRole("button", { name: /^I'll go/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["I'll go: Night run"]);
   for (const [name, label] of [["Report event: Night run", 'Flagging event "Night run"'], ["Report challenge 10 steady sessions", 'Flagging challenge "10 steady sessions"']]) {
     fireEvent.click(screen.getByRole("button", { name }));
     const sheet = await screen.findByRole("dialog", { name: "Report content" });
