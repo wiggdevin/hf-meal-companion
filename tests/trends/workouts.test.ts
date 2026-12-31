@@ -1,6 +1,6 @@
 /** What "Your week" reads about workouts, over the real routes and a phone that holds its own sessions. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { begin, clock, db, h, pickUp, record, setUpDevices, sync } from "@/tests/fixtures/jados-health/training-devices"; // First: it signs the routes in.
+import { begin, clock, db, h, held, net, pickUp, record, setUpDevices, sync } from "@/tests/fixtures/jados-health/training-devices"; // First: it signs the routes in.
 import { GET } from "@/app/api/health/workouts/route";
 import { AccountChanged } from "@/lib/device/account";
 import { fetchWorkouts } from "@/lib/health/workouts-client";
@@ -56,6 +56,17 @@ describe("workouts of Your week", () => {
     clock(0); const { session: { id } } = await begin(); clock(30); expect(await read()).toEqual({ status: "ok", workouts: [] });
     await record(id, { type: "finish" }); expect((await readWorkoutWindow(h, FROM, "2027-03-09", { fetchImpl: server as typeof fetch }))).toEqual({ status: "ok", workouts: [] });
     await sync(); db.workouts(USER_ID)[0].deleted_at = at(40).toISOString();
+    expect(await read()).toEqual({ status: "ok", workouts: [] });
+  });
+
+  it("counts a session once when the answer to sending it was lost", async () => {
+    await lift(); net.signal = "lost"; await sync();
+    expect([(await held())[0].sync, db.workouts(USER_ID).length, await read()]).toEqual(["pending", 1, { status: "ok", workouts: [UPPER] }]);
+  });
+
+  it("leaves a workout that was removed in Body out while a correction of its session waits on the phone", async () => {
+    const id = await lift(); await sync(); db.workouts(USER_ID)[0].deleted_at = at(65).toISOString();
+    clock(70); await record(id, { type: "details", baseRev: 2, patch: { rpe: 7 } });
     expect(await read()).toEqual({ status: "ok", workouts: [] });
   });
 

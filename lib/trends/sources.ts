@@ -49,7 +49,8 @@ export async function readHealthWindow(h: AccountHandle, from: string, to: strin
 }
 
 /** Every finished workout once, the earliest first. The account lists a session from Train as a workout with the id of that session, so one
- *  that this phone still has to send joins as the workout it will become, and only while that id is not listed. */
+ *  that this phone still has to send joins as the workout it will become, and only while that id is not listed. One that landed
+ *  never joins, whatever correction still waits: not listed then means that it was removed in Body. */
 export async function readWorkoutWindow(h: AccountHandle, from: string, to: string, opts: { fetchImpl?: typeof fetch } = {}): Promise<WorkoutWindow> {
   try {
     const { landedWorkout, localTrainingSessions } = await import("@/lib/training/sessions-client");
@@ -57,7 +58,7 @@ export async function readWorkoutWindow(h: AccountHandle, from: string, to: stri
     const listed = await fetchWorkouts(h, from, to, { cache: false, fetchImpl: opts.fetchImpl });
     if (listed.value === null) return { status: listed.disabled ? "off" : "unavailable" };
     const sent = new Set(listed.value.map((w) => w.sessionId));
-    const waiting = held.filter((s) => s.sync !== "synced" && s.session.status === "finished" && !isRefusedSession(s) && !sent.has(s.session.id)).map(({ session }): Workout => {
+    const waiting = held.filter((s) => !s.landed && s.session.status === "finished" && !isRefusedSession(s) && !sent.has(s.session.id)).map(({ session }): Workout => {
       const w = landedWorkout(session);
       return { id: session.id, sessionId: session.id, source: "manual", rev: 0, modality: w.modality, title: w.title, start: w.start_time, end: w.end_time, tz: w.tz,
         activeKcal: w.active_kcal, distanceM: w.distance_m, avgHrBpm: null, rpe: w.rpe, notes: w.notes };

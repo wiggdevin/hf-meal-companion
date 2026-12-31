@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { OverviewData } from "@/components/today/overview/types";
 import { defaultStore } from "@/lib/store";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { HealthWindow, WorkoutWindow } from "@/lib/trends/sources";
 import type { Macros, Store } from "@/lib/types";
@@ -154,7 +155,7 @@ describe("TrendsSlot", () => {
     await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); }); await settle();
     expect(screen.getByText("1 workout in the last 7 days, 45 min.")).toBeTruthy();
     training.value = done(["2026-10-17", "Upper body", 45], ["2026-10-19", "Walk", 20]);
-    await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); }); await settle();
+    await act(async () => { window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); }); await settle();
     expect(screen.getByText("2 workouts in the last 7 days, 1 h 5 min.")).toBeTruthy();
   });
 
