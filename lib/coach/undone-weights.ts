@@ -4,9 +4,10 @@
  * this list leads on to the targets from before that one, as removing a link from a chain does.
  */
 import type { TargetProfile } from "@/lib/api-types";
+import { MAX_DAILY_WINDOW_DAYS } from "@/lib/body-window";
 import { rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { fetchDaily } from "@/lib/health-client";
-import { MAX_DAILY_WINDOW_DAYS, type DailyHealthRow } from "@/lib/health/contract";
+import type { DailyHealthRow } from "@/lib/health/contract";
 import { kgToTypedLb, lbToKg } from "@/lib/health/units";
 import { isOwnTarget, targetSourceFor } from "@/lib/profile/derive";
 import { isoDaysBefore } from "@/lib/settings/date";

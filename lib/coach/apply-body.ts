@@ -52,7 +52,7 @@ const followOtherWeighIn = ({ date, lb, targets }: WeightToken, today: string, e
 };
 /** The newest weigh-in has this weight. */
 const isNewestWeight = (lb: number, today: string, elsewhere?: readonly WeighIn[]): boolean => {
-  const newest = weighIns(elsewhere).filter((d) => typeof d.weightLb === "number" && d.date <= today).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const newest = weighIns(elsewhere).filter((d) => typeof d.weightLb === "number" && d.date <= today).sort((a, b) => b.date.localeCompare(a.date))[0];
   return newest?.weightLb !== undefined && lbToKg(newest.weightLb) === lbToKg(lb);
 };
 /** The targets now and `id` differ by the weight alone: both from the formula, with the same pins and choices. */
@@ -234,6 +234,7 @@ export async function undoLogWeight(token: WeightToken, { now, elsewhere }: { no
   // With no record, and the phone still on the targets from before the card, it has nothing of this card to take back:
   // a restore could only replace a target that this phone has not seen.
   const revId = unknown && active === token.previousTargetRevisionId ? undefined : weightOnly ? await moved(active) : before ? await lead(before) : own && (await moved(own) ?? await moved(token.made));
+  // On another phone the days were read before the Undo. Here it is the only question, and without an answer the links decide alone.
   const to = revId ?? inForce?.id, read = unknown || !to ? null : elsewhere ?? (await readServerDays(h, today, token.fetchImpl).then((days) => days && weighInsOf(days)));
   const kg = read && to ? await weightInstead(h, to, weighIns(read), today) : undefined;
   if (kg !== undefined) {

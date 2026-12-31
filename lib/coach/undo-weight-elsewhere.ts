@@ -3,7 +3,7 @@
  * Undo of a weight that another phone logged. `undoLogWeight` rests on what its own phone holds, so this reads the weigh-ins from the
  * server first, and changes nothing when it cannot read them or when the weight is another one by now.
  */
-import { TDEE_WINDOW_DAYS } from "@/lib/body-window";
+import { MAX_DAILY_WINDOW_DAYS, TDEE_WINDOW_DAYS } from "@/lib/body-window";
 import { undoLogWeight, type WeightToken } from "@/lib/coach/apply-body";
 import type { UndoOutcome } from "@/lib/coach/apply-shared";
 import { NOT_READ_REASON } from "@/lib/coach/undo-newest";
@@ -11,7 +11,6 @@ import { readServerDays, weighInsOf } from "@/lib/coach/undone-weights";
 import { assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { fetchDaily } from "@/lib/health-client";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
-import { MAX_DAILY_WINDOW_DAYS } from "@/lib/health/contract";
 import { bodyMassSource } from "@/lib/health/daily";
 import { lbToKg } from "@/lib/health/units";
 import { readPendingWeighIns, WEIGHT_CHANGED } from "@/lib/health/weigh-in-client";
