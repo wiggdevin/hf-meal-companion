@@ -7,8 +7,9 @@ const UP = "20270211090000_social_report_club_plans.sql", DOWN = `supabase/migra
 const PRELUDE = `create role anon; create role authenticated; create role service_role bypassrls;
 create schema social; grant usage on schema social to service_role;
 create table social.club_events (id int primary key, cancelled_at timestamptz);
+create table social.club_event_guests (event_id int, profile_id int);
 create table social.moderation_reports (id int primary key, target_kind text not null check (target_kind in ('post', 'comment', 'message', 'club', 'profile')));
-insert into social.club_events values (1, null), (2, null); insert into social.moderation_reports values (1, 'post'), (2, 'club');`;
+insert into social.club_events values (1, null), (2, null); insert into social.club_event_guests values (1, 7), (2, 7); insert into social.moderation_reports values (1, 'post'), (2, 'club');`;
 
 it("replaces the check by the name that the database gave it, and waits for no lock", () => {
   const [up, down] = migPair(UP);
@@ -34,6 +35,7 @@ describe.skipIf(!HAS_PG)("20270211090000 social_report_club_plans (database)", (
     pg.mustApply(DOWN);
     expect(pg.must("select string_agg(target_kind, ',' order by id) from social.moderation_reports")).toBe("post,club");
     expect(pg.must("select id from social.club_events where cancelled_at is not null")).toBe("1");
+    expect(pg.must("select event_id from social.club_event_guests")).toBe("2");
     expect(add(3, "event")).toBe(false);
     pg.mustApply(UP);
   });

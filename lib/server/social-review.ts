@@ -13,7 +13,7 @@ type Target = { targetKind: Kind; targetId: string };
 type Report = { target_kind: Kind; target_id: string; reason: ModerationReportReason; detail: string | null;
   created_at: string };
 type Decision = { subject_type: string; subject_id: string; reason_codes: string[] | null; created_at: string };
-type Group = Target & { reports: { reason: string; detail: string; at: string }[]; urgent?: boolean; decided?: ReviewItem["decided"] };
+type Group = Target & { reports: { reason: string; detail: string; at: string }[]; urgent?: boolean; decided?: ReviewItem["decided"]; makerId?: string };
 type Person = { public_profile_id: string; user_id: string; handle: string; display_name: string; is_active: boolean };
 /** The reported thing in one shape. `up`: people can see it; null: there is nothing to take down or put back. */
 type Thing = { ownerId: string; title: string; text: string; up: boolean | null; media: string | null; poster: string | null };
@@ -118,15 +118,18 @@ const decidedOn = (d: Decision): Target => {
   const [kind, id] = d.reason_codes?.map((code) => code.split(":")).find(([k]) => ON_MAKER.includes(k as Kind)) ?? [d.subject_type, d.subject_id];
   return { targetKind: kind as Kind, targetId: id };
 };
+/** Who made the thing, by the record alone: with the account of someone else, for example who started the club, all the rest of it can go. */
+const makerOf = (d: Decision) => d.reason_codes?.find((code) => code.startsWith("of:"))?.slice(3) ?? (d.subject_type === "profile" ? d.subject_id : undefined);
+const readDecisions = (admin: SupabaseClient) => socAll<Decision>(admin, "moderation_audit", (q) => q.select("id,subject_type,subject_id,reason_codes,created_at")
+  .eq("policy_version", POLICY).order("created_at", { ascending: false }).order("id"), "Could not load the decisions.");
 /** What was decided, the newest first and each thing once. Read from the record, so it is there after the reports are gone. */
 async function decidedGroups(admin: SupabaseClient): Promise<Group[]> {
   const groups = new Map<string, Group>();
-  for (const d of await socAll<Decision>(admin, "moderation_audit", (q) => q.select("id,subject_type,subject_id,reason_codes,created_at")
-    .eq("policy_version", POLICY).order("created_at", { ascending: false }).order("id"), "Could not load the decisions.")) {
+  for (const d of await readDecisions(admin)) {
     const target = decidedOn(d), codes = d.reason_codes ?? [], key = keyOf(target);
     if (groups.has(key)) continue;
     const reasons = codes.filter((c) => c.startsWith("reported:")).map((c) => REASONS[c.slice(9) as ModerationReportReason] ?? REASONS.other);
-    groups.set(key, { ...target, reports: reasons.map((reason) => ({ reason, detail: "", at: d.created_at })),
+    groups.set(key, { ...target, makerId: makerOf(d), reports: reasons.map((reason) => ({ reason, detail: "", at: d.created_at })),
       decided: { action: (codes.find((c) => c.startsWith("review:")) ?? "review:keep").slice(7) as ReviewAction, at: d.created_at } });
   }
   return [...groups.values()];
@@ -135,11 +138,11 @@ async function decidedGroups(admin: SupabaseClient): Promise<Group[]> {
 export async function listReports(admin: SupabaseClient, reviewerId: string, closed: boolean, take = REVIEW_PAGE): Promise<ReviewList> {
   const all = await (closed ? decidedGroups : openGroups)(admin);
   const page = all.slice(0, Math.min(Math.max(take, REVIEW_PAGE), REVIEW_MOST)), [things, texts] = await Promise.all([readThings(admin, page), readTexts(admin, page)]);
-  // A thing that is gone still has an author: the kept text names them.
-  const ownerOf = (t: Target) => things.get(keyOf(t))?.ownerId ?? texts.find((k) => k.target_id === t.targetId)?.author_profile_id ?? "";
+  // A thing that is gone still has an author: the kept text names them, or the record.
+  const ownerOf = (t: Target & { makerId?: string }) => things.get(keyOf(t))?.ownerId ?? texts.find((k) => k.target_id === t.targetId)?.author_profile_id ?? t.makerId ?? "";
   const people = await readPeople(admin, page.map(ownerOf).filter(Boolean));
-  const items = await Promise.all(page.map(async ({ targetKind, targetId, reports, urgent, decided }): Promise<ReviewItem> => {
-    const place = PLACES[targetKind], thing = things.get(keyOf({ targetKind, targetId })), person = people.get(ownerOf({ targetKind, targetId }));
+  const items = await Promise.all(page.map(async ({ targetKind, targetId, reports, urgent, decided, makerId }): Promise<ReviewItem> => {
+    const place = PLACES[targetKind], thing = things.get(keyOf({ targetKind, targetId })), person = people.get(ownerOf({ targetKind, targetId, makerId }));
     const [mediaUrl, posterUrl] = await Promise.all([thing?.media, thing?.poster].map((path) => signSocialMediaUrl(admin, path, true)));
     const you = person?.user_id === reviewerId, kept = texts.filter((t) => t.target_id === targetId && t.body !== thing?.text);
     return {
@@ -160,15 +163,10 @@ export async function countOpenReports(admin: SupabaseClient): Promise<number | 
 }
 
 /** Why the thing was reported. Only what somebody reported can be decided; an undo also goes by the record, which outlives the reports. */
-async function readReasons(admin: SupabaseClient, target: Target, undo: boolean, ownerId: string | undefined): Promise<string[]> {
+async function readReasons(admin: SupabaseClient, target: Target, past: Decision | undefined): Promise<string[]> {
   const rows = (await mustData(soc(admin, "moderation_reports").select("reason").eq("target_kind", target.targetKind)
     .eq("target_id", target.targetId).limit(50), "Could not load reports.") ?? []) as { reason: string }[];
-  if (rows.length || !undo) return [...new Set(rows.map((r) => `reported:${r.reason}`))];
-  const onMaker = ON_MAKER.includes(target.targetKind);
-  const past = (await mustData(soc(admin, "moderation_audit").select("subject_type,subject_id,reason_codes,created_at").eq("policy_version", POLICY)
-    .eq("subject_type", onMaker ? "profile" : target.targetKind).eq("subject_id", onMaker ? ownerId ?? "" : target.targetId)
-    .order("created_at", { ascending: false }).limit(50), "Could not load the decisions.") ?? []) as Decision[];
-  return past.find((d) => keyOf(decidedOn(d)) === keyOf(target))?.reason_codes?.filter((c) => c.startsWith("reported:")) ?? [];
+  return rows.length ? [...new Set(rows.map((r) => `reported:${r.reason}`))] : past?.reason_codes?.filter((c) => c.startsWith("reported:")) ?? [];
 }
 const changed = () => new HttpError(409, "report_changed", "This changed in the meantime. Look at it again.");
 
@@ -179,8 +177,9 @@ export async function decideReport(admin: SupabaseClient, reviewerId: string, in
   const { targetKind, targetId, action } = input, { table, id, hide } = PLACES[targetKind];
   const undo = action === "restore" || action === "readmit", hides = action === "remove" || action === "suspend";
   const thing = (await readThings(admin, [input])).get(keyOf(input));
-  const ownerId = thing?.ownerId ?? (await readTexts(admin, [input]))[0]?.author_profile_id, person = ownerId ? (await readPeople(admin, [ownerId])).get(ownerId) : undefined;
-  const reasons = await readReasons(admin, input, undo, ownerId);
+  const past = undo ? (await readDecisions(admin)).find((d) => keyOf(decidedOn(d)) === keyOf(input)) : undefined;
+  const ownerId = thing?.ownerId ?? (await readTexts(admin, [input]))[0]?.author_profile_id ?? (past && makerOf(past)), person = ownerId ? (await readPeople(admin, [ownerId])).get(ownerId) : undefined;
+  const reasons = await readReasons(admin, input, past);
   if (!reasons.length) throw fail404("not_found", "Nobody reported this.");
   if (person?.user_id === reviewerId) throw new HttpError(403, "own_report", "This is about you. Another reviewer has to decide.");
   if ((action === "remove" || action === "restore") && !hide) throw new HttpError(400, "bad_request", "That does not fit this report.");
@@ -213,7 +212,7 @@ export async function decideReport(admin: SupabaseClient, reviewerId: string, in
   await mustOk(soc(admin, "moderation_audit").insert({
     subject_type: onMaker ? "profile" : targetKind, subject_id: onMaker ? ownerId ?? targetId : targetId, created_at: now,
     spectrum_score: null, passed: !hides, domain_ok: !hides, visual_ok: !hides, policy_version: POLICY,
-    reason_codes: [`review:${action}`, ...(onMaker ? [`${targetKind}:${targetId}`] : []), `by:${reviewerId}`, ...reasons],
+    reason_codes: [`review:${action}`, ...(onMaker ? [`${targetKind}:${targetId}`] : ownerId ? [`of:${ownerId}`] : []), `by:${reviewerId}`, ...reasons],
   }), "Could not save the record of this decision.");
   // Letting the account back in says nothing yet about its post.
   if (action === "readmit" && hide) return;

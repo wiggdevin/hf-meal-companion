@@ -135,7 +135,7 @@ describe("JADOS social clubs & 07b moderation tenancy canary", () => {
     }
     // A report on it answers the same as for an event that does not exist.
     const reported = async (targetId: string) => (await reportsRoute.POST(req("/reports", "POST", { targetKind: "event", targetId, reason: "spam" }))).text();
-    expect(await reported(EVENT_B)).toBe(await reported(MSG_B));
+    expect(await reported(EVENT_B)).toContain("report_target_not_found"); expect(await reported(EVENT_B)).toBe(await reported(MSG_B));
     noneOf(await (await clubsRoute.GET(req("/clubs"))).text(), "CANARY_PLACE_B", "Canary Event B");
     expect([T["social.club_events"][0].cancelled_at, T["social.club_event_guests"].map((g) => g.profile_id)]).toEqual([null, [PROF_B]]);
   });

@@ -5,7 +5,7 @@ import { createMockDb, req as request, seedAccount, seedPost, type MockDb, type 
 const uuid = (n: number) => `${String(n).repeat(8)}-4444-4444-8444-131313131313`;
 const [REVIEWER, OWNER, HOST, MEMBER, STRANGER] = [1, 2, 3, 4, 5].map(uuid);
 const prof = (user: string) => user.replace("-8444-", "-9444-");
-const [CLUB, RUN, STREAK, POST] = [6, 7, 8, 9].map(uuid);
+const [CLUB, RUN, STREAK, POST] = [6, 7, 8, 9].map(uuid), COMMENT = POST.replace("-8444-", "-a444-");
 const ctx = vi.hoisted(() => ({ db: null as MockDb | null, userId: "" }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/server/auth", async (orig) => ({ ...await orig<typeof import("@/lib/server/auth")>(),
@@ -88,6 +88,23 @@ describe("reports on what a club plans", () => {
     expect(await decide(kind, id, "restore")).toBe(200);
     expect(table("moderation_audit").at(-1)!.reason_codes).toEqual(["review:restore", `${kind}:${id}`, `by:${REVIEWER}`, "reported:harassment"]);
     expect(await page(MEMBER)).toEqual(all);
+  });
+
+  it.each(["event", "challenge", "comment"])("can let a paused account back in when the %s, its report and its text went with another account", async (kind) => {
+    const id = kind === "event" ? RUN : kind === "challenge" ? STREAK : COMMENT;
+    seedPost(ctx.db!, { id: POST, author_profile_id: prof(OWNER), caption: "Lunch", tags: [] });
+    ctx.db!.tables["social.comments"] = [{ id: COMMENT, post_id: POST, author_profile_id: prof(HOST), body: "Go away", status: "published", created_at: "2026-12-02T00:00:00.000Z" }];
+    expect(await report(OWNER, kind, id)).toBe("ok");
+    expect(await decide(kind, id, "suspend")).toBe(200);
+    const paused = () => !table("profiles").find((p) => p.public_profile_id === prof(HOST))!.is_active;
+    expect(paused()).toBe(true);
+    // The owner of the club and of the post deletes their account. The database takes all of this along.
+    for (const name of ["clubs", "club_events", "challenges", "posts", "comments", "moderation_reports", "report_texts"]) ctx.db!.tables[`social.${name}`] = [];
+    expect((await list("closed")).items).toMatchObject([{ targetKind: kind, targetId: id, gone: true, person: { handle: "hal", active: false } }]);
+    vi.setSystemTime(new Date("2026-12-20T12:01:00Z"));
+    expect(await decide(kind, id, "restore")).toBe(404);
+    expect(await decide(kind, id, "readmit")).toBe(200);
+    expect(paused()).toBe(false);
   });
 
   it("closes an event and a challenge that were taken down to everything a member can do", async () => {

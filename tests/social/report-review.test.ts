@@ -195,7 +195,7 @@ describe("acting on Community reports", () => {
     as(REVIEWER); expect(await decide("post", POST, "remove")).toBe(200);
     expect((await list()).items).toEqual([]);
     expect(ctx.db!.tables["social.moderation_audit"].at(-1)).toMatchObject({ subject_type: "post", subject_id: POST, passed: false,
-      policy_version: "review-1", reason_codes: ["review:remove", `by:${REVIEWER}`, "reported:spam"] });
+      policy_version: "review-1", reason_codes: ["review:remove", `of:${P_AUTHOR}`, `by:${REVIEWER}`, "reported:spam"] });
     expect((await list("closed")).items).toMatchObject([{ targetId: POST, up: false, gone: false, decided: { action: "remove" }, reports: [{ reason: "Spam or scam" }] }]);
     as(AUTHOR); expect(await feed()).not.toContain(POST);
     as(REVIEWER); expect(await decide("post", POST, "restore")).toBe(200);
