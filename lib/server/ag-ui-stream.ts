@@ -4,6 +4,7 @@ import type { CoachTurnResponse } from "@/lib/coach/types";
 import { CoachRateLimited } from "@/lib/server/coach";
 
 type Options = Pick<RunAgentInput, "threadId" | "runId" | "parentRunId"> & {
+  /** `null`: the day could not be read, and the reply goes out without it. */
   snapshot: unknown; signal: AbortSignal; deadlineAt: number;
   run: (signal: AbortSignal) => Promise<CoachTurnResponse>;
 };
@@ -39,7 +40,7 @@ export function streamAgent({ threadId, runId, parentRunId, snapshot, signal, de
       signal.addEventListener("abort", disconnect, { once: true });
       const ids = { threadId, runId }; const step = { stepName: "coach_turn" };
       send(event("RUN_STARTED", { ...ids, parentRunId: parentRunId ?? undefined, protocolVersion: AGUI_PROTOCOL_VERSION }));
-      send(event("STATE_SNAPSHOT", { snapshot })); send(event("STEP_STARTED", step));
+      if (snapshot !== null) send(event("STATE_SNAPSHOT", { snapshot })); send(event("STEP_STARTED", step));
       // Do not return this promise so stream consumers can cancel a pending turn.
       void (async () => {
         try {
