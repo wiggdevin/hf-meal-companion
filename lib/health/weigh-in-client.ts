@@ -91,7 +91,7 @@ async function send(h: AccountHandle, request: WeighInRequest, opts: WeighInOpti
   let res: Response | typeof TIMED_OUT, replacedKg: unknown;
   const ask = async () => {
     const answer = await accountFetch(h, ENDPOINT, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request), signal: deadline.signal }, { fetchImpl: opts.fetchImpl ?? fetch });
-    if (answer.ok) replacedKg = await answer.json().then((b: { replacedKg?: unknown } | null) => b?.replacedKg, () => undefined);
+    if (answer.ok) replacedKg = await accountJson<{ replacedKg?: unknown } | null>(h, answer).then((b) => b?.replacedKg, (e: unknown) => { rethrowAccountChanged(e); });
     return answer;
   };
   try {
