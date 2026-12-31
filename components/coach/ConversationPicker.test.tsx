@@ -179,6 +179,12 @@ describe("WeighInField", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true }); await logSettled(); tap("Undo"); await settle(CONFIRM_MS);
     tap("Log"); await settle(WEIGH_IN_UNDO_MS); expect(btn("Undo")).toBeTruthy();
   });
+  it("leaves the chat's own buttons out where nobody can be asked, and moves the focus to Close after Undo", async () => {
+    render(<WeighInField unit="kg" value="80" onValueChange={() => {}} onClose={() => {}} writer={makeWriter()} />);
+    tap("Log"); await settle(CONFIRM_MS); expect(document.activeElement).toBe(btn("Undo"));
+    expect(["Your trend", "Suggestions"].map((name) => screen.queryByRole("button", { name }))).toEqual([null, null]);
+    await settle(WEIGH_IN_UNDO_MS + 100); expect(document.activeElement).toBe(btn("Close weigh-in"));
+  });
   it("retains value on save error and keeps Undo on failed undo until retry or expiry", async () => {
     render(<Field w={makeWriter({ log: vi.fn(async () => { throw new Error("No connection. Try again."); }) })} />);
     tap("Log"); await settle(0);

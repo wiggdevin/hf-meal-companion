@@ -936,6 +936,23 @@
         }
       ],
       "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "set_meal_count",
+          "count": 5,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"
+      ]
     }
   ],
   "batch": {
@@ -1644,6 +1661,12 @@
         ],
         "actionId": "g41",
         "flagged": []
+      },
+      {
+        "kind": "set_meal_count",
+        "count": 5,
+        "actionId": "g42",
+        "flagged": []
       }
     ],
     "clarifications": [
@@ -1661,7 +1684,8 @@
       "Which food in eggs at 09:00 was it, and how much?",
       "I could not find that entry — which one do you mean?",
       "Sat, Sep 19 has not come yet, so I did not mark Meal 2.",
-      "I left out Meal 4 on Sat, Sep 19: I found no clear match with full nutrition facts for mystery."
+      "I left out Meal 4 on Sat, Sep 19: I found no clear match with full nutrition facts for mystery.",
+      "Your plan can have 2 to 6 meals a day, so nothing changed. Which number do you want?"
     ]
   },
   "noEntries": {

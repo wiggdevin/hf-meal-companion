@@ -1,6 +1,7 @@
 import { accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { formatUnknownError, formatUserError } from "@/lib/errors/user-message";
 import type { AdaptPreviewResponse, AdaptSaveRequest, AdaptSaveResponse } from "@/lib/social/adapt-types";
+import type { DiscoverPick } from "@/lib/social/discover";
 import { allOps } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
 import { JADAS_QUALITY_GATE_MESSAGE, type BlockedPerson, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
@@ -130,7 +131,8 @@ export const saveSocialProfile = (input: {
 export const leaveSocialCommunity = () =>
   req<{ ok: boolean; socialOptedIn: boolean; consents: Record<FlexMetric, boolean> }>("/api/social/profile", "prefs", "DELETE");
 export const getSocialFeed = (p: {
-  author?: string; list?: PostList; filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number; cursor?: string | null; limit?: number;
+  author?: string; list?: PostList; filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number;
+  q?: string; pick?: DiscoverPick; sort?: "price"; cursor?: string | null; limit?: number;
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
 /** Without a text, the people this member follows. */
 export const findPeople = (q: string) => req<{ people: FoundPerson[]; more: boolean }>(withQuery("/api/social/profiles", { q }), "search");

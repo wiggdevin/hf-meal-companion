@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { NormalizedSample } from "@/lib/health/contract";
-import { bodyMassSource, pillWeightLb, rollUpDay } from "@/lib/health/daily";
+import { bodyMassSource, pillWeightLb, rollUpDay, withPhoneWeights } from "@/lib/health/daily";
 import { lbToKg } from "@/lib/health/units";
 import { dailyRow, DATE_SEP, TZ_LA } from "./_body_fixtures";
 
@@ -36,6 +36,23 @@ describe("the header pill", () => {
     ["unknown source treated as ingest", 80, null, 170, 176.4],
   ])("%s", (_name, kg, src, localLb, expected) => {
     expect(pillWeightLb(kg, src, localLb)).toBe(expected);
+  });
+});
+
+describe("the week with the weigh-ins this phone holds", () => {
+  const row = (day: number, kg: number | null, kind: string) =>
+    dailyRow(`2026-09-${day}`, kg === null ? {} : { body_mass_kg: kg, provenance: { body_mass: { kind, end: `2026-09-${day}T14:00:00.000Z` } } });
+  const held = (...weights: [number, number | undefined][]) =>
+    Object.fromEntries(weights.map(([day, weightLb]) => [`2026-09-${day}`, { date: `2026-09-${day}`, weightLb }]));
+  const kilos = (rows: ReturnType<typeof withPhoneWeights>) => rows.map((d) => [d.local_date.slice(-2), d.body_mass_kg]);
+  it("keeps the scale's reading, and puts a typed weight over an empty day and over its synced copy", () => {
+    expect(kilos(withPhoneWeights([row(15, 80, "oura"), row(16, 77, "manual"), row(17, null, ""), row(18, 78, "manual")],
+      held([15, 170], [16, 171], [17, 170], [18, undefined]), "2026-09-18"))).toEqual([["15", 80], ["16", 77.564], ["17", 77.111], ["18", 78]]);
+  });
+  it("moves an older copy on to today only for a newer weight, and never past today", () => {
+    const old = [row(15, 80, "oura")];
+    expect(kilos(withPhoneWeights(old, held([17, 170]), "2026-09-18"))).toEqual([["15", 80], ["16", null], ["17", 77.111], ["18", null]]);
+    for (const none of [held(), held([14, 170]), held([17, undefined]), held([19, 170])]) expect(withPhoneWeights(old, none, "2026-09-18")).toEqual(old);
   });
 });
 

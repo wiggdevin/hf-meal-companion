@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import Discover from "@/components/jados/Discover";
 import PostMediaCard from "@/components/social/PostMediaCard";
+import { DISCOVER_ALL } from "@/lib/social/discover";
 import type { MealRuleCheck } from "@/lib/social/types";
 import { makePost, setupSocialUi } from "./_ui-harness";
 
@@ -27,7 +28,7 @@ describe("the food rule mark on a meal", () => {
     expect(screen.queryByText(/food rules/)).toBeNull();
   });
   it("marks the tile in Discover, also in its name", () => {
-    render(<Discover posts={[makePost({ id: "a", caption: "Satay", ruleCheck: BREAKS }), makePost({ id: "b", caption: "Greens" })]} />);
+    render(<Discover posts={[makePost({ id: "a", caption: "Satay", ruleCheck: BREAKS }), makePost({ id: "b", caption: "Greens" })]} query={DISCOVER_ALL} onQuery={() => {}} />);
     expect(screen.getByRole("button", { name: /^Satay.*breaks your food rules$/ }).textContent).toContain("Breaks your rules");
     expect(screen.getByRole("button", { name: /^Greens/ }).textContent).not.toContain("Breaks");
   });

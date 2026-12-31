@@ -9,7 +9,7 @@ import styles from "@/components/charts/Charts.module.css";
 
 export type TrendColumn = {
   label: string; rowLabel?: string; describe: string;
-  value: number | null; target: number | null; partial: boolean; training?: boolean;
+  value: number | null; target: number | null; partial: boolean; trained?: boolean;
 };
 export const CHART_WIDTH = 320, CHART_HEIGHT = 160;
 export const METRIC_CLASS: Record<TrendMetric, string> = {
@@ -35,7 +35,7 @@ export function ChartFrame({ cols, metric, tone, selected, onSelect, summary, ca
       <line className={styles.baseline} x1={box.left} x2={box.right} y1={box.bottom} y2={box.bottom} />
       {children({ box, slots, reduce })}
       {cols.map((col, i) => <g key={i}>
-        {col.training && <circle className={styles.training} cx={round(slots[i].cx)} cy={box.bottom + 6} r={2.5} />}
+        {col.trained && <circle className={styles.training} cx={round(slots[i].cx)} cy={box.bottom + 6} r={2.5} />}
         <text className={styles.axisLabel} x={round(slots[i].cx)} y={CHART_HEIGHT - 4} textAnchor="middle">{col.label}</text>
       </g>)}
     </svg>
