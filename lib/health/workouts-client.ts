@@ -13,7 +13,8 @@ const PAST_SLEEP_CACHE_NAME = "health_sleep_past";
 export const NIGHT_RULE = "n9";
 type FetchOpts = { fetchImpl?: typeof fetch };
 
-export async function fetchWorkouts(h: AccountHandle, from: string, to: string, opts: FetchOpts = {}): Promise<CachedRead<Workout[]>> {
+/** `cache: false` leaves the stored week alone: there is one copy, and it is of the week that Body shows. */
+export async function fetchWorkouts(h: AccountHandle, from: string, to: string, opts: FetchOpts & { cache?: boolean } = {}): Promise<CachedRead<Workout[]>> {
   const read = await cachedRead<{ workouts: Workout[] }>(h, WORKOUTS_CACHE_NAME, `${from}..${to}`, `/api/health/workouts?from=${from}&to=${to}`, opts);
   return { ...read, value: read.value?.workouts ?? null };
 }

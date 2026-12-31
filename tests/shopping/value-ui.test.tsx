@@ -43,7 +43,7 @@ const old = (days: number, over: Partial<PantryItem> = {}) => mkPantry({
   id: `pi${days}`, name: `Rice ${days}`, identity: identity("rice"), confirmedGrams: 500, confirmedAt: `${addDays(today, -days)}T12:00:00`, ...over,
 });
 const sheet = (over: Partial<KitchenSheetProps> = {}) => {
-  const props: KitchenSheetProps = { pantry: [old(2)], today, onRemove: vi.fn(async () => {}), onUpdateGrams: vi.fn(async () => {}),
+  const props: KitchenSheetProps = { pantry: [old(2)], today, onAdd: vi.fn(async () => {}), onRemove: vi.fn(async () => {}), onUpdateGrams: vi.fn(async () => {}),
     onReconfirm: vi.fn(async () => {}), onPhoto: vi.fn(), onClose: vi.fn(), ...over };
   render(<KitchenSheet {...props} />); return props;
 };

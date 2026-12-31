@@ -24,7 +24,7 @@ const slot = (p: Partial<ResolvedSlot> & Pick<ResolvedSlot, "slot" | "time">): R
   macros: { kcal: 400.4, protein: 30.6, carbs: 40, fat: 10 }, eaten: false, ...p,
 });
 const slots = [slot({ slot: "meal-1", time: "08:00" }), slot({ slot: "meal-2", time: "12:30" }), slot({ slot: "meal-3", time: "18:00" })];
-const ws = (d = "2026-10-01", e?: ReadonlySet<string>) => weekSummary({} as Store, d, d, e);
+const ws = (d = "2026-10-01", e?: ReadonlySet<string>) => weekSummary({ days: {} } as Store, d, d, e);
 const next = { slot: "meal-2" as const, label: "Meal 2", name: "Oats", time: "12:30", kcal: 400, protein: 30, image: null };
 describe("nextMeal, weekSummary, nextStep & dayHeading", () => {
   it.each<[string, () => void]>([

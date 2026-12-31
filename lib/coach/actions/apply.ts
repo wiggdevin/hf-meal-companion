@@ -99,6 +99,10 @@ const BINDINGS: Bindings = {
     apply: (a, ctx) => online((m, acc) => m.applyMealTimes(a, acc, ctx), ctx.account),
     undo: (t) => online((m, acc) => m.undoMealTimes(t, acc)),
   },
+  set_meal_count: {
+    apply: (a, ctx) => online((m, acc) => m.applyMealCount(a, acc, ctx), ctx.account),
+    undo: (t) => online((m, acc) => m.undoMealCount(t, acc)),
+  },
 };
 
 export const applyBindingFor = (kind: string): ApplyBinding<SpecTypes> | undefined =>

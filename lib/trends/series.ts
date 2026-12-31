@@ -15,7 +15,7 @@ export type TrendDay = {
   fullyLogged: boolean; cups: number | null; waterGoal: number | null; sleepMin: number | null;
   activeKcal: number | null; steps: number | null; weightKg: number | null;
 };
-export type TrendPoint = { date: string; end: string; value: number | null; target: number | null; partial: boolean; days: number; span: number; training: boolean };
+export type TrendPoint = { date: string; end: string; value: number | null; target: number | null; partial: boolean; days: number; span: number };
 export type MacroKey = "kcal" | "protein" | "carbs" | "fat";
 export const MACRO_KEYS: readonly MacroKey[] = ["kcal", "protein", "carbs", "fat"];
 type MacroIntake = { value: number | null; partial: boolean };
@@ -148,7 +148,7 @@ function dayValue(day: TrendDay, metric: TrendMetric, unit: WeightUnit = "lb"): 
 }
 
 export const dailyPoints = (days: TrendDay[], metric: TrendMetric, unit: WeightUnit = "lb"): TrendPoint[] =>
-  days.map((day) => { const v = dayValue(day, metric, unit); return { date: day.date, end: day.date, ...v, days: v.value === null ? 0 : 1, span: 1, training: day.dayType !== "rest" }; });
+  days.map((day) => { const v = dayValue(day, metric, unit); return { date: day.date, end: day.date, ...v, days: v.value === null ? 0 : 1, span: 1 }; });
 
 export function weeklyPoints(days: TrendDay[], metric: TrendMetric, unit: WeightUnit = "lb"): TrendPoint[] {
   const out: TrendPoint[] = [];
@@ -158,7 +158,7 @@ export function weeklyPoints(days: TrendDay[], metric: TrendMetric, unit: Weight
     const valued = week.filter((v) => v.value !== null);
     const avg = mean(valued.map((v) => v.value as number));
     const target = mean(week.filter((v) => v.target !== null).map((v) => v.target as number));
-    out.push({ date: days[start].date, end: days[start + 6].date, value: avg === null ? null : round(avg), target: target === null ? null : Math.round(target), partial: (valued.length > 0 ? valued : week).some((v) => v.partial), days: valued.length, span: 7, training: false });
+    out.push({ date: days[start].date, end: days[start + 6].date, value: avg === null ? null : round(avg), target: target === null ? null : Math.round(target), partial: (valued.length > 0 ? valued : week).some((v) => v.partial), days: valued.length, span: 7 });
   }
   return out;
 }

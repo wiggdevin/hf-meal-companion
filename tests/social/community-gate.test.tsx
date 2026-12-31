@@ -69,7 +69,10 @@ describe("CommunityWorkspace 5-state editorial gate and segments", () => {
   it("5. Member state drives Following (filter=following), Discover masonry with chips, and Clubs", async () => {
     const requestedUrls: string[] = [];
     mockSocialFetch({
-      feedGet: (url) => { requestedUrls.push(url); return Response.json({ items: [TIP_POST, RECIPE_POST, ROUTINE_POST], nextCursor: null }); },
+      feedGet: (url) => {
+        requestedUrls.push(url);
+        return Response.json({ items: url.includes("pick=routines") ? [ROUTINE_POST] : [TIP_POST, RECIPE_POST, ROUTINE_POST], nextCursor: null });
+      },
     }, { me: ME });
     render(<CommunityWorkspace />);
     await screen.findByText(TIP_POST.caption);
@@ -79,7 +82,7 @@ describe("CommunityWorkspace 5-state editorial gate and segments", () => {
 
     fireEvent.click(within(viewGroup).getByRole("button", { name: "Discover" }));
     fireEvent.click(within(await screen.findByRole("group", { name: "Discover filters" })).getByRole("button", { name: "Routines" }));
-    expect(screen.getByRole("button", { name: /Hill day/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Hill day/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Salmon rice bowl/i })).toBeNull();
   });
 });
@@ -133,7 +136,7 @@ describe("PostMediaCard and deterministic local art", () => {
     const { container } = render(<PostMediaCard post={TIP_POST} {...cardProps} />);
     expect(container.querySelector('[data-post-art="poster"]')).not.toBeNull();
     expect(screen.getByText(TIP_POST.caption)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Report or block @ari_moves" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide, report or block @ari_moves" })).toBeTruthy();
   });
 
   it("recipe photo: never shows a food that only the caption names", () => {
