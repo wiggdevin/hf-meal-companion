@@ -30,6 +30,8 @@ import { lockBodyScroll } from "@/lib/dom/scroll-lock";
 import { keyBelongsTo, nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import Notice from "@/components/ui/Notice";
 import HalalKosherNote from "@/components/HalalKosherNote";
+import StillBlocked from "@/components/StillBlocked";
+import type { RulesLeft } from "@/lib/profile/choice-rules";
 import Button from "@/components/ui/Button";
 import HfLogo from "@/components/brand/HfLogo";
 import { persistTribeBestEffort, readStashedTribePreference, stashTribePreference, type TribeChoice } from "@/components/social/tribe-preference";
@@ -107,6 +109,7 @@ export default function OnboardingFlow({
   const [restored, setRestored] = useState(false); const [edited, setEdited] = useState(false);
   const [confirmSkipAt, setConfirmSkipAt] = useState<string | null>(null); const [leaving, setLeaving] = useState(false);
   const [classifying, setClassifying] = useState(false); const [tribe, setTribe] = useState<TribeChoice | null>(null);
+  const [rulesLeft, setRulesLeft] = useState<RulesLeft | null>(null);
   const [showDevice, setShowDevice] = useState(false); const [safetyOpen, setSafetyOpen] = useState(false);
   const [cookingEffortSuggestion, setCookingEffortSuggestion] = useState<CookingEffort | null>(null);
   const [dietaryHintOffer, setDietaryHintOffer] = useState<DietaryTextOffer | null>(null);
@@ -302,6 +305,10 @@ export default function OnboardingFlow({
     });
     if (!outcome.ok) return;
     clearDraft();
+    const left = persistence.takeRulesLeft();
+    if (left) setRulesLeft(left); else goOn();
+  }
+  function goOn() {
     if (offerDevice && activeDeviceCapability?.enabled) setShowDevice(true); else finish();
   }
   async function skip() {
@@ -431,6 +438,7 @@ export default function OnboardingFlow({
                 {!embedded && <div className="mb-3"><OwnAgentStage line="This is your agent. Pick a face you like." /></div>}
                 <TribeSelector value={tribe} disabled={saving || completed} onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
               </div>
+              {rulesLeft && <div className="mt-4"><StillBlocked left={rulesLeft} onDone={goOn} /></div>}
             </>}
           </div>
           <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
