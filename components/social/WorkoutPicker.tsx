@@ -14,7 +14,7 @@ const same = (a: SharedWorkout, b: SharedWorkout) => JSON.stringify(a) === JSON.
 /** Chooses the program or the saved routine that a post holds, and shows all of what the others will see. */
 export default function WorkoutPicker({ h, value, onChange }: { h: AccountHandle; value: SharedWorkout | null; onChange: (next: SharedWorkout | null) => void }) {
   const box = useRef<HTMLDivElement>(null);
-  const [program] = useState(() => readActiveProgram(h));
+  const [program] = useState(() => { const doc = readActiveProgram(h); return doc && workoutOfProgram(doc); });
   const [read, setRead] = useState<RoutinesRead | null>(null), [tries, setTries] = useState(0);
   useEffect(() => {
     let here = true;
@@ -22,7 +22,7 @@ export default function WorkoutPicker({ h, value, onChange }: { h: AccountHandle
     return () => { here = false; };
   }, [h, tries]);
 
-  const found = [...(program ? [workoutOfProgram(program)] : []), ...(read?.state === "read" ? read.routines.map(workoutOfRoutine) : [])];
+  const found = [...(program ? [program] : []), ...(read?.state === "read" ? read.routines.map(workoutOfRoutine) : [])];
   // What was chosen before can be changed or gone in Train by now. It stays what it was until someone picks again.
   const all = value && !found.some((w) => same(w, value)) ? [value, ...found] : found;
   const chosen = value ? all.findIndex((w) => same(w, value)) : -1;

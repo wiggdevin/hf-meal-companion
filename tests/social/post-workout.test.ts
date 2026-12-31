@@ -1,6 +1,6 @@
 // A routine post can hold a workout or a program that others can start. It holds names only.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SharedWorkout } from "@/lib/social/workout";
+import { workoutSize, type SharedWorkout } from "@/lib/social/workout";
 import { createMockDb, idParam, req, seedAccount, type MockDb } from "./_harness";
 
 const ANN = "11111111-1111-4111-8111-111111111111", BEN = "22222222-2222-4222-8222-222222222222";
@@ -125,5 +125,11 @@ describe("a program in a post", () => {
     expect((await readAs(BEN, post!.id))!.workout).toEqual({ name: "Strength Foundation", program: STRENGTH,
       days: ["Full Body A", "Full Body B", "Full Body C"].map((name, i) => ({ name, exercises: [`Move ${i}`, "Plank"] })) });
     expect(state.texts.join()).not.toContain("CANARY");
+  });
+
+  it("can be one for the gym, and says so", async () => {
+    const program = { ...STRENGTH, equipment: "gym" }, { post } = await send({ name: "A", days: days(3), program });
+    const { workout } = (await readAs(BEN, post!.id))!;
+    expect([workout!.program, workoutSize(workout!)]).toEqual([program, "3 days a week · Gym · 35 min"]);
   });
 });

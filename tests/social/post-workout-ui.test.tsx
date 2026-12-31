@@ -8,9 +8,10 @@ import { readUnfinished } from "@/components/social/unfinished-post";
 import { accountHandle, bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { workoutOfProgram, type SharedWorkout } from "@/lib/social/workout";
-import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
+import { PROGRAM_DOC_KEY, readActiveProgram } from "@/lib/training/active-program";
 import { readFromPost } from "@/lib/training/from-post";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
+import { raceProgram } from "@/lib/training/race-plan";
 import { makeAuthor, makePost, mockSocialFetch, setupSocialUi, UI_USER_1, UI_USER_2 } from "./_ui-harness";
 
 const nav = vi.hoisted(() => ({ went: [] as string[] }));
@@ -105,11 +106,11 @@ describe("a workout under a post", () => {
 });
 
 it("hands a program under a post to Train too", () => {
-  serveRoutines(); card(workoutOfProgram(doc()));
+  serveRoutines(); card(workoutOfProgram(doc())!);
   expect(screen.getByRole("region", { name: "Workout Strength Foundation" }).textContent).toContain("Strength Foundation · 2 days a week · Dumbbells · 35 min");
   expect(screen.queryByRole("button", { name: "Save to my routines" })).toBeNull();
   press("Open in Train");
-  expect([nav.went, readFromPost(accountHandle())]).toEqual([["/train"], workoutOfProgram(doc())]);
+  expect([nav.went, readFromPost(accountHandle())]).toEqual([["/train"], workoutOfProgram(doc())!]);
 });
 
 describe("sharing a workout", () => {
@@ -136,6 +137,15 @@ describe("sharing a workout", () => {
     expect(bodies[0]).toMatchObject({ kind: "routine", caption: "My week" });
     expect(bodies[0].workout).toEqual({ name: "Strength Foundation", days: doc().days.map(({ name, exercises }) => ({ name, exercises })),
       program: { templateId: "strength-foundation", equipment: "dumbbells", minutes: 35 } });
+  });
+
+  it("offers the routines and not a race plan, which fits its owner only", async () => {
+    serveRoutines(ROUTINES);
+    writeAccountItem(accountHandle(), PROGRAM_DOC_KEY, JSON.stringify(raceProgram({ race: "10k", date: "2027-02-21", weekly: 20_000, longest: 8000, runs: 3, lifts: 0, unit: "km" }, { start: "2026-12-14", weeks: 10 }, doc())));
+    expect(readActiveProgram(accountHandle())!.race).toBeTruthy();
+    compose(); press("Routine");
+    fireEvent.click(await screen.findByRole("combobox", { name: "Workout to share (optional)" }));
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["None", "Leg day"]);
   });
 
   it("goes with a routine post only", async () => {
