@@ -1,15 +1,19 @@
 "use client";
 import { useEffect, useState } from "react";
+import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { accountFetch, accountHandle, accountJson, currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 type Access = { epoch: number; enabled: boolean; unavailable: boolean };
-export type RecipeAccess = { enabled: boolean; loading: boolean; unavailable: boolean; retry: () => void };
+/** `before`: the last answer on this phone was yes. The server still decides about each request, so a page may open on it while the next answer is not in. */
+export type RecipeAccess = { enabled: boolean; loading: boolean; unavailable: boolean; before?: boolean; retry: () => void };
+const LAST_ITEM = "recipe-access";
 export function useRecipeAccess(): RecipeAccess {
   const [account, setAccount] = useState<AccountHandle | null>(null);
   const [access, setAccess] = useState<Access | null>(null);
+  const [before, setBefore] = useState(false);
   const [retryVersion, setRetryVersion] = useState(0);
   useEffect(() => {
-    const ready = onAccountReady((next) => { setAccount(next); setAccess(null); });
-    const gone = onAccountGone(() => { setAccount(null); setAccess(null); });
+    const ready = onAccountReady((next) => { setAccount(next); setAccess(null); setBefore(readAccountItem(next, LAST_ITEM) === "yes"); });
+    const gone = onAccountGone(() => { setAccount(null); setAccess(null); setBefore(false); });
     return () => { ready(); gone(); };
   }, []);
   useEffect(() => {
@@ -24,7 +28,8 @@ export function useRecipeAccess(): RecipeAccess {
         const body = await accountJson<{ enabled?: unknown }>(account, res);
         if (!controller.signal.aborted && request === version) {
           if (typeof body?.enabled !== "boolean") throw new Error("Recipe access response was invalid.");
-          setAccess({ epoch: account.epoch, enabled: body.enabled, unavailable: false });
+          setAccess({ epoch: account.epoch, enabled: body.enabled, unavailable: false }); setBefore(body.enabled);
+          writeAccountItem(account, LAST_ITEM, body.enabled ? "yes" : "no");
         }
       } catch {
         if (!controller.signal.aborted && request === version && currentAccountOrNull()?.epoch === account.epoch) {
@@ -40,7 +45,7 @@ export function useRecipeAccess(): RecipeAccess {
   return {
     enabled: access?.epoch === account?.epoch && access?.enabled === true,
     loading: account === null ? currentAccountOrNull() !== null : access?.epoch !== account.epoch,
-    unavailable: access?.epoch === account?.epoch && access?.unavailable === true,
+    unavailable: access?.epoch === account?.epoch && access?.unavailable === true, before,
     retry: () => { setAccess(null); setRetryVersion((v) => v + 1); },
   };
 }

@@ -100,7 +100,10 @@ async function hydrateClubViews(admin: SupabaseClient, clubs: readonly ClubRow[]
     const members = membersByClub.get(club.id) ?? [];
     const viewerRow = members.find((m) => m.profile_id === viewerProfileId) ?? null;
     if (options.joinedOnly && !viewerRow) return [];
-    return [clubView(club, creator, members.length, viewerRow !== null, viewerRow?.role ?? null, challengesByClub.get(club.id) ?? [])];
+    // Who started a challenge is in the club, and only its members know who is.
+    const challenges = (challengesByClub.get(club.id) ?? []).map((c) =>
+      (viewerRow || c.createdByHandle === creator.handle ? c : { ...c, createdByHandle: "" }));
+    return [clubView(club, creator, members.length, viewerRow !== null, viewerRow?.role ?? null, challenges)];
   });
 }
 /** Newest first, then by id. */

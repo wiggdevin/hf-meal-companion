@@ -23,6 +23,7 @@ import { currentAccountOrNull } from "@/lib/device/account";
 import { __setDepartureDeps, beginDeparture } from "@/lib/device/departure";
 import { eraseDeletedAccountHere } from "@/lib/device/erase";
 import { signOutHere } from "@/lib/device/sign-out";
+import { takeHeldClub } from "@/lib/social/held-club";
 import { dropInvite, heldInvite, holdInvite } from "@/lib/training/held-invite";
 import { grantAllLocks, newPage } from "@/tests/helpers/new-page";
 
@@ -59,6 +60,11 @@ describe("a link opened before the account is set up", () => {
   it("goes to the setup, and the code is kept for this account", async () => {
     await open(`/train?coach=${TOKEN}`);
     expect([nav.replace.mock.calls, heldInvite(here())]).toEqual([[["/onboarding"]], TOKEN]);
+  });
+  it("to a club goes to the setup too, and the club is kept for Community", async () => {
+    await open("/community?club=austin-tempo");
+    expect(nav.replace.mock.calls).toEqual([["/onboarding"]]);
+    const h = here(); expect([takeHeldClub(h), takeHeldClub(h)]).toEqual(["austin-tempo", null]);
   });
   it.each([["is not a complete code", "/train?coach=hello"], ["is on another page", `/?coach=${TOKEN}`], ["holds no code", "/train"]])(
     "that %s goes to the setup too, and nothing is kept", async (_, address) => {

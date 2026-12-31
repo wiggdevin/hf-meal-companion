@@ -11,6 +11,7 @@ vi.mock("@/lib/server/auth", async () => ({
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => state.db!.adminClient }));
 
 import { GET } from "@/app/api/social/feed/route";
+import { listPostsBy } from "@/lib/server/social-lists";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 
 const ANN = 1, BEN = 2, CAT = 3, DAN = 4, EVE = 5, FAY = 6;
@@ -75,6 +76,13 @@ describe("GET /api/social/feed?club=", () => {
     expect(numbers(page)).toEqual([6, 3]);
   });
 
+  it("names who started a challenge to members only", async () => {
+    add("social.challenges", { id: id(900), club_id: CLUB, title: "Ten runs", summary: "", metric_kind: "sessions", starts_on: "2026-12-01", ends_on: "2026-12-31",
+      created_by: prof(CAT), is_active: true, created_at: at(1) });
+    expect((await open(BEN)).club!.challenges).toMatchObject([{ title: "Ten runs", createdByHandle: "cat" }]);
+    expect((await open(DAN)).club!.challenges).toMatchObject([{ title: "Ten runs", createdByHandle: "" }]);
+  });
+
   it("answers the same for a club that is closed, of a blocked person or of nobody", async () => {
     add("social.blocks", { blocker_profile_id: prof(ANN), blocked_profile_id: prof(DAN) });
     for (const [user, query] of [[DAN, "club=tempo-crew"], [BEN, "club=no-such-club"]] as const) {
@@ -82,6 +90,24 @@ describe("GET /api/social/feed?club=", () => {
     }
     table("social.clubs")[0].is_active = false;
     expect(await open(BEN)).toMatchObject({ status: 404, error: "club_not_found" });
+  });
+
+  it("reaches every post of more people than one read takes, also when many posts have the same time", async () => {
+    // Two reads: the first people have 300 newer posts, the last person older ones. So the second read is ahead of the first.
+    const many = Array.from({ length: 151 }, (_, n) => `b1000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+    for (const [n, profileId] of many.entries()) {
+      seedAccount(state.db!, { userId: `b2000000-0000-4000-8000-${String(n).padStart(12, "0")}`, profileId, handle: `many_${n}`, displayName: "M", birthDate: "1990-06-18" });
+    }
+    const stamp = (n: number) => new Date(Date.UTC(2026, 10, 1) + Math.floor(n / 7) * 60_000).toISOString();
+    for (let n = 0; n < 340; n += 1) seedPost(state.db!, { id: id(1000 + n), author_profile_id: many[n < 40 ? 150 : n % 150], created_at: stamp(n) });
+    // The newest 200 of the first people are hidden, so the first read has nothing to show and the other 100 must still come before the last person's.
+    for (let n = 140; n < 340; n += 1) add("social.post_reactions", { post_id: id(1000 + n), viewer_profile_id: prof(BEN), kind: "not_interested" });
+    const got: string[] = [];
+    for (let cursor: string | undefined, more = true; more;) {
+      const page = await listPostsBy(state.db!.adminClient as never, prof(BEN), many, { cursor, limit: 45 });
+      got.splice(got.length, 0, ...page.items.map((i) => i.id)); cursor = page.nextCursor ?? undefined; more = page.nextCursor !== null;
+    }
+    expect(got).toEqual(Array.from({ length: 140 }, (_, i) => id(1139 - i)));
   });
 
   it("reaches every post of a busy club, once", async () => {

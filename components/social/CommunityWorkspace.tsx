@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import CommunityTop from "@/components/jados/CommunityTop";
 import Discover from "@/components/jados/Discover";
@@ -32,6 +33,7 @@ import SearchField from "@/components/ui/SearchField";
 import Tag from "@/components/ui/Tag";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import { currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
+import { clubIn, takeHeldClub } from "@/lib/social/held-club";
 import { DISCOVER_ALL, discoverParams, isSearch, type DiscoverQuery } from "@/lib/social/discover";
 import type { ClubMember, SocialCircle, SocialClubView, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
@@ -115,6 +117,16 @@ const feedKeyOf = (f: FilterState) => JSON.stringify(feedParams(f));
 const VIEWS = ["community-person", "community-club", "community-clubs", "community-feed"];
 const FOR_YOU_KEY = feedKeyOf(INIT_FILTER);
 
+/** Says when the address names another club than the one that is open: a link, the way back, or the tab bar. */
+function ClubLink({ open, onChange }: { open: string | null; onChange: (club: string | null) => void }): null {
+  const linked = useSearchParams()?.get("club") ?? null;
+  useEffect(() => {
+    const club = clubIn(window.location.search);
+    if (club !== open) onChange(club);
+  }, [linked]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the address changes
+  return null;
+}
+
 function GateHero({ onJoin }: { onJoin: () => void }) {
   return (
     <section className="community-gate" aria-labelledby="community-gate-heading" data-testid="community-gate-hero">
@@ -177,11 +189,6 @@ export default function CommunityWorkspace() {
   const cardRefs = useRef(new Map<string, HTMLElement>());
 
   useIdlePreload(LAZY_SHEETS);
-  // An invite is a link to the page of a club. It waits in the filter for someone who has to join Community first.
-  useEffect(() => {
-    const club = new URLSearchParams(window.location.search).get("club")?.trim().toLowerCase();
-    if (club) setFilter((p) => ({ ...p, club }));
-  }, []);
   useEffect(() => { if (acct.leftNotice) leftNoticeRef.current?.focus(); }, [acct.leftNotice]);
 
   const { me } = acct;
@@ -190,6 +197,7 @@ export default function CommunityWorkspace() {
   const feedLoading = canLoadFeed && feed.settledKey !== feedKey;
   const visiblePosts = useMemo(() => blocked.length ? feed.posts.filter((p) =>
     !blocked.some((b) => b.publicProfileId === p.author.publicProfileId)) : feed.posts, [feed.posts, blocked]);
+  const clubMembers = feed.members.filter((m) => !blocked.some((b) => b.publicProfileId === m.publicProfileId));
   const isMember = Boolean(canLoadFeed && me?.profile && !acct.minorLocked);
   const currentPostId = visiblePosts.some((p) => p.id === activePostId) ? activePostId : (visiblePosts[0]?.id ?? null);
 
@@ -233,6 +241,8 @@ export default function CommunityWorkspace() {
 
   const handleLeft = useCallback(() => {
     clearSocial();
+    setFilter((p) => ({ ...p, club: null }));
+    window.history.replaceState(null, "", window.location.pathname);
     setAcct((p) => ({
       ...p,
       me: p.me && {
@@ -263,6 +273,12 @@ export default function CommunityWorkspace() {
     const epoch = epochRef.current;
     try {
       const data = await getSocialMe();
+      // The link that brought a new person here, from before they set up their account. As an address it also outlives a reload.
+      const held = isLive() ? takeHeldClub(account) : null;
+      if (held && !clubIn(window.location.search)) {
+        window.history.replaceState(null, "", `${window.location.pathname}?club=${held}`);
+        setFilter((p) => ({ ...p, section: "feed", club: held }));
+      }
       if (isLive() && epochRef.current === epoch) applyMe(data);
     } catch (c) {
       if (isLive() && epochRef.current === epoch && !isSocialRevocationError(c)) {
@@ -324,8 +340,8 @@ export default function CommunityWorkspace() {
   }, [canLoadFeed, feedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // An answer that arrives later acts on the view that is open then, not on the one that was open when it was asked for.
-  const latest = useRef({ fetchFeed, posts: feed.posts, club: feed.club?.id });
-  useEffect(() => { latest.current = { fetchFeed, posts: feed.posts, club: feed.club?.id }; }, [fetchFeed, feed.posts, feed.club?.id]);
+  const latest = useRef({ fetchFeed, posts: feed.posts, filter, club: feed.club });
+  useEffect(() => { latest.current = { fetchFeed, posts: feed.posts, filter, club: feed.club }; }, [fetchFeed, feed.posts, filter, feed.club]);
   // The control that was pressed left with its card, so the keyboard goes to the message that holds Undo.
   useEffect(() => { if (done && document.activeElement === document.body) doneRef.current?.focus({ preventScroll: true }); }, [done]);
 
@@ -450,6 +466,8 @@ export default function CommunityWorkspace() {
       if (!ok) return;
       setFollowing(publicProfileId, false); setBlockChanges((n) => n + 1);
       if (filter.person) updateFilter({});
+      // The club of a blocked person is closed to the viewer.
+      if (filter.club && feed.club?.creatorHandle === handle) updateFilter({ section: "clubs" });
       setDone({ msg: `You blocked @${handle}.`, undo: () => { void runOpt(() => {}, undo, () => {}, "Could not unblock account."); } });
     });
   };
@@ -526,6 +544,9 @@ export default function CommunityWorkspace() {
   return (
     <MotionConfig reducedMotion="user">
       <main className="community-workspace-main mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-12">
+        <Suspense fallback={null}>
+          <ClubLink open={filter.club} onChange={(club) => updateFilter(club ? { section: "feed", club } : {})} />
+        </Suspense>
         {isMember ? <h1 className="sr-only">JADOS Community</h1> : (
           <PageTitle eyebrow="Just A Dash Of Sugar · Just A Dash Of Salt" title="JADOS Community" />
         )}
@@ -681,12 +702,13 @@ export default function CommunityWorkspace() {
                     />
                   ) : filter.club ? (
                     <ClubPage
-                      key={filter.club} club={feed.club} viewerHandle={me.profile?.handle ?? null}
-                      members={feed.members.filter((m) => !blocked.some((b) => b.publicProfileId === m.publicProfileId))}
+                      key={filter.club} slug={filter.club} viewerHandle={me.profile?.handle ?? null} members={clubMembers}
+                      club={feed.club && { ...feed.club, memberCount: feed.club.memberCount - (feed.members.length - clubMembers.length) }}
                       onBack={allClubs} onOpenPerson={openPerson} onReport={reportClub}
                       onChange={(id, fn) => setFeed((f) => (f.club?.id === id ? { ...f, club: fn(f.club) } : f))}
-                      onMembership={(id) => {
-                        if (latest.current.club !== id) return;
+                      onMembership={() => {
+                        // The club can be open again by now, with an answer on its way from before the change.
+                        if (latest.current.filter.club !== filter.club) return;
                         // Who left sees the members and their posts here no longer, and a new member sees them now.
                         setFeed((f) => ({ ...f, posts: [], members: [], nextCursor: null, settledKey: null }));
                         void latest.current.fetchFeed();
@@ -733,7 +755,7 @@ export default function CommunityWorkspace() {
                     <EmptyState title="Nothing here yet" body={list.empty} />
                   ) : filter.person ? feed.person && !blocked.some((b) => b.publicProfileId === feed.person?.publicProfileId) && (
                     <EmptyState title="No posts yet" body={`Posts by @${filter.person} show here.`} />
-                  ) : filter.club ? feed.club?.joined && (
+                  ) : filter.club ? feed.club?.joined && !feed.error && (
                     <EmptyState title="No posts yet" body="Posts by the members of this club show here." />
                   ) : (
                     <EmptyState
@@ -776,7 +798,7 @@ export default function CommunityWorkspace() {
                 </Button>
               </div>
             )}
-            {(filter.section === "discover" || (filter.section === "feed" && !filter.list && !filter.person && !feedLoading && !visiblePosts.length && !feed.nextCursor)) && (
+            {(filter.section === "discover" || (filter.section === "feed" && !filter.list && !filter.person && !filter.club && !feedLoading && !visiblePosts.length && !feed.nextCursor)) && (
               <div className="pt-4"><PrivateLearningView eyebrow="Private learning · Only you see this" /></div>
             )}
 
@@ -793,9 +815,10 @@ export default function CommunityWorkspace() {
                       saveCount: p.saveCount, viewerLiked: p.viewerLiked, viewerSaved: p.viewerSaved } : p)));
                   } : (c) => {
                     publishedRef.current += 1;
-                    // A list, a search or another person's posts are the server's answer, so the new post stays out of them.
-                    if (filter.list || (isFound(filter) && isSearch(discoverParams(filter.discover))) || (filter.person && filter.person !== me.profile?.handle)
-                      || (filter.club && !feed.club?.joined)) {
+                    // A list, a search or another person's posts are the server's answer, so the new post stays out of them. Another view can be open by now.
+                    const { filter: open, club } = latest.current;
+                    if (open.list || (isFound(open) && isSearch(discoverParams(open.discover))) || (open.person && open.person !== me.profile?.handle)
+                      || (open.club && !club?.joined)) {
                       setDone({ msg: "Your post is in the feed." });
                     } else patchPosts((ps) => [c, ...ps]);
                   }}

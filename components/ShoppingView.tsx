@@ -17,6 +17,7 @@ import type { ShopRow } from "@/lib/shopping/week/rows";
 export type ShoppingViewActions = {
   patchLine: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<ShoppingLine | void>;
   patchWindow: (window: ShoppingPurchaseWindow, checked: boolean) => Promise<ShoppingPurchaseWindow>;
+  onQueued?: (line: ShopRow, checked: boolean) => void;
   confirmPantry: (line: ShoppingLine, grams: number) => Promise<void>;
   addItems: (names: string[]) => Promise<void>;
   removeLine: (line: ShoppingLine) => Promise<void>;
@@ -53,7 +54,7 @@ export default function ShoppingView({ period, lines, pantry = [], recalls, food
       actions={{
         // The row handed over is the newest one: its revision, or its week's, is what the server checks.
         setChecked: async (l, checked) => (l.week ? { ...l, checked, week: await actions.patchWindow(l.week, checked) } : actions.patchLine(l, { checked })),
-        removeLine: actions.removeLine, removeLines: actions.removeLines,
+        onQueued: actions.onQueued, removeLine: actions.removeLine, removeLines: actions.removeLines,
         patchLine: async (l, patch) => { await actions.patchLine(l, patch); },
         confirmPantry: actions.confirmPantry,
         pantryGrams: (l) => (l.identity ? pantry.find((i) => identityKey(i.identity) === identityKey(l.identity!))?.confirmedGrams ?? null : null),

@@ -1,16 +1,27 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
+import { holdClub, takeHeldClub } from "@/lib/social/held-club";
+import { accountHandle } from "@/lib/device/account";
 import type { ClubMember, SocialClubView } from "@/lib/social/types";
-import { makeAuthor, makeClub, makeMe, makePost, mockSocialFetch, setupSocialUi, type FetchHandlers } from "./_ui-harness";
+import { UI_USER_1, makeAuthor, makeClub, makeMe, makePost, mockSocialFetch, setupSocialUi, type FetchHandlers } from "./_ui-harness";
+
+/** The address as the router of the app knows it. A test moves it with `goTo`. */
+const router = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const watch = (go: () => void) => { router.listeners.add(go); return () => router.listeners.delete(go); };
+  return { useSearchParams: () => new URLSearchParams(useSyncExternalStore(watch, () => window.location.search, () => "")) };
+});
+const goTo = (search: string) => act(() => { window.history.replaceState(null, "", `/community${search}`); for (const go of router.listeners) go(); });
 
 setupSocialUi();
 
-const CLUB = makeClub({ creatorHandle: "peer_chef" });
+const CLUB = makeClub({ creatorHandle: "runner_r" });
 const MEMBERS: ClubMember[] = [
-  { publicProfileId: "prof-2", handle: "peer_chef", displayName: "Peer Chef", role: "owner" },
-  { publicProfileId: "prof-3", handle: "runner_r", displayName: "Rae", role: "member" },
+  { publicProfileId: "prof-3", handle: "runner_r", displayName: "Rae", role: "owner" },
+  { publicProfileId: "prof-2", handle: "peer_chef", displayName: "Peer Chef", role: "member" },
 ];
 const share = vi.fn(), copy = vi.fn();
 /** The server: what it knows of the club depends on whether the viewer joined. */
@@ -72,10 +83,14 @@ describe("the page of a club", () => {
     expect(within(club).queryByText("Members")).toBeNull();
     expect(screen.queryByText("No posts yet")).toBeNull();
 
-    fireEvent.click(membership(club));
+    // A browser takes the focus from a button that is switched off. jsdom leaves it there.
+    fireEvent.click(membership(club)); (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
     expect(await screen.findByText("Easy miles today")).toBeTruthy();
+    // The button was off while it worked, so the keyboard goes to the head of the club.
+    await waitFor(() => expect(document.activeElement).toBe(club));
     fireEvent.click(within(await page()).getByRole("button", { name: /^Members/ }));
-    expect(within(await page()).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Peer Chef@peer_chef · Started the club", "Rae@runner_r"]);
+    expect(within(await page()).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Rae@runner_r · Started the club", "Peer Chef@peer_chef"]);
     expect(within(await page()).getByText("And 4 more.")).toBeTruthy();
   });
 
@@ -87,6 +102,57 @@ describe("the page of a club", () => {
     await waitFor(() => expect(screen.queryByText("Easy miles today")).toBeNull());
     expect(within(await page()).queryByRole("button", { name: /^Members/ })).toBeNull();
     expect(membership(await page()).textContent).toBe("Join");
+  });
+
+  it("does so at once, also when the club cannot be read again", async () => {
+    let left = false;
+    serve(true, {
+      clubsPost: () => { left = true; return Response.json({ ok: true }); },
+      feedGet: () => left ? Response.json({ error: "social_unavailable", message: "Community is not available right now." }, { status: 503 })
+        : Response.json({ items: [makePost({ id: "tempo", caption: "Easy miles today" })], nextCursor: null, club: { ...CLUB, joined: true, viewerRole: "member" }, members: MEMBERS }),
+    });
+    visit("?club=austin-tempo");
+    await screen.findByText("Easy miles today");
+    fireEvent.click(membership(await page()));
+    expect(await screen.findByText("Community is not available right now.")).toBeTruthy();
+    expect(screen.queryByText("Easy miles today")).toBeNull();
+    expect(within(await page()).queryByRole("button", { name: /^Members/ })).toBeNull();
+    expect(screen.queryByText(/No posts yet|Private learning/)).toBeNull();
+  });
+
+  it("does not bring them back when the club was opened again before the server knew", async () => {
+    let answerLeave = (_: Response) => {}, answerOld = (_: Response) => {}, reads = 0;
+    const inside = () => Response.json({ items: [makePost({ id: "tempo", caption: "Easy miles today" })], nextCursor: null, club: { ...CLUB, joined: true, viewerRole: "member" }, members: MEMBERS });
+    serve(true, {
+      clubsPost: () => new Promise<Response>((done) => { answerLeave = done; }),
+      feedGet: (url) => { if (url.includes("club=")) reads += 1; return reads === 1 ? inside() : reads === 2 ? new Promise<Response>((done) => { answerOld = done; }) : Response.json({ items: [], nextCursor: null, club: CLUB, members: [] }); },
+    });
+    visit("?club=austin-tempo");
+    await screen.findByText("Easy miles today");
+    fireEvent.click(membership(await page()));
+    fireEvent.click(within(await page()).getByRole("button", { name: "All clubs" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Austin Tempo Runners" }));
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => { answerLeave(Response.json({ ok: true })); });
+    await act(async () => { answerOld(inside()); });
+    await waitFor(() => expect(membership(screen.getByRole("region", { name: "Club Austin Tempo Runners" })).textContent).toBe("Join"));
+    expect(screen.queryByText("Easy miles today")).toBeNull();
+  });
+
+  it("leaves another club alone that was opened in the meantime", async () => {
+    let answerJoin = (_: Response) => {};
+    const other = makeClub({ id: "33333333-3333-4333-8333-333333333399", slug: "oat-club", name: "Oat Club", challenges: [] });
+    serve(false, {
+      clubsPost: () => new Promise<Response>((done) => { answerJoin = done; }),
+      feedGet: (url) => Response.json({ items: [], nextCursor: null, club: url.includes("oat-club") ? other : CLUB, members: [] }),
+    });
+    visit("?club=austin-tempo");
+    fireEvent.click(membership(await page()));
+    goTo("?club=oat-club");
+    const oats = await screen.findByRole("region", { name: "Club Oat Club" });
+    await act(async () => { answerJoin(Response.json({ club: { ...CLUB, joined: true, viewerRole: "member" } })); });
+    expect(within(oats).getByText("Oat Club")).toBeTruthy();
+    expect(membership(oats).textContent).toBe("Join");
   });
 
   it("drops more posts of the members that arrive after the viewer left", async () => {
@@ -115,8 +181,45 @@ describe("the page of a club", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide, report or block @peer_chef" }));
     fireEvent.click(screen.getByRole("button", { name: "Block" }));
     await waitFor(async () => expect(within(await page()).getAllByRole("listitem")).toHaveLength(1));
+    expect(within(await page()).getByRole("button", { name: /^Members/ }).textContent).toContain("5");
+    expect(within(await page()).getByText("And 4 more.")).toBeTruthy();
     fireEvent.click(within(await page()).getByRole("button", { name: /^Rae/ }));
     expect(await screen.findByRole("region", { name: "Profile of @runner_r" })).toBeTruthy();
+    expect(window.location.search).toBe("");
+  });
+
+  it("closes when the person who started it is blocked", async () => {
+    serve(true, { interactPost: () => Response.json({ ok: true }),
+      feedGet: () => Response.json({ items: [makePost({ id: "tempo", caption: "Easy miles today" })], nextCursor: null, club: { ...CLUB, creatorHandle: "peer_chef", joined: true, viewerRole: "member" }, members: MEMBERS }) });
+    visit("?club=austin-tempo");
+    await screen.findByText("Easy miles today");
+    fireEvent.click(screen.getByRole("button", { name: "Hide, report or block @peer_chef" }));
+    fireEvent.click(screen.getByRole("button", { name: "Block" }));
+    await screen.findByTestId("clubs-panel");
+    expect(window.location.search).toBe("");
+  });
+
+  it("follows the address: the tab bar closes the club, and the way back opens it again", async () => {
+    serve(true);
+    visit("?club=austin-tempo");
+    await page();
+    goTo("");
+    expect(await screen.findByText("Anything else")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /^Club / })).toBeNull();
+    goTo("?club=austin-tempo");
+    expect(await screen.findByText("Easy miles today")).toBeTruthy();
+    expect(await page()).toBeTruthy();
+  });
+
+  it("is forgotten when the viewer leaves Community", async () => {
+    serve(true, { profileDelete: () => Response.json({ ok: true, socialOptedIn: false }) });
+    visit("?club=austin-tempo");
+    await page();
+    fireEvent.click(screen.getByRole("button", { name: "Profile & Flex Chips" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave the community" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave now" }));
+    expect(await screen.findByText(/^You left the community/)).toBeTruthy();
+    expect(screen.queryByText(/You opened a link to a club/)).toBeNull();
     expect(window.location.search).toBe("");
   });
 
@@ -138,6 +241,28 @@ describe("the page of a club", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/not found|not there|no longer/i);
     fireEvent.click(screen.getByRole("button", { name: "All clubs" }));
     await screen.findByTestId("clubs-panel");
+  });
+});
+
+describe("an invite that a new person opened before they set up their account", () => {
+  it("opens the club when they come to Community, once", async () => {
+    serve(false);
+    holdClub(accountHandle(), "?club=Austin-Tempo");
+    visit("");
+    expect(await page()).toBeTruthy();
+    expect(window.location.search).toBe("?club=austin-tempo");
+    cleanup();
+    visit("");
+    expect(await screen.findByText("Anything else")).toBeTruthy();
+  });
+
+  it("does not take the place of the link that is open, and is forgotten after a week", async () => {
+    const at = Date.now(), week = 7 * 86_400_000;
+    holdClub(accountHandle(), "?club=austin-tempo", at - week);
+    expect(takeHeldClub(accountHandle(), at)).toBeNull();
+    for (const no of ["", "?club=", "?club=../x", `?club=${"a".repeat(60)}`]) { holdClub(accountHandle(), no); expect(takeHeldClub(accountHandle())).toBeNull(); }
+    localStorage.setItem(`smc:u:${UI_USER_1}:community-club`, "{");
+    expect(takeHeldClub(accountHandle())).toBeNull();
   });
 });
 

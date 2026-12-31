@@ -95,7 +95,8 @@ export async function listPostsBy(
   const [parts, away] = await Promise.all([
     Promise.all(chunk(authorIds, IN_CHUNK_SIZE).map(async (ids) => {
       let q = soc(admin, "posts").select("id,created_at").in("author_profile_id", ids).eq("status", "published");
-      if (after) q = q.lte("created_at", after.created_at);
+      // The database holds a finer time than the comparison below, so the whole millisecond of the cursor is read again.
+      if (after) q = q.lte("created_at", new Date(Date.parse(after.created_at) + 1).toISOString());
       const rows = (await mustData(q.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(NEWEST),
         "Could not load posts.") ?? []) as { id: string; created_at: string }[];
       return rows.map((p) => ({ post_id: p.id, created_at: p.created_at }));
@@ -106,7 +107,8 @@ export async function listPostsBy(
   const ends = parts.filter((p) => p.length === NEWEST).map((p) => p[NEWEST - 1]).sort(newestFirst), gone = new Set(away.map((r) => r.post_id));
   const places = parts.flat().filter((p) => !gone.has(p.post_id) && (!ends[0] || newestFirst(p, ends[0]) <= 0));
   const page = await pageOf(admin, viewerId, places, cursor, limit);
-  return { ...page, nextCursor: page.nextCursor ?? (ends[0] ? cursorOf(ends[0]) : null) };
+  const next = page.nextCursor ?? (ends[0] ? cursorOf(ends[0]) : null);
+  return { ...page, nextCursor: next === cursor ? null : next };
 }
 
 const MOST_PEOPLE = 20, MOST_FOLLOWED = 200, ROWS = 100, MOST_ROUNDS = 5;
