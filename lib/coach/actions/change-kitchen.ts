@@ -5,6 +5,7 @@ import { isAre, isThat, quoted, THE } from "@/lib/coach/actions/change-shopping-
 import { clarify } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec, KitchenRow } from "@/lib/coach/actions/spec";
 import { foodNameKey, foodsNamed } from "@/lib/coach/food-names";
+import { quickAddParts } from "@/lib/shopping/quick-add";
 import type { PantryItem } from "@/lib/shopping/types";
 
 const DOES = ["have", "gone"] as const;
@@ -28,12 +29,14 @@ function wishOf(text: string): Wish | null {
 }
 const name = z.string().min(1).max(MAX_NAME);
 
-/** "Gone: milk" is the milk, not the coconut milk: the answer says that the milk is gone. */
+const ALL_OF = /^(?:all|the (?:rest|last))(?: of)?\s+(?=\S)/i, USUAL = /^(?:milk|butter)$/;
+/** "Gone: milk" is the milk, not the coconut milk. "Oil" with olive and canola oil at home can be both, so that is asked. */
 function goneRow(rows: readonly KitchenRow[], said: string): KitchenRow[] | string {
-  const food = said.replace(THE, ""), found = foodsNamed(rows, food), own = found.filter((row) => isThat(row.name, food));
+  const food = said.replace(ALL_OF, "").replace(THE, ""), found = foodsNamed(rows, food), own = found.filter((row) => isThat(row.name, food));
   if (!found.length) return `I could not find ${food} in your kitchen.`;
   if (!own.length) return `I could not find ${food} in your kitchen. Do you mean ${quoted(found.map((row) => row.name), "or")}?`;
-  return new Set(own.map((row) => foodNameKey(row.name))).size === 1 ? own : `"${said}" can be ${quoted(own.map((row) => row.name), "or")}. Which one is gone?`;
+  const can = USUAL.test(foodNameKey(food)) ? own : found;
+  return new Set(can.map((row) => foodNameKey(row.name))).size === 1 ? own : `"${said}" can be ${quoted(can.map((row) => row.name), "or")}. Which one is gone?`;
 }
 const amount = (grams: number | null) => (grams === null ? "" : ` ${Math.round(grams) || grams} g`);
 const titleOf = ({ have, gone }: Pick<Types["action"], "have" | "gone">, [put, took, changed]: readonly [string, string, string]): string => {
@@ -55,11 +58,12 @@ export const changeKitchen: ActionSpec<Types> = {
       return { kind, wishes: texts.flatMap((text) => wishOf(text) ?? []), ...(unread.length ? { unread } : {}) };
     },
   },
-  replay: z.object({ ...groundedBaseSchema, kind: z.literal("change_kitchen"), typed: z.array(name).max(MAX_WISHES),
+  replay: z.object({ ...groundedBaseSchema, kind: z.literal("change_kitchen"), typed: z.array(name).max(MAX_FOODS),
     have: z.array(z.object({ name, grams: z.number().positive().nullable() })).max(MAX_FOODS), gone: z.array(z.object({ itemId: z.uuid(), name })).max(MAX_FOODS) })
     .refine((a) => a.typed.length + a.gone.length > 0, "one food or more"),
   ground: async ({ wishes, unread = [] }, { ports, userId }) => {
-    const typed = [...new Set(wishes.filter((w) => w.does === "have").map((w) => w.name))];
+    // "2 lb chicken, 12 eggs" in one string is two foods, as in the kitchen box of the Shop page.
+    const typed = [...new Set(wishes.filter((w) => w.does === "have").flatMap((w) => quickAddParts(w.name).map((part) => part.name)))];
     const kitchen = ports.kitchen ? await ports.kitchen(userId, typed).catch((e: unknown) => { console.warn("coach could not read the kitchen", e); return null; }) : null;
     if (!kitchen) return clarify("I could not read your kitchen just now, so I changed nothing. Please ask me again.");
     const said = unread.map((text) => `I could not read "${text}", so I left that out.`), refused = new Set(kitchen.refused);

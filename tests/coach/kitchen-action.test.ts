@@ -32,6 +32,7 @@ describe("what the server reads", () => {
   it("amounts as the kitchen of the Shop page reads them", async () => {
     expect(await ground(["have: 2 lb chicken breast", "have: 1 bag rice", "have: oats and 500 g lentils"])).toEqual({ gone: [], said: [], typed: ["2 lb chicken breast", "1 bag rice", "oats and 500 g lentils"],
       have: [{ name: "Chicken breast", grams: 907.2 }, { name: "Rice", grams: null }, { name: "Oats", grams: null }, { name: "Lentils", grams: 500 }] });
+    expect(await ground(["have: 2 lb chicken breast, 12 eggs, oats"])).toMatchObject({ typed: ["2 lb chicken breast", "12 eggs", "oats"], have: [{ name: "Chicken breast", grams: 907.2 }, { name: "Eggs" }, { name: "Oats", grams: null }] });
     expect(await ground(["have: 200 g", "have: 1 kg flour"])).toEqual({ gone: [], typed: ["1 kg flour"], have: [{ name: "Flour", grams: 1000 }], said: ["I could not read a food in \"200 g\", so I left that out."] });
   });
 });
@@ -41,6 +42,10 @@ describe("what is gone", () => {
     ["butter", "I could not find butter in your kitchen. Do you mean Peanut butter?"], ["bread", "I could not find bread in your kitchen."],
     ["everything", "Tell me which foods are gone. To empty your kitchen, open it on the Shop page."],
   ])("%s is asked back", async (said, line) => expect(await ground([`gone: ${said}`])).toEqual({ ...NOTHING, said: [line] }));
+  it.each<[string, string[], string[] | string]>([
+    ["the oil", ["Olive oil", "Canola oil"], '"the oil" can be Olive oil or Canola oil. Which one is gone?'], ["flour", ["Whole wheat flour", "Almond flour"], '"flour" can be Whole wheat flour or Almond flour. Which one is gone?'],
+    ["olive oil", ["Olive oil", "Canola oil"], ["Olive oil"]], ["the oil", ["Olive oil"], ["Olive oil"]], ["all the eggs", ["Egg, whole, large"], ["Egg, whole, large"]], ["the rest of the milk", ["Whole milk", "Oat milk"], ["Whole milk"]],
+  ])("%s with %j at home", async (said, names, out) => expect(await ground([`gone: ${said}`], names)).toEqual(typeof out === "string" ? { ...NOTHING, said: [out] } : { ...NOTHING, gone: out, said: [] }));
   it("does what it can, and says the rest", async () => {
     expect(await ground(["gone: milk", "gone: bread", "have: 6 eggs"], ["Whole milk"])).toMatchObject({ gone: ["Whole milk"], have: [{ name: "Eggs" }], said: ["I could not find bread in your kitchen."] });
   });
@@ -62,11 +67,13 @@ describe("the words of the answer", () => {
   const input = [{ kind: "change_kitchen", wishes: [{ does: "have", name: "2 lb chicken" }, { does: "have", name: "1 bag rice" }, { does: "gone", name: "milk" }] }], action = [{ kind: "change_kitchen", have: [{ name: "Chicken", grams: 907 }, { name: "Rice", grams: null }], gone: [{ name: "Whole milk" }] }];
   it.each(["Added 2 lb of chicken and a bag of rice to your kitchen.", "Added the chicken and the rice to your kitchen, and took the milk out.", "The milk is gone from your kitchen.", "Done, I\u2019ve updated your kitchen: 2 lb chicken and rice."])(
     "tell only what happened, so a food rule does not hold them: %s", (text) => { for (const all of [input, action]) expect(withoutShoppingConfirmations(text, all)).toBe(""); });
-  it.each(["Have the chicken with rice.", "Added the chicken to your kitchen, and it is great with cheese.", "The milk in your kitchen is fine for you."])("are checked when they say more: %s", (text) => expect(withoutShoppingConfirmations(text, input)).toBe(text));
+  it.each(["Have the chicken with rice.", "Added the chicken to your kitchen, and it is great with cheese.", "The milk in your kitchen is fine for you.", "Added milk to your kitchen: 1 cup at 8, 1 cup at 12."])("are checked when they say more: %s", (text) => expect(withoutShoppingConfirmations(text, input)).toBe(text));
 });
+it("never lets a promise about a food through", () => expect(withoutShoppingConfirmations("Added milk to your kitchen. Checked: no milk in it.", [{ kind: "change_kitchen", have: [{ name: "Milk", grams: null }], gone: [] }])).toBe("Checked: no milk in it."));
 it("is a claim when nothing is done", () => {
-  for (const text of ["I put the rice in your kitchen.", "I've taken the milk out of your kitchen.", "Added rice to your kitchen."]) expect(claimsAction(text), text).toBe(true);
-  for (const text of ["Put the rice in the fridge.", "I can put the rice in your kitchen.", "What is in your kitchen?"]) expect(claimsAction(text), text).toBe(false);
+  for (const text of ["I put the rice in your kitchen.", "I've taken the milk out of your kitchen.", "Added rice to your kitchen.", "Took the milk out of your kitchen.", "Done, I put the rice in your kitchen and took the milk out."]) expect(claimsAction(text), text).toBe(true);
+  for (const text of ["Put the rice in the fridge.", "I can put the rice in your kitchen.", "What is in your kitchen?", "I took the foods in your kitchen into account. Try fried rice with two eggs.", "I put together a dinner from your kitchen: rice and eggs.",
+    "I took a look in your kitchen: there is rice.", "Should I put the rice in your kitchen?", "If I put the rice in your kitchen, I can use it."]) expect(claimsAction(text), text).toBe(false);
 });
 it("is offered only where Shopping is on", () => {
   const prompt = (shoppingEnabled: boolean) => buildSystemPrompt({ constraints: { ...TEST_PROFILE, conditions: [], notes: null }, today: "2027-03-08", shoppingEnabled });

@@ -100,6 +100,23 @@ describe("a change that does not go through", () => {
     const out = await done(["2 lb chicken breast"], [[MILK, "Whole milk"]]); expect(out.notices).toBeUndefined();
     server.lose = () => false; await undo(out); expect(plain()).toEqual(was);
   });
+  it("sends it once more, and takes no other phone's food for its own", async () => {
+    const was = plain(); let posts = 0;
+    server.before = (c) => { if (c.method === "POST" && (posts += 1) === 1) { server.rows = [...server.rows, mk(idOf(77), "Butter", 200)]; throw new TypeError("Failed to fetch"); } };
+    const out = await done(["oats", "1 kg flour"]); expect(out.notices).toBeUndefined(); expect([live("Oats"), live("Flour"), live("Butter")].every(Boolean)).toBe(true);
+    await undo(out); expect(plain()).toEqual([...was, ["Butter", 200]].sort());
+  });
+  it("names each food that the kitchen does not have when no answer came", async () => {
+    server.before = (c) => { if (c.method === "POST") { if (!live("Oats")) server.rows = [...server.rows, mk(idOf(78), "Oats", null), mk(idOf(77), "Butter", 200)]; throw new TypeError("Failed to fetch"); } };
+    const out = await done(["oats", "1 kg flour"]); expect(out.notices).toEqual(["Flour did not save. Look at your kitchen, and try again."]);
+    server.before = () => undefined; await undo(out); expect([live("Oats"), live("Butter")?.confirmedGrams]).toEqual([undefined, 200]);
+  });
+  it("a second try after the app was closed changes nothing, says so, and has no Undo that lies", async () => {
+    const all = act(["2 lb chicken breast"], [[MILK, "Whole milk"]]), milk = act([], [[MILK, "Whole milk"]]);
+    await applyKitchenChange(all, ctx); const was = plain();
+    for (const action of [all, milk]) { const out = await applyKitchenChange(action, { ...ctx, again: true }); expect(out).toMatchObject({ status: "applied" }); expect(out).not.toHaveProperty("token"); }
+    expect(plain()).toEqual(was);
+  });
   it("names what did not save", async () => {
     server.before = (c) => { if (c.method === "POST") throw new TypeError("Failed to fetch"); };
     expect(await apply(["oats"])).toEqual({ status: "failed", reason: "Oats did not save. Look at your kitchen, and try again." });
@@ -119,6 +136,14 @@ describe("Undo", () => {
   it("does not write a food again that they put back themselves", async () => {
     const out = await done([], [[MILK, "Whole milk"]]); server.rows = [...server.rows, mk("own", "whole milk", 100)];
     expect(await undo(out)).toEqual({ note: "Whole milk is in your kitchen again already." }); expect(server.rows.filter((r) => /milk/i.test(r.name))).toHaveLength(1);
+  });
+  it("knows one food by both of its names", async () => {
+    const eggs = await done([], [[EGGS, "Egg, whole, large"]]); await done(["600 g eggs"]);
+    expect(await undo(eggs)).toEqual({ note: "Egg, whole, large is in your kitchen again already." }); expect(server.rows.filter((r) => /egg/i.test(r.name))).toHaveLength(1);
+  });
+  it("ends also when they changed the new amount", async () => {
+    const rice = await done(["200 g rice"], [[RICE, "Rice"]]); server.rows = server.rows.map((r) => (r.name === "Rice" ? { ...r, confirmedGrams: 150, revision: 9 } : r));
+    expect(await undo(rice)).toEqual({ note: "Rice changed since, so Undo left it alone. Rice is in your kitchen again already." }); expect(server.rows.filter((r) => r.name === "Rice")).toMatchObject([{ confirmedGrams: 150 }]);
   });
   it("says what did not go back, and a second one finishes it", async () => {
     const was = plain(), out = await done(["oats"], [[MILK, "Whole milk"]]); server.lose = (c) => c.method === "PUT";

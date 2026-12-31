@@ -143,9 +143,9 @@ async function putPantry(
   return withRuleMark(result.item);
 }
 /** Foods as the person typed them. The server reads the amounts, and a food that is there already takes the new one. */
-export async function addTypedPantry(typed: readonly string[], h: AccountHandle = accountHandle()): Promise<{ items: PantryItem[]; failed: { name: string; message: string }[] }> {
+export async function addTypedPantry(typed: readonly string[], h: AccountHandle = accountHandle(), requestId: string = crypto.randomUUID()): Promise<{ items: PantryItem[]; failed: { name: string; message: string }[] }> {
   const { items, failed } = await shoppingRequest<{ items: PantryItem[]; failed: { name: string; message: string }[] }>("/api/shopping/pantry",
-    jsonInit("POST", { requestId: crypto.randomUUID(), typed }), "commit", h);
+    jsonInit("POST", { requestId, typed }), "commit", h);
   void refreshShoppingFocus(h, true);
   return { items: withRuleMarks(items), failed };
 }

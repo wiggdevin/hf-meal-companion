@@ -71,7 +71,7 @@ const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|cor
 /** "Should I set 3 or 5 meals a day?" and "Set a goal of 3 meals a day" are no claims. */
 const MEAL_COUNT_CLAIM = /(?:^\s*|(?<!\b(?:should|shall|can|could|may|would|if|when|once|before|after)\s)\bI(?:['’]ve| have)?\s+)(?:changed|set|switched)\s+(?:(?:it|you|(?:your|the) (?:daily |meal |eating )?(?:plan|days?))\s+(?:from\s+\w+\s+(?:meals\s+)?(?:a day\s+)?)?(?:up\s+)?(?:to|for|with|at)\s+(?:\d|two|three|four|five|six)\s+meals\b|(?:\d|two|three|four|five|six)\s+meals\s+(?:a|per|each|every)\s+day\b)(?![^.!?]*\?)/i;
 /** "I put the rice in your kitchen." Not "Put it in your kitchen", which tells them to. */
-const KITCHEN_CLAIM = /\bI(?:['’]ve| have)?\s+(?:put|took|taken)\b[^.!?]*\b(?:in(?:to)?|out of|from)\s+(?:your|the)\s+(?:kitchen|pantry)\b/i;
+const KITCHEN_CLAIM = /(?:^\s*(?:(?:done|ok|okay|got it|sure)\W+)?took|(?<!\b(?:should|shall|can|could|may|would|did|if|when|once|before|after|what)\s)\bI(?:['’]ve| have)?\s+(?:put|took|taken))\s+(?!together\b|an?\s+look\b)(?:(?!\b(?:account|because|first|since|that|use|what|which)\b)[^.!?])*?\b(?:in(?:to)?|out of|from)\s+(?:your|the)\s+(?:kitchen|pantry)\b(?=\s*(?:[.!,;]|$|(?:and|for you|now|too)\b))/i;
 export const claimsAction = (text: string): boolean => KITCHEN_CLAIM.test(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text) || MEAL_COUNT_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
