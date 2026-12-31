@@ -26,6 +26,7 @@ import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
 import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
 import { reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
 import { waitingLogs } from "@/lib/coach/waiting-log";
+import { asksForPhoto, photoAnswer } from "@/lib/coach/photo-ask";
 import { honest, withoutTastes } from "@/lib/coach/learn";
 import { foodRulesTold } from "@/lib/coach/rule-told";
 import { accountFoodNames } from "@/lib/coach/memory";
@@ -52,6 +53,7 @@ import { withLoggedAmounts } from "@/lib/server/coach-turn/logged-amounts";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks, type TurnOutcome } from "@/lib/server/coach-turn/outcome";
 import { PRODUCTS_READY } from "@/lib/server/coach-turn/buy-claim";
+import { takesPhotos } from "@/lib/server/coach-turn/photos-on";
 import { postReady } from "@/lib/server/coach-turn/post-claim";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { clockIn } from "@/lib/server/day-context";
@@ -189,6 +191,7 @@ export async function modelReply(
     && !blocks.some((b) => b.kind === "dietary_profile_proposal")
     ? heldLogDish(turn.question, checked.replaced, profile?.avoid_allergens ?? []) : null;
   if (dish) blocks = [...blocks, { kind: "log_search", v: 1, id: newId(), query: dish }];
+  if (checked.replaced && !groundingLate && asksForPhoto(turn.question) && takesPhotos(turn)) content = `${content} ${photoAnswer(actions.some((a) => a.kind === "log_meal"))}`;
   // The card they asked for stays when the rest of the answer does not.
   const card = blocks.find((b) => b.kind === "post_draft" || b.kind === "products"), ready = !card ? "" : card.kind === "products" ? PRODUCTS_READY : postReady(card);
   if (!content.includes(ready)) content = `${ready} ${content}`;
