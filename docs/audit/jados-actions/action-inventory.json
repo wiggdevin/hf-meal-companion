@@ -2069,7 +2069,7 @@
       "description": "Change the four-week plan of runs or rides: easier runs, the pace, a new plan, or stop it",
       "ownerModule": "lib/training/endurance-plan.ts:88",
       "entryPoints": {
-        "ui": "components/training/EndurancePlan.tsx:41 (a new plan, easier runs, the pace; not stop)",
+        "ui": "components/training/EndurancePlan.tsx:42 (a new plan, easier runs, the pace; not stop)",
         "dash": "lib/coach/actions/change-runs.ts:1 -> lib/coach/apply-training.ts:51",
         "mcp": "none",
         "native": "none"
