@@ -291,9 +291,9 @@ describe("runTurn", () => {
     const moved = await run("move dinner", modelSteps(finalStep("Moved dinner.",
       { actions: [{ kind: "move_slot", slot: "meal-3", time: "19:30" }] })), { deps: { now: () => SEP16 } });
     expect(moved.res.actions[0]).toMatchObject({ kind: "move_slot", date: "2026-09-16" });
-    const aborted = await run("move dinner and add cheese", modelSteps(
+    const aborted = await run("add cheese to my list", modelSteps(
       toolStep("search_foods", { query: "cheese" }), finalStep("Cheese is ready.",
-        { actions: [{ kind: "move_slot", date: "2026-09-16", slot: "meal-3", time: "19:30" }] })),
+        { actions: [{ kind: "add_to_shopping_list", names: ["cheese"] }] })),
     { tables: RESTRICTED, deps: { ports: cheesePorts() } });
     expect([isReask(replyOf(aborted.res)), aborted.res.actions]).toEqual([true, []]);
     expect(lastCoachRow(aborted.writes).tool_calls).toMatchObject({ actions: [] });

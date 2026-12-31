@@ -264,7 +264,9 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
   });
 
   it("weigh-in: A's save and A's delete on B's day leave B's weigh-in", () => keepB(async () => {
-    expect((await weighInPOST(req("/api/health/weigh-in", aCookie, "POST", { localDate: B_DAY, tz: "UTC", lb: 150 }))).status).toBe(200);
+    const save = async (lb: number) => (await weighInPOST(req("/api/health/weigh-in", aCookie, "POST", { localDate: B_DAY, tz: "UTC", lb }))).json();
+    // B has a weight on that day, and A is not told so.
+    expect([await save(150), await save(151)]).toMatchObject([{ kg: 68.039, replacedKg: null }, { kg: 68.492, replacedKg: 68.039 }]);
     expect((await weighInDELETE(req(`/api/health/weigh-in?date=${B_DAY}`, aCookie, "DELETE"))).status).toBe(204);
     expect((await db().from("health_samples").select("id").eq("user_id", a.id).eq("vendor_sample_id", `manual:${B_DAY}`)).data)
       .toEqual([]);

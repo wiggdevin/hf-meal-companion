@@ -28,7 +28,7 @@ import { allergyNames, newAllergies, ownWords, provesOthers } from "@/lib/server
 import { leavesOut, newLeavesOut } from "@/lib/server/coach-turn/leaves-out";
 import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
 import { keptMarks } from "@/lib/server/coach-turn/kept-marks";
-import { OTHERS_NOT_DONE, reaskMessage, reaskNextStep, waitingLogMessage } from "@/lib/coach/reask";
+import { OTHERS_NOT_DONE, REASK_INCOMPLETE, reaskMessage, reaskNextStep, REST_INCOMPLETE, waitingLogMessage } from "@/lib/coach/reask";
 import { waitingLogs } from "@/lib/coach/waiting-log";
 import { asksForPhoto, photoAnswer } from "@/lib/coach/photo-ask";
 import { BELONGS_IN_RULES, honest, withoutTastes } from "@/lib/coach/learn";
@@ -182,7 +182,7 @@ export async function modelReply(
   const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile }, scan);
   const { draftChecks, textChecks } = checked;
   let { suggestions, content } = checked;
-  const { marks, said: marked, others, undone: notDone, withLogs } = keptMarks(groundingLate ? [] : state.actions, checked);
+  const { marks, said: marked, others, rest, undone: notDone, left, withLogs } = keptMarks(groundingLate ? [] : state.actions, checked, { question: turn.question, today: turn.clock.date });
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.actions;
   if (checked.replaced && !groundingLate) {
@@ -191,9 +191,9 @@ export async function modelReply(
       actions = retained; suggestions = [];
       const names = retained.flatMap((a) => a.kind === "log_meal" ? a.items.map((i) => i.name) : []);
       const notices = logPolicyNotices.filter((n) => names.some((name) => n === `Off-plan: ${name}.` || n.startsWith(`Not verified: ${name} (`)));
-      content = ["Your food record is ready. I left the additional advice out because I could not verify it against your food rules.", ...notices].join(" ");
+      content = ["Your food record is ready. I left the additional advice out because I could not verify it against your food rules.", ...notices, ...(left(retained) ? [OTHERS_NOT_DONE] : [])].join(" ");
     } else if (turn.req.confirmsLogs && !clarifying && !blocks.some((b) => b.kind === "dietary_profile_proposal")) {
-      const { logs, others: undone } = waitingLogs(turn.question, state.actions.filter((a) => !marks.includes(a)), { allergens: profile?.avoid_allergens ?? [], foods: accountFoodNames(env.context?.lists).names,
+      const { logs, others: undone } = waitingLogs(turn.question, rest, { allergens: profile?.avoid_allergens ?? [], foods: accountFoodNames(env.context?.lists).names,
         asked: { date: localDateIn(turn.clock.tz, new Date(turn.clock.now)), at: clockIn(turn.clock.now, turn.clock.tz) } });
       if (logs.length) {
         actions = logs; suggestions = [];
@@ -205,7 +205,7 @@ export async function modelReply(
   const report = !checked.replaced || retainedRecord || groundingLate ? null
     : shoppingReport(state.shopping, turn.question, checked.replaced.held ?? textChecks.map((c) => ({ name: c.name, reason: c.reason ?? null })));
   if (report) { content = report; suggestions = []; }
-  if (marks.length && !retainedRecord && !report) content = others.length ? reaskMessage(others) : "";
+  if (marks.length && !retainedRecord && !report) content = others.length ? reaskMessage(others).replace(REASK_INCOMPLETE, REST_INCOMPLETE) : "";
   if (content !== text) {
     const catalogReview = checked.replaced?.incomplete === false && catalogReviewIntent(turn.question) !== null;
     composed = [];

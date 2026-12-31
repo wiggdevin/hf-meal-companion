@@ -86,7 +86,7 @@
    "top": [
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.9269,
      "foods": [
       "Turkey breast, roasted",
@@ -103,7 +103,7 @@
     },
     {
      "key": "turkey+rice+broccoli+olive-oil",
-     "name": "Turkey breast with rice and broccoli",
+     "name": "Turkey and rice bowl with broccoli",
      "score": 0.9077,
      "foods": [
       "Turkey breast, roasted",
@@ -120,7 +120,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+olive-oil",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.786,
      "foods": [
       "Chicken breast",
@@ -201,7 +201,7 @@
    "top": [
     {
      "key": "shrimp+quinoa+broccoli+olive-oil",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli",
      "score": 0.8956,
      "foods": [
       "Shrimp, cooked",
@@ -218,7 +218,7 @@
     },
     {
      "key": "shrimp+rice+broccoli+olive-oil",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli",
      "score": 0.8471,
      "foods": [
       "Shrimp, cooked",
@@ -235,7 +235,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.825,
      "foods": [
       "Turkey breast, roasted",
@@ -332,7 +332,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.9185,
      "foods": [
       "Cod, baked",
@@ -349,7 +349,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+avocado",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli and avocado",
      "score": 0.9134,
      "foods": [
       "Chicken breast",
@@ -447,7 +447,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+avocado",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli and avocado",
      "score": 0.822,
      "foods": [
       "Chicken breast",
@@ -464,7 +464,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.8175,
      "foods": [
       "Cod, baked",
@@ -544,7 +544,7 @@
    "top": [
     {
      "key": "shrimp+quinoa+broccoli+olive-oil",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli",
      "score": 0.8956,
      "foods": [
       "Shrimp, cooked",
@@ -561,7 +561,7 @@
     },
     {
      "key": "shrimp+rice+broccoli+olive-oil",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli",
      "score": 0.8471,
      "foods": [
       "Shrimp, cooked",
@@ -578,7 +578,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.8396,
      "foods": [
       "Turkey breast, roasted",
@@ -658,7 +658,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.9601,
      "foods": [
       "Cod, baked",
@@ -692,7 +692,7 @@
     },
     {
      "key": "pork+rice+broccoli+olive-oil",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.9197,
      "foods": [
       "Pork chop, cooked",
@@ -772,7 +772,7 @@
    "top": [
     {
      "key": "chicken+rice+broccoli+avocado",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli and avocado",
      "score": 0.939,
      "foods": [
       "Chicken breast",
@@ -887,7 +887,7 @@
    "top": [
     {
      "key": "turkey+rice+broccoli+avocado",
-     "name": "Turkey breast with rice and broccoli",
+     "name": "Turkey and rice bowl with broccoli and avocado",
      "score": 0.8864,
      "foods": [
       "Turkey breast, roasted",
@@ -921,7 +921,7 @@
     },
     {
      "key": "chicken+rice+broccoli+avocado",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli and avocado",
      "score": 0.7374,
      "foods": [
       "Chicken breast",
@@ -1001,7 +1001,7 @@
    "top": [
     {
      "key": "pork+rice+broccoli+olive-oil",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.9681,
      "foods": [
       "Pork chop, cooked",
@@ -1035,7 +1035,7 @@
     },
     {
      "key": "pork+rice+broccoli",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.8693,
      "foods": [
       "Pork chop, cooked",
@@ -1114,7 +1114,7 @@
    "top": [
     {
      "key": "chicken+quinoa+broccoli+olive-oil",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.9107,
      "foods": [
       "Chicken breast",
@@ -1131,7 +1131,7 @@
     },
     {
      "key": "chicken+rice+broccoli+olive-oil",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli",
      "score": 0.9029,
      "foods": [
       "Chicken breast",
@@ -1148,7 +1148,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.8689,
      "foods": [
       "Chicken breast",
@@ -1230,7 +1230,7 @@
    "top": [
     {
      "key": "universe:ribeye-steak-grilled+universe:rye-bread+universe:bell-pepper-red",
-     "name": "Ribeye steak with rye bread and bell pepper",
+     "name": "Ribeye steak sandwich with bell pepper",
      "score": 10.9925,
      "foods": [
       "Ribeye steak, grilled",
@@ -1246,7 +1246,7 @@
     },
     {
      "key": "universe:ribeye-steak-grilled+universe:rye-bread+universe:green-onion",
-     "name": "Ribeye steak with rye bread and green onion",
+     "name": "Ribeye steak sandwich with green onion",
      "score": 10.975,
      "foods": [
       "Ribeye steak, grilled",
@@ -1262,7 +1262,7 @@
     },
     {
      "key": "universe:ribeye-steak-grilled+universe:pita-bread+universe:bell-pepper-red",
-     "name": "Ribeye steak with pita bread and bell pepper",
+     "name": "Ribeye steak sandwich with bell pepper",
      "score": 10.969,
      "foods": [
       "Ribeye steak, grilled",
@@ -1462,7 +1462,7 @@
    "top": [
     {
      "key": "universe:chicken-drumstick-roasted+universe:pita-bread+universe:broccoli-raw+universe:olive-oil",
-     "name": "Chicken drumstick with pita bread and broccoli",
+     "name": "Chicken drumstick sandwich with broccoli",
      "score": 10.9566,
      "foods": [
       "Chicken drumstick, roasted",
@@ -1521,7 +1521,7 @@
    "top": [
     {
      "key": "universe:greek-yogurt-plain-whole-milk+universe:rolled-oats-dry",
-     "name": "Greek yogurt with rolled oats",
+     "name": "Yogurt oatmeal bowl",
      "score": 10.6208,
      "foods": [
       "Greek yogurt, plain whole milk",
@@ -1577,7 +1577,7 @@
    "top": [
     {
      "key": "universe:chicken-drumstick-roasted+universe:pita-bread+universe:broccoli-raw+universe:olive-oil",
-     "name": "Chicken drumstick with pita bread and broccoli",
+     "name": "Chicken drumstick sandwich with broccoli",
      "score": 10.9566,
      "foods": [
       "Chicken drumstick, roasted",
@@ -1636,7 +1636,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:sweet-potato-leaves-cooked+universe:portobello-mushroom-grilled+universe:ghee",
-     "name": "Egg with sweet potato leaves and portobello mushroom",
+     "name": "Eggs with sweet potato leaves and portobello mushroom",
      "score": 10.8245,
      "foods": [
       "Egg, hard-boiled",
@@ -1653,7 +1653,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:sweet-potato-leaves-cooked+universe:shiitake-mushrooms-cooked+universe:egg-scrambled",
-     "name": "Egg with sweet potato leaves and shiitake mushrooms",
+     "name": "Eggs with sweet potato leaves and shiitake mushrooms",
      "score": 10.7872,
      "foods": [
       "Egg, hard-boiled",
@@ -1670,7 +1670,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:sweet-potato-leaves-cooked+universe:portobello-mushroom-grilled",
-     "name": "Egg with sweet potato leaves and portobello mushroom",
+     "name": "Eggs with sweet potato leaves and portobello mushroom",
      "score": 10.7826,
      "foods": [
       "Egg, hard-boiled",
@@ -1711,7 +1711,7 @@
     },
     {
      "key": "universe:brisket-braised+universe:sushi-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Brisket with sushi rice and spinach",
+     "name": "Brisket and sushi rice bowl with spinach",
      "score": 10.9698,
      "foods": [
       "Brisket, braised",
@@ -1828,7 +1828,7 @@
     },
     {
      "key": "universe:brisket-braised+universe:sushi-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Brisket with sushi rice and spinach",
+     "name": "Brisket and sushi rice bowl with spinach",
      "score": 10.9698,
      "foods": [
       "Brisket, braised",
@@ -1928,7 +1928,7 @@
    "top": [
     {
      "key": "universe:albacore-tuna-canned-in-water+universe:quinoa-cooked+universe:spinach-raw+universe:olive-oil",
-     "name": "Albacore tuna with quinoa and spinach",
+     "name": "Albacore tuna and quinoa bowl with spinach",
      "score": 10.98,
      "foods": [
       "Albacore tuna, canned in water",
@@ -1962,7 +1962,7 @@
     },
     {
      "key": "universe:albacore-tuna-canned-in-water+universe:quinoa-cooked+universe:spinach-cooked+universe:olive-oil",
-     "name": "Albacore tuna with quinoa and spinach",
+     "name": "Albacore tuna and quinoa bowl with spinach",
      "score": 10.9585,
      "foods": [
       "Albacore tuna, canned in water",
@@ -1987,7 +1987,7 @@
    "top": [
     {
      "key": "universe:greek-yogurt-plain-whole-milk+universe:oatmeal-cooked+universe:almond-milk-unsweetened",
-     "name": "Greek yogurt with oatmeal and almond milk",
+     "name": "Yogurt oatmeal bowl with almond milk",
      "score": 10.631,
      "foods": [
       "Greek yogurt, plain whole milk",
@@ -2003,7 +2003,7 @@
     },
     {
      "key": "universe:greek-yogurt-plain-whole-milk+universe:rolled-oats-dry",
-     "name": "Greek yogurt with rolled oats",
+     "name": "Yogurt oatmeal bowl",
      "score": 10.6208,
      "foods": [
       "Greek yogurt, plain whole milk",
@@ -2018,7 +2018,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:rolled-oats-dry+universe:apple-with-skin+universe:parmesan-cheese",
-     "name": "Egg with rolled oats and apple",
+     "name": "Eggs with rolled oats and apple",
      "score": 10.5877,
      "foods": [
       "Egg, hard-boiled",
@@ -2043,7 +2043,7 @@
    "top": [
     {
      "key": "universe:albacore-tuna-canned-in-water+universe:quinoa-cooked+universe:spinach-raw+universe:olive-oil",
-     "name": "Albacore tuna with quinoa and spinach",
+     "name": "Albacore tuna and quinoa bowl with spinach",
      "score": 10.98,
      "foods": [
       "Albacore tuna, canned in water",
@@ -2077,7 +2077,7 @@
     },
     {
      "key": "universe:albacore-tuna-canned-in-water+universe:quinoa-cooked+universe:spinach-cooked+universe:olive-oil",
-     "name": "Albacore tuna with quinoa and spinach",
+     "name": "Albacore tuna and quinoa bowl with spinach",
      "score": 10.9585,
      "foods": [
       "Albacore tuna, canned in water",
@@ -2425,7 +2425,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.6951,
      "foods": [
       "Tofu, firm",
@@ -2536,7 +2536,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.6951,
      "foods": [
       "Tofu, firm",
@@ -2615,7 +2615,7 @@
    "top": [
     {
      "key": "tofu+quinoa+broccoli",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli",
      "score": 0.6193,
      "foods": [
       "Tofu, firm",
@@ -2631,7 +2631,7 @@
     },
     {
      "key": "tofu+quinoa+broccoli+avocado",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli and avocado",
      "score": 0.6137,
      "foods": [
       "Tofu, firm",
@@ -2726,7 +2726,7 @@
    "top": [
     {
      "key": "tofu+quinoa+broccoli",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli",
      "score": 0.6193,
      "foods": [
       "Tofu, firm",
@@ -2742,7 +2742,7 @@
     },
     {
      "key": "tofu+quinoa+broccoli+avocado",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli and avocado",
      "score": 0.6137,
      "foods": [
       "Tofu, firm",
@@ -2871,7 +2871,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.796,
      "foods": [
       "Tofu, firm",
@@ -2982,7 +2982,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.796,
      "foods": [
       "Tofu, firm",
@@ -3061,7 +3061,7 @@
    "top": [
     {
      "key": "tofu+rice+broccoli+avocado",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli and avocado",
      "score": 0.7352,
      "foods": [
       "Tofu, firm",
@@ -3078,7 +3078,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.7317,
      "foods": [
       "Tofu, firm",
@@ -3094,7 +3094,7 @@
     },
     {
      "key": "tofu+quinoa+broccoli+avocado",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli and avocado",
      "score": 0.694,
      "foods": [
       "Tofu, firm",
@@ -3173,7 +3173,7 @@
    "top": [
     {
      "key": "tofu+rice+broccoli+avocado",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli and avocado",
      "score": 0.7352,
      "foods": [
       "Tofu, firm",
@@ -3190,7 +3190,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.7317,
      "foods": [
       "Tofu, firm",
@@ -3206,7 +3206,7 @@
     },
     {
      "key": "tofu+quinoa+broccoli+avocado",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli and avocado",
      "score": 0.694,
      "foods": [
       "Tofu, firm",
@@ -3319,7 +3319,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.8969,
      "foods": [
       "Tofu, firm",
@@ -3430,7 +3430,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.8969,
      "foods": [
       "Tofu, firm",
@@ -3512,7 +3512,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-cooked+universe:peanuts",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot and peanuts",
      "score": 10.6747,
      "foods": [
       "Tofu, firm",
@@ -3529,7 +3529,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-cooked",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot",
      "score": 10.6698,
      "foods": [
       "Tofu, firm",
@@ -3545,7 +3545,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-raw+universe:peanuts",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot and peanuts",
      "score": 10.669,
      "foods": [
       "Tofu, firm",
@@ -3625,7 +3625,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-cooked+universe:peanuts",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot and peanuts",
      "score": 10.6747,
      "foods": [
       "Tofu, firm",
@@ -3642,7 +3642,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-cooked",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot",
      "score": 10.6698,
      "foods": [
       "Tofu, firm",
@@ -3658,7 +3658,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-raw+universe:peanuts",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot and peanuts",
      "score": 10.669,
      "foods": [
       "Tofu, firm",
@@ -3968,7 +3968,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:brown-rice-cooked+universe:broccoli-raw",
-     "name": "Tofu with brown rice and broccoli",
+     "name": "Tofu and brown rice bowl with broccoli",
      "score": 10.6051,
      "foods": [
       "Tofu, firm",
@@ -3984,7 +3984,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:bell-pepper-red",
-     "name": "Tofu with jasmine rice and bell pepper",
+     "name": "Tofu and jasmine rice bowl with bell pepper",
      "score": 10.5807,
      "foods": [
       "Tofu, firm",
@@ -4000,7 +4000,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:broccoli-raw+universe:avocado",
-     "name": "Tofu with jasmine rice and broccoli",
+     "name": "Tofu and jasmine rice bowl with broccoli and avocado",
      "score": 10.5782,
      "foods": [
       "Tofu, firm",
@@ -4080,7 +4080,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:brown-rice-cooked+universe:broccoli-raw",
-     "name": "Tofu with brown rice and broccoli",
+     "name": "Tofu and brown rice bowl with broccoli",
      "score": 10.6051,
      "foods": [
       "Tofu, firm",
@@ -4096,7 +4096,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:bell-pepper-red",
-     "name": "Tofu with jasmine rice and bell pepper",
+     "name": "Tofu and jasmine rice bowl with bell pepper",
      "score": 10.5807,
      "foods": [
       "Tofu, firm",
@@ -4112,7 +4112,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:broccoli-raw+universe:avocado",
-     "name": "Tofu with jasmine rice and broccoli",
+     "name": "Tofu and jasmine rice bowl with broccoli and avocado",
      "score": 10.5782,
      "foods": [
       "Tofu, firm",
@@ -4137,7 +4137,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:white-rice-cooked+universe:onion-raw+universe:olive-oil",
-     "name": "Tofu with white rice and onion",
+     "name": "Tofu with rice and onion",
      "score": 10.9343,
      "foods": [
       "Tofu, firm",
@@ -4171,7 +4171,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:white-rice-cooked+universe:onion-raw",
-     "name": "Tofu with white rice and onion",
+     "name": "Tofu with rice and onion",
      "score": 10.9168,
      "foods": [
       "Tofu, firm",
@@ -4195,7 +4195,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:quinoa-cooked+universe:spinach-raw",
-     "name": "Tofu with quinoa and spinach",
+     "name": "Tofu and quinoa bowl with spinach",
      "score": 10.7722,
      "foods": [
       "Tofu, firm",
@@ -4228,7 +4228,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:quinoa-cooked+universe:mushrooms-cooked",
-     "name": "Tofu with quinoa and mushrooms",
+     "name": "Tofu and quinoa bowl with mushrooms",
      "score": 10.7422,
      "foods": [
       "Tofu, firm",
@@ -4307,7 +4307,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:quinoa-cooked+universe:spinach-raw",
-     "name": "Tofu with quinoa and spinach",
+     "name": "Tofu and quinoa bowl with spinach",
      "score": 10.7722,
      "foods": [
       "Tofu, firm",
@@ -4340,7 +4340,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:quinoa-cooked+universe:mushrooms-cooked",
-     "name": "Tofu with quinoa and mushrooms",
+     "name": "Tofu and quinoa bowl with mushrooms",
      "score": 10.7422,
      "foods": [
       "Tofu, firm",
@@ -4678,7 +4678,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.574,
      "foods": [
       "Tofu, firm",
@@ -4790,7 +4790,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.6951,
      "foods": [
       "Tofu, firm",
@@ -4869,7 +4869,7 @@
    "top": [
     {
      "key": "tofu+quinoa+broccoli",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli",
      "score": 0.7665,
      "foods": [
       "Tofu, firm",
@@ -4885,7 +4885,7 @@
     },
     {
      "key": "tofu+quinoa+broccoli+avocado",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli and avocado",
      "score": 0.7596,
      "foods": [
       "Tofu, firm",
@@ -4981,7 +4981,7 @@
    "top": [
     {
      "key": "tofu+quinoa+broccoli",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli",
      "score": 0.6193,
      "foods": [
       "Tofu, firm",
@@ -4997,7 +4997,7 @@
     },
     {
      "key": "tofu+quinoa+broccoli+avocado",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli and avocado",
      "score": 0.6137,
      "foods": [
       "Tofu, firm",
@@ -5126,7 +5126,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.8969,
      "foods": [
       "Tofu, firm",
@@ -5238,7 +5238,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.796,
      "foods": [
       "Tofu, firm",
@@ -5317,7 +5317,7 @@
    "top": [
     {
      "key": "tofu+rice+broccoli+avocado",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli and avocado",
      "score": 0.7779,
      "foods": [
       "Tofu, firm",
@@ -5334,7 +5334,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.7742,
      "foods": [
       "Tofu, firm",
@@ -5350,7 +5350,7 @@
     },
     {
      "key": "tofu+quinoa+broccoli+avocado",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli and avocado",
      "score": 0.7343,
      "foods": [
       "Tofu, firm",
@@ -5430,7 +5430,7 @@
    "top": [
     {
      "key": "tofu+rice+broccoli+avocado",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli and avocado",
      "score": 0.7352,
      "foods": [
       "Tofu, firm",
@@ -5447,7 +5447,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.7317,
      "foods": [
       "Tofu, firm",
@@ -5463,7 +5463,7 @@
     },
     {
      "key": "tofu+quinoa+broccoli+avocado",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli and avocado",
      "score": 0.694,
      "foods": [
       "Tofu, firm",
@@ -5576,7 +5576,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.8969,
      "foods": [
       "Tofu, firm",
@@ -5687,7 +5687,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.8969,
      "foods": [
       "Tofu, firm",
@@ -5769,7 +5769,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-cooked+universe:peanuts",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot and peanuts",
      "score": 10.6101,
      "foods": [
       "Tofu, firm",
@@ -5786,7 +5786,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-cooked",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot",
      "score": 10.6057,
      "foods": [
       "Tofu, firm",
@@ -5802,7 +5802,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-raw+universe:peanuts",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot and peanuts",
      "score": 10.6051,
      "foods": [
       "Tofu, firm",
@@ -5882,7 +5882,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-cooked+universe:peanuts",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot and peanuts",
      "score": 10.6747,
      "foods": [
       "Tofu, firm",
@@ -5899,7 +5899,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-cooked",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot",
      "score": 10.6698,
      "foods": [
       "Tofu, firm",
@@ -5915,7 +5915,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:carrot-raw+universe:peanuts",
-     "name": "Tofu with jasmine rice and carrot",
+     "name": "Tofu and jasmine rice bowl with carrot and peanuts",
      "score": 10.669,
      "foods": [
       "Tofu, firm",
@@ -5940,7 +5940,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:oatmeal-cooked+universe:spinach-cooked",
-     "name": "Egg with oatmeal and spinach",
+     "name": "Eggs with oatmeal and spinach",
      "score": 10.9022,
      "foods": [
       "Egg, hard-boiled",
@@ -5956,7 +5956,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:basmati-rice-cooked+universe:spinach-cooked",
-     "name": "Egg with basmati rice and spinach",
+     "name": "Eggs with basmati rice and spinach",
      "score": 10.8948,
      "foods": [
       "Egg, hard-boiled",
@@ -6223,7 +6223,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:brown-rice-cooked+universe:broccoli-raw",
-     "name": "Tofu with brown rice and broccoli",
+     "name": "Tofu and brown rice bowl with broccoli",
      "score": 10.9982,
      "foods": [
       "Tofu, firm",
@@ -6239,7 +6239,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:bell-pepper-red",
-     "name": "Tofu with jasmine rice and bell pepper",
+     "name": "Tofu and jasmine rice bowl with bell pepper",
      "score": 10.9578,
      "foods": [
       "Tofu, firm",
@@ -6255,7 +6255,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:broccoli-raw+universe:avocado",
-     "name": "Tofu with jasmine rice and broccoli",
+     "name": "Tofu and jasmine rice bowl with broccoli and avocado",
      "score": 10.9537,
      "foods": [
       "Tofu, firm",
@@ -6335,7 +6335,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:brown-rice-cooked+universe:broccoli-raw",
-     "name": "Tofu with brown rice and broccoli",
+     "name": "Tofu and brown rice bowl with broccoli",
      "score": 10.6051,
      "foods": [
       "Tofu, firm",
@@ -6351,7 +6351,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:bell-pepper-red",
-     "name": "Tofu with jasmine rice and bell pepper",
+     "name": "Tofu and jasmine rice bowl with bell pepper",
      "score": 10.5807,
      "foods": [
       "Tofu, firm",
@@ -6367,7 +6367,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:jasmine-rice-cooked+universe:broccoli-raw+universe:avocado",
-     "name": "Tofu with jasmine rice and broccoli",
+     "name": "Tofu and jasmine rice bowl with broccoli and avocado",
      "score": 10.5782,
      "foods": [
       "Tofu, firm",
@@ -6392,7 +6392,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:white-rice-cooked+universe:onion-raw+universe:olive-oil",
-     "name": "Tofu with white rice and onion",
+     "name": "Tofu with rice and onion",
      "score": 10.7241,
      "foods": [
       "Tofu, firm",
@@ -6426,7 +6426,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:white-rice-cooked+universe:onion-raw",
-     "name": "Tofu with white rice and onion",
+     "name": "Tofu with rice and onion",
      "score": 10.7105,
      "foods": [
       "Tofu, firm",
@@ -6450,7 +6450,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:quinoa-cooked+universe:spinach-raw",
-     "name": "Tofu with quinoa and spinach",
+     "name": "Tofu and quinoa bowl with spinach",
      "score": 10.6975,
      "foods": [
       "Tofu, firm",
@@ -6483,7 +6483,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:quinoa-cooked+universe:mushrooms-cooked",
-     "name": "Tofu with quinoa and mushrooms",
+     "name": "Tofu and quinoa bowl with mushrooms",
      "score": 10.6704,
      "foods": [
       "Tofu, firm",
@@ -6562,7 +6562,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:quinoa-cooked+universe:spinach-raw",
-     "name": "Tofu with quinoa and spinach",
+     "name": "Tofu and quinoa bowl with spinach",
      "score": 10.7722,
      "foods": [
       "Tofu, firm",
@@ -6595,7 +6595,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:quinoa-cooked+universe:mushrooms-cooked",
-     "name": "Tofu with quinoa and mushrooms",
+     "name": "Tofu and quinoa bowl with mushrooms",
      "score": 10.7422,
      "foods": [
       "Tofu, firm",
@@ -6900,7 +6900,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.7749,
      "foods": [
       "Cod, baked",
@@ -6934,7 +6934,7 @@
     },
     {
      "key": "shrimp+quinoa+broccoli+olive-oil",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli",
      "score": 0.6077,
      "foods": [
       "Shrimp, cooked",
@@ -7014,7 +7014,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.8161,
      "foods": [
       "Cod, baked",
@@ -7048,7 +7048,7 @@
     },
     {
      "key": "shrimp+quinoa+broccoli+olive-oil",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli",
      "score": 0.6941,
      "foods": [
       "Shrimp, cooked",
@@ -7128,7 +7128,7 @@
    "top": [
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.9617,
      "foods": [
       "Cod, baked",
@@ -7145,7 +7145,7 @@
     },
     {
      "key": "cod+quinoa+broccoli+avocado",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli and avocado",
      "score": 0.9033,
      "foods": [
       "Cod, baked",
@@ -7162,7 +7162,7 @@
     },
     {
      "key": "shrimp+rice+broccoli+avocado",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli and avocado",
      "score": 0.7913,
      "foods": [
       "Shrimp, cooked",
@@ -7242,7 +7242,7 @@
    "top": [
     {
      "key": "shrimp+rice+broccoli+avocado",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli and avocado",
      "score": 0.908,
      "foods": [
       "Shrimp, cooked",
@@ -7259,7 +7259,7 @@
     },
     {
      "key": "tofu+quinoa+broccoli",
-     "name": "Tofu with quinoa and broccoli",
+     "name": "Tofu and quinoa bowl with broccoli",
      "score": 0.8646,
      "foods": [
       "Tofu, firm",
@@ -7275,7 +7275,7 @@
     },
     {
      "key": "shrimp+quinoa+broccoli+avocado",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli and avocado",
      "score": 0.8589,
      "foods": [
       "Shrimp, cooked",
@@ -7388,7 +7388,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.8969,
      "foods": [
       "Tofu, firm",
@@ -7467,7 +7467,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.744,
      "foods": [
       "Cod, baked",
@@ -7501,7 +7501,7 @@
     },
     {
      "key": "shrimp+quinoa+broccoli+olive-oil",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli",
      "score": 0.6269,
      "foods": [
       "Shrimp, cooked",
@@ -7598,7 +7598,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.9289,
      "foods": [
       "Cod, baked",
@@ -7615,7 +7615,7 @@
     },
     {
      "key": "shrimp+rice+broccoli+avocado",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli and avocado",
      "score": 0.7913,
      "foods": [
       "Shrimp, cooked",
@@ -7712,7 +7712,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.8592,
      "foods": [
       "Cod, baked",
@@ -7729,7 +7729,7 @@
     },
     {
      "key": "shrimp+rice+broccoli+avocado",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli and avocado",
      "score": 0.7718,
      "foods": [
       "Shrimp, cooked",
@@ -7842,7 +7842,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.8969,
      "foods": [
       "Tofu, firm",
@@ -7953,7 +7953,7 @@
     },
     {
      "key": "tofu+rice+broccoli",
-     "name": "Tofu with rice and broccoli",
+     "name": "Tofu and rice bowl with broccoli",
      "score": 0.8969,
      "foods": [
       "Tofu, firm",
@@ -8035,7 +8035,7 @@
    "top": [
     {
      "key": "universe:trout-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado",
-     "name": "Trout with white rice and spinach",
+     "name": "Trout and rice bowl with spinach and avocado",
      "score": 10.9891,
      "foods": [
       "Trout, cooked",
@@ -8052,7 +8052,7 @@
     },
     {
      "key": "universe:trout-cooked+universe:wild-rice-cooked+universe:spinach-raw+universe:avocado",
-     "name": "Trout with wild rice and spinach",
+     "name": "Trout and wild rice bowl with spinach and avocado",
      "score": 10.9782,
      "foods": [
       "Trout, cooked",
@@ -8069,7 +8069,7 @@
     },
     {
      "key": "universe:trout-cooked+universe:white-rice-cooked+universe:spinach-cooked+universe:avocado",
-     "name": "Trout with white rice and spinach",
+     "name": "Trout and rice bowl with spinach and avocado",
      "score": 10.9578,
      "foods": [
       "Trout, cooked",
@@ -8094,7 +8094,7 @@
    "top": [
     {
      "key": "universe:salmon-atlantic-farmed-cooked+universe:white-rice-cooked+universe:avocado",
-     "name": "Salmon with white rice and avocado",
+     "name": "Salmon with rice and avocado",
      "score": 10.4684,
      "foods": [
       "Salmon, Atlantic farmed, cooked",
@@ -8125,7 +8125,7 @@
     },
     {
      "key": "universe:mackerel-cooked+universe:white-rice-cooked",
-     "name": "Mackerel with white rice",
+     "name": "Mackerel with rice",
      "score": 10.4565,
      "foods": [
       "Mackerel, cooked",
@@ -8148,7 +8148,7 @@
    "top": [
     {
      "key": "universe:trout-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado",
-     "name": "Trout with white rice and spinach",
+     "name": "Trout and rice bowl with spinach and avocado",
      "score": 10.9891,
      "foods": [
       "Trout, cooked",
@@ -8165,7 +8165,7 @@
     },
     {
      "key": "universe:trout-cooked+universe:wild-rice-cooked+universe:spinach-raw+universe:avocado",
-     "name": "Trout with wild rice and spinach",
+     "name": "Trout and wild rice bowl with spinach and avocado",
      "score": 10.9782,
      "foods": [
       "Trout, cooked",
@@ -8182,7 +8182,7 @@
     },
     {
      "key": "universe:trout-cooked+universe:white-rice-cooked+universe:spinach-cooked+universe:avocado",
-     "name": "Trout with white rice and spinach",
+     "name": "Trout and rice bowl with spinach and avocado",
      "score": 10.9578,
      "foods": [
       "Trout, cooked",
@@ -8207,7 +8207,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:oatmeal-cooked+universe:spinach-cooked",
-     "name": "Egg with oatmeal and spinach",
+     "name": "Eggs with oatmeal and spinach",
      "score": 10.9022,
      "foods": [
       "Egg, hard-boiled",
@@ -8223,7 +8223,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:basmati-rice-cooked+universe:spinach-cooked",
-     "name": "Egg with basmati rice and spinach",
+     "name": "Eggs with basmati rice and spinach",
      "score": 10.8948,
      "foods": [
       "Egg, hard-boiled",
@@ -8281,7 +8281,7 @@
     },
     {
      "key": "universe:haddock-cooked+universe:wild-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Haddock with wild rice and spinach",
+     "name": "Haddock and wild rice bowl with spinach",
      "score": 10.9705,
      "foods": [
       "Haddock, cooked",
@@ -8377,7 +8377,7 @@
    "top": [
     {
      "key": "universe:swordfish-cooked+universe:wild-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Swordfish with wild rice and spinach",
+     "name": "Swordfish and wild rice bowl with spinach",
      "score": 10.9891,
      "foods": [
       "Swordfish, cooked",
@@ -8394,7 +8394,7 @@
     },
     {
      "key": "universe:swordfish-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Swordfish with white rice and spinach",
+     "name": "Swordfish and rice bowl with spinach",
      "score": 10.9698,
      "foods": [
       "Swordfish, cooked",
@@ -8411,7 +8411,7 @@
     },
     {
      "key": "universe:swordfish-cooked+universe:white-rice-cooked+universe:broccoli-cooked+universe:avocado-oil",
-     "name": "Swordfish with white rice and broccoli",
+     "name": "Swordfish and rice bowl with broccoli",
      "score": 10.9601,
      "foods": [
       "Swordfish, cooked",
@@ -8493,7 +8493,7 @@
    "top": [
     {
      "key": "universe:scallops-raw+universe:brown-rice-cooked+universe:zucchini-cooked+universe:butter",
-     "name": "Scallops with brown rice and zucchini",
+     "name": "Scallop and brown rice bowl with zucchini",
      "score": 10.976,
      "foods": [
       "Scallops, raw",
@@ -8510,7 +8510,7 @@
     },
     {
      "key": "universe:salmon-atlantic-farmed-cooked+universe:basmati-rice-cooked+universe:zucchini-raw",
-     "name": "Salmon with basmati rice and zucchini",
+     "name": "Salmon and basmati rice bowl with zucchini",
      "score": 10.9484,
      "foods": [
       "Salmon, Atlantic farmed, cooked",
@@ -8526,7 +8526,7 @@
     },
     {
      "key": "universe:scallops-raw+universe:basmati-rice-cooked+universe:zucchini-cooked+universe:butter",
-     "name": "Scallops with basmati rice and zucchini",
+     "name": "Scallop and basmati rice bowl with zucchini",
      "score": 10.9434,
      "foods": [
       "Scallops, raw",
@@ -8640,7 +8640,7 @@
     },
     {
      "key": "universe:crab-cooked+universe:basmati-rice-cooked+universe:zucchini-cooked+universe:butter",
-     "name": "Crab with basmati rice and zucchini",
+     "name": "Crab and basmati rice bowl with zucchini",
      "score": 10.9656,
      "foods": [
       "Crab, cooked",
@@ -8665,7 +8665,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:white-rice-cooked+universe:onion-raw+universe:olive-oil",
-     "name": "Tofu with white rice and onion",
+     "name": "Tofu with rice and onion",
      "score": 10.7241,
      "foods": [
       "Tofu, firm",
@@ -8699,7 +8699,7 @@
     },
     {
      "key": "universe:tofu-firm+universe:white-rice-cooked+universe:onion-raw",
-     "name": "Tofu with white rice and onion",
+     "name": "Tofu with rice and onion",
      "score": 10.7105,
      "foods": [
       "Tofu, firm",
@@ -8723,7 +8723,7 @@
    "top": [
     {
      "key": "universe:clams-cooked+universe:wild-rice-cooked+universe:tomato-raw+universe:avocado-oil",
-     "name": "Clams with wild rice and tomato",
+     "name": "Clams and wild rice bowl with tomato",
      "score": 10.9794,
      "foods": [
       "Clams, cooked",
@@ -8740,7 +8740,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Catfish with brown rice and spinach",
+     "name": "Catfish and brown rice bowl with spinach",
      "score": 10.9773,
      "foods": [
       "Catfish, cooked",
@@ -8757,7 +8757,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:peas-cooked+universe:butter",
-     "name": "Catfish with brown rice and peas",
+     "name": "Catfish and brown rice bowl with peas",
      "score": 10.976,
      "foods": [
       "Catfish, cooked",
@@ -8838,7 +8838,7 @@
    "top": [
     {
      "key": "universe:scallops-raw+universe:quinoa-cooked+universe:tomato-raw+universe:avocado-oil",
-     "name": "Scallops with quinoa and tomato",
+     "name": "Scallop and quinoa bowl with tomato",
      "score": 10.9552,
      "foods": [
       "Scallops, raw",
@@ -8855,7 +8855,7 @@
     },
     {
      "key": "universe:scallops-raw+universe:wild-rice-cooked+universe:tomato-raw+universe:avocado-oil",
-     "name": "Scallops with wild rice and tomato",
+     "name": "Scallop and wild rice bowl with tomato",
      "score": 10.9508,
      "foods": [
       "Scallops, raw",
@@ -8872,7 +8872,7 @@
     },
     {
      "key": "universe:scallops-raw+universe:quinoa-cooked+universe:asparagus-cooked+universe:avocado-oil",
-     "name": "Scallops with quinoa and asparagus",
+     "name": "Scallop and quinoa bowl with asparagus",
      "score": 10.9448,
      "foods": [
       "Scallops, raw",
@@ -8954,7 +8954,7 @@
    "top": [
     {
      "key": "universe:halibut-cooked+universe:wild-rice-cooked+universe:broccoli-raw+universe:avocado-oil",
-     "name": "Halibut with wild rice and broccoli",
+     "name": "Halibut and wild rice bowl with broccoli",
      "score": 10.9794,
      "foods": [
       "Halibut, cooked",
@@ -8971,7 +8971,7 @@
     },
     {
      "key": "universe:halibut-cooked+universe:quinoa-cooked+universe:broccoli-raw+universe:avocado-oil",
-     "name": "Halibut with quinoa and broccoli",
+     "name": "Halibut and quinoa bowl with broccoli",
      "score": 10.9705,
      "foods": [
       "Halibut, cooked",
@@ -9067,7 +9067,7 @@
    "top": [
     {
      "key": "universe:catfish-cooked+universe:wild-rice-cooked+universe:broccoli-raw+universe:avocado-oil",
-     "name": "Catfish with wild rice and broccoli",
+     "name": "Catfish and wild rice bowl with broccoli",
      "score": 10.9786,
      "foods": [
       "Catfish, cooked",
@@ -9084,7 +9084,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:quinoa-cooked+universe:broccoli-raw+universe:avocado-oil",
-     "name": "Catfish with quinoa and broccoli",
+     "name": "Catfish and quinoa bowl with broccoli",
      "score": 10.9414,
      "foods": [
       "Catfish, cooked",
@@ -9181,7 +9181,7 @@
    "top": [
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.9269,
      "foods": [
       "Turkey breast, roasted",
@@ -9198,7 +9198,7 @@
     },
     {
      "key": "turkey+rice+broccoli+olive-oil",
-     "name": "Turkey breast with rice and broccoli",
+     "name": "Turkey and rice bowl with broccoli",
      "score": 0.9077,
      "foods": [
       "Turkey breast, roasted",
@@ -9215,7 +9215,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+olive-oil",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.786,
      "foods": [
       "Chicken breast",
@@ -9296,7 +9296,7 @@
    "top": [
     {
      "key": "shrimp+quinoa+broccoli+olive-oil",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli",
      "score": 0.8956,
      "foods": [
       "Shrimp, cooked",
@@ -9313,7 +9313,7 @@
     },
     {
      "key": "shrimp+rice+broccoli+olive-oil",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli",
      "score": 0.8471,
      "foods": [
       "Shrimp, cooked",
@@ -9330,7 +9330,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.825,
      "foods": [
       "Turkey breast, roasted",
@@ -9427,7 +9427,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.9185,
      "foods": [
       "Cod, baked",
@@ -9444,7 +9444,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+avocado",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli and avocado",
      "score": 0.9134,
      "foods": [
       "Chicken breast",
@@ -9542,7 +9542,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+avocado",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli and avocado",
      "score": 0.822,
      "foods": [
       "Chicken breast",
@@ -9559,7 +9559,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.8175,
      "foods": [
       "Cod, baked",
@@ -9639,7 +9639,7 @@
    "top": [
     {
      "key": "shrimp+quinoa+broccoli+olive-oil",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli",
      "score": 0.8956,
      "foods": [
       "Shrimp, cooked",
@@ -9656,7 +9656,7 @@
     },
     {
      "key": "shrimp+rice+broccoli+olive-oil",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli",
      "score": 0.8471,
      "foods": [
       "Shrimp, cooked",
@@ -9673,7 +9673,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.8396,
      "foods": [
       "Turkey breast, roasted",
@@ -9753,7 +9753,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.9601,
      "foods": [
       "Cod, baked",
@@ -9787,7 +9787,7 @@
     },
     {
      "key": "pork+rice+broccoli+olive-oil",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.9197,
      "foods": [
       "Pork chop, cooked",
@@ -9867,7 +9867,7 @@
    "top": [
     {
      "key": "chicken+rice+broccoli+avocado",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli and avocado",
      "score": 0.939,
      "foods": [
       "Chicken breast",
@@ -9982,7 +9982,7 @@
    "top": [
     {
      "key": "turkey+rice+broccoli+avocado",
-     "name": "Turkey breast with rice and broccoli",
+     "name": "Turkey and rice bowl with broccoli and avocado",
      "score": 0.8864,
      "foods": [
       "Turkey breast, roasted",
@@ -10016,7 +10016,7 @@
     },
     {
      "key": "chicken+rice+broccoli+avocado",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli and avocado",
      "score": 0.7374,
      "foods": [
       "Chicken breast",
@@ -10096,7 +10096,7 @@
    "top": [
     {
      "key": "pork+rice+broccoli+olive-oil",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.9681,
      "foods": [
       "Pork chop, cooked",
@@ -10130,7 +10130,7 @@
     },
     {
      "key": "pork+rice+broccoli",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.8693,
      "foods": [
       "Pork chop, cooked",
@@ -10209,7 +10209,7 @@
    "top": [
     {
      "key": "chicken+quinoa+broccoli+olive-oil",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.9107,
      "foods": [
       "Chicken breast",
@@ -10226,7 +10226,7 @@
     },
     {
      "key": "chicken+rice+broccoli+olive-oil",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli",
      "score": 0.9029,
      "foods": [
       "Chicken breast",
@@ -10243,7 +10243,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.8689,
      "foods": [
       "Chicken breast",
@@ -10267,7 +10267,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:white-beans-cooked+universe:mushrooms-raw+universe:avocado",
-     "name": "Egg with white beans and mushrooms",
+     "name": "Eggs with white beans and mushrooms",
      "score": 10.74,
      "foods": [
       "Egg, hard-boiled",
@@ -10284,7 +10284,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:pinto-beans-cooked+universe:mushrooms-raw+universe:avocado",
-     "name": "Egg with pinto beans and mushrooms",
+     "name": "Eggs with pinto beans and mushrooms",
      "score": 10.7315,
      "foods": [
       "Egg, hard-boiled",
@@ -10301,7 +10301,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:white-beans-cooked+universe:onion-raw",
-     "name": "Egg with white beans and onion",
+     "name": "Eggs with white beans and onion",
      "score": 10.6978,
      "foods": [
       "Egg, hard-boiled",
@@ -10325,7 +10325,7 @@
    "top": [
     {
      "key": "universe:duck-breast-roasted+universe:jasmine-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Duck breast with jasmine rice and spinach",
+     "name": "Duck breast and jasmine rice bowl with spinach",
      "score": 10.9757,
      "foods": [
       "Duck breast, roasted",
@@ -10342,7 +10342,7 @@
     },
     {
      "key": "universe:duck-breast-roasted+universe:jasmine-rice-cooked+universe:asparagus-cooked+universe:butter",
-     "name": "Duck breast with jasmine rice and asparagus",
+     "name": "Duck breast and jasmine rice bowl with asparagus",
      "score": 10.9678,
      "foods": [
       "Duck breast, roasted",
@@ -10359,7 +10359,7 @@
     },
     {
      "key": "universe:duck-breast-roasted+universe:white-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Duck breast with white rice and spinach",
+     "name": "Duck breast and rice bowl with spinach",
      "score": 10.9658,
      "foods": [
       "Duck breast, roasted",
@@ -10440,7 +10440,7 @@
    "top": [
     {
      "key": "universe:salmon-wild-sockeye-cooked+universe:jasmine-rice-cooked+universe:spinach-raw+universe:avocado",
-     "name": "Salmon with jasmine rice and spinach",
+     "name": "Salmon and jasmine rice bowl with spinach and avocado",
      "score": 10.9705,
      "foods": [
       "Salmon, wild sockeye, cooked",
@@ -10457,7 +10457,7 @@
     },
     {
      "key": "universe:salmon-wild-sockeye-cooked+universe:jasmine-rice-cooked+universe:spinach-cooked+universe:avocado",
-     "name": "Salmon with jasmine rice and spinach",
+     "name": "Salmon and jasmine rice bowl with spinach and avocado",
      "score": 10.9648,
      "foods": [
       "Salmon, wild sockeye, cooked",
@@ -10474,7 +10474,7 @@
     },
     {
      "key": "universe:salmon-wild-sockeye-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado",
-     "name": "Salmon with white rice and spinach",
+     "name": "Salmon and rice bowl with spinach and avocado",
      "score": 10.9608,
      "foods": [
       "Salmon, wild sockeye, cooked",
@@ -10499,7 +10499,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:basmati-rice-cooked+universe:spinach-cooked",
-     "name": "Egg with basmati rice and spinach",
+     "name": "Eggs with basmati rice and spinach",
      "score": 10.8942,
      "foods": [
       "Egg, hard-boiled",
@@ -10515,7 +10515,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:sweet-potato-boiled+universe:spinach-cooked",
-     "name": "Egg with sweet potato and spinach",
+     "name": "Eggs with sweet potato and spinach",
      "score": 10.6284,
      "foods": [
       "Egg, hard-boiled",
@@ -10531,7 +10531,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:basmati-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Egg with basmati rice and spinach",
+     "name": "Eggs with basmati rice and spinach",
      "score": 10.6267,
      "foods": [
       "Egg, hard-boiled",
@@ -10556,7 +10556,7 @@
    "top": [
     {
      "key": "universe:cod-cooked+universe:jasmine-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Cod with jasmine rice and spinach",
+     "name": "Cod and jasmine rice bowl with spinach",
      "score": 10.9516,
      "foods": [
       "Cod, cooked",
@@ -10590,7 +10590,7 @@
     },
     {
      "key": "universe:cod-cooked+universe:jasmine-rice-cooked+universe:broccoli-cooked+universe:avocado-oil",
-     "name": "Cod with jasmine rice and broccoli",
+     "name": "Cod and jasmine rice bowl with broccoli",
      "score": 10.9421,
      "foods": [
       "Cod, cooked",
@@ -10670,7 +10670,7 @@
    "top": [
     {
      "key": "universe:cod-cooked+universe:jasmine-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Cod with jasmine rice and spinach",
+     "name": "Cod and jasmine rice bowl with spinach",
      "score": 10.9516,
      "foods": [
       "Cod, cooked",
@@ -10704,7 +10704,7 @@
     },
     {
      "key": "universe:cod-cooked+universe:jasmine-rice-cooked+universe:broccoli-cooked+universe:avocado-oil",
-     "name": "Cod with jasmine rice and broccoli",
+     "name": "Cod and jasmine rice bowl with broccoli",
      "score": 10.9421,
      "foods": [
       "Cod, cooked",
@@ -10762,7 +10762,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:black-beans-cooked+universe:tomato-raw",
-     "name": "Egg with black beans and tomato",
+     "name": "Eggs with black beans and tomato",
      "score": 10.7005,
      "foods": [
       "Egg, hard-boiled",
@@ -10786,7 +10786,7 @@
    "top": [
     {
      "key": "universe:salmon-atlantic-farmed-cooked+universe:brown-rice-cooked+universe:zucchini-raw",
-     "name": "Salmon with brown rice and zucchini",
+     "name": "Salmon and brown rice bowl with zucchini",
      "score": 10.9678,
      "foods": [
       "Salmon, Atlantic farmed, cooked",
@@ -10802,7 +10802,7 @@
     },
     {
      "key": "universe:sirloin-steak-broiled+universe:wild-rice-cooked+universe:onion-raw+universe:olive-oil",
-     "name": "Sirloin steak with wild rice and onion",
+     "name": "Sirloin steak and wild rice bowl with onion",
      "score": 10.9664,
      "foods": [
       "Sirloin steak, broiled",
@@ -10900,7 +10900,7 @@
    "top": [
     {
      "key": "universe:salmon-atlantic-farmed-cooked+universe:brown-rice-cooked+universe:zucchini-raw",
-     "name": "Salmon with brown rice and zucchini",
+     "name": "Salmon and brown rice bowl with zucchini",
      "score": 10.9678,
      "foods": [
       "Salmon, Atlantic farmed, cooked",
@@ -10916,7 +10916,7 @@
     },
     {
      "key": "universe:sirloin-steak-broiled+universe:wild-rice-cooked+universe:onion-raw+universe:olive-oil",
-     "name": "Sirloin steak with wild rice and onion",
+     "name": "Sirloin steak and wild rice bowl with onion",
      "score": 10.9664,
      "foods": [
       "Sirloin steak, broiled",
@@ -10958,7 +10958,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:white-beans-cooked+universe:onion-raw",
-     "name": "Egg with white beans and onion",
+     "name": "Eggs with white beans and onion",
      "score": 10.9259,
      "foods": [
       "Egg, hard-boiled",
@@ -10974,7 +10974,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:white-beans-cooked+universe:kale-cooked",
-     "name": "Egg with white beans and kale",
+     "name": "Eggs with white beans and kale",
      "score": 10.8934,
      "foods": [
       "Egg, hard-boiled",
@@ -10990,7 +10990,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:white-beans-cooked",
-     "name": "Egg with white beans",
+     "name": "Eggs with white beans",
      "score": 10.7671,
      "foods": [
       "Egg, hard-boiled",
@@ -11013,7 +11013,7 @@
    "top": [
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Catfish with brown rice and spinach",
+     "name": "Catfish and brown rice bowl with spinach",
      "score": 10.9679,
      "foods": [
       "Catfish, cooked",
@@ -11030,7 +11030,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:peas-cooked+universe:butter",
-     "name": "Catfish with brown rice and peas",
+     "name": "Catfish and brown rice bowl with peas",
      "score": 10.9664,
      "foods": [
       "Catfish, cooked",
@@ -11128,7 +11128,7 @@
    "top": [
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Catfish with brown rice and spinach",
+     "name": "Catfish and brown rice bowl with spinach",
      "score": 10.9679,
      "foods": [
       "Catfish, cooked",
@@ -11145,7 +11145,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:peas-cooked+universe:butter",
-     "name": "Catfish with brown rice and peas",
+     "name": "Catfish and brown rice bowl with peas",
      "score": 10.9664,
      "foods": [
       "Catfish, cooked",
@@ -11278,7 +11278,7 @@
     },
     {
      "key": "universe:crab-cooked+universe:basmati-rice-cooked+universe:spinach-raw+universe:olive-oil",
-     "name": "Crab with basmati rice and spinach",
+     "name": "Crab and basmati rice bowl with spinach",
      "score": 10.9601,
      "foods": [
       "Crab, cooked",
@@ -11359,7 +11359,7 @@
    "top": [
     {
      "key": "universe:ribeye-steak-grilled+universe:brown-rice-cooked+universe:carrot-raw",
-     "name": "Ribeye steak with brown rice and carrot",
+     "name": "Ribeye steak and brown rice bowl with carrot",
      "score": 10.9561,
      "foods": [
       "Ribeye steak, grilled",
@@ -11375,7 +11375,7 @@
     },
     {
      "key": "universe:ribeye-steak-grilled+universe:brown-rice-cooked+universe:bell-pepper-red",
-     "name": "Ribeye steak with brown rice and bell pepper",
+     "name": "Ribeye steak and brown rice bowl with bell pepper",
      "score": 10.9533,
      "foods": [
       "Ribeye steak, grilled",
@@ -11391,7 +11391,7 @@
     },
     {
      "key": "universe:ribeye-steak-grilled+universe:basmati-rice-cooked+universe:bell-pepper-red",
-     "name": "Ribeye steak with basmati rice and bell pepper",
+     "name": "Ribeye steak and basmati rice bowl with bell pepper",
      "score": 10.9527,
      "foods": [
       "Ribeye steak, grilled",
@@ -11470,7 +11470,7 @@
    "top": [
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.9269,
      "foods": [
       "Turkey breast, roasted",
@@ -11487,7 +11487,7 @@
     },
     {
      "key": "turkey+rice+broccoli+olive-oil",
-     "name": "Turkey breast with rice and broccoli",
+     "name": "Turkey and rice bowl with broccoli",
      "score": 0.9077,
      "foods": [
       "Turkey breast, roasted",
@@ -11504,7 +11504,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+olive-oil",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.786,
      "foods": [
       "Chicken breast",
@@ -11585,7 +11585,7 @@
    "top": [
     {
      "key": "shrimp+quinoa+broccoli+olive-oil",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli",
      "score": 0.8956,
      "foods": [
       "Shrimp, cooked",
@@ -11602,7 +11602,7 @@
     },
     {
      "key": "shrimp+rice+broccoli+olive-oil",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli",
      "score": 0.8471,
      "foods": [
       "Shrimp, cooked",
@@ -11619,7 +11619,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.825,
      "foods": [
       "Turkey breast, roasted",
@@ -11716,7 +11716,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.9185,
      "foods": [
       "Cod, baked",
@@ -11733,7 +11733,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+avocado",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli and avocado",
      "score": 0.9134,
      "foods": [
       "Chicken breast",
@@ -11831,7 +11831,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+avocado",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli and avocado",
      "score": 0.822,
      "foods": [
       "Chicken breast",
@@ -11848,7 +11848,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.8175,
      "foods": [
       "Cod, baked",
@@ -11928,7 +11928,7 @@
    "top": [
     {
      "key": "shrimp+quinoa+broccoli+olive-oil",
-     "name": "Shrimp with quinoa and broccoli",
+     "name": "Shrimp and quinoa bowl with broccoli",
      "score": 0.8956,
      "foods": [
       "Shrimp, cooked",
@@ -11945,7 +11945,7 @@
     },
     {
      "key": "shrimp+rice+broccoli+olive-oil",
-     "name": "Shrimp with rice and broccoli",
+     "name": "Shrimp and rice bowl with broccoli",
      "score": 0.8471,
      "foods": [
       "Shrimp, cooked",
@@ -11962,7 +11962,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.8396,
      "foods": [
       "Turkey breast, roasted",
@@ -12042,7 +12042,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.9601,
      "foods": [
       "Cod, baked",
@@ -12076,7 +12076,7 @@
     },
     {
      "key": "pork+rice+broccoli+olive-oil",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.9197,
      "foods": [
       "Pork chop, cooked",
@@ -12156,7 +12156,7 @@
    "top": [
     {
      "key": "chicken+rice+broccoli+avocado",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli and avocado",
      "score": 0.939,
      "foods": [
       "Chicken breast",
@@ -12271,7 +12271,7 @@
    "top": [
     {
      "key": "turkey+rice+broccoli+avocado",
-     "name": "Turkey breast with rice and broccoli",
+     "name": "Turkey and rice bowl with broccoli and avocado",
      "score": 0.8864,
      "foods": [
       "Turkey breast, roasted",
@@ -12305,7 +12305,7 @@
     },
     {
      "key": "chicken+rice+broccoli+avocado",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli and avocado",
      "score": 0.7374,
      "foods": [
       "Chicken breast",
@@ -12385,7 +12385,7 @@
    "top": [
     {
      "key": "pork+rice+broccoli+olive-oil",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.9681,
      "foods": [
       "Pork chop, cooked",
@@ -12419,7 +12419,7 @@
     },
     {
      "key": "pork+rice+broccoli",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.8693,
      "foods": [
       "Pork chop, cooked",
@@ -12498,7 +12498,7 @@
    "top": [
     {
      "key": "chicken+quinoa+broccoli+olive-oil",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.9107,
      "foods": [
       "Chicken breast",
@@ -12515,7 +12515,7 @@
     },
     {
      "key": "chicken+rice+broccoli+olive-oil",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli",
      "score": 0.9029,
      "foods": [
       "Chicken breast",
@@ -12532,7 +12532,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.8689,
      "foods": [
       "Chicken breast",
@@ -12556,7 +12556,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:white-beans-cooked+universe:mushrooms-raw+universe:avocado",
-     "name": "Egg with white beans and mushrooms",
+     "name": "Eggs with white beans and mushrooms",
      "score": 10.7403,
      "foods": [
       "Egg, hard-boiled",
@@ -12573,7 +12573,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:pinto-beans-cooked+universe:mushrooms-raw+universe:avocado",
-     "name": "Egg with pinto beans and mushrooms",
+     "name": "Eggs with pinto beans and mushrooms",
      "score": 10.7315,
      "foods": [
       "Egg, hard-boiled",
@@ -12590,7 +12590,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:white-beans-cooked+universe:onion-raw",
-     "name": "Egg with white beans and onion",
+     "name": "Eggs with white beans and onion",
      "score": 10.6983,
      "foods": [
       "Egg, hard-boiled",
@@ -12614,7 +12614,7 @@
    "top": [
     {
      "key": "universe:duck-breast-roasted+universe:white-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Duck breast with white rice and spinach",
+     "name": "Duck breast and rice bowl with spinach",
      "score": 10.9757,
      "foods": [
       "Duck breast, roasted",
@@ -12631,7 +12631,7 @@
     },
     {
      "key": "universe:duck-breast-roasted+universe:white-rice-cooked+universe:asparagus-cooked+universe:butter",
-     "name": "Duck breast with white rice and asparagus",
+     "name": "Duck breast and rice bowl with asparagus",
      "score": 10.9678,
      "foods": [
       "Duck breast, roasted",
@@ -12648,7 +12648,7 @@
     },
     {
      "key": "universe:duck-breast-roasted+universe:wild-rice-cooked+universe:asparagus-cooked+universe:butter",
-     "name": "Duck breast with wild rice and asparagus",
+     "name": "Duck breast and wild rice bowl with asparagus",
      "score": 10.961,
      "foods": [
       "Duck breast, roasted",
@@ -12729,7 +12729,7 @@
    "top": [
     {
      "key": "universe:salmon-wild-sockeye-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado",
-     "name": "Salmon with white rice and spinach",
+     "name": "Salmon and rice bowl with spinach and avocado",
      "score": 10.9705,
      "foods": [
       "Salmon, wild sockeye, cooked",
@@ -12746,7 +12746,7 @@
     },
     {
      "key": "universe:salmon-wild-sockeye-cooked+universe:white-rice-cooked+universe:spinach-cooked+universe:avocado",
-     "name": "Salmon with white rice and spinach",
+     "name": "Salmon and rice bowl with spinach and avocado",
      "score": 10.9648,
      "foods": [
       "Salmon, wild sockeye, cooked",
@@ -12763,7 +12763,7 @@
     },
     {
      "key": "universe:salmon-wild-sockeye-cooked+universe:wild-rice-cooked+universe:spinach-cooked+universe:avocado",
-     "name": "Salmon with wild rice and spinach",
+     "name": "Salmon and wild rice bowl with spinach and avocado",
      "score": 10.9442,
      "foods": [
       "Salmon, wild sockeye, cooked",
@@ -12788,7 +12788,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:oatmeal-cooked+universe:spinach-cooked",
-     "name": "Egg with oatmeal and spinach",
+     "name": "Eggs with oatmeal and spinach",
      "score": 10.9022,
      "foods": [
       "Egg, hard-boiled",
@@ -12804,7 +12804,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:basmati-rice-cooked+universe:spinach-cooked",
-     "name": "Egg with basmati rice and spinach",
+     "name": "Eggs with basmati rice and spinach",
      "score": 10.8948,
      "foods": [
       "Egg, hard-boiled",
@@ -12820,7 +12820,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:oatmeal-cooked+universe:spinach-raw",
-     "name": "Egg with oatmeal and spinach",
+     "name": "Eggs with oatmeal and spinach",
      "score": 10.6313,
      "foods": [
       "Egg, hard-boiled",
@@ -12844,7 +12844,7 @@
    "top": [
     {
      "key": "universe:cod-cooked+universe:wild-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Cod with wild rice and spinach",
+     "name": "Cod and wild rice bowl with spinach",
      "score": 10.9705,
      "foods": [
       "Cod, cooked",
@@ -12861,7 +12861,7 @@
     },
     {
      "key": "universe:cod-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Cod with white rice and spinach",
+     "name": "Cod and rice bowl with spinach",
      "score": 10.9516,
      "foods": [
       "Cod, cooked",
@@ -12878,7 +12878,7 @@
     },
     {
      "key": "universe:cod-cooked+universe:white-rice-cooked+universe:broccoli-cooked+universe:avocado-oil",
-     "name": "Cod with white rice and broccoli",
+     "name": "Cod and rice bowl with broccoli",
      "score": 10.9421,
      "foods": [
       "Cod, cooked",
@@ -12958,7 +12958,7 @@
    "top": [
     {
      "key": "universe:cod-cooked+universe:wild-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Cod with wild rice and spinach",
+     "name": "Cod and wild rice bowl with spinach",
      "score": 10.9705,
      "foods": [
       "Cod, cooked",
@@ -12975,7 +12975,7 @@
     },
     {
      "key": "universe:cod-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Cod with white rice and spinach",
+     "name": "Cod and rice bowl with spinach",
      "score": 10.9516,
      "foods": [
       "Cod, cooked",
@@ -12992,7 +12992,7 @@
     },
     {
      "key": "universe:cod-cooked+universe:white-rice-cooked+universe:broccoli-cooked+universe:avocado-oil",
-     "name": "Cod with white rice and broccoli",
+     "name": "Cod and rice bowl with broccoli",
      "score": 10.9421,
      "foods": [
       "Cod, cooked",
@@ -13017,7 +13017,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:navy-beans-cooked+universe:tomato-raw",
-     "name": "Egg with navy beans and tomato",
+     "name": "Eggs with navy beans and tomato",
      "score": 10.7308,
      "foods": [
       "Egg, hard-boiled",
@@ -13033,7 +13033,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:kidney-beans-cooked+universe:mushrooms-cooked",
-     "name": "Egg with kidney beans and mushrooms",
+     "name": "Eggs with kidney beans and mushrooms",
      "score": 10.7122,
      "foods": [
       "Egg, hard-boiled",
@@ -13049,7 +13049,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:kidney-beans-cooked+universe:tomato-raw",
-     "name": "Egg with kidney beans and tomato",
+     "name": "Eggs with kidney beans and tomato",
      "score": 10.7067,
      "foods": [
       "Egg, hard-boiled",
@@ -13073,7 +13073,7 @@
    "top": [
     {
      "key": "universe:salmon-atlantic-farmed-cooked+universe:basmati-rice-cooked+universe:zucchini-raw",
-     "name": "Salmon with basmati rice and zucchini",
+     "name": "Salmon and basmati rice bowl with zucchini",
      "score": 10.9665,
      "foods": [
       "Salmon, Atlantic farmed, cooked",
@@ -13089,7 +13089,7 @@
     },
     {
      "key": "universe:sirloin-steak-broiled+universe:wild-rice-cooked+universe:onion-raw+universe:olive-oil",
-     "name": "Sirloin steak with wild rice and onion",
+     "name": "Sirloin steak and wild rice bowl with onion",
      "score": 10.9664,
      "foods": [
       "Sirloin steak, broiled",
@@ -13106,7 +13106,7 @@
     },
     {
      "key": "universe:salmon-atlantic-farmed-cooked+universe:basmati-rice-cooked+universe:asparagus-cooked",
-     "name": "Salmon with basmati rice and asparagus",
+     "name": "Salmon and basmati rice bowl with asparagus",
      "score": 10.9566,
      "foods": [
       "Salmon, Atlantic farmed, cooked",
@@ -13186,7 +13186,7 @@
    "top": [
     {
      "key": "universe:salmon-atlantic-farmed-cooked+universe:basmati-rice-cooked+universe:zucchini-raw",
-     "name": "Salmon with basmati rice and zucchini",
+     "name": "Salmon and basmati rice bowl with zucchini",
      "score": 10.9665,
      "foods": [
       "Salmon, Atlantic farmed, cooked",
@@ -13202,7 +13202,7 @@
     },
     {
      "key": "universe:sirloin-steak-broiled+universe:wild-rice-cooked+universe:onion-raw+universe:olive-oil",
-     "name": "Sirloin steak with wild rice and onion",
+     "name": "Sirloin steak and wild rice bowl with onion",
      "score": 10.9664,
      "foods": [
       "Sirloin steak, broiled",
@@ -13219,7 +13219,7 @@
     },
     {
      "key": "universe:salmon-atlantic-farmed-cooked+universe:basmati-rice-cooked+universe:asparagus-cooked",
-     "name": "Salmon with basmati rice and asparagus",
+     "name": "Salmon and basmati rice bowl with asparagus",
      "score": 10.9566,
      "foods": [
       "Salmon, Atlantic farmed, cooked",
@@ -13243,7 +13243,7 @@
    "top": [
     {
      "key": "universe:tofu-firm+universe:white-rice-cooked+universe:onion-raw+universe:olive-oil",
-     "name": "Tofu with white rice and onion",
+     "name": "Tofu with rice and onion",
      "score": 10.5431,
      "foods": [
       "Tofu, firm",
@@ -13302,7 +13302,7 @@
    "top": [
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Catfish with brown rice and spinach",
+     "name": "Catfish and brown rice bowl with spinach",
      "score": 10.959,
      "foods": [
       "Catfish, cooked",
@@ -13319,7 +13319,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:peas-cooked+universe:butter",
-     "name": "Catfish with brown rice and peas",
+     "name": "Catfish and brown rice bowl with peas",
      "score": 10.9577,
      "foods": [
       "Catfish, cooked",
@@ -13336,7 +13336,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:basmati-rice-cooked+universe:peas-cooked+universe:butter",
-     "name": "Catfish with basmati rice and peas",
+     "name": "Catfish and basmati rice bowl with peas",
      "score": 10.9516,
      "foods": [
       "Catfish, cooked",
@@ -13417,7 +13417,7 @@
    "top": [
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Catfish with brown rice and spinach",
+     "name": "Catfish and brown rice bowl with spinach",
      "score": 10.959,
      "foods": [
       "Catfish, cooked",
@@ -13434,7 +13434,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:peas-cooked+universe:butter",
-     "name": "Catfish with brown rice and peas",
+     "name": "Catfish and brown rice bowl with peas",
      "score": 10.9577,
      "foods": [
       "Catfish, cooked",
@@ -13451,7 +13451,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:basmati-rice-cooked+universe:peas-cooked+universe:butter",
-     "name": "Catfish with basmati rice and peas",
+     "name": "Catfish and basmati rice bowl with peas",
      "score": 10.9516,
      "foods": [
       "Catfish, cooked",
@@ -13476,7 +13476,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:wild-rice-cooked+universe:spinach-raw",
-     "name": "Egg with wild rice and spinach",
+     "name": "Eggs with wild rice and spinach",
      "score": 10.6972,
      "foods": [
       "Egg, hard-boiled",
@@ -13647,7 +13647,7 @@
    "top": [
     {
      "key": "universe:ribeye-steak-grilled+universe:brown-rice-cooked+universe:carrot-raw",
-     "name": "Ribeye steak with brown rice and carrot",
+     "name": "Ribeye steak and brown rice bowl with carrot",
      "score": 10.9561,
      "foods": [
       "Ribeye steak, grilled",
@@ -13663,7 +13663,7 @@
     },
     {
      "key": "universe:ribeye-steak-grilled+universe:brown-rice-cooked+universe:bell-pepper-red",
-     "name": "Ribeye steak with brown rice and bell pepper",
+     "name": "Ribeye steak and brown rice bowl with bell pepper",
      "score": 10.9533,
      "foods": [
       "Ribeye steak, grilled",
@@ -13679,7 +13679,7 @@
     },
     {
      "key": "universe:ribeye-steak-grilled+universe:basmati-rice-cooked+universe:bell-pepper-red",
-     "name": "Ribeye steak with basmati rice and bell pepper",
+     "name": "Ribeye steak and basmati rice bowl with bell pepper",
      "score": 10.9527,
      "foods": [
       "Ribeye steak, grilled",
@@ -13758,7 +13758,7 @@
    "top": [
     {
      "key": "pork+rice+broccoli+olive-oil",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.9681,
      "foods": [
       "Pork chop, cooked",
@@ -13792,7 +13792,7 @@
     },
     {
      "key": "pork+rice+broccoli",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.8693,
      "foods": [
       "Pork chop, cooked",
@@ -13872,7 +13872,7 @@
    "top": [
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.8614,
      "foods": [
       "Turkey breast, roasted",
@@ -13889,7 +13889,7 @@
     },
     {
      "key": "turkey+rice+broccoli+olive-oil",
-     "name": "Turkey breast with rice and broccoli",
+     "name": "Turkey and rice bowl with broccoli",
      "score": 0.8435,
      "foods": [
       "Turkey breast, roasted",
@@ -14002,7 +14002,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+avocado",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli and avocado",
      "score": 0.822,
      "foods": [
       "Chicken breast",
@@ -14019,7 +14019,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.8175,
      "foods": [
       "Cod, baked",
@@ -14117,7 +14117,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli+avocado",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli and avocado",
      "score": 0.8106,
      "foods": [
       "Chicken breast",
@@ -14134,7 +14134,7 @@
     },
     {
      "key": "cod+rice+broccoli+avocado",
-     "name": "Cod with rice and broccoli",
+     "name": "Cod and rice bowl with broccoli and avocado",
      "score": 0.7994,
      "foods": [
       "Cod, baked",
@@ -14214,7 +14214,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.9601,
      "foods": [
       "Cod, baked",
@@ -14248,7 +14248,7 @@
     },
     {
      "key": "pork+rice+broccoli+olive-oil",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.8713,
      "foods": [
       "Pork chop, cooked",
@@ -14328,7 +14328,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.9601,
      "foods": [
       "Cod, baked",
@@ -14362,7 +14362,7 @@
     },
     {
      "key": "pork+rice+broccoli+olive-oil",
-     "name": "Pork chop with rice and broccoli",
+     "name": "Pork chop and rice bowl with broccoli",
      "score": 0.9136,
      "foods": [
       "Pork chop, cooked",
@@ -14442,7 +14442,7 @@
    "top": [
     {
      "key": "turkey+rice+broccoli+avocado",
-     "name": "Turkey breast with rice and broccoli",
+     "name": "Turkey and rice bowl with broccoli and avocado",
      "score": 0.8864,
      "foods": [
       "Turkey breast, roasted",
@@ -14476,7 +14476,7 @@
     },
     {
      "key": "chicken+rice+broccoli+avocado",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli and avocado",
      "score": 0.7374,
      "foods": [
       "Chicken breast",
@@ -14557,7 +14557,7 @@
    "top": [
     {
      "key": "turkey+rice+broccoli+avocado",
-     "name": "Turkey breast with rice and broccoli",
+     "name": "Turkey and rice bowl with broccoli and avocado",
      "score": 0.9295,
      "foods": [
       "Turkey breast, roasted",
@@ -14591,7 +14591,7 @@
     },
     {
      "key": "chicken+rice+broccoli+avocado",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli and avocado",
      "score": 0.762,
      "foods": [
       "Chicken breast",
@@ -14671,7 +14671,7 @@
    "top": [
     {
      "key": "chicken+quinoa+broccoli+olive-oil",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.9107,
      "foods": [
       "Chicken breast",
@@ -14688,7 +14688,7 @@
     },
     {
      "key": "chicken+rice+broccoli+olive-oil",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli",
      "score": 0.9029,
      "foods": [
       "Chicken breast",
@@ -14705,7 +14705,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.8689,
      "foods": [
       "Chicken breast",
@@ -14784,7 +14784,7 @@
    "top": [
     {
      "key": "chicken+quinoa+broccoli+olive-oil",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.9047,
      "foods": [
       "Chicken breast",
@@ -14801,7 +14801,7 @@
     },
     {
      "key": "chicken+rice+broccoli+olive-oil",
-     "name": "Chicken breast with rice and broccoli",
+     "name": "Chicken and rice bowl with broccoli",
      "score": 0.897,
      "foods": [
       "Chicken breast",
@@ -14818,7 +14818,7 @@
     },
     {
      "key": "chicken+quinoa+broccoli",
-     "name": "Chicken breast with quinoa and broccoli",
+     "name": "Chicken and quinoa bowl with broccoli",
      "score": 0.8632,
      "foods": [
       "Chicken breast",
@@ -14842,7 +14842,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:white-beans-cooked+universe:mushrooms-raw+universe:avocado",
-     "name": "Egg with white beans and mushrooms",
+     "name": "Eggs with white beans and mushrooms",
      "score": 10.7403,
      "foods": [
       "Egg, hard-boiled",
@@ -14859,7 +14859,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:pinto-beans-cooked+universe:mushrooms-raw+universe:avocado",
-     "name": "Egg with pinto beans and mushrooms",
+     "name": "Eggs with pinto beans and mushrooms",
      "score": 10.7315,
      "foods": [
       "Egg, hard-boiled",
@@ -14876,7 +14876,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:white-beans-cooked+universe:onion-raw",
-     "name": "Egg with white beans and onion",
+     "name": "Eggs with white beans and onion",
      "score": 10.6983,
      "foods": [
       "Egg, hard-boiled",
@@ -14900,7 +14900,7 @@
    "top": [
     {
      "key": "universe:chicken-wing-roasted+universe:wild-rice-cooked+universe:spinach-cooked",
-     "name": "Chicken wing with wild rice and spinach",
+     "name": "Chicken wing and wild rice bowl with spinach",
      "score": 10.9514,
      "foods": [
       "Chicken wing, roasted",
@@ -14933,7 +14933,7 @@
     },
     {
      "key": "universe:swordfish-cooked+universe:basmati-rice-cooked+universe:green-beans-cooked+universe:avocado",
-     "name": "Swordfish with basmati rice and green beans",
+     "name": "Swordfish and basmati rice bowl with green beans",
      "score": 10.9267,
      "foods": [
       "Swordfish, cooked",
@@ -15014,7 +15014,7 @@
    "top": [
     {
      "key": "universe:trout-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado",
-     "name": "Trout with white rice and spinach",
+     "name": "Trout and rice bowl with spinach and avocado",
      "score": 10.9891,
      "foods": [
       "Trout, cooked",
@@ -15031,7 +15031,7 @@
     },
     {
      "key": "universe:trout-cooked+universe:wild-rice-cooked+universe:spinach-raw+universe:avocado",
-     "name": "Trout with wild rice and spinach",
+     "name": "Trout and wild rice bowl with spinach and avocado",
      "score": 10.9782,
      "foods": [
       "Trout, cooked",
@@ -15048,7 +15048,7 @@
     },
     {
      "key": "universe:trout-cooked+universe:white-rice-cooked+universe:spinach-cooked+universe:avocado",
-     "name": "Trout with white rice and spinach",
+     "name": "Trout and rice bowl with spinach and avocado",
      "score": 10.9578,
      "foods": [
       "Trout, cooked",
@@ -15073,7 +15073,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:oatmeal-cooked+universe:spinach-cooked",
-     "name": "Egg with oatmeal and spinach",
+     "name": "Eggs with oatmeal and spinach",
      "score": 10.9022,
      "foods": [
       "Egg, hard-boiled",
@@ -15089,7 +15089,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:basmati-rice-cooked+universe:spinach-cooked",
-     "name": "Egg with basmati rice and spinach",
+     "name": "Eggs with basmati rice and spinach",
      "score": 10.8948,
      "foods": [
       "Egg, hard-boiled",
@@ -15105,7 +15105,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:oatmeal-cooked+universe:spinach-raw",
-     "name": "Egg with oatmeal and spinach",
+     "name": "Eggs with oatmeal and spinach",
      "score": 10.6313,
      "foods": [
       "Egg, hard-boiled",
@@ -15129,7 +15129,7 @@
    "top": [
     {
      "key": "universe:cod-cooked+universe:wild-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Cod with wild rice and spinach",
+     "name": "Cod and wild rice bowl with spinach",
      "score": 10.9679,
      "foods": [
       "Cod, cooked",
@@ -15146,7 +15146,7 @@
     },
     {
      "key": "universe:cod-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Cod with white rice and spinach",
+     "name": "Cod and rice bowl with spinach",
      "score": 10.949,
      "foods": [
       "Cod, cooked",
@@ -15260,7 +15260,7 @@
     },
     {
      "key": "universe:tilapia-cooked+universe:white-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Tilapia with white rice and spinach",
+     "name": "Tilapia and rice bowl with spinach",
      "score": 10.9698,
      "foods": [
       "Tilapia, cooked",
@@ -15277,7 +15277,7 @@
     },
     {
      "key": "universe:tilapia-cooked+universe:wild-rice-cooked+universe:spinach-raw+universe:avocado-oil",
-     "name": "Tilapia with wild rice and spinach",
+     "name": "Tilapia and wild rice bowl with spinach",
      "score": 10.961,
      "foods": [
       "Tilapia, cooked",
@@ -15302,7 +15302,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:navy-beans-cooked+universe:tomato-raw",
-     "name": "Egg with navy beans and tomato",
+     "name": "Eggs with navy beans and tomato",
      "score": 10.7308,
      "foods": [
       "Egg, hard-boiled",
@@ -15318,7 +15318,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:kidney-beans-cooked+universe:mushrooms-cooked",
-     "name": "Egg with kidney beans and mushrooms",
+     "name": "Eggs with kidney beans and mushrooms",
      "score": 10.7122,
      "foods": [
       "Egg, hard-boiled",
@@ -15334,7 +15334,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:kidney-beans-cooked+universe:tomato-raw",
-     "name": "Egg with kidney beans and tomato",
+     "name": "Eggs with kidney beans and tomato",
      "score": 10.7067,
      "foods": [
       "Egg, hard-boiled",
@@ -15358,7 +15358,7 @@
    "top": [
     {
      "key": "universe:skirt-steak-broiled+universe:wild-rice-cooked+universe:broccoli-cooked+universe:olive-oil",
-     "name": "Skirt steak with wild rice and broccoli",
+     "name": "Skirt steak and wild rice bowl with broccoli",
      "score": 10.9617,
      "foods": [
       "Skirt steak, broiled",
@@ -15473,7 +15473,7 @@
    "top": [
     {
      "key": "universe:chicken-drumstick-roasted+universe:brown-rice-cooked+universe:carrot-raw+universe:olive-oil",
-     "name": "Chicken drumstick with brown rice and carrot",
+     "name": "Chicken drumstick and brown rice bowl with carrot",
      "score": 10.9622,
      "foods": [
       "Chicken drumstick, roasted",
@@ -15490,7 +15490,7 @@
     },
     {
      "key": "universe:chicken-drumstick-roasted+universe:basmati-rice-cooked+universe:carrot-cooked+universe:olive-oil",
-     "name": "Chicken drumstick with basmati rice and carrot",
+     "name": "Chicken drumstick and basmati rice bowl with carrot",
      "score": 10.9508,
      "foods": [
       "Chicken drumstick, roasted",
@@ -15507,7 +15507,7 @@
     },
     {
      "key": "universe:chicken-drumstick-roasted+universe:basmati-rice-cooked+universe:carrot-raw+universe:olive-oil",
-     "name": "Chicken drumstick with basmati rice and carrot",
+     "name": "Chicken drumstick and basmati rice bowl with carrot",
      "score": 10.9435,
      "foods": [
       "Chicken drumstick, roasted",
@@ -15591,7 +15591,7 @@
    "top": [
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:spinach-cooked+universe:butter",
-     "name": "Catfish with brown rice and spinach",
+     "name": "Catfish and brown rice bowl with spinach",
      "score": 10.9773,
      "foods": [
       "Catfish, cooked",
@@ -15608,7 +15608,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:brown-rice-cooked+universe:peas-cooked+universe:butter",
-     "name": "Catfish with brown rice and peas",
+     "name": "Catfish and brown rice bowl with peas",
      "score": 10.976,
      "foods": [
       "Catfish, cooked",
@@ -15625,7 +15625,7 @@
     },
     {
      "key": "universe:catfish-cooked+universe:basmati-rice-cooked+universe:peas-cooked+universe:butter",
-     "name": "Catfish with basmati rice and peas",
+     "name": "Catfish and basmati rice bowl with peas",
      "score": 10.9698,
      "foods": [
       "Catfish, cooked",
@@ -15705,7 +15705,7 @@
    "top": [
     {
      "key": "universe:chicken-wing-roasted+universe:wild-rice-cooked+universe:cauliflower-cooked",
-     "name": "Chicken wing with wild rice and cauliflower",
+     "name": "Chicken wing and wild rice bowl with cauliflower",
      "score": 10.969,
      "foods": [
       "Chicken wing, roasted",
@@ -15737,7 +15737,7 @@
     },
     {
      "key": "universe:ground-beef-85-15-cooked+universe:white-beans-cooked+universe:mushrooms-raw",
-     "name": "Ground beef 85/15 with white beans and mushrooms",
+     "name": "Ground beef with white beans and mushrooms",
      "score": 10.9437,
      "foods": [
       "Ground beef 85/15, cooked",
@@ -15761,7 +15761,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:wild-rice-cooked+universe:spinach-raw",
-     "name": "Egg with wild rice and spinach",
+     "name": "Eggs with wild rice and spinach",
      "score": 10.6972,
      "foods": [
       "Egg, hard-boiled",
@@ -15834,7 +15834,7 @@
     },
     {
      "key": "universe:chicken-thigh-roasted+universe:quinoa-cooked+universe:bell-pepper-red+universe:avocado-oil",
-     "name": "Chicken thigh with quinoa and bell pepper",
+     "name": "Chicken thigh and quinoa bowl with bell pepper",
      "score": 10.9743,
      "foods": [
       "Chicken thigh, roasted",
@@ -15932,7 +15932,7 @@
    "top": [
     {
      "key": "universe:bison-cooked+universe:basmati-rice-cooked+universe:carrot-raw+universe:avocado-oil",
-     "name": "Bison with basmati rice and carrot",
+     "name": "Bison and basmati rice bowl with carrot",
      "score": 10.9682,
      "foods": [
       "Bison, cooked",
@@ -15949,7 +15949,7 @@
     },
     {
      "key": "universe:bison-cooked+universe:brown-rice-cooked+universe:carrot-raw+universe:avocado-oil",
-     "name": "Bison with brown rice and carrot",
+     "name": "Bison and brown rice bowl with carrot",
      "score": 10.9625,
      "foods": [
       "Bison, cooked",
@@ -15966,7 +15966,7 @@
     },
     {
      "key": "universe:bison-cooked+universe:basmati-rice-cooked+universe:bell-pepper-red+universe:avocado-oil",
-     "name": "Bison with basmati rice and bell pepper",
+     "name": "Bison and basmati rice bowl with bell pepper",
      "score": 10.9617,
      "foods": [
       "Bison, cooked",
@@ -16045,7 +16045,7 @@
    "top": [
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.8684,
      "foods": [
       "Turkey breast, roasted",
@@ -16160,7 +16160,7 @@
    "top": [
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.9106,
      "foods": [
       "Turkey breast, roasted",
@@ -16194,7 +16194,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.7247,
      "foods": [
       "Turkey breast, roasted",
@@ -16290,7 +16290,7 @@
     },
     {
      "key": "cod+quinoa+broccoli+avocado",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli and avocado",
      "score": 0.7986,
      "foods": [
       "Cod, baked",
@@ -16422,7 +16422,7 @@
     },
     {
      "key": "cod+quinoa+broccoli+avocado",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli and avocado",
      "score": 0.7875,
      "foods": [
       "Cod, baked",
@@ -16534,7 +16534,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.7719,
      "foods": [
       "Turkey breast, roasted",
@@ -16646,7 +16646,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+olive-oil",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli",
      "score": 0.8021,
      "foods": [
       "Turkey breast, roasted",
@@ -16743,7 +16743,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+avocado",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli and avocado",
      "score": 0.8728,
      "foods": [
       "Turkey breast, roasted",
@@ -16858,7 +16858,7 @@
     },
     {
      "key": "turkey+quinoa+broccoli+avocado",
-     "name": "Turkey breast with quinoa and broccoli",
+     "name": "Turkey and quinoa bowl with broccoli and avocado",
      "score": 0.9188,
      "foods": [
       "Turkey breast, roasted",
@@ -16954,7 +16954,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.9121,
      "foods": [
       "Cod, baked",
@@ -17067,7 +17067,7 @@
    "top": [
     {
      "key": "cod+quinoa+broccoli+olive-oil",
-     "name": "Cod with quinoa and broccoli",
+     "name": "Cod and quinoa bowl with broccoli",
      "score": 0.9061,
      "foods": [
       "Cod, baked",
@@ -17126,7 +17126,7 @@
    "top": [
     {
      "key": "universe:greek-yogurt-plain-whole-milk+universe:pita-bread+universe:blueberries+universe:yogurt-plain-whole-milk",
-     "name": "Greek yogurt with blueberries and pita bread",
+     "name": "Greek yogurt and yogurt with blueberries",
      "score": 10.8545,
      "foods": [
       "Greek yogurt, plain whole milk",
@@ -17447,7 +17447,7 @@
     },
     {
      "key": "universe:chicken-thigh-with-skin-roasted+universe:multigrain-bread+universe:broccoli-cooked",
-     "name": "Chicken thigh with skin with multigrain bread and broccoli",
+     "name": "Chicken thigh sandwich with broccoli",
      "score": 10.9447,
      "foods": [
       "Chicken thigh with skin, roasted",
@@ -17471,7 +17471,7 @@
    "top": [
     {
      "key": "universe:greek-yogurt-plain-whole-milk+universe:rolled-oats-dry",
-     "name": "Greek yogurt with rolled oats",
+     "name": "Yogurt oatmeal bowl",
      "score": 10.6208,
      "foods": [
       "Greek yogurt, plain whole milk",
@@ -17561,7 +17561,7 @@
     },
     {
      "key": "universe:chicken-thigh-with-skin-roasted+universe:multigrain-bread+universe:broccoli-cooked",
-     "name": "Chicken thigh with skin with multigrain bread and broccoli",
+     "name": "Chicken thigh sandwich with broccoli",
      "score": 10.9447,
      "foods": [
       "Chicken thigh with skin, roasted",
@@ -17585,7 +17585,7 @@
    "top": [
     {
      "key": "universe:egg-hard-boiled+universe:whole-wheat-bread+universe:portobello-mushroom-grilled+universe:egg-scrambled",
-     "name": "Egg with whole wheat bread and portobello mushroom",
+     "name": "Eggs on toast with portobello mushroom",
      "score": 10.8075,
      "foods": [
       "Egg, hard-boiled",
@@ -17602,7 +17602,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:white-bread+universe:portobello-mushroom-grilled+universe:egg-scrambled",
-     "name": "Egg with white bread and portobello mushroom",
+     "name": "Eggs on toast with portobello mushroom",
      "score": 10.7953,
      "foods": [
       "Egg, hard-boiled",
@@ -17619,7 +17619,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:white-bread+universe:strawberries+universe:egg-scrambled",
-     "name": "Egg with white bread and strawberries",
+     "name": "Eggs on toast with strawberries",
      "score": 10.7937,
      "foods": [
       "Egg, hard-boiled",
@@ -17935,7 +17935,7 @@
    "top": [
     {
      "key": "universe:greek-yogurt-plain-whole-milk+universe:oatmeal-cooked+universe:almond-milk-unsweetened",
-     "name": "Greek yogurt with oatmeal and almond milk",
+     "name": "Yogurt oatmeal bowl with almond milk",
      "score": 10.631,
      "foods": [
       "Greek yogurt, plain whole milk",
@@ -17951,7 +17951,7 @@
     },
     {
      "key": "universe:greek-yogurt-plain-whole-milk+universe:rolled-oats-dry",
-     "name": "Greek yogurt with rolled oats",
+     "name": "Yogurt oatmeal bowl",
      "score": 10.6208,
      "foods": [
       "Greek yogurt, plain whole milk",
@@ -17966,7 +17966,7 @@
     },
     {
      "key": "universe:egg-hard-boiled+universe:rolled-oats-dry+universe:apple-with-skin+universe:parmesan-cheese",
-     "name": "Egg with rolled oats and apple",
+     "name": "Eggs with rolled oats and apple",
      "score": 10.5877,
      "foods": [
       "Egg, hard-boiled",
@@ -18258,7 +18258,7 @@
     },
     {
      "key": "universe:pulled-pork+universe:sweet-potato-baked+universe:napa-cabbage-cooked+universe:olive-oil",
-     "name": "Pulled pork with sweet potato and napa cabbage",
+     "name": "Pulled pork with sweet potato and Napa cabbage",
      "score": 10.9412,
      "foods": [
       "Pulled pork",

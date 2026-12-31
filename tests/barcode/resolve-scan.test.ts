@@ -90,12 +90,17 @@ describe("resolveScan", () => {
 
 describe("offline, a shorter form of a saved code", () => {
   const offline = vi.fn(async () => { throw new TypeError("offline"); });
+  const scan = (typed: string) => resolveScan(bindAccount(A), typed, undefined, undefined, { fetchImpl: offline as never });
 
   it.each([["13-digit", GTIN.slice(1), GTIN], ["12-digit", "036000291452", "00036000291452"]])(
-    "does not answer the %s form from the saved scan", async (_n, typed, saved) => {
+    "answers the %s form from the saved scan", async (_n, typed, saved) => {
       await run(vi.fn(async () => Response.json({ ...RESOLVED, gtin14: saved })));
-      const out = await resolveScan(bindAccount(A), typed, undefined, undefined, { fetchImpl: offline as never });
-      expect(out).toEqual({ kind: "offline" });
-      expect(scanCache.readPendingScans().map((r) => r.gtin14)).toEqual([typed]);
+      expect(await scan(typed)).toMatchObject({ kind: "resolved", response: { gtin14: saved, cached: true, match: { revisionId: 70 } } });
+      expect(scanCache.readPendingScans()).toEqual([]);
     });
+
+  it("waits for a code nobody scanned under its 14 digits, once", async () => {
+    for (const typed of ["036000291452", "0036000291452", "00036000291452"]) expect(await scan(typed)).toEqual({ kind: "offline" });
+    expect(scanCache.readPendingScans().map((r) => r.gtin14)).toEqual(["00036000291452"]);
+  });
 });

@@ -6,7 +6,7 @@ import { bindAccount } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { deriveTargetRevision } from "@/lib/profile/derive";
 import { defaultStore } from "@/lib/store";
-import { keepRunDraft, readRunDraft, type RunDraft } from "@/lib/training/device-prefs";
+import { keepRunDraft, readRunDraft, rememberTrainingPrefs, type RunDraft } from "@/lib/training/device-prefs";
 import { makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier } from "@/lib/training/endurance-plan";
 import { dayText } from "@/lib/training/figures";
 import { generateProgram, readProgram, saveProgram, swapExercise } from "@/lib/training/strength-program";
@@ -40,8 +40,8 @@ describe("rides, endurance plan and strength program launch", () => {
       details: { title: "Easy ride", distanceM: 12500, rpe: 6 } });
     expect(entries[0].session.pauses).toMatchObject([{ endedAt: expect.any(String) }]);
     expect(db.sessions(USER_ID)).toMatchObject([{ kind: "ride", status: "finished" }]);
-    await tap(/Easy ride.*Ride, /); await button("Correct details");
-    expect(["Active time", "Paused", "Distance", "Effort"].map(recorded)).toEqual(["30 min", "5 min", "12.5 km", "6 of 10"]);
+    await tap(/Easy ride.*Ride, .* 12\.5 km · 25 km\/h$/); await button("Correct details");
+    expect(["Active time", "Paused", "Distance", "Average speed", "Effort"].map(recorded)).toEqual(["30 min", "5 min", "12.5 km", "25 km/h", "6 of 10"]);
     await tap("Correct details"); expect(inputVal(DIST)).toBe("12.5"); type(DIST, "13"); await tap("Save details");
     await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ modality: "endurance", distance_m: 13000 }]));
     expect([(await live()).details.distanceM, readEndurancePlan(h, "ride")]).toEqual([13000, plan]);
@@ -93,6 +93,17 @@ describe("rides, endurance plan and strength program launch", () => {
     await tap("Save ride");
     await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ modality: "endurance", distance_m: 16093.44, rpe: 5 }]));
     expect(db.sessions(USER_ID)).toMatchObject([{ kind: "ride", status: "finished" }]); await button(/^Ride/);
+  });
+  it("shows the pace of a run in its review and in the list, also on a phone that has only the account's row, and none without a distance", async () => {
+    const logRun = async (km: string, minutes: string, seconds: string) => {
+      await tap("Log run"); await tap("km"); if (km) type(DIST, km); type("Minutes", minutes); type("Seconds", seconds); await tap("Save run"); await button("Log run");
+    };
+    await openLane3Train(); await logRun("50", "27", "30"); await waitFor(() => expect(db.workouts(USER_ID)).toHaveLength(1));
+    await tap(/^Run.* 50 km$/); await button("Correct details"); expect(recorded("Distance")).toBe("50 km"); expect(screen.queryByText("Average pace")).toBeNull(); // A slip: nobody runs that fast.
+    await tap("Correct details"); type(DIST, "5"); await tap("Save details"); await waitFor(() => expect(recorded("Average pace")).toBe("5:30 per km"));
+    await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ distance_m: 5000 }]));
+    await reopenLane3("tablet"); rememberTrainingPrefs(h, { distanceUnit: "km" }); await button(/^Run.* 5 km · 5:30 per km$/);
+    await logRun("", "30", "0"); await button(/^Run((?!km).)*$/);
   });
   it("keeps future paces, date changes and the ride plan through a logged run outlier and a cold start", async () => {
     await openLane3Train(); const plan = makeEndurancePlan("2027-03-08", "run", 360);
