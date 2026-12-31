@@ -96,6 +96,8 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   member("Community circles you joined", "circle_members", "circle:circles(name), joined_at", "circle_id", "public_profile_id"),
   member("Clubs you joined", "club_members", "club:clubs(name), role, joined_at", "club_id", "profile_id"),
   member("Clubs you started", "clubs", "name, description, focus, is_active, created_at", "id", "creator_profile_id"),
+  member("Club events you planned", "club_events", "club:clubs(name), title, place, note, starts_at, time_zone, cancelled_at, created_at", "id", "created_by"),
+  member("Club events you go to", "club_event_guests", "event:club_events(title, starts_at, time_zone), joined_at", "event_id", "profile_id"),
   member("Challenges you joined", "challenge_participants", "challenge:challenges(title), joined_at", "challenge_id", "profile_id"),
   member("Challenges you started", "challenges", "title, summary, metric_kind, starts_on, ends_on, created_at", "id", "created_by"),
   member("Community reports you sent", "moderation_reports", "target_kind, reason, detail, status, created_at", "created_at,id", "reporter_profile_id"),
