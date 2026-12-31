@@ -9,7 +9,7 @@ import { planSlots, plansOn, runSlots, type Plans, type PlanSlot } from "@/lib/t
 import type { DayGuide } from "@/lib/training/program-library";
 import { LOAD_STEP, progressionHint, repRange } from "@/lib/training/progression";
 import type { LiftedExercise, SessionKind } from "@/lib/training/schema";
-import { exerciseKey } from "@/lib/training/shared";
+import { countSets, exerciseKey } from "@/lib/training/shared";
 import type { Trained } from "@/lib/training/trained";
 import { dayStep } from "@/lib/training/week-plan";
 
@@ -75,7 +75,7 @@ export function dayCard(c: Calendar, date: string): DayCard {
   if (!did) return { date, state: "rest", kind: null, title: emptyTitle(c, date), mark: null, minutes: null, line: null, note: null, moves: [], sets: null, sessionId: null };
   const others = here.filter((s) => s !== did).map(nameOf), plan = plans.find((p) => p.done === did), title = plan?.name ?? nameOf(did), kind = plan?.kind ?? did.kind;
   return { date, state: "done", kind, title, mark: markOf(c, title, kind), minutes: did.minutes === null ? null : Math.round(did.minutes), sessionId: did.logged ? null : did.id,
-    line: did.distanceM === null ? null : distanceText(did.distanceM, c.distanceUnit), sets: did.lifts && did.kind === "lift" ? did.lifts.reduce((n, x) => n + x.sets.length, 0) : null,
+    line: did.distanceM === null ? null : distanceText(did.distanceM, c.distanceUnit), sets: did.lifts && did.kind === "lift" ? countSets(did.lifts) : null,
     note: [did.date !== date && `Done on ${short(did.date)}`, did.logged, did.logged && kind === "lift" && "The exercises were not recorded", others.length > 0 && `Also ${others.join(", ")}`,
       open.length > 0 && `${open.map((p) => p.name).join(", ")} was planned`].filter(Boolean).join(". ") || null,
     moves: (did.lifts ?? []).map((x) => ({ exercise: x.exercise, ...figure(lifted(x)) })) };
@@ -117,7 +117,7 @@ export function liftPath(c: Pick<Calendar, "program" | "slots" | "trained" | "to
     if (done || date < c.today) return { ...base, ...(was ? lifted(was, base.goal?.sets) : { load: null, unit: null, reps: [], did: done?.lifts ? "Skipped" : null }) };
     if (first) {
       const hint = prior && last && progressionHint({ sessionId: last.id, startedAt: last.startedAt, sets: prior.sets }, guide);
-      if (hint) next = figure(hint); first = false;
+      if (hint?.load && hint.load > 0) next = figure(hint); first = false;
     } else if (week === 3 && guide.mode === "lift" && c.program?.equipment !== "bodyweight" && next.load !== null && next.unit !== null) next = { load: next.load + LOAD_STEP[next.unit], unit: next.unit };
     return { ...base, ...next, reps: [], did: null };
   });
