@@ -19,7 +19,7 @@ type Props = {
   messages: readonly ChatMessage[]; actions?: readonly ChatAction[]; contentVersion: unknown;
   children?: ReactNode; hasOlder?: boolean; loadingOlder?: boolean; onLoadOlder?: () => void;
   onUndo?: (entry: ChatAction) => void; onRetryAction?: (actionId: string) => void;
-  onAnswerAction?: (actionId: string, confirm: boolean) => void;
+  onAnswerAction?: (actionId: string, confirm: boolean, named?: readonly string[]) => void;
   historyError?: string | null; onRetryHistory?: () => void; renderExtras?: (message: ChatMessage) => ReactNode;
 };
 function useReplyAnnouncement(messages: readonly ChatMessage[]): string {
@@ -60,7 +60,7 @@ const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
       canUndo={e.token !== undefined || e.serverUndoable === true}
       busy={isCoachActionApplying(e.action.actionId) || e.status === "undoing"}
       onUndo={() => onUndo?.(e)} onRetry={e.closed ? undefined : () => onRetryAction?.(e.action.actionId)}
-      onConfirm={() => onAnswerAction?.(e.action.actionId, true)}
+      onConfirm={(named) => onAnswerAction?.(e.action.actionId, true, named)}
       onDismiss={() => onAnswerAction?.(e.action.actionId, false)} />
   );
   useImperativeHandle(ref, () => ({

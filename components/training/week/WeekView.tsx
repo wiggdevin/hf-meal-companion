@@ -37,7 +37,7 @@ export function WeekStrip({ days, today, selected, onSelect, small = false }: {
     })}</ol>;
 }
 
-/** One day as a card: what it asks for, or what was done. A run or a ride has no picture. The one button of the day goes in as `children`. */
+/** One day as a card: what it asks for, or what was done. A run or a ride has no picture. The buttons of the day go in as `children`. */
 export function WorkoutCard({ day, today, next, away: hidden = false, children }: {
   day: DayCard; today: string; next?: string | null; /** Beside the frame, where nobody sees it. */ away?: boolean; children?: ReactNode;
 }) {
@@ -54,7 +54,7 @@ export function WorkoutCard({ day, today, next, away: hidden = false, children }
         {day.note && <p className="m-0 text-caption">{day.note}</p>}</div>
       {children}</div></article>;
 }
-export type DayAction = { label: string; main: boolean; onPress: () => void };
+export type DayAction = { label: string; main: boolean; onPress: () => void; /** For a run or a ride that is over already. */ onLog?: () => void };
 /** The days in one frame. A swipe chooses a day, and a day chosen elsewhere slides in. */
 export function DayDeck({ days, today, selected, onSelect, next, action, mainRef }: {
   days: readonly DayCard[]; today: string; selected: string; onSelect: (date: string) => void; next: string | null; action: (day: DayCard) => DayAction | null; mainRef: Ref<HTMLButtonElement>;
@@ -80,7 +80,8 @@ export function DayDeck({ days, today, selected, onSelect, next, action, mainRef
   return <div ref={deck} className="week-deck" data-edge={at === 0 ? "first" : at === days.length - 1 ? "last" : undefined} onScroll={settle} onPointerDown={grab} onWheel={grab}>{days.map((day, i) => {
     const on = i === at, act = action(day);
     return <WorkoutCard key={day.date} day={day} today={today} next={next} away={!on}>
-      {act && <Button ref={on ? mainRef : undefined} variant={act.main ? "primary" : "secondary"} size="lg" block onClick={act.onPress}>{act.label}</Button>}</WorkoutCard>;
+      {act && <div className="flex gap-2"><Button ref={on ? mainRef : undefined} variant={act.main ? "primary" : "secondary"} size="lg" block onClick={act.onPress}>{act.label}</Button>
+        {act.onLog && <Button size="lg" onClick={act.onLog}>Log it</Button>}</div>}</WorkoutCard>;
   })}</div>;
 }
 

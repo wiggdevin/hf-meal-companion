@@ -66,6 +66,11 @@ describe("one account on several phones", () => {
     put(null, null); await sync(); expect(stored()).toEqual([[A, 3, null, null]]); phone("two"); await sync(); expect(held()).toEqual([null, null]);
     phone("three"); await sync(); expect([held(), rows[0].rev]).toEqual([[null, null], 3]);
   });
+  it("brings the workouts that were moved in a week made by hand, also when the account had the week without them", async () => {
+    const swapped = { ...HAND, moves: [{ from: "2027-03-01", to: "2027-03-02" }] };
+    put(null, swapped); await sync(); expect(stored()).toEqual([[A, 1, null, swapped]]); phone("two"); await sync(); expect(held()).toEqual([null, swapped]);
+    rows = [{ ...rows[0], week: HAND }]; await sync(); expect(stored()).toEqual([[A, 2, null, swapped]]); phone("one"); await sync(); expect([held(), kept(), rows[0].rev]).toEqual([[null, swapped], [], 2]);
+  });
   it("does not take an empty phone for a removed plan", async () => {
     put(MARCH, MARCH_WEEK); await sync(); localStorage.clear(); await sync(); expect([held(), rows[0].rev]).toEqual([[MARCH, MARCH_WEEK], 1]);
   });
