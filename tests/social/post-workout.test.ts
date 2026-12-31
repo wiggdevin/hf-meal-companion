@@ -22,6 +22,7 @@ vi.mock("@/lib/social/moderation", async () => ({
 import { GET as FEED } from "@/app/api/social/feed/route";
 import { GET, PATCH } from "@/app/api/social/posts/[id]/route";
 import { POST } from "@/app/api/social/posts/route";
+import { EXPORT_TABLES } from "@/lib/server/export-tables";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 
 type Posted = { id: string; workout?: SharedWorkout };
@@ -90,6 +91,10 @@ describe("a workout in a post", () => {
     const found = async (q: string) => (await (await FEED(req(`http://localhost/api/social/feed?q=${q}`))).json() as { items: { caption: string }[] }).items.map((p) => p.caption);
     expect(await found("copenhagen")).toEqual(["Try this with me"]);
     expect(await found("deadlift")).toEqual([]);
+  });
+
+  it("is in the download of all data", () => {
+    expect(EXPORT_TABLES.find((t) => t.table === "posts")!.cols.split(", ")).toContain("workout");
   });
 
   it("is absent on a post without one", async () => {
