@@ -4,7 +4,7 @@ import { accountKey, currentAccountOrNull } from "@/lib/device/account";
 
 export const DRAFT_NAME_PREFIX = "draft:";
 export const DRAFT_MAX_BYTES = 65_536;
-export const DUPLICATE_NO_DRAFT = "You just sent this. If you saved it, it is on Today.";
+export const DUPLICATE_NO_DRAFT = "You just sent this. Try again in a moment.";
 export type DraftStore = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 export type StoredDraft = { draft: ProposeResponse; savedAt: string; inputKey?: string };
 

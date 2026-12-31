@@ -76,8 +76,8 @@ async function settledWithin(upload: Promise<string | null> | null | undefined):
 function useCaptureFlow(initialMode: CaptureMethod | "confirm", initialDraft: ProposeResponse | undefined, at?: Date, slot?: SlotId) {
   const method = initialMode === "confirm" ? "text" : initialMode;
   const [draft, setDraft] = useState<ProposeResponse | null>(initialMode === "confirm" ? (initialDraft ?? EMPTY_DRAFT("text")) : null);
-  const [ui, setUi] = useState<{ message: string | null; busy: boolean; step: TimingStep; saving: boolean }>({ message: null, busy: false, step: "propose", saving: false });
-  const runRef = useRef<TimingRun | null>(null);
+  const [ui, setUi] = useState<{ message: string | null; again: (() => void) | null; busy: boolean; step: TimingStep; saving: boolean }>({ message: null, again: null, busy: false, step: "propose", saving: false });
+  const runRef = useRef<TimingRun | null>(null), sending = useRef(false);
   const photoRef = useRef<{ times: PhotoTimes; thumbnail: Promise<string | null> | null } | null>(null);
   const [when] = useState(() => ({
     localDate: new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(at ?? new Date()),
@@ -100,14 +100,18 @@ function useCaptureFlow(initialMode: CaptureMethod | "confirm", initialDraft: Pr
     return times ? photoEatenAt(times, { localDate: when.localDate, tz: when.tz, now: new Date() })?.at ?? null : null;
   };
 
-  async function run(work: Promise<CaptureOutcome>, inputKey: Promise<string | null>) {
-    setUi((u) => ({ ...u, busy: true }));
+  async function run(send: (again?: string) => Promise<CaptureOutcome>, inputKey: Promise<string | null>, again?: string): Promise<void> {
+    if (sending.current) return;
+    sending.current = true; setUi((u) => ({ ...u, busy: true, message: null, again: null }));
     try {
-      const outcome = await work, key = await inputKey;
+      const outcome = await send(again), key = await inputKey;
       if (outcome.kind === "draft") {
         mark(method, "confirm-shown", outcome.run); runRef.current = outcome.run ?? null;
         const saved = saveDraft(outcome.draft, undefined, undefined, key ?? undefined);
         setDraft(outcome.draft); setUi((u) => ({ ...u, message: draftSaveWarning(saved) }));
+      } else if (outcome.kind === "duplicate" && outcome.entryId) {
+        const { message, entryId } = outcome;
+        setUi((u) => ({ ...u, message, again: () => void run(send, inputKey, entryId) }));
       } else if (outcome.kind === "duplicate") {
         const held = draftForInput(key);
         if (held !== null) { setDraft(held); setUi((u) => ({ ...u, message: outcome.message })); }
@@ -116,7 +120,7 @@ function useCaptureFlow(initialMode: CaptureMethod | "confirm", initialDraft: Pr
         if (outcome.kind === "empty") setDraft(EMPTY_DRAFT(method));
         setUi((u) => ({ ...u, message: outcome.message }));
       }
-    } finally { setUi((u) => ({ ...u, busy: false })); }
+    } finally { sending.current = false; setUi((u) => ({ ...u, busy: false })); }
   }
 
   async function save(edits: DraftEdits, saveLabelAsFood: boolean, onLogged: (id: string) => void, details?: CaptureDetails): Promise<SaveResult | void> {
@@ -142,7 +146,8 @@ function useCaptureFlow(initialMode: CaptureMethod | "confirm", initialDraft: Pr
     return saved;
   }
 
-  return { draft, ...ui, setStep, when, slotNow, run, save, photoTaken, photoAt, discard: () => discardRun(method, runRef.current ?? undefined) };
+  const dropAgain = () => setUi((u) => u.again ? { ...u, message: null, again: null } : u);
+  return { draft, ...ui, setStep, dropAgain, when, slotNow, run, save, photoTaken, photoAt, discard: () => discardRun(method, runRef.current ?? undefined) };
 }
 
 export default function CaptureSheet({ open, initialMode, initialDraft, projection, onClose, onLogged, onOpenSearch, at, slot }: CaptureSheetProps): React.JSX.Element | null {
@@ -174,7 +179,7 @@ export default function CaptureSheet({ open, initialMode, initialDraft, projecti
   }
 
   const mode = initialMode as CaptureMethod;
-  const ctx = () => ({ ...flow.when, slot: flow.slotNow(), onStep: flow.setStep });
+  const ctx = (again?: string) => ({ ...flow.when, slot: flow.slotNow(), onStep: flow.setStep, again });
   return (
     <Sheet title={CAPTURE_LABELS[mode]} subtitle={SUBTITLE[mode]} onClose={() => { discardRun(mode); onClose(); }}>
       <div className="flex flex-col gap-4 px-1 pb-4">
@@ -184,20 +189,21 @@ export default function CaptureSheet({ open, initialMode, initialDraft, projecti
             <Button variant="primary" size="lg" block onClick={onOpenSearch}>Search your foods</Button>
           </div>
         ) : mode === "text" ? (
-          <TextCapture text={text} onChangeText={setText} busy={flow.busy}
-            onSubmit={() => void flow.run(captureText(text, ctx()), captureInputKey({ method: "text", text }))} />
+          <TextCapture text={text} onChangeText={(next) => { setText(next); flow.dropAgain(); }} busy={flow.busy}
+            onSubmit={() => void flow.run((again) => captureText(text, ctx(again)), captureInputKey({ method: "text", text }))} />
         ) : mode === "voice" ? (
-          <VoiceCapture busy={flow.busy} onReady={(clip) => void flow.run(captureMedia("voice", clip, ctx()), captureInputKey({ method: "voice", blob: clip }))} />
+          <VoiceCapture busy={flow.busy} onReady={(clip) => void flow.run((again) => captureMedia("voice", clip, ctx(again)), captureInputKey({ method: "voice", blob: clip }))} />
         ) : <>
           <PhotoCapture busy={flow.busy} withThumbnail={mode === "photo"} label={mode === "label" ? "Scan the label" : "Photograph the plate"}
             onReady={(photo, meta) => {
               flow.photoTaken(mode as MediaMethod, meta);
-              void flow.run(captureMedia(mode as MediaMethod, photo, ctx()), captureInputKey({ method: mode, blob: photo }));
+              void flow.run((again) => captureMedia(mode as MediaMethod, photo, ctx(again)), captureInputKey({ method: mode, blob: photo }));
             }} />
           <PhotoPrivacyNotice />
         </>}
         <WorkingLine active={flow.busy} step={flow.step} method={mode} />
         {flow.message !== null && <p role="status" className={MUTED_STATUS}>{flow.message}</p>}
+        {flow.again && <Button size="lg" block onClick={flow.again}>I had it again</Button>}
       </div>
     </Sheet>
   );

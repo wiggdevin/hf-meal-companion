@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { saveDraft } from "@/lib/capture/drafts";
 import type { ProposeResponse } from "@/lib/capture/types";
 import { TEST_USER } from "@/tests/helpers/account";
 import { captureProposal } from "@/tests/coach/editors/fixtures";
@@ -24,6 +25,49 @@ const MATCHED: ProposeResponse = { ...EMPTY, items: [{ seq: 1, label: "Banana, r
 
 beforeEach(() => { unbindAccount(); bindAccount(TEST_USER); capture.commit.mockReset().mockResolvedValue({ status: "queued" }); });
 afterEach(() => { cleanup(); unbindAccount(); });
+
+describe("a meal that was typed again", () => {
+  const E1 = "99999999-9999-4999-8999-999999999999";
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const sent = (fetchFn: ReturnType<typeof vi.fn>) => fetchFn.mock.calls.map(([, init]) => { const { text, again } = JSON.parse(String((init as RequestInit).body)); return [text, again]; });
+  const type = async (text: string) => {
+    fireEvent.change(screen.getByLabelText("What you ate"), { target: { value: text } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check it" })); });
+  };
+  const again = () => screen.queryByRole("button", { name: "I had it again" });
+  afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
+
+  it("says that it is logged, and one tap opens a new draft that saves as a new entry", async () => {
+    // The first draft is still on this phone, as after a lost answer: its save would only repeat the first meal.
+    saveDraft({ ...MATCHED, draftId: "old" }, undefined, undefined, "text:two eggs");
+    let answer!: (r: Response) => void;
+    const fetchFn = vi.fn().mockResolvedValueOnce(json(409, { error: "duplicate_request", message: "", aiCallId: null, entryId: E1 }))
+      .mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    vi.stubGlobal("fetch", fetchFn);
+    render(<CaptureSheet open initialMode="text" slot="meal-2" onClose={noop} onLogged={noop} onOpenSearch={noop} />);
+    await type("two eggs");
+    expect(screen.getByText("You logged this a few minutes ago.")).toBeTruthy();
+    const tap = again()!;
+    await act(async () => { fireEvent.click(tap); fireEvent.click(tap); });
+    expect([again(), sent(fetchFn)]).toEqual([null, [["two eggs", undefined], ["two eggs", E1]]]);
+    await act(async () => { answer(json(200, { ...MATCHED, method: "text", draftId: "new" })); });
+    await act(async () => { fireEvent.click(screen.getAllByRole("button").find((b) => /^(Log it|Save \d)/.test(b.textContent ?? ""))!); });
+    const [draft, , ctx] = capture.commit.mock.calls[0] as [ProposeResponse, unknown, { entryId: string }];
+    expect([capture.commit.mock.calls.length, draft.draftId, ctx.entryId === E1]).toEqual([1, "new", false]);
+  });
+  it("takes the offer away when the words change, and asks to wait while the first one still runs", async () => {
+    const fetchFn = vi.fn().mockResolvedValueOnce(json(409, { error: "duplicate_request", message: "", aiCallId: null, entryId: E1 }))
+      .mockResolvedValueOnce(json(409, { error: "duplicate_request", message: "", aiCallId: null }));
+    vi.stubGlobal("fetch", fetchFn);
+    render(<CaptureSheet open initialMode="text" slot="meal-2" onClose={noop} onLogged={noop} onOpenSearch={noop} />);
+    await type("two eggs");
+    expect(again()).toBeTruthy();
+    await type("three eggs");
+    expect(sent(fetchFn)).toEqual([["two eggs", undefined], ["three eggs", undefined]]);
+    expect([again(), screen.queryByText("You logged this a few minutes ago.")]).toEqual([null, null]);
+    expect(screen.getByText("You just sent this. Try again in a moment.")).toBeTruthy();
+  });
+});
 
 describe("CaptureSheet and CaptureConfirm UI", () => {
   it("commits past-day time/slot and edited time/name, and shows privacy notice only for cameras", async () => {
