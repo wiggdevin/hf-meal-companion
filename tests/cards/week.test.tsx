@@ -37,14 +37,14 @@ describe("Week stat cards, WeekGrid, and TodayDayStrip", () => {
         "stats.proteinHitRate && weekHasLoggedPastDay", "stats.calories && weekHasLoggedPastDay"]);
   });
   it("renders week cells, strip around today, and all done, partially done, missed, not due yet statuses", () => {
-    has(html(<WeekGrid days={WEEK.map((d) => day(d, { eaten: d === "2026-09-08" }))} today={TODAY} />), WEEK);
+    has(html(<WeekGrid days={WEEK.map((d) => day(d, { eaten: d === "2026-09-08" }))} stored={{}} today={TODAY} />), WEEK);
     has(html(<TodayDayStrip date={TODAY} today={TODAY} store={loadStore()} onSelect={noop} />), ["10"], ["NaN"]);
     const week = [
-      day("2026-09-07", { eaten: true }), { ...day("2026-09-08"), extras: [{ id: "x" }] as never },
+      { ...day("2026-09-07"), slots: ["meal-1", "meal-2", "meal-3"].map((id) => slot(id as ResolvedSlot["slot"], "08:00", true)) }, { ...day("2026-09-08"), extras: [{ id: "x" }] as never },
       { ...day("2026-09-09", { eaten: true }), slots: day("2026-09-09", { eaten: true }).slots.map((s) => ({ ...s, eaten: false })) },
       day("2026-09-12"),
     ];
-    has(html(<WeekGrid days={week} today={TODAY} />),
+    has(html(<WeekGrid days={week} stored={{}} today={TODAY} />),
       ["7 Sep, all done", "8 Sep, partially done", "9 Sep, missed", "12 Sep, not due yet", "var(--color-alert)", "rgba(0,0,0,0.12)"]);
   });
   it.each(["tests/week/week-grid.test.tsx", "components/TodayDayStrip.test.tsx"])(

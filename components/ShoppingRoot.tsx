@@ -11,7 +11,7 @@ import Notice from "@/components/ui/Notice";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import { AccountChanged, AccountNotBound, accountHandle, assertCurrent, currentAccountOrNull, onAccountGone, onAccountReady,
   type AccountHandle } from "@/lib/device/account";
-import { addManualShoppingLine, confirmPantryForLine, createShoppingPeriod, deleteShoppingLine, getShoppingPeriod,
+import { addManualShoppingLine, addTypedPantry, confirmPantryForLine, createShoppingPeriod, deleteShoppingLine, getShoppingPeriod,
   listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow, reconfirmPantryItem,
   removePantryItem, shoppingGone, ShoppingRequestFailed, ShoppingStaleRevision, updatePantryGrams,
   type ShoppingSnapshot } from "@/lib/shopping-client";
@@ -576,7 +576,12 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       lines, (line) => inTurn(line, accountHandle(), deleteLine).then(() => line.id),
       (ok, cur) => { const gone = new Set(ok); return cur.filter((r) => !gone.has(r.id)); }, "Items removed"),
   };
+  const putStock = (items: PantryItem[]) => setPantry((cur) => [...cur.filter((r) => !items.some((i) => i.id === r.id)), ...items]);
   const kitchen = {
+    onAdd: async (typed: string[]) => {
+      const { failed } = await runMutation(() => addTypedPantry(typed), ({ items }) => putStock(items), stale("Kitchen saved"));
+      if (failed.length) throw new Error(failed.map((f) => `${f.name}: ${f.message}`).join(" "));
+    },
     onRemove: async (item: PantryItem) => {
       await runMutation(() => removePantryItem(item), () => setPantry((cur) => withoutId(cur, item.id)), stale("Removed"));
     },
@@ -587,7 +592,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       await runMutation(() => updatePantryGrams(item, grams), updatePantryRow,
         "Amount saved. The latest pantry could not refresh yet.", "Changed on another device. The latest amount loaded; try again.");
     },
-    onPhoto: (items: PantryItem[]) => setPantry((cur) => [...cur.filter((r) => !items.some((i) => i.id === r.id)), ...items]),
+    onPhoto: putStock,
   };
   const retryAction = { label: "Retry", onClick: () => { void update().catch((c) => setError(errText(c, "Shopping could not refresh."))); } };
   const { period } = snapshot, base = newShoppingDraft(), today = base.startDate;

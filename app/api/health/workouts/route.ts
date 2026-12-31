@@ -1,4 +1,4 @@
-/** GET/POST /api/health/workouts — lists workouts in a <=92-day window or logs a manual workout. */
+/** GET/POST /api/health/workouts — lists workouts in a <=92-day window, with the training session behind each, or logs a manual workout. */
 import { workoutCreateSchema } from "@/lib/health/workouts";
 import { requireUser } from "@/lib/server/auth";
 import { readJson } from "@/lib/server/http";
