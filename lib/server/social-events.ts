@@ -43,6 +43,12 @@ export async function eventViews(admin: SupabaseClient, viewer: EventReader, row
   });
 }
 
+async function stay(admin: SupabaseClient, events: readonly { id: string }[], guest: string, failed: string): Promise<void> {
+  for (const ids of chunk(events.map((e) => e.id), IN_CHUNK_SIZE)) {
+    await mustOk(soc(admin, "club_event_guests").delete().in("event_id", ids).eq("profile_id", guest), failed);
+  }
+}
+
 /** The next events of a club, the first one first. */
 export async function eventsOf(admin: SupabaseClient, viewer: EventReader, club: { id: string; creator_profile_id: string }, now = Date.now()): Promise<ClubEventView[]> {
   const rows = (await mustData(soc(admin, "club_events").select(EVENT_COLS).eq("club_id", club.id).gte("starts_at", new Date(now - STAYS_MS).toISOString())
@@ -50,13 +56,16 @@ export async function eventsOf(admin: SupabaseClient, viewer: EventReader, club:
   return eventViews(admin, viewer, rows, club.creator_profile_id);
 }
 
+/** Takes a guest off everything that this host planned. */
+export async function partEvents(admin: SupabaseClient, host: string, guest: string, failed: string): Promise<void> {
+  const rows = await socAll<{ id: string }>(admin, "club_events", (q) => q.select("id").eq("created_by", host).order("id"), failed);
+  await stay(admin, rows, guest, failed);
+}
 /** For someone who leaves the club: they go to none of its events, and what they planned is off. */
 export async function leaveEvents(admin: SupabaseClient, profileId: string, clubId: string, now = new Date()): Promise<void> {
   const failed = "Could not clean up the events of this club.";
   const rows = await socAll<{ id: string }>(admin, "club_events", (q) => q.select("id").eq("club_id", clubId).order("id"), failed);
-  for (const ids of chunk(rows.map((e) => e.id), IN_CHUNK_SIZE)) {
-    await mustOk(soc(admin, "club_event_guests").delete().in("event_id", ids).eq("profile_id", profileId), failed);
-  }
+  await stay(admin, rows, profileId, failed);
   await mustOk(soc(admin, "club_events").update({ cancelled_at: now.toISOString() }).eq("club_id", clubId).eq("created_by", profileId)
     .is("cancelled_at", null).gte("starts_at", now.toISOString()), failed);
 }

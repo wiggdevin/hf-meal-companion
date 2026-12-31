@@ -21,7 +21,7 @@ const EMPTY = { title: "", at: "", place: "", note: "" };
 
 /** What a club plans: who is in the club sees where and when, and says that they go. */
 export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, onCreate, onGo, onCancel }: {
-  clubId: string; events: readonly ClubEventView[]; busy: boolean; error: string | null; onErrorSeen: () => void;
+  clubId: string; events: readonly ClubEventView[] | null; busy: boolean; error: string | null; onErrorSeen: () => void;
   onCreate: (input: ClubEventInput) => Promise<boolean>; onGo: (id: string, going: boolean) => void; onCancel: (id: string) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false), [draft, setDraft] = useState(EMPTY), [saving, setSaving] = useState(false);
@@ -44,8 +44,9 @@ export default function ClubEvents({ clubId, events, busy, error, onErrorSeen, o
   return (
     <CardFrame as="section" title="Events" aria-label="Events" id={`club-events-${clubId}`}>
       <div ref={list} tabIndex={-1} className="mt-2 flex flex-col gap-3 outline-none">
-        {events.length === 0 && <p className="m-0 text-caption text-graphite">Nothing is planned yet.</p>}
-        {events.length > 0 && <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {!events && <p className="m-0 text-caption text-graphite">The events could not be loaded right now. Open the club again later.</p>}
+        {events?.length === 0 && <p className="m-0 text-caption text-graphite">Nothing is planned yet.</p>}
+        {events && events.length > 0 && <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {events.map((e) => (
             <li key={e.id} className="flex flex-col gap-1">
               <div className="flex items-start justify-between gap-2">

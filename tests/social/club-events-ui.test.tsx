@@ -47,6 +47,16 @@ it("lets a member go, shows who else goes, and lets them drop out", async () => 
   expect(bodies).toEqual([{ action: "join_event", eventId: "e-1" }, { action: "leave_event", eventId: "e-1" }]);
 });
 
+it("reads the club again when a change was not answered, because the others may see the name by now", async () => {
+  const onDoubt = vi.fn();
+  mockSocialFetch({ clubsPost: failed });
+  render(<ClubPage slug="s" club={makeClub({ joined: true, challenges: [], events: [RUN] })} members={[]} viewerHandle="me" onBack={vi.fn()} onChange={vi.fn()}
+    onMembership={vi.fn()} onDoubt={onDoubt} onOpenPerson={vi.fn()} onReport={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "I'll go: Easy run" }));
+  expect(await within(section()).findByText("Community is not available right now.")).toBeTruthy();
+  expect(onDoubt).toHaveBeenCalledTimes(1);
+});
+
 it("asks before it calls an event off, and then says so", async () => {
   const mine = { ...RUN, mine: true, going: true, canCancel: true };
   const bodies = open([mine], [failed, () => Response.json({ event: { ...mine, cancelled: true, canCancel: false } })]);
@@ -89,6 +99,12 @@ it("plans an event with the zone of the phone, warns about the place, and keeps 
 it("has no events part for who is not in the club, and says so when nothing is planned", () => {
   open([], [], { joined: false, viewerRole: null, events: undefined });
   expect(screen.queryByRole("region", { name: "Events" })).toBeNull();
+});
+it("says when the events could not be read, and still lets a member plan one", () => {
+  open([], [], { events: null });
+  expect(section().textContent).toContain("The events could not be loaded right now. Open the club again later.");
+  expect(section().textContent).not.toContain("Nothing is planned yet.");
+  expect(screen.getByRole("button", { name: "+ Plan an event" })).toBeTruthy();
 });
 it("says that nothing is planned yet", () => {
   open([]);

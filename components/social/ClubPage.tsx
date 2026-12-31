@@ -12,14 +12,16 @@ import Notice from "@/components/ui/Notice";
 import type { ClubMember, SocialClubView } from "@/lib/social/types";
 
 /** A club that the posts of its members stand under. Until the answer is in, or when the club is gone, it holds the way back only. */
-export default function ClubPage({ slug, club, members, viewerHandle, onBack, onChange, onMembership, onOpenPerson, onReport }: {
+export default function ClubPage({ slug, club, members, viewerHandle, onBack, onChange, onMembership, onDoubt, onOpenPerson, onReport }: {
   slug: string; club: SocialClubView | null; members: readonly ClubMember[]; viewerHandle: string | null; onBack: () => void;
   onChange: (id: string, fn: (c: SocialClubView) => SocialClubView) => void;
   /** Joining or leaving changes what the viewer may see here. */
   onMembership: () => void;
+  /** A change of an event was not answered, so the club is read again. */
+  onDoubt?: () => void;
   onOpenPerson: (handle: string) => void; onReport: (c: SocialClubView) => void;
 }) {
-  const { busyId, error, setError, toggleClub, toggleChallenge, showCount, createChallenge } = useClubActions(onChange), plans = useClubActions(onChange);
+  const { busyId, error, setError, toggleClub, toggleChallenge, showCount, createChallenge } = useClubActions(onChange), plans = useClubActions(onChange, onDoubt);
   const [said, setSaid] = useState<{ tone: "success" | "info"; text: string } | null>(null);
 
   async function invite({ name, slug }: SocialClubView) {
@@ -49,7 +51,7 @@ export default function ClubPage({ slug, club, members, viewerHandle, onBack, on
           onToggleChallenge={(cId, chId, joined) => { void toggleChallenge(cId, chId, joined); }}
           onShowCount={(cId, chId, shown) => { void showCount(cId, chId, shown); }} onCreateChallenge={createChallenge} onReportClub={onReport}
         />
-        {club.joined && club.events && <ClubEvents clubId={club.id} events={club.events} busy={plans.busyId !== null} error={plans.error} onErrorSeen={() => plans.setError(null)}
+        {club.joined && club.events !== undefined && <ClubEvents clubId={club.id} events={club.events} busy={plans.busyId !== null} error={plans.error} onErrorSeen={() => plans.setError(null)}
           onCreate={plans.createEvent} onGo={(id, going) => { void plans.toggleEvent(club.id, id, going); }} onCancel={(id) => plans.cancelEvent(club.id, id)} />}
         {club.joined ? members.length > 0 && (
           <Disclosure title="Members" count={club.memberCount}>

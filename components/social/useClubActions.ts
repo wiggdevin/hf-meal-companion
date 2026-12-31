@@ -3,22 +3,22 @@ import { cancelClubEvent, createClubChallenge, createClubEvent, joinClubChalleng
   type ClubChallengeInput, type ClubEventInput } from "@/components/social/social-client";
 import type { ClubEventView, SocialChallengeView, SocialClubView } from "@/lib/social/types";
 
-const leaveCh = (ch: SocialChallengeView) => ({ ...ch, joined: false, count: undefined, participantCount: Math.max(0, ch.participantCount - 1) });
+const leaveCh = (ch: SocialChallengeView) => ({ ...ch, joined: false, shown: undefined, othersShown: undefined, done: undefined, participantCount: Math.max(0, ch.participantCount - 1) });
 
 /** What a member does with a club, in the list of clubs and on its own page. One thing at a time: `busyId` is the club or challenge that waits.
- *  `patchClub` changes the club where it is shown. */
-export function useClubActions(patchClub: (id: string, fn: (c: SocialClubView) => SocialClubView) => void) {
+ *  `patchClub` changes the club where it is shown. `readAgain` is for a change without an answer, which can be saved all the same. */
+export function useClubActions(patchClub: (id: string, fn: (c: SocialClubView) => SocialClubView) => void, readAgain?: () => void) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function runBusy(id: string, fallback: string, fn: () => Promise<void>): Promise<boolean> {
     if (busyId) return false;
     setBusyId(id); setError(null);
-    try { await fn(); return true; } catch (c) { setError(socialErrMsg(c, fallback)); return false; } finally { setBusyId(null); }
+    try { await fn(); return true; } catch (c) { setError(socialErrMsg(c, fallback)); readAgain?.(); return false; } finally { setBusyId(null); }
   }
 
-  const patchChallenge = (clubId: string, ch: SocialChallengeView) =>
-    patchClub(clubId, (c) => ({ ...c, challenges: c.challenges.map((x) => (x.id === ch.id ? ch : x)) }));
+  const patchChallenge = (clubId: string, id: string, fn: (ch: SocialChallengeView) => SocialChallengeView) =>
+    patchClub(clubId, (c) => ({ ...c, challenges: c.challenges.map((x) => (x.id === id ? fn(x) : x)) }));
 
   const toggleClub = (club: SocialClubView) => runBusy(club.id, "Could not update club membership.", async () => {
     if (!club.joined) { const res = await joinSocialClub(club.id); patchClub(club.id, () => res.club); return; }
@@ -33,15 +33,19 @@ export function useClubActions(patchClub: (id: string, fn: (c: SocialClubView) =
     runBusy(chId, "Could not update challenge.", async () => {
       if (!joined) {
         const res = await joinClubChallenge(chId);
-        patchChallenge(clubId, res.challenge);
+        patchChallenge(clubId, chId, () => res.challenge);
         return;
       }
       await leaveClubChallenge(chId);
-      patchClub(clubId, (c) => ({ ...c, challenges: c.challenges.map((x) => (x.id === chId ? leaveCh(x) : x)) }));
+      patchChallenge(clubId, chId, leaveCh);
     });
 
   const showCount = (clubId: string, chId: string, shown: boolean) =>
-    runBusy(chId, "Could not save that. Try again.", async () => patchChallenge(clubId, (await showChallengeCount(chId, shown)).challenge));
+    runBusy(chId, "Could not save that. Try again.", async () => {
+      const say = (now: boolean | null) => patchChallenge(clubId, chId, (x) => ({ ...x, shown: now }));
+      // Without an answer it can be saved all the same, so the row must not say that nobody sees the count.
+      try { await showChallengeCount(chId, shown); say(shown); } catch (c) { say(null); throw c; }
+    });
 
   const patchEvent = (clubId: string, id: string, fn: (e: ClubEventView) => ClubEventView) =>
     patchClub(clubId, (c) => ({ ...c, events: c.events?.map((e) => (e.id === id ? fn(e) : e)) }));

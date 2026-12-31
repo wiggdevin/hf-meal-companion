@@ -74,13 +74,14 @@ export type SocialChallengeView = {
   participantCount: number; joined: boolean; createdAt: string;
   /** Workouts, active days or kilometres, by `metricKind`. Null = no goal. */
   target: number | null;
-  /** Only on the page of a club, for a challenge that the viewer is in. */
-  count?: ChallengeCount;
+  /** For a challenge that the viewer is in: whether the others in it see the viewer's count, and how many others show theirs. Null on the
+   *  phone only, when a change was not answered: then the count may be seen. */
+  shown?: boolean | null; othersShown?: number;
+  /** What the viewer did, on the page of a club. Null when it could not be read. Absent for a challenge that has not begun or ended long ago. */
+  done?: number | null;
 };
-/** The viewer's own count, whether the others in the challenge see it, and the counts that they show, the highest first. */
-export type ChallengeCount = {
-  done: number; shown: boolean; others: (Pick<SocialProfilePublic, "publicProfileId" | "handle" | "displayName"> & { done: number })[];
-};
+/** What someone else in a challenge did, which they chose to show. */
+export type ChallengeCount = Pick<SocialProfilePublic, "publicProfileId" | "handle" | "displayName"> & { done: number };
 
 export type ClubEventView = {
   id: string; title: string; place: string; note: string;
@@ -97,8 +98,8 @@ export type SocialClubView = {
   id: string; slug: string; name: string; description: string; focus: ClubFocus;
   creatorHandle: string; creatorDisplayName: string; memberCount: number;
   joined: boolean; viewerRole: ClubMemberRole | null; challenges: SocialChallengeView[]; createdAt: string;
-  /** Only on the page of a club, for its members. */
-  events?: ClubEventView[];
+  /** Only on the page of a club, for its members. Null when they could not be read. */
+  events?: ClubEventView[] | null;
 };
 
 /** Someone in a club, as the other members see them. */

@@ -19,6 +19,7 @@ vi.mock("@/lib/server/admin", () => ({ adminClient: () => state.db!.adminClient 
 
 import { POST } from "@/app/api/social/clubs/route";
 import { GET } from "@/app/api/social/feed/route";
+import { POST as ACT } from "@/app/api/social/profiles/[handle]/route";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 
 const ANN = 1, BEN = 2, CAT = 3, DAN = 4;
@@ -31,7 +32,7 @@ const event = (id: string, starts_at: string, over: Row = {}) => add("social.clu
   time_zone: "America/Chicago", created_by: prof(BEN), cancelled_at: null, created_at: at(1), ...over });
 const goes = (n: number, id = RUN) => add("social.club_event_guests", { event_id: id, profile_id: prof(n), joined_at: at(n) });
 
-async function page(user: number, query = "club=tempo-crew"): Promise<ClubEventView[] | undefined> {
+async function page(user: number, query = "club=tempo-crew"): Promise<ClubEventView[] | null | undefined> {
   state.user = uid(user);
   const res = await GET(req(`http://localhost/api/social/feed?${query}`));
   expect(res.status).toBe(200);
@@ -93,6 +94,12 @@ describe("the events on the page of a club", () => {
     expect(await page(BEN)).toMatchObject([{ goingCount: 2, with: ["ANN"] }]);
     out(CAT, true); out(BEN, false);
     expect(await page(CAT)).toEqual([]);
+  });
+
+  it("do not take the club down with them when they cannot be read", async () => {
+    event(RUN, at(21));
+    state.db!.setOnQuery((q) => (q.key === "social.club_event_guests" ? { data: null, error: { message: "down" } } : undefined));
+    expect(await page(CAT)).toBeNull();
   });
 
   it("are not read again for the next posts", async () => {
@@ -159,6 +166,29 @@ describe("going to an event", () => {
     Object.assign(row, { cancelled_at: null, starts_at: at(20, 8) });
     expect(await join(CAT)).toBe(404);
     expect(table("social.club_event_guests")).toHaveLength(1);
+  });
+
+  it("says that it is saved when it is, also when nothing can be read after it", async () => {
+    let saved = false;
+    state.db!.setOnQuery((q) => {
+      if (["insert", "upsert", "update"].includes(q.mode) && q.key.startsWith("social.club_event")) saved = true;
+      return saved && q.mode === "select" && q.key === "social.club_event_guests" ? { data: null, error: { message: "down" } } : undefined;
+    });
+    expect(await send(CAT, { action: "join_event", eventId: RUN })).toMatchObject({ status: 200, event: { going: true, goingCount: 2 } });
+    saved = false;
+    expect(await send(BEN, { action: "cancel_event", eventId: RUN })).toMatchObject({ status: 200, event: { cancelled: true, canCancel: false } });
+    saved = false;
+    expect(await send(CAT, { action: "create_event", clubId: CLUB, title: "Swim", place: "City pool", startsAt: at(22), timeZone: "UTC" }))
+      .toMatchObject({ status: 201, event: { title: "Swim", hostHandle: "cat", going: true, goingCount: 1, mine: true, canCancel: true } });
+  });
+
+  it.each([[BEN, "cat"], [CAT, "ben"]])("ends with a block between the guest and the host (%s blocks %s)", async (who, handle) => {
+    goes(CAT); goes(ANN);
+    state.user = uid(who);
+    expect((await ACT(req(`http://localhost/api/social/profiles/${handle}`, "POST", { action: "block" }), { params: Promise.resolve({ handle }) })).status).toBe(200);
+    // Cat cannot see the event any more, so the others who go must not read their name there.
+    expect(await page(ANN)).toMatchObject([{ goingCount: 2, with: ["BEN"] }]);
+    expect(table("social.club_event_guests").map((g) => g.profile_id)).toEqual([prof(BEN), prof(ANN)]);
   });
 
   it("ends when the member leaves the club, and does not come back when they return", async () => {

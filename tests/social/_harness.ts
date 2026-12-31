@@ -159,7 +159,7 @@ export function createMockDb(opts: MockDbOptions = {}) {
     const filters: Filter[] = [];
     let mode: DbMode = "select";
     let payload: unknown = null;
-    let onConflict = "";
+    let onConflict = "", columns: string[] | null = null;
     const orders: Array<{ col: string; asc: boolean }> = [];
     let limitN: number | null = null;
     let rangeBounds: [number, number] | null = null;
@@ -248,6 +248,9 @@ export function createMockDb(opts: MockDbOptions = {}) {
         outRows = outRows.slice(0, limitN);
       }
 
+      const named = columns;
+      if (named) outRows = outRows.map((r) => Object.fromEntries(named.filter((c) => c in r).map((c) => [c, r[c]])));
+
       if (singleMode === "single") {
         return outRows[0] ? { data: outRows[0], error: null } : { data: null, error: { message: "Row not found" } };
       }
@@ -257,7 +260,8 @@ export function createMockDb(opts: MockDbOptions = {}) {
 
     const push = (f: Filter) => { filters.push(f); return builder; };
     const builder: Record<string, unknown> = {
-      select: () => builder,
+      // Like the database, a read gives the columns that it names. A list with an embedded table is not taken apart.
+      select: (cols?: string) => { columns = cols && /^[\w, ]+$/.test(cols) ? cols.split(",").map((c) => c.trim()) : null; return builder; },
       insert: (val: unknown) => { mode = "insert"; payload = val; return builder; },
       upsert: (val: unknown, uOpts?: { onConflict?: string }) => {
         mode = "upsert"; payload = val; onConflict = uOpts?.onConflict ?? ""; return builder;

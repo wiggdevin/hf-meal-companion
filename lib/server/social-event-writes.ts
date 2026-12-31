@@ -49,7 +49,11 @@ export async function createEvent(admin: SupabaseClient, me: Member, input: {
   }
   // Also for a repeated request: the first one may have saved the event and then failed here.
   if (row.cancelled_at === null) await goes(admin, row.id, me.publicProfileId);
-  return show(row);
+  const saved = row;
+  // The event is saved, so what cannot be read here must not fail it. The same holds for the two below.
+  return show(saved).catch(() => ({ id: saved.id, title: saved.title, place: saved.place, note: saved.note, startsAt: new Date(saved.starts_at).toISOString(),
+    timeZone: saved.time_zone, hostHandle: me.profile?.handle ?? "", cancelled: saved.cancelled_at !== null, going: saved.cancelled_at === null, goingCount: 1, with: [],
+    mine: true, canCancel: saved.cancelled_at === null }));
 }
 
 export async function joinEvent(admin: SupabaseClient, me: Member, eventId: string): Promise<ClubEventView> {
@@ -57,10 +61,10 @@ export async function joinEvent(admin: SupabaseClient, me: Member, eventId: stri
   if (!row || isOver(row)) throw notFound();
   const { show } = await enter(admin, me, row.club_id, "Join this club before you go to its events.");
   // Hidden from this member, for example because the host blocked them: then it is not there, and nothing is saved.
-  await show(row);
+  const before = await show(row);
   if (row.cancelled_at !== null) throw new HttpError(409, "event_cancelled", "This event was cancelled.");
   await goes(admin, row.id, me.publicProfileId);
-  return show(row);
+  return show(row).catch(() => ({ ...before, going: true, goingCount: before.goingCount + (before.going ? 0 : 1) }));
 }
 
 /** Always possible, also when the event is hidden from this person by now. */
@@ -72,11 +76,11 @@ export async function cancelEvent(admin: SupabaseClient, me: Member, eventId: st
   const row = await readEvent(admin, eventId);
   if (!row) throw notFound();
   const { club, show } = await enter(admin, me, row.club_id, "Join this club first.");
-  await show(row);
+  const before = await show(row);
   if (row.created_by !== me.publicProfileId && club.creator_profile_id !== me.publicProfileId) {
     throw new HttpError(403, "not_your_event", "Only the person who planned this event or started the club can cancel it.");
   }
   const at = row.cancelled_at ?? new Date().toISOString();
   if (row.cancelled_at === null) await mustOk(soc(admin, "club_events").update({ cancelled_at: at }).eq("id", row.id).is("cancelled_at", null), "Could not cancel the event.");
-  return show({ ...row, cancelled_at: at });
+  return show({ ...row, cancelled_at: at }).catch(() => ({ ...before, cancelled: true, canCancel: false }));
 }
