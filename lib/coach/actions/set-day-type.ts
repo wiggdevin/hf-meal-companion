@@ -23,8 +23,11 @@ const what = ({ dates, dayAs }: { dates: string[]; dayAs: DayAs }) => {
 };
 /** "2026-11-31" is no day. */
 const isDay = (date: string) => { const at = new Date(`${date}T12:00:00Z`); return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(date); };
-/** A workout that the same answer moves away does not stay there. */
-const movedFrom = (asked: readonly { kind: string }[]) => new Set(asked.flatMap((a) => (a.kind === "move_workout" ? (a as { moves?: { from: string }[] }).moves ?? [] : []).map((m) => m.from)));
+/** A workout that the same answer moves away does not stay there, nor on the same weekday later when it moves every week. */
+const movedAway = (asked: readonly { kind: string }[]) => {
+  const moves = asked.flatMap((a) => { const { moves = [], everyWeek } = a as { moves?: { from: string }[]; everyWeek?: boolean }; return a.kind === "move_workout" ? moves.map(({ from }) => ({ from, everyWeek })) : []; });
+  return (date: string) => moves.some(({ from, everyWeek }) => date === from || (everyWeek && date > from && (Date.parse(date) - Date.parse(from)) % (7 * 86_400_000) === 0));
+};
 
 export const setDayType: ActionSpec<Types> = {
   kind: "set_day_type",
@@ -41,12 +44,12 @@ export const setDayType: ActionSpec<Types> = {
     workouts: z.array(z.object({ date: z.string().regex(LOCAL_DATE), name: z.string().min(1).max(MAX_ROUTINE_NAME) })).max(MAX_DAYS).optional(),
   }),
   ground: async ({ kind, date, through = date, dayAs }, { ports: { training }, asked = [] }) => {
-    if (!date || !through || !isDay(date) || !isDay(through) || through < date) return clarify("Which day do you mean? I changed nothing yet.");
+    if (!date || !through || !isDay(date) || !isDay(through) || through < date) return clarify("Which day do you mean? I left your days as they are.");
     const far = training && [date, through].find((d) => d < shiftCalendarDay(training.today, -DAYS_BACK) || d > shiftCalendarDay(training.today, DAYS_AHEAD));
     if (far) return clarify(`${dayLabel(far)} is too far away for me to change, so nothing changed. I can set a day from ${DAYS_BACK} days ago to ${DAYS_AHEAD} days from now.`);
     const dates = Array.from({ length: MAX_DAYS }, (_, i) => shiftCalendarDay(date, i)).filter((d) => d <= through);
     if (dates.at(-1) !== through) return clarify(`I can set ${MAX_DAYS} days at once, so nothing changed. Which ones come first?`);
-    const moved = movedFrom(asked), stays = (d: { date: string; workout: string | null }) => d.workout && training && d.date >= training.today && dates.includes(d.date) && !moved.has(d.date);
+    const moved = movedAway(asked), stays = (d: { date: string; workout: string | null }) => d.workout && training && d.date >= training.today && dates.includes(d.date) && !moved(d.date);
     const workouts = dayAs === "rest" ? (training?.plan?.days ?? []).flatMap((d) => (stays(d) ? [{ date: d.date, name: d.workout! }] : [])) : [];
     return act((actionId) => ({ kind, dates, dayAs, ...(workouts.length ? { workouts } : {}), actionId, flagged: [] }));
   },

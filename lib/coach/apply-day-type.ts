@@ -57,21 +57,22 @@ export async function applyDayType({ dates, dayAs, workouts = [] }: Action, acco
   }
   return { status: "applied", token: { kind: "set_day_type", days: done }, notices: [
     ...(one && dayAs === "schedule" ? [`On your schedule it is a ${named(typeOf(dates[0], null))}.`] : []),
-    ...(already.length ? [`${days(already)} ${already.length === 1 ? "was" : "were"} like that already.`] : []),
+    ...(already.length > 3 ? [`${already.length} of the days were like that already.`] : already.length ? [`${days(already)} ${already.length === 1 ? "was" : "were"} like that already.`] : []),
     ...(failed.length ? [`${days(failed)} did not change. Look at ${them(failed.length)} and ask me again.`] : []),
     ...[...food.values()].flat(), ...planned,
   ] };
 }
 
 export async function undoDayType({ days }: Token, account: AccountHandle): Promise<UndoOutcome> {
-  const open = days.filter((d) => lockOf(d.date) !== d.previous), left: string[] = [];
+  const open = days.filter((d) => lockOf(d.date) !== d.previous), left: string[] = [], failed: string[] = [];
   if (!open.length) return { already: true };
   for (const { date, previous, written } of open) {
     try { await savePlanDay(date, { dayTypeOverride: previous }, { account, guard: still(written) }); }
-    catch (e) { if (!(e instanceof Moved)) throw e; left.push(dayLabel(date)); }
+    catch (e) { rethrowAccountChanged(e); (e instanceof Moved ? left : failed).push(dayLabel(date)); }
   }
-  if (!left.length) return undefined;
-  const note = `${listed(left)} changed since, so Undo left ${them(left.length)} alone.`;
+  const note = left.length ? `${listed(left)} changed since, so Undo left ${them(left.length)} alone.` : "";
+  if (failed.length) throw new Error(`${listed(failed)} did not go back. Try Undo again.${note && ` ${note}`}`);
+  if (!note) return undefined;
   if (left.length === open.length) throw new Error(note);
   return { note };
 }

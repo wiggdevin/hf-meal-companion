@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { buildActionSchemas } from "@/lib/coach/actions/schemas";
 import { addToShoppingList } from "@/lib/coach/actions/add-to-shopping-list";
 import { changeExercisesOf } from "@/lib/coach/actions/change-exercises";
+import { DAY_TYPE_CLAIM } from "@/lib/coach/actions/day-type-claim";
 import { correctAmount } from "@/lib/coach/actions/correct-amount";
 import { deleteEntry } from "@/lib/coach/actions/delete-entry";
 import { addToAvoid, addToEats, removeFromAvoid, removeFromEats } from "@/lib/coach/actions/food-lists";
@@ -66,10 +67,6 @@ const DIRECT_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:logged|added|r
 /** These also tell of food in a recipe: "I swapped the soy sauce for coconut aminos". */
 const MOVED_WORKOUT_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:swapped|switched|shifted|pushed)\b(?:\s+(?:it|them|both|the two)\s*(?:[.!]|$)|[^.!?]*\b(?:(?<!(?:pre|post)[- ])workouts?|sessions?|(?:upper|lower|full)[- ]body|(?:push|pull|leg) day|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b)/i;
 const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|corrected|marked|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
-/** Days that an answer can say it has set: "today", "Friday and Saturday", "Thu, Mar 11". "I made it lighter because today is a rest day" sets none. */
-const A_DAY = "(?:today|tomorrow|yesterday|it|them|both(?: days)?|(?:that|this|the) (?:day|date|week|weekend)|that|(?:(?:this|next|last) )?(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?(?:,? [a-z]{3,9}\\.? \\d{1,2})?)";
-const SOME_DAYS = `${A_DAY}(?:(?:, and |, | and | to )${A_DAY})*`;
-const DAY_TYPE_CLAIM = new RegExp(`(?:^\\s*|(?:^|[.!?:,]\\s+)(?=set|made|marked|changed|turned|switched|put)|(?<!\\bif )\\bI(?:['\u2019]ve| have)?\\s+)(?:(?:set|made|marked|changed|turned|switched) ${SOME_DAYS} (?:(?:as|to|into) )?(?:an? |your )?(?:rest|training) days?\\b|(?:put|set) ${SOME_DAYS} back (?:on|to) (?:your|the) (?:usual |weekly )?schedule\\b)(?![^.!?]*\\?)`, "i");
 export const claimsAction = (text: string): boolean => DAY_TYPE_CLAIM.test(text) || DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
