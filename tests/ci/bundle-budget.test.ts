@@ -49,10 +49,16 @@ const m = {"moduleLoading":{"prefix":""},"clientModules":{"[project]/app/error.t
       const manifest = (polyfillFiles?: string[]) => writeFileSync(path.join(dir, "build-manifest.json"), JSON.stringify({ rootMainFiles: [file("main")], polyfillFiles }));
       manifest([file("old")]);
       expect([Math.round(measure(dir).totalKb), Math.round(measure(dir).oldBrowserKb)]).toEqual([30, 5]);
+      manifest([file("old"), file("old"), "static/elsewhere.js"]);
+      expect(Math.round(measure(dir).totalKb), "listed twice, or not among the chunks").toBe(30);
       manifest([file("old"), file("main")]);
       expect(Math.round(measure(dir).totalKb)).toBe(30);
       manifest();
       expect(Math.round(measure(dir).totalKb)).toBe(35);
+      mkdirSync(path.join(dir, "server/app"), { recursive: true });
+      writeFileSync(path.join(dir, "server/app/page_client-reference-manifest.js"), `globalThis.__RSC_MANIFEST = {}; globalThis.__RSC_MANIFEST["/page"] = {"entryJSFiles":{"[project]/app/page":["${file("old")}"]}};`);
+      manifest([file("old")]);
+      expect([measure(dir).routes.length, Math.round(measure(dir).totalKb)], "a page needs it").toEqual([1, 35]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

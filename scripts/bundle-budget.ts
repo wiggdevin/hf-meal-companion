@@ -48,12 +48,15 @@ export function measure(nextDir: string): Measured {
     return { route: `/${path.relative(appDir, path.dirname(file)).split(path.sep).join("/")}`,
       kb: kb([...files].reduce((n, f) => n + size(f), 0)) };
   });
-  const totalBytes = readdirSync(path.join(nextDir, "static", "chunks"), { recursive: true, withFileTypes: true })
-    .filter((d) => d.isFile() && d.name.endsWith(".js"))
-    .reduce((n, d) => n + size(path.relative(nextDir, path.join(d.parentPath, d.name))), 0);
-  // A file that a page needs always counts, whatever else it is.
-  const old = (manifest.polyfillFiles ?? []).filter((f) => !root.includes(f)).reduce((n, f) => n + size(f), 0);
-  return { routes, totalKb: kb(totalBytes - old), oldBrowserKb: kb(old) };
+  // A file that a page needs always counts, whatever else it is. So far only those have a size.
+  const needed = new Set([...root, ...gz.keys()]), old = new Set((manifest.polyfillFiles ?? []).filter((f) => !needed.has(f)));
+  let [bytes, oldBytes] = [0, 0];
+  for (const d of readdirSync(path.join(nextDir, "static", "chunks"), { recursive: true, withFileTypes: true })) {
+    if (!d.isFile() || !d.name.endsWith(".js")) continue;
+    const file = path.relative(nextDir, path.join(d.parentPath, d.name));
+    if (old.has(file)) oldBytes += size(file); else bytes += size(file);
+  }
+  return { routes, totalKb: kb(bytes), oldBrowserKb: kb(oldBytes) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -61,7 +64,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const budget = JSON.parse(readFileSync(path.join(repo, "scripts", "perf-budget.json"), "utf8")).bundle as Budget;
   const { routes, totalKb, oldBrowserKb } = measure(path.join(repo, ".next")), v = checkBudget(routes, totalKb, budget);
   for (const r of v.routes) console.log(`${String(r.kb).padStart(8)} KB  ${r.route}`);
-  console.log(`${String(v.totalKb).padStart(8)} KB  (all client chunks)`);
+  console.log(`${String(v.totalKb).padStart(8)} KB  (all client chunks that count)`);
   console.log(`${String(oldBrowserKb).padStart(8)} KB  (only for browsers that the app does not support, not counted)`);
   console.log(`budget: ${budget.firstLoadKb} KB per route, ${budget.totalKb} KB in all (gzipped)`);
   if (!v.ok) { for (const e of v.errors) console.error(`over budget: ${e}`); process.exit(1); }
