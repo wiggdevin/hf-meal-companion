@@ -137,7 +137,7 @@ const elementsOf = (lit: string): string[] => [...lit.slice(1, -1).matchAll(/"((
 class Query implements PromiseLike<Answer> {
   private filters: ((r: DbRow) => boolean)[] = [];
   private write: { op: "insert" | "update"; value: DbRow } | null = null;
-  private sort: { column: string; ascending: boolean } | null = null; private max = Infinity;
+  private sort: { column: string; ascending: boolean }[] = []; private first = 0; private max = Infinity;
   constructor(private readonly db: TrainingDb, private readonly table: string, private readonly userId: string) {}
   select = () => this;
   insert = (value: DbRow) => (this.write = { op: "insert", value }, this);
@@ -151,10 +151,12 @@ class Query implements PromiseLike<Answer> {
     const wanted = elementsOf(typeof v === "string" ? v : `{${v.join(",")}}`);
     return this.where((r) => wanted.every((x) => (r[c] as unknown[]).includes(x)));
   };
+  overlaps = (c: string, v: string) => { const wanted = elementsOf(v); return this.where((r) => wanted.some((x) => (r[c] as unknown[]).includes(x))); };
   gte = (c: string, v: string) => this.where((r) => ms(r[c]) >= ms(v));
   lt = (c: string, v: string) => this.where((r) => ms(r[c]) < ms(v));
-  order = (column: string, o: { ascending: boolean }) => (this.sort = { column, ascending: o.ascending }, this);
+  order = (column: string, o: { ascending: boolean }) => (this.sort.push({ column, ascending: o.ascending }), this);
   limit = (n: number) => (this.max = n, this);
+  range = (from: number, to: number) => (this.first = from, this.max = to - from + 1, this);
   private async run(): Promise<{ rows: DbRow[]; error: Err | null }> {
     await Promise.resolve(); // interleave concurrent requests
     const rows = this.db.tables[this.table];
@@ -174,11 +176,11 @@ class Query implements PromiseLike<Answer> {
       if (found.length) await this.db.committed(this.table);
       return { rows: found, error: null };
     }
-    if (this.sort) {
-      const { column: col, ascending: asc } = this.sort;
-      found = [...found].sort((a, b) => (asc ? 1 : -1) * (ms(a[col]) - ms(b[col])));
-    }
-    const answer = clone(found.slice(0, this.max));
+    const order = (v: unknown) => (TIMES.includes(v as string) ? ms : String);
+    found = [...found].sort((a, b) => this.sort.reduce((by, { column: col, ascending }) => {
+      const [x, y] = [a, b].map((r) => order(col)(r[col])); return by || (x === y ? 0 : (x > y) === ascending ? 1 : -1);
+    }, 0));
+    const answer = clone(found.slice(this.first, this.first + this.max));
     if (this.db.afterRead?.table === this.table) { const { run } = this.db.afterRead; this.db.afterRead = null; await run(); }
     return { rows: answer, error: null };
   }

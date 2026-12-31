@@ -16,9 +16,10 @@ export const identity = z.object({
   purchaseState: z.enum(["raw", "cooked", "ready_to_eat", "as_purchased"]), variantKey: z.string().max(120),
 });
 export const source = z.object({
-  localDate: date, slotId: z.string().max(80), recipeId: z.uuid(), recipeRevisionId: z.uuid(),
+  localDate: date, slotId: z.string().max(80), recipeId: z.uuid().nullable(), recipeRevisionId: z.uuid().nullable(),
   ingredientSeq: z.number().int().positive(), batchId: z.string().max(100).nullable(),
   requiredGrams: z.number().nonnegative().nullable(), ingredientName: z.string().min(1).max(160).optional(),
+  amount: z.object({ qty: z.number().positive(), unit: z.string().min(1).max(40), cooked: z.literal(true).optional() }).optional(),
 });
 const periodFields = z.object({
   startDate: date, endDate: date, timezone: z.string().min(1).max(80), people: z.number().positive().max(30),

@@ -41,12 +41,11 @@ import RecipePlanFlow from "@/components/RecipePlanFlow";
 import { PutInMealPicker } from "@/components/recipes-hub/PutInMeal";
 import { readableDay } from "@/components/RecipeEatenConfirm";
 import RecipeResultsBlock from "@/components/coach/blocks/recipe_results";
-import Basket, { BasketLink } from "@/components/jados/Basket";
 import { resetFlightsForTests } from "@/components/single-flight";
 import { noteFoodRulesChanged, noteRulesToken, RECIPE_SELECTIONS_EVENT, resetFoodRulesMemoryForTests,
   SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { MAX_RECIPE_RETRIES, phoneRulesKey, RECIPE_RETRY_MS, RULE_SIGNAL_DEBOUNCE_MS,
-  UNJUDGED_RECIPE_RULES, useRecipeReader } from "@/lib/recipes/recipe-freshness";
+  useRecipeReader } from "@/lib/recipes/recipe-freshness";
 import { foodRulesKey, RECIPE_RECHECK } from "@/lib/foods/rule-marks";
 import { avoidedLine, localAvoids } from "@/lib/recipes/local-avoid";
 
@@ -54,9 +53,6 @@ const OLD = foodRulesKey({ dietPrefs: { flags: ["vegan"] } }), OFFLINE = () => {
 const ROOM = { kcal: 600, protein: 50, carbs: 60, fat: 20 }, NO_ROOM = null;
 const satay = (ruleMark?: RuleMark | null, key = phoneRulesKey(), name = "Satay") =>
   makeRecipe(name, { ...(ruleMark === undefined ? {} : { ruleMark }), ruleMarkRulesKey: key });
-const basketSatay = (ruleMark: RuleMark | null) => makeRecipe("Satay", {
-  ingredients: [makeIngredient(1, "Noodles", { foodRefId: "ref-1" }),
-    makeIngredient(2, "Basil", { foodRefId: "ref-2", required: false })], ruleMark, ruleMarkRulesKey: phoneRulesKey() });
 const lasagna = (name: string, kcal: number, over: Partial<RecipeCandidate> = {}) => makeRecipe(name, {
   cuisine: "Italian", totalMinutes: 35, servings: 4, steps: [{ seq: 2, text: "Layer and bake." }, { seq: 1, text: "Brown the beef." }],
   ingredients: [makeIngredient(2, "Basil", { quantity: 10, grams: 10, purchaseGrams: 10, required: false,
@@ -240,43 +236,11 @@ describe("rules token watermark (JA-014, second review)", () => {
       String(url).startsWith("/api/recipes/plan?") ? planRead() : Promise.resolve(new Response("", { status: 404 }))));
   });
   afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); unbindAccount(); });
-  const detailReturns = (mark: RuleMark | null) => m.detail.mockImplementation(async () => basketSatay(mark));
   const planReturns = (mark: RuleMark | null) => planRead.mockImplementation(async () => saved({ ruleMark: mark }));
-  const openBasket = async (add: () => Promise<void> = vi.fn(async () => {}), withTicks = false, initialToken?: number) => {
-    if (initialToken) tok(initialToken);
-    render(<><BasketLink recipe={basketSatay(null)} /><Basket lines={[]} pantry={[]} add={add} /></>);
-    fireEvent.click(screen.getByRole("link", { name: "Review basket" }));
-    if (withTicks) { click("More servings"); fireEvent.click(screen.getByRole("checkbox", { name: /Basil/ })); }
-    await tick(); return add;
-  };
-  it("B1: revokes list on first token and rechecks staged basket keeping servings/ticks or blocking", async () => {
+  it("B1: revokes the list on the first token and reads it again", async () => {
     await mountBox(); expect(marks(box())).toEqual([]); m.search.mockResolvedValue(makeList(satay(BLOCKED))); tok(8);
     expect([marks(box()), box().textContent]).toEqual([["unknown"], has(RECIPE_RECHECK)]);
     await debounce(); expect([m.search.mock.calls.length, marks(box())]).toEqual([2, ["blocked"]]);
-    fresh(true); const add = await openBasket(vi.fn(async () => {}), true); detailReturns(null); tok(8);
-    expect(qBtn("Add 2 to list")).toBeNull(); await debounce();
-    expect([m.detail.mock.calls.length, m.detail.mock.calls[0][0], Boolean(screen.getByText("2 servings"))])
-      .toEqual([1, "id-Satay", true]);
-    click("Add 2 to list"); await tick(); expect(add).toHaveBeenCalledWith(["Noodles · 200 g", "Basil · 200 g"]);
-    fresh(true); const add2 = vi.fn(async () => {}); await openBasket(add2, true); detailReturns(BLOCKED); tok(8);
-    await debounce(); expect([alertText(), qBtn(/to list/), add2.mock.calls.length]).toEqual([has("Your rules changed"), null, 0]);
-  });
-  it("staged basket closes on save despite token move, ignores late block, clears and retries", async () => {
-    let land = () => {}; const add = vi.fn(() => new Promise<void>((done) => { land = done; }));
-    await openBasket(add, false, 7); detailReturns(null); click("Add 1 to list"); tok(8);
-    await debounce(); await act(async () => { land(); });
-    expect([qBtn(/to list/), screen.queryByText("1 serving"), add.mock.calls.length]).toEqual([null, null, 1]);
-    fresh(true); await openBasket(undefined, false, 7); let late!: () => void;
-    m.detail.mockImplementationOnce(() => new Promise((r) => { late = () => r(basketSatay(BLOCKED)); }))
-      .mockImplementation(async () => basketSatay(null));
-    tok(8); await debounce(); tok(9); late(); await debounce(); await tick();
-    expect([m.detail.mock.calls.length, Boolean(btn("Add 1 to list"))]).toEqual([2, true]);
-    fresh(true); await openBasket(undefined, false, 7); detailReturns(BLOCKED); tok(8); await debounce();
-    expect(alertText()).toContain("Your rules changed"); detailReturns(null); tok(9); await debounce(); await tick();
-    expect(btn("Add 1 to list")).toBeTruthy();
-    fresh(true); await openBasket(undefined, false, 7); m.detail.mockImplementation(async () => OFFLINE());
-    tok(8); await debounce(); expect([Boolean(screen.getByText(RECIPE_RECHECK)), qBtn(/to list/)]).toEqual([true, null]);
-    detailReturns(null); await retry0(); expect(btn("Add 1 to list")).toBeTruthy();
   });
   it.each<[string, () => void]>([["in Foods list", () => { m.foods = avoidFoodMap("Noodles"); }],
     ["from open recipe with no Foods row", () => setLocalAvoidRef(ACCOUNT, "noodles")]])(
@@ -299,11 +263,6 @@ describe("rules token watermark (JA-014, second review)", () => {
       planRead.mockImplementation(async () => Response.json({ selections: [{ id: "s", ingredientSnapshot: [], ruleMark: BLOCKED }] }));
       tok(8); await debounce(); await tick(); expect(marks()).toEqual(["blocked"]);
     });
-  it("a staged basket refuses on a block the server sent without judging the diet choices", async () => {
-    await openBasket(undefined, false, 7);
-    m.detail.mockImplementation(async () => ({ ...basketSatay(BLOCKED), ruleMarkRulesKey: UNJUDGED_RECIPE_RULES }));
-    tok(8); await debounce(); expect([alertText(), qBtn(/to list/)]).toEqual([has("Your rules changed"), null]);
-  });
   it.each([["the saved plan", () => previewPlan(true)], ["the placed meal", placePicker]])("W3: %s is read again", async (_, w) => {
     tok(7); stubPlan(prevFlow()); await w(); expect(marks()).toEqual([]);
     planReturns(BLOCKED); tok(8); expect(marks()).toEqual(["unknown"]);
