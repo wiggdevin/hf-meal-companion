@@ -9,7 +9,7 @@ import { accountHandle, bindAccount, markAccountReady, unbindAccount } from "@/l
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { workoutOfProgram, type SharedWorkout } from "@/lib/social/workout";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
-import { takeFromPost } from "@/lib/training/from-post";
+import { readFromPost } from "@/lib/training/from-post";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { makeAuthor, makePost, mockSocialFetch, setupSocialUi, UI_USER_1, UI_USER_2 } from "./_ui-harness";
 
@@ -46,25 +46,33 @@ function card(workout: SharedWorkout | undefined, over: { viewer?: string; id?: 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 describe("a workout under a post", () => {
-  it("shows its exercises, and goes to Train for who presses start", () => {
+  it("shows its exercises, and goes to Train with it", () => {
     serveRoutines(); card(LEGS);
     const text = screen.getByRole("region", { name: "Workout Leg day" }).textContent!;
     for (const part of ["Leg day · 2 exercises", "Goblet squat · Copenhagen plank"]) expect(text).toContain(part);
     const h = accountHandle();
-    press("Start this workout");
+    press("Open in Train");
     expect(nav.went).toEqual(["/train"]);
-    // Train takes it once. What it does with it: tests/training-ui/from-post.test.tsx.
-    expect([takeFromPost(h), takeFromPost(h)]).toEqual([LEGS, null]);
+    // What Train does with it: tests/training-ui/from-post.test.tsx.
+    expect(readFromPost(h)).toEqual(LEGS);
   });
 
   it("is not there for someone else who signs in on this phone", async () => {
     const server = serveRoutines(); card(LEGS);
-    press("Start this workout");
+    press("Open in Train");
     act(() => { unbindAccount(); markAccountReady(bindAccount(UI_USER_2)); });
-    expect(takeFromPost(accountHandle())).toBeNull();
+    expect(readFromPost(accountHandle())).toBeNull();
     press("Save to my routines"); act(() => { unbindAccount(); markAccountReady(bindAccount(UI_USER_1)); });
     await screen.findByRole("button", { name: "Save to my routines" });
-    expect([takeFromPost(accountHandle()), server.saves]).toEqual([null, []]);
+    expect(server.saves).toEqual([]);
+  });
+
+  it("says so and stays here when this phone keeps nothing", () => {
+    serveRoutines(); card(LEGS);
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    press("Open in Train"); full.mockRestore();
+    expect(screen.getByText("That did not work. Check your connection and try again.")).toBeTruthy();
+    expect(nav.went).toEqual([]);
   });
 
   it("is saved as one routine for each post", async () => {
@@ -90,7 +98,7 @@ describe("a workout under a post", () => {
   it("has no buttons for its author, and is not there on a post without one", () => {
     serveRoutines(); card(LEGS, { viewer: "prof-9" });
     expect(screen.getByText(/Copenhagen plank/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Start this workout" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open in Train" })).toBeNull();
     cleanup(); card(undefined);
     expect(screen.queryByRole("region", { name: /^Workout/ })).toBeNull();
   });
@@ -100,8 +108,8 @@ it("hands a program under a post to Train too", () => {
   serveRoutines(); card(workoutOfProgram(doc()));
   expect(screen.getByRole("region", { name: "Workout Strength Foundation" }).textContent).toContain("Strength Foundation · 2 days a week · Dumbbells · 35 min");
   expect(screen.queryByRole("button", { name: "Save to my routines" })).toBeNull();
-  press("Set up this program");
-  expect([nav.went, takeFromPost(accountHandle())]).toEqual([["/train"], workoutOfProgram(doc())]);
+  press("Open in Train");
+  expect([nav.went, readFromPost(accountHandle())]).toEqual([["/train"], workoutOfProgram(doc())]);
 });
 
 describe("sharing a workout", () => {

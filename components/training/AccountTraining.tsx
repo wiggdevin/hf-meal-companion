@@ -59,7 +59,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const [logging, setLogging] = useState<{ kind: DistanceKind; title: string | null } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [startRefusal, setStartRefusal] = useState<{ why: Refusal; inMore: boolean } | null>(null);
-  const [sheet, setSheet] = useState<{ template: ProgramTemplate; start: ProgramDoc } | null>(null);
+  const [sheet, setSheet] = useState<{ template: ProgramTemplate; start: ProgramDoc; onTaken?: () => void } | null>(null);
   const [added, setAdded] = useState<{ doc: ProgramDoc; undo: ProgramUndo; undone?: Awaited<ReturnType<ProgramUndo>> } | null>(null); // With one tap: said on the page, with the way back.
   const [picked, setPicked] = useState<string | null>(null); // The day on the calendar. Null is today, also after midnight.
   const [builderOpen, setBuilderOpen] = useState(false);
@@ -164,7 +164,8 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {!shown && logging && <RunForm {...logging} store={store} tz={tz}
         onLogged={(id, end) => { setLogging(null); if (localIsoDate(end) === todayIso()) { setChosen(id); setArrived(id); } }} onCancel={() => setLogging(null)} />}
       <CoachSheets h={h} />
-      <FromPost h={h} store={store} live={liveId !== null} onProgram={setSheet} onProblem={setRefusal} />
+      <FromPost h={h} store={store} live={liveId !== null} free={!shown && !logging} onStart={() => { remember(); setAdded(null); setStartRefusal(null); }}
+        onProgram={setSheet} next={() => main.current ?? pickHeading.current} />
       {added && <Notice tone={!added.undone ? "success" : added.undone.undid === "part" ? "attention" : "info"} title={added.undone?.message ?? `${added.doc.name} is your program now`}
         onDismiss={() => setAdded(null)} action={added.undone && !added.undone.again ? undefined : { label: "Undo", onClick: () => { void added.undo().then((undone) => setAdded((now) => (now === added || (!now && undone.undid === "part") ? { ...added, undone } : now))); } }} />}
       {!shown && !logging && <>
@@ -176,7 +177,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         <MoreTraining h={h} store={store} view={view} workouts={workoutLog.workouts} tz={tz} runningId={running ? activeProgram!.templateId : null} startLift={startLift} problem={problem(true)} onStart={(kind, from) => { void start(kind, null, from); }}
           onLog={(kind, from) => log(kind, null, from)} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately, activeProgram) })} onHelp={() => setBuilderOpen(true)}
           onOpenSession={(id) => { void open(id); }} /></div>
-      {sheet && <ProgramSheet h={h} {...sheet} onClose={() => setSheet(null)} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}
+      {sheet && <ProgramSheet h={h} {...sheet} onClose={() => setSheet(null)} onCommitted={() => { sheet.onTaken?.(); setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}
       {builderOpen && <ProgramBuilder variant="sheet" h={h} sessionsLast28Days={lately} onDone={() => { setAdded(null); setPicked(null); }} onClose={() => setBuilderOpen(false)}
         onStartDay={(d, e) => { void startDay(d, e); }} />}</section>);
 }
