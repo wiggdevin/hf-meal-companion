@@ -14,5 +14,5 @@ export function routineBasket(parts: readonly PlannedPart[], week: Pick<WeekKnow
   const average = averageAnswer(needed.map((food) => ({
     name: food.name, note: listNote(food, true), grams: null, offered: true,
   })), null);
-  return { foods, needed: needed.length, average, partial: held.size > 0 || leftOut > 0 };
+  return { foods, cleared, needed: needed.length, average, partial: held.size > 0 || leftOut > 0 };
 }
