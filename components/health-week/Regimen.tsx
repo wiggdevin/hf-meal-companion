@@ -26,7 +26,7 @@ function Compare({product:p}:{product:typeof products[number]}) {
     {local>0 && Number.isFinite(local) && <p>{(100*local/p.count).toFixed(1)}¢ each · {local<p.quotes[0].price?"Lower locally":local===p.quotes[0].price?"Same price":"Lower online"} before tax and shipping.</p>}
   </article>;
 }
-export default function Regimen({s,today,save}:{s:Snapshot;today:string;save:(s:Snapshot)=>void}) {
+export default function Regimen({s,today,save}:{s:Snapshot;today:string;save:(s:Snapshot)=>Promise<boolean>}) {
   const update=(i:number,change:Partial<Item>)=>save({...s,items:s.items.map((x,j)=>i===j?{...x,...change}:x)});
   const candidates=products.filter(p=>s.items.some(x=>x.kind==="supplement"&&x.status!=="stopped"&&p.match.test(x.name)));
   return <section id="supplements" className="rw-panel">
@@ -38,10 +38,9 @@ export default function Regimen({s,today,save}:{s:Snapshot;today:string;save:(s:
       {x.kind==="supplement" && x.status!=="stopped" && <label className="rw-check"><input type="checkbox" checked={x.pickup} onChange={e=>update(i,{pickup:e.target.checked})}/>Remind me at the store</label>}
       <button type="button" className="rw-text" onClick={()=>{if(confirm("Remove this entry from your list? This does not change treatment."))save({...s,items:s.items.filter((_,j)=>i!==j)});}}>Remove entry</button>
     </article>)}
-    <details><summary>Add to my list</summary><form onSubmit={e=>{
-      e.preventDefault();const f=new FormData(e.currentTarget);
-      save({...s,items:[...s.items,{name:String(f.get("label")),note:String(f.get("note")),date:today,kind:f.get("kind")==="medicine"?"medicine":"supplement",status:f.get("status")==="active"?"active":"planned",pickup:false}]});
-      e.currentTarget.reset();
+    <details><summary>Add to my list</summary><form onSubmit={async e=>{
+      e.preventDefault();const form=e.currentTarget,f=new FormData(form);
+      if(await save({...s,items:[...s.items,{name:String(f.get("label")),note:String(f.get("note")),date:today,kind:f.get("kind")==="medicine"?"medicine":"supplement",status:f.get("status")==="active"?"active":"planned",pickup:false}]}))form.reset();
     }}>
       <label>Name<input name="label" maxLength={90} required/></label><label>Notes or label strength<input name="note" maxLength={180} required/></label>
       <label>Type<select name="kind"><option value="supplement">Supplement</option><option value="medicine">Medicine</option></select></label>

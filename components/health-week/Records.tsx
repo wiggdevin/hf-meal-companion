@@ -49,7 +49,7 @@ export function Records({s,today,save,rev}:{s:Snapshot;today:string;save:Save;re
       <button className="rw-text" onClick={()=>setPreview(null)}>Cancel</button>
     </article>}
     <details><summary>Formats and downloads</summary>
-      <p>Results CSV · date,source,title,finding. One finding per line. Quote fields containing commas. Repeat rows are skipped.</p>
+      <p>Results CSV · date,source,title,finding. One finding per line. Quote fields containing commas. Existing entries with the same title, source and date are kept.</p>
       <p>Oura CSV · date,sleep_minutes,hrv,pulse,readiness. Use wake dates YYYY-MM-DD, milliseconds, bpm and a 0–100 score. Also reads Total Sleep Duration in seconds, Average HRV, Lowest Resting Heart Rate and Readiness Score. Same-date entries replace earlier ones. Only the latest 120 nights are kept.</p>
       <p>JSON · Use the private download to edit your week, habits and records. Monday is 0. Use a Monday start for Train. Keep this file private.</p>
       <button className="rw-text" onClick={()=>download(s)}>Download my data</button>

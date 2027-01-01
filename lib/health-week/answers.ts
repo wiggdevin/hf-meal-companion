@@ -5,14 +5,17 @@ import { weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
 import type { Snapshot } from "./schema";
 
 export function answer(input:string,s:Snapshot,today:string,r:ReturnType<typeof recoveryWeek>):string {
-  const q = input.toLowerCase();
+  const q = input.toLowerCase().replaceAll("’","'").replace(/\s+/g," ").trim();
   if (asksMedicineEmergency(q) || /overdose|took too (many|much)|double dose/.test(q)) return MEDICINE_EMERGENCY_REPLY;
-  if (/chest (pain|pressure)|fainted|passing out|can't breathe|severe shortness of breath/.test(q))
+  if (/chest (pain|pressure|tight|hurt|ache|discomfort)|faint|pass(ed|ing)? out|black(ed|ing)? out|can( not|not|'t) breathe|short(ness)? of breath|difficulty breathing|trouble breathing/.test(q))
     return "Stop exercising. If this is happening now, call local emergency services immediately.";
   if (/dizz|lightheaded|light-headed|feel faint|swollen|swelling|palpitation/.test(q))
     return "Pause training and contact your clinician. Seek urgent help for fainting, severe symptoms, chest pressure or trouble breathing.";
-  if (/should i take|can i take|dose|dosage|interact|safe (for|with|to)|diagnos|prescri|treat|stop taking|how much .*take|start taking|increase my med/.test(q))
+  if (/should i (take|start|stop|use|combine)|can i (take|combine|mix)|side effect|contraindic|safe|medical|missed my|dose|dosage|interact|safe (for|with|to)|diagnos|prescri|treat|stop taking|how much .*take|start taking|increase my med/.test(q))
     return "Ask your clinician or pharmacist before changing medicine or starting a supplement. A report cannot establish a diagnosis, safe dose or interaction.";
+  // A lookup is not exercise clearance. Never infer readiness from descriptions of symptoms.
+  if (/hurt|pain|symptom|unwell|sick|fever|injur|pressure|nause|weak|fatigue|illness|bleed|cramp/.test(q) && /workout|train|exercis|lift|run|today/.test(q))
+    return "Hold off on training and check with your clinician about symptoms. A daily score cannot clear you for exercise.";
   const meds=s.items.filter(x=>q.includes(x.name.toLowerCase()));
   if (meds.length || /supplement|medicine|medication|regimen|taking|my meds/.test(q))
     return (meds.length?meds:s.items).map(x=>`${x.name} · ${x.status} · ${x.date}. ${x.note}`).join("\n") || "No items on file.";

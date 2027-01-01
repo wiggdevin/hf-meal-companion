@@ -32,7 +32,7 @@ export function importText(raw: string, current: Snapshot, today: string): Snaps
     if (data.nights.some(n=>n.date>today)) throw new Error("Future night");
     return data;
   }
-  const [header,...rows] = text.split(/\r?\n/);
+  const [header,...rows] = text.split(/\r?\n/).filter(line=>line.trim());
   const keys = csv(header).map(k=>k.toLowerCase().replaceAll("_"," "));
   if (!rows.length || new Set(keys).size !== keys.length || !keys.includes("date")) throw new Error("Headers");
   const entries = rows.map(line=>{
@@ -42,10 +42,10 @@ export function importText(raw: string, current: Snapshot, today: string): Snaps
   });
   if (keys.includes("finding")) {
     const records = entries.map(r=>({title:r.title,finding:r.finding,date:r.date,source:r.source,status:"unverified" as const}));
-    return snapshotSchema.parse({...current,records:[...new Map([...current.records,...records].map(r=>[JSON.stringify([r.title,r.source,r.finding,r.date]),r])).values()]});
+    return snapshotSchema.parse({...current,records:[...new Map([...records,...current.records].map(r=>[JSON.stringify([r.title,r.source,r.date]),r])).values()]});
   }
   // Oura Trends "Total Sleep Duration" is in seconds. Explicit minutes are supported separately.
-  return withNights(current, entries.map(r=>{
+  return withNights(current, entries.map((r):Night=>{
     const number = (...names:string[]) => {
       const value = names.map(k=>r[k]).find(Boolean);
       return value ? Number(value) : null;
@@ -54,7 +54,7 @@ export function importText(raw: string, current: Snapshot, today: string): Snaps
     return { date:r.date, source:"oura_csv", sleep:seconds===null?number("sleep minutes"):Math.round(seconds/60),
       hrv:number("average hrv","average hrv (ms)","hrv"), pulse:number("lowest resting heart rate","resting heart rate","lowest heart rate","pulse"),
       readiness:number("readiness score","readiness") };
-  }),today);
+  }).filter(n=>[n.hrv,n.pulse,n.sleep,n.readiness].some(v=>v!==null)),today);
 }
 
 export function combineNights(rows:DailyHealthRow[],nights:Night[]):DailyHealthRow[] {
@@ -62,10 +62,11 @@ export function combineNights(rows:DailyHealthRow[],nights:Night[]):DailyHealthR
   for (const n of nights) {
     const row = result.get(n.date) ?? emptyDay(n.date);
     const m = row.morning;
-    if (m && (m.minutes !== null || m.hrv !== null || m.rhr !== null || m.disputed)) continue;
+    // A linked provider can cover one signal without covering the others.
     result.set(n.date,{...row,readiness_score:row.readiness_score??n.readiness,morning:{
-      minutes:n.sleep,hrv:n.hrv,rhr:n.pulse,inBed:null,disputed:false,
-      hrvSource:n.source,rhrSource:n.source,sleepSource:n.source,
+      minutes:m?.minutes??n.sleep,hrv:m?.hrv??n.hrv,rhr:m?.rhr??n.pulse,inBed:m?.inBed??null,disputed:m?.disputed??false,
+      hrvSource:m?.hrv!=null?m.hrvSource:n.source,rhrSource:m?.rhr!=null?m.rhrSource:n.source,
+      sleepSource:m?.minutes!=null?m.sleepSource:n.source,
     }});
   }
   return [...result.values()].sort((a,b)=>a.local_date.localeCompare(b.local_date));

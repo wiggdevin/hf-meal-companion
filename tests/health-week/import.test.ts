@@ -32,3 +32,11 @@ it("copies strength targets alone into the native program, no private notes or r
   expect(JSON.stringify(program)).not.toContain("Private note");
   expect(trainingPlanSaveSchema.safeParse({baseRev:0,program,week:null}).success).toBe(true);
 });
+it.each(["I keep fainting when I train","My chest hurts, should I train?","I can’t breathe today"])("preempts workouts for %s",q=>{
+  expect(answer(q,blank,date,recoveryWeek([],date))).toContain("emergency");
+});
+it("retains low readiness alongside synced sleep",()=>{
+  const readings=importText("date,readiness\n2030-01-07,40",blank,date);
+  const synced=combineNights([],[{source:"manual",date,sleep:440,hrv:40,pulse:55,readiness:null}]);
+  expect(recoveryWeek(combineNights(synced,readings.nights),date)).toMatchObject({status:"ease",sleep:440,readiness:40});
+});

@@ -2,6 +2,8 @@
 import Link from "next/link";
 import {useEffect,useMemo,useState,useSyncExternalStore} from "react";
 import {accountFetch,accountJson,currentAccountOrNull,isCurrent,type AccountHandle} from "@/lib/device/account";
+import {readAccountItem,writeAccountItem} from "@/lib/device/account-storage";
+import {useToday} from "@/components/training/useToday";
 import {jsonInit} from "@/lib/client-http";
 import {fetchDaily} from "@/lib/health-client";
 import type {DailyHealthRow} from "@/lib/health/contract";
@@ -23,7 +25,7 @@ import "./routine.css";
 
 const endpoint="/api/health/routine";
 type Saved = {rev:number;snapshot:Snapshot|null};
-const localDay=()=>new Intl.DateTimeFormat("sv-SE",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+
 
 export default function RoutinePage(){
   const epoch=useSyncExternalStore(subscribeSchedule,accountEpoch,()=>undefined);
@@ -36,7 +38,8 @@ export default function RoutinePage(){
 
 function Reader({h}:{h:AccountHandle}){
   const [saved,setSaved]=useState<Saved|null>(null),[busy,setBusy]=useState(false),[message,notify]=useState("");
-  const [today,setDay]=useState(localDay),[rows,setRows]=useState<DailyHealthRow[]>([]);
+  const [sync,setSync]=useState("Checking connected devices…");
+  const today=useToday(),[rows,setRows]=useState<DailyHealthRow[]>([]);
   useEffect(()=>{
     let live=true;
     void accountFetch(h,endpoint,{cache:"no-store"}).then(res=>{
@@ -48,17 +51,16 @@ function Reader({h}:{h:AccountHandle}){
   useEffect(()=>{
     let generation=0;
     const read=()=>{
-      const id=++generation, date=localDay();
-      setDay(date);
+      const id=++generation, date=today;
       void fetchDaily(h,shiftCalendarDay(date,-29),date,{cache:false,recovery:true}).then(result=>{
-        if(id===generation&&isCurrent(h))setRows(result.response?.days??[]);
-      }).catch(()=>{if(id===generation)setRows([]);});
+        if(id===generation&&isCurrent(h)){setRows(result.response?.days??[]);setSync(result.response?"":"Device sync unavailable. Showing only saved readings.");}
+      }).catch(()=>{if(id===generation){setRows([]);setSync("Device sync unavailable. Showing only saved readings.");}});
     };
     read();
     const timer=setInterval(()=>{if(document.visibilityState==="visible")read();},300000);
     window.addEventListener("focus",read);
     return ()=>{generation++;clearInterval(timer);window.removeEventListener("focus",read);};
-  },[h]);
+  },[h,today]);
   const ready=saved!==null;
   useEffect(()=>{
     if(ready&&location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
@@ -66,7 +68,7 @@ function Reader({h}:{h:AccountHandle}){
   if(!saved)return <p role="status">{message||"Loading your routine…"}</p>;
   const s=saved.snapshot??emptySnapshot(mondayFor(today));
   const days=combineNights(rows,s.nights),r=recoveryWeek(days,today);
-  const current=s.days.find(d=>d.weekday===weekdayIndex(today));
+  const current=today<s.start||today>=shiftCalendarDay(s.start,28)?undefined:s.days.find(d=>d.weekday===weekdayIndex(today));
   async function save(snapshot:Snapshot|null){
     if(!saved||busy||!isCurrent(h))return false;
     if(snapshot && !snapshotSchema.safeParse(snapshot).success){notify("Check your entries before saving.");return false;}
@@ -89,15 +91,14 @@ function Reader({h}:{h:AccountHandle}){
     <nav><a href="#groceries">Groceries</a><a href="#supplements">Supplements</a><a href="#records">Records ({s.records.length})</a></nav>
     {message&&<div className="rw-alert" role="status">{message} <button type="button" onClick={()=>notify("")}>Dismiss</button></div>}
     <fieldset disabled={busy}>
-      <div className="rw-panel"><Signals days={days} today={today}/></div>
+      <div className="rw-panel">{sync&&<p role="status">{sync}</p>}<Signals days={days} today={today}/></div>
       <NightEntry s={s} save={save} today={today}/>
-      {s.habits.length>0&&<section className="rw-panel"><h2>Today’s checklist</h2><p>For this visit</p>
-        {s.habits.map((x,i)=><label key={today+i+x} className="rw-check"><input type="checkbox"/>{x}</label>)}</section>}
-      <Ask key={saved.rev} s={s} today={today} r={r}/>
+      {s.habits.length>0&&<Checklist h={h} habits={s.habits} date={today} key={today+JSON.stringify(s.habits)}/>}
+      <Ask key={today+":"+saved.rev} s={s} today={today} r={r}/>
       <section id="training" className="rw-panel"><h2>{s.name}</h2>
         {s.days.length>0&&<Workout days={s.days} today={today} start={s.start} recovery={r.status}/>}
         <EditWeek s={s} save={save} key={saved.rev}/>
-        <Activate s={s} h={h}/>
+        <Activate key={saved.rev} s={s} h={h} today={today}/>
       </section>
       <Regimen s={s} today={today} save={save}/>
       <div className="rw-panel"><Pantry today={today} pendingSupplements={s.items.filter(x=>x.pickup).map(x=>x.name)}/></div>
@@ -151,10 +152,11 @@ function EditWeek({s,save}:{s:Snapshot;save:(s:Snapshot)=>Promise<boolean>}){
   </details>;
 }
 
-function Activate({s,h}:{s:Snapshot;h:AccountHandle}){
+function Activate({s,h,today}:{s:Snapshot;h:AccountHandle;today:string}){
   const [message,setMessage]=useState(""),[busy,setBusy]=useState(false);
   const count=s.days.filter(d=>d.kind==="lift").length;
   if(count<2||count>4)return <p>Train supports two to four strength days a week.</p>;
+  if(shiftCalendarDay(mondayFor(s.start),28)<=today)return <p>That training block is complete. Choose a new start week under Edit before copying it to Train.</p>;
   async function start(){
     if(!confirm("Use these strength days as your four-week Train program? This replaces your current schedule. Saved routines stay in your library."))return;
     setBusy(true);
@@ -178,4 +180,22 @@ function Activate({s,h}:{s:Snapshot;h:AccountHandle}){
   }
   return <><p>Only strength days copy to Train. Cardio and rest stay here. Repeat after editing your week.</p>
     <button className="rw-button" disabled={busy} onClick={()=>void start()}>Use strength days in Train</button><p role="status">{message}</p></>;
+}
+
+function Checklist({h,habits,date}:{h:AccountHandle;habits:string[];date:string}){
+  const key="routine-completed", stamp=date+"|"+habits.length;
+  const [flags,change]=useState<boolean[]>(()=>{
+    const value=readAccountItem(h,key)??"";
+    return habits.map((_,i)=>value.startsWith(stamp+":")&&value[stamp.length+1+i]==="1");
+  });
+  const [saved,keep]=useState(true);
+  return <section className="rw-panel"><h2>Today’s checklist</h2>
+    <p>{flags.filter(Boolean).length} of {flags.length} · {saved?"On this device":"This visit only"}</p>
+    {habits.map((x,i)=><label key={i} className="rw-check">
+      <input type="checkbox" checked={flags[i]} onChange={()=>{
+        const next=flags.map((v,j)=>i===j?!v:v);
+        keep(writeAccountItem(h,key,stamp+":"+next.map(Number).join("")));change(next);
+      }}/>{x}
+    </label>)}
+  </section>;
 }
