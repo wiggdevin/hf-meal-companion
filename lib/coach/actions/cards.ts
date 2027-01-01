@@ -8,6 +8,7 @@ import { MODALITY_LABELS, workoutMinutes } from "@/lib/health/workouts";
 import { clock12 } from "@/lib/recipes-hub/put-in-meal";
 import { daysSaid } from "@/lib/reminders/types";
 import { distanceText, timeText } from "@/lib/training/figures";
+import { paceWords, planWord, type NamedRun } from "@/lib/training/run-changes";
 import { cupsLabel, wholeCups } from "@/lib/water";
 import { dateInZone } from "@/lib/zoned-time";
 
@@ -59,6 +60,40 @@ const dayType = ({ dates, dayAs }: Of<"set_day_type">) => {
   const one = dates.length === 1, when = one ? dayLabel(dates[0]) : `${dayLabel(dates[0])} to ${dayLabel(dates.at(-1)!)}`;
   return `${when} ${dayAs === "schedule" ? "back on your schedule" : one ? `as a ${dayAs} day` : `as ${dayAs} days`}`;
 };
+
+/* The plan of runs or rides */
+type Runs = Of<"change_runs">;
+const dated = (runs: readonly NamedRun[], how: string) => runs.map((r) => `${r.workout}, ${dayLabel(r.date)}${how}`);
+const steady = ({ pace, perMile }: Runs) => pace === undefined ? [] : [pace === null ? "Steady runs go by effort" : `Steady runs at ${paceWords(pace)}${perMile ? `, which is ${mileWords(perMile)}` : ""}`];
+const mileWords = (perMile: number) => paceWords(perMile).replace("km", "mile");
+/** The one thing that it does, when it is one. */
+function onlyThis({ start, stop, easier = [], planned = [], pace }: Runs): "start" | "stop" | "easier" | "planned" | "pace" | null {
+  if (stop) return "stop";
+  if (start) return "start";
+  const parts = [...(easier.length ? ["easier" as const] : []), ...(planned.length ? ["planned" as const] : []), ...(pace === undefined ? [] : ["pace" as const])];
+  return parts.length === 1 && easier.length + planned.length < 2 ? parts[0] : null;
+}
+function runsTitle(a: Runs, now: boolean): string {
+  const word = planWord(a.sport), run = [...(a.easier ?? []), ...(a.planned ?? [])][0]?.workout, does = (past: string, present: string) => (now ? present : past);
+  switch (onlyThis(a)) {
+    case "stop": return `${does("Stopped", "Stopping")} your ${word}`;
+    case "start": return `${does("Made", "Making")} a new ${word}`;
+    case "easier": return `${does("Made", "Making")} ${run} easier`;
+    case "planned": return `${does("Put", "Putting")} ${run} back as planned`;
+    case "pace": return a.pace === null ? `${does("Took", "Taking")} the pace off your steady runs` : `${does("Set", "Setting")} your pace to ${paceWords(a.pace!)}`;
+    default: return `${does("Changed", "Changing")} your ${word}`;
+  }
+}
+function runsLines(a: Runs): string[] {
+  const { easier = [], planned = [] } = a;
+  switch (onlyThis(a)) {
+    case "stop": return [];
+    case "easier": case "planned": return [dayLabel([...easier, ...planned][0].date)];
+    case "pace": return a.perMile ? [`That is ${mileWords(a.perMile)}`] : [];
+    case "start": return [`Four weeks from ${dayLabel(a.start!)}`, ...steady(a), ...dated(easier, ", easier"), ...(a.was ? [`It takes the place of the plan from ${dayLabel(a.was)}`] : [])];
+    default: return [...dated(easier, ", easier"), ...dated(planned, ", as planned"), ...steady(a)];
+  }
+}
 
 /* Reminders */
 const remindsAt = ({ time, date, days }: { time: string; date?: string | null; days: readonly number[] | null }) => `${date ? dayLabel(date) : daysSaid(days ?? [])} at ${clock12(time)}`;
@@ -148,6 +183,7 @@ export const CARDS: Cards = {
   },
   set_day_type: { title: (a) => `Set ${dayType(a)}`, pending: (a) => `Setting ${dayType(a)}` },
   remove_logged_food: { title: (a) => `Took ${takenOut(a)}`, pending: (a) => `Taking ${takenOut(a)}`, lines: (a) => a.foods.length === 1 ? [] : plain(a.foods.map((food) => displayName(food.name))) },
+  change_runs: { title: (a) => runsTitle(a, false), pending: (a) => runsTitle(a, true), lines: (a) => plain(runsLines(a)) },
 };
 /** A saved answer can name a kind that this version does not have. */
 export const cardFor = (kind: string): CardPart<CoachAction> | undefined => (Object.hasOwn(CARDS, kind) ? CARDS[kind as Kind] as CardPart<CoachAction> : undefined);

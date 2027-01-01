@@ -2113,6 +2113,33 @@
       "offlineBehaviour": "Needs a connection; nothing changes without one, and the card says so",
       "existingTest": "tests/coach/take-out-action.test.ts, tests/coach/take-out-phone.test.ts",
       "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-085",
+      "description": "Change the four-week plan of runs or rides: easier runs, the pace, a new plan, or stop it",
+      "ownerModule": "lib/training/endurance-plan.ts:88",
+      "entryPoints": {
+        "ui": "components/training/EndurancePlan.tsx:42 (a new plan, easier runs, the pace; not stop)",
+        "dash": "lib/coach/actions/change-runs.ts:1 -> lib/coach/apply-training.ts:51",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": [
+        "change_runs"
+      ],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "Account-scoped device storage only (writeAccountItem); no server write",
+      "requiredInputs": "sport (run or ride) and at least one of: easier or planned (YYYY-MM-DD), pace (M:SS per km or mile, or none), start (YYYY-MM-DD), stop",
+      "preview": "UI: the four weeks before Save; Dash: none",
+      "confirmation": "UI: Save to this device; Dash: none (lib/coach/actions/confirm.ts:11)",
+      "idempotencyKey": "yes (lib/coach/apply-client.ts RUNS_ONCE receipt per actionId)",
+      "revisionOrStalenessCheck": "yes (each run must still stand on the day under the name the coach saw)",
+      "undo": "yes (lib/coach/apply-training.ts undoChangeRuns; refused when the same part changed since)",
+      "policyOrAllergyCheckAtExecution": "none",
+      "offlineBehaviour": "Works offline",
+      "existingTest": "tests/coach/change-runs-action.test.ts, tests/coach/change-runs-phone.test.ts, tests/health/endurance-plan.test.ts, tests/health/endurance-plan-ui.test.tsx",
+      "authorityClass": "direct request"
     }
   ],
   "readOnlyMcpTools": [
