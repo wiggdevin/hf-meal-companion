@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { quickRotation } from "@/lib/recipes-hub/quick-rotation";
 import type { PlannedPart } from "@/lib/shopping/week/foods";
+import { quickMeals } from "@/lib/shopping/week/quick-meals";
 import { routineBasket } from "@/lib/shopping/week/routine";
 
 const part = (name: string, mealKey: string, rest?: Partial<PlannedPart>): PlannedPart => ({
@@ -41,4 +42,25 @@ it("rotates checked, quick published dishes by date and never falls back to an u
   expect(a).toEqual(expect.arrayContaining([one, two]));
   expect(b).toEqual([...a].reverse());
   expect(quickRotation(list, "2027-01-01", () => false)).toEqual([]);
+});
+
+describe("ways to cook cleared meals", () => {
+  const of = { localDate: "2027-01-01", slotId: "meal-2", ingredientSeq: 1, recipeId: null, recipeRevisionId: null };
+  const meal = ["Chicken breast", "Brown rice", "Avocado"].map((name) => part(name, "a", { of }));
+  it("rotates techniques without adding foods or changing checked portions", () => {
+    const tomorrow = meal.map((p) => ({ ...p, mealKey: "b", of: { ...of, localDate: "2027-01-02" } }));
+    const [a, b] = quickMeals(routineBasket([...meal, ...tomorrow], week).cleared);
+    expect(a.title).not.toBe(b.title);
+    expect(a.ingredients).toEqual(["500 g · Chicken breast", "500 g · Brown rice", "500 g · Avocado"]);
+    expect(b.ingredients).toEqual(a.ingredients);
+    expect([...a.steps, ...b.steps].join(" ")).not.toMatch(/oil|salt|sauce/);
+    expect(quickMeals(["Greek yogurt", "Blueberries", "Walnuts"].map((n) => part(n, "c", { of })))[0].minutes).toBe(5);
+  });
+  it("skips raw, unverified, avoided, mixed or shared recipe meals", () => {
+    for (const extra of [part("Beans", "a", { of }), part("Broccoli", "a", { of, dropped: true }),
+      part("Broccoli", "a", { of, mark: { verdict: "unknown", reason: "pending" } }),
+      part("Broccoli", "a", { of: { ...of, recipeId: "x" } }), part("Mystery", "a", { of })])
+      expect(quickMeals(routineBasket([...meal, extra], week).cleared)).toEqual([]);
+    expect(quickMeals([part("Chicken, raw", "a", { of }), meal[1]])).toEqual([]);
+  });
 });

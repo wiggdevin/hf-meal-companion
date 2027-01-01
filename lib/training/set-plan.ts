@@ -1,4 +1,5 @@
 // The prescription stays separate from recorded sets. The next load needs complete evidence on two different dates.
+import type { WeightUnit } from "@/lib/health/units";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { setsInWeek } from "@/lib/training/imported-guide";
 import type { ExerciseTarget } from "@/lib/training/program-library";
@@ -7,10 +8,12 @@ import type { LiftedExercise } from "@/lib/training/schema";
 import { exerciseKey, MAX_LOAD } from "@/lib/training/shared";
 import type { Trained } from "@/lib/training/trained";
 
+export type WorkoutMode = "usual" | "easy" | "short" | "rest";
+export const dayMode = (mode: WorkoutMode, date: string, today: string): WorkoutMode => date === today ? mode : "usual";
 export type Recovery = "hold" | "ease" | "normal" | "unknown";
 export type WorkoutDay = { weekday: number; name: string; kind: "lift" | "cardio" | "rest"; minutes: number; exercises: ExerciseTarget[]; note: string };
 type Session = Pick<Trained, "kind" | "date" | "lifts">;
-type Plan = { count: number; reps: number[]; load: string | null; reason: string };
+type Plan = { count: number; reps: number[]; load: string | null; unit?: WeightUnit | null; reason: string };
 
 /** Unmatched sides, warm-ups mixed with work sets, or changing weights make a straight-set comparison unsafe. */
 function performance(sets: LiftedExercise["sets"], goal: ExerciseTarget) {
@@ -29,12 +32,17 @@ function performance(sets: LiftedExercise["sets"], goal: ExerciseTarget) {
 }
 
 /** Only today's targets can use today's signal. Future weeks retain the printed range until that day arrives. */
-export function setPlan(goal: ExerciseTarget, week: number, date: string, today: string, recovery: Recovery, sessions: readonly Session[]): Plan {
-  const current = date === today, easing = current && recovery === "ease";
-  const count = Math.max(1, setsInWeek(goal.sets, week) - Number(easing));
+export function setPlan(goal: ExerciseTarget, week: number, date: string, today: string, recovery: Recovery, sessions: readonly Session[], mode: WorkoutMode = "usual"): Plan {
+  const current = date === today, choice = dayMode(mode, date, today), easing = current && (recovery === "ease" || choice === "easy");
+  if (choice === "rest") return { count: 0, load: null, reps: [], reason: "Rest today. Leave this session for another day." };
+  const full = setsInWeek(goal.sets, week);
+  const count = Math.max(1, Math.min(full - Number(easing), choice === "short" ? Math.ceil(full / 2) : full));
   const base = (reason: string): Plan => ({ count, load: null, reps: [], reason });
   if (!current) return base("");
-  if (easing) return base("Keep it easy or rest. Use the low end if comfortable.");
+  if (easing || choice === "short") return {
+    count, load: null, reps: Array(count).fill(goal.low),
+    reason: easing ? "Keep it easy or rest. Use the low end if comfortable." : "Short session. Keep the weight comfortable and take your usual rests.",
+  };
   if (goal.unit === "seconds") return base("Time each hold. Stop before form slips.");
   const key = exerciseKey(goal.name), since = shiftCalendarDay(today, -28);
   const matches = sessions.filter((s) => s.kind === "lift" && s.date >= since && s.date <= today)
@@ -47,14 +55,14 @@ export function setPlan(goal: ExerciseTarget, week: number, date: string, today:
   if (!one) return base("No recent sets. Start light and record the weight, reps and effort.");
   if (one.date === today) return base("A lift is already logged today. Check Train before repeating.");
   if (!last || last.reps.length !== count) return base("No comparable full set record. Start light and log each set with effort.");
-  const hold = (reason: string): Plan => ({ count, load: last.label, reps: last.reps.map((n) => Math.min(n, goal.high)), reason });
+  const hold = (reason: string): Plan => ({ count, load: last.label, unit: last.unit, reps: last.reps.map((n) => Math.min(n, goal.high)), reason });
   if (recovery !== "normal" || week === 1) return hold("Stay at or below your last comfortable effort.");
   const prev = two?.stats;
   if (last.top && prev?.top && one.date !== two.date && last.load === prev.load && last.unit === prev.unit && last.unit) {
     const step = LOAD_STEP[last.unit], next = Math.round((last.load + step) * 100) / 100;
     // Skip a standard plate jump if it would add over 10% or exceed the logger's ceiling.
     if (step <= last.load * 0.1 && next <= MAX_LOAD) return {
-      count, load: `${next} ${last.unit}`, reps: Array(count).fill(goal.low),
+      count, load: `${next} ${last.unit}`, unit: last.unit, reps: Array(count).fill(goal.low),
       reason: `Top reps twice at ${last.label}. Try one small increase only if comfortable.`,
     };
     return hold("Repeat the load. A standard increase would be too big.");

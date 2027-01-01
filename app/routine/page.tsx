@@ -5,12 +5,16 @@ import {accountFetch,accountJson,currentAccountOrNull,isCurrent,type AccountHand
 import {readAccountItem,writeAccountItem} from "@/lib/device/account-storage";
 import {useToday} from "@/components/training/useToday";
 import {jsonInit} from "@/lib/client-http";
+import {waitingForOura} from "@/lib/oura/sync-client";
+import {refreshOnVisit} from "@/lib/oura/auto-refresh";
 import {fetchDaily} from "@/lib/health-client";
 import type {DailyHealthRow} from "@/lib/health/contract";
 import {recoveryWeek} from "@/lib/health/recovery-week";
 import {combineNights} from "@/lib/health-week/import";
+import {useTrainingPause,pauseNotice} from "@/lib/health-week/training-pause";
 import {habitIdeas} from "@/lib/health-week/habits";
-import {answer} from "@/lib/health-week/answers";
+import RoutineChat from "@/components/health-week/RoutineChat";
+import {modeToday,options} from "@/lib/health-week/dialogue";
 import {emptySnapshot,snapshotSchema,type Snapshot} from "@/lib/health-week/schema";
 import {strengthBlock} from "@/lib/health-week/program";
 import {commitProgram} from "@/lib/training/program-client";
@@ -20,7 +24,7 @@ import {mondayFor,shiftCalendarDay,weekdayIndex,WEEKDAYS} from "@/lib/today/cale
 import {NightEntry, Records} from "@/components/health-week/Records";
 import Regimen from "@/components/health-week/Regimen";
 import Signals from "@/components/health-week/Signals";
-import Workout, { useHistory, type History } from "@/components/health-week/Workout";
+import Workout, { useHistory } from "@/components/health-week/Workout";
 import Pantry from "@/components/health-week/Pantry";
 import "./routine.css";
 
@@ -39,8 +43,12 @@ export default function RoutinePage(){
 
 function Reader({h}:{h:AccountHandle}){
   const [saved,setSaved]=useState<Saved|null>(null),[busy,setBusy]=useState(false),[message,notify]=useState("");
+  const [linked,link]=useState<boolean>();
+  const [ringError,showRingError]=useState("");
+  const [chatVersion,resetChat]=useState(0);
   const [sync,setSync]=useState("Checking connected devices…");
   const today=useToday(),[rows,setRows]=useState<DailyHealthRow[]>([]);
+  const paused=useTrainingPause(h,today);
   useEffect(()=>{
     let live=true;
     void accountFetch(h,endpoint,{cache:"no-store"}).then(res=>{
@@ -50,17 +58,24 @@ function Reader({h}:{h:AccountHandle}){
     return ()=>{live=false;};
   },[h]);
   useEffect(()=>{
-    let generation=0;
+    let generation=0,live=true;
     const read=()=>{
       const id=++generation, date=today;
       void fetchDaily(h,shiftCalendarDay(date,-29),date,{cache:false,recovery:true}).then(result=>{
-        if(id===generation&&isCurrent(h)){setRows(result.response?.days??[]);setSync(result.response?"":"Device sync unavailable. Showing only saved readings.");}
+        if(id!==generation||!isCurrent(h))return;
+        const connected=result.response?.sources?.some(x=>x.kind==="oura"&&!x.revoked);
+        setRows(result.response?.days??[]);link(connected);
+        setSync(result.response?"":"Device sync unavailable. Showing only saved readings.");
+        if(connected) void refreshOnVisit(h,date).then(notice=>{
+          if(live&&isCurrent(h)&&notice)showRingError(notice);
+        });
       }).catch(()=>{if(id===generation){setRows([]);setSync("Device sync unavailable. Showing only saved readings.");}});
     };
+    const synced=()=>{showRingError("");read();};
     read();
     const timer=setInterval(()=>{if(document.visibilityState==="visible")read();},300000);
-    window.addEventListener("focus",read);
-    return ()=>{generation++;clearInterval(timer);window.removeEventListener("focus",read);};
+    window.addEventListener("focus",read);window.addEventListener("jados:oura-synced",synced);
+    return ()=>{live=false;generation++;clearInterval(timer);window.removeEventListener("focus",read);window.removeEventListener("jados:oura-synced",synced);};
   },[h,today]);
   const history=useHistory(h,today);
   const ready=saved!==null;
@@ -69,10 +84,13 @@ function Reader({h}:{h:AccountHandle}){
   },[ready]);
   if(!saved)return <p role="status">{message||"Loading your routine…"}</p>;
   const s=saved.snapshot??emptySnapshot(mondayFor(today));
-  const days=combineNights(rows,s.nights),r=recoveryWeek(days,today);
+  const days=combineNights(rows,s.nights),reading=recoveryWeek(days,today);
+  const r=(sync||ringError||waitingForOura(h))&&reading.status==="normal"
+    ? {...reading,status:"unknown" as const,summary:"Waiting for fresh data. Avoid increasing the load."} : reading;
+  const mode=modeToday(s,today);
   const ideas=habitIdeas(s);
   const current=today<s.start||today>=shiftCalendarDay(s.start,28)?undefined:s.days.find(d=>d.weekday===weekdayIndex(today));
-  async function save(snapshot:Snapshot|null){
+  async function save(snapshot:Snapshot|null,dayOnly=false){
     if(!saved||busy||!isCurrent(h))return false;
     if(snapshot && !snapshotSchema.safeParse(snapshot).success){notify("Check your entries before saving.");return false;}
     setBusy(true);
@@ -81,30 +99,30 @@ function Reader({h}:{h:AccountHandle}){
       if(res.status===409){notify("Changed elsewhere. Reload before saving.");return false;}
       if(!res.ok) throw new Error();
       const data=await accountJson<Saved>(h,res);
-      setSaved(data);notify("Saved to your account.");return true;
+      if(!dayOnly)resetChat(n=>n+1);setSaved(data);notify("Saved to your account.");return true;
     }catch{notify("Save not confirmed. Reload and check your account before retrying.");return false;}
     finally{setBusy(false);}
   }
   return <>
     <section className="rw-hero"><small>{WEEKDAYS[weekdayIndex(today)]} · {today}</small>
-      <h1>{current?.name??"Your routine"}</h1>
-      <p>{current?.note??"Bring in your results or build a week below."}</p>
-      <nav><a href="#training">Training</a><a href="#ask">Ask on device</a><a href="#records">Import results</a></nav>
+      <h1>{paused?"Training paused":mode==="usual"?current?.name??"Your routine":options[mode]}</h1>
+      <p>{paused?pauseNotice:mode==="rest"?"Rest today. Your regular plan resumes tomorrow.":current&&current.kind!=="rest"&&(mode!=="usual"||r.status==="ease")?"Check today’s adjusted targets below. Keep effort easy or rest.":current?.note??"Bring in your results or build a week below."}</p>
+      <nav><a href="#training">Training</a><a href="#ask">Routine coach</a><a href="#records">Import results</a></nav>
     </section>
     <nav><a href="#groceries">Groceries</a><a href="#supplements">Supplements</a><a href="#records">Account records ({s.records.length})</a></nav>
     {message&&<div className="rw-alert" role="status">{message} <button type="button" onClick={()=>notify("")}>Dismiss</button></div>}
     <fieldset disabled={busy}>
-      <div className="rw-panel">{sync&&<p role="status">{sync}</p>}<Signals days={days} today={today}/></div>
-      <NightEntry s={s} save={save} today={today}/>
+      <div className="rw-panel">{sync&&<p role="status">{sync}</p>}{ringError&&<p role="status">{ringError}</p>}<Signals days={days} today={today} guidance={paused?pauseNotice:mode==="rest"?"Rest today. Your other sessions stay as planned.":(mode!=="usual"&&r.status==="normal")?"Stay with today’s reduced session.":r.summary}/></div>
+      <NightEntry linked={linked} s={s} save={save} today={today}/>
       {s.habits.length>0&&<Checklist h={h} habits={s.habits} date={today} key={today+JSON.stringify(s.habits)}/>}
       {ideas.length>0&&<details className="rw-panel"><summary>Habits to try from your reports</summary>
         <p>Optional ideas based on your report topics. These don’t confirm a risk or change your targets.</p>
         {ideas.map(x=><article className="rw-note" key={x.habit}><b>{x.title}</b><p>{x.habit}</p>
           {s.habits.includes(x.habit)?<span>On your checklist</span>:s.habits.length<24&&<button className="rw-text" onClick={()=>void save({...s,habits:[...s.habits,x.habit]})}>Add to daily checklist</button>}</article>)}
       </details>}
-      <Ask sessions={history} key={today+":"+saved.rev} s={s} today={today} r={r}/>
+      <RoutineChat sessions={history} h={h} save={next=>save(next,true)} key={today+":"+chatVersion} s={s} today={today} r={r}/>
       <section id="training" className="rw-panel"><h2>{s.name}</h2>
-        {s.days.length>0&&<Workout key={s.start+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
+        {paused?<p>{pauseNotice}</p>:s.days.length>0&&<Workout mode={mode} key={s.start+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
         <EditWeek s={s} save={save} key={"edit-"+saved.rev}/>
         <Activate key={"activate-"+saved.rev} s={s} h={h} today={today}/>
       </section>
@@ -113,19 +131,6 @@ function Reader({h}:{h:AccountHandle}){
       <Records s={s} rev={saved.rev} today={today} save={save}/>
     </fieldset>
   </>;
-}
-
-function Ask({s,today,r,sessions}:{s:Snapshot;today:string;r:ReturnType<typeof recoveryWeek>;sessions:History}){
-  const [text,type]=useState(""),[history,set]=useState<string[]>([]);
-  function ask(q:string){if(q.trim()){set([q,...history].slice(0,6));type("");}}
-  return <section className="rw-panel" id="ask"><h2>Ask about my routine</h2>
-    <p>Private lookup on this device. Try a report name or day. No chat history is sent to a model or saved here.</p>
-    <form onSubmit={e=>{e.preventDefault();ask(text);}}>
-      <label>Your question<input value={text} maxLength={300} onChange={e=>type(e.target.value)} placeholder="How was my sleep?"/></label>
-      <nav><button className="rw-button">Ask</button>{["Today’s workout","HRV","My meds","Habit ideas"].map(q=><button type="button" key={q} onClick={()=>ask(q)}>{q}</button>)}</nav>
-    </form>
-    <div aria-live="polite">{history.map((q,i)=><article className="rw-note" key={i}><b>{q}</b><p style={{whiteSpace:"pre-line"}}>{answer(q,s,today,r,sessions)}</p></article>)}</div>
-  </section>;
 }
 
 function EditWeek({s,save}:{s:Snapshot;save:(s:Snapshot)=>Promise<boolean>}){
@@ -164,6 +169,7 @@ function Activate({s,h,today}:{s:Snapshot;h:AccountHandle;today:string}){
   const [message,setMessage]=useState(""),[busy,setBusy]=useState(false);
   const count=s.days.filter(d=>d.kind==="lift").length;
   if(count<2||count>4)return <p>Train supports two to four strength days a week.</p>;
+  if(mondayFor(s.start)!==s.start)return <p>Choose a Monday start under Build or edit my week before using Train.</p>;
   if(shiftCalendarDay(mondayFor(s.start),28)<=today)return <p>That training block is complete. Choose a new start week under Edit before copying it to Train.</p>;
   async function start(){
     if(!confirm("Use these strength days as your four-week Train program? This replaces your current schedule. Saved routines stay in your library."))return;

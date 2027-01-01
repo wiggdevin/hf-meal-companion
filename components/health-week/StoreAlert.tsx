@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
 import { isAccountClosing, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
+import { remindersRequest } from "@/lib/reminders/request";
+import type { RemindersAnswer, ReminderSetStatus } from "@/lib/reminders/types";
 import { getShoppingPeriod, listShoppingPeriods } from "@/lib/shopping-client";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { shopRows, stillToBuy } from "@/lib/shopping/week/rows";
@@ -101,4 +103,44 @@ export default function StoreAlert({ account, today, pendingSupplements = [] }: 
       {watching ? "Stop checking" : "Use location for this trip"}
     </Button>
   </div>;
+}
+
+const PICKUP_TEXT = "Check your shopping list in Jados.";
+/** Optional account reminder for a known trip, independent of GPS and with no product names. */
+export function ScheduledPickup({ account, today }: { account: AccountHandle; today: string }) {
+  const [busy, setBusy] = useState(false), [message, say] = useState("");
+  async function schedule(form: HTMLFormElement) {
+    if (busy || !isCurrent(account) || isAccountClosing()) return;
+    const data = new FormData(form);
+    const date = String(data.get("date")), time = String(data.get("time"));
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    setBusy(true);
+    try {
+      const current = await remindersRequest<RemindersAnswer>(account, "");
+      if (!isCurrent(account) || isAccountClosing()) return;
+      if (!current.key) return say("This account can’t send phone reminders yet.");
+      if (current.reminders.some((r) => r.nextAt && r.text === PICKUP_TEXT && r.zone === zone && r.date === date && r.time === time))
+        return say("That shopping reminder is already scheduled.");
+      const { status } = await remindersRequest<{ status: ReminderSetStatus }>(account, "", "POST", {
+        id: crypto.randomUUID(), text: PICKUP_TEXT, date, time, days: null, zone,
+      });
+      if (isCurrent(account)) say(status === "set" ? `Scheduled for ${date} at ${time} (${zone}). Check that phone reminders are on.`
+        : status === "past" ? "Choose a future date and time." : "Open Reminders to make room for another alert.");
+    } catch {
+      if (isCurrent(account)) say("Couldn’t confirm that alert. Check Reminders before trying again.");
+    } finally { setBusy(false); }
+  }
+  return <details>
+    <summary>Schedule a shopping reminder</summary>
+    <p>Choose a time for one reminder without using location. Devices with reminders enabled can receive “{PICKUP_TEXT}” even after you close this page.</p>
+    <form onSubmit={(e) => { e.preventDefault(); void schedule(e.currentTarget); }} onChange={() => say("")}>
+      <fieldset disabled={busy}>
+        <label>Shopping date<input required name="date" type="date" min={today} defaultValue={today} /></label>
+        <label>Local time<input required name="time" type="time" /></label>
+        <Button block type="submit" disabled={busy}>{busy ? "Scheduling…" : "Schedule once"}</Button>
+      </fieldset>
+      <p role="status">{message}</p>
+    </form>
+    <Link className="tap inline-flex min-h-11 items-center underline" href="/settings/reminders">Enable phone reminders or manage alerts</Link>
+  </details>;
 }

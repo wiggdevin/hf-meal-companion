@@ -1,5 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "@/app/jados-train.css";
 import Button from "@/components/ui/Button";
@@ -28,6 +29,7 @@ import { isLive, type DistanceKind, type Refusal, type TrainingClient, type Trai
 import FinishMoment from "./studio/FinishMoment";
 import { AlertLine, preferredDistance, type ProgramUndo } from "./ui";
 import { useCalendar } from "./useCalendar";
+import { useRoutineCue } from "./useRoutineCue";
 import { useToday } from "./useToday";
 import { useTrainingStore } from "./useTrainingStore";
 import { useWorkoutLog } from "./useWorkoutLog";
@@ -68,6 +70,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   if (picked === today) setPicked(null); // The day that was chosen has come, and goes with midnight like any today.
   const workoutLog = useWorkoutLog(h, today), plans = useCalendar(h, { ...view, ...workoutLog }, today), distanceUnit = preferredDistance(h), calendar = useMemo(() => ({ ...plans, distanceUnit }), [plans, distanceUnit]);
   const { program: activeProgram } = calendar;
+  const { cue, notice, checking } = useRoutineCue(h, activeProgram, today, view);
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
   const liveId = shown && isLive(shown.session) ? shown.session.id : null;
@@ -119,6 +122,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   /** The button of a day. A run or a ride that is over can be logged there as well: for a day behind on that day, else for today. */
   const action = (day: DayCard): DayAction | null => {
     if (day.state === "done" && day.sessionId !== null) return { label: "See what you did", main: false, onPress: () => { void open(day.sessionId!); } };
+    if ((cue?.mode === "rest" || checking) && (day.date >= today || day.kind === "lift")) return null;
     if (day.state === "rest") return day.date === today ? { label: day.title === "Rest" ? "Lift anyway" : "Start a lift", main: false, onPress: () => { void start("lift", null); } } : null;
     const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title);
     // Known from the workout log only. Its sets can still be written down on the day.
@@ -147,6 +151,10 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   if (!view.sessions) return null;
   return (
     <section aria-label="Training sessions" className="flex flex-col gap-4" onFocus={(e) => { held.current = e.target; }}>
+      {notice && !logging && (!shown || liveId) && <div className="text-caption text-graphite">
+        <span role="status">{notice}</span>{" "}
+        <Link className="text-link underline" href="/routine#training">Review routine</Link>
+      </div>}
       <SessionMessages store={store} sessions={sessions} unreadable={view.unreadable} shownId={shown?.session.id ?? null} />
       {refusal && <Notice tone="error" title={refusal} onDismiss={() => setRefusal(null)} />}
       {view.ended.length > 0 && <div ref={ended} tabIndex={-1} className="flex flex-col gap-4 outline-none">{view.ended.map((id) => (
@@ -159,7 +167,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} recent={view.recent} c={calendar} arrived={arrived === shown.session.id} onClose={close} />}
       {shown?.session.status === "finished" && <NextMealRow h={h} held={shown} />}
       {shown && <div key={shown.session.id} ref={session} tabIndex={-1} role="group" className="flex flex-col gap-4 outline-none"
-        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView store={store} held={shown} planDate={planDate}
+        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView imported={activeProgram?.sourceTitle === "Imported routine"} cue={cue} store={store} held={shown} planDate={planDate}
         onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
         onClose={close} /></div>}
       {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}
@@ -171,7 +179,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {added && <Notice tone={!added.undone ? "success" : added.undone.undid === "part" ? "attention" : "info"} title={added.undone?.message ?? `${added.doc.name} is your program now`}
         onDismiss={() => setAdded(null)} action={added.undone && !added.undone.again ? undefined : { label: "Undo", onClick: () => { void added.undo().then((undone) => setAdded((now) => (now === added || (!now && undone.undid === "part") ? { ...added, undone } : now))); } }} />}
       {!shown && !logging && <>
-        {week ? <TrainWeek h={h} c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => setBuilderOpen(true)}
+        {week ? <TrainWeek cue={cue} h={h} c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => setBuilderOpen(true)}
           problem={problem(false)} coach={coach} food={food} /> : coach}
         {picker}{!week && food}
       </>}

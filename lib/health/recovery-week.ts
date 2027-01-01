@@ -60,7 +60,7 @@ export function recoveryWeek(days: DailyHealthRow[], today: string) {
     return { median: median(samples), count: samples.length };
   };
   return {
-    status, summary, readiness, sleep, hrv, rhr,
+    status, summary, readiness, sleep, hrv, rhr, detail: now?.detail ?? {},
     sleepSource: morning?.sleepSource ?? null, inBed: usable(morning?.inBed, 1, 1440),
     steps: usable(now?.steps), active: usable(now?.active_kcal),
     priorSleep: prior((d) => usable(d.morning?.minutes, 1, 1440)),

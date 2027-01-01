@@ -8,26 +8,41 @@ export async function ouraGet(path: string, params: Record<string, string>,
   const call = opts.fetchFn ?? fetch;
   const sleepFn = opts.sleepFn ?? wait;
   const base = opts.baseUrl ?? OURA_API_BASE;
-  const query = new URLSearchParams(params).toString();
-  const url = query.length > 0 ? `${base}/${path}?${query}` : `${base}/${path}`;
-  let token = opts.accessToken;
-  let refreshed = false;
-  for (let attempt = 0; ; attempt += 1) {
-    const res = await call(url, { headers: { authorization: `Bearer ${token}`,
-      accept: "application/json" } });
-    if (res.ok) {
-      const body = await res.json() as { data?: unknown };
-      return { data: Array.isArray(body.data) ? body.data : [] };
+  const query = new URLSearchParams(params);
+  const seen = new Set<string>();
+  const data: unknown[] = [];
+  let token = opts.accessToken, refreshed = false;
+  const signal = AbortSignal.timeout(25_000);
+  // Fetch a whole window before any write. A failed or looping page is not a
+  // complete response, and must never look like a successful empty sync.
+  for (let page = 0; page < 20; page++) {
+    const url = query.size ? `${base}/${path}?${query}` : `${base}/${path}`;
+    let attempt = 0;
+    for (;;) {
+      const res = await call(url, { headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+        cache: "no-store", signal });
+      if (res.ok) {
+        const body = await res.json() as { data?: unknown; next_token?: unknown };
+        if (!Array.isArray(body?.data)) throw new Error(`Oura ${path} returned invalid data`);
+        data.push(...body.data);
+        const next = body.next_token;
+        if (next == null || next === "") return { data };
+        if (typeof next !== "string" || seen.has(next)) throw new Error(`Oura ${path} returned invalid pagination`);
+        seen.add(next);
+        query.set("next_token", next);
+        break;
+      }
+      if (res.status === 401 && opts.refresh && !refreshed) {
+        refreshed = true;
+        token = await opts.refresh();
+        continue;
+      }
+      const retryable = res.status === 429 || res.status >= 500;
+      if (!retryable || attempt >= OURA_RETRY_DELAYS_MS.length) throw new Error(`Oura ${path} failed with ${res.status}`);
+      const wait = Math.max(Number(res.headers.get("Retry-After")) * 1000 || 0, OURA_RETRY_DELAYS_MS[attempt++]);
+      if (wait > 8000) throw new Error(`Oura ${path} is busy, retry later`);
+      await sleepFn(wait);
     }
-    if (res.status === 401 && opts.refresh && !refreshed) {
-      refreshed = true;
-      token = await opts.refresh();
-      continue;
-    }
-    const retryable = res.status === 429 || res.status >= 500;
-    if (!retryable || attempt >= OURA_RETRY_DELAYS_MS.length) {
-      throw new Error(`Oura ${path} failed with ${res.status}`);
-    }
-    await sleepFn(OURA_RETRY_DELAYS_MS[attempt]);
   }
+  throw new Error(`Oura ${path} returned too many pages`);
 }
