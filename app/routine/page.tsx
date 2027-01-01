@@ -1,0 +1,181 @@
+"use client";
+import Link from "next/link";
+import {useEffect,useMemo,useState,useSyncExternalStore} from "react";
+import {accountFetch,accountJson,currentAccountOrNull,isCurrent,type AccountHandle} from "@/lib/device/account";
+import {jsonInit} from "@/lib/client-http";
+import {fetchDaily} from "@/lib/health-client";
+import type {DailyHealthRow} from "@/lib/health/contract";
+import {recoveryWeek} from "@/lib/health/recovery-week";
+import {combineNights} from "@/lib/health-week/import";
+import {answer} from "@/lib/health-week/answers";
+import {emptySnapshot,snapshotSchema,type Snapshot} from "@/lib/health-week/schema";
+import {strengthBlock} from "@/lib/health-week/program";
+import {commitProgram} from "@/lib/training/program-client";
+import {syncTrainingPlan} from "@/lib/training/plan-sync";
+import {accountEpoch,subscribeSchedule} from "@/lib/training/schedule";
+import {mondayFor,shiftCalendarDay,weekdayIndex,WEEKDAYS} from "@/lib/today/calendar";
+import {NightEntry, Records} from "@/components/health-week/Records";
+import Regimen from "@/components/health-week/Regimen";
+import Signals from "@/components/health-week/Signals";
+import Workout from "@/components/health-week/Workout";
+import Pantry from "@/components/health-week/Pantry";
+import "./routine.css";
+
+const endpoint="/api/health/routine";
+type Saved = {rev:number;snapshot:Snapshot|null};
+const localDay=()=>new Intl.DateTimeFormat("sv-SE",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+
+export default function RoutinePage(){
+  const epoch=useSyncExternalStore(subscribeSchedule,accountEpoch,()=>undefined);
+  const h=useMemo(()=>epoch===undefined?null:currentAccountOrNull(),[epoch]);
+  return <main className="page-safe-top rw">
+    <header><Link href="/">Today</Link><b>Private routine</b><Link href="/settings">Settings</Link></header>
+    {h?<Reader key={epoch} h={h}/>:<p>Opening your account…</p>}
+  </main>;
+}
+
+function Reader({h}:{h:AccountHandle}){
+  const [saved,setSaved]=useState<Saved|null>(null),[busy,setBusy]=useState(false),[message,notify]=useState("");
+  const [today,setDay]=useState(localDay),[rows,setRows]=useState<DailyHealthRow[]>([]);
+  useEffect(()=>{
+    let live=true;
+    void accountFetch(h,endpoint,{cache:"no-store"}).then(res=>{
+      if(!res.ok)throw new Error();
+      return accountJson<Saved>(h,res);
+    }).then(data=>{if(live&&isCurrent(h))setSaved(data);}).catch(()=>{if(live)notify("Couldn’t load your records. Reconnect and reload.");});
+    return ()=>{live=false;};
+  },[h]);
+  useEffect(()=>{
+    let generation=0;
+    const read=()=>{
+      const id=++generation, date=localDay();
+      setDay(date);
+      void fetchDaily(h,shiftCalendarDay(date,-29),date,{cache:false,recovery:true}).then(result=>{
+        if(id===generation&&isCurrent(h))setRows(result.response?.days??[]);
+      }).catch(()=>{if(id===generation)setRows([]);});
+    };
+    read();
+    const timer=setInterval(()=>{if(document.visibilityState==="visible")read();},300000);
+    window.addEventListener("focus",read);
+    return ()=>{generation++;clearInterval(timer);window.removeEventListener("focus",read);};
+  },[h]);
+  const ready=saved!==null;
+  useEffect(()=>{
+    if(ready&&location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  },[ready]);
+  if(!saved)return <p role="status">{message||"Loading your routine…"}</p>;
+  const s=saved.snapshot??emptySnapshot(mondayFor(today));
+  const days=combineNights(rows,s.nights),r=recoveryWeek(days,today);
+  const current=s.days.find(d=>d.weekday===weekdayIndex(today));
+  async function save(snapshot:Snapshot|null){
+    if(!saved||busy||!isCurrent(h))return false;
+    if(snapshot && !snapshotSchema.safeParse(snapshot).success){notify("Check your entries before saving.");return false;}
+    setBusy(true);
+    try{
+      const res=await accountFetch(h,endpoint,jsonInit("POST",{baseRev:saved.rev,snapshot}));
+      if(res.status===409){notify("Changed elsewhere. Reload before saving.");return false;}
+      if(!res.ok) throw new Error();
+      const data=await accountJson<Saved>(h,res);
+      setSaved(data);notify("Saved to your account.");return true;
+    }catch{notify("Save not confirmed. Reload and check your account before retrying.");return false;}
+    finally{setBusy(false);}
+  }
+  return <>
+    <section className="rw-hero"><small>{WEEKDAYS[weekdayIndex(today)]} · {today}</small>
+      <h1>{current?.name??"Your routine"}</h1>
+      <p>{current?.note??"Bring in your results or build a week below."}</p><p>{r.summary}</p>
+      <nav><a href="#training">Training</a><a href="#ask">Ask</a><a href="#records">Import</a></nav>
+    </section>
+    <nav><a href="#groceries">Groceries</a><a href="#supplements">Supplements</a><a href="#records">Records ({s.records.length})</a></nav>
+    {message&&<div className="rw-alert" role="status">{message} <button type="button" onClick={()=>notify("")}>Dismiss</button></div>}
+    <fieldset disabled={busy}>
+      <div className="rw-panel"><Signals days={days} today={today}/></div>
+      <NightEntry s={s} save={save} today={today}/>
+      {s.habits.length>0&&<section className="rw-panel"><h2>Today’s checklist</h2><p>For this visit</p>
+        {s.habits.map((x,i)=><label key={today+i+x} className="rw-check"><input type="checkbox"/>{x}</label>)}</section>}
+      <Ask key={saved.rev} s={s} today={today} r={r}/>
+      <section id="training" className="rw-panel"><h2>{s.name}</h2>
+        {s.days.length>0&&<Workout days={s.days} today={today} start={s.start} recovery={r.status}/>}
+        <EditWeek s={s} save={save} key={saved.rev}/>
+        <Activate s={s} h={h}/>
+      </section>
+      <Regimen s={s} today={today} save={save}/>
+      <div className="rw-panel"><Pantry today={today} pendingSupplements={s.items.filter(x=>x.pickup).map(x=>x.name)}/></div>
+      <Records s={s} rev={saved.rev} today={today} save={save}/>
+    </fieldset>
+  </>;
+}
+
+function Ask({s,today,r}:{s:Snapshot;today:string;r:ReturnType<typeof recoveryWeek>}){
+  const [text,type]=useState(""),[history,set]=useState<string[][]>([]);
+  function ask(q:string){if(q.trim()){set([[q,answer(q,s,today,r)],...history].slice(0,6));type("");}}
+  return <section className="rw-panel" id="ask"><h2>Ask about my routine</h2>
+    <p>Private lookup on this device. Try a report name or day. No chat history is sent to a model or saved here.</p>
+    <form onSubmit={e=>{e.preventDefault();ask(text);}}>
+      <label>Your question<input value={text} maxLength={300} onChange={e=>type(e.target.value)} placeholder="How was my sleep?"/></label>
+      <nav><button className="rw-button">Ask</button>{["Today’s workout","HRV","My meds"].map(q=><button type="button" key={q} onClick={()=>ask(q)}>{q}</button>)}</nav>
+    </form>
+    <div aria-live="polite">{history.map(([q,a],i)=><article className="rw-note" key={i}><b>{q}</b><p style={{whiteSpace:"pre-line"}}>{a}</p></article>)}</div>
+  </section>;
+}
+
+function EditWeek({s,save}:{s:Snapshot;save:(s:Snapshot)=>Promise<boolean>}){
+  const [index,select]=useState(0),[error,setError]=useState("");
+  const day=s.days.find(d=>d.weekday===index);
+  return <details><summary>Build or edit my week</summary>
+    <label>Day<select value={index} onChange={e=>select(Number(e.target.value))}>{WEEKDAYS.map((w,i)=><option key={w} value={i}>{w}</option>)}</select></label>
+    <form key={index} onSubmit={async e=>{
+      e.preventDefault();
+      const form=new FormData(e.currentTarget),field=(k:string)=>String(form.get(k)).trim();
+      const exercises=field("moves").split("\n").filter(Boolean).map(line=>{
+        const [name,sets,low,high,unit]=line.split("|").map(t=>t.trim());
+        return {name,sets:Number(sets),low:Number(low),high:Number(high),unit:unit||"reps"};
+      });
+      const result=snapshotSchema.safeParse({...s,start:mondayFor(field("start")),name:field("name"),
+        habits:field("habits").split("\n").filter(Boolean),
+        days:[...s.days.filter(d=>d.weekday!==index),{weekday:index,name:field("title"),kind:field("kind"),minutes:Number(field("minutes")),note:field("note"),exercises}]});
+      if(!result.success){setError("Check fields and exercises. Use unique names and the format below. Leave exercises blank for rest and cardio.");return;}
+      await save(result.data);
+    }}>
+      <label>Plan name<input name="name" defaultValue={s.name} maxLength={46} required/></label>
+      <label>Week of (starts Monday)<input name="start" type="date" required defaultValue={s.start}/></label>
+      <label>Session<input name="title" maxLength={40} required defaultValue={day?.name}/></label>
+      <label>Type<select name="kind" defaultValue={day?.kind??"lift"}><option value="lift">Strength</option><option value="cardio">Cardio</option><option value="rest">Rest</option></select></label>
+      <label>Minutes<input type="number" name="minutes" min="0" max="240" required defaultValue={day?.minutes}/></label>
+      <label>Session note<textarea name="note" required maxLength={500} defaultValue={day?.note}/></label>
+      <label>Exercises, one per line. Name | sets | low | high | reps, seconds or per side
+        <textarea name="moves" rows={5} placeholder="Squat | 2 | 8 | 12 | reps" defaultValue={day?.exercises.map(x=>[x.name,x.sets,x.low,x.high,x.unit].join(" | ")).join("\n")}/></label>
+      <label>Daily checklist, one item per line<textarea name="habits" defaultValue={s.habits.join("\n")}/></label>
+      <button className="rw-button">Save {WEEKDAYS[index]}</button>{error&&<p role="alert">{error}</p>}
+    </form>
+  </details>;
+}
+
+function Activate({s,h}:{s:Snapshot;h:AccountHandle}){
+  const [message,setMessage]=useState(""),[busy,setBusy]=useState(false);
+  const count=s.days.filter(d=>d.kind==="lift").length;
+  if(count<2||count>4)return <p>Train supports two to four strength days a week.</p>;
+  async function start(){
+    if(!confirm("Use these strength days as your four-week Train program? This replaces your current schedule. Saved routines stay in your library."))return;
+    setBusy(true);
+    try{
+      const doc=strengthBlock(s,crypto.randomUUID(),new Date().toISOString());
+      if(!doc)return;
+      await syncTrainingPlan(h);
+      const previous=await accountFetch(h,"/api/training/plan",{cache:"no-store"});
+      if(!previous.ok)throw new Error();
+      const {plan}=await accountJson<{plan:{program?:typeof doc}|null}>(h,previous);
+      if(plan?.program?.sourceTitle==="Imported routine" && JSON.stringify(plan.program.days.map(x=>[x.weekday,x.name,x.exercises]))===JSON.stringify(doc.days.map(x=>[x.weekday,x.name,x.exercises]))){
+        doc.days.forEach((d,i)=>{d.routineId=plan.program!.days[i].routineId;});
+      }
+      const saved=await commitProgram(h,doc);
+      if(saved.state!=="committed"){setMessage(saved.message);return;}
+      await syncTrainingPlan(h);
+      const res=await accountFetch(h,"/api/training/plan",{cache:"no-store"});
+      const verified=res.ok&&(await accountJson<{plan:{program?:{id:string}}|null}>(h,res)).plan?.program?.id===doc.id;
+      setMessage(verified?"Saved to Train and verified in your account.":"Check Train before trying again. Account sync isn’t confirmed.");
+    }catch{setMessage("Check your connection and Train. Couldn’t confirm the change.");}finally{setBusy(false);}
+  }
+  return <><p>Only strength days copy to Train. Cardio and rest stay here. Repeat after editing your week.</p>
+    <button className="rw-button" disabled={busy} onClick={()=>void start()}>Use strength days in Train</button><p role="status">{message}</p></>;
+}

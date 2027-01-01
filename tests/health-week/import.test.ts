@@ -1,0 +1,34 @@
+import { expect,it } from "vitest";
+import { emptySnapshot } from "@/lib/health-week/schema";
+import { combineNights, importText } from "@/lib/health-week/import";
+import { answer } from "@/lib/health-week/answers";
+import { recoveryWeek } from "@/lib/health/recovery-week";
+import { strengthBlock } from "@/lib/health-week/program";
+import { trainingPlanSaveSchema } from "@/lib/server/training-plan";
+
+const date="2030-01-07",blank=emptySnapshot(date);
+it("reviews quoted CSV records without duplicate results or dose recommendations",()=>{
+  const raw='date,source,title,finding\n2030-01-07,Panel,Vitamin C,"Low, recheck"';
+  const s=importText(raw,blank,date);
+  expect(importText(raw,s,date).records).toHaveLength(1);
+  expect(answer("My vitamin results",s,date,recoveryWeek([],date))).toContain("Low, recheck");
+  expect(answer("What dose of vitamin C?",s,date,recoveryWeek([],date))).toContain("pharmacist");
+  expect(()=>importText("<html>report</html>",blank,date)).toThrow();
+});
+it("maps ring seconds to wake minutes, preserves absent fields and rejects invalid nights",()=>{
+  const raw="date,Total Sleep Duration,Average HRV,Readiness Score\n2030-01-07,18000,31,";
+  const s=importText(raw,blank,date);
+  const merged=combineNights([],s.nights);
+  expect(recoveryWeek(merged,date)).toMatchObject({sleep:300,hrv:{value:31},readiness:null,status:"ease"});
+  expect(combineNights(merged,[{...s.nights[0],hrv:99}])).toEqual(merged);
+  expect(()=>importText(raw+"155",blank,date)).toThrow();
+  expect(()=>importText(raw.replace(date,"2030-01-08"),blank,date)).toThrow();
+});
+it("copies strength targets alone into the native program, no private notes or records",()=>{
+  const days=[1,3].map(weekday=>({name:"Strength",weekday,kind:"lift" as const,minutes:45,note:"Private note",
+    exercises:[{name:"Row",sets:3,low:8,high:10,unit:"reps" as const}]}));
+  const program=strengthBlock({...blank,days},crypto.randomUUID(),new Date().toISOString());
+  expect(program?.schedule.weekdays).toEqual([1,3]);
+  expect(JSON.stringify(program)).not.toContain("Private note");
+  expect(trainingPlanSaveSchema.safeParse({baseRev:0,program,week:null}).success).toBe(true);
+});

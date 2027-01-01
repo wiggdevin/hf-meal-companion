@@ -1,0 +1,33 @@
+import { MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-emergency";
+import { asksMedicineEmergency } from "@/lib/coach/onboarding-safety";
+import type { recoveryWeek } from "@/lib/health/recovery-week";
+import { weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
+import type { Snapshot } from "./schema";
+
+export function answer(input:string,s:Snapshot,today:string,r:ReturnType<typeof recoveryWeek>):string {
+  const q = input.toLowerCase();
+  if (asksMedicineEmergency(q) || /overdose|took too (many|much)|double dose/.test(q)) return MEDICINE_EMERGENCY_REPLY;
+  if (/chest (pain|pressure)|fainted|passing out|can't breathe|severe shortness of breath/.test(q))
+    return "Stop exercising. If this is happening now, call local emergency services immediately.";
+  if (/dizz|lightheaded|light-headed|feel faint|swollen|swelling|palpitation/.test(q))
+    return "Pause training and contact your clinician. Seek urgent help for fainting, severe symptoms, chest pressure or trouble breathing.";
+  if (/should i take|can i take|dose|dosage|interact|safe (for|with|to)|diagnos|prescri|treat|stop taking|how much .*take|start taking|increase my med/.test(q))
+    return "Ask your clinician or pharmacist before changing medicine or starting a supplement. A report cannot establish a diagnosis, safe dose or interaction.";
+  const meds=s.items.filter(x=>q.includes(x.name.toLowerCase()));
+  if (meds.length || /supplement|medicine|medication|regimen|taking|my meds/.test(q))
+    return (meds.length?meds:s.items).map(x=>`${x.name} · ${x.status} · ${x.date}. ${x.note}`).join("\n") || "No items on file.";
+  const index=WEEKDAYS.findIndex(w=>q.includes(w.toLowerCase()));
+  const day=s.days.find(d=>d.weekday===(index<0?weekdayIndex(today):index));
+  if (index>=0 || /workout|what.*today|today.s plan|lift|train|exercise|sets|reps/.test(q)) {
+    if(!day) return "No session saved for that day. "+r.summary;
+    return [day.name,day.note,day.exercises.map(e=>e.name).join(", "), "See Training for the set targets.", "Today only · "+r.summary].filter(Boolean).join("\n");
+  }
+  const words=q.split(/[^a-z0-9]+/).filter(w=>w.length>2 && !/^(the|what|does|say|about|for|are|and|can|how|you|tell|with|have|did|show|result|results|report|mean|gene|genetic|genes|risk|your|findings|anything|test)$/.test(w));
+  const hits=s.records.map(x=>({x,n:words.filter(w=>x.title.toLowerCase().includes(w)).length})).filter(x=>x.n).sort((a,b)=>b.n-a.n);
+  if (/hrv|recovery|readiness|pulse|heart rate|sleep/.test(q) && !/gene|report|result/.test(q))
+    return [r.summary,`Sleep ${r.sleep??"—"} min · Readiness ${r.readiness??"—"} · HRV ${r.hrv.value??"—"} ms (usual ${r.hrv.baseline??"unknown"}) · Resting pulse ${r.rhr.value??"—"} bpm.`].join("\n");
+  if (hits.length) return hits.slice(0,3).map(({x})=>`${x.title} · ${x.status} · ${x.source}, ${x.date}\n${x.finding}`).join("\n\n")+"\nThese are recorded statements only. Check disputed findings before using them.";
+  if (/food|meal|shop|grocer|cost|recipe/.test(q)) return "Open Groceries for your next seven days, price coverage and quick meal options. Keep your account’s meal targets.";
+  if (/habit|routine|schedule/.test(q) && s.habits.length) return s.habits.join("\n");
+  return "I couldn’t match that. Try a report title, a gene, “my supplements”, “today’s workout” or “how was my sleep?”";
+}
