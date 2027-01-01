@@ -4,12 +4,14 @@ import type { Workout } from "@/lib/health/workouts";
 import { requireUser } from "@/lib/server/auth";
 import { listSources, mergedDays } from "@/lib/server/health-daily";
 import { resetRateLimits } from "@/lib/server/ratelimit";
+import { listManualSleep } from "@/lib/server/workouts";
 import { listSessions } from "@/lib/server/training-sessions";
 import { callMcpTool, fakeClient, workoutRow } from "@/tests/fixtures/jados-health";
 import { fakeMcpServer, mergedDayRow } from "./_daily_harness";
 
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
 vi.mock("@/lib/server/health-daily", () => ({ mergedDays: vi.fn(), listSources: vi.fn() }));
+vi.mock("@/lib/server/workouts", async (orig) => ({ ...(await orig<typeof import("@/lib/server/workouts")>()), listManualSleep: vi.fn() }));
 vi.mock("@/lib/server/training-sessions", () => ({ listSessions: vi.fn() }));
 
 const { GET } = await import("@/app/api/health/daily/route");
@@ -39,6 +41,22 @@ describe("GET /api/health/daily", () => {
     vi.mocked(mergedDays).mockResolvedValue([{ ...WATCH_DAY, sleeps: [{ minutes: 420, start: "2026-09-15T04:00:00Z", end: "2026-09-15T11:00:00Z", kind: "oura" }] }]);
     expect(await (await get(Q)).json()).toEqual({ days: [WATCH_DAY], sources: [SRC] });
   });
+  it("files sleep by wake date only when requested and keeps private notes, times and adjacent dates out", async () => {
+    vi.mocked(mergedDays).mockResolvedValue([mergedDayRow({ local_date: "2026-09-14" }), WATCH_DAY]);
+    vi.mocked(listManualSleep).mockResolvedValue([{
+      id: "sleep", start: "2026-09-14T22:00Z", end: "2026-09-15T05:00Z", localDate: "2026-09-14",
+      savedAt: "2026-09-15T06:00Z", minutes: 420, quality: 4, notes: "private", rev: 1,
+    }]);
+    expect((await get(Q + "&recovery=1&tz=bad")).status).toBe(400);
+    const response = await get(Q + "&recovery=1&tz=UTC");
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    const body = await response.json();
+    expect(body.days).toHaveLength(1);
+    expect(body.days[0]).toMatchObject({ ...WATCH_DAY, morning: { minutes: 420, sleepSource: "manual" } });
+    expect(JSON.stringify(body)).not.toMatch(/private|T05:00|T22:00/);
+    expect(vi.mocked(listManualSleep).mock.calls[0][1]).toBe("user-1");
+  });
+
   it("503s when flag unset, 401s without session, and returns user-1 days/unrounded RHR+HRV", async () => {
     vi.stubEnv("HEALTH_INGEST_ENABLED", "");
     expect((await get(Q)).status).toBe(503);
