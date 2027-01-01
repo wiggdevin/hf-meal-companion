@@ -93,7 +93,13 @@ it("keeps the weekly plan available but makes a rest choice explicit today", () 
 it("uses two real log rows for the current set and withdraws the suggestion when the refresh fails", async () => {
   await imported(undefined, 480, "2027-03-10", true);
   await tap("Start Lift A");
+  await tap("lb");
   expect(await screen.findByText("Set 1 of 3 · 55 lb · 6 reps")).toBeTruthy();
+  await tap("kg");
+  expect(screen.queryByText(/Set 1 of 3 · 55 lb/)).toBeNull();
+  expect(screen.getByText(/Your earlier sets used lb/)).toBeTruthy();
+  await tap("lb");
+  expect(screen.getByText("Set 1 of 3 · 55 lb · 6 reps")).toBeTruthy();
   const fetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => String(url) === "/api/health/routine" ? new Response("", { status: 503 }) : fetch(url, init);
   fireEvent.focus(window);
@@ -115,4 +121,27 @@ it("times a hold in seconds and logs a completed set without recording seconds a
   await tap("Next phase");
   await tap("Complete set 1");
   await waitFor(async () => expect((await sets()).find(s => s.exercise === "Plank")).toMatchObject({ done: true, reps: null }));
+});
+
+it("waits to offer a workout while checking a day change and keeps a newer rest choice", async () => {
+  await imported();
+  await button("Start Lift A");
+  const fetch = globalThis.fetch;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  globalThis.fetch = async (input, init) => {
+    if (String(input) === "/api/health/routine") await pending;
+    return fetch(input, init);
+  };
+  fireEvent.focus(window);
+  await screen.findByText(/Checking today’s routine/);
+  expect(screen.queryByRole("button", { name: "Start Lift A" })).toBeNull();
+  globalThis.fetch = async (input, init) => String(input) === "/api/health/routine"
+    ? Response.json({ snapshot: { name: "Lift", start: "2027-03-08", days: [], adjustment: { mode: "rest", date: "2027-03-10" } } })
+    : fetch(input, init);
+  fireEvent.focus(window);
+  await screen.findByText(/Rest today. Your other days/);
+  release();
+  await waitFor(() => expect(screen.getByRole("article", { name: "Today, Rest" })).toBeTruthy());
+  expect(screen.queryByRole("button", { name: "Start Lift A" })).toBeNull();
 });

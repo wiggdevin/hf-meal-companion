@@ -109,6 +109,7 @@ export default function LiveLift({ store: base, session, cue = null, planDate = 
   const target = targetFor(advice, draft.exercise);
   const hold = guide?.mode === "lift" && guide.targetUnit === "seconds" ? guide.targets?.find((g) => exerciseKey(g.name) === key) : null;
   const rangeText = target && (target.goal.low === target.goal.high ? target.goal.low : `${target.goal.low}–${target.goal.high}`);
+  const mismatch = target?.plan.unit && (draft.unit !== target.plan.unit || draft.kind !== "weight");
   const hard = target && liveSets(session).some((x) => x.done && x.rpe !== null && x.rpe > MAX_EFFORT);
   const others = groups.filter((g) => g !== current);
   const change = (next: SetDraft) => { newest.current = next; setDraft(next); keepSetDraft(h, session.id, next); };
@@ -238,7 +239,8 @@ export default function LiveLift({ store: base, session, cue = null, planDate = 
           workSeconds={hold.low} restSeconds={0} totalRounds={1} holdOnly onState={setPhase} sound={soundButton} />}
         <CardFrame as="section" aria-label={draft.exercise}>
           {target && num <= target.plan.count && <div className="text-caption text-graphite" role="status">
-            {hard ? "A set felt hard. Skip increases and take a break." : <>
+            {hard ? "A set felt hard. Skip increases and take a break." : mismatch ?
+              `Your earlier sets used ${target.plan.unit}. Choose Weight and ${target.plan.unit} below to see a comparable target.` : <>
               <strong className="text-charcoal">{`Set ${num} of ${target.plan.count} · ${target.plan.load ? target.plan.load + " · " : ""}${target.plan.reps[num - 1] ?? rangeText} ${target.goal.unit}`}</strong>
               <p className="m-0">{target.plan.reason}</p>
             </>}
@@ -254,7 +256,7 @@ export default function LiveLift({ store: base, session, cue = null, planDate = 
               onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} />}
           {refusal && <AlertLine text={refusal.message} />}
           {current && (!pending || paused) && rows(current.sets)}
-          {advice?.mode !== "rest" && !hold && <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
+          {advice?.mode !== "rest" && !advice?.lowOnly && !hard && !hold && <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
             onUse={(p) => change(priorDraft(p, draft, num))}
             onStepUp={(n) => change({ ...draftOf({ ...n, exercise: draft.exercise, side: draft.side, rpe: null, bodyweight: n.bodyweight ?? false }, draft.unit), rpe: draft.rpe })} />}
           <Disclosure key={key} variant="row" size="sm" title="How to" divider aside={info.side === "each" ? "Each side" : info.equipmentLabel}

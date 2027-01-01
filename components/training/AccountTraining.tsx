@@ -70,7 +70,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   if (picked === today) setPicked(null); // The day that was chosen has come, and goes with midnight like any today.
   const workoutLog = useWorkoutLog(h, today), plans = useCalendar(h, { ...view, ...workoutLog }, today), distanceUnit = preferredDistance(h), calendar = useMemo(() => ({ ...plans, distanceUnit }), [plans, distanceUnit]);
   const { program: activeProgram } = calendar;
-  const { cue, notice } = useRoutineCue(h, activeProgram, today, view);
+  const { cue, notice, checking } = useRoutineCue(h, activeProgram, today, view);
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
   const liveId = shown && isLive(shown.session) ? shown.session.id : null;
@@ -122,7 +122,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   /** The button of a day. A run or a ride that is over can be logged there as well: for a day behind on that day, else for today. */
   const action = (day: DayCard): DayAction | null => {
     if (day.state === "done" && day.sessionId !== null) return { label: "See what you did", main: false, onPress: () => { void open(day.sessionId!); } };
-    if (cue?.mode === "rest") return null;
+    if ((cue?.mode === "rest" || checking) && (day.date >= today || day.kind === "lift")) return null;
     if (day.state === "rest") return day.date === today ? { label: day.title === "Rest" ? "Lift anyway" : "Start a lift", main: false, onPress: () => { void start("lift", null); } } : null;
     const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title);
     // Known from the workout log only. Its sets can still be written down on the day.

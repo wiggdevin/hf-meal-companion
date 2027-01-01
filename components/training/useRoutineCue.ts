@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
+import { withinBudget } from "@/lib/fetch-with-deadline";
 import { programOver } from "@/lib/training/active-program";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import { routineCue, type RoutineDay } from "@/lib/training/routine-day";
@@ -34,8 +35,10 @@ export function useRoutineCue(h: AccountHandle, program: ProgramDoc | null, toda
         await Promise.resolve();
         publish(null, online ? "checking" : "failed");
         if (!online) return;
-        const { readRoutineDay } = await import("@/lib/training/read-routine-day");
-        if (pass === id && isCurrent(h)) publish(await readRoutineDay(h, today), "ready");
+        const pending = import("@/lib/training/read-routine-day").then(({ readRoutineDay }) =>
+          pass === id && isCurrent(h) ? readRoutineDay(h, today) : null);
+        const data = await withinBudget<RoutineDay | null | undefined>(pending, "prefs", undefined);
+        publish(data ?? null, data === undefined ? "failed" : "ready");
       } catch { publish(null, "failed"); }
     };
     void refresh();
@@ -49,7 +52,7 @@ export function useRoutineCue(h: AccountHandle, program: ProgramDoc | null, toda
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [key, h, today, online]);
-  if (!key || !program) return { cue: null, notice: null };
+  if (!key || !program) return { cue: null, notice: null, checking: false };
   const current = read?.key === key ? read : null;
   const history = online && current?.status === "ready" && view.reached && !view.unreadable && view.sessions &&
     !view.sessions.some(({ sync, session }) => sync === "conflict" || (sync !== "synced" && session.status === "finished"))
@@ -58,5 +61,5 @@ export function useRoutineCue(h: AccountHandle, program: ProgramDoc | null, toda
   const notice = cue?.summary ?? (!online || current?.status === "failed" ? "Today’s adjustments are unavailable. Check your routine and avoid increases."
     : !current || current.status === "checking" ? "Checking today’s routine…" : !current.data ? "No saved routine to compare. Use the printed targets only."
     : current.data.day?.kind === "lift" ? "Your plan differs from the saved routine. Check today’s exercises before increasing weight." : null);
-  return { cue, notice };
+  return { cue, notice, checking: online && (!current || current.status === "checking") };
 }
