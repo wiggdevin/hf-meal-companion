@@ -20,7 +20,7 @@ import {mondayFor,shiftCalendarDay,weekdayIndex,WEEKDAYS} from "@/lib/today/cale
 import {NightEntry, Records} from "@/components/health-week/Records";
 import Regimen from "@/components/health-week/Regimen";
 import Signals from "@/components/health-week/Signals";
-import Workout from "@/components/health-week/Workout";
+import Workout, { useHistory, type History } from "@/components/health-week/Workout";
 import Pantry from "@/components/health-week/Pantry";
 import "./routine.css";
 
@@ -62,6 +62,7 @@ function Reader({h}:{h:AccountHandle}){
     window.addEventListener("focus",read);
     return ()=>{generation++;clearInterval(timer);window.removeEventListener("focus",read);};
   },[h,today]);
+  const history=useHistory(h,today);
   const ready=saved!==null;
   useEffect(()=>{
     if(ready&&location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
@@ -101,9 +102,9 @@ function Reader({h}:{h:AccountHandle}){
         {ideas.map(x=><article className="rw-note" key={x.habit}><b>{x.title}</b><p>{x.habit}</p>
           {s.habits.includes(x.habit)?<span>On your checklist</span>:s.habits.length<24&&<button className="rw-text" onClick={()=>void save({...s,habits:[...s.habits,x.habit]})}>Add to daily checklist</button>}</article>)}
       </details>}
-      <Ask key={today+":"+saved.rev} s={s} today={today} r={r}/>
+      <Ask sessions={history} key={today+":"+saved.rev} s={s} today={today} r={r}/>
       <section id="training" className="rw-panel"><h2>{s.name}</h2>
-        {s.days.length>0&&<Workout days={s.days} today={today} start={s.start} recovery={r.status}/>}
+        {s.days.length>0&&<Workout key={s.start+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
         <EditWeek s={s} save={save} key={"edit-"+saved.rev}/>
         <Activate key={"activate-"+saved.rev} s={s} h={h} today={today}/>
       </section>
@@ -114,16 +115,16 @@ function Reader({h}:{h:AccountHandle}){
   </>;
 }
 
-function Ask({s,today,r}:{s:Snapshot;today:string;r:ReturnType<typeof recoveryWeek>}){
-  const [text,type]=useState(""),[history,set]=useState<string[][]>([]);
-  function ask(q:string){if(q.trim()){set([[q,answer(q,s,today,r)],...history].slice(0,6));type("");}}
+function Ask({s,today,r,sessions}:{s:Snapshot;today:string;r:ReturnType<typeof recoveryWeek>;sessions:History}){
+  const [text,type]=useState(""),[history,set]=useState<string[]>([]);
+  function ask(q:string){if(q.trim()){set([q,...history].slice(0,6));type("");}}
   return <section className="rw-panel" id="ask"><h2>Ask about my routine</h2>
     <p>Private lookup on this device. Try a report name or day. No chat history is sent to a model or saved here.</p>
     <form onSubmit={e=>{e.preventDefault();ask(text);}}>
       <label>Your question<input value={text} maxLength={300} onChange={e=>type(e.target.value)} placeholder="How was my sleep?"/></label>
       <nav><button className="rw-button">Ask</button>{["Today’s workout","HRV","My meds","Habit ideas"].map(q=><button type="button" key={q} onClick={()=>ask(q)}>{q}</button>)}</nav>
     </form>
-    <div aria-live="polite">{history.map(([q,a],i)=><article className="rw-note" key={i}><b>{q}</b><p style={{whiteSpace:"pre-line"}}>{a}</p></article>)}</div>
+    <div aria-live="polite">{history.map((q,i)=><article className="rw-note" key={i}><b>{q}</b><p style={{whiteSpace:"pre-line"}}>{answer(q,s,today,r,sessions)}</p></article>)}</div>
   </section>;
 }
 
