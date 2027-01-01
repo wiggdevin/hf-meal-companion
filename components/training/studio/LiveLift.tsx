@@ -7,6 +7,7 @@ import { loadStore } from "@/lib/store";
 import { keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberNoSides, rememberTrainingPrefs,
   type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
 import { lengthText, sideText } from "@/lib/training/figures";
+import { guideForExercise } from "@/lib/training/imported-guide";
 import { isOneSided, movementGuideFor } from "@/lib/training/movement-guide";
 import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
@@ -49,15 +50,17 @@ function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraf
 /** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
 export default function LiveLift({ store: base, session, planDate = null, onFinished, onDiscarded }: LiveProps & { /** The date of the program it counts for. */ planDate?: string | null }) {
   const { h } = base;
-  const guide = guideOf(h, session, planDate)?.week;
-  const range = repRange(guide), timed = guide?.mode === "interval";
+  const day = guideOf(h, session, planDate)?.week;
+  const timed = day?.mode === "interval";
   const [draft, setDraft] = useState<SetDraft>(() => {
     const saved = readSetDraft(h, session.id); if (saved) return saved;
     const sets = liveSets(session);
     const first = (sets.find((s) => seeded(session, s)) ?? sets.at(-1))?.exercise ?? "";
     const base = nextDraft(h, session, first, draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit), timed);
+    const range = repRange(guideForExercise(day, base.exercise));
     const hasDone = sets.some((s) => s.done && exerciseKey(s.exercise) === exerciseKey(base.exercise));
     return !hasDone && base.exercise && !base.reps && range ? { ...base, reps: String(range.low) } : base; });
+  const guide = guideForExercise(day, draft.exercise);
   const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (guide?.mode === "lift" ? guide.restSeconds : 90));
   const [said, setSaid] = useState("");
   const [phase, setPhase] = useState<IntervalTimerState | null>(null);
@@ -105,6 +108,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
   const go = (ex: string) => {
     if (storing.current === CONSOLE) return;
     went.current = true; setRefusal(null); const next = nextDraft(h, session, ex, draft.unit, timed);
+    const range = repRange(guideForExercise(day, ex));
     const fresh = !groups.some((g) => exerciseKey(g.name) === exerciseKey(ex) && g.sets.some((s) => s.done));
     change(ex && fresh && !next.reps && range ? { ...next, reps: String(range.low) } : next);
   };
@@ -163,12 +167,17 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
       onComplete={paused ? undefined : (x, pressed) => { void complete(x, pressed); }} />))}</ol>;
   // With a plan, a movement is finished when its planned sets are (on both sides, when sides are used); without one, any set counts,
   // or a set for each side where the library has it one side at a time.
-  const planned = guide?.mode === "lift" ? guide.sets : null;
+  const countFor = (name: string) => {
+    const target = guideForExercise(day, name);
+    return target?.mode === "lift" ? target.sets : null;
+  };
   const finished = (g: { name: string; sets: TrainingSet[] }) => {
+    const planned = countFor(g.name);
     const done = g.sets.filter((s) => s.done); return planned === null && !isOneSided(g.name) ? done.length > 0 : plannedSetsDone(done, planned ?? 1);
   };
   /** "2 sets done of 3, right side to do": a set that has one of its sides only is not counted yet. */
   const doneText = (g: { name: string; sets: TrainingSet[] }) => {
+    const planned = countFor(g.name);
     const done = g.sets.filter((s) => s.done), { left, right } = sideCounts(done), open = isOneSided(g.name) ? Math.abs(left - right) : 0;
     const full = setCount(done) - open;
     return [(full > 0 || open === 0) && `${plural(full, "set")} done${planned !== null && full < planned ? ` of ${planned}` : ""}`,
@@ -177,7 +186,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
   const steps = groups.map((g) => ({ name: g.name, state: g === current ? ("active" as const)
     : finished(g) ? ("done" as const) : ("idle" as const) }));
   // The planned sets are done: offer the next movement first (one not begun, then one left part way), one more set second.
-  const past = planned !== null && current !== undefined && finished(current);
+  const past = guide?.mode === "lift" && current !== undefined && finished(current);
   const nextUp = (others.find((g) => g.sets.every((s) => !s.done)) ?? others.find((g) => !finished(g)))?.name ?? null;
   const info = movementGuideFor(draft.exercise);
   const switchSound = () => {
@@ -188,6 +197,7 @@ export default function LiveLift({ store: base, session, planDate = null, onFini
   const restPanel = <RestPanel store={store} session={session} sound={soundButton} onSaid={setSaid} onAway={goOn} />;
   const restOfWorkout = others.length > 0 && <CardFrame as="section" title="The rest of your workout">
     <ul className={LIST_CLS}>{others.map((g) => {
+      const planned = countFor(g.name);
       const done = g.sets.filter((s) => s.done).length;
       const waiting = g.sets.every((s) => seeded(session, s) && !addedByUser.has(s.id));
       const verb = done === 0 ? "Start" : finished(g) ? "Open" : "Continue";

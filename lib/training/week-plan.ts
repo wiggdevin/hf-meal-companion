@@ -2,6 +2,7 @@
 // already holds has them too. Weeks 1 and 2 take the lower and the upper half of the rep range, and weeks 3 and 4 do that again with more
 // weight. `progressionHint` offers that next weight, by the same rule: the top of the range has to be reached first.
 import { activeProgramProgress, programDayOn } from "@/lib/training/active-program";
+import { importedGuide, weekAdvice } from "@/lib/training/imported-guide";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
 import type { DayGuide } from "@/lib/training/program-library";
 import { repRange } from "@/lib/training/progression";
@@ -29,6 +30,8 @@ export function weekGuide(guide: DayGuide, week: number, equipment: Equipment): 
 const SET_SECONDS = 40;
 /** A day of the program as that week asks for it. */
 export function dayInWeek(doc: ProgramDoc, day: ProgramDayDoc, week: number): ProgramDayDoc {
+  const custom = doc.sourceTitle === "Imported routine" && importedGuide(day.guide, week);
+  if (custom) return { ...day, guide: custom };
   const guide = weekGuide(day.guide, week, doc.equipment);
   if (guide.mode === "interval" && isSteady(guide)) return { ...day, guide, minutes: Math.round(guide.workSeconds / 60) };
   const more = guide.mode === "lift" && day.guide.mode === "lift" ? (guide.sets - day.guide.sets) * day.exercises.length * (guide.restSeconds + SET_SECONDS) : 0;
@@ -54,6 +57,7 @@ export function weekSteps(doc: ProgramDoc): WeekStep[] {
 function words(guide: DayGuide, base: DayGuide, week: number, equipment: Equipment, longerRuns: boolean): Omit<WeekStep, "week"> {
   const at = <T,>(...each: [T, T, T, T]): T => each[week - 1] ?? each[3];
   if (guide.mode === "lift") {
+    if (guide.targets) return weekAdvice[week - 1] ?? weekAdvice[3];
     const range = repRange(base), more = range ? range.high - Math.round((range.low + range.high) / 2) : 0, none = equipment === "bodyweight";
     const again = more > 0 ? `${more} more ${more === 1 ? "rep" : "reps"}` : "Same again";
     const weight = none ? "" : at(", at an easy weight", ", at the same weight", ", one step up in weight", ", at the new weight");

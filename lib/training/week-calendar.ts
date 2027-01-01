@@ -5,6 +5,7 @@ import { programOver } from "@/lib/training/active-program";
 import type { TodaysWorkout } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { distanceText, kindText } from "@/lib/training/figures";
+import { guideForExercise } from "@/lib/training/imported-guide";
 import { planSlots, plansOn, runSlots, type Plans, type PlanSlot } from "@/lib/training/plan-slots";
 import type { DayGuide } from "@/lib/training/program-library";
 import { LOAD_STEP, progressionHint, repRange } from "@/lib/training/progression";
@@ -53,7 +54,7 @@ function markOf(c: Pick<Calendar, "program">, name: string, kind: SessionKind | 
   if (letter) return days.some((d) => d.name !== name && LETTER.exec(d.name)?.[1] === letter) ? name.charAt(0) + letter : letter;
   return at < 0 ? null : String(at + 1);
 }
-export const askText = (g: DayGuide): string => g.mode === "lift" ? `${g.sets} × ${g.reps.replace("-", "–")}`
+export const askText = (g: DayGuide): string => g.mode === "lift" ? g.targets && !g.targetUnit ? "Targets by exercise" : `${g.sets} × ${g.reps.replace("-", "–")}`
   : g.holdOnly ? `${g.rounds} × ${g.workSeconds} s holds` : g.workSeconds >= 600 ? "Easy enough to talk" : `${g.rounds} rounds, ${g.workSeconds} s on, ${g.restSeconds} s off`;
 
 /** Rest is a word for a day the program covers. Anywhere else there is no plan to rest from. */
@@ -111,10 +112,13 @@ export function liftPath(c: Pick<Calendar, "program" | "slots" | "trained" | "to
   const last = c.trained.filter((s) => s.kind === "lift" && inSession(s)).at(-1), prior = last && inSession(last);
   let next = prior ? figure(lifted(prior)) : figure(null), first = true;
   const same = c.slots.filter((s) => s.day.name === dayName), path = same.map((slot): WeekLift => {
-    const { date, week, day: { guide }, done } = slot, was = inSession(done);
-    const base = { week, date, ask: askText(guide), state: slotState(c, slot), step: null, ...(guide.mode === "lift" ? { plan: guide.reps, goal: { sets: guide.sets, reps: repRange(guide)?.high ?? 1 } }
+    const { date, week, day, done } = slot, was = inSession(done);
+    const guide = guideForExercise(day.guide, exercise) ?? day.guide;
+    const individual = guide.mode === "lift" && guide.targets;
+    const base = { week, date, ask: askText(guide), state: slotState(c, slot), step: null, ...(guide.mode === "lift" ? { plan: guide.reps, goal: individual && (!guide.targetUnit || guide.targetUnit === "seconds") ? null : { sets: guide.sets, reps: repRange(guide)?.high ?? 1 } }
       : { plan: `${guide.workSeconds} s`, goal: null }) };
     if (done || date < c.today) return { ...base, ...(was ? lifted(was, base.goal?.sets) : { load: null, unit: null, reps: [], did: done?.lifts ? "Skipped" : null }) };
+    if (individual) return { ...base, ...figure(null), reps: [], did: null };
     if (first) {
       const hint = prior && last && progressionHint({ sessionId: last.id, startedAt: last.startedAt, sets: prior.sets }, guide);
       if (hint?.load && hint.load > 0) next = figure(hint); first = false;
