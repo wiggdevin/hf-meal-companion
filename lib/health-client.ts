@@ -72,15 +72,16 @@ export const writeCachedDaily = (h: AccountHandle, response: DailyHealthResponse
   writeAccountItem(h, HEALTH_DAILY_CACHE_NAME, JSON.stringify({ fetchedAt: now.toISOString(), response } satisfies CachedDaily));
 };
 export async function fetchDaily(
-  h: AccountHandle, from: string, to: string, opts: { fetchImpl?: typeof fetch; cache?: boolean } = {},
+  h: AccountHandle, from: string, to: string, opts: { fetchImpl?: typeof fetch; cache?: boolean; recovery?: boolean } = {},
 ): Promise<{ response: DailyHealthResponse | null; fetchedAt: string | null; offline: boolean; disabled: boolean }> {
-  const useCache = opts.cache !== false; const mine = nextQuestion(), follow = followServerWeights(h);
+  const useCache = !opts.recovery && opts.cache !== false; const mine = nextQuestion(), follow = followServerWeights(h);
   const fallback = (offline: boolean, disabled: boolean) => {
     const cached = useCache ? readCachedDaily(h) : null;
     return { response: cached?.response ?? null, fetchedAt: cached?.fetchedAt ?? null, offline, disabled };
   };
   try {
-    const res = await accountFetch(h, `/api/health/daily?from=${from}&to=${to}`, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
+    const recovery = opts.recovery ? `&recovery=1&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : "";
+    const res = await accountFetch(h, `/api/health/daily?from=${from}&to=${to}${recovery}`, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
     if (await isHealthFeatureOff(res)) return fallback(false, true);
     if (!res.ok) throw new Error(`daily failed with ${res.status}`);
     const response = normalizeDays(await accountJson<DailyHealthResponse>(h, res));

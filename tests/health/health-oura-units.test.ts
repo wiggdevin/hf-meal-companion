@@ -120,6 +120,8 @@ describe("health client, capability, replay & sources", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
     expect(await get()).toMatchObject({ response: RESPONSE, offline: true, fetchedAt: STAMP.toISOString() });
 
+    // Recovery never reuses the same day's cache when a fresh sync cannot be checked.
+    expect(await fetchDaily(h, "2026-09-15", "2026-09-15", { recovery: true })).toMatchObject({ response: null, offline: true });
     expect(REPLAY_WINDOW_MS).toBe(600_000);
     for (const [ts, win, ok] of [["2026-09-15T13:55:00Z", undefined, true], ["2026-09-15T14:05:00Z", undefined, true],
       ["2026-09-15T13:50:00Z", undefined, true], ["2026-09-15T13:30:00Z", undefined, false],

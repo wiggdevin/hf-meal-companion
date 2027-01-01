@@ -39,7 +39,7 @@ export function registerHealthTools(server: McpServerLike, ctx: Ctx): void {
   const reg = <Args,>(name: string, title: string, description: string, inputSchema: z.ZodType, run: (args: Args) => Promise<unknown>) =>
     server.registerTool(name, { title, description, inputSchema }, safeTool(run, true) as never);
   reg("get_body_data", "Their body data",
-    "Merged daily steps, active energy, sleep minutes, weight (kg), RHR (bpm), HRV (ms, sdnn), and Oura readiness (max 90 days; null means missing).",
+    "Merged daily steps, active energy, sleep minutes, weight (kg), RHR (bpm), HRV (ms; Oura overnight or Apple SDNN, check provenance), and Oura readiness (max 90 days; null means missing).",
     z.object({ from: isoDate, to: isoDate }),
     async ({ from, to }: { from: string; to: string }) => {
       assertValidRange(from, to);

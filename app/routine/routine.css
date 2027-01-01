@@ -1,0 +1,28 @@
+.rw{width:min(100%,36rem);margin:auto;padding-inline:16px;padding-bottom:calc(148px + env(safe-area-inset-bottom));line-height:1.5;overflow-wrap:anywhere}
+.rw fieldset{min-width:0;border:0;margin:0;padding:0}
+.rw header,.rw nav,.rw-alert{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.rw header,.rw-alert{justify-content:space-between;min-height:64px}
+.rw header a,.rw-text,.rw-note a,.rw-alert button{color:var(--color-tertiary,#1c716e);font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:10px 6px;min-height:44px}
+.rw-hero,.rw-panel,.rw-alert{background:var(--color-surface,#fff);color:var(--color-primary,#141a19);border-radius:22px;padding:20px;margin-bottom:14px;border:1px solid var(--color-hairline,#dedede)}
+.rw-alert{position:sticky;top:env(safe-area-inset-top);z-index:3;padding:4px 12px}
+.rw-hero,.rw .rw-button{background:#141a19;color:#fff}
+.rw-hero small,.rw h1,.rw h2{font-family:var(--font-display),sans-serif}
+.rw h1,.rw h2{font-weight:800;letter-spacing:-.035em;line-height:1.12;margin-bottom:10px}
+.rw h1{font-size:2.25rem;margin-top:8px}
+.rw h2{font-size:1.4rem}
+.rw nav{margin-bottom:14px}
+.rw-hero nav{margin:18px 0 0}
+.rw nav a,.rw nav button,.rw-button{border-radius:99px;display:inline-flex;align-items:center;min-height:44px;font-size:14px;font-weight:650;padding:9px 14px;border:1px solid #8888}
+.rw-hero nav a{border-color:#fff8}
+.rw-panel p,.rw-hero p{margin-block:8px;font-size:15px}
+.rw summary{font-weight:650;padding:12px 0;cursor:pointer;min-height:44px}
+.rw form label,.rw-note label,.rw-panel>label,.rw-panel>details>label{display:block;font-weight:550;font-size:14px;margin:12px 0}
+.rw label input:not([type=checkbox]),.rw label textarea,.rw label select{display:block;width:100%;min-height:46px;font:inherit;font-size:16px;border:1px solid #8889;padding:10px 12px;border-radius:12px;margin-top:6px;color:inherit;background:transparent}
+.rw input::file-selector-button{margin-right:10px;font-weight:700}
+.rw .rw-panel label.rw-check{display:flex;align-items:center;gap:12px;min-height:44px}
+.rw-check input{width:20px;height:20px;flex:none;accent-color:#1c716e}
+.rw-note{border-top:1px solid #8885;padding:14px 0}
+.rw-note pre{max-height:22rem;overflow:auto;white-space:pre-wrap;font-size:13px}
+.rw [id]{scroll-margin-top:72px}
+
+.rw-hero nav a:first-child{background:white;color:#141a19}

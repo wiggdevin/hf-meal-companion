@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import "@/app/jados-train.css";
@@ -40,6 +41,10 @@ export default function TrainView({ bodyOpen = false }: { bodyOpen?: boolean }) 
     <MotionConfig reducedMotion="user">
       <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
         <PageTitle title="Train" trailing={<HeaderAvatar />} />
+        <Link href="/routine" className="tap surface flex min-h-11 flex-col gap-1 px-4 py-3">
+          <span className="font-semibold text-charcoal">Your private routine</span>
+          <span className="text-caption text-graphite">Import a plan, check recovery and review your sets.</span>
+        </Link>
         <OtherPlan />
         <TrainingArea />
         {proposal && <ProposalCard proposal={proposal} offline={pendingProposal?.stale ?? false} asOf={pendingProposal?.stale ? pendingProposal.asOf : undefined} onDecided={onProposalDecided} />}

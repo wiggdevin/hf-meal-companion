@@ -103,6 +103,17 @@ const fakeTimers = () => {
 
 describe("recipe mark freshness (round 3)", () => {
   beforeEach(fakeTimers); afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+  it("limits the routine to checked quick recipes and withdraws them on a rule change", async () => {
+    const quick = (name: string, mark: RuleMark | null, minutes = 18) => ({ ...satay(mark, phoneRulesKey(), name), totalMinutes: minutes });
+    m.search.mockResolvedValue(makeList(quick("Pitcher", null), quick("Tofu", UNKNOWN), quick("Citrus", BLOCKED), quick("Beans", null, 21)));
+    render(<RecipeCarousel remaining={null} date="2027-01-01" quick />); await tick();
+    expect(m.search.mock.calls[0][0]).toMatchObject({ maxMinutes: 20 });
+    expect(box().textContent).toContain("Pitcher");
+    expect(box().textContent).not.toMatch(/Tofu|Citrus|Beans/);
+    act(() => { noteFoodRulesChanged(); });
+    await tick();
+    expect(screen.queryByText("Pitcher")).toBeNull();
+  });
   it("keeps old-flag verdicts on Checking and retries at 30 s then 2 min", async () => {
     await mountBox([satay(null, OLD)]); expect([marks(box()), box().textContent]).toEqual([["unknown"], has(RECIPE_RECHECK)]);
     await tick(RECIPE_RETRY_MS[0] - 1); expect(m.search).toHaveBeenCalledTimes(1);
