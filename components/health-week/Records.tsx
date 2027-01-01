@@ -11,6 +11,7 @@ export function NightEntry({s,today,save,linked}:{s:Snapshot;today:string;save:S
   return <details className="rw-panel"><summary>Oura and morning readings</summary>
     {linked===false?<p><a href="#records" className="rw-text">Import an Oura CSV</a> or <a href="/settings#health" className="rw-text">connect a ring</a>.</p>:
       <RefreshRing s={s} today={today} save={save}/>}
+    <p>Gen2 works without a membership. For Gen3 or later with an inactive membership, use an export from the <a className="rw-text" href="https://membership.ouraring.com/" target="_blank" rel="noopener noreferrer">Oura Membership Hub</a>. Open Export data, then Request your data. Unzip it and import supported CSV files under Private records.</p>
     <p>Enter the wake date and just the measurements you have. Only filled fields update. Device sync takes priority. Keep the same device for comparisons. Save up to 120 dates.</p>
     <form onSubmit={async e=>{
       e.preventDefault();const form=e.currentTarget,f=new FormData(form);
@@ -77,7 +78,7 @@ export function Records({s,today,save,rev}:{s:Snapshot;today:string;save:Save;re
       <p><a className="rw-text" href="https://support.ouraring.com/hc/en-us/articles/360025441594-Export-Share-Your-Oura-Data" target="_blank" rel="noopener noreferrer">How to export from Oura</a></p>
       <p>JSON · Use the private download to edit your week, habits and records. Monday is 0. Use a Monday start for Train. Keep this file private.</p>
       <button className="rw-text" onClick={()=>download(s)}>Download my data</button>
-      <button className="rw-text" onClick={()=>download({...s,records:[],items:[],nights:[],habits:[],name:"My week",days:s.days.map(d=>({...d,note:"Check recovery before training."}))})}>Download workouts only</button>
+      <button className="rw-text" onClick={()=>download({...s,adjustment:undefined,records:[],items:[],nights:[],habits:[],name:"My week",days:s.days.map(d=>({...d,note:"Check recovery before training."}))})}>Download workouts only</button>
     </details>
     <details><summary>Search {s.records.length} results</summary>
       <label>Gene or topic<input type="search" value={query} onChange={e=>search(e.target.value)}/></label>

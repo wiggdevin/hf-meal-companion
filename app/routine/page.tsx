@@ -5,10 +5,13 @@ import {accountFetch,accountJson,currentAccountOrNull,isCurrent,type AccountHand
 import {readAccountItem,writeAccountItem} from "@/lib/device/account-storage";
 import {useToday} from "@/components/training/useToday";
 import {jsonInit} from "@/lib/client-http";
+import {waitingForOura} from "@/lib/oura/sync-client";
+import {refreshOnVisit} from "@/lib/oura/auto-refresh";
 import {fetchDaily} from "@/lib/health-client";
 import type {DailyHealthRow} from "@/lib/health/contract";
 import {recoveryWeek} from "@/lib/health/recovery-week";
 import {combineNights} from "@/lib/health-week/import";
+import {useTrainingPause,pauseNotice} from "@/lib/health-week/training-pause";
 import {habitIdeas} from "@/lib/health-week/habits";
 import RoutineChat from "@/components/health-week/RoutineChat";
 import {modeToday,options} from "@/lib/health-week/dialogue";
@@ -41,9 +44,11 @@ export default function RoutinePage(){
 function Reader({h}:{h:AccountHandle}){
   const [saved,setSaved]=useState<Saved|null>(null),[busy,setBusy]=useState(false),[message,notify]=useState("");
   const [linked,link]=useState<boolean>();
+  const [ringError,showRingError]=useState("");
   const [chatVersion,resetChat]=useState(0);
   const [sync,setSync]=useState("Checking connected devices…");
   const today=useToday(),[rows,setRows]=useState<DailyHealthRow[]>([]);
+  const paused=useTrainingPause(h,today);
   useEffect(()=>{
     let live=true;
     void accountFetch(h,endpoint,{cache:"no-store"}).then(res=>{
@@ -53,17 +58,24 @@ function Reader({h}:{h:AccountHandle}){
     return ()=>{live=false;};
   },[h]);
   useEffect(()=>{
-    let generation=0;
+    let generation=0,live=true;
     const read=()=>{
       const id=++generation, date=today;
       void fetchDaily(h,shiftCalendarDay(date,-29),date,{cache:false,recovery:true}).then(result=>{
-        if(id===generation&&isCurrent(h)){setRows(result.response?.days??[]);link(result.response?.sources?.some(x=>x.kind==="oura"&&!x.revoked));setSync(result.response?"":"Device sync unavailable. Showing only saved readings.");}
+        if(id!==generation||!isCurrent(h))return;
+        const connected=result.response?.sources?.some(x=>x.kind==="oura"&&!x.revoked);
+        setRows(result.response?.days??[]);link(connected);
+        setSync(result.response?"":"Device sync unavailable. Showing only saved readings.");
+        if(connected) void refreshOnVisit(h,date).then(notice=>{
+          if(live&&isCurrent(h)&&notice)showRingError(notice);
+        });
       }).catch(()=>{if(id===generation){setRows([]);setSync("Device sync unavailable. Showing only saved readings.");}});
     };
+    const synced=()=>{showRingError("");read();};
     read();
     const timer=setInterval(()=>{if(document.visibilityState==="visible")read();},300000);
-    window.addEventListener("focus",read);window.addEventListener("jados:oura-synced",read);
-    return ()=>{generation++;clearInterval(timer);window.removeEventListener("focus",read);window.removeEventListener("jados:oura-synced",read);};
+    window.addEventListener("focus",read);window.addEventListener("jados:oura-synced",synced);
+    return ()=>{live=false;generation++;clearInterval(timer);window.removeEventListener("focus",read);window.removeEventListener("jados:oura-synced",synced);};
   },[h,today]);
   const history=useHistory(h,today);
   const ready=saved!==null;
@@ -72,7 +84,9 @@ function Reader({h}:{h:AccountHandle}){
   },[ready]);
   if(!saved)return <p role="status">{message||"Loading your routine…"}</p>;
   const s=saved.snapshot??emptySnapshot(mondayFor(today));
-  const days=combineNights(rows,s.nights),r=recoveryWeek(days,today);
+  const days=combineNights(rows,s.nights),reading=recoveryWeek(days,today);
+  const r=(sync||ringError||waitingForOura(h))&&reading.status==="normal"
+    ? {...reading,status:"unknown" as const,summary:"Waiting for fresh data. Avoid increasing the load."} : reading;
   const mode=modeToday(s,today);
   const ideas=habitIdeas(s);
   const current=today<s.start||today>=shiftCalendarDay(s.start,28)?undefined:s.days.find(d=>d.weekday===weekdayIndex(today));
@@ -91,14 +105,14 @@ function Reader({h}:{h:AccountHandle}){
   }
   return <>
     <section className="rw-hero"><small>{WEEKDAYS[weekdayIndex(today)]} · {today}</small>
-      <h1>{mode==="usual"?current?.name??"Your routine":options[mode]}</h1>
-      <p>{mode==="rest"?"Rest today. Your regular plan resumes tomorrow.":current?.note??"Bring in your results or build a week below."}</p>
+      <h1>{paused?"Training paused":mode==="usual"?current?.name??"Your routine":options[mode]}</h1>
+      <p>{paused?pauseNotice:mode==="rest"?"Rest today. Your regular plan resumes tomorrow.":current&&current.kind!=="rest"&&(mode!=="usual"||r.status==="ease")?"Check today’s adjusted targets below. Keep effort easy or rest.":current?.note??"Bring in your results or build a week below."}</p>
       <nav><a href="#training">Training</a><a href="#ask">Routine coach</a><a href="#records">Import results</a></nav>
     </section>
     <nav><a href="#groceries">Groceries</a><a href="#supplements">Supplements</a><a href="#records">Account records ({s.records.length})</a></nav>
     {message&&<div className="rw-alert" role="status">{message} <button type="button" onClick={()=>notify("")}>Dismiss</button></div>}
     <fieldset disabled={busy}>
-      <div className="rw-panel">{sync&&<p role="status">{sync}</p>}<Signals days={days} today={today}/></div>
+      <div className="rw-panel">{sync&&<p role="status">{sync}</p>}{ringError&&<p role="status">{ringError}</p>}<Signals days={days} today={today} guidance={paused?pauseNotice:mode==="rest"?"Rest today. Your other sessions stay as planned.":(mode!=="usual"&&r.status==="normal")?"Stay with today’s reduced session.":r.summary}/></div>
       <NightEntry linked={linked} s={s} save={save} today={today}/>
       {s.habits.length>0&&<Checklist h={h} habits={s.habits} date={today} key={today+JSON.stringify(s.habits)}/>}
       {ideas.length>0&&<details className="rw-panel"><summary>Habits to try from your reports</summary>
@@ -108,7 +122,7 @@ function Reader({h}:{h:AccountHandle}){
       </details>}
       <RoutineChat sessions={history} h={h} save={next=>save(next,true)} key={today+":"+chatVersion} s={s} today={today} r={r}/>
       <section id="training" className="rw-panel"><h2>{s.name}</h2>
-        {s.days.length>0&&<Workout mode={mode} key={s.start+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
+        {paused?<p>{pauseNotice}</p>:s.days.length>0&&<Workout mode={mode} key={s.start+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
         <EditWeek s={s} save={save} key={"edit-"+saved.rev}/>
         <Activate key={"activate-"+saved.rev} s={s} h={h} today={today}/>
       </section>

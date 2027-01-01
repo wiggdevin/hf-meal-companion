@@ -18,7 +18,7 @@ const typical = (p: Result["priorSleep"], format = amount) =>
 const comparison = (p: Result["hrv"]) => p.value === null ? ""
   : `${source(p.source)} · ${p.baseline === null ? `${p.count}/7 readings to compare` : `median ${amount(p.baseline)} over ${p.count} days`}`;
 
-export default function Signals({ days, today }: { days: DailyHealthRow[]; today: string }) {
+export default function Signals({ days, today, guidance }: { days: DailyHealthRow[]; today: string; guidance?: string }) {
   const r = recoveryWeek(days, today);
   const d = r.detail;
   const extra = [
@@ -26,7 +26,7 @@ export default function Signals({ days, today }: { days: DailyHealthRow[]; today
     ["Deep sleep", d.deep, "min"], ["Light sleep", d.light, "min"], ["REM sleep", d.rem, "min"],
     ["Awake", d.awake, "min"], ["Sleep efficiency", d.efficiency, "%"],
     ["Temperature deviation", d.tempDelta, "°C"], ["Average oxygen saturation", d.spo2, "%"],
-    ["Respiratory rate", d.respiratoryRate, "breaths/min"],
+    ["Respiratory rate", d.respiratoryRate, "breaths per minute"],
   ].filter(([, value]) => value != null);
   const stats = [
     ["Sleep", r.sleep === null ? null : duration(r.sleep), [source(r.sleepSource), typical(r.priorSleep, duration)].filter(Boolean).join(" · ")],
@@ -40,7 +40,7 @@ export default function Signals({ days, today }: { days: DailyHealthRow[]; today
 
   return <section aria-label="Recovery today" className="flex flex-col gap-2">
     <h2 className="m-0 text-title text-charcoal">Recovery today</h2>
-    <p className="m-0 text-body text-charcoal">{r.summary}</p>
+    <p className="m-0 text-body text-charcoal">{guidance??r.summary}</p>
     {extra.length > 0 && <Disclosure variant="row" title="Saved ring details" aside={today} divider>
       <dl className="m-0">{extra.map(([label, value, unit]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-1">
         <dt>{label}</dt><dd className="m-0 tabular-nums">{value} {unit}</dd>

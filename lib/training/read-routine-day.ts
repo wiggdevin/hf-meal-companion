@@ -1,5 +1,6 @@
 // Load this module only for an imported plan. Neither the health record nor its readings go in training storage.
 import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
+import { waitingForOura } from "@/lib/oura/sync-client";
 import { fetchDaily } from "@/lib/health-client";
 import { combineNights } from "@/lib/health-week/import";
 import type { Snapshot } from "@/lib/health-week/schema";
@@ -22,7 +23,7 @@ export async function readRoutineDay(h: AccountHandle, today: string): Promise<R
   if (mode === "rest" || day?.kind !== "lift") return { ...base, recovery: "unknown", summary: "" };
   const result = await fetchDaily(h, shiftCalendarDay(today, -29), today, { cache: false, recovery: true });
   const r = recoveryWeek(combineNights(result.response?.days ?? [], snapshot.nights), today);
-  if (result.offline || result.disabled) return {
+  if (result.offline || result.disabled || waitingForOura(h)) return {
     ...base, unavailable: true, recovery: r.status === "normal" ? "unknown" : r.status,
     summary: r.status === "ease" || r.status === "hold" ? r.summary : "Device sync unavailable. Avoid increases.",
   };

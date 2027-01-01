@@ -39,7 +39,7 @@ export function safetyReply(input: string): string | null {
     return "Stop exercising. If this is happening now, call local emergency services immediately.";
   if (/dizz|lightheaded|light-headed|feel faint|swollen|swelling|palpitation/.test(q))
     return "Pause training and contact your clinician. Seek urgent help for fainting, severe symptoms, chest pressure or trouble breathing.";
-  if (/should i (take(?! (?:it easy|a (?:rest|break|walk)|today off))|start(?! (?:my|the) (?:routine|workout|session))|stop|use|combine)|can i (take(?! (?:it easy|a (?:rest|break|walk)|today off))|combine|mix)|side effect|contraindic|safe|medical|missed my|dose|dosage|interact|safe (for|with|to)|diagnos|prescri|treat|stop taking|how much .*take|start taking|increase my med/.test(q))
+  if (/should i (take(?! (?:it easy|a (?:rest|break|walk)|today off)(?: today)?[?.!]*$)|start(?! (?:my|the) (?:routine|workout|session)(?: today)?[?.!]*$)|stop|use|combine)|can i (take(?! (?:it easy|a (?:rest|break|walk)|today off)(?: today)?[?.!]*$)|combine|mix)|side effect|contraindic|safe|medical|missed my|dose|dosage|interact|safe (for|with|to)|diagnos|prescri|treat|stop taking|how much .*take|start taking|increase my med/.test(q))
     return "Ask your clinician or pharmacist before changing medicine or starting a supplement. A report cannot establish a diagnosis, safe dose or interaction.";
   // A lookup is not exercise clearance. Never infer readiness from descriptions of symptoms.
   if (/hurt|pain|symptom|unwell|sick|fever|injur|pressure|nause|weak|fatigue|illness|bleed|cramp/.test(q) && /workout|train|exercis|lift|run|today/.test(q))
@@ -77,7 +77,7 @@ export function answer(input:string,s:Snapshot,today:string,r:Recovery,sessions:
       return [goal.name,[plan.load,sets+" "+goal.unit].filter(Boolean).join(" · "),Array.isArray(sessions)&&plan.reason].filter(Boolean).join(" · ");
     });
     const sync=sessions==="offline"?"Sync your sessions for weights.":sessions===null?"Checking recent sets…":"";
-    const advice = mode==="short" ? (day.kind==="lift"?"Fewer sets. Keep warm-ups, rest breaks and your usual effort limit.":"Use half the planned time or rest. Keep the pace comfortable.")
+    const advice = date===today && r.status==="ease" ? "Keep it easy or rest. No increases." : mode==="short" ? (day.kind==="lift"?"Fewer sets. Keep warm-ups, rest breaks and your usual effort limit.":"Use half the planned time or rest. Keep the pace comfortable.")
       : mode==="easy" ? "Easy effort only. No progression. Rest if you need to." : day.note;
     return [day.name+" · "+date,date===today&&(mode==="usual"||r.status!=="normal")&&r.summary,advice,...targets,date===today&&targets.length>0&&sync].filter(Boolean).join("\n");
   }

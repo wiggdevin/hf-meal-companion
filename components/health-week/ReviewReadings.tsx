@@ -11,7 +11,7 @@ export function ReviewReadings({ nights, remove }: { nights: Night[]; remove?: (
       ["Activity score", d?.activityScore, "/ 100"], ["Deep sleep", d?.deep, "min"], ["Light sleep", d?.light, "min"],
       ["REM sleep", d?.rem, "min"], ["Awake", d?.awake, "min"], ["Sleep efficiency", d?.efficiency, "%"],
       ["Temperature deviation", d?.tempDelta, "°C"], ["Average oxygen saturation", d?.spo2, "%"],
-      ["Respiratory rate", d?.respiratoryRate, "breaths/min"],
+      ["Respiratory rate", d?.respiratoryRate, "breaths per minute"],
     ].filter(([, value]) => value != null);
     return <details key={n.date}>
       <summary>{n.date} · {readings.length} {readings.length === 1 ? "reading" : "readings"}</summary>

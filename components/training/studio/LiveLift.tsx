@@ -49,7 +49,7 @@ function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraf
 }
 
 /** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
-export default function LiveLift({ store: base, session, cue = null, planDate = null, onFinished, onDiscarded }: LiveProps & { cue?: RoutineCue | null; /** The date of the program it counts for. */ planDate?: string | null }) {
+export default function LiveLift({ store: base, session, imported, cue = null, planDate = null, onFinished, onDiscarded }: LiveProps & { imported?: boolean; cue?: RoutineCue | null; /** The date of the program it counts for. */ planDate?: string | null }) {
   const { h } = base;
   const printed = guideOf(h, session, planDate)?.week;
   const advice = liveCue(cue, session, readPlanDate(h, session.id) ?? planDate, printed);
@@ -256,7 +256,8 @@ export default function LiveLift({ store: base, session, cue = null, planDate = 
               onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} />}
           {refusal && <AlertLine text={refusal.message} />}
           {current && (!pending || paused) && rows(current.sets)}
-          {advice?.mode !== "rest" && !advice?.lowOnly && !hard && !hold && <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
+          {/* An imported plan has one progression rule, including while its recovery check is pending. */}
+          {!imported && !cue && !hard && !hold && <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
             onUse={(p) => change(priorDraft(p, draft, num))}
             onStepUp={(n) => change({ ...draftOf({ ...n, exercise: draft.exercise, side: draft.side, rpe: null, bodyweight: n.bodyweight ?? false }, draft.unit), rpe: draft.rpe })} />}
           <Disclosure key={key} variant="row" size="sm" title="How to" divider aside={info.side === "each" ? "Each side" : info.equipmentLabel}

@@ -793,5 +793,13 @@
   "lib/server/social-challenges.ts": {
     "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
     "via": "@/app/api/social/clubs/route"
+  },
+  "app/api/health/routine/chat/route.ts": {
+    "test": "tests/tenancy/admin-routes.test.ts",
+    "via": "@/app/api/health/routine/chat/route"
+  },
+  "lib/server/routine-coach.ts": {
+    "test": "tests/tenancy/admin-routes.test.ts",
+    "via": "@/app/api/health/routine/chat/route"
   }
 }

@@ -27,9 +27,16 @@
 
 .rw-hero nav a:first-child{background:white;color:#141a19}
 .rw .rw-fine,.rw-chat small{font-size:14px;color:var(--color-text-secondary)}
-.rw-chat{max-height:min(54dvh,32rem);overflow:auto;overscroll-behavior:contain}
+.rw-chat{max-height:min(54dvh,32rem);overflow:auto}
 .rw-context{max-height:14rem;overflow:auto;white-space:pre-wrap;font-size:13px}
 .rw-change{padding:14px;background:var(--color-secondary);border-radius:15px}
 .rw .rw-note nav{margin-top:12px}
-.rw button[aria-pressed=true]{outline:2px solid var(--color-primary)}
+.rw .rw-mode button{padding-inline:10px;flex:1;line-height:1.2;justify-content:center}
+.rw button[aria-pressed=true]{color:var(--color-surface);background:var(--color-primary)}
 .rw button:disabled{opacity:.55}
+.rw-sharing summary{font-size:14px}
+.rw-sharing label:not(.rw-check){display:block;margin:12px 0}
+.rw-bubble{display:block;width:fit-content;margin:0 0 12px auto;padding:10px 14px;background:var(--color-secondary);border-radius:15px;font-weight:550}
+.rw-compose{display:flex;align-items:flex-end;gap:8px}
+.rw-compose label{flex:1;min-width:0}
+.rw-compose .rw-button{margin-bottom:12px;height:46px}

@@ -145,3 +145,11 @@ it("waits to offer a workout while checking a day change and keeps a newer rest 
   await waitFor(() => expect(screen.getByRole("article", { name: "Today, Rest" })).toBeTruthy());
   expect(screen.queryByRole("button", { name: "Start Lift A" })).toBeNull();
 });
+
+it("honors today's pause in Train without changing the saved program",async()=>{
+  const { pauseTraining } = await import("@/lib/health-week/training-pause");
+  pauseTraining(h,"2027-03-10");
+  await imported();
+  expect(await screen.findByText(/Training suggestions are paused/)).toBeTruthy();
+  expect(screen.queryByRole("button",{name:"Start Lift A"})).toBeNull();
+});

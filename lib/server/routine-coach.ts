@@ -5,7 +5,7 @@ import { coachTurnPayload } from "@/lib/ai/gemini-payloads";
 import { COACH_MODEL_ID, isOpenRouterModelId } from "@/lib/ai/models";
 import { generateOpenRouter } from "@/lib/ai/openrouter";
 import { coachOpenRouterPayload } from "@/lib/ai/openrouter-payloads";
-import { caution, plain, type Reply } from "@/lib/health-week/dialogue";
+import { caution, plain, symptomStop, type Reply } from "@/lib/health-week/dialogue";
 import { namesMedicine } from "@/lib/coach/onboarding-safety";
 import { reserveTurn } from "@/lib/server/coach";
 import { HttpError } from "@/lib/server/auth";
@@ -31,14 +31,15 @@ const instructions = [
 ];
 
 export function constrainReply(input: RequestBody, result: Reply): Reply {
-  if (namesMedicine(result.reply) || /\b(?:mg|mcg|iu|milligrams?|dosage|diagnosed|cures?|treats?)\b|https?:|\b(?:you (?:have|are at risk of) (?:a |an )?(?:disease|condition)|safe to (train|exercise)|cleared to|push through|double your|skip your medication|i(?:'ve| have)? (?:updated|saved|changed|applied|scheduled|logged))\b/i.test(result.reply))
+  const normalized=result.reply.replaceAll("’","'");
+  if (namesMedicine(normalized) || /\b(?:mg|mcg|iu|milligrams?|dosage|diagnosed|cures?|treats?)\b|https?:|\b(?:you (?:have|are at risk of) (?:a |an )?(?:disease|condition)|safe to (train|exercise)|cleared to|push through|double your|skip your medication|i(?:'ve| have)? (?:updated|saved|changed|applied|scheduled|logged))\b/i.test(normalized))
     return plain("I can help with the routine, but I can’t verify that advice or change a prescription. Check medical questions with your clinician.");
   if(!input.summary || input.report || /\b(tomorrow|yesterday|next week|results?|genes?|supplements?|reports?)\b/i.test(input.question))return plain(result.reply);
   return result;
 }
 
 export async function routineCoach(input: RequestBody, userId: string, admin: SupabaseClient): Promise<Reply> {
-  const guard=caution(input.question);
+  const guard=caution(input.question)??input.turns.map(t=>symptomStop(t.question)).find(Boolean);
   if(guard) return plain(guard);
   await reserveTurn(userId);
   const transcript = [...instructions,JSON.stringify({summary:input.summary,report:input.report,prior:input.turns,current:input.question})];

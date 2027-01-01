@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { accountFetch, accountJson, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { jsonInit } from "@/lib/client-http";
 import type { Snapshot } from "@/lib/health-week/schema";
+import { useTrainingPause, pauseTraining, pauseNotice } from "@/lib/health-week/training-pause";
+import { setPlan, type WorkoutMode } from "@/lib/training/set-plan";
 import { answer } from "@/lib/health-week/answers";
-import { caution, localTurn, modeToday, options, routineContext, scheduled, type Exchange, type Mode, type Recovery, type Reply, type Sessions } from "@/lib/health-week/dialogue";
+import { caution, symptomStop, plain, localTurn, modeToday, options, routineContext, scheduled, type Exchange, type Mode, type Recovery, type Reply, type Sessions } from "@/lib/health-week/dialogue";
 
 type Props = { h: AccountHandle; today: string; s: Snapshot; r: Recovery; sessions: Sessions; save:(next:Snapshot)=>Promise<boolean> };
 const endpoint="/api/health/routine/chat";
@@ -16,9 +18,17 @@ function Preview({s,today,r,sessions,save,mode,close}:Props & {mode: Mode;close:
   if(!day || day.kind==="rest") return null;
   const next=adjustment(s,today,mode);
   const preview=answer("Today's workout",next,today,r,sessions);
+  const week=1+Math.floor((Date.parse(today)-Date.parse(s.start))/604800000);
+  const total=(choice:WorkoutMode)=>day.kind==="lift"
+    ? day.exercises.reduce((n,e)=>n+setPlan(e,week,today,today,r.status,[],choice).count,0)
+    : choice==="rest"?0:choice==="short"?day.minutes/2:day.minutes;
+  const before=total(modeToday(s,today)),after=total(mode);
+  const unit=day.kind==="lift"?"Sets":"Minutes";
+  const [label,...lines]=preview.split("\n");
   return <aside className="rw-change">
-    <b>{options[mode]} · {today}</b>
-    <p className="whitespace-pre-line">{preview}</p>
+    <b>{before===after?`${unit} · ${after} (unchanged)`:`${unit} · ${before} → ${after}`}</b>
+    <p className="rw-fine">{label}</p>
+    {lines.map((line,i)=><p key={i}>{line===r.summary?<strong>{line}</strong>:line}</p>)}
     <p>Only today changes. Your program, food targets and medicines stay the same.</p>
     <nav><button className="rw-button" onClick={async()=>{ if(await save(next)) close(); }}>Apply for today</button>
       <button onClick={close}>Cancel</button></nav>
@@ -29,9 +39,11 @@ export default function RoutineChat(props:Props) {
   const {h,s,today,r,sessions,save}=props;
   const [text,type]=useState(""),[turns,set]=useState<Exchange[]>([]);
   const [ai,enable]=useState(false),[context,include]=useState(false),[selected,choose]=useState("");
+  const hold=useTrainingPause(h,today);
   const [pending,wait]=useState(""),[error,warn]=useState(""),[preview,show]=useState<Mode|null>(null);
   const inflight=useRef<AbortController|null>(null);
   const feed=useRef<HTMLDivElement>(null);
+  const sharing=useRef<HTMLDetailsElement>(null);
   const day=scheduled(s,today),mode=modeToday(s,today),active=day&&day.kind!=="rest";
   const summary=context?JSON.stringify(routineContext(s,today,r,sessions)).slice(0,7400):"";
   const record=s.records.find((x,i)=>String(i)===selected && x.status!=="disputed");
@@ -44,12 +56,15 @@ export default function RoutineChat(props:Props) {
     const q=raw.trim();
     if(!q || inflight.current || !isCurrent(h))return;
     type("");warn("");show(null);
+    if(sharing.current) sharing.current.open=false;
     function add(result:Reply,cloud:boolean) {
       if(!isCurrent(h))return;
       const proposal=result.proposal;
       if(active && mode!=="rest" && proposal!=="none" && proposal!==mode) show(proposal);
       set(prev=>[...prev,{...result,question:q,cloud}].slice(-12));
     }
+    const stop=symptomStop(q);
+    if(stop||hold){if(stop)pauseTraining(h,today);add(plain(stop||pauseNotice),false);return;}
     const local=localTurn(q,turns.at(-1),s,today,r,sessions);
     const item=s.items.some(x=>q.toLowerCase().includes(x.name.toLowerCase()));
     if(!ai || item || /\b(medications?|medicines?|meds|supplements?|dosing|dosage|prescriptions?|apoe)\b/i.test(q)
@@ -78,11 +93,13 @@ export default function RoutineChat(props:Props) {
   return <section className="rw-panel" id="ask">
     <div className="flex items-center justify-between gap-2"><h2>Routine coach</h2>
       {(turns.length>0||pending)&&<button className="rw-text" onClick={clear}>Clear chat</button>}</div>
-    <p>Ask about today’s plan or tell me what changed. You decide what to apply.</p>
+    {!turns.length&&<p>Tell me what changed today. You decide what to apply.</p>}
+    <details ref={sharing} open className="rw-sharing">
+      <summary>{ai?"AI coach · "+(context?"Training and recovery":record?"Messages":"Messages only")+(record?" · 1 report":""):"On device · Chat settings"}</summary>
     <label className="rw-check"><input type="checkbox" checked={ai} onChange={e=>{clear();enable(e.target.checked);include(false);choose("");}}/>Use conversational AI for this session</label>
-    <p className="rw-fine">Off keeps questions on this device. When on, your messages and up to five recent AI exchanges go to the app’s AI provider (Google or OpenRouter). Switching modes clears this chat.</p>
+    <p className="rw-fine">AI sends your messages and up to five recent AI exchanges to Google or OpenRouter. With AI off, questions stay on this device. Switching modes clears this chat.</p>
     {ai&&<>
-      <label className="rw-check"><input type="checkbox" checked={context} onChange={e=>{clear();include(e.target.checked);}}/>Include my training week, recovery and habit ideas</label>
+      <label className="rw-check"><input type="checkbox" checked={context} onChange={e=>{clear();include(e.target.checked);}}/>Include my training week and recovery readings</label>
       {context&&<details><summary>Preview the summary sent with each question</summary><pre className="rw-context">{summary}</pre></details>}
       <details><summary>{record?"Attached · "+record.title:"Include one report (optional)"}</summary>
         <p>Only attach a finding if you want the provider to see it. Disputed reports and your medicine list stay out of the summary. Changing a selection clears this chat.</p>
@@ -90,23 +107,27 @@ export default function RoutineChat(props:Props) {
           <option value="">None</option>{s.records.map((x,i)=>x.status!=="disputed"&&<option value={i} key={i}>{x.title} · {x.date}</option>)}</select></label>
         {record&&<p>{record.status} · {record.finding}</p>}
       </details>
-      <p className="rw-fine">Health questions may stay on device. Check AI suggestions against your plan. This chat does not diagnose conditions or change medicines.</p>
+      <p className="rw-fine">Some questions get an on-device reply even with AI on. The coach can’t diagnose conditions or change medicines.</p>
     </>}
+    </details>
     <div ref={feed} className="rw-chat" role="log" aria-label="Routine conversation">
-      {turns.map((t,i)=><article key={i} className="rw-note"><b>{t.question}</b><p className="whitespace-pre-line">{t.reply}</p><small>{t.cloud?"AI coach":"On device"}</small></article>)}
+      {turns.map((t,i)=><article key={i} className="rw-note"><b className="rw-bubble">{t.question}</b><small>{t.cloud?"AI coach":"On device"}</small><p className="whitespace-pre-line">{t.reply}</p></article>)}
       {pending&&<p role="status">{pending} · Thinking…</p>}
     </div>
     {error&&<p role="status">{error}</p>}
-    <form onSubmit={e=>{e.preventDefault();void ask(text);}}>
-      <label>{turns.length?"Follow up":"Your question"}<input value={text} maxLength={900} onChange={e=>type(e.target.value)} placeholder="I only have 20 minutes today" /></label>
-      <nav><button disabled={!!pending||!text.trim()} className="rw-button">{ai?"Send":"Ask"}</button>
-        {["Today’s workout","HRV",...(ai?["Why?"]:["My meds","Habit ideas"])].map(q=><button type="button" key={q} disabled={!!pending} onClick={()=>void ask(q)}>{q}</button>)}</nav>
-    </form>
-    {active&&<div className="rw-note">
+    {hold&&<div role="status"><p>Training suggestions are paused here and in Train for today on this device. A pause is separate from your saved plan.</p>
+      <button className="rw-text" onClick={()=>{if(confirm("Remove today’s pause on this device? This is not medical clearance. Do not train with symptoms.")){clear();pauseTraining(h,null);}}}>Remove today’s pause</button></div>}
+    {active&&!hold&&<div className="rw-note">
       <b>{mode==="usual"?"Adjust today’s session":"Today · "+options[mode]}</b>
       {mode!=="usual"&&<p><button className="rw-text" onClick={async()=>{if(await save(adjustment(s,today,"usual"))) show(null);}}>Undo today’s change</button></p>}
-      {mode!=="rest"&&<nav>{(Object.keys(options) as Mode[]).map(k=>k!==mode&&<button key={k} disabled={!!pending} aria-pressed={preview===k} onClick={()=>show(k)}>{options[k]}</button>)}</nav>}
+      {mode!=="rest"&&<nav className="rw-mode">{(Object.keys(options) as Mode[]).map(k=>k!==mode&&<button key={k} disabled={!!pending} aria-pressed={preview===k} onClick={()=>show(k)}>{options[k]}</button>)}</nav>}
       {preview&&<Preview {...props} mode={preview} close={()=>show(null)}/>}
     </div>}
+    <form onSubmit={e=>{e.preventDefault();void ask(text);}}>
+      <div className="rw-compose"><label>{turns.length?"Follow up":"Your question"}<input value={text} maxLength={900} onChange={e=>type(e.target.value)} placeholder={turns.length?"Ask a follow-up":"I only have 20 minutes today"} /></label>
+      <button disabled={!!pending||!text.trim()} className="rw-button">{ai?"Send":"Ask"}</button></div>
+      <nav aria-label="Suggested questions">
+        {["Today’s workout","HRV",...(ai?["Why?"]:["My meds","Habit ideas"])].map(q=><button type="button" key={q} disabled={!!pending} onClick={()=>void ask(q)}>{q}</button>)}</nav>
+    </form>
   </section>;
 }

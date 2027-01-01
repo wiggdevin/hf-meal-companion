@@ -34,3 +34,12 @@ it("does not attach training targets to a symptom report",()=>{
  expect(local("I feel woozy, can I take it easy?")).toMatchObject({proposal:"none",reply:expect.stringContaining("clinician")});
  expect(local("Should I change my dose?").reply).toContain("pharmacist");
 });
+it("limits the take-a-break exception to workout requests",()=>{
+ expect(local("Can I take a break from my warfarin?").reply).toContain("pharmacist");
+ expect(local("Can I take it easy today?").proposal).toBe("easy");
+});
+it("distinguishes HRV numbers from numbness and guards mixed supplement requests",()=>{
+ expect(local("What do my HRV numbers mean?").reply).toContain("Missing today");
+ expect(local("I feel numbness in my hand").reply).toContain("Pause");
+ expect(local("Should I start my workout with ashwagandha?").reply).toContain("pharmacist");
+});

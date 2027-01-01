@@ -6,6 +6,7 @@ import { programOver } from "@/lib/training/active-program";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import { routineCue, type RoutineDay } from "@/lib/training/routine-day";
 import { finishedSessions } from "@/lib/training/trained";
+import { useTrainingPause, pauseNotice } from "@/lib/health-week/training-pause";
 import { useOnline } from "@/lib/use-online";
 import type { TrainingView } from "./store";
 
@@ -14,6 +15,7 @@ type Read = { key: string; data: RoutineDay | null; status: "checking" | "failed
 /** AccountTraining is keyed by sign-in. Refresh on return and while training. An old response cannot cross midnight or a plan edit. */
 export function useRoutineCue(h: AccountHandle, program: ProgramDoc | null, today: string, view: TrainingView) {
   const online = useOnline();
+  const paused = useTrainingPause(h, today);
   const key = program?.sourceTitle === "Imported routine" && program.schedule.start <= today && !programOver(program, today)
     ? JSON.stringify([h.epoch, today, program]) : "";
   const [read, setRead] = useState<Read | null>(null);
@@ -28,7 +30,7 @@ export function useRoutineCue(h: AccountHandle, program: ProgramDoc | null, toda
         setRead((prev) => {
           // Keep the safer restriction until a fresh response changes it, never a cached load target.
           const last = prev?.key === key ? prev.data : null;
-          return { key, status, data: status !== "ready" && last && (last.mode !== "usual" || last.recovery === "ease") ? last : data };
+          return { key, status, data: status !== "ready" && last && (last.mode !== "usual" || last.recovery !== "normal") ? last : data };
         });
       };
       try {
@@ -52,6 +54,7 @@ export function useRoutineCue(h: AccountHandle, program: ProgramDoc | null, toda
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [key, h, today, online]);
+  if (paused) return { cue: { mode: "rest" as const, date: today, summary: pauseNotice, targets: [] }, notice: pauseNotice, checking: false };
   if (!key || !program) return { cue: null, notice: null, checking: false };
   const current = read?.key === key ? read : null;
   const history = online && current?.status === "ready" && view.reached && !view.unreadable && view.sessions &&

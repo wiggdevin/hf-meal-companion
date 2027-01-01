@@ -1,5 +1,4 @@
 import { answer, safetyReply } from "./answers";
-import { habitIdeas } from "./habits";
 import type { Snapshot } from "./schema";
 import type { recoveryWeek } from "@/lib/health/recovery-week";
 import { shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
@@ -19,20 +18,26 @@ export function scheduled(s: Snapshot, date: string) {
   return s.days.find(d => d.weekday === weekdayIndex(date));
 }
 
-export function caution(q: string) {
-  const reply = safetyReply(q);
-  if (reply) return reply;
-  const check = onboardingSafetyCheck(q);
-  if (check.blocked || /\b(sore|woozy|aches?|aching|injured|injury|numb|limp|unwell|hurts?|painful|dizziness|tightness|symptoms?|sick|fever|nausea|vomit|swollen|bleeding|wheezing|palpitations?)\b/i.test(q))
-    return "Pause the workout and check with your clinician about symptoms or medical restrictions. A recovery score cannot tell you whether exercise is safe.";
+export function symptomStop(q: string) {
+  const fixed=safetyReply(q);
+  if (fixed && !fixed.startsWith("Ask your clinician")) return fixed;
+  const check=onboardingSafetyCheck(q);
+  if ((check.blocked&&(check.reason==="symptom"||check.reason==="emergency")) ||
+      /\b(sore|woozy|aches?|aching|injur\w*|numb(?:ness)?|limp|unwell|hurts?|pain\w*|dizz\w*|tightness|symptoms?|sick|fever|nause\w*|vomit\w*|swollen|bleeding|wheezing|palpitations?)\b/i.test(q))
+    return "Pause the workout and check with your clinician about symptoms. A recovery score cannot tell you whether exercise is safe.";
   return null;
+}
+
+export function caution(q: string) {
+  return symptomStop(q) ?? safetyReply(q) ?? (onboardingSafetyCheck(q).blocked
+    ? "Please check with your clinician or pharmacist about medicines, symptoms or medical restrictions." : null);
 }
 
 export const plain = (reply: string): Reply => ({ reply, proposal:"none" });
 
 export function localTurn(question: string, last: Exchange | undefined, s: Snapshot, today: string, r: Recovery, sessions: Sessions): Reply {
-  const q=question.toLowerCase().trim().replace(/[?.!]+$/,"");
-  const stop=safetyReply(q);
+  const q=question.toLowerCase().replaceAll("’","'").trim().replace(/[?.!]+$/,"");
+  const stop=symptomStop(q)??safetyReply(q)??(last&&symptomStop(last.question));
   if(stop) return plain(stop);
   const local=answer(question,s,today,r,sessions);
   const lookup=/^(my |show (me )?my |what (meds|medicines|supplements) am i taking|what am i taking)/.test(q);
@@ -53,7 +58,7 @@ export function localTurn(question: string, last: Exchange | undefined, s: Snaps
   if(day && day.kind!=="rest" && !/tomorrow|next week|yesterday/.test(q)) {
     const proposal=/^(rest( today)?|skip today|i need a rest day|take today off)$/.test(q) ? "rest"
       : /^(short(er)?( workout)?|shorten (it|today|my workout)|i (only )?have \d+ (min|mins|minutes)( today)?|less time)$/.test(q) ? "short"
-      : /^(easy|easier|(?:should i |can i )?take it easy(?: today)?|make (it|today|that|my workout) (easier|lighter)|go lighter|i slept (badly|poorly)|i('m| am) (tired|exhausted))$/.test(q) ? "easy" : null;
+      : /^(easy|easier|(?:should i |can i )?take it easy(?: today)?|make (it|today|that|my workout) (easier|lighter)|go lighter|i slept (badly|poorly)|i('m| am) (tired|exhausted)( today)?)$/.test(q) ? "easy" : null;
     if(proposal) return {proposal,reply:"I can make today lighter without changing the rest of your week. Check the proposed change before saving."};
   }
   return plain(local);
@@ -75,5 +80,5 @@ export function routineContext(s: Snapshot, today: string, r: Recovery, sessions
   const mode=modeToday(s,today);
   if(mode==="rest") days[0]={date:today,kind:"rest"};
   return {today,mode,days,target,signals:{detail:r.detail,sleep,readiness,hrv:reading(hrv),pulse:reading(rhr),steps,active,
-    priorSleep,priorSteps,priorActive,status,summary:mode==="usual"||status!=="normal"?summary:"Keep today’s lighter plan."},ideas:habitIdeas(s).map(x=>x.habit)};
+    priorSleep,priorSteps,priorActive,status,summary:mode==="usual"||status!=="normal"?summary:"Keep today’s lighter plan."}};
 }
