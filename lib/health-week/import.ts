@@ -42,7 +42,7 @@ export function importText(raw: string, current: Snapshot, today: string): Snaps
   });
   if (keys.includes("finding")) {
     const records = entries.map(r=>({title:r.title,finding:r.finding,date:r.date,source:r.source,status:"unverified" as const}));
-    return snapshotSchema.parse({...current,records:[...new Map([...records,...current.records].map(r=>[JSON.stringify([r.title,r.source,r.date]),r])).values()]});
+    return snapshotSchema.parse({...current,records:[...new Map([...records,...current.records].map(r=>[JSON.stringify([r.title,r.source,r.date,r.finding]),r])).values()]});
   }
   // Oura Trends "Total Sleep Duration" is in seconds. Explicit minutes are supported separately.
   return withNights(current, entries.map((r):Night=>{

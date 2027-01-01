@@ -9,6 +9,7 @@ import {fetchDaily} from "@/lib/health-client";
 import type {DailyHealthRow} from "@/lib/health/contract";
 import {recoveryWeek} from "@/lib/health/recovery-week";
 import {combineNights} from "@/lib/health-week/import";
+import {habitIdeas} from "@/lib/health-week/habits";
 import {answer} from "@/lib/health-week/answers";
 import {emptySnapshot,snapshotSchema,type Snapshot} from "@/lib/health-week/schema";
 import {strengthBlock} from "@/lib/health-week/program";
@@ -68,6 +69,7 @@ function Reader({h}:{h:AccountHandle}){
   if(!saved)return <p role="status">{message||"Loading your routine…"}</p>;
   const s=saved.snapshot??emptySnapshot(mondayFor(today));
   const days=combineNights(rows,s.nights),r=recoveryWeek(days,today);
+  const ideas=habitIdeas(s);
   const current=today<s.start||today>=shiftCalendarDay(s.start,28)?undefined:s.days.find(d=>d.weekday===weekdayIndex(today));
   async function save(snapshot:Snapshot|null){
     if(!saved||busy||!isCurrent(h))return false;
@@ -85,20 +87,25 @@ function Reader({h}:{h:AccountHandle}){
   return <>
     <section className="rw-hero"><small>{WEEKDAYS[weekdayIndex(today)]} · {today}</small>
       <h1>{current?.name??"Your routine"}</h1>
-      <p>{current?.note??"Bring in your results or build a week below."}</p><p>{r.summary}</p>
-      <nav><a href="#training">Training</a><a href="#ask">Ask</a><a href="#records">Import</a></nav>
+      <p>{current?.note??"Bring in your results or build a week below."}</p>
+      <nav><a href="#training">Training</a><a href="#ask">Ask on device</a><a href="#records">Import results</a></nav>
     </section>
-    <nav><a href="#groceries">Groceries</a><a href="#supplements">Supplements</a><a href="#records">Records ({s.records.length})</a></nav>
+    <nav><a href="#groceries">Groceries</a><a href="#supplements">Supplements</a><a href="#records">Account records ({s.records.length})</a></nav>
     {message&&<div className="rw-alert" role="status">{message} <button type="button" onClick={()=>notify("")}>Dismiss</button></div>}
     <fieldset disabled={busy}>
       <div className="rw-panel">{sync&&<p role="status">{sync}</p>}<Signals days={days} today={today}/></div>
       <NightEntry s={s} save={save} today={today}/>
       {s.habits.length>0&&<Checklist h={h} habits={s.habits} date={today} key={today+JSON.stringify(s.habits)}/>}
+      {ideas.length>0&&<details className="rw-panel"><summary>Habits to try from your reports</summary>
+        <p>Optional ideas based on your report topics. These don’t confirm a risk or change your targets.</p>
+        {ideas.map(x=><article className="rw-note" key={x.habit}><b>{x.title}</b><p>{x.habit}</p>
+          {s.habits.includes(x.habit)?<span>On your checklist</span>:s.habits.length<24&&<button className="rw-text" onClick={()=>void save({...s,habits:[...s.habits,x.habit]})}>Add to daily checklist</button>}</article>)}
+      </details>}
       <Ask key={today+":"+saved.rev} s={s} today={today} r={r}/>
       <section id="training" className="rw-panel"><h2>{s.name}</h2>
         {s.days.length>0&&<Workout days={s.days} today={today} start={s.start} recovery={r.status}/>}
-        <EditWeek s={s} save={save} key={saved.rev}/>
-        <Activate key={saved.rev} s={s} h={h} today={today}/>
+        <EditWeek s={s} save={save} key={"edit-"+saved.rev}/>
+        <Activate key={"activate-"+saved.rev} s={s} h={h} today={today}/>
       </section>
       <Regimen s={s} today={today} save={save}/>
       <div className="rw-panel"><Pantry today={today} pendingSupplements={s.items.filter(x=>x.pickup).map(x=>x.name)}/></div>
@@ -114,7 +121,7 @@ function Ask({s,today,r}:{s:Snapshot;today:string;r:ReturnType<typeof recoveryWe
     <p>Private lookup on this device. Try a report name or day. No chat history is sent to a model or saved here.</p>
     <form onSubmit={e=>{e.preventDefault();ask(text);}}>
       <label>Your question<input value={text} maxLength={300} onChange={e=>type(e.target.value)} placeholder="How was my sleep?"/></label>
-      <nav><button className="rw-button">Ask</button>{["Today’s workout","HRV","My meds"].map(q=><button type="button" key={q} onClick={()=>ask(q)}>{q}</button>)}</nav>
+      <nav><button className="rw-button">Ask</button>{["Today’s workout","HRV","My meds","Habit ideas"].map(q=><button type="button" key={q} onClick={()=>ask(q)}>{q}</button>)}</nav>
     </form>
     <div aria-live="polite">{history.map(([q,a],i)=><article className="rw-note" key={i}><b>{q}</b><p style={{whiteSpace:"pre-line"}}>{a}</p></article>)}</div>
   </section>;
@@ -183,7 +190,7 @@ function Activate({s,h,today}:{s:Snapshot;h:AccountHandle;today:string}){
 }
 
 function Checklist({h,habits,date}:{h:AccountHandle;habits:string[];date:string}){
-  const key="routine-completed", stamp=date+"|"+habits.length;
+  const key="routine-completed", stamp=date+"|"+JSON.stringify(habits).split("").reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,1);
   const [flags,change]=useState<boolean[]>(()=>{
     const value=readAccountItem(h,key)??"";
     return habits.map((_,i)=>value.startsWith(stamp+":")&&value[stamp.length+1+i]==="1");

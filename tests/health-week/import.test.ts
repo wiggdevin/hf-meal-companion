@@ -30,7 +30,7 @@ it("copies strength targets alone into the native program, no private notes or r
   const program=strengthBlock({...blank,days},crypto.randomUUID(),new Date().toISOString());
   expect(program?.schedule.weekdays).toEqual([1,3]);
   expect(JSON.stringify(program)).not.toContain("Private note");
-  expect(trainingPlanSaveSchema.safeParse({baseRev:0,program,week:null}).success).toBe(true);
+  expect(trainingPlanSaveSchema.parse({baseRev:0,program,week:null}).program).toMatchObject({days:days.map(d=>({guide:{targets:d.exercises}}))});
 });
 it.each(["I keep fainting when I train","My chest hurts, should I train?","I can’t breathe today"])("preempts workouts for %s",q=>{
   expect(answer(q,blank,date,recoveryWeek([],date))).toContain("emergency");
@@ -39,4 +39,16 @@ it("retains low readiness alongside synced sleep",()=>{
   const readings=importText("date,readiness\n2030-01-07,40",blank,date);
   const synced=combineNights([],[{source:"manual",date,sleep:440,hrv:40,pulse:55,readiness:null}]);
   expect(recoveryWeek(combineNights(synced,readings.nights),date)).toMatchObject({status:"ease",sleep:440,readiness:40});
+});
+it("never returns a session from a symptom story or clearance request",()=>{
+  const s={...blank,days:[{name:"Example",weekday:0,kind:"rest" as const,note:"Recovery session",minutes:0,exercises:[]}]};
+  const r=recoveryWeek([],date);
+  expect(answer("My chest feels tight, should I train?",s,date,r)).toContain("emergency");
+  expect(answer("Can I work out today with a sore knee?",s,date,r)).not.toContain("Example");
+  expect(answer("Today’s workout",s,date,r)).toContain("Example");
+  expect(answer("Today’s workout",s,"2030-02-04",r)).not.toContain("Example");
+});
+it("keeps differing findings on a single date",()=>{
+  const entries=importText('date,source,title,finding\n2030-01-07,Lab,T,one\n2030-01-07,Lab,T,two',blank,date);
+  expect(entries.records).toHaveLength(2);
 });

@@ -46,7 +46,7 @@ export default function CoachHeader({
           <X size={20} strokeWidth={1.9} aria-hidden="true" /></button>
       </div>
     </div>
-    <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/routine#ask">Ask privately about my routine</Link>
+    <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/routine#ask" onClick={()=>{if(pathname!=="/coach")onClose();}}>Ask privately about my routine</Link>
     {source && <div className="coach-source-row"><div className="glass-pill coach-source-pill" data-coach-source-chip="true">
       <span className="coach-source-pill-text">Viewing · {source}</span>
       {onRemoveSource && <button type="button" className="coach-source-remove" aria-label="Remove source" onClick={onRemoveSource}>

@@ -6,6 +6,9 @@ import type { Snapshot } from "@/lib/health-week/schema";
 type Item = Snapshot["items"][number];
 // Same SKU and count only. Quotes are retail examples, never a dose or inventory claim.
 const products = [
+  { match:/\bcholine\b/i, label:"Solgar Choline", details:"350 mg choline as bitartrate. No added inositol. Compare against the ingredient your pharmacist recommends.",count:100,
+    product:"https://www.vitacost.com/products/solgar-choline-350-mg-100-vegetable-capsules-14787",
+    quotes:[{store:"Vitacost",price:12.74,url:"https://www.vitacost.com/products/solgar-choline-350-mg-100-vegetable-capsules-14787"}] },
   { match:/\bcholine\b/i, label:"NOW Choline & Inositol", details:"250 mg choline as bitartrate plus 250 mg inositol. This includes another ingredient.", count:100,
     product:"https://www.nowfoods.com/products/supplements/choline-inositol-veg-capsules",
     quotes:[{store:"Vitacost",price:9.79,url:"https://www.vitacost.com/products/now-foods-choline-inositol-100-veg-capsules-513"}] },

@@ -6,7 +6,7 @@ import {importText, withNights} from "@/lib/health-week/import";
 type Save=(s:Snapshot|null)=>Promise<boolean>;
 export function NightEntry({s,today,save}:{s:Snapshot;today:string;save:Save}) {
   const [error,setError]=useState("");
-  return <details className="rw-panel"><summary>Add a morning reading</summary>
+  return <details className="rw-panel"><summary>Log sleep, HRV, pulse or readiness</summary>
     <p>Enter the wake date. This replaces the manual or CSV entry for that date. Synced nights take priority. Keep the same device for comparable readings.</p>
     <form onSubmit={async e=>{
       e.preventDefault();const form=e.currentTarget,f=new FormData(form);
@@ -33,7 +33,7 @@ export function Records({s,today,save,rev}:{s:Snapshot;today:string;save:Save;re
   const [error,setError]=useState(""),[query,search]=useState("");
   const results=s.records.filter(r=>(r.title+" "+r.finding+" "+r.source).toLowerCase().includes(query.trim().toLowerCase()));
   return <section id="records" className="rw-panel">
-    <h2>Private records</h2><p>Check findings before saving. Reports are unverified. They cannot diagnose a condition or set medical doses. The original file stays on this device.</p>
+    <h2>Private records</h2><p>Check findings before saving. Reports are unverified. They cannot diagnose a condition or set medical doses. The original file stays on this device. Confirmed entries sync to your private account and are included in account exports.</p>
     <label>Import JSON or CSV<input type="file" accept=".csv,.json" onChange={async e=>{
       const file=e.target.files?.[0];e.target.value="";setPreview(null);setError("");if(!file)return;
       try{ if(file.size>360000)throw new Error();const text=await file.text();
@@ -49,7 +49,7 @@ export function Records({s,today,save,rev}:{s:Snapshot;today:string;save:Save;re
       <button className="rw-text" onClick={()=>setPreview(null)}>Cancel</button>
     </article>}
     <details><summary>Formats and downloads</summary>
-      <p>Results CSV · date,source,title,finding. One finding per line. Quote fields containing commas. Existing entries with the same title, source and date are kept.</p>
+      <p>Results CSV · date,source,title,finding. One finding per line. Quote fields containing commas. Exact duplicates are skipped. Different findings are kept.</p>
       <p>Oura CSV · date,sleep_minutes,hrv,pulse,readiness. Use wake dates YYYY-MM-DD, milliseconds, bpm and a 0–100 score. Also reads Total Sleep Duration in seconds, Average HRV, Lowest Resting Heart Rate and Readiness Score. Same-date entries replace earlier ones. Only the latest 120 nights are kept.</p>
       <p>JSON · Use the private download to edit your week, habits and records. Monday is 0. Use a Monday start for Train. Keep this file private.</p>
       <button className="rw-text" onClick={()=>download(s)}>Download my data</button>

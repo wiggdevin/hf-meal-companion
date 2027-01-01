@@ -24,3 +24,5 @@
 .rw-note{border-top:1px solid #8885;padding:14px 0}
 .rw-note pre{max-height:22rem;overflow:auto;white-space:pre-wrap;font-size:13px}
 .rw [id]{scroll-margin-top:72px}
+
+.rw-hero nav a:first-child{background:white;color:#141a19}
