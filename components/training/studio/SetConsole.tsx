@@ -41,8 +41,8 @@ function Stepper({ moreRef, label, unit, value, error, step, max, less, more, mo
     {error && <span id={`${id}-error`} role="alert" className="text-tiny text-alert">{error}</span>}</div>;
 }
 /** The next set, built for a sweaty thumb: two steppers and one large button. Everything rarer waits in the row below. */
-export default function SetConsole({ ref, draft, number, rest, past, saving, onChange, onAdd, onRest }: {
-  ref: Ref<HTMLDivElement>; draft: SetDraft; number: number; rest: number; past: boolean; saving: boolean;
+export default function SetConsole({ ref, draft, hold, number, rest, past, saving, onChange, onAdd, onRest }: {
+  ref: Ref<HTMLDivElement>; draft: SetDraft; hold?: boolean; number: number; rest: number; past: boolean; saving: boolean;
   onChange: (n: SetDraft) => void; onAdd: (done: boolean, tapped: number) => void; onRest: (s: number) => void;
 }) {
   const id = useId();
@@ -59,8 +59,8 @@ export default function SetConsole({ ref, draft, number, rest, past, saving, onC
           const pressed = e.currentTarget; flushSync(() => setAdded(draft.exercise)); focusAfter(pressed, more.current); }}>Add weight</Button></div>
         : <Stepper moreRef={more} label={LOAD_LABEL[draft.kind]} unit={draft.unit} value={draft.load} error={errors.load} step={LOAD_STEP[draft.unit]} max={MAX_LOAD}
           less="Less weight" more="More weight" mode="decimal" onChange={(load) => { setAdded(draft.exercise); onChange({ ...draft, load }); }} />}
-      <Stepper label="Reps" value={draft.reps} error={errors.reps} step={1} max={MAX_REPS}
-        less="Fewer reps" more="More reps" mode="numeric" onChange={(reps) => onChange({ ...draft, reps })} /></div>
+      {hold && !draft.reps ? <span className="self-center text-caption text-muted">Complete the set after the hold. No reps needed.</span> : <Stepper label="Reps" value={draft.reps} error={errors.reps} step={1} max={MAX_REPS}
+        less="Fewer reps" more="More reps" mode="numeric" onChange={(reps) => onChange({ ...draft, reps })} />}</div>
     <Button variant={past ? "secondary" : "primary"} size="lg" block disabled={!valid} {...busy}
       onClick={(e) => onAdd(true, e.timeStamp)}>{`Complete ${name}`}</Button>
     <div className="flex items-center gap-2">

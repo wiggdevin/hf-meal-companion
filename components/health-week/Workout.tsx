@@ -7,11 +7,11 @@ import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { dayHeading, shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { weekAdvice } from "@/lib/training/imported-guide";
-import { setPlan, type Recovery, type WorkoutDay } from "@/lib/training/set-plan";
+import { setPlan, type Recovery, type WorkoutDay, type WorkoutMode } from "@/lib/training/set-plan";
 import { finishedSessions, type Trained } from "@/lib/training/trained";
 
 export type History = Trained[] | "offline" | null;
-type Props = { days: WorkoutDay[]; start: string; today: string; recovery: Recovery; history: History };
+type Props = { days: WorkoutDay[]; start: string; today: string; recovery: Recovery; history: History; mode?: WorkoutMode };
 
 // The account-keyed reader owns this so private answers and set cards use the same sessions.
 export function useHistory(h: AccountHandle, today: string) {
@@ -37,29 +37,36 @@ export function useHistory(h: AccountHandle, today: string) {
   return history?.date === today ? history.rows : null;
 }
 
-export default function Workout({ days, start, today, recovery, history }: Props) {
+export default function Workout({ days, start, today, recovery, history, mode = "usual" }: Props) {
   const offset = Math.round((Date.parse(today) - Date.parse(start)) / 86_400_000);
   const [week, select] = useState(() => Math.min(4, Math.max(1, Math.floor(offset / 7) + 1)));
   const advice = weekAdvice[week - 1], first = shiftCalendarDay(start, (week - 1) * 7);
+  const current = offset >= 0 && Math.floor(offset / 7) === week - 1;
+  const reduced = mode !== "usual" || recovery !== "normal";
   return <section aria-label="Four-week routine" className="flex flex-col gap-3">
     <div role="group" aria-label="Training week" className="grid grid-cols-4 gap-1">
       {weekAdvice.map((item, i) => <Button key={item.title} variant={week === i + 1 ? "primary" : "secondary"} aria-pressed={week === i + 1}
         onClick={() => select(i + 1)}>{`Wk ${i + 1}`}</Button>)}
     </div>
-    <div aria-live="polite"><strong>{advice.title}</strong><p className="m-0 text-caption text-graphite">{advice.detail}</p></div>
+    {(!current || !reduced) && <div aria-live="polite"><strong>{advice.title}</strong><p className="m-0 text-caption text-graphite">{advice.detail}</p></div>}
     {offset >= 28 && <p className="m-0 text-caption">Four weeks complete. Review your last sessions before starting again.</p>}
     {history === "offline" && <p role="status">Sync your sessions to see weight suggestions.</p>}
     {Array.from({ length: 7 }, (_, i) => {
       const date = shiftCalendarDay(first, i), day = days.find((x) => x.weekday === weekdayIndex(date));
-      if (!day) return null;
       const { title, short } = dayHeading(date, today), now = date === today;
+      if (now && mode === "rest") return <div key={date} className="border-t border-hairline py-3">
+        <strong>Today · Rest</strong><p className="m-0 text-caption">No workout targets today. Your other days stay as planned.</p>
+      </div>;
+      if (!day) return null;
+      const shortDay = now && mode === "short" && day.kind !== "rest";
       return <Disclosure key={date} variant="row" divider defaultOpen={now} keepMounted={false}
-        title={`${now ? title : short} · ${day.name}`} aside={day.minutes > 0 ? `${day.minutes} min` : undefined}>
-        {day.note && <p className="mt-0 text-caption text-graphite">{day.note}</p>}
-        {now && day.kind === "cardio" && recovery === "ease" && <p>Keep this easy or take a rest day.</p>}
+        title={`${now ? title : short} · ${day.name}`} aside={shortDay ? "Short session" : day.minutes > 0 ? `${day.minutes} min` : undefined}>
+        {day.note && !(now && (mode === "short" || mode === "easy" || recovery === "ease")) && <p className="mt-0 text-caption text-graphite">{day.note}</p>}
+        {now && day.kind === "cardio" && (recovery === "ease" || mode === "easy") && <p>Keep this easy or take a rest day.</p>}
+        {shortDay && day.kind === "cardio" && <p>Keep the pace comfortable. Aim for half the usual time.</p>}
         {day.kind === "lift" && <p className="text-caption">Warm up first. Rest about two minutes between sets. Leave two good reps in reserve.</p>}
         {day.exercises.map((goal, index) => {
-          const { count, reps, load, reason } = setPlan(goal, week, date, today, recovery, Array.isArray(history) ? history : []);
+          const { count, reps, load, reason } = setPlan(goal, week, date, today, recovery, Array.isArray(history) ? history : [], mode);
           const range = goal.low === goal.high ? goal.low : `${goal.low}–${goal.high}`;
           return <div key={index} className="mb-3 break-words">
             <strong>{goal.name}</strong>

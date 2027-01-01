@@ -7,6 +7,8 @@ import type { LiftedExercise } from "@/lib/training/schema";
 import { exerciseKey, MAX_LOAD } from "@/lib/training/shared";
 import type { Trained } from "@/lib/training/trained";
 
+export type WorkoutMode = "usual" | "easy" | "short" | "rest";
+export const dayMode = (mode: WorkoutMode, date: string, today: string): WorkoutMode => date === today ? mode : "usual";
 export type Recovery = "hold" | "ease" | "normal" | "unknown";
 export type WorkoutDay = { weekday: number; name: string; kind: "lift" | "cardio" | "rest"; minutes: number; exercises: ExerciseTarget[]; note: string };
 type Session = Pick<Trained, "kind" | "date" | "lifts">;
@@ -29,12 +31,17 @@ function performance(sets: LiftedExercise["sets"], goal: ExerciseTarget) {
 }
 
 /** Only today's targets can use today's signal. Future weeks retain the printed range until that day arrives. */
-export function setPlan(goal: ExerciseTarget, week: number, date: string, today: string, recovery: Recovery, sessions: readonly Session[]): Plan {
-  const current = date === today, easing = current && recovery === "ease";
-  const count = Math.max(1, setsInWeek(goal.sets, week) - Number(easing));
+export function setPlan(goal: ExerciseTarget, week: number, date: string, today: string, recovery: Recovery, sessions: readonly Session[], mode: WorkoutMode = "usual"): Plan {
+  const current = date === today, choice = dayMode(mode, date, today), easing = current && (recovery === "ease" || choice === "easy");
+  if (choice === "rest") return { count: 0, load: null, reps: [], reason: "Rest today. Leave this session for another day." };
+  const full = setsInWeek(goal.sets, week);
+  const count = Math.max(1, Math.min(full - Number(easing), choice === "short" ? Math.ceil(full / 2) : full));
   const base = (reason: string): Plan => ({ count, load: null, reps: [], reason });
   if (!current) return base("");
-  if (easing) return base("Keep it easy or rest. Use the low end if comfortable.");
+  if (easing || choice === "short") return {
+    count, load: null, reps: Array(count).fill(goal.low),
+    reason: easing ? "Keep it easy or rest. Use the low end if comfortable." : "Short session. Keep the weight comfortable and take your usual rests.",
+  };
   if (goal.unit === "seconds") return base("Time each hold. Stop before form slips.");
   const key = exerciseKey(goal.name), since = shiftCalendarDay(today, -28);
   const matches = sessions.filter((s) => s.kind === "lift" && s.date >= since && s.date <= today)
