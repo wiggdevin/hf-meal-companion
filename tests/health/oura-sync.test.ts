@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { openOauth, sealOauth } from "@/lib/server/crypto";
 import { ouraGet } from "@/lib/oura/client";
 import { syncOuraMonth } from "@/lib/server/oura";
 import { chainOf, dbOk, jsonRes, postReq, sealPair, stubOuraEnv, UUID_A, UUID_B } from "./_oura_harness";
@@ -21,6 +22,22 @@ beforeEach(()=>{
   vi.unstubAllGlobals();
   resetRateLimits(); stubOuraEnv(); vi.stubEnv("HEALTH_INGEST_ENABLED","1"); admin=db();
   getClaims.mockResolvedValue({data:{claims:{sub:UUID_A}},error:null});
+});
+it.each(["0", "false"])("honors disabled ingestion (%s)", async flag => {
+  vi.stubEnv("HEALTH_INGEST_ENABLED", flag);
+  expect((await sync()).status).toBe(503);
+  expect(admin.from).not.toHaveBeenCalled();
+});
+it("includes average SpO2 only in a granted preview", async()=>{
+  const oauth = sealOauth({...openOauth(sealPair()),scope:"daily spo2"});
+  admin.read.mockImplementation(async()=>dbOk({user_id:UUID_A,id:"src",oauth}));
+  const fetchFn=vi.fn(async (u:RequestInfo|URL)=>jsonRes({data:String(u).includes("daily_spo2")?
+    [{day:"2027-03-13",spo2_percentage:{average:98.1}}]:[]}));
+  const options={fetchFn,now:new Date("2027-03-14T10:00:00Z")};
+  await syncOuraMonth(admin as never,UUID_A,false,options);
+  expect(fetchFn.mock.calls.some(([u])=>String(u).includes("daily_spo2"))).toBe(false);
+  const preview=await syncOuraMonth(admin as never,UUID_A,true,options);
+  expect(preview.nights).toMatchObject([{date:"2027-03-13",detail:{spo2:98.1}}]);
 });
 it("paginates all collections, retaining the query, and fails closed on a loop or a malformed page",async()=>{
   const fetchFn=vi.fn().mockResolvedValueOnce(jsonRes({data:[1],next_token:"2 +" })).mockResolvedValueOnce(jsonRes({data:[2]}));

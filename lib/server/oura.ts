@@ -13,24 +13,25 @@ import { sealOauth } from "@/lib/server/crypto";
 import { openOauthAnyKey as openOauth } from "@/lib/server/health-tokens";
 import { hashToken, toBytea } from "@/lib/server/tokens";
 
-const OURA_SCOPE = "daily personal";
+const OURA_SCOPE = "daily";
 const first = <T,>(d: T | T[] | null): T | null => (Array.isArray(d) ? d[0] ?? null : d);
 const must = <T,>(res: { data: T; error: unknown }, msg: string): T => { if (res.error) throw new HttpError(500, "internal", msg); return res.data; };
 const env = (name: string) => process.env[name] || (() => { throw new HttpError(503, "unavailable", `${name} not set`); })();
 export type OuraSourceRow = { id: string; user_id: string; oauth: string | null };
 type TokenDeps = { fetchFn?: typeof fetch; now?: Date };
-export const ouraAuthorizeUrl = (state: string) =>
+export const ouraAuthorizeUrl = (state: string, spo2 = false) =>
   `https://cloud.ouraring.com/oauth/authorize?${new URLSearchParams({
-    client_id: env("OURA_CLIENT_ID"), redirect_uri: env("OURA_REDIRECT_URI"), response_type: "code", scope: OURA_SCOPE, state,
+    client_id: env("OURA_CLIENT_ID"), redirect_uri: env("OURA_REDIRECT_URI"), response_type: "code", scope: spo2 ? "daily spo2" : OURA_SCOPE, state,
   }).toString()}`;
-export async function startOura(admin: SupabaseClient, userId: string, now: Date = new Date(), returnTo = "/settings"): Promise<{ url: string }> {
-  const state = `${randomBytes(32).toString("base64url")}.${Buffer.from(returnTo).toString("base64url")}`;
+export async function startOura(admin: SupabaseClient, userId: string, now: Date = new Date(), returnTo = "/settings", spo2 = false): Promise<{ url: string }> {
+  // The single-use state hash also binds the user's choice to this connection.
+  const state = `${randomBytes(32).toString("base64url")}.${Buffer.from(returnTo).toString("base64url")}${spo2 ? ".spo2" : ""}`;
   must(await admin.from("oauth_states").insert({
     state_hash: toBytea(hashToken(state)), provider: "oura", user_id: userId, expires_at: new Date(now.getTime() + 600_000).toISOString(),
   }), "could not store the oauth state");
-  return { url: ouraAuthorizeUrl(state) };
+  return { url: ouraAuthorizeUrl(state, spo2) };
 }
-async function exchange(body: Record<string, string>, fetchFn: typeof fetch): Promise<OauthTokens> {
+async function exchange(body: Record<string, string>, fetchFn: typeof fetch, allowed: string, redirectScope?: string): Promise<OauthTokens> {
   const res = await fetchFn("https://api.ouraring.com/oauth/token", {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ ...body, client_id: env("OURA_CLIENT_ID"), client_secret: env("OURA_CLIENT_SECRET") }).toString(),
@@ -38,19 +39,27 @@ async function exchange(body: Record<string, string>, fetchFn: typeof fetch): Pr
   if (!res.ok) throw new HttpError(502, "exchange_failed", "Oura rejected the token request.");
   const json = await res.json() as { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string };
   if (!json.access_token || !json.refresh_token) throw new HttpError(502, "exchange_failed", "Oura returned no token pair.");
+  // Missing refresh scope preserves the last grant. A new optional grant
+  // requires explicit confirmation by Oura, even if requested in the app.
+  // The optional scope from older redirects is a fallback only. It cannot
+  // add permissions beyond the request or contradict a narrower token grant.
+  const fallback = body.grant_type === "refresh_token" ? allowed : redirectScope ?? OURA_SCOPE;
+  const granted = new Set((json.scope ?? fallback).split(/\s+/));
+  const scope = allowed.split(/\s+/).filter(name => granted.has(name)).join(" ");
   return {
     access_token: json.access_token, refresh_token: json.refresh_token,
-    expires_at: new Date(Date.now() + (json.expires_in ?? 3600) * 1000).toISOString(), scope: json.scope ?? OURA_SCOPE,
+    expires_at: new Date(Date.now() + (json.expires_in ?? 3600) * 1000).toISOString(), scope,
   };
 }
 /** `userId` is the signed-in account. The state must be its own, and one of this service. */
-export async function completeOura(admin: SupabaseClient, args: { state: string; code: string; userId: string }, deps: TokenDeps = {}): Promise<{ sourceId: string }> {
+export async function completeOura(admin: SupabaseClient, args: { state: string; code: string; userId: string; redirectScope?: string }, deps: TokenDeps = {}): Promise<{ sourceId: string }> {
   const now = deps.now ?? new Date(), { userId } = args;
   const data = must(await admin.from("oauth_states").update({ consumed_at: now.toISOString() })
     .eq("state_hash", toBytea(hashToken(args.state))).eq("provider", "oura").eq("user_id", userId).is("consumed_at", null).gt("expires_at", now.toISOString())
     .select("user_id").maybeSingle(), "could not consume the oauth state");
   if (!data) throw new HttpError(400, "bad_state", "Unknown, used or expired state.");
-  const tokens = await exchange({ grant_type: "authorization_code", code: args.code, redirect_uri: env("OURA_REDIRECT_URI") }, deps.fetchFn ?? fetch);
+  const tokens = await exchange({ grant_type: "authorization_code", code: args.code, redirect_uri: env("OURA_REDIRECT_URI") },
+    deps.fetchFn ?? fetch, args.state.split(".")[2] === "spo2" ? "daily spo2" : OURA_SCOPE, args.redirectScope);
   // Reuse active-first (else newest revoked) source: no unique index backs (user_id, kind).
   const existing = must(await admin.from("health_sources").select("id").eq("user_id", userId).eq("kind", "oura")
     .order("revoked_at", { ascending: false, nullsFirst: true }).order("created_at", { ascending: false })
@@ -74,7 +83,9 @@ async function storeRotated(admin: SupabaseClient, source: OuraSourceRow, expect
   throw new HttpError(500, "token_store_failed", "could not store the rotated Oura tokens");
 }
 async function rotate(admin: SupabaseClient, source: OuraSourceRow, expected: string, deps: TokenDeps): Promise<string> {
-  const rotated = await exchange({ grant_type: "refresh_token", refresh_token: openOauth(expected).refresh_token }, deps.fetchFn ?? fetch);
+  const previous = openOauth(expected);
+  const rotated = await exchange({ grant_type: "refresh_token", refresh_token: previous.refresh_token },
+    deps.fetchFn ?? fetch, previous.scope ?? OURA_SCOPE);
   if (await storeRotated(admin, source, expected, sealOauth(rotated))) return rotated.access_token;
   const winner = await storedOauth(admin, source);
   if (!winner || winner === expected) throw new HttpError(409, "not_connected", "The Oura source changed during a token refresh.");
@@ -124,13 +135,16 @@ async function pullWindow(admin: SupabaseClient, source: OuraSourceRow, deps: To
     ...sleep.data.flatMap((d) => ouraSleepToSamples(d, zone)),
   ];
   let partial = false;
+  // A 401 during the main sync may have rotated or narrowed the grant.
+  const extraOauth = deps.preview && inFlight ? await storedOauth(admin, source) : current.oauth;
+  const grant = deps.preview && extraOauth ? openOauth(extraOauth) : null;
   const extra = async (path: string) => {
-    try { return (await ouraGet(path, params, opts)).data; }
+    if (!grant) return [];
+    try { return (await ouraGet(path, params, { fetchFn: deps.fetchFn, accessToken: grant.access_token })).data; }
     catch { partial = true; return []; }
   };
-  const scope = deps.preview ? openOauth(current.oauth).scope ?? "" : "";
   const [scores, oxygen] = deps.preview ? await Promise.all([
-    extra("daily_sleep"), scope.split(/\s+/).includes("spo2") ? extra("daily_spo2") : [],
+    extra("daily_sleep"), grant?.scope?.split(/\s+/).includes("spo2") ? extra("daily_spo2") : [],
   ]) : [[], []];
   const nights = deps.preview ? ringNights({ activity: activity.data, sleep: sleep.data, readiness: readiness.data, scores, oxygen },
     addDays(today, -29), today, zone) : [];

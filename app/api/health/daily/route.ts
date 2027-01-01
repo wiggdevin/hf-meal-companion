@@ -1,4 +1,5 @@
 /** GET /api/health/daily — merged daily health metrics and sources for a <=90-day window. */
+import { healthIngestEnabled } from "@/lib/capabilities";
 import { dailyQuerySchema, ianaTimeZoneSchema, MAX_DAILY_WINDOW_DAYS, type DailyHealthResponse } from "@/lib/health/contract";
 import { HttpError, requireUser } from "@/lib/server/auth";
 import { listSources, mergedDays } from "@/lib/server/health-daily";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request): Promise<Response> {
   return runRoute(async () => {
-    if (!process.env.HEALTH_INGEST_ENABLED) throw new HttpError(503, "unavailable", "Health data is off.");
+    if (!healthIngestEnabled()) throw new HttpError(503, "unavailable", "Health data is off.");
     const { searchParams } = new URL(req.url);
     const { userId, client } = await requireUser(req);
     await enforceRateLimit(`health:daily:${userId}`, 60, 60);

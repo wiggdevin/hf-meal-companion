@@ -1,4 +1,5 @@
 /** The caller can only refresh their own active link. No source or account IDs accepted. */
+import { healthIngestEnabled } from "@/lib/capabilities";
 import { privateNoStoreJson, runRoute } from "@/app/api/_api-route-a";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError, requireUser } from "@/lib/server/auth";
@@ -12,7 +13,7 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   return runRoute(async () => {
     const { userId } = await requireUser(req);
-    if (!process.env.HEALTH_INGEST_ENABLED) throw new HttpError(503, "unavailable", "Health sync is off.");
+    if (!healthIngestEnabled()) throw new HttpError(503, "unavailable", "Health sync is off.");
     await enforceRateLimit(`health:oura:sync:${userId}`, 6, 3600);
     const preview = new URL(req.url).searchParams.get("preview") === "1";
     try {

@@ -112,9 +112,10 @@ export async function revokeToken(id: string): Promise<void> {
   if (!res.ok) throw await requestError(res);
 }
 export async function connectOura(
-  h: AccountHandle, opts: { fetchImpl?: typeof fetch; assign?: (url: string) => void; returnTo?: string } = {},
+  h: AccountHandle, opts: { fetchImpl?: typeof fetch; assign?: (url: string) => void; returnTo?: string; spo2?: boolean } = {},
 ): Promise<void> {
-  const res = await postJson(h, "/api/health/oura/start", opts.returnTo ? { returnTo: opts.returnTo } : undefined, opts.fetchImpl);
+  const res = await postJson(h, "/api/health/oura/start", opts.returnTo || opts.spo2
+    ? { returnTo: opts.returnTo, spo2: opts.spo2 } : undefined, opts.fetchImpl);
   const { url } = await accountJson<{ url: string }>(h, res);
   assertCurrent(h);
   (opts.assign ?? ((to: string) => window.location.assign(to)))(url);

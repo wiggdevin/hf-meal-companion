@@ -216,6 +216,7 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const online = useOnline();
+  const [spo2, setSpo2] = useState(false);
   const [syncNote, setSyncNote] = useState("");
   const device = useCapabilities().device, ouraReady = device?.ouraConfigured;
   const oura = sources.find((s) => s.kind === "oura" && !s.revoked);
@@ -272,8 +273,14 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
             disabled={busy || !online} onConfirm={() => void run(() => disconnectOura())} />
           </>
         ) : ouraReady && (
-          <Button disabled={busy || !online} status={busy ? "pending" : "idle"}
-            onClick={() => void run(() => connectOura(accountHandle(), { returnTo: ouraReturnTo() }), false)}>Connect Oura</Button>
+          <>
+            <label className="flex min-h-11 items-center gap-2 text-caption">
+              <input type="checkbox" checked={spo2} onChange={e => setSpo2(e.target.checked)} disabled={busy || !online} />
+              Also request average blood oxygen during sleep (SpO₂)
+            </label>
+            <Button disabled={busy || !online} status={busy ? "pending" : "idle"}
+              onClick={() => void run(() => connectOura(accountHandle(), { returnTo: ouraReturnTo(), ...(spo2 ? { spo2 } : {}) }), false)}>Connect Oura</Button>
+          </>
         ))}
         {sources.some((s) => !s.revoked && (s.kind !== "oura" || !appleOnly)) && (
           <p className="m-0 text-tiny text-muted">Removing a connection stops new data. What it already sent stays in your history.</p>

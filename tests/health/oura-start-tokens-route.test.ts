@@ -25,6 +25,15 @@ beforeEach(() => {
 });
 
 describe("oura/start and source-token routes", () => {
+  it("requests only daily data unless the user opts in to oxygen", async () => {
+    const scope = async (body: unknown) => new URL((await (await startPost(body)).json()).url).searchParams;
+    expect((await scope({ scope: "email spo2" })).get("scope")).toBe("daily");
+    expect((await scope({ spo2: false })).get("scope")).toBe("daily");
+    const optedIn = await scope({ spo2: true });
+    expect(optedIn.get("scope")).toBe("daily spo2");
+    expect(optedIn.get("state")).toMatch(/\.spo2$/);
+    expect((await startPost({ spo2: "false" })).status).toBe(400);
+  });
   it("exposes no GET, omits PKCE, fails closed without env, and binds only safe returnTo", async () => {
     expect((startRoute as Record<string, unknown>).GET).toBeUndefined();
     const res = await startPost(), url = new URL(((await res.json()) as { url: string }).url);
