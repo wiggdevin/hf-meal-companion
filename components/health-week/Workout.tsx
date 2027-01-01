@@ -1,48 +1,43 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
-import { currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import { dayHeading, shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { weekAdvice } from "@/lib/training/imported-guide";
-import { accountEpoch, subscribeSchedule } from "@/lib/training/schedule";
 import { setPlan, type Recovery, type WorkoutDay } from "@/lib/training/set-plan";
 import { finishedSessions, type Trained } from "@/lib/training/trained";
 
-type Props = { days: WorkoutDay[]; start: string; today: string; recovery: Recovery };
+export type History = Trained[] | "offline" | null;
+type Props = { days: WorkoutDay[]; start: string; today: string; recovery: Recovery; history: History };
 
-export default function Workout(props: Props) {
-  const epoch = useSyncExternalStore(subscribeSchedule, accountEpoch, () => undefined);
-  const h = useMemo(() => epoch === undefined ? null : currentAccountOrNull(), [epoch]);
-  return h && <Program key={`${epoch}-${props.start}-${props.today}`} h={h} {...props} />;
-}
-
-function useHistory(h: AccountHandle) {
-  const [history, setHistory] = useState<Trained[] | "offline" | null>(null);
+// The account-keyed reader owns this so private answers and set cards use the same sessions.
+export function useHistory(h: AccountHandle, today: string) {
+  const [history, setHistory] = useState<{ date: string; rows: History } | null>(null);
   useEffect(() => {
     let pass = 0;
+    const publish = (rows: History) => setHistory({ date: today, rows });
     async function read() {
       const mine = ++pass;
       try {
         const { recentTrainingSessions, localTrainingSessions } = await import("@/lib/training/sessions-client");
         const [remote, here] = await Promise.all([recentTrainingSessions(h), localTrainingSessions(h)]);
-        if (mine === pass && isCurrent(h)) setHistory(here.some((s) => s.sync !== "synced") ? "offline" : finishedSessions(here, remote));
+        if (mine === pass && isCurrent(h)) publish(here.some((s) => s.sync !== "synced") ? "offline" : finishedSessions(here, remote));
       } catch {
-        if (mine === pass && isCurrent(h)) setHistory("offline");
+        if (mine === pass && isCurrent(h)) publish("offline");
       }
     }
     void read();
     window.addEventListener(SYNCED_EVENT, read);
     window.addEventListener("online", read);
     return () => { pass++; window.removeEventListener(SYNCED_EVENT, read); window.removeEventListener("online", read); };
-  }, [h]);
-  return history;
+  }, [h, today]);
+  return history?.date === today ? history.rows : null;
 }
 
-function Program({ days, start, today, recovery, h }: Props & { h: AccountHandle }) {
-  const history = useHistory(h);
+export default function Workout({ days, start, today, recovery, history }: Props) {
   const offset = Math.round((Date.parse(today) - Date.parse(start)) / 86_400_000);
   const [week, select] = useState(() => Math.min(4, Math.max(1, Math.floor(offset / 7) + 1)));
   const advice = weekAdvice[week - 1], first = shiftCalendarDay(start, (week - 1) * 7);

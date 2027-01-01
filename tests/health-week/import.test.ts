@@ -52,3 +52,42 @@ it("keeps differing findings on a single date",()=>{
   const entries=importText('date,source,title,finding\n2030-01-07,Lab,T,one\n2030-01-07,Lab,T,two',blank,date);
   expect(entries.records).toHaveLength(2);
 });
+
+it.each(["What does my HRV say today?", "How’s my sleep?", "How was my readiness score this morning?", "Show me my Oura data"])("answers %s with recorded signals and no invented baseline", q=>{
+  expect(answer(q,blank,date,recoveryWeek([],date))).toContain("Missing today · sleep, HRV, resting pulse, readiness, steps, active energy");
+  const s=importText("date,sleep_minutes,hrv,pulse,readiness\n2030-01-07,300,35,55,42",blank,date);
+  const result=answer(q,s,date,recoveryWeek(combineNights([],s.nights),date));
+  expect(result).toContain("35 ms");
+  expect(result).toContain("0 of 7");
+  expect(result).toContain("Skip increases");
+});
+it("distinguishes a finding from a matching item",()=>{
+  const s=importText("date,source,title,finding\n2030-01-07,Panel,Vitamin C,Recheck",blank,date);
+  s.records.unshift(...["Vitamin A","Vitamin B12","Vitamin D"].map(title=>({...s.records[0],title,finding:"Other"})));
+  s.items.push({name:"Vitamin C",status:"planned",kind:"supplement",date,pickup:false,note:"Bring label"});
+  const r=recoveryWeek([],date);
+  expect(answer("What does my vitamin C report say?",s,date,r)).toContain("Recheck");
+  expect(answer("My vitamin C",s,date,r)).toContain("Bring label");
+  expect(answer("My vitamin C report",{...s,records:s.records.slice(0,3)},date,r)).toContain("No matching report");
+  expect(answer("My vitamin C report",s,date,r)).not.toContain("Other");
+  const both=answer("My vitamin D and vitamin C reports",s,date,r);
+  expect(both).toContain("Vitamin D");
+  expect(both).toContain("Vitamin C");
+});
+it("uses the set cards' progression and keeps today's evidence out of tomorrow",()=>{
+  const start="2029-12-24";
+  const s={...blank,start,days:[0,1].map(weekday=>({name:"Upper",weekday,kind:"lift" as const,note:"Warm up",minutes:40,
+    exercises:[{name:"Row",sets:2,low:8,high:12,unit:"reps" as const}]}))};
+  const set={load:50,reps:12,unit:"lb" as const,side:null,bodyweight:false,rpe:7};
+  const history=[start,"2029-12-31"].map(day=>({date:day,kind:"lift" as const,lifts:[{exercise:"Row",sets:[set,set]}]}));
+  const r=recoveryWeek(combineNights([],[{date,source:"manual",pulse:null,sleep:450,hrv:null,readiness:80}]),date);
+  expect(answer("What's my workout today?",s,date,r,history)).toContain("55 lb");
+  expect(answer("Tomorrow's workout",s,date,r,history)).not.toContain("lb");
+  const sunday="2030-01-13";
+  expect(answer("Monday’s workout",s,sunday,r,history)).toContain("2030-01-14");
+  expect(answer("Monday’s workout",s,sunday,r,history)).toBe(answer("Tomorrow’s workout",s,sunday,r,history));
+  expect(answer("My pulse",s,date,r)).toContain("Missing today · HRV, resting pulse");
+  expect(answer("My weights",s,date,r,"offline")).toContain("Sync");
+  expect(answer("sets and reps",s,date,{...r,status:"ease"},history)).not.toContain("lb");
+  expect(answer("I feel woozy. What does my HRV say today?",s,date,r,history)).not.toContain(r.summary);
+});

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
-import Workout from "@/components/health-week/Workout";
+import Workout, { useHistory } from "@/components/health-week/Workout";
 import { markAccountReady } from "@/lib/device/account";
 import type { WorkoutDay } from "@/lib/training/set-plan";
 import { h, setUp } from "./_harness";
@@ -12,7 +12,8 @@ const days: WorkoutDay[] = [{ weekday: 0, name: "Lift A", kind: "lift", minutes:
 
 it("opens today's sets and keeps later weeks free of guessed loads", async () => {
   markAccountReady(h);
-  render(<Workout days={days} start="2027-03-01" today="2027-03-01" recovery="normal" />);
+  function Reader() { return <Workout days={days} history={useHistory(h,"2027-03-01")} start="2027-03-01" today="2027-03-01" recovery="normal" />; }
+  render(<Reader />);
   expect(screen.getAllByText("8–12 reps")).toHaveLength(2);
   expect(await screen.findByText(/No recent sets/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open Train" }).getAttribute("href")).toBe("/train");
