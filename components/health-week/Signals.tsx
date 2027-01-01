@@ -20,9 +20,17 @@ const comparison = (p: Result["hrv"]) => p.value === null ? ""
 
 export default function Signals({ days, today }: { days: DailyHealthRow[]; today: string }) {
   const r = recoveryWeek(days, today);
+  const d = r.detail;
+  const extra = [
+    ["Sleep score", d.sleepScore, "/ 100"], ["Activity score", d.activityScore, "/ 100"],
+    ["Deep sleep", d.deep, "min"], ["Light sleep", d.light, "min"], ["REM sleep", d.rem, "min"],
+    ["Awake", d.awake, "min"], ["Sleep efficiency", d.efficiency, "%"],
+    ["Temperature deviation", d.tempDelta, "°C"], ["Average oxygen saturation", d.spo2, "%"],
+    ["Respiratory rate", d.respiratoryRate, "breaths/min"],
+  ].filter(([, value]) => value != null);
   const stats = [
     ["Sleep", r.sleep === null ? null : duration(r.sleep), [source(r.sleepSource), typical(r.priorSleep, duration)].filter(Boolean).join(" · ")],
-    ["Time in bed", r.inBed === null ? null : duration(r.inBed), "Oura"],
+    ["Time in bed", r.inBed === null ? null : duration(r.inBed), ""],
     ["Readiness", r.readiness === null ? null : `${amount(r.readiness)} / 100`, ""],
     ["Heart rate variability", r.hrv.value === null ? null : `${amount(r.hrv.value)} ms`, comparison(r.hrv)],
     [r.rhr.source === "oura" ? "Lowest sleeping pulse" : "Resting pulse", r.rhr.value === null ? null : `${amount(r.rhr.value)} bpm`, comparison(r.rhr)],
@@ -33,6 +41,12 @@ export default function Signals({ days, today }: { days: DailyHealthRow[]; today
   return <section aria-label="Recovery today" className="flex flex-col gap-2">
     <h2 className="m-0 text-title text-charcoal">Recovery today</h2>
     <p className="m-0 text-body text-charcoal">{r.summary}</p>
+    {extra.length > 0 && <Disclosure variant="row" title="Saved ring details" aside={today} divider>
+      <dl className="m-0">{extra.map(([label, value, unit]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-1">
+        <dt>{label}</dt><dd className="m-0 tabular-nums">{value} {unit}</dd>
+      </div>)}</dl>
+      <p className="text-caption text-muted">These estimates come from saved readings. They don’t change your training. Temperature shows a difference from baseline.</p>
+    </Disclosure>}
     {stats.length > 0 && <>
       <dl className="m-0">{stats.map(([label, value, note]) =>
         <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-hairline py-2">

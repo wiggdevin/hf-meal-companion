@@ -28,6 +28,7 @@ const { POST: mcpPOST } = await import("@/app/api/mcp/route");
 const { POST: ingestPOST } = await import("@/app/api/health/ingest/route");
 const { POST: tokensPOST } = await import("@/app/api/health/tokens/route");
 const { DELETE: tokenDELETE } = await import("@/app/api/health/tokens/[id]/route");
+const { POST: ouraSync } = await import("@/app/api/health/oura/sync/route");
 const { POST: ouraDisconnect } = await import("@/app/api/health/oura/disconnect/route");
 const { POST: ouraStartPOST } = await import("@/app/api/health/oura/start/route");
 const { GET: ouraCallback } = await import("@/app/api/health/oura/callback/route");
@@ -193,6 +194,12 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
     const revoke = await tokenDELETE(req(`/api/health/tokens/${bSource}`, aCookie, "DELETE"), { params: Promise.resolve({ id: bSource }) });
     expect(revoke.status).toBe(404);
     expect(await revoke.text()).not.toContain(CANARY);
+  }));
+
+  it("oura sync ignores account and source IDs in the body", () => keepB(async () => {
+    const res = await ouraSync(req("/api/health/oura/sync?preview=1", aCookie, "POST", { user_id: b.id, source_id: bSource }));
+    expect(res.status).toBe(409);
+    expect(await res.text()).not.toContain(CANARY);
   }));
 
   it("oura disconnect: A's call leaves B's Oura source and tokens alone", () => keepB(async () => {

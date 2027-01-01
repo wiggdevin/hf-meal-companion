@@ -18,20 +18,30 @@ const item = z.strictObject({
   name: text(90), kind: z.enum(["medicine", "supplement"]), status: z.enum(["active", "planned", "stopped"]),
   note: text(180), date: z.iso.date(), pickup: z.boolean(),
 }).refine(x => !x.pickup || (x.kind === "supplement" && x.status !== "stopped"));
-const night = z.strictObject({
-  source: z.enum(["manual","oura_csv"]), date: z.iso.date(), sleep: z.int().min(1).max(1440).nullable(), hrv: z.number().positive().max(500).nullable(),
+const source = z.enum(["manual", "oura_csv", "oura_sync"]);
+const minutes = z.int().min(0).max(1440).optional();
+const score = z.int().min(0).max(100).optional();
+const detail = z.strictObject({
+  deep: minutes, light: minutes, rem: minutes, awake: minutes, efficiency: score,
+  sleepScore: score, activityScore: score, tempDelta: z.number().min(-10).max(10).optional(),
+  spo2: z.number().positive().max(100).optional(), respiratoryRate: z.number().positive().max(100).optional(),
+});
+export const nightSchema = z.strictObject({
+  source, date: z.iso.date(), sleep: z.int().min(1).max(1440).nullable(), hrv: z.number().positive().max(500).nullable(),
   pulse: z.number().min(20).max(240).nullable(), readiness: z.int().min(0).max(100).nullable(),
-}).refine(x => [x.sleep,x.hrv,x.pulse,x.readiness].some(n => n !== null));
+  inBed: minutes, steps: z.int().min(0).max(250000).optional(), active: z.number().min(0).max(30000).optional(),
+  detail: detail.optional(), hrvSource: source.optional(), pulseSource: source.optional(), sleepSource: source.optional(),
+}).refine(x => [x.sleep,x.hrv,x.pulse,x.readiness,x.steps,x.active,x.inBed,...Object.values(x.detail ?? {})].some(n => n != null));
 
 export const snapshotSchema = z.strictObject({
   adjustment: z.strictObject({date:z.iso.date(),mode:z.enum(["easy","short","rest"])}).optional(),
   version: z.literal(1), start: z.iso.date(), name: text(46),
   days: z.array(day).max(7), records: z.array(record).max(300), items: z.array(item).max(50),
-  habits: z.array(text(400)).max(24), nights: z.array(night).max(120),
+  habits: z.array(text(400)).max(24), nights: z.array(nightSchema).max(120),
 }).refine(s => new Set(s.days.map(d => d.weekday)).size === s.days.length &&
   new Set(s.nights.map(n => n.date)).size === s.nights.length);
 export type Snapshot = z.infer<typeof snapshotSchema>;
-export type Night = z.infer<typeof night>;
+export type Night = z.infer<typeof nightSchema>;
 export const editSchema = z.strictObject({ baseRev: z.int().min(0).max(2147483646), snapshot: snapshotSchema.nullable() });
 export function emptySnapshot(today: string): Snapshot {
   return { version: 1, start: today, name: "My routine", days: [], records: [], habits: [], items: [], nights: [] };

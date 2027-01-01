@@ -2,6 +2,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isIanaTimeZone, type OauthTokens } from "@/lib/health/contract";
+import { ringNights } from "@/lib/oura/details";
+import { addDays } from "@/lib/recipes-hub/put-in-meal";
+import { localDateOf } from "@/lib/health/daily";
 import { ouraGet } from "@/lib/oura/client";
 import { ouraActivityToSamples, ouraReadinessToSamples, ouraSleepToSamples } from "@/lib/oura/map";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone } from "@/lib/server/account-day";
@@ -90,14 +93,28 @@ export async function accessTokenFor(admin: SupabaseClient, source: OuraSourceRo
   return rotate(admin, source, source.oauth, deps);
 }
 export async function pullTwoDays(admin: SupabaseClient, source: OuraSourceRow, today: string, deps: { fetchFn?: typeof fetch } = {}): Promise<{ inserted: number; updated: number; skipped: number }> {
-  const start = new Date(Date.parse(`${today}T00:00:00Z`) - 2 * 86_400_000).toISOString().slice(0, 10);
+  return (await pullWindow(admin, source, { ...deps, today })).counts;
+}
+
+export async function syncOuraMonth(admin: SupabaseClient, userId: string, preview: boolean, deps: TokenDeps = {}) {
+  const source = must(await admin.from("health_sources").select("id,user_id,oauth")
+    .eq("user_id", userId).eq("kind", "oura").is("revoked_at", null)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle(), "could not read the Oura source") as OuraSourceRow | null;
+  if (!source?.oauth || source.user_id !== userId) throw new HttpError(409, "not_connected", "Connect Oura first.");
+  return pullWindow(admin, source, { ...deps, preview });
+}
+
+async function pullWindow(admin: SupabaseClient, source: OuraSourceRow, deps: TokenDeps & { today?: string; preview?: boolean }) {
   const token = await accessTokenFor(admin, source, { fetchFn: deps.fetchFn });
-  const current = { ...source, oauth: (await storedOauth(admin, source)) ?? source.oauth };
+  const current = { ...source, oauth: await storedOauth(admin, source) };
+  if (!current.oauth) throw new HttpError(409, "not_connected", "Connect Oura first.");
   let inFlight: Promise<string> | null = null;
   const opts = { accessToken: token, fetchFn: deps.fetchFn, refresh: () => (inFlight ??= accessTokenFor(admin, current, { fetchFn: deps.fetchFn, force: true })) };
   const rawZone = await readAccountZone(admin, source.user_id);
   const zone = isIanaTimeZone(rawZone) ? rawZone : (console.warn(`oura: no account zone; dating samples by ${ACCOUNT_DAY_LAST_RESORT_ZONE} (last resort)`), ACCOUNT_DAY_LAST_RESORT_ZONE);
-  const params = { start_date: start, end_date: today };
+  const today = deps.today ?? localDateOf((deps.now ?? new Date()).toISOString(), zone);
+  // The extra boundary date covers sleep that starts the previous evening.
+  const params = { start_date: addDays(today, deps.today ? -2 : -30), end_date: deps.today ?? addDays(today, 1) };
   const [activity, readiness, sleep] = await Promise.all([
     ouraGet("daily_activity", params, opts), ouraGet("daily_readiness", params, opts), ouraGet("sleep", params, opts),
   ]);
@@ -106,6 +123,19 @@ export async function pullTwoDays(admin: SupabaseClient, source: OuraSourceRow, 
     ...readiness.data.flatMap((d) => ouraReadinessToSamples(d, zone)),
     ...sleep.data.flatMap((d) => ouraSleepToSamples(d, zone)),
   ];
+  let partial = false;
+  const extra = async (path: string) => {
+    try { return (await ouraGet(path, params, opts)).data; }
+    catch { partial = true; return []; }
+  };
+  const scope = deps.preview ? openOauth(current.oauth).scope ?? "" : "";
+  const [scores, oxygen] = deps.preview ? await Promise.all([
+    extra("daily_sleep"), scope.split(/\s+/).includes("spo2") ? extra("daily_spo2") : [],
+  ]) : [[], []];
+  const nights = deps.preview ? ringNights({ activity: activity.data, sleep: sleep.data, readiness: readiness.data, scores, oxygen },
+    addDays(today, -29), today, zone) : [];
+  if (!await storedOauth(admin, source)) throw new HttpError(409, "not_connected", "Connect Oura first.");
+  if (!samples.length) return { counts: { inserted: 0, updated: 0, skipped: 0 }, nights, partial };
   const hash = createHash("sha256").update(JSON.stringify(samples), "utf8").digest();
   const ev = first(must(await admin.rpc("health_ingest_event", {
     p_user_id: source.user_id, p_source_id: source.id, p_payload_hash: `\\x${hash.toString("hex")}`, p_status: "applied",
@@ -114,5 +144,6 @@ export async function pullTwoDays(admin: SupabaseClient, source: OuraSourceRow, 
   const c = first(must(await admin.rpc("health_ingest_apply", {
     p_user_id: source.user_id, p_source_id: source.id, p_event_id: ev.id, p_samples: samples,
   }), "could not apply the pulled samples") as { accepted: number; updated: number; skipped: number } | { accepted: number; updated: number; skipped: number }[] | null);
-  return { inserted: c?.accepted ?? 0, updated: c?.updated ?? 0, skipped: c?.skipped ?? 0 };
+  if (!c) throw new HttpError(500, "internal", "could not confirm the pulled samples");
+  return { counts: { inserted: c.accepted, updated: c.updated, skipped: c.skipped }, nights, partial };
 }

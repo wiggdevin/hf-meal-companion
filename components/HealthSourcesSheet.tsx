@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { refreshOura } from "@/lib/oura/sync-client";
 import { accountHandle } from "@/lib/device/account";
 import Disclosure from "@/components/ui/Disclosure";
 import Sheet from "@/components/Sheet";
@@ -215,6 +216,7 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const online = useOnline();
+  const [syncNote, setSyncNote] = useState("");
   const device = useCapabilities().device, ouraReady = device?.ouraConfigured;
   const oura = sources.find((s) => s.kind === "oura" && !s.revoked);
   const shortcutUrl = process.env.NEXT_PUBLIC_APPLE_HEALTH_SHORTCUT_URL?.trim() || null;
@@ -257,8 +259,18 @@ export default function HealthSourcesSheet({ sources, onClose, onChanged, appleO
           </div>
         ))}
         {!appleOnly && (oura ? (
+          <>
+          {ouraReady && <>
+            <Button className="self-start" disabled={busy || !online} onClick={() => void run(async () => {
+              setSyncNote("Checking the past 30 days…");
+              try { setSyncNote((await refreshOura(accountHandle(), false)).message); }
+              catch { setSyncNote("Couldn’t reach Oura. Try again when online."); }
+            })}>Sync Oura now</Button>
+            {syncNote && <p role="status" className="m-0 text-caption">{syncNote}</p>}
+          </>}
           <ConfirmButton label="Disconnect Oura" confirmLabel="Tap again to disconnect" className="self-start"
             disabled={busy || !online} onConfirm={() => void run(() => disconnectOura())} />
+          </>
         ) : ouraReady && (
           <Button disabled={busy || !online} status={busy ? "pending" : "idle"}
             onClick={() => void run(() => connectOura(accountHandle(), { returnTo: ouraReturnTo() }), false)}>Connect Oura</Button>
