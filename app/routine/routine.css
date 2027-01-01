@@ -26,3 +26,10 @@
 .rw [id]{scroll-margin-top:72px}
 
 .rw-hero nav a:first-child{background:white;color:#141a19}
+.rw .rw-fine,.rw-chat small{font-size:14px;color:var(--color-text-secondary)}
+.rw-chat{max-height:min(54dvh,32rem);overflow:auto;overscroll-behavior:contain}
+.rw-context{max-height:14rem;overflow:auto;white-space:pre-wrap;font-size:13px}
+.rw-change{padding:14px;background:var(--color-secondary);border-radius:15px}
+.rw .rw-note nav{margin-top:12px}
+.rw button[aria-pressed=true]{outline:2px solid var(--color-primary)}
+.rw button:disabled{opacity:.55}

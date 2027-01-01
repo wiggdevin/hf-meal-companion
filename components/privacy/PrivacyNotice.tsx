@@ -18,6 +18,7 @@ const HEALTH_ITEMS = [
     + "goes to the coach like any other message.",
   "A coach message that involves your health notes can go to Google Gemini on a paid plan, with request "
     + "log storage turned off in our project settings.",
+  "Routine coach starts on this device. Turning on conversational AI shares your message and up to five recent AI exchanges with the selected AI provider. You can also share your training and recovery summary, habit ideas and one report. This conversation stays in page memory and is not saved to your chat history. Saving a routine, a reading or a day change syncs it to your account.",
   "When your question needs them, the coach looks up your sleep, heart rate, heart rate variability, readiness, "
     + "steps, active calories, weight, water, workouts and saved routines for the days it needs, and sends them with your question to "
     + "the AI model that answers.",

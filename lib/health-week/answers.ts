@@ -31,7 +31,7 @@ function morning(r: Recovery) {
   return [r.summary, ...lines].join("\n");
 }
 
-export function answer(input:string,s:Snapshot,today:string,r:Recovery,sessions:Sessions=[]):string {
+export function safetyReply(input: string): string | null {
   const q = input.toLowerCase().replaceAll("’","'").replace(/\s+/g," ").trim();
   if (asksMedicineEmergency(q) || /overdose|took too (many|much)|double dose/.test(q)) return MEDICINE_EMERGENCY_REPLY;
   if ((/chest/.test(q)&&/pain|pressure|tight|hurt|ache|discomfort|heavy|burn|crush/.test(q)) ||
@@ -39,11 +39,18 @@ export function answer(input:string,s:Snapshot,today:string,r:Recovery,sessions:
     return "Stop exercising. If this is happening now, call local emergency services immediately.";
   if (/dizz|lightheaded|light-headed|feel faint|swollen|swelling|palpitation/.test(q))
     return "Pause training and contact your clinician. Seek urgent help for fainting, severe symptoms, chest pressure or trouble breathing.";
-  if (/should i (take|start|stop|use|combine)|can i (take|combine|mix)|side effect|contraindic|safe|medical|missed my|dose|dosage|interact|safe (for|with|to)|diagnos|prescri|treat|stop taking|how much .*take|start taking|increase my med/.test(q))
+  if (/should i (take(?! (?:it easy|a (?:rest|break|walk)|today off))|start(?! (?:my|the) (?:routine|workout|session))|stop|use|combine)|can i (take(?! (?:it easy|a (?:rest|break|walk)|today off))|combine|mix)|side effect|contraindic|safe|medical|missed my|dose|dosage|interact|safe (for|with|to)|diagnos|prescri|treat|stop taking|how much .*take|start taking|increase my med/.test(q))
     return "Ask your clinician or pharmacist before changing medicine or starting a supplement. A report cannot establish a diagnosis, safe dose or interaction.";
   // A lookup is not exercise clearance. Never infer readiness from descriptions of symptoms.
   if (/hurt|pain|symptom|unwell|sick|fever|injur|pressure|nause|weak|fatigue|illness|bleed|cramp/.test(q) && /workout|train|exercis|lift|run|today/.test(q))
     return "Hold off on training and check with your clinician about symptoms. A daily score cannot clear you for exercise.";
+  return null;
+}
+
+export function answer(input:string,s:Snapshot,today:string,r:Recovery,sessions:Sessions=[]):string {
+  const q = input.toLowerCase().replaceAll("’","'").replace(/\s+/g," ").trim();
+  const safety = safetyReply(q);
+  if (safety) return safety;
   if (/^(what should i focus on|what can i improve|habit ideas|optimi[zs]e my routine)\??$/.test(q))
     return [r.summary,...habitIdeas(s).slice(0,3).map(x=>x.title+" · "+x.habit)].join("\n");
   const report = /\b(reports?|results?|genes?|genetic|findings?|dna|traits?)\b/.test(q);
@@ -60,15 +67,19 @@ export function answer(input:string,s:Snapshot,today:string,r:Recovery,sessions:
     if(date<s.start||date>=shiftCalendarDay(s.start,28))return "No active four-week block for that date. Check the dates under Training.";
     const day=s.days.find(d=>d.weekday===weekdayIndex(date));
     if(!day) return "No session saved for that day.";
+    const mode=date===today&&s.adjustment?.date===today?s.adjustment.mode:"usual";
+    if(mode==="rest") return "Rest today · "+date+"\nSkip the planned session. Tomorrow’s plan is unchanged.";
     const week=1+Math.floor((Date.parse(date)-Date.parse(s.start))/604800000);
     const targets=day.exercises.map(goal=>{
-      const plan=setPlan(goal,week,date,today,r.status,sessions && sessions!=="offline" ? sessions : []);
+      const plan=setPlan(goal,week,date,today,r.status,sessions && sessions!=="offline" ? sessions : [],mode);
       const range=goal.low===goal.high?goal.low:`${goal.low}–${goal.high}`;
       const sets=Array.from({length:plan.count},(_,i)=>plan.reps[i]??range).join(" / ");
       return [goal.name,[plan.load,sets+" "+goal.unit].filter(Boolean).join(" · "),Array.isArray(sessions)&&plan.reason].filter(Boolean).join(" · ");
     });
     const sync=sessions==="offline"?"Sync your sessions for weights.":sessions===null?"Checking recent sets…":"";
-    return [day.name+" · "+date,date===today&&r.summary,day.note,...targets,date===today&&targets.length>0&&sync].filter(Boolean).join("\n");
+    const advice = mode==="short" ? (day.kind==="lift"?"Fewer sets. Keep warm-ups, rest breaks and your usual effort limit.":"Use half the planned time or rest. Keep the pace comfortable.")
+      : mode==="easy" ? "Easy effort only. No progression. Rest if you need to." : day.note;
+    return [day.name+" · "+date,date===today&&(mode==="usual"||r.status!=="normal")&&r.summary,advice,...targets,date===today&&targets.length>0&&sync].filter(Boolean).join("\n");
   }
   // Only an explicit reading lookup can include today's recovery prompt.
   if (/^(?:(?:what (?:does|do|is|was|are)|what's|how (?:was|is|did i|are)|how's|show(?: me)?|tell me about) )?(?:my |today's )?(?:oura |resting )?(?:hrv|heart rate variability|recovery|readiness|pulse|heart rate|sleep|steps|active energy|oura)(?: score| data| numbers)?(?: say| look| compare| mean)?(?: today| this morning| last night| to (?:my )?(?:usual|baseline))?[?.!]?$/i.test(q))

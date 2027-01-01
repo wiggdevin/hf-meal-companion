@@ -24,6 +24,7 @@ const night = z.strictObject({
 }).refine(x => [x.sleep,x.hrv,x.pulse,x.readiness].some(n => n !== null));
 
 export const snapshotSchema = z.strictObject({
+  adjustment: z.strictObject({date:z.iso.date(),mode:z.enum(["easy","short","rest"])}).optional(),
   version: z.literal(1), start: z.iso.date(), name: text(46),
   days: z.array(day).max(7), records: z.array(record).max(300), items: z.array(item).max(50),
   habits: z.array(text(400)).max(24), nights: z.array(night).max(120),
