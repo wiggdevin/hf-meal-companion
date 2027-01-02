@@ -110,6 +110,13 @@ describe("the health connections sheet (UI audit 2026-10-18)", () => {
 });
 
 describe("HealthSourcesSheet Oura start", () => {
+  it("sends the oxygen request only after a check", async () => {
+    health.connect.mockResolvedValue(undefined);
+    sheet();
+    fireEvent.click(screen.getByRole("checkbox", { name: /blood oxygen/i }));
+    await act(async () => { clickBtn("Connect Oura"); });
+    expect(health.connect.mock.calls[0][1]).toEqual({ returnTo: "/body", spo2: true });
+  });
   it.each(["/body", "/train?tab=sleep#sleep", "/body?tab=sleep#sleep", "/train?d=2026-12-10", "/body#sleep"])(
     "passes the address it was opened from: %s", async (address) => {
       health.connect.mockResolvedValue(undefined);

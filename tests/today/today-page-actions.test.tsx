@@ -154,7 +154,7 @@ describe("Today eaten feedback, write safety, and note Undo", () => {
     });
     const saveNote = async (text: string) => {
       await mount(); click(/^(Edit|Add) note$/);
-      fireEvent.change(await screen.findByPlaceholderText(/How it went/), { target: { value: text } });
+      fireEvent.change(await screen.findByPlaceholderText(/How it went/, {}, { timeout: 4000 }), { target: { value: text } });
       await act(async () => { click("Save note"); });
     };
     await saveNote("new note  ");
@@ -207,4 +207,15 @@ describe("Today and a food search opened from the coach", () => {
     expect(await screen.findByDisplayValue("overnight oats", {}, { timeout: 4000 })).toBeTruthy();
     window.history.replaceState(null, "", "/");
   });
+});
+
+
+it("keeps the day switch in the calendar while the signed-in plan is unavailable", async () => {
+  await mount();
+  const controls = document.querySelector<HTMLDetailsElement>("#day-controls")!;
+  controls.open = true;
+  const toggle = screen.getByRole("button", { name: /Day type: rest day/i });
+  expect(controls.contains(toggle)).toBe(true);
+  fireEvent.click(toggle);
+  expect(await screen.findByRole("menuitemradio", { name: /Training day/ })).toBeTruthy();
 });

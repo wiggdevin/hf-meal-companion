@@ -98,7 +98,14 @@ function heartAndReadiness(ordered: NormalizedSample[]): { values: Partial<Daily
   const rhr = ordered.filter((s) => s.type === "resting_heart_rate");
   if (rhr.length > 0) { const w = minValueWinner(rhr); values.resting_heart_rate = w.value; provenance.resting_heart_rate = sourceOf(w); }
   const hrv = ordered.filter((s) => s.type === "hrv_sdnn");
-  if (hrv.length > 0) { values.hrv_sdnn = hrv.reduce((sum, s) => sum + s.value, 0) / hrv.length; provenance.hrv_sdnn = sourceOf(latestByEnd(hrv)); }
+  // The historic column holds both Oura's nightly HRV and Apple's SDNN.
+  // Prefer direct ring observations. Never average two source kinds together.
+  if (hrv.length > 0) {
+    const provider = hrv.some((s) => s.source_kind === "oura") ? "oura" : sourceOf(latestByEnd(hrv)).kind;
+    const same = hrv.filter((s) => sourceOf(s).kind === provider);
+    values.hrv_sdnn = same.reduce((sum, s) => sum + s.value, 0) / same.length;
+    provenance.hrv_sdnn = sourceOf(latestByEnd(same));
+  }
   const readiness = ordered.filter((s) => s.type === "readiness_score");
   if (readiness.length > 0) { const w = latestByEnd(readiness); values.readiness_score = w.value; provenance.readiness_score = sourceOf(w); }
   return { values, provenance };
@@ -131,7 +138,7 @@ export function healthKitSleepDates(samples: NormalizedSample[]): Map<Normalized
 /** Every sleep recorded as begun on one date, each with its own minutes, start and end: a night begun after midnight, a nap and the next night can
  * share it. HealthKit sends stages, which join into one sleep across gaps of up to 3 h; any other provider's record is already a whole sleep.
  * Records of the same hours all stay: which one speaks is decided once, for the morning it ended, in lib/health/night.ts. */
-function sleepsOf(ordered: NormalizedSample[]): DailySleep[] {
+function sleepsOf(ordered: NormalizedSample[], day: NormalizedSample[]): DailySleep[] {
   const sessions: NormalizedSample[][] = []; const stages = ordered.filter(isHealthKit);
   // A ring that writes to Apple Health keeps its own sleep: joined to the watch's, a shorter record would disappear.
   for (const device of [stages.filter((s) => isOura(s.device_label)), stages.filter((s) => !isOura(s.device_label))]) {
@@ -143,7 +150,16 @@ function sleepsOf(ordered: NormalizedSample[]): DailySleep[] {
   }
   return [...sessions, ...ordered.filter((s) => !isHealthKit(s)).map((s) => [s])].map((samples) => {
     const { value, source } = unionAttribution(samples);
-    return { minutes: Math.round(value), start: samples[0].start_time, end: latestByEnd(samples).end_time, kind: isOura(samples[0].device_label) ? "oura" : source.kind };
+    const sleep: DailySleep = { minutes: Math.round(value), start: samples[0].start_time, end: latestByEnd(samples).end_time,
+      kind: isOura(samples[0].device_label) ? "oura" : source.kind };
+    // Sleep, HRV, lowest pulse and in-bed duration are siblings of one Oura document.
+    // A nap and the next night can have the same start date. Do not attach the day's mean.
+    if (samples[0].source_kind === "oura") {
+      const match = (type: NormalizedSample["type"]) => day.find((s) => s.type === type && s.source_kind === "oura"
+        && s.start_time === sleep.start && s.end_time === sleep.end)?.value ?? null;
+      sleep.ring = { hrv: match("hrv_sdnn"), rhr: match("resting_heart_rate"), inBed: match("sleep_in_bed") };
+    }
+    return sleep;
   }).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
 
@@ -157,7 +173,7 @@ export function rollUpDay(samples: NormalizedSample[], tz: string): DailyHealthR
   const energy = ordered.filter((s) => s.type === "active_energy");
   if (energy.length > 0) { const r = activityAttribution(energy); row.active_kcal = Math.round(r.value); row.provenance.active_energy = r.source; }
   const sleep = ordered.filter((s) => s.type === "sleep_asleep");
-  if (sleep.length > 0) { const r = sleepAttribution(sleep); row.sleep_minutes = Math.round(r.value); row.provenance.sleep_asleep = r.source; row.sleeps = sleepsOf(sleep); }
+  if (sleep.length > 0) { const r = sleepAttribution(sleep); row.sleep_minutes = Math.round(r.value); row.provenance.sleep_asleep = r.source; row.sleeps = sleepsOf(sleep, ordered); }
   const weighIns = ordered.filter((s) => s.type === "body_mass");
   if (weighIns.length > 0) {
     const ingest = weighIns.filter((s) => s.source_kind !== "manual"); // scale beats manual entry

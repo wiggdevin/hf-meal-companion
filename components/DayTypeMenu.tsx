@@ -15,10 +15,10 @@ export function menuShift(anchorRight: number, width: number, viewportWidth: num
   return Math.round(shift);
 }
 
-export default function DayTypeMenu({ id, anchor, date, dayType, locked, saving, error, onChoose, onClose, quickMeals, onQuickMeals }: {
+export default function DayTypeMenu({ id, anchor, date, dayType, locked, saving, error, onChoose, onClose, quickMeals, onQuickMeals, advice }: {
   id?: string; anchor?: React.RefObject<HTMLElement | null>; date: string; dayType: DayType; locked: boolean;
   saving: boolean; error?: string | null; onChoose: (choice: DayTypeChoice) => void; onClose: () => void;
-  quickMeals?: boolean; onQuickMeals?: () => void;
+  advice?: string; quickMeals?: boolean; onQuickMeals?: () => void;
 }) {
   const menu = useRef<HTMLDivElement>(null), [shift, setShift] = useState(0);
   const choices = dayTypeChoices(dayType, date, locked);
@@ -48,6 +48,7 @@ export default function DayTypeMenu({ id, anchor, date, dayType, locked, saving,
       transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }} style={{ right: -shift }}
       className="menu-glass absolute top-[calc(100%+8px)] z-40 flex w-64 origin-top-right flex-col p-1.5">
       {error && <p role="alert" className="px-3 py-2 text-tiny text-alert">{error}</p>}
+      {advice && <p className="px-3 py-2 text-caption text-graphite">{advice}</p>}
       {choices.map((c) => row(c.id, "menuitemradio", c.current, c.label, c.note, () => onChoose(c)))}
       {onQuickMeals && <><div aria-hidden="true" className="mx-3 my-1 h-px bg-hairline" />{row("quick", "menuitemcheckbox", quickMeals ?? false, "Quick meals", "Suggests meals ready in about 15 minutes", onQuickMeals)}</>}
       <p className="px-3 pb-1 pt-1.5 text-tiny text-muted">Now: {dayTypeNowNote(dayType, locked)}</p>

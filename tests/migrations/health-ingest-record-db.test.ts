@@ -3,6 +3,7 @@ import "../tenancy/local-only";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HAS_DB, runSql } from "../helpers/supabase";
 import { hasPg, PG_BIN, startTempPg, type TempPg } from "./_pg-harness";
+import { ringSamples } from "@/lib/health/ring-signals";
 import { migPair, sqlCode } from "./_sql-read";
 
 const MIGRATION = "20261230091000_health_ingest_record.sql";
@@ -83,6 +84,27 @@ describe.skipIf(!hasPg(PG_BIN))("20261230091000 health_ingest_record on Postgres
   afterAll(() => pg?.stop());
   beforeEach(() => pg.must("truncate fail_switch, health_samples, ingest_events"));
 
+  it("saves ring signals through the existing ingestion function, correcting by source and date", () => {
+    const migration = "20270226093000_ring_signals.sql";
+    const [up, down] = migPair(migration);
+    const ring = (sleepScore: number) => ringSamples([{ date: "2027-03-01", source: "oura_sync", sleep: null,
+      hrv: null, readiness: null, pulse: null, detail: { sleepScore, stressSummary: "restored", tempDelta: -0.3 } }]);
+    const source = "00000000-0000-4000-8000-000000000017";
+    pg.must(`begin; ${up}
+      insert into health_sources(id,user_id,kind) values ('${source}', '${A}', 'oura'); commit;`);
+    try {
+      expect(rec("51", ring(87), source).out.split("|").slice(1)).toEqual(["t","3","0","0"]);
+      expect(rec("52", ring(82), source).out.split("|").slice(1)).toEqual(["t","0","3","0"]);
+      eq("select value from health_samples where type='sleep_score'", "82");
+      eq("select value from health_samples where type='stress_summary'", "0");
+      eq("select value from health_samples where type='temperature_deviation'", "-0.3");
+      pg.must(`update health_sources set revoked_at=now() where id='${source}'`);
+      expect(rec("53", ring(99), source).ok).toBe(false);
+      eq("select value from health_samples where type='sleep_score'", "82");
+    } finally {
+      pg.must(`begin; truncate health_samples, ingest_events; delete from health_sources where id='${source}'; ${down} commit;`);
+    }
+  });
   it("commits event+samples atomically, retries after failure, dedupes resend, enforces ownership", () => {
     const ok = rec("01", [sample()]);
     expect(ok.ok).toBe(true); expect(ok.out.split("|").slice(1)).toEqual(["t", "1", "0", "0"]);
