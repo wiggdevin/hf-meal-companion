@@ -2,6 +2,8 @@
 import { ACTION_TIMEOUT_REASON, MAYBE_DONE_REASON, UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { isSupplementStep, periodStep } from "@/lib/coach/actions/routine-change";
+import { parseRoutineExclusions } from "@/lib/coach/routine-exclusions";
 import { placeOf } from "@/lib/coach/actions/plan-lines";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { normalizeFoodName } from "@/lib/foods/normalize";
@@ -70,6 +72,16 @@ function targetsOf(a: CoachAction): string[] {
   if (a.kind === "move_workout") return a.moves.map(m => `:move:${a.everyWeek ? "weekly" : "once"}:${m.from}`);
   if (a.kind === "routine_change" && (a.step === "pickup" || a.step === "remove_pickup"))
     return [`:pickup:${a.date}:${a.name.toLowerCase()}`];
+  if (a.kind === "routine_change" && (a.step === "taken" || a.step === "untaken"))
+    return [`:taken:${a.date}:${a.name.toLowerCase()}`];
+  if (a.kind === "routine_change" && (a.step === "active" || a.step === "stopped" || a.step === "planned"))
+    return [`:status:${a.date}:${a.name.toLowerCase()}`];
+  if (a.kind === "routine_change" && periodStep(a.step))
+    return [":temporary"];
+  if (a.kind === "routine_change" && ["easy", "short", "rest", "usual"].includes(a.step))
+    return [`:workout-mode:${a.date}`];
+  if (a.kind === "routine_change" && a.step === "move")
+    return [`:workout-move:${a.date}`];
   if (a.kind === "change_exercises" || a.kind === "routine_change") return [];
   const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged", "reviewWithRoutine"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
   return a.kind === "set_targets" ? (a.dayType === "both" ? ["training", "rest"] : [a.dayType]).flatMap((day) => fields.map((f) => `:${day}:${f}`)) : fields.map((f) => `:profile:${f}`);
@@ -109,7 +121,7 @@ function loggedAgain(a: Extract<CoachAction, { kind: "log_meal" }>, incoming: re
   return a.items.every((i) => foods.has(i.foodRefId));
 }
 /** A newer one that waits too takes the place of an older one, when it sets all of it. Else the person would lose the rest: "2,300 on training days", then "2,000 on rest days". */
-const supersede = (entries: ChatAction[], incoming: readonly CoachAction[]): ChatAction[] => {
+const supersede = (entries: ChatAction[], incoming: readonly CoachAction[], userText = ""): ChatAction[] => {
   // A proposed ingredient edit cannot replace another ingredient or the whole lunch.
   const keys = (a: CoachAction) => {
     if (a.kind === "skip_slot" || a.kind === "restore_slot") return [`:skip:${mealKey(a)}`];
@@ -117,8 +129,31 @@ const supersede = (entries: ChatAction[], incoming: readonly CoachAction[]): Cha
     return [...targetsOf(a), ...mealsOf(a).map(mealKey)];
   };
   const now = new Set(incoming.filter((a) => !mealsOf(a).length || needsConfirmation(a)).flatMap(keys));
-  const replaced = (a: CoachAction) => { const own = keys(a); return a.kind === "log_meal" ? loggedAgain(a, incoming) : own.length > 0 && own.every((k) => now.has(k)); };
-  return entries.map((e): ChatAction => e.status === "proposed" && replaced(e.action) ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : e);
+  const incomingDayTypes = new Set(incoming.flatMap((a) => a.kind === "set_day_type" ? a.dates : []));
+  const incomingCombinedRestDates = new Set(incoming.flatMap((a) => a.kind === "routine_change" && a.step === "rest" && !a.keepMeals ? [a.date] : []));
+  const ex = userText ? parseRoutineExclusions(userText) : null;
+  const withdrawnByUser = (a: CoachAction) => {
+    if (!ex) return false;
+    const isWorkout = a.kind === "move_workout" || a.kind === "change_exercises" || (a.kind === "routine_change" && !isSupplementStep(a.step));
+    const isMeal = a.kind === "set_day_type" || a.kind === "set_targets" || mealsOf(a).length > 0;
+    const isSupp = a.kind === "routine_change" && isSupplementStep(a.step);
+    return ex.explicitNoChanges
+      || (ex.noWorkout && isWorkout)
+      || (ex.noMeals && isMeal)
+      || (ex.noSupplements && isSupp)
+      || (ex.hasGym && a.kind === "routine_change" && a.step === "away");
+  };
+  const replaced = (a: CoachAction) => {
+    if (withdrawnByUser(a)) return true;
+    if (a.kind === "routine_change" && a.step === "rest" && !a.keepMeals && incomingDayTypes.has(a.date)) return true;
+    if (a.kind === "set_day_type" && a.dates.length > 0 && a.dates.every((d) => incomingCombinedRestDates.has(d))) return true;
+    const own = keys(a);
+    return a.kind === "log_meal" ? loggedAgain(a, incoming) : own.length > 0 && own.every((k) => now.has(k));
+  };
+  return entries.map((e): ChatAction => {
+    const open = e.status === "proposed" || (e.status === "failed" && !e.token && !e.closed);
+    return open && replaced(e.action) ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : e;
+  });
 };
 const patchAction = (state: ChatState, actionId: string, fn: (e: ChatAction) => ChatAction): ChatState => {
   const entry = state.actions.find((e) => e.action.actionId === actionId);
@@ -153,6 +188,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
     case "turn": {
       const fromServer = event.response.messages.map((m) => ({ ...m, pending: false }));
       const ids = new Set(fromServer.map((m) => m.id)), messageId = fromServer.findLast((m) => m.role === "assistant")?.id ?? null;
+      const userTurnText = fromServer.findLast((m) => m.role === "user")?.content ?? state.pendingText ?? "";
       const incoming = new Set(event.response.actions.map((a) => a.actionId)), prior = new Map(state.actions.map((e) => [e.action.actionId, e]));
       const fresh = event.response.actions.filter((a) => !prior.has(a.actionId)), { rules } = event.response;
       const list = event.response.composed == null ? [] : Array.isArray(event.response.composed) ? event.response.composed : [event.response.composed];
@@ -160,7 +196,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
         ...state, threadId: event.response.threadId, typing: false, pendingText: "", pendingMessageId: null, error: null, errorCode: null, retryable: false,
         messages: [...state.messages.filter((m) => !ids.has(m.id) && !m.pending), ...fromServer],
         suggestions: event.response.suggestions, draft: event.response.draft,
-        actions: [...supersede(state.actions.filter((e) => !incoming.has(e.action.actionId)), fresh),
+        actions: [...supersede(state.actions.filter((e) => !incoming.has(e.action.actionId)), fresh, userTurnText),
           ...event.response.actions.map((action): ChatAction => prior.get(action.actionId) ?? {
             action, status: arrivalStatus(action), messageId, ...(event.response.fastPath ? { fastPath: true } : {}), ...(rules ? { rules } : {}),
           })],

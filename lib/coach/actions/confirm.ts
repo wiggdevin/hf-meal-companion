@@ -69,6 +69,7 @@ export function proposalLines(action: CoachAction, settings?: Pick<Settings, "ac
     if(["active","planned","stopped"].includes(action.step)) return ["This records a decision you already made. Check changes with your pharmacist or clinician first. It does not change prescriptions."];
     if(["taken","untaken"].includes(action.step))return ["Only log what you already took. This is not a reminder to take another dose."];
     if(["pickup","remove_pickup"].includes(action.step))return ["Only your private list changes. No purchase will be made."];
+    if(action.keepMeals)return ["Applies to your workout only. Your meal days stay unchanged and your base program stays intact."];
     return ["Applies to the dates shown. Your base program stays intact."];
   }
   if (action.kind === "remove_from_avoid") {

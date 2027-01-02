@@ -33,3 +33,27 @@ it("shows the meal date and private pickup as two dismissible proposals with no 
   expect(onDismiss.mock.calls).toEqual([["day"], ["pickup"]]);
   expect(onConfirm).not.toHaveBeenCalled();
 });
+
+it("renders workout-only rest copy when keepMeals is set and preserves pending state across reload", () => {
+  localStorage.clear();
+  bindAccount("user-a");
+  const date = "2026-11-15", onConfirm = vi.fn(), onDismiss = vi.fn();
+  const action: CoachAction = {
+    kind: "routine_change", date, step: "rest", name: "Easy run", issued: date, expected: "Easy run",
+    keepMeals: true, actionId: "rest-only", flagged: [],
+  };
+  const state = nextChatState(initialChatState("thread"), { type: "turn", response: {
+    threadId: "thread", actions: [action], suggestions: [], draft: null, deflected: false, toolsUsed: [],
+    model: { provider: "openrouter", modelId: "test" }, messages: [{ id: "reply", role: "assistant", content: "Review.", seq: 2 }],
+  } });
+  // Simulate reload restore: proposed cards stay proposed, never auto-applied.
+  const restored = nextChatState(initialChatState("thread"), { type: "restore", messages: state.messages, actions: state.actions });
+  expect(restored.actions.map((a) => a.status)).toEqual(["proposed"]);
+  render(<MotionConfig reducedMotion="always">{restored.actions.map(({ action: a, status }) =>
+    <CoachActionCard key={a.actionId} action={a} status={status} canUndo={false}
+      onUndo={() => {}} onConfirm={onConfirm} onDismiss={() => onDismiss(a.actionId)} />)}</MotionConfig>);
+  expect(screen.getByText(/Rest workout only \(keep current meals\)/)).toBeTruthy();
+  expect(screen.getByText(/Applies to your workout only\. Your meal days stay unchanged/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
+  expect(onConfirm).not.toHaveBeenCalled();
+});
