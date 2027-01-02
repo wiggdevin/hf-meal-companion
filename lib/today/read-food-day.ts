@@ -3,7 +3,7 @@ import { accountFetch, accountJson, assertCurrent, type AccountHandle } from "@/
 import { fetchDaily } from "@/lib/health-client";
 import { recoveryWeek } from "@/lib/health/recovery-week";
 import { readRoutine } from "@/lib/health-week/client";
-import { combineNights } from "@/lib/health-week/import";
+import { combineNights } from "@/lib/health/combine-nights";
 import { foodDay } from "@/lib/today/food-day";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { parseProgramDoc } from "@/lib/training/active-program";

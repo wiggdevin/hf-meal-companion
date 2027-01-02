@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-const ShopRoutine=dynamic(()=>import("@/components/health-week/ShopRoutine"),{ssr:false});
+import ShopRoutine from "@/components/health-week/ShopRoutine";
 import RuleReviewCard from "@/components/RuleReviewCard";
 import ShoppingView, { type ShoppingViewActions } from "@/components/ShoppingView";
 import { copyOrShare } from "@/components/shopping/share";

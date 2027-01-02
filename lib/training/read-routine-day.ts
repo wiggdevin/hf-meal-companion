@@ -2,7 +2,7 @@
 import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import { waitingForOura } from "@/lib/oura/sync-client";
 import { fetchDaily } from "@/lib/health-client";
-import { combineNights } from "@/lib/health-week/import";
+import { combineNights } from "@/lib/health/combine-nights";
 import type { Snapshot } from "@/lib/health-week/schema";
 import { workoutCalendar } from "@/lib/health-week/workout-edits";
 import { recoveryWeek } from "@/lib/health/recovery-week";

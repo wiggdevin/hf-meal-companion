@@ -1,7 +1,6 @@
 "use client";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { AccountChanged, currentAccountOrNull, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
 import { getDay, loadStore, saveStoreFor, upsertExtra, upsertFood } from "@/lib/store";
@@ -95,8 +94,8 @@ import { AddFoodSheet, BarcodeScanSheet, CaptureSheet, computeSlotFocus, dayLabe
   MealSwapSheet, type MealUndo, NoteSheet, type NoteUndo, NutrientBreakdown, PlanSheet, RecipeEatenConfirm, sameAccount,
   ScanConfirmSheet, ScanReadySheet, ShellSkeleton, SwapSheet, withoutSlotOverride, onWindowEvents } from "@/app/_today/helpers";
 
-const DailySupplements = dynamic(() => import("@/components/health-week/DailySupplements"), { ssr: false });
-const QuickPlan = dynamic(() => import("@/components/today/QuickPlan"), { ssr: false });
+import DailySupplements from "@/components/health-week/DailySupplements";
+import QuickPlan from "@/components/today/QuickPlan";
 
 export default function Today() {
   useIdlePreload(LAZY_SHEETS);

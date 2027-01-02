@@ -10,7 +10,7 @@ import {refreshOnVisit} from "@/lib/oura/auto-refresh";
 import {fetchDaily} from "@/lib/health-client";
 import type {DailyHealthRow} from "@/lib/health/contract";
 import {recoveryWeek} from "@/lib/health/recovery-week";
-import {combineNights} from "@/lib/health-week/import";
+import {combineNights} from "@/lib/health/combine-nights";
 import {useTrainingPause,pauseNotice} from "@/lib/health-week/training-pause";
 import {habitIdeas} from "@/lib/health-week/habits";
 import {readRoutine,routineChanged,ROUTINE_CHANGED} from "@/lib/health-week/client";
