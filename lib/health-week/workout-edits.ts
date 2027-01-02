@@ -3,7 +3,6 @@ import type { z } from "zod";
 import { shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { plannedDay, programDayOn, programOver } from "@/lib/training/active-program";
 import { withMove } from "@/lib/training/moves";
-import { isRoutineProgram } from "@/lib/training/imported-guide";
 import { harderThan, isBodyweightMove, isOneSided, movementGuideFor } from "@/lib/training/movement-guide";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import { repRange } from "@/lib/training/progression";
@@ -32,9 +31,8 @@ function baseDay(s:Source, date:string, p: Program): WorkoutDay | undefined {
   if (!p) return saved;
   if (!dateIn(date,p.schedule.start)) return;
   const slot=programDayInWeek(p,date);
-  // Standalone cardio days in the private routine can fill a free day in its activated strength block.
-  if (!slot) return saved?.kind==="cardio" && p.schedule.start===s.start && isRoutineProgram(p) && p.days.every(x=>x.guide.mode==="lift" && x.guide.targets)
-    ? saved : rest(date);
+  // Match Today even for an edited program. A moved workout leaves a rest day behind.
+  if (!slot) return saved?.kind === "cardio" && !p.days.some(d => d.weekday === weekday) ? saved : rest(date);
   const {guide,name,minutes}=slot;
   if (slot.kind==="run") return {weekday,name,minutes,kind:"cardio",note:slot.focus,exercises:[]};
   const progressionHigh=repRange(programDayOn(p,date)?.guide)?.high;

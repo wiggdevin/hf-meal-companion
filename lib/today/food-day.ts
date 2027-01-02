@@ -25,11 +25,11 @@ export function foodDay(date: string, routine: Routine | null, doc: Program, sch
   const program = doc && covers(doc.schedule.start, date) ? doc : null;
   const week = schedule && covers(schedule.start, date) ? schedule : null;
   const session = program ? programDayOn(program, date)?.name : plannedOn(week, date);
-  // A strength block exported from Routine intentionally omits its cardio days.
-  const extra = program?.sourceTitle === "Imported routine" && today?.kind === "cardio" ? today.name : null;
+  // Routine cardio fills open dates. A moved session still owns its original weekday.
+  const extra = program && today?.kind === "cardio" && !program.days.some(d => d.weekday === today.weekday) ? today.name : null;
   const workout = session ?? extra ?? (!program && !week && today && today.kind !== "rest" ? today.name : null);
   const active = program ? [...program.days.map(d => sundayBased(d.weekday)),
-    ...days.filter(d => program.sourceTitle === "Imported routine" && d.kind === "cardio").map(d => sundayBased(d.weekday))]
+    ...days.filter(d => d.kind === "cardio").map(d => sundayBased(d.weekday))]
     : week ? scheduleDates(week).slice(0, week.count).map(d => sundayBased(weekdayIndex(d)))
     : days.length === 7 ? days.filter(d => d.kind !== "rest").map(d => sundayBased(d.weekday)) : null;
   return { workout, mode, expected: mode === "rest" ? "rest" : workout ? "training"

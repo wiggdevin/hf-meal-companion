@@ -122,7 +122,10 @@ function Ingredients({ account, today, catalog, pendingSupplements, inShop }: Sc
     <Button onClick={refresh}>Check again</Button>
   </div>;
   const { foods, needed, partial } = result;
+  const cost = (needed > 0 || !!pendingSupplements?.length) &&
+    <BasketCost account={account} result={result} pickups={pendingSupplements} />;
   return <div className="flex min-w-0 flex-col gap-2">
+    {inShop && cost}
     <div className="flex items-center justify-between gap-2">
       <h3 className="m-0 text-body-md font-medium">{foods.length ? `${needed} to buy · ${foods.length - needed} at home` : "No groceries to show yet"}</h3>
       <Button size="sm" variant="quiet" onClick={refresh}>Refresh</Button>
@@ -138,7 +141,7 @@ function Ingredients({ account, today, catalog, pendingSupplements, inShop }: Sc
         </li>)}
       </ul>
     </Disclosure>}
-    {(needed>0||!!pendingSupplements?.length)&&<BasketCost account={account} result={result} pickups={pendingSupplements}/>}
+    {!inShop && cost}
     <Cooking result={result} today={today} />
     {catalog && !inShop && <Link href="/shop#week" className={buttonClasses({ variant: "primary", block: true })}>Review in Shop</Link>}
   </div>;

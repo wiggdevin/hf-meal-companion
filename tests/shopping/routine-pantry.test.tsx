@@ -6,6 +6,7 @@ import { RECIPE_SELECTIONS_EVENT } from "@/lib/foods/rules-epoch";
 import { emptySnapshot } from "@/lib/health-week/schema";
 import { readQuotes, pricedBasket, inputCents } from "@/lib/shopping/week/personal-prices";
 import Regimen from "@/components/health-week/Regimen";
+import ShopRoutine from "@/components/health-week/ShopRoutine";
 import Pantry from "@/components/health-week/Pantry";
 
 const read = vi.hoisted(() => vi.fn());
@@ -123,4 +124,32 @@ it("uses an exact package quote on the personal basket without reusing it for a 
   expect(pricedBasket([],quotes,["Item A","Item B"])).toMatchObject({missing:1,myCount:1,subtotal:1299});
   expect(pricedBasket([],quotes,["Item B"])).toMatchObject({missing:1,subtotal:0});
   expect(pricedBasket([],quotes,[]).lines).toHaveLength(0);
+});
+
+it("shows the estimate, private pickup actions and store reminder on arrival in Shop", async () => {
+  const today = "2027-01-01";
+  markAccountReady(bindAccount(crypto.randomUUID()));
+  const snapshot = { ...emptySnapshot(today), items: [
+    { name: "Example supplement", date: today, kind: "supplement", status: "planned", note: "Example", pickup: true },
+  ] };
+  let row = { snapshot, rev: 1 };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/health/routine" && init?.method === "POST") {
+      row = { snapshot: JSON.parse(String(init.body)).snapshot, rev: row.rev + 1 };
+    }
+    return Response.json(row);
+  }));
+  try {
+    read.mockResolvedValue(scope("Chicken breast"));
+    render(<ShopRoutine today={today} />);
+    const button = await screen.findByRole("button", { name: "Picked up Example supplement" });
+    expect(button.closest("details")?.open).toBe(true);
+    expect(screen.getByText("1 private pickup")).toBeTruthy();
+    const total = await screen.findByText(/Priced subtotal/);
+    expect(total.closest("details")?.open).toBe(true);
+    expect(await screen.findByRole("heading", { name: "Store reminder" })).toBeTruthy();
+    fireEvent.click(button);
+    await screen.findByText(/Estimated groceries/);
+    expect(screen.queryByText("Picked up")).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
 });

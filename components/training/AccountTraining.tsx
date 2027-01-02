@@ -23,6 +23,7 @@ import CoachCorner, { CoachSheets } from "./coach/CoachCorner";
 import NextMealRow from "./NextMeal";
 import FromPost from "./FromPost";
 import { focusAfter } from "./place";
+import CardioLog from "./CardioLog";
 import ProgramSheet from "./ProgramSheet";
 import RunForm, { firstToLog } from "./RunForm";
 import SessionMessages from "./SessionMessages";
@@ -75,6 +76,16 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const { cue, notice, checking, read, limit } = useRoutineCue(h, plans.program, today, view);
   const calendar = useMemo(() => ({ ...adjustedPlans(plans, read), distanceUnit }), [plans, read, distanceUnit]);
   const { program: activeProgram } = calendar;
+  const [cardioForm, setCardioForm] = useState("");
+  const [savedCardio, setSavedCardio] = useState("");
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (savedCardio) confirmation.current?.focus(); }, [savedCardio]);
+  const cardio = !checking && cue?.mode !== "rest" && cue?.cardio?.minutes && cue.date === today
+    ? { title: cue.title ?? "Cardio", minutes: cue.cardio.minutes } : null;
+  const cardioId = cardio ? JSON.stringify([today, cardio.title]) : "";
+  const cardioKey = cardio ? JSON.stringify([cardioId, cardio.minutes]) : "";
+  const logged = cardio && (savedCardio === cardioId || workoutLog.workouts?.some(w =>
+    w.modality === "endurance" && w.title === cardio.title && localDateOf(w.start, w.tz) === today));
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
   const liveId = shown && isLive(shown.session) ? shown.session.id : null;
@@ -127,7 +138,10 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const action = (day: DayCard): DayAction | null => {
     if (day.state === "done" && day.sessionId !== null) return { label: "See what you did", main: false, onPress: () => { void open(day.sessionId!); } };
     if ((cue?.mode === "rest" || checking) && (day.date >= today || day.kind === "lift")) return null;
-    if (day.date === today && cue?.cardio && day.kind===null) return null;
+    if (day.date === today && cue?.cardio && day.kind === null) {
+      if (!cardioKey || logged || day.state === "done") return null;
+      return { label: "Log cardio", main: true, onPress: () => setCardioForm(cardioKey) };
+    }
     if (day.state === "rest") return day.date === today ? { label: day.title === "Rest" ? "Lift anyway" : "Start a lift", main: false, onPress: () => { void start("lift", null); } } : null;
     const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title);
     // Known from the workout log only. Its sets can still be written down on the day.
@@ -160,6 +174,13 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         <span role="status">{notice}</span>{" "}
         <Link className="text-link underline" href="/routine#training">Review routine</Link>
       </div>}
+      {cardio && !shown && !logging && (logged
+        ? <p role="status" tabIndex={-1} ref={confirmation} className="m-0 text-caption text-graphite">{cardio.title} logged today.</p>
+        : <>
+          {!week && <Button variant="primary" onClick={() => setCardioForm(cardioKey)}>Log cardio</Button>}
+          {cardioForm === cardioKey && <CardioLog h={h} today={today} {...cardio} tz={tz} onCancel={() => setCardioForm("")}
+            onSaved={() => { setSavedCardio(cardioId); setCardioForm(""); }} />}
+        </>)}
       {!week && !shown && !logging && !!cue?.targets.length && cue.title &&
         <Button variant="primary" onClick={() => { remember(); void begin(store.startRoutine(tz, cue.title!, cue.targets.map(t=>t.goal.name),false,today)); }}>
           Start {cue.title}
