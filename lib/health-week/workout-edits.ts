@@ -34,20 +34,21 @@ function baseDay(s:Source, date:string, p: Program): WorkoutDay | undefined {
   const slot=programDayInWeek(p,date);
   // Match Today even for an edited program. A moved workout leaves a rest day behind.
   if (!slot) return saved?.kind === "cardio" && !p.days.some(d => d.weekday === weekday) ? saved : rest(date);
-  const {guide,name,minutes}=slot;
-  if (slot.kind==="run") return {weekday,name,minutes,kind:"cardio",note:slot.focus,exercises:[]};
-  const progressionHigh=repRange(programDayOn(p,date)?.guide)?.high;
-  const exercises=slot.exercises.flatMap((name,i):WorkoutTarget[]=>{
-    if (guide.mode==="interval") return [{name,weekly:true,sets:guide.rounds,low:guide.workSeconds,high:guide.workSeconds,unit:"seconds"}];
-    const match=guide.targets?.find(t=>same(t.name,name));
-    if (match) return [{...match,name,weekly:true,bodyweightOnly:p.equipment==="bodyweight"}];
+  const { guide, name, minutes } = slot, mins = minutes ?? p.minutesPerSession;
+  if (slot.kind === "run") return { weekday, name, minutes: mins, kind: "cardio", note: slot.focus, exercises: [] };
+  const progressionHigh = repRange(programDayOn(p, date)?.guide)?.high;
+  const exercises = slot.exercises.flatMap((name, i): WorkoutTarget[] => {
+    if (guide.mode === "distance") return [];
+    if (guide.mode === "interval") return [{ name, weekly: true, sets: guide.rounds, low: guide.workSeconds, high: guide.workSeconds, unit: "seconds" }];
+    const match = guide.targets?.find((t) => same(t.name, name));
+    if (match) return [{ ...match, name, weekly: true, bodyweightOnly: p.equipment === "bodyweight" }];
     // A native substitution has no weight history attached to the previous movement.
-    const range=repRange(guide), previous=guide.targets?.[i];
-    if (range) return [{name,weekly:true,bodyweightOnly:p.equipment==="bodyweight",progressionHigh,sets:guide.sets,...range,unit:unitOf(name)}];
+    const range = repRange(guide), previous = guide.targets?.[i];
+    if (range) return [{ name, weekly: true, bodyweightOnly: p.equipment === "bodyweight", progressionHigh, sets: guide.sets, ...range, unit: unitOf(name) }];
     if (!previous) return [];
-    return [{name,weekly:true,holdLoad:true,sets:previous.sets,low:previous.low,high:previous.low,unit:previous.unit==="seconds"?"seconds":unitOf(name)}];
+    return [{ name, weekly: true, holdLoad: true, sets: previous.sets, low: previous.low, high: previous.low, unit: previous.unit === "seconds" ? "seconds" : unitOf(name) }];
   });
-  return {weekday,name,minutes,kind:"lift",note:slot.focus,exercises};
+  return { weekday, name, minutes: mins, kind: "lift", note: slot.focus, exercises };
 }
 
 function signature(s:Source, p:Program, day:WorkoutDay) {

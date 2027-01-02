@@ -10,7 +10,7 @@ export const extraRest = (seconds: number) => Math.min(3600, seconds + 30);
 
 /** Only the remaining asks change. Set history, printed programs, weight, and the person's preferences are untouched. */
 export function easierGuide(guide: DayGuide | undefined, rest: number): DayGuide | undefined {
-  if (!guide) return;
+  if (!guide || guide.mode === "distance") return guide;
   if (guide.mode === "interval") return { ...guide, rounds: less(guide.rounds), restSeconds: extraRest(guide.restSeconds) };
   const range = repRange(guide);
   return { ...guide, sets: less(guide.sets), restSeconds: rest, reps: range ? String(less(range.low)) : guide.reps,
