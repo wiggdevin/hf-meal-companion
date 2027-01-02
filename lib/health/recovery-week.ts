@@ -91,8 +91,64 @@ export function recoveryWeek(days: DailyHealthRow[], today: string) {
     const samples = week.map(read).filter((n): n is number => n !== null);
     return { median: median(samples), count: samples.length };
   };
+  // Multi-week (14-day) fatigue review: highlights repeated recovery strain and prompts reassessment before increasing effort.
+  // Fall back to the latest available HRV/RHR source in the window when today's reading is missing.
+  const fortnightStart = addDays(today, -13);
+  const recentWindow = [...unique.values()]
+    .filter((d) => d.local_date >= fortnightStart && d.local_date <= today)
+    .sort((a, b) => b.local_date.localeCompare(a.local_date));
+  const fallbackPulse = (key: "hrv" | "rhr", direct: ReturnType<typeof pulse>) => {
+    if (direct.source && direct.baseline !== null) return direct;
+    const sourceKey = key === "hrv" ? "hrvSource" : "rhrSource";
+    const latestRow = recentWindow.find((d) => d.morning?.[sourceKey] && usable(d.morning?.[key], Number.EPSILON) !== null);
+    const src = latestRow?.morning?.[sourceKey] ?? null;
+    if (!src) return direct;
+    const samples = history.flatMap(({ morning: m }) => {
+      const sample = usable(m?.[key], Number.EPSILON);
+      return m?.[sourceKey] === src && sample !== null ? [sample] : [];
+    });
+    return { source: src, value: direct.value, baseline: samples.length >= MIN_READINGS ? median(samples) : null, count: samples.length };
+  };
+  const hrvRef = fallbackPulse("hrv", hrv);
+  const rhrRef = fallbackPulse("rhr", rhr);
+  let shortSleepDays = 0, lowReadinessDays = 0, lowHrvDays = 0, highRhrDays = 0, stressDays = 0, flaggedDays = 0;
+  for (const row of recentWindow) {
+    const rowSleep = usable(row.morning?.minutes, 1, 1440);
+    const rowReady = usable(row.readiness_score, 0, 100);
+    const rowHrv = hrvRef.source && row.morning?.hrvSource === hrvRef.source ? usable(row.morning?.hrv, Number.EPSILON) : null;
+    const rowRhr = rhrRef.source && row.morning?.rhrSource === rhrRef.source ? usable(row.morning?.rhr, Number.EPSILON) : null;
+    const rowShort = rowSleep !== null && rowSleep < 390;
+    const rowLow = rowReady !== null && rowReady < 65;
+    const rowLowHrv = rowHrv !== null && hrvRef.baseline !== null && rowHrv < 0.85 * hrvRef.baseline;
+    const rowHighRhr = rowRhr !== null && rhrRef.baseline !== null && rowRhr > rhrRef.baseline + 5;
+    const rowStress = row.detail?.stressSummary === "stressful";
+    if (rowShort) shortSleepDays += 1;
+    if (rowLow) lowReadinessDays += 1;
+    if (rowLowHrv) lowHrvDays += 1;
+    if (rowHighRhr) highRhrDays += 1;
+    if (rowStress) stressDays += 1;
+    if (rowShort || rowLow || rowLowHrv || rowHighRhr || rowStress) flaggedDays += 1;
+  }
+  const fatigueReasons: string[] = [];
+  if (shortSleepDays >= 2) fatigueReasons.push(`${shortSleepDays} nights under 6.5 hours of sleep`);
+  if (lowReadinessDays >= 2) fatigueReasons.push(`${lowReadinessDays} low-readiness days`);
+  if (lowHrvDays >= 2) fatigueReasons.push(`${lowHrvDays} days with HRV below your median`);
+  if (highRhrDays >= 2) fatigueReasons.push(`${highRhrDays} days with elevated resting pulse`);
+  if (stressDays >= 2) fatigueReasons.push(`${stressDays} high-stress days`);
+  const fatigueLevel = flaggedDays >= 4 ? "lighter_week" as const : flaggedDays >= 2 ? "watch" as const : "steady" as const;
+  const fatigueReview = {
+    level: fatigueLevel,
+    flaggedDays,
+    windowDays: 14,
+    reasons: fatigueReasons,
+    reassessmentPrompt: fatigueLevel === "lighter_week"
+      ? "Consider a lighter week and reassess sleep, soreness, and warm-up feel before increasing effort."
+      : fatigueLevel === "watch"
+        ? "Keep an eye on recovery and check how warm-ups feel before pushing load this week."
+        : null,
+  };
   return {
-    status, summary, readiness, sleep, hrv, rhr, detail, previousStress, stages,
+    status, summary, readiness, sleep, hrv, rhr, detail, previousStress, stages, fatigueReview,
     sleepSource: morning?.sleepSource ?? null, inBed: usable(morning?.inBed, 1, 1440),
     steps: usable(now?.steps), active: usable(now?.active_kcal),
     priorSleep: prior((d) => usable(d.morning?.minutes, 1, 1440)),

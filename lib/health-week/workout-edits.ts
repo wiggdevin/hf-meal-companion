@@ -11,6 +11,7 @@ import { exerciseKey } from "@/lib/training/shared";
 import { allCatalogMovements } from "@/lib/training/strength-program";
 import { programDayInWeek } from "@/lib/training/week-plan";
 import { workoutEdit, type Snapshot } from "./schema";
+import type { TravelEquipment } from "./travel-context";
 
 export { workoutEdit };
 export type WorkoutEdit = z.infer<typeof workoutEdit>;
@@ -85,7 +86,7 @@ function change(day:WorkoutDay, edit:Exclude<DatedEdit,{kind:"move"}>, available
   return {...day,exercises};
 }
 
-export function workoutCalendar(s:Source, program?:Program) {
+export function workoutCalendar(s:Source, program?:Program, travelEquipment: TravelEquipment = "bodyweight") {
   const changes=new Map<string,WorkoutDay>();
   const start=program?.schedule.start??s.start;
   const on=(date:string)=>changes.get(date)??baseDay(s,date,program);
@@ -114,14 +115,21 @@ export function workoutCalendar(s:Source, program?:Program) {
   for(const event of s.workoutEdits??[]) {
     try { apply(event.edit,event.base); } catch { /* The source day was removed or changed. Never apply a stale edit to its replacement. */ }
   }
-  // Project the same equipment-free alternative on each screen. Never rewrite saved exercises.
+  // Project an equipment-aware travel alternative on each screen. Never rewrite saved exercises or increase load.
   if (s.temporary?.kind==="away") {
     const {from,through}=s.temporary;
     for (let i=0;i<28;i++) {
       const date=shiftCalendarDay(from,i);
       if(date>through)break;
       const day=on(date);
-      if(day?.kind!=="lift" || day.exercises.every(x=>x.bodyweightOnly || x.unit==="seconds")) continue;
+      if(day?.kind!=="lift") continue;
+      if (travelEquipment === "hotel_gym" || travelEquipment === "dumbbells") {
+        const label = travelEquipment === "hotel_gym" ? "Travel · hotel gym (hold load)" : "Travel · dumbbells (hold load)";
+        const exercises = day.exercises.map((ex): WorkoutTarget => ({ ...ex, holdLoad: true }));
+        changes.set(date, { ...day, minutes: Math.min(day.minutes, 30), note: label, exercises });
+        continue;
+      }
+      if(day.exercises.every(x=>x.bodyweightOnly || x.unit==="seconds")) continue;
       const exercises=["Bodyweight squat","Glute bridge","Push-up"].map((name):WorkoutTarget=>({
         name,sets:1,low:6,high:6,unit:"reps",bodyweightOnly:true,holdLoad:true,
       }));
@@ -131,7 +139,8 @@ export function workoutCalendar(s:Source, program?:Program) {
   return {on,apply,changes,program:moved??null,start};
 }
 
-export const workoutOnDate=(s:Source,date:string,program?:Program) => workoutCalendar(s,program).on(date);
+export const workoutOnDate=(s:Source,date:string,program?:Program,travelEquipment:TravelEquipment="bodyweight") =>
+  workoutCalendar(s,program,travelEquipment).on(date);
 
 /** An explicit, reversible reduction or calendar change. No writes and no changes to the underlying Train program. */
 export function editWorkout(s:Snapshot, input:WorkoutEdit, today:string, program?:Program):Snapshot {

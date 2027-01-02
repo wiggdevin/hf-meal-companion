@@ -45,6 +45,21 @@ export default function Signals({ days, today, guidance }: { days: DailyHealthRo
   return <section aria-label="Recovery today" className="flex flex-col gap-2">
     <h2 className="m-0 text-title text-charcoal">Recovery today</h2>
     <p className="m-0 text-body text-charcoal">{guidance??r.summary}</p>
+    {r.fatigueReview.level !== "steady" && (
+      <div className="rounded-xl border border-hairline bg-fog px-3 py-2" role="region" aria-label="Multi-week fatigue review">
+        <p className="m-0 text-caption font-semibold text-charcoal">
+          {r.fatigueReview.level === "lighter_week" ? "Multi-week fatigue review · Consider a lighter week" : "Multi-week recovery watch"}
+        </p>
+        {r.fatigueReview.reasons.length > 0 && (
+          <p className="m-0 mt-0.5 text-caption text-graphite">
+            Past {r.fatigueReview.windowDays} days: {r.fatigueReview.reasons.join(", ")}.
+          </p>
+        )}
+        {r.fatigueReview.reassessmentPrompt && (
+          <p className="m-0 mt-0.5 text-caption text-muted">{r.fatigueReview.reassessmentPrompt}</p>
+        )}
+      </div>
+    )}
     {extra.length > 0 && <Disclosure variant="row" title="Ring details" aside={today} divider>
       <dl className="m-0">{extra.map(([label, value, unit]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-1">
         <dt>{label}</dt><dd className="m-0 tabular-nums">{value} {unit}</dd>

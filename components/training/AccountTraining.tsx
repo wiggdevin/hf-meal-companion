@@ -1,5 +1,4 @@
 "use client";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "@/app/jados-train.css";
@@ -40,12 +39,12 @@ import MoreTraining from "./week/MoreTraining";
 import PickProgram, { fittedProgram } from "./week/PickProgram";
 import TrainWeek, { hasWeek, isRunning } from "./week/TrainWeek";
 import type { DayAction } from "./week/WeekView";
+import ProgramBuilder from "./ProgramBuilderLoader";
+import Signals from "@/components/health-week/Signals";
 import YourDay from "./YourDay";
 
-const ProgramBuilder = dynamic(() => import("./ProgramBuilder"), { ssr: false });
 /** A longer name does not fit on a button, and it stands right above it. */
 const LONG_NAME = 24;
-const Signals = dynamic(() => import("@/components/health-week/Signals"));
 const shownSession = (sessions: LocalTrainingSession[], chosen: string | null) => {
   const open = sessions.filter((s) => s.session.status !== "discarded");
   const live = open.filter((s) => isLive(s.session));
