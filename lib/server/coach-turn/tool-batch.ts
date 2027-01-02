@@ -53,7 +53,9 @@ async function runTool(turn: OpenTurn, kit: TurnKit, env: ModelEnv, state: Model
       return { kind: "ok", name, data: hydrated.data, resolvedData: undefined, persistResult: hydrated.block !== null, block: hydrated.block };
     }
     const execArgs = name === "search_foods" ? { ...(validated.args as object), limit: Math.min(11, ((validated.args as { limit?: number }).limit ?? 5) + 1) } : validated.args;
-    const raw = await kit.executors[name as ToolName](turn.userId, execArgs), started = Date.now();
+    const quick = name === "suggest_options" && (execArgs as { kind?: string }).kind === "meal" && (execArgs as { maxMinutes?: number }).maxMinutes;
+    const request = quick ? { ...(execArgs as object), plateTitles: true, novelty: true, date: turn.today } : execArgs;
+    const raw = await kit.executors[name as ToolName](turn.userId, request), started = Date.now();
     const recipe = name === "compose_meal"
       ? await filterRecipeMeal(turn.userId, raw as ComposedMeal, kit.profile, { acceptAllowedGrounding: turn.deps.ports?.compose !== undefined }) : null;
     const resolvedData = recipe ? recipe.meal : raw;

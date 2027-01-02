@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { hydrateChart, KCAL_WEEK_DEFAULT_DAYS, MACROS_TREND_DEFAULT_DAYS, trendDays, type ChartArgs, type NutritionChartRow,
   type WeightChartRow } from "@/lib/coach/blocks/hydrate-chart";
 import { bodyChartSpan, bodyDaysOf, bodySummary, hydrateBodyChart, isBodyChart, noBodyDays } from "@/lib/coach/blocks/hydrate-body-chart";
+import { quickSwapData } from "@/lib/coach/quick-swap";
 import { hydrateFoodIdeas } from "@/lib/coach/blocks/hydrate-food-ideas";
 import { hydrateFoodSearch, type FoodSearchArgs } from "@/lib/coach/blocks/hydrate-food-search";
 import { hydrateCalendarEvents, type calendarCardArgsSchema } from "@/lib/coach/blocks/calendar-events";
@@ -184,11 +185,15 @@ export function hydrateResolvedTool(name: string, args: unknown, data: unknown, 
     }
     const block = validBlock(hydrateFoodIdeas(ctx.newId(), name === "compose_meal" ? [data] : data));
     const message = (data as { message?: unknown })?.message;
+    const quick = args as { kind?: string; slot?: string; maxMinutes?: number };
+    const slot = ctx.context?.day?.slots?.find(s => s.slot === quick.slot);
+    const canSwap = name === "suggest_options" && (!slot || (slot.state === "pending" && !slot.skipped));
     return {
       block,
       data: block?.kind === "food_ideas" ? {
         ok: true, block: "food_ideas",
         ideas: block.ideas.map((idea) => ({
+          ...(canSwap ? quickSwapData(idea, quick, ctx.date) : {}),
           wish: idea.wish, slot: idea.slot, itemNames: idea.items.map((i) => i.name), fitsTarget: idea.fitsTarget,
           composerAdded: idea.items.flatMap((i) => (i.addedFor ? [{ name: i.name, for: i.addedFor }] : [])),
         })),

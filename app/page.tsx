@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { AccountChanged, currentAccountOrNull, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
 import { getDay, loadStore, saveStoreFor, upsertExtra, upsertFood } from "@/lib/store";
@@ -93,6 +94,9 @@ import { useEligibleFoods } from "@/app/_today/use-eligible-foods";
 import { AddFoodSheet, BarcodeScanSheet, CaptureSheet, computeSlotFocus, dayLabel, EditSlotSheet, fmtQty, LAZY_SHEETS, LogFoodSheet,
   MealSwapSheet, type MealUndo, NoteSheet, type NoteUndo, NutrientBreakdown, PlanSheet, RecipeEatenConfirm, sameAccount,
   ScanConfirmSheet, ScanReadySheet, ShellSkeleton, SwapSheet, withoutSlotOverride, onWindowEvents } from "@/app/_today/helpers";
+
+const DailySupplements = dynamic(() => import("@/components/health-week/DailySupplements"), { ssr: false });
+const QuickPlan = dynamic(() => import("@/components/today/QuickPlan"), { ssr: false });
 
 export default function Today() {
   useIdlePreload(LAZY_SHEETS);
@@ -438,10 +442,12 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
       onScan={scanOn ? () => { setHandoffSlot(null); setScanReady(true); } : undefined}
       onWater={() => { const c = dayControlsRef.current; if (!c) return; c.open = true; c.scrollIntoView({ block: "start" });
         c.querySelector<HTMLButtonElement>("[data-cup-control]")?.focus({ preventScroll: true }); }} />
+    {viewedDate >= todayIso && <QuickPlan date={viewedDate} onSaved={refresh} />}
+    <DailySupplements date={viewedDate} />
     <details id="day-controls" ref={dayControlsRef}><summary>Calendar, water and day settings</summary>
       <div className="flex flex-col gap-4"><div className="flex min-w-0 items-center justify-end gap-2 px-1">
-        <DayTypeToggle key={viewedDate} date={viewedDate} quickMeals={resolved.isFloorDay}
-          dayType={resolved.dayType} override={getDay(viewedDate)?.dayTypeOverride} onSaved={refresh} />
+        {viewedDate < todayIso && <DayTypeToggle key={viewedDate} date={viewedDate} quickMeals={resolved.isFloorDay}
+          dayType={resolved.dayType} override={getDay(viewedDate)?.dayTypeOverride} onSaved={refresh} />}
         <Link href={isToday ? "/week" : `/week?d=${viewedDate}`} aria-label="Open the Week screen"
           className="tap flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border-hairline border px-4 text-caption
             font-semibold text-charcoal">Week</Link></div>

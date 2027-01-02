@@ -64,3 +64,17 @@ describe("ways to cook cleared meals", () => {
     expect(quickMeals([part("Chicken, raw", "a", { of }), meal[1]])).toEqual([]);
   });
 });
+
+it("varies directions for checked foods by their saved roles even with non-English names", () => {
+  const plates = ["2027-01-04", "2027-01-05", "2027-01-06"].flatMap(localDate => {
+    const of = { localDate, slotId: "meal-2", ingredientSeq: 1, recipeId: null, recipeRevisionId: null };
+    return [part("Lentejas cocidas", localDate, { of, role: "protein" }),
+      part("Arroz integral", localDate, { of, role: "carb" }), part("Aceite de oliva", localDate, { of, role: "fat" })];
+  });
+  const ideas = quickMeals(plates);
+  expect(new Set(ideas.map(i => i.title)).size).toBe(3);
+  for (const idea of ideas) {
+    expect(idea.ingredients).toEqual(["500 g · Lentejas cocidas", "500 g · Arroz integral", "500 g · Aceite de oliva"]);
+    expect(idea.steps.join(" ")).toContain("Arroz integral");
+  }
+});

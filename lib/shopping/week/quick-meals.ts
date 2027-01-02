@@ -23,6 +23,30 @@ const vegetables = any(/\b(?:broccoli|peppers?|greens|tomatoes?|spinach|cucumber
 const oil = any(/\boil\b/i);
 const savory = any(/\b(?:chicken|turkey|salmon|eggs?|pork|tuna|shrimp|prawns?|beef|steak|halibut|cod|tilapia|tofu|tempeh|lentils?|beans|chickpeas?|edamame|seitan)\b/i);
 
+/** Account foods may have arbitrary names or use any language. For a meal with
+ * verified roles use those to organize a plate without guessing how a food is cooked. */
+function portionedPlate(rows: PlannedPart[], day: number) {
+  const groups = (role: PlannedPart["role"]) => rows.filter(p => p.role === role).map(p => p.name).join(", ");
+  const main = groups("protein"), side = groups("carb"), finish = groups("fat");
+  if (!main || !side || rows.some(p => !p.role)) return null;
+  const last = finish ? ["Measure the remaining portion separately and serve alongside: " + finish + "."] : [];
+  if (day % 3 === 0) return { title: "Two-course plate", minutes: 5, steps: [
+    "Divide the prepared " + side + " between a small side dish and your plate.",
+    "Pair the main portion with " + main + ". Keep the side dish separate for a second course.",
+    ...last,
+  ] };
+  if (day % 3 === 1) return { title: "Lunch box", minutes: 6, steps: [
+    "Put the ready-to-eat " + main + " in the largest compartment.",
+    "Pack the " + side + " separately to preserve its texture. Combine a little of each as you eat.",
+    ...last,
+  ] };
+  return { title: "Split bowl", minutes: 5, steps: [
+    "Arrange the prepared " + side + " along one side of a wide bowl.",
+    "Place the " + main + " opposite it. Keep separate until serving.",
+    ...last,
+  ] };
+}
+
 /** Serve only the existing, checked portions of one meal. Never suggest a swap, garnish or added ingredient. */
 function recipe(rows: PlannedPart[], day: number): Pick<MealIdea, "title" | "steps" | "minutes"> | null {
   const base = rows.find(cream), main = rows.find(savory);
@@ -44,6 +68,14 @@ function recipe(rows: PlannedPart[], day: number): Pick<MealIdea, "title" | "ste
   const extras = rows.filter((p) => p !== main && p !== slice && p !== grain && !oil(p));
   const finish = extras.length ? ` Finish with ${extras.map(short).join(", ")}.` : "";
   const fat = rows.filter(oil).map(short).join(", ");
+  if (slice && !grain && /\b(?:tortillas?|wrap|pita|naan)\b/i.test(slice.name)) return {
+    title: day % 2 ? "Folded flatbread" : "Crisped flatbread wedges", minutes: 8, steps: [
+      `Warm the ${short(slice)} in a dry skillet until pliable. Cut the cooked ${short(main)} into small pieces.`,
+      day % 2 ? `Place the ${short(main)} along the center.${finish} Fold in the edges and roll tightly.`
+        : `Cut the bread into wedges and crisp both sides. Divide the ${short(main)} over the wedges.${finish}`,
+      ...(fat ? [`Use the measured ${fat} as a dip.`] : []),
+    ],
+  };
   if (slice && !grain) return { title: "Toasted open sandwich", minutes: 8, steps: [
     `Warm the ${short(slice)} in a skillet until the edges crisp.`,
     `Slice or crumble the cooked ${short(main)} over the top.${finish}${fat ? ` Drizzle with the measured ${fat}.` : ""}`,
@@ -90,10 +122,11 @@ export function quickMeals(cleared: readonly PlannedPart[]): MealIdea[] {
     if (!of || rows.length < 2 || rows.some((p) => p.mark !== null || p.dropped || !p.of || p.of.localDate !== of.localDate
       || p.of.slotId !== of.slotId || p.of.recipeId !== null || p.of.recipeRevisionId !== null
       || !p.unit || !Number.isFinite(p.qty) || p.qty <= 0 || /\b(?:dry|uncooked|powder|frozen|flour|vinegar|soup|stock|broth|sauce|extract|juice|milk|syrup|chips|cakes?|mix|seasoning)\b/i.test(p.name)
-      || (/\braw\b/i.test(p.name) && (savory(p) || starch(p)))
-      || ![savory, starch, coldFinish, vegetables, sweet, cream, oil, bread].some((test) => test(p)))) return [];
+      || (/\braw\b/i.test(p.name) && (savory(p) || starch(p) || p.role === "protein")))) return [];
     const day = Date.parse(of.localDate + "T00:00:00Z") / 86_400_000;
-    const dish = recipe(rows, day + Number(of.slotId.match(/\d+$/)?.[0] ?? 0));
+    const index = day + Number(of.slotId.match(/\d+$/)?.[0] ?? 0);
+    const named = rows.every(p => [savory, starch, coldFinish, vegetables, sweet, cream, oil, bread].some(test => test(p)));
+    const dish = (named && recipe(rows, index)) || portionedPlate(rows, index);
     if (!dish) return [];
     return [{ mealKey, date: of.localDate, slot: of.slotId.replace(/^meal-/, "Meal "), ingredients: rows.map(amount), ...dish }];
   });
