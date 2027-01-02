@@ -1,4 +1,5 @@
 /** Jev / Plan-sheet fast path: answers eligible chart, suggestion, or single-action turns without Gemini. */
+import { reviewRoutinePlan } from "./routine-actions";
 import { asksToSwap } from "@/lib/coach/quick-swap";
 import { actionsInScope } from "@/lib/coach/scope";
 import { groundActions, type CoachAction } from "@/lib/coach/actions";
@@ -95,11 +96,13 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
         });
         preGroundMs = Date.now() - started;
         if (policy?.actions.length === 1 && !policy.recipeRefusals.length) {
+          const actions = reviewRoutinePlan(policy.actions, req.routineSharing);
+          const words = actions[0].reviewWithRoutine ? "Review the proposed change." : fastPathReply(actions[0], kit.blocks.today);
           return fastOutcome({
-            content: waitingText([fastPathReply(policy.actions[0], kit.blocks.today), ...policy.logNotices].join(" "), policy.actions), messages: "plain",
+            content: waitingText([words, ...policy.logNotices].join(" "), actions), messages: "plain",
             provenance: localAvoid ? BY_APP : JEV_INTENT, intent: actionIntent,
             bodyIntent: actionIntent === "show_chart" ? undefined : actionIntent,
-            intentMs, groundMs: preGroundMs, calls: [], toolsUsed: [], actions: policy.actions, fastPath: true, ok: true, reason: "none", recordIntent,
+            intentMs, groundMs: preGroundMs, calls: [], toolsUsed: [], actions, fastPath: true, ok: true, reason: "none", recordIntent,
           });
         }
       } catch (error) { preGroundMs = Date.now() - started; logErr("coach action fast-path grounding failed", error); }

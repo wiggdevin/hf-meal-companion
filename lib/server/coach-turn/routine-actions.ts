@@ -1,4 +1,5 @@
-import type {CoachActionInput} from "@/lib/coach/actions";
+import type { RoutineSharing } from "@/lib/coach/types";
+import type {CoachAction,CoachActionInput} from "@/lib/coach/actions";
 import {basedOnFinding} from "@/lib/health-week/finding-request";
 
 /** A rest/move card owns both the dated exercise and its food-day inverse.
@@ -25,4 +26,15 @@ export function coordinateRoutine(actions:CoachActionInput[],question:string,not
     if(a.kind==="move_workout")return !a.moves.some(m=>held.has(m.from)||held.has(m.to));
     return true;
   });
+}
+
+// A model can return plan edits separately from a pickup or workout card.
+// Mark them after policy checks and expansion, before saving or dispatching.
+const planEdits = new Set<CoachAction["kind"]>([
+  "set_day_type", "set_slot_meal", "move_workout", "change_exercises",
+  "add_slot_item", "remove_slot_item", "set_slot_item", "skip_slot", "restore_slot",
+]);
+export function reviewRoutinePlan(actions: CoachAction[], sharing?: RoutineSharing): CoachAction[] {
+  if (!sharing?.training && !sharing?.supplements) return actions;
+  return actions.map(a => planEdits.has(a.kind) ? { ...a, reviewWithRoutine: true } : a);
 }

@@ -66,7 +66,10 @@ const LIST_KINDS: ReadonlySet<string> = new Set(LIST_MARK_KINDS);
 function targetsOf(a: CoachAction): string[] {
   if (LIST_KINDS.has(a.kind)) return [normalizeFoodName((a as { name: string }).name)];
   if (!needsConfirmation(a) || mealsOf(a).length || a.kind === "log_meal") return [];
-  const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
+  if (a.kind === "set_day_type") return a.dates.map(d => `:day-type:${d}`);
+  if (a.kind === "move_workout") return a.moves.map(m => `:move:${a.everyWeek ? "weekly" : "once"}:${m.from}`);
+  if (a.kind === "change_exercises" || a.kind === "routine_change") return [];
+  const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged", "reviewWithRoutine"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
   return a.kind === "set_targets" ? (a.dayType === "both" ? ["training", "rest"] : [a.dayType]).flatMap((day) => fields.map((f) => `:${day}:${f}`)) : fields.map((f) => `:profile:${f}`);
 }
 type Meal = { date: string; slot: string };
