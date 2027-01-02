@@ -26,7 +26,7 @@ export type ShopLine = { id: string; name: string; manual: boolean; checked: boo
 /** A food that they have at home, as the Shop page keeps it. */
 export type KitchenRow = { id: string; name: string };
 export type GroundActionPorts = {
-  routine?: {schedule?:{date:string;name?:string;kind:string}[];supplements?:{name:string;status:string}[]};
+  routine?: {schedule?:{date:string;name?:string;kind:string}[];adjustment?:string;supplements?:{name:string;status:string;pickup?:boolean;checked?:boolean;taken?:string[]}[]};
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   newActionId: () => string;
   knownEntries?: (userId: string) => Promise<Map<string, string>>;

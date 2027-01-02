@@ -1,5 +1,5 @@
 /** Jev / Plan-sheet fast path: answers eligible chart, suggestion, or single-action turns without Gemini. */
-import { reviewRoutinePlan } from "./routine-actions";
+import { coordinateRoutine, reviewRoutinePlan } from "./routine-actions";
 import { asksToSwap } from "@/lib/coach/quick-swap";
 import { actionsInScope } from "@/lib/coach/scope";
 import { groundActions, type CoachAction } from "@/lib/coach/actions";
@@ -82,7 +82,10 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
     }
     const candidate = req.surface === "recipes" ? null : localAvoid
       ? { kind: "add_to_avoid" as const, name: localAvoid } : intentResult ? fastPathAction(intentResult, today, kit.blocks.today, question) : null;
-    const input = candidate && actionsInScope([candidate], req.scope).length === 1 ? candidate : null;
+    const scoped = candidate && actionsInScope([candidate], req.scope).length === 1 ? candidate : null;
+    const fastNotices: string[] = [];
+    const coordinated = scoped ? coordinateRoutine([scoped], question, fastNotices) : [];
+    const input = coordinated.length === 1 && !fastNotices.length ? coordinated[0] : null;
     if (input && (intentResult || localAvoid)) {
       const actionIntent = localAvoid ? "add_to_avoid" : intentResult!.intent, started = Date.now();
       try {

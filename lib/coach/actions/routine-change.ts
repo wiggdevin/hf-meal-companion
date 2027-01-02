@@ -10,10 +10,11 @@ export const periodStep=(step:string):step is keyof typeof periods=>Object.hasOw
 const step=z.enum(["away","light","break","easy","short","rest","usual","target","duration","swap","move","taken","untaken","active","stopped","planned","pickup","remove_pickup"]);
 const name=z.string().trim().min(1).max(100);
 const fields={kind:z.literal("routine_change"),date:z.iso.date(),step,name:name.optional(),title:name.optional(),
-  through:z.iso.date().optional(),firstCount:z.int().min(1).max(240).optional(),secondCount:z.int().min(1).max(50).optional()};
+  through:z.iso.date().optional(),firstCount:z.int().min(1).max(240).optional(),secondCount:z.int().min(1).max(50).optional(),
+  keepMeals:z.literal(true).optional()};
 const input=z.object(fields);
 type Input=z.infer<typeof input>;
-type Types={kind:"routine_change";input:Input;action:GroundedBase&Input&{issued:string;expected:string;name:string};token:RoutineUndo};
+type Types={kind:"routine_change";input:Input;action:GroundedBase&Input&{issued:string;expected:string;expectedState?:string;name:string};token:RoutineUndo};
 export const isSupplementStep=(s:Input["step"])=>["taken","untaken","active","stopped","planned","pickup","remove_pickup"].includes(s);
 const words={taken:"Mark taken",untaken:"Clear check-off",active:"Record as active",stopped:"Record as stopped",planned:"Record as planned",
   pickup:"Add to private pickups",remove_pickup:"Remove from private pickups",easy:"Take it easy",short:"Shorten workout",rest:"Rest and use rest-day meals",usual:"Clear workout adjustment"};
@@ -24,7 +25,8 @@ export function describeChange(a:Input){
     case "target":return d+a.name+" · "+[a.firstCount&&a.firstCount+" sets",a.secondCount&&a.secondCount+" reps"].filter(Boolean).join(", ");
     case "duration":return d+"Shorten workout to "+a.firstCount+" min";
     case "swap":return d+"Replace "+a.name+" with "+a.title;
-    case "move":return d+"Move workout to "+a.through+" and match both meal days";
+    case "move":return d+"Move workout to "+a.through+(a.keepMeals?" (keep current meal days)":" and match both meal days");
+    case "rest":return d+(a.keepMeals?"Rest workout only (keep current meals)":words.rest);
     default:return d+words[a.step]+(isSupplementStep(a.step)?" · "+a.name:"");
   }
 }
@@ -32,17 +34,21 @@ export const routineChange:ActionSpec<Types>={
   kind:"routine_change",input,
   wire:{named:["date","name","title","through"],strings:["step"],numbers:["firstCount","secondCount"],
     fields:{step,firstCount:z.number(),secondCount:z.number()}},
-  replay:z.object({...fields,name,...groundedBaseSchema,issued:z.iso.date(),expected:z.string().min(1).max(140)}),
+  replay:z.object({...fields,name,...groundedBaseSchema,issued:z.iso.date(),expected:z.string().min(1).max(140),expectedState:z.string().min(1).max(80).optional()}),
   ground:async(a,{ports})=>{
     const data=ports.routine,issued=ports.training?.today;
     if(!issued||!data)return clarify("Enable the matching Routine context in this chat before requesting a change.");
-    let expected="";
+    let expected="",expectedState:string|undefined;
     if(isSupplementStep(a.step)){
       const matches=data.supplements?.filter(x=>x.name.toLowerCase()===a.name?.trim().toLowerCase());
       if(!matches||matches.length!==1||a.date!==issued)return clarify("Share your supplements and choose one saved name for today. I cannot edit medicines.");
-      const item=matches[0];
+      const item=matches[0] as {name:string;status:string;pickup?:boolean;checked?:boolean;taken?:string[]};
       if((a.step==="taken"&&item.status!=="active")||(a.step==="pickup"&&item.status==="stopped"))return clarify("Only active supplements can be checked off. Stopped items stay off the pickup list.");
       expected=item.status;
+      if(typeof item.pickup==="boolean"){
+        const checked=typeof item.checked==="boolean"?item.checked:Boolean(item.taken?.includes(a.date));
+        expectedState=`${item.status}:${item.pickup?1:0}:${checked?1:0}`;
+      }
       a={kind:a.kind,step:a.step,name:item.name,date:a.date};
     }else if(periodStep(a.step)){
       if(!data.schedule?.some(d=>d.kind==="lift"||d.kind==="cardio")||a.date!==issued||!a.firstCount||a.firstCount>28)
@@ -58,8 +64,9 @@ export const routineChange:ActionSpec<Types>={
       if((a.step==="target"&&(!a.name||(!a.firstCount&&!a.secondCount)))||(a.step==="swap"&&(!a.name||!a.title))||
         (a.step==="move"&&!a.through)||(a.step==="duration"&&!a.firstCount))return clarify("Which exercise, target or date should I use?");
       expected=day.name;
+      if(["easy","short","rest","usual"].includes(a.step)&&typeof data.adjustment==="string")expectedState=data.adjustment;
     }
-    return act(actionId=>({...a,name:a.name||expected,issued,expected,actionId,flagged:[]}));
+    return act(actionId=>({...a,name:a.name||expected,issued,expected,...(expectedState?{expectedState}:{}),actionId,flagged:[]}));
   },
   history:()=>" routine change",card:{title:describeChange,pending:describeChange},
 };

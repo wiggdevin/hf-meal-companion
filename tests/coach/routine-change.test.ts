@@ -127,3 +127,127 @@ it("uses a full four weeks at most, and rest overrides a lighter workout",async(
   await undo();
   expect(effortOn(s,date)).toBe("easy");
 });
+
+it("keeps meal days untouched when keepMeals is set on rest or move, and undoes cleanly",async()=>{
+  const restAction={...(await request("rest")) as Extract<CoachAction,{kind:"routine_change"}>,keepMeals:true as const};
+  const undoRest=await confirm(restAction);
+  expect(s.adjustment).toEqual({date,mode:"rest"});
+  expect(loadStore().days[date]?.dayTypeOverride).toBeUndefined();
+  await undoRest();
+  expect(s.adjustment).toBeUndefined();
+  expect(loadStore().days[date]?.dayTypeOverride).toBeUndefined();
+
+  const moveAction={...(await request("move",{through:nextDate})) as Extract<CoachAction,{kind:"routine_change"}>,keepMeals:true as const};
+  const undoMove=await confirm(moveAction);
+  expect(workoutOnDate(s,date)?.kind).toBe("rest");
+  expect(workoutOnDate(s,nextDate)?.name).toBe("Upper");
+  expect(loadStore().days[date]?.dayTypeOverride).toBeUndefined();
+  expect(loadStore().days[nextDate]?.dayTypeOverride).toBeUndefined();
+  await undoMove();
+  expect(workoutOnDate(s,date)?.name).toBe("Upper");
+});
+
+it("rejects stale confirmations (wrong day, changed supplement status, changed workout) and supports retry after 409",async()=>{
+  const rest=await request("rest");
+  const tomorrow=new Date(nextDate+"T08:00:00Z");
+  expect(await applyCoachAction(rest,{owner,rules:STAMP,tz:"UTC",now:tomorrow,confirmed:true})).toMatchObject({status:"failed",reason:"Ask for a fresh confirmation today."});
+
+  const active=await request("active",{name:"Sample"});
+  s={...s,items:s.items.map(x=>x.name==="Sample"?{...x,status:"stopped"}:x)};
+  expect(await run(active)).toMatchObject({status:"failed",reason:"Your entry changed. Ask again."});
+  s=start;
+
+  s={...s,days:[{...s.days[0],name:"Lower"}]};
+  expect(await run(rest)).toMatchObject({status:"failed",reason:"Your workout changed. Please ask again."});
+  s=start;
+
+  // Transient 409 conflict fails once, then retry succeeds cleanly.
+  const baseFetch=globalThis.fetch;
+  let conflictOnce=true;
+  vi.stubGlobal("fetch",vi.fn(async(url:string,init:RequestInit)=>{
+    if(conflictOnce && String(url).includes("/api/health/routine") && init.method==="POST"){
+      conflictOnce=false;
+      return new Response(null,{status:409});
+    }
+    return baseFetch(url,init);
+  }));
+  const pickup=await request("pickup",{name:"Sample"});
+  expect(await run(pickup)).toMatchObject({status:"failed",reason:"The routine changed elsewhere. Refresh before editing."});
+  const retried=await run(pickup);
+  expect(retried.status).toBe("applied");
+  expect(duePickups(s)).toMatchObject([{name:"Sample"}]);
+});
+
+it("reports partial failure when workout saves but food-day sync fails, and undoes the workout cleanly",async()=>{
+  const planDayClient=await import("@/lib/plan-day-client");
+  const spy=vi.spyOn(planDayClient,"savePlanDay").mockRejectedValueOnce(new Error("storage error"));
+  const action=await request("rest");
+  const res=await run(action);
+  spy.mockRestore();
+  expect(res.status).toBe("applied");
+  if(res.status!=="applied")throw Error("expected applied");
+  expect(res.notices?.some(n=>n.includes("Workout saved. Food day did not sync"))).toBe(true);
+  expect(s.adjustment).toEqual({date,mode:"rest"});
+  expect(loadStore().days[date]?.dayTypeOverride).toBeUndefined();
+  if(res.token){
+    await undoCoachAction(action.actionId,res.token,{owner});
+    expect(s.adjustment).toBeUndefined();
+  }
+});
+
+it("supports cross-device undo via server token when another phone has no local receipt",async()=>{
+  const syncClient=await import("@/lib/sync/client");
+  const syncSpy=vi.spyOn(syncClient,"syncOnce").mockResolvedValue({pull:{hasMore:false,projectionError:null}} as never);
+  const action=await request("rest");
+  const done=await run(action);
+  expect(done.status).toBe("applied");
+  // Wait for async startRecording to post token to /api/coach/undo
+  await new Promise(r=>setTimeout(r,20));
+
+  // Simulate Phone B BEFORE Phone A's queued meal-day write syncs: Undo must refuse and leave server routine & receipt intact.
+  const syncedStore=loadStore();
+  localStorage.clear();resetApplyState();
+  await resetTestAccount(owner);
+  const unsyncedStore=makeReadyStore([F.eggs,F.oats,F.tuna,F.rice,F.banana,F.oliveOil]);
+  saveStore({...unsyncedStore,settings:{...unsyncedStore.settings,trainingWeekdays:[1]}});
+  await expect(undoCoachAction(action.actionId,null,{owner})).rejects.toThrow(/has not reached this phone yet/i);
+  expect(s.adjustment).toEqual({date,mode:"rest"});
+
+  // Once Phone A's meal-day write syncs to Phone B, cross-device Undo restores BOTH routine and meal day.
+  saveStore(syncedStore);
+  await undoCoachAction(action.actionId,null,{owner});
+  expect(s.adjustment).toBeUndefined();
+  expect(loadStore().days[date]?.dayTypeOverride).toBeUndefined();
+  syncSpy.mockRestore();
+});
+
+it("rejects stale same-day effort/pickup changes and protects original undo state on lost-response retry",async()=>{
+  // Stale pickup flag change (same status "planned", pickup changed false -> true elsewhere).
+  const pickup=await request("pickup",{name:"Sample"});
+  s={...s,items:s.items.map(x=>x.name==="Sample"?{...x,pickup:true}:x)};
+  expect(await run(pickup)).toMatchObject({status:"failed",reason:"Your entry changed. Ask again."});
+  s=start;
+
+  // Stale same-day effort adjustment change (usual -> easy elsewhere).
+  const groundedRest=await groundActions(owner,[wire("rest")],rule,{newActionId:()=>crypto.randomUUID(),searchFoods:async()=>[],
+    training:{today:date},routine:{schedule:[{date,name:"Upper",kind:"lift"}],adjustment:"usual",supplements:[]}});
+  s={...s,adjustment:{date,mode:"easy"}};
+  expect(await run(groundedRest.actions[0])).toMatchObject({status:"failed",reason:"Your workout changed. Please ask again."});
+  s=start;
+
+  // Lost response after server committed the rest adjustment: retry must NOT record rest as before-state.
+  const baseFetch=globalThis.fetch;
+  let dropOnce=true;
+  vi.stubGlobal("fetch",vi.fn(async(url:string,init:RequestInit)=>{
+    const res=await baseFetch(url,init);
+    if(dropOnce && String(url).includes("/api/health/routine") && init.method==="POST"){
+      dropOnce=false;
+      throw new Error("Network connection lost");
+    }
+    return res;
+  }));
+  const rest=await request("rest");
+  expect((await run(rest)).status).toBe("failed");
+  expect(s.adjustment).toEqual({date,mode:"rest"});
+  expect(await run(rest)).toMatchObject({status:"failed",reason:/already be saved/i});
+});
