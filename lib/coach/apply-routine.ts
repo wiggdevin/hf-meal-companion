@@ -1,0 +1,103 @@
+"use client";
+import type {CoachAction} from "./actions";
+import {isSupplementStep} from "./actions/routine-change";
+import {applyDayType,undoDayType} from "./apply-day-type";
+import type {ApplyContext,ApplyResult,UndoWriteContext,UndoToken} from "./apply-shared";
+import {accountFetch,accountHandle,accountJson,assertCurrent} from "@/lib/device/account";
+import {readRoutine,writeRoutine} from "@/lib/health-week/client";
+import {emptySnapshot,type Snapshot} from "@/lib/health-week/schema";
+import {replaceItem,stepItem,supplementIndex,type Item,type SupplementStep} from "@/lib/health-week/supplements";
+import {activeBlock,editWorkout,workoutOnDate,type WorkoutEdit} from "@/lib/health-week/workout-edits";
+import {parseProgramDoc} from "@/lib/training/active-program";
+import {mondayFor} from "@/lib/today/calendar";
+import {dateInZone} from "@/lib/zoned-time";
+import {trainingPaused} from "@/lib/health-week/training-pause";
+
+type Change=Extract<CoachAction,{kind:"routine_change"}>;
+import type {DayType} from "@/lib/types";
+type FoodDay={date:string;previous:DayType|null;written:DayType|null};
+type Fields=Pick<Item,"date"|"status"|"taken"|"pickup">;
+const facts=({date,status,taken,pickup}:Item):Fields=>({date,status,taken,pickup});
+type Before={type:"item";name:string;before:Fields;after:Fields}
+  |{type:"mode";before:Snapshot["adjustment"];after:Snapshot["adjustment"]}
+  |{type:"edit";after:NonNullable<Snapshot["workoutEdits"]>[number]};
+export type RoutineUndo={kind:"routine_change";change:Before;food:FoodDay[]};
+const same=(a:unknown,b:unknown)=>JSON.stringify(a,(_k,v:unknown)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)===
+  JSON.stringify(b,(_k,v:unknown)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v);
+function edit(a:Change):WorkoutEdit {
+  const {step,date}=a;
+  switch(step){
+    case "easy":case "rest":case "short":case "usual":return {kind:"mode",mode:step};
+    case "move":return {kind:step,date,to:a.through!};
+    case "target":return {kind:step,date,exercise:a.name!,...(a.firstCount?{sets:a.firstCount}:{}),...(a.secondCount?{reps:a.secondCount}:{})};
+    case "duration":return {kind:step,date,minutes:a.firstCount!};
+    case "swap":return {kind:step,date,exercise:a.name!,replacement:a.title!};
+    default:throw Error("Unsupported workout change.");
+  }
+}
+export function restoreRoutine(s:Snapshot,c:Before):Snapshot {
+  const stale=()=>{throw Error("This entry changed after that action. Undo the newer change first.");};
+  if(c.type==="item"){
+    const i=supplementIndex(s,c.name),item=s.items[i];
+    if(same(facts(item),c.before))return s;
+    if(!same(facts(item),c.after))return stale();
+    return replaceItem(s,i,{...item,...c.before,taken:c.before.taken});
+  }
+  if(c.type==="mode"){
+    if(same(s.adjustment,c.before))return s;
+    if(!same(s.adjustment,c.after))return stale();
+    return {...s,adjustment:c.before};
+  }
+  const edits=s.workoutEdits??[];
+  if(!same(edits.at(-1),c.after))return stale();
+  return {...s,workoutEdits:edits.slice(0,-1)};
+}
+
+export async function applyRoutine(a:Change,ctx:ApplyContext):Promise<ApplyResult>{
+  const h=ctx.account??accountHandle(),today=dateInZone(ctx.now??new Date(),ctx.tz);
+  if(!ctx.confirmed||!today||today!==a.issued)return {status:"failed",reason:"Ask for a fresh confirmation today."};
+  try {
+    const row=await readRoutine(h),s=row.snapshot??emptySnapshot(mondayFor(today));
+    let next:Snapshot,change:Before;
+    const sync:{date:string;dayAs:"rest"|"training"}[]=[];
+    if(isSupplementStep(a.step)){
+      const i=supplementIndex(s,a.name!),x=s.items[i];
+      if(a.date!==today||x.status!==a.expected)throw Error("Your entry changed. Ask again.");
+      const item=stepItem(x,a.step as SupplementStep,today);
+      change={type:"item",name:x.name,before:facts(x),after:facts(item)};
+      next=replaceItem(s,i,item);
+    }else{
+      if(trainingPaused(h,today)&&a.step!=="rest")throw Error("Training suggestions are paused. Review Routine before changing this session.");
+      const res=await accountFetch(h,"/api/training/plan",{cache:"no-store"});
+      if(!res.ok)throw Error("Couldn’t verify your training plan.");
+      const {plan}=await accountJson<{plan:{program:unknown;unreadable?:boolean}|null}>(h,res);
+      const parsed=plan?.program?parseProgramDoc(JSON.stringify(plan.program)):null;
+      if(plan?.unreadable||(plan?.program&&!parsed))throw Error("Check your saved plan first.");
+      const program=activeBlock(parsed,today),day=workoutOnDate(s,a.date,program),cmd=edit(a);
+      if(!day||day.kind==="rest"||day.name!==a.expected||(cmd.kind==="mode"&&a.date!==today))throw Error("Your workout changed. Please ask again.");
+      next=editWorkout(s,cmd,today,program);
+      change=cmd.kind==="mode"?{type:"mode",before:s.adjustment,after:next.adjustment}:{type:"edit",after:next.workoutEdits!.at(-1)!};
+      if(a.step==="rest"||a.step==="move")sync.push({date:a.date,dayAs:"rest"});
+      if(a.step==="move")sync.push({date:a.through!,dayAs:"training"});
+    }
+    await writeRoutine(h,row.rev,next);
+    const food:FoodDay[]=[],notices:string[]=[];
+    for(const {date,dayAs} of sync){
+      assertCurrent(h);
+      try {
+        const result=await applyDayType({kind:"set_day_type",actionId:a.actionId,flagged:[],dates:[date],dayAs},h);
+        if(result.status==="failed")throw Error();
+        if(result.token?.kind==="set_day_type")food.push(...result.token.days);
+        notices.push(...result.notices??[]);
+      }catch{notices.push("Workout saved. Food day did not sync for "+date+". Check Today or undo this change.");}
+    }
+    return {status:"applied",token:{kind:"routine_change",change,food},notices};
+  }catch(e){return {status:"failed",reason:e instanceof Error&&e.name==="Error"?e.message:"Check your current plan before retrying."};}
+}
+export async function undoRoutine(t:Extract<UndoToken,{kind:"routine_change"}>,ctx?:UndoWriteContext){
+  const h=ctx?.account??accountHandle(),row=await readRoutine(h);
+  if(!row.snapshot)throw Error("Routine no longer available.");
+  const next=restoreRoutine(row.snapshot,t.change);
+  if(next!==row.snapshot)await writeRoutine(h,row.rev,next);
+  if(t.food.length)return undoDayType({kind:"set_day_type",days:t.food},h);
+}

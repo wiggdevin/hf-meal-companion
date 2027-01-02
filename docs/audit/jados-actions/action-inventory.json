@@ -337,15 +337,15 @@
     },
     {
       "id": "ACT-014",
-      "description": "Toggle training/rest day type override or tick/untick planned meal completion",
+      "description": "Change a food day, meal completion, dated workout or private supplement record",
       "ownerModule": "lib/store.ts:1",
       "entryPoints": {
         "ui": "components/today/DayCard.tsx:1, components/MealCardActions.tsx:21 -> lib/store.ts:1 (day_overrides / plan_days sync op)",
-        "dash": "lib/coach/actions/set-day-type.ts:1 -> lib/coach/apply-day-type.ts:1 (day type), lib/coach/actions/mark-eaten.ts:1 (ticks: see its own row)",
+        "dash": "lib/coach/actions/routine-change.ts:1 -> lib/coach/apply-routine.ts:1, lib/coach/actions/set-day-type.ts:1 -> lib/coach/apply-day-type.ts:1 (day type), lib/coach/actions/mark-eaten.ts:1 (ticks: see its own row)",
         "mcp": "none",
         "native": "none"
       },
-      "dashActionKinds": ["set_day_type"],
+      "dashActionKinds": ["set_day_type", "routine_change"],
       "dashInteractiveBlocks": [],
       "mcpTools": [],
       "accountScopeAndAuth": "requireUser (app/api/sync/ops/route.ts:150); RLS apply_sync_op",

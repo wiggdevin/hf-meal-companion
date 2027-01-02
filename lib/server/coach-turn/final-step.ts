@@ -135,7 +135,7 @@ export async function settleFinalStep(
     loggedNames, groundedLogged, pendingActions);
   const groundedFinal = await beforeDeadline(async () => {
     const grounded = await groundAndExpandActions(userId, pendingActions, profile, {
-      searchFoods: turnPorts.searchFoods, newActionId: newId, knownReminders: env.reminders, training: { plan: req.trainingPlan, today: kit.blocks.today },
+      routine: context?.routine, searchFoods: turnPorts.searchFoods, newActionId: newId, knownReminders: env.reminders, training: { plan: req.trainingPlan, today: kit.blocks.today },
       clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
       workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),

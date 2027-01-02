@@ -6,7 +6,7 @@ import { listNote, type WeekFood } from "@/lib/shopping/week/foods";
 
 const STORAGE = "weekly-grocery-estimates-v1", LIFE = 30 * 86_400_000;
 type Quote = { key: string; cents: number; at: number };
-type Food = Pick<WeekFood, "key" | "name" | "amount" | "sources" | "meals" | "inKitchen">;
+type Food = { pickup?:boolean } & Pick<WeekFood, "key" | "name" | "amount" | "sources" | "meals" | "inKitchen">;
 export function inputCents(raw: string): number | null {
   if (!/^(?:\d{1,5}(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw.trim())) return null;
   return Math.round(Number(raw) * 100);
@@ -38,10 +38,15 @@ export function keepPrices(account: AccountHandle, foods: readonly Food[], field
   return writeAccountItem(account, STORAGE, JSON.stringify([...updated.values()].slice(-200))) ? "saved" : "failed";
 }
 
-export function pricedBasket(foods: readonly Food[], quotes: readonly Quote[]) {
+export function pickupLines(pickups:readonly string[]):Food[]{
+  return pickups.map((name,i)=>({key:"supplement:"+name+":"+pickups.slice(0,i).filter(n=>n===name).length,
+    name,amount:"1 package",sources:[],meals:0,inKitchen:false,pickup:true}));
+}
+export function pricedBasket(foods: readonly Food[], quotes: readonly Quote[], pickups:readonly string[]=[]) {
   const saved = new Map(quotes.map((r) => [r.key, r.cents]));
-  const lines = foods.map((food) => {
+  const lines = [...foods,...pickupLines(pickups)].map((food) => {
     const personal = food.amount ? saved.get(quoteKey(food)) : undefined;
+    if(food.pickup)return {food,personal,average:null,cents:personal??null,assumed:false};
     const price = estimateList([{ name: food.name, note: listNote(food, true), grams: null, offered: true }], prices, null);
     const average = price.priced.length ? Math.round(price.total * 100) : null;
     return { food, personal, average, cents: personal ?? average, assumed: price.single.length > 0 && personal === undefined };

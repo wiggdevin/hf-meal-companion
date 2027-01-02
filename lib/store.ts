@@ -93,10 +93,12 @@ export function saveStore(store: Store, opts: { silent?: boolean } = {}): void {
     && scheduleSignature(cached.settings) !== scheduleSignature(store.settings);
   const next: Store = settingsChanged && !opts.silent
     ? { ...store, settings: { ...store.settings, updatedAt: new Date().toISOString() } } : store;
+  const datesChanged=cached?.days!==next.days;
   cached = next; cachedFor = id;
   if (typeof window === "undefined" || h === null) return;
   try { window.localStorage.setItem(accountKey(h, STORE_NAME), JSON.stringify(next)); persistFailed = false; }
   catch { persistFailed = true; }
+  if (datesChanged) window.dispatchEvent(new Event("jados:meals-updated"));
   if (scheduleEdited) onScheduleEdit?.(h, next.settings);
   if (!opts.silent) onSave?.();
 }

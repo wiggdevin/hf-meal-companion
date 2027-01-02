@@ -14,10 +14,18 @@ const record = z.strictObject({
   title: text(120), finding: text(800), source: text(80), date: z.iso.date(),
   status: z.enum(["reported", "unverified", "disputed"]),
 });
+const offer = z.strictObject({
+  label:text(120), count:z.int().positive().max(100000), totalCents:z.int().positive().max(9999999),
+  date:z.iso.date(), url:z.url({protocol:/^https$/}).max(600).refine(v=>{
+    try { const u=new URL(v); return !u.username && !u.password && u.hostname.includes("."); }catch{return false;}
+  }).optional(),
+});
 const item = z.strictObject({
+  taken:z.array(z.iso.date()).max(120).refine(ds=>new Set(ds).size===ds.length).optional(),
+  offers:z.array(offer).max(8).optional(),
   name: text(90), kind: z.enum(["medicine", "supplement"]), status: z.enum(["active", "planned", "stopped"]),
   note: text(180), date: z.iso.date(), pickup: z.boolean(),
-}).refine(x => !x.pickup || (x.kind === "supplement" && x.status !== "stopped"));
+}).refine(x=>x.kind==="supplement"||(!x.taken&&!x.offers)).refine(x => !x.pickup || (x.kind === "supplement" && x.status !== "stopped"));
 const source = z.enum(["manual", "oura_csv", "oura_sync"]);
 const minutes = z.int().min(0).max(1440).optional();
 const score = z.int().min(0).max(100).optional();

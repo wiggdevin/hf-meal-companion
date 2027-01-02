@@ -211,6 +211,14 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Added the chicken and the rice to your kitchen, and took the milk out.", "actions": [{ "kind": "change_kitchen", "stringArgs": ["have: 2 lb chicken", "have: 1 bag rice", "gone: milk"] }] }',
     ] },
   },
+  routine_change: {
+    prompt:{rank:221,lines:[
+      "  routine_change {date, stringArgs:[step]} only with shared Routine data and an explicit request. Confirm card required. No medical advice, prescriptions or doses.",
+      "    With schedule: easy, short, rest or usual for today. Rest also sets rest-day meals. For one dated workout use target with name and numericArgs:[sets,reps] (0 leaves one unchanged), duration with numericArgs:[minutes], swap with name and title (replacement), or move with through (free destination date). A move matches both food days. No increases. Do not duplicate with set_day_type or move_workout.",
+      "    With supplements: name must exactly match a saved supplement. Steps taken, untaken, pickup, remove_pickup, active, planned or stopped record an explicit decision for today. Never suggest starting or stopping. Do not use a shared shopping list for supplements.",
+      "    Use separate actions for each requested change. Do not infer changes from medical or genetic results. Never promise a save before confirmation.",
+    ]},
+  },
   set_day_type: {
     prompt: { rank: 44, lines: [
       "  set_day_type { date, through, stringArgs: [dayAs] } — makes a date a \"rest\" or a \"training\" day for",

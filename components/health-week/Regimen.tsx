@@ -5,28 +5,8 @@ import { inputCents } from "@/lib/shopping/week/personal-prices";
 import type { Snapshot } from "@/lib/health-week/schema";
 
 type Item = Snapshot["items"][number];
-// Same SKU and count only. Quotes are retail examples, never a dose or inventory claim.
-const products = [
-  { match:/\bcholine\b/i, label:"Solgar Choline", details:"350 mg choline as bitartrate. No added inositol. Compare against the ingredient your pharmacist recommends.",count:100,
-    product:"https://www.vitacost.com/products/solgar-choline-350-mg-100-vegetable-capsules-14787",
-    quotes:[{store:"Vitacost",price:12.74,url:"https://www.vitacost.com/products/solgar-choline-350-mg-100-vegetable-capsules-14787"}] },
-  { match:/\bcholine\b/i, label:"NOW Choline & Inositol", details:"250 mg choline as bitartrate plus 250 mg inositol. This includes another ingredient.", count:100,
-    product:"https://www.nowfoods.com/products/supplements/choline-inositol-veg-capsules",
-    quotes:[{store:"Vitacost",price:9.79,url:"https://www.vitacost.com/products/now-foods-choline-inositol-100-veg-capsules-513"}] },
-  { match:/(d-?3.*k-?2|k-?2.*d-?3)/i,label:"NOW Vitamin D3 & K2", details:"D3 25 mcg (1,000 IU) plus K2 45 mcg (MK-4). Check dietary restrictions including gelatin.",count:120,
-    product:"https://www.nowfoods.com/products/supplements/vitamin-d3-k2-capsules",
-    quotes:[{store:"iHerb",price:8.92,url:"https://www.iherb.com/pr/now-foods-vitamin-d3-k2-120-capsules/10056"},
-      {store:"Vitacost",price:8.92,url:"https://www.vitacost.com/products/now-foods-vitamin-d3-k2-120-capsules-10056"}] },
-];
-function Compare({product:p}:{product:typeof products[number]}) {
-  return <article className="rw-note">
-    <a href={p.product} rel="noreferrer" target="_blank">{p.label}</a>
-    <p>{p.details}</p>
-    <p>US price check · Jan 1, 2027 · {p.count} capsules</p>
-    {p.quotes.map(q=><p key={q.store}><a rel="noreferrer" target="_blank" href={q.url}>{q.store} · ${q.price.toFixed(2)}</a> · {(100*q.price/p.count).toFixed(1)}¢ each</p>)}
-    <UnitComparison count={p.count} price={Math.min(...p.quotes.map(q=>q.price))}/>
-  </article>;
-}
+import Offers from "./Offers";
+import {stepItem} from "@/lib/health-week/supplements";
 function UnitComparison({count, price}: {count?: number; price?: number}) {
   const [shop, setShop] = useState(""), [online, setOnline] = useState(price?.toFixed(2) ?? "");
   const [shopSize, setShopSize] = useState(String(count ?? "")), [onlineSize, setOnlineSize] = useState(String(count ?? ""));
@@ -48,14 +28,21 @@ function UnitComparison({count, price}: {count?: number; price?: number}) {
 }
 export default function Regimen({s,today,save}:{s:Snapshot;today:string;save:(s:Snapshot)=>Promise<boolean>}) {
   const update=(i:number,change:Partial<Item>)=>save({...s,items:s.items.map((x,j)=>i===j?{...x,...change}:x)});
-  const candidates=products.filter(p=>s.items.some(x=>x.kind==="supplement"&&x.status!=="stopped"&&p.match.test(x.name)));
   return <section id="supplements" className="rw-panel">
     <h2>Medicines & supplements</h2><p>Self-reported. Keep following your prescription. Check new supplements with your pharmacist first.</p>
     {s.items.map((x,i)=><article className="rw-note" key={i}>
       <b>{x.name}</b><p>{x.kind} · {x.date} · {x.note}</p>
-      <label>Status<select value={x.status} onChange={e=>update(i,{status:e.target.value as Item["status"],date:today,pickup:false})}>
+      {x.kind==="supplement"&&x.status==="active"&&<label className="rw-check"><input type="checkbox" checked={!!x.taken?.includes(today)}
+        onChange={e=>void update(i,stepItem(x,e.target.checked?"taken":"untaken",today))}/>Taken on {today}</label>}
+      {x.kind==="supplement"&&!!x.taken?.length&&<details><summary>Recorded days ({x.taken.length})</summary><p>{x.taken.join(", ")}</p></details>}
+      <label>{x.kind==="medicine"?"Prescription record only":"Status"}<select value={x.status} onChange={e=>{
+        const status=e.target.value as Item["status"];
+        if((x.kind==="medicine"||status==="active")&&!confirm("Only record a decision already made with your clinician or pharmacist. Update this record?"))return;
+        void update(i,{status,date:today,pickup:x.pickup&&status!=="stopped"});
+      }}>
         <option value="planned">Planned</option><option value="active">Active</option><option value="stopped">Stopped</option></select></label>
       {x.kind==="supplement" && x.status!=="stopped" && <label className="rw-check"><input type="checkbox" checked={x.pickup} onChange={e=>update(i,{pickup:e.target.checked})}/>Add to my private pickup list</label>}
+      {x.kind==="supplement"&&x.status!=="stopped"&&<Offers item={x} today={today} save={offers=>update(i,{offers})}/>}
       <button type="button" className="rw-text" onClick={()=>{if(confirm("Remove this entry from your list? This does not change treatment."))save({...s,items:s.items.filter((_,j)=>i!==j)});}}>Remove entry</button>
     </article>)}
     {s.items.some(x=>x.kind==="supplement"&&x.pickup&&x.status!=="stopped")&&<a className="rw-text" href="#groceries">Set a shopping reminder</a>}
@@ -69,11 +56,6 @@ export default function Regimen({s,today,save}:{s:Snapshot;today:string;save:(s:
       <button className="rw-button">Save entry</button>
     </form></details>
     {s.items.some(x=>x.kind==="medicine"&&x.status==="active")&&<p>Stop exercise if you feel dizzy. Contact your clinician about new symptoms. Fainting, chest pressure or severe breathing difficulty needs emergency help.</p>}
-    {s.items.some(x=>x.kind==="supplement"&&x.status!=="stopped"&&!products.some(p=>p.match.test(x.name)))&&<UnitComparison/>}
-    {candidates.length>0&&<details><summary>Compare options before buying</summary>
-      <p>Examples only. Check the exact label, dose, lot certification, allergens and delivered cost. Prices below are dated examples before tax and shipping. Update them before comparing. No independent quality or lowest-price guarantee. Skip a purchase if food already meets your needs. K2 can interact with warfarin.</p>
-      {candidates.map(p=><Compare product={p} key={p.label}/>)}
-      <a href="https://ods.od.nih.gov/factsheets/VitaminK-Consumer/" rel="noreferrer" target="_blank">NIH vitamin K guide</a> · <a href="https://ods.od.nih.gov/factsheets/Choline-Consumer/" rel="noreferrer" target="_blank">Food sources of choline</a>
-    </details>}
+    {s.items.some(x=>x.kind==="supplement"&&x.status!=="stopped")&&<UnitComparison/>}
   </section>;
 }
