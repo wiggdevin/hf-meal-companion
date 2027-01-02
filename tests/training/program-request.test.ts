@@ -1,7 +1,7 @@
 /** Pure tests for one-sentence training plan parsing, defaults, ambiguity, and conservative injury handling. */
 import { describe, expect, it } from "vitest";
 import { buildProgram, type BuilderContext } from "@/lib/training/program-builder";
-import { applyProgramRequest, parseProgramRequest } from "@/lib/training/program-request";
+import { applyProgramRequest, parseProgramRequest, refineProgramRequest } from "@/lib/training/program-request";
 
 const baseContext = (over: Partial<BuilderContext> = {}): BuilderContext => ({
   today: "2027-03-10",
@@ -154,5 +154,75 @@ describe("parseProgramRequest", () => {
     const vague = applyProgramRequest("Help me get started", baseContext());
     expect(vague.parsed.hasConstraints).toBe(false);
     expect(vague.canAutoReview).toBe(false);
+  });
+
+  it("parses time-of-day, hotel/full gym equipment, natural day exceptions, and flexible schedules", () => {
+    const morning = parseProgramRequest("Strength 3x a week in the morning, hotel gym, busy Thu and Sun");
+    expect(morning.goal).toBe("strength");
+    expect(morning.timeOfDay).toBe("morning");
+    expect(morning.equipment).toBe("dumbbells");
+    expect(morning.avoidWeekdays).toEqual([3, 6]);
+    expect(morning.notes.some((n) => /hotel gym/i.test(n))).toBe(true);
+    expect(morning.notes.some((n) => /Morning/.test(n))).toBe(true);
+
+    const weekdays = applyProgramRequest("Build muscle weekdays only after work, can't do Tue or Thu, 30 min", baseContext());
+    expect(weekdays.parsed.timeOfDay).toBe("evening");
+    expect(weekdays.parsed.avoidWeekdays).toEqual([1, 3, 5, 6]);
+    expect(weekdays.answers.weekdays?.every((d) => ![1, 3, 5, 6].includes(d))).toBe(true);
+
+    const eod = parseProgramRequest("Strength every other day, flexible schedule, midday");
+    expect(eod.days).toBe(3);
+    expect(eod.timeOfDay).toBe("midday");
+    expect(eod.flexibleSchedule).toBe(true);
+
+    const weekends = applyProgramRequest("Strength weekends only with dumbbells", baseContext());
+    expect(weekends.answers.days).toBe(2);
+    expect(weekends.answers.weekdays).toEqual([5, 6]);
+  });
+
+  it("refines an existing request incrementally without wiping prior constraints, and honors new safety holds", () => {
+    const initial = applyProgramRequest("Build muscle 3x a week Mon Wed Fri 45 min with dumbbells", baseContext());
+    expect(initial.answers).toMatchObject({ goal: "muscle", days: 3, weekdays: [0, 2, 4], equipment: "dumbbells", lengthMinutes: 45 });
+
+    const bw = refineProgramRequest(initial, "Actually bodyweight only", baseContext());
+    expect(bw.answers).toMatchObject({ goal: "muscle", days: 3, weekdays: [0, 2, 4], equipment: "bodyweight", lengthMinutes: 45 });
+    expect(bw.canAutoReview).toBe(true);
+
+    const skipWed = refineProgramRequest(bw, "Can't do Wed, mornings", baseContext());
+    expect(skipWed.answers.goal).toBe("muscle");
+    expect(skipWed.answers.equipment).toBe("bodyweight");
+    expect(skipWed.answers.weekdays).not.toContain(2);
+    expect(skipWed.parsed.timeOfDay).toBe("morning");
+
+    const held = refineProgramRequest(skipWed, "Actually my knee hurts when I squat", baseContext());
+    expect(held.parsed.safety.level).toBe("hold");
+    expect(held.canAutoReview).toBe(false);
+    expect(held.answers.goal).toBe("mobility");
+    expect(held.answers.equipment).toBe("bodyweight");
+
+    // Prior day exclusions stay respected when refining day count + explicit days (auto-filled days never clear exclusions).
+    const noTueThu = applyProgramRequest("Strength 3 times a week, no Tuesday or Thursday", baseContext());
+    const fourDays = refineProgramRequest(noTueThu, "4 days a week, include Monday and Friday", baseContext());
+    expect(fourDays.answers.weekdays).toEqual([0, 2, 4, 5]);
+    expect(fourDays.answers.weekdays).not.toContain(1);
+    expect(fourDays.answers.weekdays).not.toContain(3);
+
+    // Oxford comma in excluded day list excludes every named day.
+    const oxford = parseProgramRequest("Strength 3 days a week, no Monday, Wednesday, or Friday");
+    expect(oxford.avoidWeekdays).toEqual([0, 2, 4]);
+
+    // Negated time-of-day is ignored and HH:MM pm/am times parse accurately.
+    const noMornings = parseProgramRequest("Only in the evening, no mornings");
+    expect(noMornings.timeOfDay).toBe("evening");
+    const sevenThirty = parseProgramRequest("Strength 3x a week at 7:30 pm");
+    expect(sevenThirty.timeOfDay).toBe("evening");
+
+    // Superseded answers do not linger in `matched`.
+    const morningDb = applyProgramRequest("Strength 3x a week mornings with dumbbells", baseContext());
+    const eveningBw = refineProgramRequest(morningDb, "evenings, bodyweight only", baseContext());
+    expect(eveningBw.parsed.matched).toContain("Evening");
+    expect(eveningBw.parsed.matched).not.toContain("Morning");
+    expect(eveningBw.parsed.matched).toContain("Bodyweight");
+    expect(eveningBw.parsed.matched).not.toContain("Dumbbells");
   });
 });

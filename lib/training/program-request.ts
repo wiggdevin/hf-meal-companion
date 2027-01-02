@@ -14,16 +14,20 @@ export type RequestSafety = {
   title: string | null;
   message: string | null;
 };
+export type TimeOfDayPreference = "morning" | "midday" | "evening";
 export type ParsedProgramRequest = {
   raw: string;
   goal?: ProgramGoal;
   level?: ProgramLevel;
   days?: ScheduleCount;
   weekdays?: number[];
+  explicitWeekdays?: number[];
   requestedSingleDay?: number;
   avoidWeekdays: number[];
   equipment?: Equipment;
   lengthMinutes?: SessionLengthMinutes;
+  timeOfDay?: TimeOfDayPreference;
+  flexibleSchedule?: boolean;
   matched: string[];
   notes: string[];
   safety: RequestSafety;
@@ -71,8 +75,18 @@ const DAY_TOKENS: readonly [RegExp, number][] = [
   [/\b(?:saturday|sat(?!\s+(?:at|down|all|around|still|for|in)))\b/g, 5],
   [/\b(?:sunday|sun(?!\s*(?:shine|light|rise|set|burn)))\b/g, 6],
 ];
-const NEGATED_DAY = /\b(?:no|not|skip|except|avoid(?:ing)?)\s+(monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)\b/g;
-const NEGATED_WEEKENDS = /\b(?:no|not|skip|except|avoid(?:ing)?)\s+weekends?\b/g;
+const DAY_WORD = "(?:monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)";
+const NEGATED_DAY_LIST = new RegExp(
+  `\\b(?:no|not(?:\\s+on)?|skip(?:ping)?|except(?:\\s+on)?|avoid(?:ing)?|busy(?:\\s+on)?|off(?:\\s+on)?|unavailable(?:\\s+on)?|can'?t\\s+(?:do|train|work\\s+out)(?:\\s+on)?|cannot\\s+(?:do|train|work\\s+out)(?:\\s+on)?)\\s+(${DAY_WORD}(?:(?:\\s*,\\s*(?:or|and|nor)\\s+|\\s*(?:,|/|&)\\s*|\\s+(?:or|and|nor)\\s+)${DAY_WORD})*)\\b`,
+  "g",
+);
+const NEGATED_TIME = /\b(?:no|not|never|avoid(?:ing)?|skip(?:ping)?)\s+(?:early\s+)?(?:mornings?|midday|noon|lunchtime|afternoons?|evenings?|nights?)\b/g;
+const NEGATED_WEEKENDS = /\b(?:no|not|skip(?:ping)?|except|avoid(?:ing)?|busy(?:\s+on)?|off(?:\s+on)?|can'?t\s+(?:do|train|work\s+out)(?:\s+on)?)\s+weekends?\b|\bweekdays?\s+only\b|\b(?:mon(?:day)?\s*(?:-|to|through)\s*fri(?:day)?)\b/g;
+const TIME_OF_DAY_LABEL: Record<TimeOfDayPreference, string> = {
+  morning: "Morning",
+  midday: "Midday",
+  evening: "Evening",
+};
 const NEGATED_INJURY = /\b(?:no|not|without|zero)\s+(?:any\s+)?(?:current\s+|recent\s+)?(?:(?:knee|back|shoulder|hip|ankle|wrist|elbow|neck|joint)\s+)?(?:injur(?:y|ies|ed)|pain|aches?|soreness|issues?|limitations?|problems?)\b|\b(?:pain|injury)[\s-]?free\b/g;
 const RED_FLAG = /\b(?:surger(?:y|ies)|post[\s-]?op|fractur(?:e|ed)|broken\s+(?:bone|arm|leg|wrist|ankle|foot|rib|collarbone|hip)|torn|tear|ruptur(?:e|ed)|herniat(?:ed|ion)|bulging\s+disc|slipped\s+disc|dislocat(?:ed|ion)|concussion|chest\s+pain|dizz(?:y|iness)|faint(?:ing)?|heart\s+(?:condition|problem|issue)|pregnant|pregnancy|postpartum|post[\s-]?natal|sharp\s+pain|severe\s+pain|acute\s+(?:pain|injury)|numb(?:ness)?|tingling|swollen|swelling|rehab(?:bing|ilitation)?|physical\s+therap(?:y|ist)|doctor\s+(?:said|told|advised)|medical\s+condition)\b/;
 const INJURY = /\b(?:injur(?:y|ies|ed)|hurt(?:s|ing)?|pain(?:ful)?|ache|aching|strain(?:ed)?|sprain(?:ed)?|tweaked|pulled\s+(?:a\s+|my\s+)?(?:muscle|back|hamstring|calf|groin|quad|shoulder)|tend[io]nitis|tendinopathy|bursitis|arthritis|sciatica|impingement|flare[\s-]?up|inflamed|inflammation|chronic\s+pain|(?:sore|bad|weak)\s+(?:knees?|lower\s+back|upper\s+back|back|shoulders?|hips?|wrists?|ankles?|neck|elbows?|feet|foot|joints?)|(?:knee|back|shoulder|hip|wrist|ankle|neck|elbow|joint)\s+(?:issues?|problems?|trouble|discomfort)|can'?t\s+(?:squat|lunge|jump|run|press|lift|kneel|bend|reach\s+overhead)|avoid\s+(?:jumping|impact|squats?|lunges?|overhead|heavy\s+lifting|running|kneeling)|no\s+(?:jumping|high[\s-]?impact|heavy\s+lifting))\b/;
@@ -199,6 +213,7 @@ export function parseProgramRequest(raw: string): ParsedProgramRequest {
   const noDumbbells = /\b(?:no|without|don'?t\s+have(?:\s+any)?|zero)\s+(?:dumbbells?|dbs?|weights?|equipment)\b/.test(norm);
   const wantsDumbbells = !noDumbbells && /\b(?:dumbbells?|dbs?|free\s+weights?|hand\s+weights?|adjustable\s+weights?)\b/.test(norm);
   const wantsBodyweight = noDumbbells || /\b(?:body[\s-]?weight|no\s+equipment|without\s+(?:any\s+)?equipment|calisthenics|just\s+(?:a\s+)?mat|mat\s+only|hotel\s+room)\b/.test(norm);
+  const gymAccess = !noDumbbells && norm.match(/\b(hotel\s+gym|full\s+gym|commercial\s+gym|home\s+gym)\b/);
   const unsupportedGear = norm.match(/\b(barbells?|kettlebells?|cables?|machines?|squat\s+rack|bench\s+press|smith\s+machine|resistance\s+bands?|bands?|pull[\s-]?up\s+bar|trx|gym)\b/);
   let equipment: Equipment | undefined;
   if (wantsDumbbells && wantsBodyweight) {
@@ -206,7 +221,10 @@ export function parseProgramRequest(raw: string): ParsedProgramRequest {
     notes.push("You mentioned both dumbbells and bodyweight — set to Dumbbells; switch in Adjust answers anytime.");
   } else if (wantsDumbbells) equipment = "dumbbells";
   else if (wantsBodyweight) equipment = "bodyweight";
-  else if (unsupportedGear) {
+  else if (gymAccess) {
+    equipment = "dumbbells";
+    notes.push(`Matched ${gymAccess[1]} to dumbbell workouts (swap any movement in Train).`);
+  } else if (unsupportedGear) {
     const bodySide = /\b(?:bands?|resistance\s+bands?|pull[\s-]?up\s+bar|trx)\b/.test(unsupportedGear[0]);
     equipment = bodySide ? "bodyweight" : "dumbbells";
     notes.push(`Built-in plans use dumbbells or bodyweight — previewing with ${bodySide ? "Bodyweight" : "Dumbbells"} (no ${unsupportedGear[0]} template yet).`);
@@ -217,14 +235,20 @@ export function parseProgramRequest(raw: string): ParsedProgramRequest {
   }
   if (equipment) matched.push(equipment === "dumbbells" ? "Dumbbells" : "Bodyweight");
 
-  // 4. Weekdays and day count
+  // 4. Weekdays, exceptions, and flexible schedules
   const avoidSet = new Set<number>();
   let dayScan = norm.replace(NEGATED_WEEKENDS, () => { avoidSet.add(5); avoidSet.add(6); return " "; });
-  dayScan = dayScan.replace(NEGATED_DAY, (_, dayWord: string) => {
-    const idx = dayIndexOf(dayWord);
-    if (idx >= 0) avoidSet.add(idx);
+  dayScan = dayScan.replace(NEGATED_DAY_LIST, (_, listText: string) => {
+    for (const token of listText.split(/\s*,\s*(?:or|and|nor)\s+|\s*(?:,|\/|&|\bor\b|\band\b|\bnor\b)\s*/)) {
+      const idx = dayIndexOf(token.trim());
+      if (idx >= 0) avoidSet.add(idx);
+    }
     return " ";
   });
+
+  const weekendsOnly = /\bweekends?\s+only\b/.test(dayScan);
+  const everyOtherDay = /\bevery\s+other\s+day\b/.test(dayScan);
+  const flexibleSchedule = /\b(?:flexible|any\s+days?|whatever\s+days?)\b/.test(norm);
 
   const namedSet = new Set<number>();
   if (/\bmwf\b|\bm(?:\s*[,/&-]\s*|\s+)w(?:\s*[,/&-]\s*|\s+)f\b/.test(dayScan)) { namedSet.add(0); namedSet.add(2); namedSet.add(4); }
@@ -250,6 +274,11 @@ export function parseProgramRequest(raw: string): ParsedProgramRequest {
   } else if (/\b(?:every\s+day|daily)\b/.test(norm)) {
     days = 4;
     notes.push("Programs support 2–4 days a week — set to 4 days with rest days built in (adjusted from daily).");
+  } else if (everyOtherDay) {
+    days = 3;
+    notes.push("Every other day — set to 3 spaced days; tap a day pill to adjust.");
+  } else if (weekendsOnly) {
+    days = 2;
   }
 
   let weekdays: number[] | undefined;
@@ -280,8 +309,18 @@ export function parseProgramRequest(raw: string): ParsedProgramRequest {
   if (days !== undefined) matched.push(weekdays ? `${days} days (${formatDays(weekdays)})` : `${days} days/week`);
   else if (requestedSingleDay !== undefined) matched.push(`Includes ${WEEKDAY_SHORT[requestedSingleDay]}`);
   if (avoidSet.size > 0) matched.push(`Skipping ${formatDays([...avoidSet].sort((a, b) => a - b))}`);
+  if (flexibleSchedule) notes.push("Flexible schedule — tap any day pill below to move sessions.");
 
-  // 5. Session length
+  // 5. Session length & time of day
+  const timeScan = norm.replace(NEGATED_TIME, " ");
+  let timeOfDay: TimeOfDayPreference | undefined;
+  if (/\b(?:early\s+)?mornings?\b|\bbefore\s+work\b|\b(?:5|6|7|8|9)(?::\d{2})?\s*am\b/.test(timeScan)) timeOfDay = "morning";
+  else if (/\b(?:midday|noon|lunchtime|lunch\s+break|afternoons?)\b|\b(?:12|1|2|3|4)(?::\d{2})?\s*pm\b/.test(timeScan)) timeOfDay = "midday";
+  else if (/\b(?:evenings?|nights?|after\s+work)\b|\b(?:5|6|7|8|9|10)(?::\d{2})?\s*pm\b/.test(timeScan)) timeOfDay = "evening";
+  if (timeOfDay) {
+    matched.push(TIME_OF_DAY_LABEL[timeOfDay]);
+    notes.push(`Time preference: ${TIME_OF_DAY_LABEL[timeOfDay]} — noted for your routine.`);
+  }
   let lengthMinutes: SessionLengthMinutes | undefined;
   const minRange = norm.match(/\b(\d{1,3})\s*(?:-|to|or)\s*(\d{1,3})\s*-?\s*(?:minutes?|mins?|min)\b/);
   const minSingle = !minRange ? norm.match(/\b(\d{1,3})\s*-?\s*(?:minutes?|mins?|min)\b/) : null;
@@ -304,9 +343,94 @@ export function parseProgramRequest(raw: string): ParsedProgramRequest {
   }
 
   const safety = detectSafety(norm);
-  const hasConstraints = Boolean(goal || level || days !== undefined || weekdays || requestedSingleDay !== undefined || avoidSet.size > 0 || equipment || lengthMinutes !== undefined);
-  return { raw: trimmed, goal, level, days, weekdays, requestedSingleDay, avoidWeekdays: [...avoidSet].sort((a, b) => a - b),
-    equipment, lengthMinutes, matched, notes, safety, hasConstraints };
+  const hasConstraints = Boolean(goal || level || days !== undefined || weekdays || requestedSingleDay !== undefined
+    || avoidSet.size > 0 || equipment || lengthMinutes !== undefined || timeOfDay !== undefined || flexibleSchedule);
+  return { raw: trimmed, goal, level, days, weekdays, ...(namedWeekdays.length > 0 ? { explicitWeekdays: namedWeekdays } : {}),
+    requestedSingleDay, avoidWeekdays: [...avoidSet].sort((a, b) => a - b),
+    equipment, lengthMinutes, timeOfDay, ...(flexibleSchedule ? { flexibleSchedule: true } : {}), matched, notes, safety, hasConstraints };
+}
+
+/** Merges an incremental follow-up correction onto a previously parsed request without wiping prior constraints. */
+export function refineProgramRequest(
+  prev: AppliedProgramRequest,
+  raw: string,
+  context: BuilderContext,
+  sourceTitle?: string,
+): AppliedProgramRequest {
+  const delta = parseProgramRequest(raw);
+  if (delta.safety.level === "hold") return applyProgramRequest(raw, context, sourceTitle);
+  if (!delta.hasConstraints) return { ...prev, parsed: { ...delta, hasConstraints: false }, canAutoReview: false };
+
+  const avoidSet = new Set<number>([...prev.parsed.avoidWeekdays, ...delta.avoidWeekdays]);
+  const explicit = delta.explicitWeekdays ?? [];
+  for (const d of explicit) avoidSet.delete(d);
+  if (delta.requestedSingleDay !== undefined) avoidSet.delete(delta.requestedSingleDay);
+
+  const goal = delta.goal ?? prev.answers.goal;
+  const level = delta.level ?? prev.answers.level;
+  const days = delta.days ?? prev.answers.days;
+  const equipment: Equipment = goal === "mobility" ? "bodyweight" : (delta.equipment ?? prev.answers.equipment);
+  const lengthMinutes: SessionLengthMinutes = delta.lengthMinutes ?? prev.answers.lengthMinutes;
+
+  let weekdays: number[];
+  const notes = [...delta.notes];
+  if (explicit.length >= days) {
+    weekdays = explicit.slice(0, days);
+  } else {
+    const kept = (prev.answers.weekdays ?? defaultWeekdaysForCount(days)).filter((d) => !avoidSet.has(d));
+    const required = [
+      ...explicit,
+      ...(delta.requestedSingleDay !== undefined ? [delta.requestedSingleDay] : []),
+      ...kept,
+    ];
+    const filled = pickWeekdays(days, required, avoidSet);
+    weekdays = filled.weekdays;
+    if (filled.relaxedAvoid) notes.push("Some skipped days were needed to fit your weekly day count — toggle any day below.");
+  }
+
+  const timeOfDay = delta.timeOfDay ?? prev.parsed.timeOfDay;
+  const sortedAvoid = [...avoidSet].sort((a, b) => a - b);
+  const matched: string[] = [];
+  if (delta.goal || prev.parsed.goal) matched.push(GOAL_LABELS[goal]);
+  if (delta.level || prev.parsed.level) matched.push(LEVEL_LABELS[level]);
+  if (delta.equipment || prev.parsed.equipment) matched.push(equipment === "dumbbells" ? "Dumbbells" : "Bodyweight");
+  if (delta.days !== undefined || explicit.length > 0 || prev.parsed.days !== undefined || prev.parsed.weekdays) {
+    matched.push(`${days} days (${formatDays(weekdays)})`);
+  }
+  if (sortedAvoid.length > 0) matched.push(`Skipping ${formatDays(sortedAvoid)}`);
+  if (timeOfDay) matched.push(TIME_OF_DAY_LABEL[timeOfDay]);
+  if (delta.lengthMinutes !== undefined || prev.parsed.lengthMinutes !== undefined) matched.push(`${lengthMinutes} min`);
+
+  const mergedParsed: ParsedProgramRequest = {
+    ...prev.parsed,
+    raw: delta.raw,
+    goal,
+    level,
+    days,
+    weekdays,
+    ...(explicit.length > 0 ? { explicitWeekdays: explicit } : {}),
+    avoidWeekdays: sortedAvoid,
+    equipment,
+    lengthMinutes,
+    timeOfDay,
+    matched,
+    notes,
+    safety: delta.safety,
+    hasConstraints: true,
+  };
+  return {
+    parsed: mergedParsed,
+    answers: { goal, level, days, equipment, lengthMinutes, weekdays, ...(sourceTitle ? { sourceTitle } : {}) },
+    defaulted: prev.defaulted.filter((item) => {
+      if (delta.goal && item.startsWith("Goal")) return false;
+      if (delta.level && item.startsWith("Level")) return false;
+      if ((delta.days !== undefined || explicit.length > 0) && item.includes("days")) return false;
+      if (delta.equipment && (item === "Dumbbells" || item === "Bodyweight")) return false;
+      if (delta.lengthMinutes !== undefined && item.endsWith("min")) return false;
+      return true;
+    }),
+    canAutoReview: true,
+  };
 }
 
 export function applyProgramRequest(raw: string, context: BuilderContext, sourceTitle?: string): AppliedProgramRequest {

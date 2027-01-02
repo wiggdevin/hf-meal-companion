@@ -107,10 +107,10 @@ export default function RoutineChat(props:Props) {
     }
   }
   return <section className="rw-panel" id="ask">
-    <div className="flex items-center justify-between gap-2"><h2>Routine coach</h2>
+    <div className="flex items-center justify-between gap-2"><h2>On-device routine helper</h2>
       {(turns.length>0||pending)&&<button className="rw-text" onClick={clear}>Clear chat</button>}</div>
-    {!turns.length&&<p>Tell me what changed today. You decide what to apply.</p>}
-    <p className="rw-fine"><a className="underline" href="/coach">Open main Coach</a> for coordinated changes to workouts, meals and supplements.</p>
+    {!turns.length&&<p>Private on-device helper for today’s routine. You decide what to apply.</p>}
+    <p className="rw-fine"><a className="underline" href="/coach">Open Coach</a> for coordinated changes to workouts, meals and supplements · <a className="underline" href="/settings#coach-memory">What Coach knows</a></p>
     <details ref={sharing} open className="rw-sharing">
       <summary>{ai?"AI coach · "+(context?"Training and recovery":record?"Messages":"Messages only")+(record?" · 1 report":""):"On device · Chat settings"}</summary>
     <label className="rw-check"><input type="checkbox" checked={ai} onChange={e=>{cancel();enable(e.target.checked);include(false);choose("");attach(false);}}/>Use conversational AI for this session</label>
