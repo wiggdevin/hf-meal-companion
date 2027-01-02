@@ -1,3 +1,4 @@
+import { stressLevels, resilienceLevels } from "@/lib/health/ring-signals";
 import type { Night } from "./schema";
 
 // Oura Trends and membership export files measure durations in seconds.
@@ -26,6 +27,9 @@ export function csvNight(row: Record<string, string>): Night | null {
     return number("spo2", "average spo2", "average blood oxygen", "blood oxygen", "spo2 percentage", "spo2 percentage.average", "spo2 percentage average");
   };
   const detail = {
+    stressHigh: duration("stress minutes","stress high"), recoveryHigh: duration("recovery minutes","recovery high"),
+    stressSummary: stressLevels.find(s=>s===row["day summary"]?.toLowerCase()),
+    resilience: resilienceLevels.find(s=>s===(row.resilience || row.level)?.toLowerCase()),
     deep: duration("deep minutes", "deep sleep duration"),
     light: duration("light minutes", "light sleep duration"),
     rem: duration("rem minutes", "rem sleep duration"),
@@ -38,7 +42,7 @@ export function csvNight(row: Record<string, string>): Night | null {
     respiratoryRate: number("respiratory rate", "average breath", "average respiratory rate"),
   };
   const night: Night = {
-    date: row.date || row.day, source: "oura_csv", sleep: duration("sleep minutes","total sleep duration") ?? null,
+    date: row["bedtime end"]?.slice(0,10) || row.date || row.day, source: "oura_csv", sleep: duration("sleep minutes","total sleep duration") ?? null,
     hrv: number("average hrv", "average hrv (ms)", "hrv") ?? null,
     pulse: number("lowest resting heart rate", "resting heart rate", "lowest heart rate", "pulse") ?? null,
     readiness: number("readiness score", "readiness") ?? null,

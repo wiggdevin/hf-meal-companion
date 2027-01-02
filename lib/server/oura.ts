@@ -2,6 +2,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isIanaTimeZone, type OauthTokens } from "@/lib/health/contract";
+import { ringSamples } from "@/lib/health/ring-signals";
 import { ringNights } from "@/lib/oura/details";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { localDateOf } from "@/lib/health/daily";
@@ -14,22 +15,24 @@ import { openOauthAnyKey as openOauth } from "@/lib/server/health-tokens";
 import { hashToken, toBytea } from "@/lib/server/tokens";
 
 const OURA_SCOPE = "daily";
+const requestScope = (spo2: boolean, workout: boolean) =>
+  [OURA_SCOPE, ...(spo2 ? ["spo2"] : []), ...(workout ? ["workout"] : [])].join(" ");
 const first = <T,>(d: T | T[] | null): T | null => (Array.isArray(d) ? d[0] ?? null : d);
 const must = <T,>(res: { data: T; error: unknown }, msg: string): T => { if (res.error) throw new HttpError(500, "internal", msg); return res.data; };
 const env = (name: string) => process.env[name] || (() => { throw new HttpError(503, "unavailable", `${name} not set`); })();
 export type OuraSourceRow = { id: string; user_id: string; oauth: string | null };
 type TokenDeps = { fetchFn?: typeof fetch; now?: Date };
-export const ouraAuthorizeUrl = (state: string, spo2 = false) =>
+export const ouraAuthorizeUrl = (state: string, spo2 = false, workout = false) =>
   `https://cloud.ouraring.com/oauth/authorize?${new URLSearchParams({
-    client_id: env("OURA_CLIENT_ID"), redirect_uri: env("OURA_REDIRECT_URI"), response_type: "code", scope: spo2 ? "daily spo2" : OURA_SCOPE, state,
+    client_id: env("OURA_CLIENT_ID"), redirect_uri: env("OURA_REDIRECT_URI"), response_type: "code", scope: requestScope(spo2, workout), state,
   }).toString()}`;
-export async function startOura(admin: SupabaseClient, userId: string, now: Date = new Date(), returnTo = "/settings", spo2 = false): Promise<{ url: string }> {
+export async function startOura(admin: SupabaseClient, userId: string, now: Date = new Date(), returnTo = "/settings", spo2 = false, workout = false): Promise<{ url: string }> {
   // The single-use state hash also binds the user's choice to this connection.
-  const state = `${randomBytes(32).toString("base64url")}.${Buffer.from(returnTo).toString("base64url")}${spo2 ? ".spo2" : ""}`;
+  const state = `${randomBytes(32).toString("base64url")}.${Buffer.from(returnTo).toString("base64url")}${spo2 ? ".spo2" : ""}${workout ? ".workout" : ""}`;
   must(await admin.from("oauth_states").insert({
     state_hash: toBytea(hashToken(state)), provider: "oura", user_id: userId, expires_at: new Date(now.getTime() + 600_000).toISOString(),
   }), "could not store the oauth state");
-  return { url: ouraAuthorizeUrl(state, spo2) };
+  return { url: ouraAuthorizeUrl(state, spo2, workout) };
 }
 async function exchange(body: Record<string, string>, fetchFn: typeof fetch, allowed: string, redirectScope?: string): Promise<OauthTokens> {
   const res = await fetchFn("https://api.ouraring.com/oauth/token", {
@@ -58,8 +61,9 @@ export async function completeOura(admin: SupabaseClient, args: { state: string;
     .eq("state_hash", toBytea(hashToken(args.state))).eq("provider", "oura").eq("user_id", userId).is("consumed_at", null).gt("expires_at", now.toISOString())
     .select("user_id").maybeSingle(), "could not consume the oauth state");
   if (!data) throw new HttpError(400, "bad_state", "Unknown, used or expired state.");
+  const selected = args.state.split(".").slice(2);
   const tokens = await exchange({ grant_type: "authorization_code", code: args.code, redirect_uri: env("OURA_REDIRECT_URI") },
-    deps.fetchFn ?? fetch, args.state.split(".")[2] === "spo2" ? "daily spo2" : OURA_SCOPE, args.redirectScope);
+    deps.fetchFn ?? fetch, requestScope(selected.includes("spo2"), selected.includes("workout")), args.redirectScope);
   // Reuse active-first (else newest revoked) source: no unique index backs (user_id, kind).
   const existing = must(await admin.from("health_sources").select("id").eq("user_id", userId).eq("kind", "oura")
     .order("revoked_at", { ascending: false, nullsFirst: true }).order("created_at", { ascending: false })
@@ -129,25 +133,29 @@ async function pullWindow(admin: SupabaseClient, source: OuraSourceRow, deps: To
   const [activity, readiness, sleep] = await Promise.all([
     ouraGet("daily_activity", params, opts), ouraGet("daily_readiness", params, opts), ouraGet("sleep", params, opts),
   ]);
-  const samples = [
+  const mainSamples = [
     ...activity.data.flatMap(ouraActivityToSamples),
     ...readiness.data.flatMap((d) => ouraReadinessToSamples(d, zone)),
     ...sleep.data.flatMap((d) => ouraSleepToSamples(d, zone)),
   ];
   let partial = false;
   // A 401 during the main sync may have rotated or narrowed the grant.
-  const extraOauth = deps.preview && inFlight ? await storedOauth(admin, source) : current.oauth;
-  const grant = deps.preview && extraOauth ? openOauth(extraOauth) : null;
+  const extraOauth = inFlight ? await storedOauth(admin, source) : current.oauth;
+  const grant = extraOauth ? openOauth(extraOauth) : null;
   const extra = async (path: string) => {
     if (!grant) return [];
     try { return (await ouraGet(path, params, { fetchFn: deps.fetchFn, accessToken: grant.access_token })).data; }
     catch { partial = true; return []; }
   };
-  const [scores, oxygen] = deps.preview ? await Promise.all([
-    extra("daily_sleep"), grant?.scope?.split(/\s+/).includes("spo2") ? extra("daily_spo2") : [],
-  ]) : [[], []];
-  const nights = deps.preview ? ringNights({ activity: activity.data, sleep: sleep.data, readiness: readiness.data, scores, oxygen },
-    addDays(today, -29), today, zone) : [];
+  const has = new Set(grant?.scope?.split(/\s+/));
+  const [scores, oxygen, stress, resilience, workouts] = await Promise.all([
+    extra("daily_sleep"), has.has("spo2") ? extra("daily_spo2") : [],
+    extra("daily_stress"), extra("daily_resilience"), has.has("workout") ? extra("workout") : [],
+  ]);
+  const readings = ringNights({ activity: activity.data, sleep: sleep.data, readiness: readiness.data, scores, oxygen, stress, resilience, workouts },
+    addDays(today, deps.today ? -2 : -29), today, zone);
+  const samples = [...mainSamples, ...ringSamples(readings)];
+  const nights = deps.preview ? readings : [];
   if (!await storedOauth(admin, source)) throw new HttpError(409, "not_connected", "Connect Oura first.");
   if (!samples.length) return { counts: { inserted: 0, updated: 0, skipped: 0 }, nights, partial };
   const hash = createHash("sha256").update(JSON.stringify(samples), "utf8").digest();

@@ -42,7 +42,7 @@ export const describePoint = (p: LinePoint, format: (v: number) => string): stri
 /** Sleep comes from the nights, as in `useNights`: a daily row can add up two of them. No answer is stored, because the one stored copy of each is the week's. */
 async function readDays(h: AccountHandle, to: string, range: BodyRange): Promise<DailyHealthRow[] | null> {
   const from = addDays(to, 1 - RANGE_DAYS[range]);
-  const [daily, { value: nights }] = await Promise.all([fetchDaily(h, from, to, { cache: false }), fetchSleep(h, addDays(from, -1), addDays(to, -1), { cache: false })]);
+  const [daily, { value: nights }] = await Promise.all([fetchDaily(h, from, to, { cache: false, body: true }), fetchSleep(h, addDays(from, -1), addDays(to, -1), { cache: false })]);
   return daily.response && nights && daily.response.days.map((d) => ({ ...d, sleep_minutes: nightMinutes(lastNight(nights, d.local_date) ?? undefined) }));
 }
 

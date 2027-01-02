@@ -23,6 +23,19 @@ function pulse(morning: RecoveryMorning | undefined, history: DailyHealthRow[], 
   return { source, value, baseline, count: samples.length };
 }
 
+// Compare complete stage breakdowns with the user's own nights from that source.
+// A short nap, mismatched total or a partial import is not comparable.
+function stageShare(row?: DailyHealthRow) {
+  const { deep, light, rem } = row?.detail ?? {};
+  const sleep = usable(row?.morning?.minutes, 180, 1440);
+  const source = row?.morning?.sleepSource;
+  if (!source || !["oura", "oura_json", "oura_csv", "manual"].includes(source)) return null;
+  if (sleep === null || row?.morning?.disputed || deep == null || light == null || rem == null ||
+      ![deep, light, rem].every(n => usable(n, 0, 1440) !== null)) return null;
+  const total = deep + light + rem;
+  return Math.abs(sleep - total) <= 2 ? (deep + rem) / total : null;
+}
+
 /** Conservative workout prompts, never a diagnosis or an instruction to add weight.
  * Same sleep, readiness and heart flags as dynamic nutrition. Require seven
  * comparable readings and use their median so a single outlier has less sway. */
@@ -46,6 +59,25 @@ export function recoveryWeek(days: DailyHealthRow[], today: string) {
   if (morning?.disputed) reasons.push("conflicting sleep readings");
   if (sleep !== null && !short && sleep < 420) reasons.push("under seven hours of sleep");
   if (readiness !== null && !low && readiness < 70) reasons.push("lower readiness");
+  // Scores incorporate sleep and other overlapping signals. Never count
+  // them as independent alerts or use the ring to increase training load.
+  const detail = now?.detail ?? {};
+  const previousStress = unique.get(addDays(today, -1))?.detail?.stressSummary ?? null;
+  const comparable = history.flatMap(d => {
+    if (!morning?.sleepSource || d.morning?.sleepSource !== morning.sleepSource) return [];
+    const value = stageShare(d);
+    return value == null ? [] : [value];
+  });
+  const stages = {
+    share: stageShare(now), baseline: comparable.length >= MIN_READINGS ? median(comparable) : null, count: comparable.length,
+  };
+  const score = usable(detail.sleepScore, 0, 100);
+  if ((usable(detail.tempDelta, -10, 10) ?? 0) >= 0.5) reasons.push("higher overnight skin temperature");
+  if (score != null && score < 70) reasons.push("sleep score below 70");
+  if (stages.share != null && stages.baseline != null && stages.share < 0.7 * stages.baseline)
+    reasons.push("less deep and REM sleep than usual");
+  if (detail.stressSummary === "stressful") reasons.push("high daytime stress");
+  else if (!detail.stressSummary && previousStress === "stressful") reasons.push("high stress yesterday");
   const status: Status = ease ? "ease" : reasons.length ? "hold" : sleep === null ? "unknown" : "normal";
   const text = {
     ease: "Keep it easy or rest. Skip increases today.",
@@ -60,7 +92,7 @@ export function recoveryWeek(days: DailyHealthRow[], today: string) {
     return { median: median(samples), count: samples.length };
   };
   return {
-    status, summary, readiness, sleep, hrv, rhr, detail: now?.detail ?? {},
+    status, summary, readiness, sleep, hrv, rhr, detail, previousStress, stages,
     sleepSource: morning?.sleepSource ?? null, inBed: usable(morning?.inBed, 1, 1440),
     steps: usable(now?.steps), active: usable(now?.active_kcal),
     priorSleep: prior((d) => usable(d.morning?.minutes, 1, 1440)),

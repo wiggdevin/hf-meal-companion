@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stressLevels, resilienceLevels } from "@/lib/health/ring-signals";
 
 const text = (size: number) => z.string().trim().min(1).max(size).regex(/^[^\p{Cc}\p{Cs}]*$/u);
 const exercise = z.strictObject({
@@ -26,10 +27,13 @@ const item = z.strictObject({
   name: text(90), kind: z.enum(["medicine", "supplement"]), status: z.enum(["active", "planned", "stopped"]),
   note: text(180), date: z.iso.date(), pickup: z.boolean(),
 }).refine(x=>x.kind==="supplement"||(!x.taken&&!x.offers)).refine(x => !x.pickup || (x.kind === "supplement" && x.status !== "stopped"));
-const source = z.enum(["manual", "oura_csv", "oura_sync"]);
+const source = z.enum(["manual", "oura_csv", "oura_sync", "oura_json"]);
 const minutes = z.int().min(0).max(1440).optional();
 const score = z.int().min(0).max(100).optional();
 const detail = z.strictObject({
+  stressHigh: minutes, recoveryHigh: minutes, stressSummary: z.enum(stressLevels).optional(),
+  resilience: z.enum(resilienceLevels).optional(), workoutCount: z.int().min(0).max(500).optional(),
+  workoutMinutes: minutes, workoutCalories: z.number().min(0).max(30000).optional(),
   deep: minutes, light: minutes, rem: minutes, awake: minutes, efficiency: score,
   sleepScore: score, activityScore: score, tempDelta: z.number().min(-10).max(10).optional(),
   spo2: z.number().positive().max(100).optional(), respiratoryRate: z.number().positive().max(100).optional(),

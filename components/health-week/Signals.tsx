@@ -6,7 +6,7 @@ import { recoveryWeek } from "@/lib/health/recovery-week";
 type Result = ReturnType<typeof recoveryWeek>;
 const source = (s: string | null) => {
   if (s === "oura") return "Oura";
-  if (s === "oura_csv") return "Oura import";
+  if (s === "oura_csv" || s === "oura_json") return "Oura import";
   if (s === "manual") return "Your log";
   if (s === "apple_healthkit") return "Apple Health";
   return s ? "Health import" : "";
@@ -27,6 +27,10 @@ export default function Signals({ days, today, guidance }: { days: DailyHealthRo
     ["Awake", d.awake, "min"], ["Sleep efficiency", d.efficiency, "%"],
     ["Temperature deviation", d.tempDelta, "°C"], ["Average oxygen saturation", d.spo2, "%"],
     ["Respiratory rate", d.respiratoryRate, "breaths per minute"],
+    ["Daytime stress", d.stressSummary, ""], ["Yesterday’s stress", r.previousStress, ""],
+    ["High stress", d.stressHigh, "min"], ["Restorative time", d.recoveryHigh, "min"],
+    ["Resilience", d.resilience, ""], ["Workouts", d.workoutCount, ""],
+    ["Workout time", d.workoutMinutes, "min"], ["Workout energy", d.workoutCalories, "kcal"],
   ].filter(([, value]) => value != null);
   const stats = [
     ["Sleep", r.sleep === null ? null : duration(r.sleep), [source(r.sleepSource), typical(r.priorSleep, duration)].filter(Boolean).join(" · ")],
@@ -41,13 +45,15 @@ export default function Signals({ days, today, guidance }: { days: DailyHealthRo
   return <section aria-label="Recovery today" className="flex flex-col gap-2">
     <h2 className="m-0 text-title text-charcoal">Recovery today</h2>
     <p className="m-0 text-body text-charcoal">{guidance??r.summary}</p>
-    {extra.length > 0 && <Disclosure variant="row" title="Saved ring details" aside={today} divider>
+    {extra.length > 0 && <Disclosure variant="row" title="Ring details" aside={today} divider>
       <dl className="m-0">{extra.map(([label, value, unit]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-1">
         <dt>{label}</dt><dd className="m-0 tabular-nums">{value} {unit}</dd>
       </div>)}</dl>
-      <p className="text-caption text-muted">These estimates come from saved readings. They don’t change your training. Temperature shows a difference from baseline.</p>
+      {r.stages.share != null && <p className="text-caption text-muted">Deep and REM sleep made up {amount(r.stages.share * 100)}% of your night.{" "}
+        {r.stages.baseline != null ? "Your usual share is " + amount(r.stages.baseline * 100) + "% across " + r.stages.count + " nights." : "Seven earlier nights with complete stages are needed for comparison."}</p>}
+      <p className="text-caption text-muted">Temperature is the change from your usual skin temperature. Oxygen and breathing are estimates. Workout energy is shown separately and never added to active energy.</p>
     </Disclosure>}
-    {stats.length > 0 && <>
+    {(stats.length > 0 || extra.length > 0) && <>
       <dl className="m-0">{stats.map(([label, value, note]) =>
         <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-hairline py-2">
           <dt className="text-body text-charcoal">{label}</dt>
@@ -59,7 +65,10 @@ export default function Signals({ days, today, guidance }: { days: DailyHealthRo
           Heart readings need at least seven earlier days from the same source within four weeks. The median is the middle reading.</p>
         <p className="mb-0 text-caption text-muted">An HRV drop over 20% or pulse rise over 7 bpm suggests holding steady.
           Both together, under six hours of sleep or readiness below 60 suggest an easier day. Shorter than seven hours,
-          conflicting sleep records or readiness under 70 also pause increases. These are training guidelines. Go by how you feel.</p>
+          conflicting sleep records or readiness under 70 also pause increases.</p>
+        <p className="mb-0 text-caption text-muted">The app also suggests holding steady for a sleep score below 70, skin temperature at least 0.5 °C above baseline,
+          or a stressful day today or yesterday if today’s summary is missing. It pauses increases if your share of deep and REM sleep drops by more than 30% from
+          your median across at least seven comparable nights in four weeks. These are training guidelines. Go by how you feel.</p>
       </Disclosure>
     </>}
     <Link className="inline-flex min-h-11 items-center self-start underline underline-offset-4" href="/settings#health">Connect or manage Oura and Apple Health</Link>

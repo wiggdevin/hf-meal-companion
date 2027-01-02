@@ -43,8 +43,14 @@ export function registerHealthTools(server: McpServerLike, ctx: Ctx): void {
     z.object({ from: isoDate, to: isoDate }),
     async ({ from, to }: { from: string; to: string }) => {
       assertValidRange(from, to);
-      // Exact bed and wake times are for get_sleep, which needs health:read.
-      return (await mergedDays(ctx.admin, ctx.userId, from, to)).map((d) => ({ ...d, sleeps: undefined }));
+      // A generic read token must not gain access to additional ring details
+      // or exact sleep times when new fields appear in the app.
+      return (await mergedDays(ctx.admin, ctx.userId, from, to)).map(d => ({
+        local_date: d.local_date, steps: d.steps, active_kcal: d.active_kcal,
+        sleep_minutes: d.sleep_minutes, body_mass_kg: d.body_mass_kg,
+        resting_heart_rate: d.resting_heart_rate, hrv_sdnn: d.hrv_sdnn,
+        readiness_score: d.readiness_score, sources: d.sources, provenance: d.provenance,
+      }));
     });
   reg("list_training_sessions", "List training sessions",
     "Read-only summary of active and recent finished training sessions; unknown fields are null.",

@@ -1,4 +1,7 @@
 /** Client health reads/mutations with account-scoped localStorage cache for offline view. */
+import { TDEE_WINDOW_DAYS } from "@/lib/body-window";
+import { combineNights } from "@/lib/health/combine-nights";
+import type { Night } from "@/lib/health-week/schema";
 import { nextQuestion, storeIfNewest } from "@/lib/health/cached-read";
 import type { DailyHealthResponse } from "@/lib/health/contract";
 import { followServerWeights } from "@/lib/health/phone-weights";
@@ -72,7 +75,7 @@ export const writeCachedDaily = (h: AccountHandle, response: DailyHealthResponse
   writeAccountItem(h, HEALTH_DAILY_CACHE_NAME, JSON.stringify({ fetchedAt: now.toISOString(), response } satisfies CachedDaily));
 };
 export async function fetchDaily(
-  h: AccountHandle, from: string, to: string, opts: { fetchImpl?: typeof fetch; cache?: boolean; recovery?: boolean } = {},
+  h: AccountHandle, from: string, to: string, opts: { fetchImpl?: typeof fetch; cache?: boolean; recovery?: boolean; body?: boolean } = {},
 ): Promise<{ response: DailyHealthResponse | null; fetchedAt: string | null; offline: boolean; disabled: boolean }> {
   const useCache = !opts.recovery && opts.cache !== false; const mine = nextQuestion(), follow = followServerWeights(h);
   const fallback = (offline: boolean, disabled: boolean) => {
@@ -80,13 +83,18 @@ export async function fetchDaily(
     return { response: cached?.response ?? null, fetchedAt: cached?.fetchedAt ?? null, offline, disabled };
   };
   try {
-    const recovery = opts.recovery ? `&recovery=1&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : "";
-    const res = await accountFetch(h, `/api/health/daily?from=${from}&to=${to}${recovery}`, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
+    const recovery = opts.recovery || opts.body ? `&recovery=1&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : "";
+    const res = await accountFetch(h, `/api/health/daily?from=${from}&to=${to}${recovery}${opts.body ? "&imports=1" : ""}`, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
     if (await isHealthFeatureOff(res)) return fallback(false, true);
     if (!res.ok) throw new Error(`daily failed with ${res.status}`);
-    const response = normalizeDays(await accountJson<DailyHealthResponse>(h, res));
+    const { savedReadings, ...daily } = await accountJson<DailyHealthResponse & { savedReadings?: Night[] }>(h, res);
+    const response = normalizeDays(daily);
     const known = readCachedDaily(h)?.response.days ?? [];
-    if (useCache) storeIfNewest(h, HEALTH_DAILY_CACHE_NAME, mine, () => writeCachedDaily(h, response)); else assertCurrent(h);
+    if (useCache) storeIfNewest(h, HEALTH_DAILY_CACHE_NAME, mine, () => writeCachedDaily(h, {
+      ...response, days: (opts.body ? response.days.slice(-TDEE_WINDOW_DAYS) : response.days)
+        .map(d => ({ ...d, detail: undefined, morning: undefined })),
+    })); else assertCurrent(h);
+    if (opts.body && savedReadings?.length) response.days = combineNights(response.days, savedReadings);
     // The days are here: a phone whose storage does not answer still shows them.
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([follow(response.days, known), new Promise<void>((done) => { timer = setTimeout(done, FOLLOW_MS); })]).finally(() => clearTimeout(timer));
@@ -112,10 +120,10 @@ export async function revokeToken(id: string): Promise<void> {
   if (!res.ok) throw await requestError(res);
 }
 export async function connectOura(
-  h: AccountHandle, opts: { fetchImpl?: typeof fetch; assign?: (url: string) => void; returnTo?: string; spo2?: boolean } = {},
+  h: AccountHandle, opts: { fetchImpl?: typeof fetch; assign?: (url: string) => void; returnTo?: string; spo2?: boolean; workout?: boolean } = {},
 ): Promise<void> {
-  const res = await postJson(h, "/api/health/oura/start", opts.returnTo || opts.spo2
-    ? { returnTo: opts.returnTo, spo2: opts.spo2 } : undefined, opts.fetchImpl);
+  const res = await postJson(h, "/api/health/oura/start", opts.returnTo || opts.spo2 || opts.workout
+    ? { returnTo: opts.returnTo, spo2: opts.spo2, workout: opts.workout } : undefined, opts.fetchImpl);
   const { url } = await accountJson<{ url: string }>(h, res);
   assertCurrent(h);
   (opts.assign ?? ((to: string) => window.location.assign(to)))(url);

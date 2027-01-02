@@ -33,6 +33,9 @@ describe("oura/start and source-token routes", () => {
     expect(optedIn.get("scope")).toBe("daily spo2");
     expect(optedIn.get("state")).toMatch(/\.spo2$/);
     expect((await startPost({ spo2: "false" })).status).toBe(400);
+    expect((await scope({ workout: true })).get("scope")).toBe("daily workout");
+    expect((await scope({ workout: true, spo2: true })).get("scope")).toBe("daily spo2 workout");
+    expect((await startPost({ workout: "true" })).status).toBe(400);
   });
   it("exposes no GET, omits PKCE, fails closed without env, and binds only safe returnTo", async () => {
     expect((startRoute as Record<string, unknown>).GET).toBeUndefined();

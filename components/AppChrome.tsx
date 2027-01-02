@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { useCapabilities } from "@/components/CapabilitiesProvider";
 import TabBar from "@/components/TabBar";
 import { noteScreen } from "@/lib/feedback-client";
 import "@/components/shared-modules";
@@ -12,6 +13,16 @@ export const isPrimaryRoute = (pathname: string): boolean =>
 
 export default function AppChrome() {
   const pathname = usePathname();
+  const oura = useCapabilities().device?.ouraConfigured;
   useEffect(() => { noteScreen(pathname); }, [pathname]);
+  useEffect(() => {
+    if (!oura || !["/", "/train", "/body"].includes(pathname)) return;
+    let live = true;
+    let off: (() => void) | undefined;
+    void import("@/lib/oura/visit").then(({ watchOuraVisits }) => {
+      if (live) off = watchOuraVisits();
+    }).catch(() => { /* The shell stays usable offline. */ });
+    return () => { live = false; off?.(); };
+  }, [pathname, oura]);
   return isPrimaryRoute(pathname) ? <TabBar /> : null;
 }

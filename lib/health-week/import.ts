@@ -1,5 +1,5 @@
-import { emptyDay } from "@/lib/health/daily";
-import type { DailyHealthRow } from "@/lib/health/contract";
+export { combineNights } from "@/lib/health/combine-nights";
+import { ringJson } from "./ring-json";
 import { csvNight } from "./ring-csv";
 import { type Snapshot, type Night, nightSchema, snapshotSchema } from "./schema";
 
@@ -40,14 +40,27 @@ export function withNights(current: Snapshot, nights: Night[], today: string): S
 }
 
 export function importText(raw: string, current: Snapshot, today: string, fileName = ""): Snapshot {
-  if (raw.length > 2000000) throw new Error("Size");
+  return importPreview(raw,current,today,fileName).data;
+}
+
+export function importPreview(raw: string, current: Snapshot, today: string, fileName = "") {
+  if (raw.length > 16000000) throw new Error("Size");
   const text = raw.trim();
-  if (text.startsWith("{")) {
-    if (raw.length > 350000) throw new Error("Size");
-    const data = snapshotSchema.parse(JSON.parse(text));
-    if (data.nights.some(n=>n.date>today)) throw new Error("Future night");
-    return data;
+  if (text.startsWith("{") || text.startsWith("[")) {
+    const value = JSON.parse(text);
+    if (!Array.isArray(value) && Object.hasOwn(value,"version") && Object.hasOwn(value,"nights")) {
+      if(raw.length>350000)throw new Error("Size");
+      const data = snapshotSchema.parse(value);
+      if (data.nights.some(n=>n.date>today)) throw new Error("Future night");
+      return {data,full:true};
+    }
+    return {data:withNights(current,ringJson(value,fileName,today),today),full:false};
   }
+  if (raw.length > 2000000) throw new Error("Size");
+  return {data:importCsv(text,current,today,fileName),full:false};
+}
+
+function importCsv(text: string, current: Snapshot, today: string, fileName: string) {
   const [header,...rows] = text.split(/\r?\n/).filter(line=>line.trim());
   const separator = header.includes(";") ? ";" : ",";
   const keys = csv(header,separator).map(k=>k.toLowerCase().replaceAll("_"," ").replace(/\s+/g," "));
@@ -65,23 +78,13 @@ export function importText(raw: string, current: Snapshot, today: string, fileNa
     const records = entries.map(r=>({title:r.title,finding:r.finding,date:r.date,source:r.source,status:"unverified" as const}));
     return snapshotSchema.parse({...current,records:[...new Map([...records,...current.records].map(r=>[JSON.stringify([r.title,r.source,r.date,r.finding]),r])).values()]});
   }
-  return withNights(current, entries.map(csvNight).filter(n=>n!==null),today);
-}
-
-const provider = (source: Night["source"]) => source === "oura_sync" ? "oura" : source;
-
-export function combineNights(rows:DailyHealthRow[],nights:Night[]):DailyHealthRow[] {
-  const result = new Map(rows.map(row=>[row.local_date,row]));
-  for (const n of nights) {
-    const row = result.get(n.date) ?? emptyDay(n.date);
-    const m = row.morning;
-    // A linked provider can cover one signal without covering the others.
-    result.set(n.date,{...row,readiness_score:row.readiness_score??n.readiness,
-      steps:row.steps??n.steps??null,active_kcal:row.active_kcal??n.active??null,detail:{...n.detail,...row.detail},morning:{
-      minutes:m?.minutes??n.sleep,hrv:m?.hrv??n.hrv,rhr:m?.rhr??n.pulse,inBed:m?.inBed??n.inBed??null,disputed:m?.disputed??false,
-      hrvSource:m?.hrv!=null?m.hrvSource:provider(n.hrvSource??n.source),rhrSource:m?.rhr!=null?m.rhrSource:provider(n.pulseSource??n.source),
-      sleepSource:m?.minutes!=null?m.sleepSource:provider(n.sleepSource??n.source),
-    }});
+  if (keys.includes("start datetime") && keys.includes("end datetime")) {
+    const data = entries.map(row => ({
+      day:row.day || row.date, id:row.id || undefined, start_datetime:row["start datetime"], end_datetime:row["end datetime"],
+      calories:row.calories ? Number(row.calories.replace(",", ".")) : undefined,
+    }));
+    const workouts = ringJson(data, "workout.json", today).map(n => ({...n,source:"oura_csv" as const}));
+    return withNights(current, workouts, today);
   }
-  return [...result.values()].sort((a,b)=>a.local_date.localeCompare(b.local_date));
+  return withNights(current, entries.map(csvNight).filter(n=>n!==null),today);
 }

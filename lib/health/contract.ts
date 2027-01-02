@@ -89,11 +89,8 @@ export type DailyHealthRow = {
   sleeps?: DailySleep[];
   /** Opt-in, wake-day summary. No manual sleep notes, device IDs or bed/wake timestamps. */
   morning?: RecoveryMorning;
-  /** Optional supplementary measurements from a reviewed import. */
-  detail?: {
-    deep?: number; rem?: number; light?: number; awake?: number; efficiency?: number;
-    sleepScore?: number; activityScore?: number; tempDelta?: number; spo2?: number; respiratoryRate?: number;
-  };
+  /** Supplementary measurements on the wake or activity date. */
+  detail?: import("./ring-signals").RingDetail;
 };
 type RingSleep = { hrv: number | null; rhr: number | null; inBed: number | null };
 export type DailySleep = { minutes: number; start: string; end: string; kind: string; ring?: RingSleep };

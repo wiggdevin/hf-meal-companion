@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import WeighInField from "@/components/coach/attachments/WeighInField";
 import HealthMetricCard, { MetricReading, type Metric } from "@/components/HealthMetricCard";
 import { Button, EmptyState } from "@/components/ui";
@@ -26,6 +27,7 @@ import LiquidBody from "@/components/body/LiquidBody";
 import { hoursText } from "@/components/body/SleepRecoveryCard";
 import { springScrollTo } from "@/lib/dom/spring-scroll";
 
+const Signals = dynamic(() => import("@/components/health-week/Signals"));
 export { lastSeen };
 export const kgToLb = (kg: number): number => kilogramsToPounds(kg);
 export const daysWithData = (points: (number | null)[]): number => points.filter((p) => p !== null).length;
@@ -61,11 +63,11 @@ export function bodyMetricSeries(days: readonly DailyHealthRow[], weightUnit: We
   return [
     s("Weight", days.map((d) => d.body_mass_kg === null ? null : Math.round((weightUnit === "lb" ? kgToLb(d.body_mass_kg) : d.body_mass_kg) * 10) / 10),
       SERIES.weight, weightUnit, (v) => v === null ? "—" : formatWeight(weightUnit === "lb" ? lbToKg(v) : v, weightUnit), { round: round1 }),
-    s("Sleep", days.map((d) => d.sleep_minutes), SERIES.sleep, "min", (v) => (v === null ? "—" : sleepText(v)), { say: hoursText }),
+    s("Sleep", days.map((d) => d.morning?.minutes ?? d.sleep_minutes), SERIES.sleep, "min", (v) => (v === null ? "—" : sleepText(v)), { say: hoursText }),
     s("Steps", days.map((d) => d.steps), SERIES.steps, "steps"),
     s("Device active energy estimate", days.map((d) => d.active_kcal), SERIES.energy, "kcal"),
-    s("Resting heart rate", days.map((d) => d.resting_heart_rate ?? null), NEUTRAL, "bpm"),
-    s("HRV", days.map((d) => d.hrv_sdnn ?? null), NEUTRAL, "ms"),
+    s("Resting heart rate", days.map((d) => d.morning ? d.morning.rhr : d.resting_heart_rate ?? null), NEUTRAL, "bpm"),
+    s("HRV", days.map((d) => d.morning ? d.morning.hrv : d.hrv_sdnn ?? null), NEUTRAL, "ms"),
     s("Readiness", days.map((d) => d.readiness_score ?? null), NEUTRAL, "score"),
   ];
 }
@@ -91,6 +93,8 @@ export default function BodyDashboard({
   const series = bodyMetricSeries(days, weightUnit), [weight, ...others] = series;
   const empty = series.every((s) => !daysWithData(s.points)), change = changeText(weight, dates, shown, weightUnit);
   // With a source, or with anything in the days before, an empty week is not the whole story.
+  const hasRecovery = !offline && response.days.some(d => d.morning?.minutes != null || d.morning?.hrv != null ||
+    d.morning?.rhr != null || d.readiness_score != null || Object.keys(d.detail ?? {}).length > 0);
   const ranged = !empty || range !== "week" || response.sources.length > 0 || bodyMetricSeries(response.days).some((s) => daysWithData(s.points) > 0);
   const panelId = useId(), noticeId = useId();
   const [weighing, setWeighing] = useState(false), [draft, setDraft] = useState({ unit: weightUnit, text: "" });
@@ -104,6 +108,7 @@ export default function BodyDashboard({
     <div className="flex flex-col gap-4">
       {profileFailed && <ProfileReadAlert onRetry={onRetryProfile} pad />}
       {offline && fetchedAt && <p className={`px-1 ${MUTED}`}>Offline — last synced {lastSeen(fetchedAt)}.</p>}
+      {hasRecovery && <CardFrame as="section" size="md"><Signals days={response.days} today={to} /></CardFrame>}
       {ranged && <div className="flex flex-col gap-2">
         <Segmented label="Range" panel={panelId} value={range} onChange={choose} options={RANGES} />
         <p role="status" className={`m-0 px-1 ${MUTED}`}>{reading === "loading" ? `Loading the ${RANGE_SPAN[range]}…`
@@ -115,7 +120,7 @@ export default function BodyDashboard({
         {/* The entry keeps its place when the first weight turns the empty state into cards: its Undo is still open then. */}
         <div onKeyDown={(e) => { if (e.key === "Escape" && weighing) { e.preventDefault(); closeWeighIn(); } }}>
           {empty ? (
-            <EmptyState title={ranged ? `No health data in the ${RANGE_SPAN[shown]}` : "No health data yet"}
+            <EmptyState title={hasRecovery ? "No chart readings yet" : ranged ? `No health data in the ${RANGE_SPAN[shown]}` : "No health data yet"}
               body={ranged ? "Choose another range, connect a source, or log a weight." : "Connect a source, or log a weight, and the last seven days appear here."}
               action={<div className="flex flex-wrap justify-center gap-2">{logWeight}<Button onClick={onOpenSources}>Connect health sources</Button></div>} />
           ) : <CardFrame as="section" tone="ink" size="lg" aria-label="Weight">
@@ -150,7 +155,7 @@ export default function BodyDashboard({
           : <TdeeLines estimate={estimate} profile={profile} days={response.days} />}
       </CardFrame>
       <CardFrame as="section" size="md" title="Sources">
-        {!response.sources.length && <p className={`m-0 ${MUTED}`}>No source yet. Connect your phone in Settings.</p>}
+        {!response.sources.length && <p className={`m-0 ${MUTED}`}>No devices linked. You can also import readings in your private routine.</p>}
         {response.sources.map((src) => <div key={src.id} className="flex items-center justify-between gap-3">
           <span className="text-caption font-normal text-graphite">{src.device_label ?? src.kind}</span>
           <span className={MUTED}>{src.revoked ? "revoked" : `last received ${lastSeen(src.last_received_at)}`}</span>
