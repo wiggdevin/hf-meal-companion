@@ -53,14 +53,14 @@ describe("the program builder and sheet", () => {
 
 describe("the Train page", () => {
   it("has the keyboard on the week after a program from the card was added and the sheet is closed", async () => {
-    await openTrain(); await press("Change days");
+    await openTrain(); await press("Days and equipment");
     const start = within(screen.getByRole("dialog", { hidden: true })).getByRole("button", { name: "Start this program" });
     start.focus(); await act(async () => { fireEvent.click(start); }); await button("Undo change");
     await press("Done"); await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(document.activeElement?.isConnected).toBe(true);
   });
   it("moves the keyboard on when the week card with it changes to finished", async () => {
-    await openTrain(); await press("Change days");
+    await openTrain(); await press("Days and equipment");
     const start = within(screen.getByRole("dialog", { hidden: true })).getByRole("button", { name: "Start this program" });
     start.focus(); await act(async () => { fireEvent.click(start); }); await button("Undo change"); await press("Done");
     const change = await button("Change"); change.focus();
@@ -69,7 +69,7 @@ describe("the Train page", () => {
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
   });
   it("leaves the keyboard on the button when the sheet is closed with nothing saved", async () => {
-    await openTrain(); const change = await button("Change days"); await press("Change days");
+    await openTrain(); const change = await button("Days and equipment"); await press("Days and equipment");
     await press("Close"); await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
     expect(document.activeElement).toBe(change);
   });

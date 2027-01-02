@@ -30,7 +30,8 @@ export function readTrainingPlan(account: AccountHandle, today: string): Trainin
       const own = readEndurancePlan(account, sport), sessions = own?.sessions.filter((s) => dates.includes(s.date)) ?? [];
       return own && sessions.length ? [{ sport, start: own.start, pace: own.paceSecondsPerKm, days: sessions.map((s) => ({ date: s.date, workout: enduranceName({ kind: s.kind, easier: false }, sport), ...(s.easier ? { easier: true } : {}) })) }] : [];
     });
-    const plan = trainingPlanSchema.safeParse({ ...(runs ? { program: { name: program.name, week: activeProgramProgress(program, today).week, weeks: program.weeks } } : {}), ...(covers ? { covers } : {}), ...(program && !programOver(program, today) ? { equipment: program.equipment } : {}), days: planned.map((p) => ({ date: p.date, workout: p.workout.name, ...(p.date >= today ? ownList(p.workout) : {}) })), workouts: [...each.values()], ...(beside.length ? { runs: beside } : {}) }).data;
+    // Equipment that the coach does not know yet is left out, and does not cost it the plan.
+    const plan = trainingPlanSchema.safeParse({ ...(runs ? { program: { name: program.name, week: activeProgramProgress(program, today).week, weeks: program.weeks } } : {}), ...(covers ? { covers } : {}), ...(program && !programOver(program, today) ? { equipment: trainingPlanSchema.shape.equipment.safeParse(program.equipment).data } : {}), days: planned.map((p) => ({ date: p.date, workout: p.workout.name, ...(p.date >= today ? ownList(p.workout) : {}) })), workouts: [...each.values()], ...(beside.length ? { runs: beside } : {}) }).data;
     return plan && JSON.stringify(plan).length <= PLAN_MAX_CHARS ? plan : undefined;
   } catch { return undefined; }
 }

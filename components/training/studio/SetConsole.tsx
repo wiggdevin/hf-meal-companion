@@ -8,10 +8,10 @@ import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import type { SetDraft } from "@/lib/training/device-prefs";
 import { clockText, parseFigure, sideText } from "@/lib/training/figures";
-import { isBodyweightMove, isOneSided } from "@/lib/training/movement-guide";
-import { LOAD_STEP } from "@/lib/training/progression";
-import { MAX_LOAD } from "@/lib/training/shared";
 import { focusAfter } from "../place";
+import { isBodyweightMove, isOneSided } from "@/lib/training/movement-guide";
+import { MAX_LOAD } from "@/lib/training/shared";
+import { loadStep } from "@/lib/training/strength-program";
 import { BUSY, checkDraft, ChipGroup, LOAD_LABEL, SetKind } from "../sets";
 import { AlertLine } from "../ui";
 
@@ -75,7 +75,7 @@ export default function SetConsole({ ref, draft, hold, extra, number, rest, past
       {bare ? <div className="flex min-w-0 flex-col gap-1"><span className="text-caption text-muted">Bodyweight</span>
         <Button variant="secondary" block className="min-h-17" onClick={(e) => {
           const pressed = e.currentTarget; flushSync(() => setAdded(draft.exercise)); focusAfter(pressed, more.current); }}>Add weight</Button></div>
-        : <Stepper moreRef={more} label={LOAD_LABEL[draft.kind]} unit={draft.unit} value={draft.load} error={errors.load} step={LOAD_STEP[draft.unit]} max={MAX_LOAD}
+        : <Stepper moreRef={more} label={LOAD_LABEL[draft.kind]} unit={draft.unit} value={draft.load} error={errors.load} step={loadStep(draft.exercise)[draft.unit]} max={MAX_LOAD}
           less="Less weight" more="More weight" mode="decimal" onChange={(load) => { setAdded(draft.exercise); onChange({ ...draft, load }); }} />}
       {hold && !draft.reps ? <span className="self-center text-caption text-muted">Complete the set after the hold. No reps needed.</span> : <Stepper label="Reps" value={draft.reps} error={errors.reps} step={1} max={MAX_REPS}
         less="Fewer reps" more="More reps" mode="numeric" onChange={(reps) => onChange({ ...draft, reps })} />}</div>

@@ -36,8 +36,9 @@ function oneFigure(sets: readonly PriorSet[]): { load: number; unit: WeightUnit 
     ? { load, unit, bodyweight, reps: Math.min(...sets.map((s) => s.reps!)) } : null;
 }
 
-/** What to try next, or null whenever the record does not clearly support it. A set with both sides together counts for each of them. */
-export function progressionHint(prior: PriorPerformance, guide: DayGuide | undefined): ProgressionHint | null {
+/** What to try next, or null whenever the record does not clearly support it. A set with both sides together counts for each of them.
+ *  `step` is how much one more weight adds. */
+export function progressionHint(prior: PriorPerformance, guide: DayGuide | undefined, step = LOAD_STEP): ProgressionHint | null {
   const range = repRange(guide);
   if (guide?.mode !== "lift" || !range || prior.sets.some((s) => s.rpe !== null && s.rpe > MAX_EFFORT)) return null;
   // Imported targets require a second session and recovery data, which the one-session view lacks.
@@ -50,6 +51,6 @@ export function progressionHint(prior: PriorPerformance, guide: DayGuide | undef
     ...(left.load === right.load ? {} : { side: left.load < right.load ? "left" as const : "right" as const }) };
   if (reps < range.high) return bodyweight ? { ...hint, reps: reps + 1, why: "reps" } : null;
   if (unit === null) return { ...hint, reps: range.low, why: "harder" };
-  const next = load < 0 ? Math.min(0, load + LOAD_STEP[unit]) : load + LOAD_STEP[unit];
+  const next = load < 0 ? Math.min(0, load + step[unit]) : load + step[unit];
   return next > MAX_LOAD ? null : { ...hint, load: next || null, reps: range.low };
 }

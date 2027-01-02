@@ -4,6 +4,7 @@ import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
 import { loadStore } from "@/lib/store";
+import { readActiveProgram } from "@/lib/training/active-program";
 import { readEasierSession, keepEasierSession, readPlanDate, keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberNoSides, rememberTrainingPrefs,
   type EasierSession, type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
 import { easierDraft, easierGuide, extendRest, extraRest, type RestChange } from "@/lib/training/fatigue";
@@ -262,7 +263,7 @@ export default function LiveLift({ store: base, session, planned, limit, cue = n
     {!draft.exercise ? <>
       <div className={session.rest ? "lift-stage lift-stage-short" : undefined}>{restPanel}</div>
       {restOfWorkout}
-      <ExercisePicker ref={fields} first={groups.length === 0} onChoose={go} />
+      <ExercisePicker ref={fields} first={groups.length === 0} equipment={readActiveProgram(h)?.equipment} onChoose={go} />
       {refusal && <AlertLine text={refusal.message} />}</>
       : <>
         <MovementStage exercise={draft.exercise} setNumber={num} side={draft.side} guide={guide} steps={steps} past={past}

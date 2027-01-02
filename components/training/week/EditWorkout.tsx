@@ -95,7 +95,7 @@ function Editor({ c, slot, rows, change, move }: Pick<Props, "c" | "rows"> & {
             : <Aside>The library has no other one like this. Remove it and add one you know.</Aside>}
           {exercises.length > 1 && <Button className="self-start" aria-label={`Remove ${name}`} onClick={() => edit(i, { remove: m.exercise })}>Remove</Button>}</LiftRow>;
       })}</ul>
-      {adding ? <><ExercisePicker ref={picker} title="Add an exercise" from={others(Object.values(library).flat())} onChoose={(x) => change(slot, every, { add: x }, () => { at.current = exercises.length; setAdding(false); })} />
+      {adding ? <><ExercisePicker ref={picker} title="Add an exercise" equipment={equipment} from={others(Object.values(library).flat())} onChoose={(x) => change(slot, every, { add: x }, () => { at.current = exercises.length; setAdding(false); })} />
         <Button variant="ghost" onClick={() => { at.current = null; setAdding(false); }}>Back</Button></>
         : exercises.length < MAX_EXERCISES && <Button ref={add} className="self-start" onClick={() => setAdding(true)}>Add an exercise</Button>}</>}
     <Disclosure title="Move to another day" variant="row" divider defaultOpen={over} keepMounted={false}><Days c={c} slot={slot} every={every} onMove={(to) => move(slot, every, to)} /></Disclosure></div>;
