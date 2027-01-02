@@ -35,6 +35,8 @@ type PartPools = ReadonlyMap<Part, PartPool>;
 export const OPEN_ANCHOR_LIMIT = 24;
 export const SMALL_SNACK_KCAL = 350;
 export const FIT_FIRST = 10; // Exceeds max plate score (~e^0.8) so fitting plates always outrank misses in open mode.
+/** A plate's score without that bonus: how good it is as a meal. */
+export const ownScore = (p: Pick<Plate, "score">) => (p.score > FIT_FIRST ? p.score - FIT_FIRST : p.score);
 const SIDES_PER_PART: Record<Part, number> = { anchor: 1, starch: 2, fruit: 2, veg: 2, fat: 1, protein: 1 };
 /** A short list of own foods has few plates, so it weighs a third vegetable: three savoury meals then get three of them. */
 const OWN_VEG = 3;
