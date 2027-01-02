@@ -2,13 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentAccountKey, useAccountKey } from "@/components/Onboarding/v2/account-key";
-import { accountHandle } from "@/lib/device/account";
-import { loadConstraints } from "@/lib/constraints-client";
-import { fetchProfileInstances } from "@/lib/profile/instances-client";
-import { RATE_HOLDS, targetEligibility, type TargetEligibility } from "@/lib/profile/rate-eligibility";
+import { RATE_HOLDS, type TargetEligibility } from "@/lib/profile/rate-eligibility";
+import { defaultReads, readStoredEligibility, type StoredEligibilityReads } from "@/lib/profile/stored-eligibility";
 
-type StoredEligibilityReads = { constraints: typeof loadConstraints; instances: typeof fetchProfileInstances };
-const defaultReads: StoredEligibilityReads = { constraints: loadConstraints, instances: fetchProfileInstances };
+export { readStoredEligibility };
 
 export const serverHeldEligibility = (eligibility: TargetEligibility, serverHeld: boolean): TargetEligibility =>
   serverHeld && eligibility.holds.length === 0 ? { ...eligibility, holds: ["clinician_diet"] } : eligibility;
@@ -19,14 +16,6 @@ export function mergeEligibility(...parts: readonly (TargetEligibility | null | 
     holds: RATE_HOLDS.filter((hold) => present.some((p) => p.holds.includes(hold))),
     minor: present.some((p) => p.minor),
   };
-}
-
-export async function readStoredEligibility(reads: StoredEligibilityReads = defaultReads): Promise<TargetEligibility | null> {
-  const h = accountHandle();
-  try {
-    const [constraints, instances] = await Promise.all([reads.constraints({ account: h }), reads.instances(h)]);
-    return !constraints ? null : targetEligibility({ conditions: constraints.profile.conditions, profiles: instances.instances.map((i) => ({ profileId: i.profileId, source: i.source })) });
-  } catch { return null; }
 }
 
 type StoredEligibilityState = {
