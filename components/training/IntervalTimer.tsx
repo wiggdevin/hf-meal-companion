@@ -77,6 +77,7 @@ export default function IntervalTimer({
   };
   const press = ({ currentTarget }: MouseEvent, run: () => void) => swap(currentTarget, run);
   const progress = state && state.phaseSeconds > 0 ? Math.max(0, Math.min(1, left / state.phaseSeconds)) : 0;
+  const oneHold = holdOnly && totalRounds === 1 && restSeconds === 0;
   const label = state ? (holdOnly && state.phase === "work" ? "HOLD" : PHASE_LABEL[state.phase]) : over ? "DONE" : "READY";
   return <CardFrame size="sm" tone="ink">
     <p role="status" className="sr-only">{announcement}</p>
@@ -84,10 +85,10 @@ export default function IntervalTimer({
       <TimerRing progress={progress}><span className="train-mono-meta">{label}</span>
         <p role="timer" aria-label="Interval time left" className="numeral m-0 text-numeral-md">
           {clockText(state ? left : workSeconds)}</p>
-        <span className="text-tiny text-muted">{state ? `Round ${state.round} of ${state.totalRounds}` : `${totalRounds} rounds`}</span>
+        <span className="text-tiny text-muted">{oneHold ? "Hold" : state ? `Round ${state.round} of ${state.totalRounds}` : `${totalRounds} rounds`}</span>
       </TimerRing>
       <div ref={controls} className="flex min-w-0 flex-1 flex-col gap-2">
-        <Aside>{holdOnly ? `${workSeconds} s hold · ${restSeconds} s transition` : `${workSeconds} s work · ${restSeconds} s rest`}</Aside>
+        <Aside>{oneHold ? `${workSeconds} s hold` : holdOnly ? `${workSeconds} s hold · ${restSeconds} s transition` : `${workSeconds} s work · ${restSeconds} s rest`}</Aside>
         <BtnRow>{!state ? <Button ref={starter} variant="primary" size="sm" onClick={start}>
           {includeReady ? "Start (5 s ready)" : "Start interval"}</Button> : <>
           <Button variant="secondary" size="sm" onClick={togglePause}>{paused ? "Resume timer" : "Pause timer"}</Button>

@@ -1,5 +1,5 @@
 "use client";
-// Data hook for /body: TDEE-window daily health, nightly estimate, proposals, and body profile.
+// Data hook for /body: Recovery and daily health, nightly estimate, proposals, and body profile.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { accountHandle, currentAccountOrNull } from "@/lib/device/account";
 import { useBodyProfile, type BodyProfileRead } from "@/lib/body-profile-client";
@@ -19,7 +19,7 @@ export function isoDate(offsetDays: number, now: Date = new Date()): string {
   d.setDate(d.getDate() + offsetDays);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-const windowRange = (now: Date = new Date()) => ({ from: isoDate(-(TDEE_WINDOW_DAYS - 1), now), to: isoDate(0, now) });
+const windowRange = (now: Date = new Date()) => ({ from: isoDate(-Math.max(28, TDEE_WINDOW_DAYS - 1), now), to: isoDate(0, now) });
 
 type DailyResult = Awaited<ReturnType<typeof fetchDaily>> | null;
 export type EstimateStatus = "loading" | "ready" | "error";
@@ -43,7 +43,7 @@ export function useBodyDashboard(today?: string): BodyDashboardData {
   const reload = useCallback(async () => {
     const read = ++dailyRead.current;
     const { from, to } = windowRange();
-    const next = await fetchDaily(accountHandle(), from, to);
+    const next = await fetchDaily(accountHandle(), from, to, { body: true });
     if (read === dailyRead.current) setDaily(next);
   }, []);
 
@@ -57,7 +57,7 @@ export function useBodyDashboard(today?: string): BodyDashboardData {
       busy = true;
       const mine = ++dailyRead.current;
       const { from, to } = windowRange();
-      void fetchDaily(h, from, to)
+      void fetchDaily(h, from, to, { body: true })
         .then((next) => { if (live && mine === dailyRead.current) setDaily(next); }, () => {})
         .finally(() => { busy = false; if (live && again) { again = false; read(); } });
     };

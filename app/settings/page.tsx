@@ -88,6 +88,7 @@ export default function SettingsPage() {
       <SettingsRow {...row("coach-memory")} title={COACH_MEMORY_COPY.title} summary={COACH_MEMORY_COPY.row}><CoachMemorySection /></SettingsRow>
       <SettingsRow {...row("health")} title="Connections" summary={connectionsLine(daily)}>
         <HealthConnectionsSection daily={daily} onManage={() => state.setBodySheetOpen(true)} />
+        <ActionRow label="My routine" detail="Private results, recovery, training and shopping" href="/routine" />
         <AiConnectorsSection />
       </SettingsRow>
       <SettingsRow {...row("account")} title="Account" summary={accountLine(sync.state)}>

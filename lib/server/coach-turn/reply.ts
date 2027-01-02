@@ -3,9 +3,9 @@
  * next-best-action chip, what the coach learned, and fallback telemetry.
  */
 import { claimsListMark, withoutListMarkMirrors } from "@/lib/coach/list-mark-confirmation";
-import { claimsAction, type CoachAction } from "@/lib/coach/actions";
+import { actionSpecFor, claimsAction, type CoachAction } from "@/lib/coach/actions";
 import { withoutRename } from "@/lib/coach/actions/change-shopping-list";
-import { waitingText } from "@/lib/coach/actions/confirm";
+import { proposalTitle, waitingText } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
@@ -151,7 +151,9 @@ export async function modelReply(
 
   if (clarifying) {
     text = !actions.length ? actionClarifications.join(" ")
-      : [`I have ${othersReady(actions)} ready.`, ...actionClarifications].join(" ");
+      : actions.some((a) => a.kind === "routine_change" || a.reviewWithRoutine)
+        ? [...actionClarifications, proposedSummary(actions)].join(" ")
+        : [`I have ${othersReady(actions)} ready.`, ...actionClarifications].join(" ");
     scanText = null;
   }
   if (groundingLate) { text = OUT_OF_TIME_GROUNDING; draft = null; composed = []; blocks = []; scanText = null; }
@@ -181,7 +183,7 @@ export async function modelReply(
   const checked = await checkReplyLive({ text, adviceText, logItems, logNotices: logPolicyNotices, planReads, named, draft, actions, evidence, profile }, scan);
   const { draftChecks, textChecks } = checked;
   let { suggestions, content } = checked;
-  const { marks, said: marked, others, rest, undone: notDone, left, withLogs } = keptMarks(groundingLate ? [] : state.actions, checked, { question: turn.question, today: turn.clock.date });
+  const { marks, said: marked, others, rest, undone: notDone, left, withLogs } = keptMarks(groundingLate ? [] : state.actions, checked, { question: turn.question, today: turn.clock.date, log: env.context?.day.entries });
   logFallback(state, claimWithoutAction, checked.replaced);
   draft = checked.draft; actions = checked.actions;
   if (checked.replaced && !groundingLate) {
@@ -333,6 +335,13 @@ export async function modelReply(
   };
 }
 
+function proposedSummary(actions: readonly CoachAction[]): string {
+  const titles = actions.map((a) => {
+    const spec = actionSpecFor(a.kind);
+    return proposalTitle(a) ?? spec?.card.pending?.(a) ?? spec?.card.title(a) ?? "Updated your plan";
+  });
+  return `${titles.length === 1 ? "Proposed change" : "Proposed changes"}: ${titles.join("; ")}.`;
+}
 function othersReady(actions: readonly CoachAction[]): string {
   const week = actions.length === 1 && actions[0].kind === "plan_meals" ? actions[0].meals.length : 0, count = week || actions.length, one = week ? "meal" : "item";
   return count === 1 ? `the other ${one}` : `${count} other ${one}s`;

@@ -8,6 +8,8 @@ export const MACRO_NUTRIENT_CODES = { protein: "protein", carbs: "carbohydrate",
 export type Food = {
   id: string; name: string; role: FoodRole; unit: FoodUnit; perUnit: { protein: number; carbs: number; fat: number };
   kcalPerUnit?: number; nutritionUnknown?: boolean; unmeasured?: readonly MacroKey[];
+  /** It has a label, a brand or ingredients of its own, so it stands for one product (`lib/foods/same-food.ts`). */
+  ownLabel?: true;
   status: FoodStatus; note?: string; noCook?: boolean; updatedAt: string; catalogFoodId?: number;
 };
 export type Picks = { protein: Food | null; carb: Food | null; fat: Food | null };

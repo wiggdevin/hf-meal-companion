@@ -51,6 +51,7 @@
   "reminders": { "ops": ["select"], "owner": "user_id", "seed": "reminders" },
   "training_sessions": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_sessions" },
   "training_routines": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_routines" },
+  "health_routines": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "health_routines" },
   "training_plans": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_plans" },
   "training_import_links": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "training_import_links" },
   "training_import_link_requests": { "ops": ["select", "insert"], "owner": "user_id", "seed": "training_import_link_requests" },

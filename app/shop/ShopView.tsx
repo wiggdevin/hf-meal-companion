@@ -86,6 +86,7 @@ export default function ShopView({ kroger = false, receipts = "off" }: { kroger?
         e.currentTarget.closest(".shop-header-more")?.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus({ preventScroll: true });
         onClick(); show(id);
       }}>{label}</button>)}
+      {onClick && <Link href="/routine#groceries" onClick={onClick}>Quick meals & store reminders</Link>}
       {FOOD_LINKS.map(([href, label]) => <Link key={href} href={href} onClick={onClick}>{label}</Link>)}
     </nav>
   );
