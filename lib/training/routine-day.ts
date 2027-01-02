@@ -86,6 +86,7 @@ function limitedGuide(guide: DayGuide | undefined, limit?: RecoveryLimit): DayGu
   if (!guide || !limit || (limit.mode === "usual" && limit.recovery !== "ease")) return guide;
   if (limit.mode === "rest") return;
   const count = (n: number) => adjustedSets(n, limit.mode, limit.recovery);
+  if (guide.mode === "distance") return guide;
   if (guide.mode === "interval") return { ...guide, rounds: count(guide.rounds) };
   const reps = repRange(guide)?.low;
   return { ...guide, sets: count(guide.sets), reps: reps ? String(reps) : guide.reps,
@@ -96,6 +97,7 @@ export function liveGuide(guide: DayGuide | undefined, cue: RoutineCue | null, l
   if (cue.mode === "rest") return undefined;
   const base = cue.guide ?? guide;
   if (!base || !cue.targets.length) return guide;
+  if (base.mode === "distance") return base;
   if (base.mode === "interval") return { ...base, rounds: Math.min(base.rounds, ...cue.targets.map(t => t.plan.count)) };
   return { ...base, targets: cue.targets.map(({goal, plan}) => ({
     ...goal, sets: plan.count, high: cue.lowOnly ? goal.low : goal.high,

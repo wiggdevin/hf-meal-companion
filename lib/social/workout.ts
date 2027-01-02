@@ -12,11 +12,11 @@ export type SharedWorkout = {
 
 export const workoutOfRoutine = ({ name, exercises }: SharedDay): SharedWorkout => ({ name, days: [{ name, exercises: [...exercises] }] });
 /** The days as they stand in the program. The weekdays, the start, what was moved or changed for one date and how experienced its owner is
- *  stay with its owner. */
-export const workoutOfProgram = ({ name, templateId, equipment, minutesPerSession: m, days }: ProgramDoc): SharedWorkout => ({
+ *  stay with its owner. A race plan is made from what its owner runs now, for one date, so it is null. */
+export const workoutOfProgram = ({ name, templateId, equipment, minutesPerSession: m, days }: ProgramDoc): SharedWorkout | null => templateId === "race" ? null : {
   name, days: days.map((d) => ({ name: d.name, exercises: [...d.exercises] })),
   program: { templateId, equipment, minutes: m === 25 || m === 45 ? m : 35 },
-});
+};
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const NEEDS: Record<Equipment, string> = { gym: "Gym", dumbbells: "Dumbbells", bodyweight: "No equipment" };

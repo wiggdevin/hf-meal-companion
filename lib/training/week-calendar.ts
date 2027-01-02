@@ -40,8 +40,8 @@ export const countsToday = (c: Calendar, { date, title, kind }: Pick<DayCard, "d
 /** What training there is on a date, for the food around it: the first workout that is still open, and what was done. One that was done on another
  *  day is not asked for again. */
 export function workoutOf(c: Calendar, date: string): TodaysWorkout {
-  const plans = plansOn(c, date), open = plans.find((p) => !p.done), done = c.trained.filter((s) => s.date === date), plan = open ?? plans.find((p) => p.done?.date === date);
-  return { planned: plan ? { name: plan.name, kind: plan.kind, minutes: plan.minutes } : null, done, met: plan ? !open : done.length > 0 };
+  const plans = plansOn(c, date), open = plans.find((p) => !p.done), done = c.trained.filter((s) => s.date === date), plan = open ?? plans.find((p) => p.done?.date === date), guide = plan?.slot?.day.guide;
+  return { planned: plan ? { name: plan.name, kind: plan.kind, minutes: plan.minutes, ...(guide?.mode === "distance" && guide.metres ? { metres: guide.metres } : {}) } : null, done, met: plan ? !open : done.length > 0 };
 }
 /** A lift started from a saved routine is called "Program · Day": the day says enough. */
 const nameOf = (s: Trained) => s.name?.split(" · ").at(-1) ?? (s.kind ? kindText(s.kind) : "Cardio");
@@ -54,7 +54,8 @@ function markOf(c: Pick<Calendar, "program">, name: string, kind: SessionKind | 
   if (letter) return days.some((d) => d.name !== name && LETTER.exec(d.name)?.[1] === letter) ? name.charAt(0) + letter : letter;
   return at < 0 ? null : String(at + 1);
 }
-export const askText = (g: DayGuide): string => g.mode === "lift" ? g.targets && !g.targetUnit ? "Targets by exercise" : `${g.sets} × ${g.reps.replace("-", "–")}`
+export const askText = (g: DayGuide, unit: DistanceUnit = "km"): string => g.mode === "lift" ? g.targets && !g.targetUnit ? "Targets by exercise" : `${g.sets} × ${g.reps.replace("-", "–")}`
+  : g.mode === "distance" ? distanceText(g.metres, unit)
   : g.holdOnly ? `${g.rounds} × ${g.workSeconds} s holds` : g.workSeconds >= 600 ? "Easy enough to talk" : `${g.rounds} rounds, ${g.workSeconds} s on, ${g.restSeconds} s off`;
 
 /** Rest is a word for a day the program covers. Anywhere else there is no plan to rest from. */
@@ -68,7 +69,7 @@ export function dayCard(c: Calendar, date: string): DayCard {
     const [{ name, kind, minutes, slot }, ...also] = open;
     const state = !past ? (date === c.today ? "now" : "planned") : missedOr(c, date);
     return { date, state, kind, title: name, mark: markOf(c, name, kind), minutes, sets: null, sessionId: null,
-      line: slot && [askText(slot.day.guide), ...(slot.day.kind === "lift" ? [dayStep(c.program!, c.program!.days.find((d) => d.name === slot.day.name)!, slot.week)] : [])].join(". "),
+      line: slot && [askText(slot.day.guide, c.distanceUnit), ...(c.program?.race ? [slot.day.focus] : slot.day.kind === "lift" ? [dayStep(c.program!, c.program!.days.find((d) => d.name === slot.day.name)!, slot.week)] : [])].join(". "),
       note: [also.length > 0 && `Also planned: ${also.map((p) => p.name).join(", ")}`, here.length > 0 && `${here.map(nameOf).join(", ")} done`].filter(Boolean).join(". ") || null,
       moves: slot && kind === "lift" ? slot.day.exercises.map((exercise) => ({ exercise, ...figure(liftPath(c, slot.day.name, exercise,date).find((x) => x.date === date)) })) : [] };
   }
@@ -108,13 +109,13 @@ function lifted(x: LiftedExercise, planned = 0): Pick<WeekLift, "load" | "unit" 
 /** Completed loads are facts. Only a current-day routine cue can supply a new weight. */
 export function liftPath(c: Pick<Calendar, "program" | "slots" | "trained" | "today" | "knownFrom">, dayName: string, exercise: string, onDate?: string): WeekLift[] {
   const key = exerciseKey(exercise), inSession = (s: Trained | null) => s?.lifts?.find((x) => exerciseKey(x.exercise) === key);
-  const slotDay = onDate && c.slots.find(slot => slot.date === onDate)?.day;
-  const same = c.slots.filter(s => slotDay ? s.day.weekday === slotDay.weekday : s.day.name === dayName), path = same.map((slot): WeekLift => {
+  const slotDay = onDate && c.slots.find((slot) => slot.date === onDate)?.day;
+  const same = c.slots.filter((s) => (slotDay ? s.day.weekday === slotDay.weekday : s.day.name === dayName)), path = same.map((slot): WeekLift => {
     const { date, week, day, done } = slot, was = inSession(done);
     const guide = guideForExercise(day.guide, exercise) ?? day.guide;
     const individual = guide.mode === "lift" && guide.targets;
     const base = { week, date, ask: askText(guide), state: slotState(c, slot), step: null, ...(guide.mode === "lift" ? { plan: guide.reps, goal: individual && (!guide.targetUnit || guide.targetUnit === "seconds") ? null : { sets: guide.sets, reps: repRange(guide)?.high ?? 1 } }
-      : { plan: `${guide.workSeconds} s`, goal: null }) };
+      : { plan: guide.mode === "interval" ? `${guide.workSeconds} s` : askText(guide), goal: null }) };
     if (done || date < c.today) return { ...base, ...(was ? lifted(was, base.goal?.sets) : { load: null, unit: null, reps: [], did: done?.lifts ? "Skipped" : null }) };
     return { ...base, ...figure(null), reps: [], did: null };
   });

@@ -10,6 +10,7 @@ import type { ProgramDoc } from "@/lib/training/program-builder";
 import { liveGuide, targetFor, type RoutineCue } from "@/lib/training/routine-day";
 import { plannedOn } from "@/lib/training/schedule";
 import { dayCard, liftPath, nextCard, weekCards, type Calendar, type DayCard } from "@/lib/training/week-calendar";
+import { raceNow, raceSteps } from "@/lib/training/race-plan";
 import { weekSteps } from "@/lib/training/week-plan";
 import { focusAfter } from "../place";
 import { AlertLine, plural } from "../ui";
@@ -61,12 +62,12 @@ export default function TrainWeek({ h, c: source, cue, selected, onSelect, actio
   const warmUp = slot?.day.kind === "run" && chosen.state !== "done" ? slot.day.exercises : [];
   const rows = [...chosen.moves.map((move) => {
     const path = slot?.day.exercises.includes(move.exercise) ? liftPath(c, slot.day.name, move.exercise, selected) : [];
-    const plan = cue && selected===today && chosen.state==="now" ? targetFor(cue, move.exercise)?.plan : null;
-    const weight = plan?.value && plan.unit ? {load:plan.value, unit:plan.unit} : null;
-    return weight ? { move:{...move,...weight}, path:path.map(p=>p.date===today?{...p,...weight}:p) } : { move, path };
+    const plan = cue && selected === today && chosen.state === "now" ? targetFor(cue, move.exercise)?.plan : null;
+    const weight = plan?.value && plan.unit ? { load: plan.value, unit: plan.unit } : null;
+    return weight ? { move: { ...move, ...weight }, path: path.map((p) => (p.date === today ? { ...p, ...weight } : p)) } : { move, path };
   }), ...warmUp.map((exercise) => ({ move: { exercise, load: null, unit: null }, path: [] }))];
-  // A workout of this week that was missed can still move. One of an earlier week has no day left in it.
-  const open = running && slot && !slot.done && slot.date >= thisMonday ? slot : null, [editor, setEditor] = useState<"loading" | "ready" | "missing" | null>(null), [changing, setChanging] = useState<string | null>(null);
+  // A workout of this week that was missed can still move. One of an earlier week has no day left in it, and a race stays as it is.
+  const open = running && slot && !slot.done && slot.date >= thisMonday && slot.date !== running.race?.date ? slot : null, [editor, setEditor] = useState<"loading" | "ready" | "missing" | null>(null), [changing, setChanging] = useState<string | null>(null);
   if (changing !== null && changing !== selected) setChanging(null);
   const editing = changing === selected && open !== null;
   const edit = async () => {
@@ -87,7 +88,7 @@ export default function TrainWeek({ h, c: source, cue, selected, onSelect, actio
       {problem}
       <div hidden={selected !== today} className="flex flex-col gap-3 empty:hidden">{coach}</div>
       <div className="empty:hidden">
-        {open ? <div className="flex items-center justify-between gap-3"><p className="m-0 text-caption text-muted">{warmUp.length > 0 ? "Warm up with these first." : plural(rows.length, "exercise")}</p>
+        {open ? <div className="flex items-center justify-between gap-3"><p className="m-0 text-caption text-muted">{warmUp.length > 0 ? "Warm up with these first." : rows.length > 0 && plural(rows.length, "exercise")}</p>
           <Button variant="ghost" size="sm" aria-expanded={editing} aria-busy={editor === "loading"} onClick={() => { void edit(); }}>{editing ? "Done" : editor === "loading" ? "Opening…" : open.date < today ? "Move workout" : "Change workout"}</Button></div>
           : warmUp.length > 0 && <p className="m-0 text-caption text-muted">Warm up with these first.</p>}
         {editor === "missing" && <AlertLine text="This part is not on your phone yet. Connect once and try again." />}
@@ -97,13 +98,13 @@ export default function TrainWeek({ h, c: source, cue, selected, onSelect, actio
     </section>
     {running && <section aria-label="Your program" className="flex flex-col gap-4">
       <div className="flex items-center gap-3"><div className="flex-1"><h2 className="m-0 text-title font-semibold text-charcoal">{running.name}</h2>
-        <p className="m-0 text-caption text-muted">{`${c.slots.filter((s) => s.done).length} of ${c.slots.length} workouts done`}</p></div><Button variant="ghost" size="sm" onClick={onChange}>Change</Button></div>
+        <p className="m-0 text-caption text-muted">{running.race ? raceNow(running, today) : `${c.slots.filter((s) => s.done).length} of ${c.slots.length} workouts done`}</p></div><Button variant="ghost" size="sm" onClick={onChange}>Change</Button></div>
       <ProgramWeeks cue={cue} c={c} doc={running} selected={selected} onSelect={(date) => goTo(date, true)} /></section>}
   </>;
 }
 /** Every week of the program: what is new in it, and its days. */
 function ProgramWeeks({ c, doc, selected, onSelect, cue }: { cue?: RoutineCue | null; c: Calendar; doc: ProgramDoc; selected: string; onSelect: (date: string) => void }) {
-  const weeks = useMemo(() => weekSteps(doc).map((step) => ({ ...step, days: Array.from({ length: 7 }, (_, n) => adjustedDay(dayCard(c, shiftCalendarDay(doc.schedule.start, (step.week - 1) * 7 + n)), cue)) })), [c, doc, cue]);
+  const weeks = useMemo(() => (doc.race ? raceSteps(doc, c.distanceUnit) : weekSteps(doc)).map((step) => ({ ...step, days: Array.from({ length: 7 }, (_, n) => adjustedDay(dayCard(c, shiftCalendarDay(doc.schedule.start, (step.week - 1) * 7 + n)), cue)) })), [c, doc, cue]);
   return <div><div className="week-names" aria-hidden="true">{weeks[0].days.map((d) => <span key={d.date}>{WEEKDAYS[weekdayIndex(d.date)].slice(0, 3)}</span>)}</div>
     <ol className="program-weeks">{weeks.map(({ week, title, detail, days }) => {
     const now = days.some((d) => d.date === c.today);

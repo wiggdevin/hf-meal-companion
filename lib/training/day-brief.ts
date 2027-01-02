@@ -16,6 +16,8 @@ export const SHORT_NIGHT_MIN = 360;
 const AROUND_MIN = 15;
 /** What the longest run or ride of the week may take. */
 const LONG_MIN = 90;
+/** Room for a kilometre at an easy pace. Only to see what fits before a meal: nobody is told a pace. */
+const KM_MIN = 8;
 /** Past this a meal is a question of logging, not of eating before a session. */
 const LATE_MIN = 120;
 
@@ -41,7 +43,7 @@ export function daySentence(p: {
     if (!meal) return null;
     if (meal.mark) return LOOK_FIRST;
     if (gap < -LATE_MIN) return `${meal.name} was planned for ${at} and isn't logged. ${planned.name} is still open.`;
-    const length = planned.minutes ?? (/\blong\b/i.test(planned.name) ? LONG_MIN : 45); // A run or ride of the plan has a name and no length.
+    const length = planned.minutes ?? (planned.metres ? (planned.metres / 1000) * KM_MIN : /\blong\b/i.test(planned.name) ? LONG_MIN : 45); // A run or ride of the plan has a name and no length.
     return gap >= length + AROUND_MIN ? `There's time for ${planned.name} before ${meal.name} at ${at}.`
       : gap > 0 ? `Eat first: ${meal.name} at ${at}. Then ${planned.name}.` : `Eat first: ${meal.name}. Then ${planned.name}.`;
   }

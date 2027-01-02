@@ -14,6 +14,7 @@ export type MoveResult = { state: "moved"; moved: Omit<PlannedMoves, "after">; r
 
 /** Each plan as: what does it plan for a date, before the `moves` that it holds? `held` is what a move changes, and `after` that once these moves are made. */
 type Plan = { key: MoveReceipt["key"]; id: string; moves: WorkoutMove[]; start: string; end: string; planned: (date: string) => string | null;
+  /** The day of a race, which no workout takes and the race does not leave. */ race?: string;
   held: WorkoutMove[]; after: (moves: WorkoutMove[]) => WorkoutMove[]; put: (held: WorkoutMove[]) => boolean };
 /** A program, or a week planned by name: the moves stand beside its weekdays. */
 function movesBeside(h: AccountHandle, key: string, event: string, { moves = [], ...doc }: { moves?: WorkoutMove[] }): Pick<Plan, "moves" | "held" | "after" | "put"> {
@@ -41,7 +42,7 @@ function planAt(h: AccountHandle, key: MoveReceipt["key"]): Plan | null {
   if (key === PROGRAM_DOC_KEY) {
     const doc = parseProgramDoc(raw);
     return doc && { key, id: planKey(doc), ...movesBeside(h, key, PROGRAM_CHANGED, doc),
-      start: doc.schedule.start, end: shiftCalendarDay(doc.schedule.start, doc.weeks * 7), planned: (date) => plannedDay(doc, date)?.name.trim() ?? null };
+      start: doc.schedule.start, end: shiftCalendarDay(doc.schedule.start, doc.weeks * 7), planned: (date) => plannedDay(doc, date)?.name.trim() ?? null, race: doc.race?.date };
   }
   const doc = parseSchedule(raw), dates = doc && scheduleDates(doc);
   return doc && dates && { key, id: `${doc.start} ${doc.count}`, ...movesBeside(h, key, SCHEDULE_CHANGED, doc),
@@ -57,8 +58,11 @@ function planFor(h: AccountHandle, date: string): Plan | null {
 /** The plan itself keeps its weekdays, so the weeks behind stay as they were. */
 export function moveWorkouts(h: AccountHandle, ask: MoveAsk, today: string): MoveResult {
   const main = planFor(h, ask.moves[0].from), twoPlans = main !== null && ask.moves.some((m) => planFor(h, m.from)?.key !== main.key);
+  if (main?.race && ask.moves.some((m) => m.from === main.race || m.to === main.race)) {
+    return { state: "refused", reason: "The race stays on its day. For another date, make a new race plan." };
+  }
   // The runs and rides stand beside the program, on days of their own. The plan that holds these workouts is the one that they move in.
-  const tried = [main, planAt(h, "run"), planAt(h, "ride")].flatMap((plan) => (plan ? [{ plan, done: planMoves(plan, ask, today) }] : []));
+  const tried = [main, planAt(h, "run"), planAt(h, "ride")].flatMap((plan) => (plan ? [{ plan, done: planMoves({ ...plan, end: plan.race ?? plan.end }, ask, today) }] : []));
   const { plan, done } = tried.find((t) => !("reason" in t.done && (t.done.reason === NO_WORKOUT || t.done.reason === PLAN_CHANGED))) ?? tried[0] ?? {};
   if (!plan || !done) return { state: "refused", reason: NO_WORKOUT };
   if (plan === main && twoPlans) return { state: "refused", reason: "Those days are in two training plans, one after the other. Move the workouts of one plan at a time." };
