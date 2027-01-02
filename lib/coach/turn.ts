@@ -1,7 +1,7 @@
 // Pure turn reducer; all I/O lives in lib/server/coach.ts.
 import { z } from "zod";
 import { coachActionSchema, type CoachActionInput } from "@/lib/coach/actions";
-import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
+import { LIST_MARK_KINDS } from "@/lib/coach/actions/shared";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { COACH_REGISTRY } from "@/lib/coach/registry";
 import { learnParseSchema } from "@/lib/coach/learn";

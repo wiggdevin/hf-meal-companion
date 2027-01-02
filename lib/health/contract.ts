@@ -1,7 +1,12 @@
 // Wire contract schemas and types for health ingest, daily rollup, and Oura sync routes.
 import { signalTypes } from "./ring-signals";
 import { z } from "zod";
-import { isCalendarDate } from "@/lib/server/validate";
+
+function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
 
 // Swift also reads the leading literal list from this declaration. Phone upload
 // allowlists below stay narrower than the complete health_samples read vocabulary.

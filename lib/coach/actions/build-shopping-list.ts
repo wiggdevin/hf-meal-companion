@@ -1,5 +1,6 @@
 // build_shopping_list: puts what the next days of the plan need on the shopping list. The plan and the food rules are read on the phone, as "Plan my week" on the Shop page does.
 import { z } from "zod";
+import { CARDS, forDays } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { clarify, passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -17,7 +18,6 @@ type Types = {
 };
 
 const count = z.number().int().min(1).max(ANY).optional();
-const forDays = (days: number) => (days === 1 ? "for today" : `for ${days} days`);
 export const buildShoppingList: ActionSpec<Types> = {
   kind: "build_shopping_list",
   input: z.object({ kind: z.literal("build_shopping_list"), days: count, people: count }),
@@ -33,10 +33,7 @@ export const buildShoppingList: ActionSpec<Types> = {
     : (people ?? 1) > MAX_DINERS ? clarify(`I can count for ${MAX_DINERS} people at most, so nothing changed. For how many people do you shop?`)
       : passThrough({ kind, days, ...(people ? { people } : {}) }),
   history: (a) => ` ${forDays(a.days)}${a.people ? `, ${a.people === 1 ? "1 person" : `${a.people} people`}` : ""}`,
-  card: {
-    title: (a) => `Your shopping list ${forDays(a.days)}`, pending: (a) => `Making your shopping list ${forDays(a.days)}`,
-    lines: () => [],
-  },
+  card: CARDS.build_shopping_list,
 };
 
 /** "Plan the dinner and make my list": the list comes last, once, so that it has that dinner. */

@@ -1,5 +1,6 @@
 import { coachAttachmentSchema, type CoachAttachment } from "@/lib/coach/attachments";
 import { groundedCoachActionSchema, type CoachAction } from "@/lib/coach/actions";
+import { cardProvenance } from "@/lib/coach/card-provenance";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { messageMemory, type MessageMemory } from "@/lib/coach/memory-note";
 import { composedMealSchema, uiBlockSchema, type UiBlock } from "@/lib/coach/ui-blocks";
@@ -20,16 +21,6 @@ const objectOf = (v: unknown) => (v !== null && !Array.isArray(v) && typeof v ==
 const validArray = <T>(v: unknown, parse: (item: unknown) => T | null): T[] => Array.isArray(v) ? v.flatMap((item) => { const p = parse(item); return p === null ? [] : [p]; }) : [];
 const parseWith = <T>(schema: { safeParse: (v: unknown) => { success: true; data: T } | { success: false } }, map?: (v: T) => T) =>
   (item: unknown) => { const p = schema.safeParse(item); return p.success ? (map ? map(p.data) : p.data) : null; };
-const JEV_RANK_NOTE = /^fits \d+ %, (?:natural|acceptable|not a) /, FIT_RANK_NOTE = /^fits \d+ %$/;
-
-export function cardProvenance(meal: ComposedMeal): Provenance | undefined {
-  const stamped = parseProvenance(meal.provenance);
-  if (stamped) return stamped;
-  if (typeof meal.rankNote !== "string") return undefined;
-  return JEV_RANK_NOTE.test(meal.rankNote) ? byJev("suggest-options") : FIT_RANK_NOTE.test(meal.rankNote) ? BY_APP : undefined;
-}
-/** Never attribute an unstamped ranked card to the turn's model. */
-export const mealProvenance = (meal: ComposedMeal, turn: Provenance | undefined) => cardProvenance(meal) ?? (meal.rankNote ? undefined : turn);
 const withCardProvenance = (meal: ComposedMeal): ComposedMeal => {
   const { provenance: _stored, ...rest } = meal, provenance = cardProvenance(meal);
   return provenance ? { ...rest, provenance } : rest;

@@ -1,7 +1,7 @@
 // set_meal_times: the usual time of a meal, on every day from now on. `move_slot` is for one date.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { CLOCK_TIME, clockTime, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
-import { slotName } from "@/lib/coach/actions/copy";
 import { clarify, passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import { MEAL_SLOT_IDS, type MealSlotId } from "@/lib/coach/types";
@@ -36,8 +36,6 @@ function mealTimes(text: string): { slot: string; time: string | null }[] | null
   }
   return meal || !read.length ? null : read;
 }
-const said = ({ slot, time }: MealTime) => (time ? `${slotName(slot)} to ${time}` : `${slotName(slot)} back to the app's own time`);
-const what = ({ times }: { times: MealTime[] }) => `${times.length === 1 ? said(times[0]) : `${times.length} meal times`}, every day`;
 const usual = z.array(z.object({ slot: z.enum(MEAL_SLOT_IDS), time: clockTime().nullable() })).max(MAX_TIMES)
   .refine((times) => new Set(times.map((t) => t.slot)).size === times.length, "one time for each meal");
 
@@ -61,8 +59,5 @@ export const setMealTimes: ActionSpec<Types> = {
   ground: async ({ unread, ...value }) => unread
     ? clarify(`I could not read which meal or what time that was, so no usual time changed. Say it like this: "Meal 4 at 19:00 every day".`) : passThrough(value),
   history: (a) => ` ${a.times.map((t) => `${t.slot} ${t.time ?? "auto"}`).join(", ")} every day`,
-  card: {
-    title: (a) => `Set ${what(a)}`, pending: (a) => `Setting ${what(a)}`,
-    lines: (a) => (a.times.length === 1 ? [] : a.times.map((t) => ({ name: said(t), grams: null }))),
-  },
+  card: CARDS.set_meal_times,
 };
