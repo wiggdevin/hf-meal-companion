@@ -11,7 +11,7 @@ import { todayIso } from "@/lib/settings/date";
 import { buildProgram, contextChecklist, prefillAnswers, setProgramDayCount, toggleProgramWeekday, WEEKDAY_SHORT,
   type BuilderAnswers, type BuilderContext, type ProgramDayDoc, type ProgramDoc,
   type SessionLengthMinutes } from "@/lib/training/program-builder";
-import { applyProgramRequest, type AppliedProgramRequest, type RequestSafety } from "@/lib/training/program-request";
+import { applyProgramRequest, refineProgramRequest, type AppliedProgramRequest, type RequestSafety } from "@/lib/training/program-request";
 import { guideSummary, type ProgramGoal, type ProgramLevel } from "@/lib/training/program-library";
 import { parseSchedule, storedSchedule, type ScheduleCount } from "@/lib/training/schedule";
 import { readProgram, type Equipment } from "@/lib/training/strength-program";
@@ -100,11 +100,13 @@ export default function ProgramBuilder({
   };
   // A change made in the review counts as an answer, so "Adjust answers" does not undo it.
   const edit = (doc: ProgramDoc) => { setDraftDoc(doc); update({ days: doc.schedule.count, weekdays: doc.schedule.weekdays }, true); };
-  const applySentence = (raw: string) => {
+  const applySentence = (raw: string, refine = false) => {
     const trimmed = raw.trim();
     if (!trimmed) { setPromptFeedback(EMPTY_FEEDBACK); return; }
     tapFeedback("select");
-    const next = applyProgramRequest(trimmed, context, source?.title);
+    const next = refine && applied
+      ? refineProgramRequest({ ...applied, answers }, trimmed, context, source?.title)
+      : applyProgramRequest(trimmed, context, source?.title);
     setApplied(next); setManualOverride(false); setAnswers(next.answers);
     if (next.parsed.safety.level === "hold") { setPromptFeedback(null); setDraftDoc(null); setPhase(1); return; }
     if (!next.parsed.hasConstraints) { setPromptFeedback(UNCLEAR_FEEDBACK); setDraftDoc(null); setPhase(1); return; }
@@ -157,7 +159,7 @@ export default function ProgramBuilder({
       </Stack>}
       {phase === "review" && draftDoc && <ReviewView doc={draftDoc} checklist={checklist} committing={committing} error={error}
         applied={applied} manualOverride={manualOverride} promptText={promptText} promptFeedback={promptFeedback}
-        onPromptChange={setPromptText} onApplySentence={() => applySentence(promptText)} onClearSentence={() => { setPromptText(""); setPromptFeedback(null); }}
+        onPromptChange={setPromptText} onApplySentence={() => applySentence(promptText, Boolean(applied))} onClearSentence={() => { setPromptText(""); setPromptFeedback(null); }}
         onChangeDays={(count) => edit(setProgramDayCount(draftDoc, count))}
         onToggleWeekday={(wd) => edit(toggleProgramWeekday(draftDoc, wd))}
         onCommit={() => { void (async () => { if (await commit(draftDoc, (_saved, undoSaved) => onDone?.(undoSaved))) setPhase("result"); })(); }} onBack={back} />}

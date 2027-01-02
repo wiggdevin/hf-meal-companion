@@ -161,7 +161,7 @@ function Reader({h}:{h:AccountHandle}){
         {ideas.map(x=><article className="rw-note" key={x.habit}><b>{x.title}</b><p>{x.habit}</p>
           {s.habits.includes(x.habit)?<span>On your checklist</span>:s.habits.length<24&&<button className="rw-text" onClick={()=>void save({...s,habits:[...s.habits,x.habit]})}>Add to daily checklist</button>}</article>)}
       </details>}
-      <details className="rw-fold"><summary>Routine coach history and tools</summary>
+      <details className="rw-fold"><summary>On-device routine helper and history</summary>
         <RoutineChat {...{program}} sessions={history} h={h} save={save} key={today+":"+clearCount+":"+program?.id} s={s} today={today} r={r}/>
       </details>
     </fieldset>
