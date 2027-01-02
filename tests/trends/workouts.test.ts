@@ -52,6 +52,11 @@ describe("workouts of Your week", () => {
     expect(await read()).toEqual({ status: "ok", workouts: [{ date: DAY, name: "Cardio", minutes: 30 }] });
   });
 
+  it("carries the distance of a workout that has one", async () => {
+    watch(90, 120, "endurance"); Object.assign(db.workouts(USER_ID)[0], { distance_m: "5000.00" }); watch(150, 170, "recovery", "WATCH-2");
+    expect(await read()).toEqual({ status: "ok", workouts: [{ date: DAY, name: "Cardio", minutes: 30, metres: 5000 }, { date: DAY, name: "Mobility", minutes: 20 }] });
+  });
+
   it("leaves out a session that is still running, one that was removed in Body, and one outside the days", async () => {
     clock(0); const { session: { id } } = await begin(); clock(30); expect(await read()).toEqual({ status: "ok", workouts: [] });
     await record(id, { type: "finish" }); expect((await readWorkoutWindow(h, FROM, "2027-03-09", { fetchImpl: server as typeof fetch }))).toEqual({ status: "ok", workouts: [] });

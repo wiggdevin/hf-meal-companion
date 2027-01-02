@@ -3,9 +3,10 @@ import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { WeightUnit } from "@/lib/health/units";
 import { loadStore } from "@/lib/store";
+import { PREFS_KEY } from "@/lib/training/distance-unit";
 
-const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY, NO_SIDES_KEY] =
-  ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date", "training-no-sides"];
+const [DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY, NO_SIDES_KEY] =
+  ["training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date", "training-no-sides"];
 
 export type IntervalPhase = "ready" | "work" | "rest";
 export type IntervalTimerState = {
