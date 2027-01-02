@@ -294,12 +294,21 @@ describe("SetConsole", () => {
     const control = await button("Complete set 1, left");
     control.focus(); fireEvent.pointerDown(control);
     await tap("Right"); expect(await button("Complete set 1, right")).toBe(control);
-    fireEvent.pointerUp(control); fireEvent.click(control);
+    fireEvent.pointerUp(control); fireEvent.click(control, { detail: 1 });
+    await sees(/^The set changed. Nothing was logged/);
     expect(await sets()).toHaveLength(0);
-    fireEvent.pointerDown(control); fireEvent.click(control);
+    fireEvent.pointerDown(control); fireEvent.click(control, { detail: 1 });
     await button("Complete set 1, left");
     expect((await sets()).map(s => s.side)).toEqual(["right"]);
     expect(document.activeElement).toBe(control);
+  });
+  it("keeps assistive clicks independent of a cancelled pointer gesture", async () => {
+    await lift(); await figures("60", "5"); await tap("Bodyweight, sides and rest"); await tap("Left");
+    const control = await button("Complete set 1, left");
+    fireEvent.pointerDown(control); fireEvent.pointerLeave(control);
+    await tap("Right"); await tap("Complete set 1, right");
+    await button("Complete set 1, left");
+    expect((await sets()).map(s => s.side)).toEqual(["right"]);
   });
   it("steps weight and reps by thumb and records what it shows", async () => {
     await lift(); await figures("60", "5"); await tap("More weight"); await tap("Fewer reps");

@@ -296,6 +296,7 @@ export default function LiveLift({ store: base, session, planned, limit, cue = n
             : <SetConsole hold={!!hold} ref={fields} draft={draft} number={num} rest={rest} past={past} saving={saving !== null}
               onChange={(next) => {
                 if (!timed && isOneSided(draft.exercise) && !next.side !== !draft.side) rememberNoSides(h, key, !next.side); change(next); }}
+              onStale={() => { setSaid(""); setRefusal({ code: "stale", message: "The set changed. Nothing was logged. Check the side and number, then try again." }); }}
               onAdd={(done, tapped) => { void addSet(done, tapped); }}
               onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} extra={easier} />}
           {refusal && <AlertLine text={refusal.message} />}
