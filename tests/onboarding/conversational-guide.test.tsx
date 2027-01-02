@@ -7,8 +7,11 @@ import { defaultSettings } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 import {
   factsFromSettings, hasKnownBodyFacts, initialBeatFor, manualFallbackSettings,
-  mergeConfirmedFacts, mergeSettingsIntoFacts, prefillPlanAnswers,
+  mergeConfirmedFacts, mergeSettingsIntoFacts, partialSettingsFromManualState, prefillPlanAnswers,
 } from "@/lib/onboarding/prefill";
+import { nutritionToTrainingWeekdays, recommendedOnboardingProgram } from "@/lib/onboarding/training-preview";
+import { avoidCollidingRoutineIds, installOnboardingTraining } from "@/lib/onboarding/install-training";
+import { createOnboardingState } from "@/lib/profile/onboarding-state";
 import { emptyPlanAnswers } from "@/components/Onboarding/v2/plan-answers";
 import {
   ALL_EATS_MARKS, PICKABLE_CHOICES, btn, fTid, findBtn, findTap, qBtn, qTid, tap, tid,
@@ -23,10 +26,16 @@ const m = vi.hoisted(() => ({
   retryC: vi.fn(),
   flush: vi.fn(),
   savePlan: vi.fn(),
+  commitProgram: vi.fn(),
+  syncTrainingPlan: vi.fn(),
+  readRoutines: vi.fn(),
+  accountFetch: vi.fn(),
+  accountJson: vi.fn(),
+  storedRefresh: vi.fn(),
   mark: vi.fn(),
   retry: vi.fn(),
   reread: vi.fn(),
-  manualProps: null as { initial?: number; initialSettings?: Settings } | null,
+  manualProps: null as { initial?: number; initialSettings?: Settings; onDraftChange?: (p: Partial<Settings>) => void } | null,
   readyListeners: new Set<(h: { userId: string; epoch: number }) => void>(),
   goneListeners: new Set<() => void>(),
   account: { userId: "u1", epoch: 1 },
@@ -55,8 +64,10 @@ vi.mock("@/lib/device/account", () => ({
     m.goneListeners.add(fn);
     return () => { m.goneListeners.delete(fn); };
   },
-  accountFetch: vi.fn(async () => { throw new Error("offline in tests"); }),
-  accountJson: vi.fn(),
+  accountFetch: (...args: unknown[]) => m.accountFetch(...args),
+  accountJson: (...args: unknown[]) => m.accountJson(...args),
+  isCurrent: (h: { userId: string; epoch: number }) => h.userId === m.account.userId && h.epoch === m.account.epoch,
+  isAccountClosing: () => false,
   rethrowAccountChanged: vi.fn(),
 }));
 vi.mock("@/components/Onboarding/useOnboardingFoodAccess", () => ({
@@ -76,12 +87,21 @@ vi.mock("@/components/Onboarding/v2/stored-eligibility", async (orig) => ({
   useStoredEligibility: () => ({
     eligibility: { holds: [] as string[], minor: false },
     status: "ready" as const,
-    refresh: async () => ({ holds: [] as string[], minor: false }),
+    refresh: () => m.storedRefresh(),
   }),
 }));
 vi.mock("@/lib/onboarding/save-plan", () => ({
   saveOnboardingPlan: (i: never, d: never) => m.savePlan(i, d),
   RATE_NOT_ELIGIBLE_ERROR: "Your saved health answers keep your calories about where you burn.",
+}));
+vi.mock("@/lib/training/routines-client", () => ({
+  readRoutines: (...args: unknown[]) => m.readRoutines(...args),
+}));
+vi.mock("@/lib/training/program-client", () => ({
+  commitProgram: (...args: unknown[]) => m.commitProgram(...args),
+}));
+vi.mock("@/lib/training/plan-sync", () => ({
+  syncTrainingPlan: (...args: unknown[]) => m.syncTrainingPlan(...args),
 }));
 vi.mock("@/components/Onboarding/OnboardingFlow", () => ({
   default: (props: { initial?: number; initialSettings?: Settings }) => {
@@ -114,6 +134,12 @@ beforeEach(() => {
     await deps.persistPlan(input.settings, input.onboardingState, undefined, undefined, input.safety);
     return { ok: true as const };
   });
+  m.commitProgram.mockReset().mockResolvedValue({ state: "committed" });
+  m.syncTrainingPlan.mockReset().mockResolvedValue(undefined);
+  m.readRoutines.mockReset().mockResolvedValue({ state: "read", routines: [] });
+  m.accountFetch.mockReset().mockImplementation(async () => new Response(JSON.stringify({ plan: null }), { status: 200 }));
+  m.accountJson.mockReset().mockImplementation(async (_h: unknown, res: Response) => res.json());
+  m.storedRefresh.mockReset().mockResolvedValue({ holds: [] as string[], minor: false });
   m.reread.mockReset().mockImplementation(async () => PICKABLE_CHOICES);
 });
 
@@ -194,10 +220,13 @@ describe("default /onboarding route and accessible manual escape hatch", () => {
     btn("Use step-by-step form");
   });
 
-  it("offers a guided start alongside the manual form on an unset rollout", async () => {
+  it("opens guided setup by default on an unset rollout with clear opt-out to manual form and return", async () => {
     vi.stubEnv("NEXT_PUBLIC_CHAT_ONBOARDING", undefined);
-    render(<OnboardingPage />);
-    tap(/Guide me/);
+    const { container } = render(<OnboardingPage />);
+    expect(container.querySelector('[data-onboarding-v2="true"]')).not.toBeNull();
+    tap("Use step-by-step form");
+    await fTid("manual-onboarding-flow");
+    tap("Back to guided setup");
     await findBtn("Use step-by-step form");
   });
 
@@ -207,13 +236,20 @@ describe("default /onboarding route and accessible manual escape hatch", () => {
     await fTid("manual-onboarding-flow");
   });
 
-  it("carries entered answers into the manual form escape hatch and resets on account switch", async () => {
+  it("carries entered answers and saved rules into the manual form without fabricating body facts, and resets on account switch", async () => {
+    m.load.mockResolvedValue({ ...defaultSettings(), dietPrefs: { flags: ["halal"] } });
     render(<OnboardingRouteShell />);
+    await waitFor(() => expect(m.load).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
     tap("Lose weight");
     await findBtn("Use step-by-step form");
     tap("Use step-by-step form");
     await fTid("manual-onboarding-flow");
     expect(m.manualProps?.initialSettings?.goal).toBe("lose_fat");
+    expect(m.manualProps?.initialSettings?.dietPrefs?.flags).toContain("halal");
+    expect(m.manualProps?.initialSettings?.birthYear ?? null).toBeNull();
+    expect(m.manualProps?.initialSettings?.heightCm ?? null).toBeNull();
+    expect(m.manualProps?.initialSettings?.weightKg ?? null).toBeNull();
 
     act(() => {
       m.account = { userId: "u2", epoch: 2 };
@@ -293,5 +329,161 @@ describe("guided prefill, progressive disclosure, and fast-track to recommendati
     tap("Use this plan");
     await waitFor(() => expect(m.complete).toHaveBeenCalledTimes(1));
     expect((m.complete.mock.calls[0][1] as { flags: string[] }).flags).toContain("halal");
+    await waitFor(() => expect(m.commitProgram).toHaveBeenCalledTimes(1));
+    expect((m.commitProgram.mock.calls[0][1] as { schedule: { count: number; weekdays: number[] } }).schedule).toMatchObject({
+      count: 3, weekdays: [0, 2, 4],
+    });
+  });
+
+  it("derives conservative training previews and withholds auto-install under safety holds or opt-out", () => {
+    expect(nutritionToTrainingWeekdays([1, 3, 5])).toEqual([0, 2, 4]);
+    const muscle = recommendedOnboardingProgram({
+      goal: "gain_muscle", trainingWeekdays: [1, 2, 4, 5],
+      eligibility: { holds: [], minor: false }, minor: false, today: "2027-01-04",
+    });
+    expect(muscle?.goal).toBe("muscle");
+    expect(muscle?.level).toBe("some");
+    expect(muscle?.equipment).toBe("dumbbells");
+    expect(muscle?.schedule).toMatchObject({ count: 4, weekdays: [0, 1, 3, 4] });
+
+    const starter = recommendedOnboardingProgram({
+      goal: "lose_fat", trainingWeekdays: [1, 3, 5], equipment: "bodyweight",
+      eligibility: { holds: [], minor: false }, minor: false, today: "2027-01-04",
+    });
+    expect(starter?.level).toBe("new");
+    expect(starter?.equipment).toBe("bodyweight");
+
+    // Safety holds, minors, and no-workout choices withhold any loaded training plan.
+    expect(recommendedOnboardingProgram({
+      goal: "lose_fat", trainingWeekdays: [1, 3, 5],
+      eligibility: { holds: ["pregnancy"], minor: false }, minor: false, today: "2027-01-04",
+    })).toBeNull();
+    expect(recommendedOnboardingProgram({
+      goal: "lose_fat", trainingWeekdays: [1, 3, 5],
+      eligibility: { holds: [], minor: true }, minor: true, today: "2027-01-04",
+    })).toBeNull();
+    expect(recommendedOnboardingProgram({
+      goal: "lose_fat", trainingWeekdays: [], noWorkouts: true,
+      eligibility: { holds: [], minor: false }, minor: false, today: "2027-01-04",
+    })).toBeNull();
+
+    // Switching from guided -> manual respects explicit removals instead of resurrecting removed practices.
+    const switched = manualFallbackSettings(
+      { ...defaultSettings(), dietPrefs: { flags: ["vegan"] } },
+      { confidence: { dietFlags: 1 }, dietFlags: ["vegan"] },
+      { ...emptyPlanAnswers(), practices: ["vegetarian", "no_pork"] },
+    );
+    expect(switched.dietPrefs?.flags).toEqual(["vegetarian", "no_pork"]);
+
+    // Switching manual -> guided extracts only entered answers without fabricating blank body fields.
+    const manualState = createOnboardingState(defaultSettings(), 0);
+    manualState.goal = "recomp";
+    manualState.flags = ["halal"];
+    const carried = partialSettingsFromManualState(defaultSettings(), manualState);
+    expect(carried.goal).toBe("recomp");
+    expect(carried.dietPrefs?.flags).toEqual(["halal"]);
+    expect(carried.heightCm).toBeUndefined();
+    expect(carried.weightKg).toBeUndefined();
+  });
+
+  it("protects existing server plans and customized routines, and handles partial install retry or opt-out", async () => {
+    const doc = recommendedOnboardingProgram({
+      goal: "lose_fat", trainingWeekdays: [1, 3, 5],
+      eligibility: { holds: [], minor: false }, minor: false, today: "2027-01-04",
+    })!;
+    const collidingId = doc.days[0].routineId!;
+    const deduplicated = avoidCollidingRoutineIds(
+      doc,
+      [{ id: collidingId, name: "My custom upper", exercises: ["Pull-up"], rev: 3 }],
+      () => "fresh-uuid-1",
+    );
+    expect(deduplicated.days[0].routineId).toBe("fresh-uuid-1");
+    expect(deduplicated.days[1].routineId).toBe(doc.days[1].routineId);
+
+    // Existing server plan skips auto-install completely without touching commitProgram.
+    m.accountFetch.mockResolvedValueOnce(new Response(JSON.stringify({ plan: { week: { start: "2027-01-04", count: 3, name: "My week" } } }), { status: 200 }));
+    const skipped = await installOnboardingTraining(m.account as never, doc);
+    expect(skipped).toEqual({ state: "skipped" });
+    expect(m.commitProgram).not.toHaveBeenCalled();
+
+    // Partial save keeps user on reward screen with retry prompt; retry finishes without re-saving nutrition.
+    m.load.mockResolvedValue({ ...defaultSettings(), dietPrefs: { flags: ["halal"] } });
+    m.commitProgram
+      .mockResolvedValueOnce({ state: "partial", savedCount: 1, totalRoutines: 3, completedIds: ["r1"], failedReason: "failed", message: "1 of 3 days saved, retry" })
+      .mockResolvedValueOnce({ state: "committed", doc, savedCount: 3, totalRoutines: 3, receipt: { previousProgramRaw: null, previousScheduleRaw: null, replacedRoutines: [], createdRoutineIds: [] } });
+    render(<ConversationalOnboarding />);
+    const box = screen.getByRole("textbox", { name: "Tell JADOS" });
+    fireEvent.change(box, {
+      target: { value: "lose fat, 34, female, 5 5, 132 lb, I lift Mon Wed Fri, 3 meals a day" },
+    });
+    tap("Send");
+    await findTap("That’s me");
+    await fTid("week-beat"); tap("Next");
+    await fTid("safety-round"); tap("No, none of these");
+    await fTid("pace-beat"); tap(/^(Use |Next)/);
+    await fTid("your-day-beat"); tap("Skip preferences, pick foods");
+    await findTap(/^Done/);
+    await fTid("reward-plate-ready");
+
+    // Shows equipment and level transparently and supports switching to bodyweight before install.
+    expect(tid("reward-training-preview").textContent).toMatch(/Starter · Dumbbells/);
+    tap("Bodyweight");
+    expect(tid("reward-training-preview").textContent).toMatch(/Starter · Bodyweight/);
+
+    tap("Use this plan");
+    await screen.findByRole("alert");
+    expect(m.complete).toHaveBeenCalledTimes(1);
+    expect(m.replace).not.toHaveBeenCalled();
+
+    // Retrying finishes training install without re-saving nutrition.
+    tap("Try again");
+    await waitFor(() => expect(m.replace).toHaveBeenCalledWith("/"));
+    expect(m.complete).toHaveBeenCalledTimes(1);
+    expect(m.commitProgram).toHaveBeenCalledTimes(2);
+    expect((m.commitProgram.mock.calls[1][1] as { equipment: string }).equipment).toBe("bodyweight");
+  });
+
+  it("skips training install when unchecked, when a new health hold appears at save time, or when account switches", async () => {
+    m.load.mockResolvedValue(defaultSettings());
+    m.storedRefresh.mockResolvedValue({ holds: ["pregnancy"], minor: false });
+    render(<ConversationalOnboarding />);
+    const box = screen.getByRole("textbox", { name: "Tell JADOS" });
+    fireEvent.change(box, {
+      target: { value: "lose fat, 34, female, 5 5, 132 lb, I lift Mon Wed Fri, 3 meals a day" },
+    });
+    tap("Send");
+    await findTap("That’s me");
+    await fTid("week-beat"); tap("Next");
+    await fTid("safety-round"); tap("No, none of these");
+    await fTid("pace-beat"); tap(/^(Use |Next)/);
+    await fTid("your-day-beat"); tap("Skip preferences, pick foods");
+    await findTap(/^Done/);
+    await fTid("reward-plate-ready");
+
+    tap("Use this plan");
+    await waitFor(() => expect(m.replace).toHaveBeenCalledWith("/"));
+    expect(m.complete).toHaveBeenCalledTimes(1);
+    expect(m.commitProgram).not.toHaveBeenCalled();
+
+    // Unchecking the training checkbox skips commitProgram even when eligibility is clear.
+    cleanup();
+    m.replace.mockReset(); m.complete.mockReset().mockResolvedValue({ settings: defaultSettings(), constraintsSaved: true });
+    m.storedRefresh.mockResolvedValue({ holds: [], minor: false });
+    render(<ConversationalOnboarding />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Tell JADOS" }), {
+      target: { value: "lose fat, 34, female, 5 5, 132 lb, I lift Mon Wed Fri, 3 meals a day" },
+    });
+    tap("Send");
+    await findTap("That’s me");
+    await fTid("week-beat"); tap("Next");
+    await fTid("safety-round"); tap("No, none of these");
+    await fTid("pace-beat"); tap(/^(Use |Next)/);
+    await fTid("your-day-beat"); tap("Skip preferences, pick foods");
+    await findTap(/^Done/);
+    await fTid("reward-plate-ready");
+    fireEvent.click(screen.getByRole("checkbox", { name: /Add this training week to Train/i }));
+    tap("Use this plan");
+    await waitFor(() => expect(m.replace).toHaveBeenCalledWith("/"));
+    expect(m.commitProgram).not.toHaveBeenCalled();
   });
 });

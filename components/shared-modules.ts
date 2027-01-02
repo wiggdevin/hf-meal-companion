@@ -106,13 +106,19 @@ import { readWeek } from "@/lib/shopping/week/load";
 import { useTrainingPause } from "@/lib/health-week/training-pause";
 Object.freeze([useRoutine,stepItem,workoutCalendar,recoveryWeek,combineNights,setPlan,cardioPlan,quickMeals,searchWeek,readWeek,useTrainingPause]);
 
-// The program builder opens from Coach and Train. The same recovery panel and
+// The program builder opens from Coach, Train and Onboarding. The same recovery panel and
 // foreground store actions are used from multiple routes. Keep one copy.
 import { commitProgram, undoProgramCommit } from "@/lib/training/program-client";
+import { syncTrainingPlan } from "@/lib/training/plan-sync";
+import { useToday } from "@/components/training/useToday";
+import { temporaryOn } from "@/lib/health-week/temporary";
+import { refreshOnVisit } from "@/lib/oura/auto-refresh";
+import { SHOPPING_CHANGED } from "@/lib/shopping/changed";
+import { metresBetween } from "@/lib/shopping/distance";
 import { readTrainingPrefs } from "@/lib/training/device-prefs";
 import { loadStores, saveStore } from "@/lib/shopping/stores-client";
 import { refreshOura } from "@/lib/oura/sync-client";
 import Signals from "@/components/health-week/Signals";
 import { dayTypeChoices } from "@/lib/plan-day";
 import { recentSwapAlternatives } from "@/lib/today/swap-alternatives";
-Object.freeze([commitProgram,undoProgramCommit,readTrainingPrefs,loadStores,saveStore,refreshOura,Signals,dayTypeChoices,recentSwapAlternatives]);
+Object.freeze([commitProgram,undoProgramCommit,syncTrainingPlan,useToday,temporaryOn,refreshOnVisit,SHOPPING_CHANGED,metresBetween,readTrainingPrefs,loadStores,saveStore,refreshOura,Signals,dayTypeChoices,recentSwapAlternatives]);

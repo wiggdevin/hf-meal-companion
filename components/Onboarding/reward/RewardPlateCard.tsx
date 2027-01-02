@@ -6,7 +6,12 @@ import { DisclosurePanel } from "@/components/ui/Disclosure";
 import KcalText from "@/components/ui/KcalText";
 import type { Macros } from "@/lib/types";
 import type { PlanPreviewMeal } from "@/lib/onboarding/plan-preview";
+import type { ProgramDoc } from "@/lib/training/program-builder";
+import type { Equipment } from "@/lib/training/strength-program";
+import { ONBOARDING_LEVEL_LABEL } from "@/lib/onboarding/training-preview";
 import { clock12, type PlanNote } from "@/components/Onboarding/v2/plan-answers";
+
+const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
 export type RewardPlateFood = { id: string; name: string; role: "protein" | "carb" | "fat" };
 export type RewardPlateTargets = { training: Macros; rest: Macros };
@@ -38,9 +43,12 @@ const ChangeList = ({ heading, testId, rows }: {
   </section>
 );
 
-export default function RewardPlateCard({ targets, lovedFoods, meals = [], notes = [], onChangeNote,
+export default function RewardPlateCard({ targets, lovedFoods, meals = [], trainingProgram = null, installTraining = true, onToggleTraining,
+  onChangeTrainingEquipment, notes = [], onChangeNote,
   edits = [], onEdit, showNumbers, onToggleNumbers, starterFree = false }: {
   targets: RewardPlateTargets | null; lovedFoods: readonly RewardPlateFood[]; meals?: readonly PlanPreviewMeal[];
+  trainingProgram?: ProgramDoc | null; installTraining?: boolean; onToggleTraining?: (next: boolean) => void;
+  onChangeTrainingEquipment?: (next: Equipment) => void;
   notes?: readonly PlanNote[]; onChangeNote?: (beat: NonNullable<PlanNote["change"]>) => void;
   edits?: readonly RewardAnswerEdit[]; onEdit?: (beat: RewardAnswerEdit["beat"]) => void;
   showNumbers: boolean; onToggleNumbers: () => void; starterFree?: boolean;
@@ -64,6 +72,37 @@ export default function RewardPlateCard({ targets, lovedFoods, meals = [], notes
           <span className="text-body text-charcoal">{m.name}</span>
         </li>
       ))}</ul>
+    </section>}
+    {trainingProgram && <section className="flex flex-col gap-2" aria-label="Recommended training week" data-testid="reward-training-preview">
+      <h2 className="m-0 text-caption font-medium text-graphite">Your recommended training week</h2>
+      <div className="matte-reset flex flex-col gap-2 rounded-[16px] bg-fog px-3 py-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <strong className="text-body font-medium text-charcoal">{trainingProgram.name}</strong>
+          <span className="text-tiny font-normal text-muted">
+            {`${ONBOARDING_LEVEL_LABEL[trainingProgram.level]} · ${trainingProgram.equipment === "bodyweight" ? "Bodyweight" : "Dumbbells"} · ${trainingProgram.schedule.count}× · ${trainingProgram.minutesPerSession} min`}
+          </span>
+        </div>
+        {onChangeTrainingEquipment && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Training equipment">
+            {([["dumbbells", "Dumbbells"], ["bodyweight", "Bodyweight"]] as const).map(([value, label]) => (
+              <Button key={value} size="sm" variant={trainingProgram.equipment === value ? "secondary" : "ghost"}
+                aria-pressed={trainingProgram.equipment === value}
+                onClick={() => onChangeTrainingEquipment(value)}>{label}</Button>
+            ))}
+          </div>
+        )}
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-caption text-graphite">
+          {trainingProgram.days.map((d) => (
+            <li key={`${d.weekday}-${d.name}`}>{`${WEEKDAY_SHORT[d.weekday]} · ${d.name} (${d.focus})`}</li>
+          ))}
+        </ul>
+        {onToggleTraining && (
+          <label className="tap flex min-h-11 cursor-pointer items-center gap-2 pt-1 text-caption text-charcoal">
+            <input type="checkbox" checked={installTraining} onChange={(e) => onToggleTraining(e.target.checked)} />
+            Add this training week to Train (editable anytime)
+          </label>
+        )}
+      </div>
     </section>}
     {lovedFoods.length > 0 && <ul className="m-0 flex flex-wrap gap-2 p-0" aria-label="Foods in your plan">
       {lovedFoods.map((f) => <li key={f.id} className="inline-flex min-h-9 items-center rounded-full bg-fog px-3 text-caption text-charcoal">{f.name}</li>)}
