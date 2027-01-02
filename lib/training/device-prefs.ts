@@ -98,3 +98,8 @@ export const rememberNoSides = (h: AccountHandle, key: string, off: boolean): vo
 
 export const readHowToOpen = (h: AccountHandle, key: string): boolean => readRecord(h, HOWTO_KEY)[key] === true;
 export const rememberHowToOpen = (h: AccountHandle, key: string, open: boolean): void => writeIfCurrent(h, HOWTO_KEY, { ...readRecord(h, HOWTO_KEY), [key]: open });
+
+// Per-session choice, independent from regular rest preferences.
+const EASY_KEY = "training-easy-session";
+export const readEasierSession = (h: AccountHandle, id: string) => readRecord(h, EASY_KEY).id === id;
+export const keepEasierSession = (h: AccountHandle, id: string, enabled: boolean) => writeIfCurrent(h, EASY_KEY, { id: enabled ? id : null });

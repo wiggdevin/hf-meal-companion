@@ -41,8 +41,8 @@ function Stepper({ moreRef, label, unit, value, error, step, max, less, more, mo
     {error && <span id={`${id}-error`} role="alert" className="text-tiny text-alert">{error}</span>}</div>;
 }
 /** The next set, built for a sweaty thumb: two steppers and one large button. Everything rarer waits in the row below. */
-export default function SetConsole({ ref, draft, hold, number, rest, past, saving, onChange, onAdd, onRest }: {
-  ref: Ref<HTMLDivElement>; draft: SetDraft; hold?: boolean; number: number; rest: number; past: boolean; saving: boolean;
+export default function SetConsole({ ref, draft, hold, extra, number, rest, past, saving, onChange, onAdd, onRest }: {
+  ref: Ref<HTMLDivElement>; draft: SetDraft; hold?: boolean; extra?: boolean; number: number; rest: number; past: boolean; saving: boolean;
   onChange: (n: SetDraft) => void; onAdd: (done: boolean, tapped: number) => void; onRest: (s: number) => void;
 }) {
   const id = useId();
@@ -70,8 +70,8 @@ export default function SetConsole({ ref, draft, hold, number, rest, past, savin
     {errors.rpe && <AlertLine text={`Effort: ${errors.rpe}`} />}
     <Disclosure variant="row" size="sm" title="Bodyweight, sides and rest" divider>
       <div className="flex flex-col gap-3 pb-2"><SetKind draft={draft} onChange={onChange} />
-        <ChipGroup label={draft.side && isOneSided(draft.exercise) ? "Rest after both sides" : "Rest after each set"}>{RESTS.map((s) => (
-          <Chip key={s} selected={rest === s} onClick={() => onRest(s)}>{s === 0 ? "Off" : clockText(s)}</Chip>))}</ChipGroup>
+        {extra ? <p className="m-0 text-caption">Rest between sets · {rest} seconds</p> : <ChipGroup label={draft.side && isOneSided(draft.exercise) ? "Rest after both sides" : "Rest after each set"}>{RESTS.map((s) => (
+          <Chip key={s} selected={rest === s} onClick={() => onRest(s)}>{s === 0 ? "Off" : clockText(s)}</Chip>))}</ChipGroup>}
         <Field id={`${id}-rpe`} label="Effort, 1 to 10 (optional)" inputMode="decimal" autoComplete="off"
           hint="Or answer how many more you could have done while you rest." value={draft.rpe}
           onChange={(e) => onChange({ ...draft, rpe: e.target.value })} /></div>

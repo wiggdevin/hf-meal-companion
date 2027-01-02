@@ -107,7 +107,7 @@ describe("today’s routine in Train", () => {
     day.weekday = 0;
     day.exercises = ["Row", "Plank"];
     day.guide = { ...lift, targets: [goal, hold] };
-    const read: RoutineDay = { name: doc.name, date: today, start: "2027-03-01", recovery: "normal", summary: "", mode: "usual",
+    const read: RoutineDay = { program:doc, readings:[], changes:new Map(), date: today, start: "2027-03-01", recovery: "normal", summary: "", mode: "usual",
       day: { weekday: 0, kind: "lift", name: day.name, exercises: [goal, hold], note: "", minutes: 45 } };
     const cue = routineCue(doc, today, read, normal);
     expect(cue?.targets[0].plan.load).toBe("55 lb");
@@ -118,9 +118,36 @@ describe("today’s routine in Train", () => {
     expect(guideForExercise(day.guide, "Plank")).toMatchObject({ sets: 3, reps: "20–30 s" });
     expect(liveGuide(day.guide, routineCue(doc, today, { ...read, mode: "rest" }, normal))).toBeUndefined();
     expect(routineCue(doc, today, { ...read, date: "2027-03-08" }, normal)).toBeNull();
-    expect(routineCue(doc, today, { ...read, name: "New plan" }, normal)).toBeNull();
-    expect(routineCue({ ...doc, sourceTitle: "Custom" }, today, read, normal)).toBeNull();
-    day.guide.targets![0] = { ...goal, low: 6 };
-    expect(routineCue(doc, today, read, normal)).toBeNull();
+    expect(routineCue(doc, today, { ...read, program:{...doc,id:"new"} }, normal)).toBeNull();
+    expect(routineCue({ ...doc, sourceTitle: "Custom" }, today, read, normal)?.targets[0].plan.load).toBe("55 lb");
+  });
+});
+
+describe("progression on native programs",()=>{
+  it("never raises the load after missed upper reps, an edit, an unpaired side or duplicate days",()=>{
+    const upper={...goal,weekly:true,progressionHigh:14};
+    expect(setPlan(upper,3,today,today,"normal",normal).load).toBe("50 lb");
+    expect(setPlan({...goal,holdLoad:true},3,today,today,"normal",normal).load).toBeNull();
+    expect(setPlan({...goal,bodyweightOnly:true},3,today,today,"normal",normal).load).toBeNull();
+    expect(setPlan({...goal,unit:"per side"},3,today,today,"normal",normal).load).toBeNull();
+    expect(setPlan(goal,3,today,today,"normal",[...normal,normal[0]]).load).toBe("50 lb");
+  });
+  it("advances only the common achievement across both sides and respects the logged unit",()=>{
+    const goalSide={...goal,unit:"per side" as const};
+    const pair=(date:string,reps=12)=>{
+      const left=set({side:"left",rpe:null,unit:"kg",load:25}),right=set({side:"right",unit:"kg",load:25});
+      return logged(date,left,right,left,{...right,reps});
+    };
+    const next=(n:number)=>setPlan(goalSide,3,today,today,"normal",[pair("2027-03-01"),pair("2027-03-08",n)]);
+    expect(next(12)).toMatchObject({load:"27.5 kg",unit:"kg",reps:[8,8]});
+    expect(next(10)).toMatchObject({load:"25 kg",reps:[12,11]});
+    expect(next(7).load).toBeNull();
+  });
+  it("keeps bodyweight weightless and adds at most one rep across the whole exercise",()=>{
+    const bw={load:null,bodyweight:true,unit:null};
+    const worked=normal.map(({date})=>good(date,{...bw,reps:9}));
+    expect(setPlan(goal,2,today,today,"normal",worked)).toMatchObject({load:"Bodyweight",unit:null,reps:[10,9]});
+    const top=normal.map(({date})=>good(date,bw));
+    expect(setPlan(goal,4,today,today,"normal",top)).toMatchObject({load:"Bodyweight",unit:null,reps:[12,12]});
   });
 });

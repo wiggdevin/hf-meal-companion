@@ -30,7 +30,7 @@ export function weekGuide(guide: DayGuide, week: number, equipment: Equipment): 
 const SET_SECONDS = 40;
 /** A day of the program as that week asks for it. */
 export function dayInWeek(doc: ProgramDoc, day: ProgramDayDoc, week: number): ProgramDayDoc {
-  const custom = doc.sourceTitle === "Imported routine" && importedGuide(day.guide, week);
+  const custom = importedGuide(day.guide, week);
   if (custom) return { ...day, guide: custom };
   const guide = weekGuide(day.guide, week, doc.equipment);
   if (guide.mode === "interval" && isSteady(guide)) return { ...day, guide, minutes: Math.round(guide.workSeconds / 60) };
@@ -60,8 +60,8 @@ function words(guide: DayGuide, base: DayGuide, week: number, equipment: Equipme
     if (guide.targets) return weekAdvice[week - 1] ?? weekAdvice[3];
     const range = repRange(base), more = range ? range.high - Math.round((range.low + range.high) / 2) : 0, none = equipment === "bodyweight";
     const again = more > 0 ? `${more} more ${more === 1 ? "rep" : "reps"}` : "Same again";
-    const weight = none ? "" : at(", at an easy weight", ", at the same weight", ", one step up in weight", ", at the new weight");
-    return { title: at("Learn the moves", again, none ? "One more set" : "Go heavier", again),
+    const weight = none ? "" : at(", at an easy weight", ", at the same weight", ", check your last two lifts before adding weight", ", at a comfortable weight");
+    return { title: at("Learn the moves", again, none ? "One more set" : "Review the load", again),
       detail: `${guide.sets} sets of ${guide.reps} reps${weight}.${longerRuns ? " Runs are 5 min longer." : ""}` };
   }
   if (isSteady(guide)) return { title: at("Find your pace", "Same again", "5 min longer", "Same again"), detail: `${Math.round(guide.workSeconds / 60)} min, easy enough to talk.` };

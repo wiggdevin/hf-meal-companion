@@ -2,6 +2,9 @@ import { MEDICINE_EMERGENCY_REPLY } from "@/lib/coach/medicine-emergency";
 import { asksMedicineEmergency } from "@/lib/coach/onboarding-safety";
 import type { recoveryWeek } from "@/lib/health/recovery-week";
 import { shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
+import { workoutOnDate } from "./workout-edits";
+import type { ProgramDoc } from "@/lib/training/program-builder";
+import { cardioPlan } from "@/lib/training/cardio-plan";
 import { setPlan } from "@/lib/training/set-plan";
 import { habitIdeas } from "./habits";
 import type { Snapshot } from "./schema";
@@ -47,7 +50,7 @@ export function safetyReply(input: string): string | null {
   return null;
 }
 
-export function answer(input:string,s:Snapshot,today:string,r:Recovery,sessions:Sessions=[]):string {
+export function answer(input:string,s:Snapshot,today:string,r:Recovery,sessions:Sessions=[],program?:ProgramDoc|null):string {
   const q = input.toLowerCase().replaceAll("’","'").replace(/\s+/g," ").trim();
   const safety = safetyReply(q);
   if (safety) return safety;
@@ -64,12 +67,16 @@ export function answer(input:string,s:Snapshot,today:string,r:Recovery,sessions:
   const clearPlan=["workout","plan","exercises","training","sets","reps","routine","session","weights","sets and reps"];
   if (lookup===dayName || clearPlan.some(t=>[t,dayName+"'s "+t,dayName+" "+t,t+" "+dayName,t+" on "+dayName,t+" for "+dayName].includes(lookup))) {
     const date=shiftCalendarDay(today,index>=0?(index-weekdayIndex(today)+7)%7:Number(tomorrow));
-    if(date<s.start||date>=shiftCalendarDay(s.start,28))return "No active four-week block for that date. Check the dates under Training.";
-    const day=s.days.find(d=>d.weekday===weekdayIndex(date));
+    const start=program?.schedule.start??s.start;
+    if(date<start||date>=shiftCalendarDay(start,28))return "No active four-week block for that date. Check the dates under Training.";
+    const day=workoutOnDate(s,date,program);
     if(!day) return "No session saved for that day.";
     const mode=date===today&&s.adjustment?.date===today?s.adjustment.mode:"usual";
     if(mode==="rest") return "Rest today · "+date+"\nSkip the planned session. Tomorrow’s plan is unchanged.";
-    const week=1+Math.floor((Date.parse(date)-Date.parse(s.start))/604800000);
+    if(day.kind==="rest")return day.name+" · "+date+"\nRest day.";
+    if(day.kind==="cardio") return [day.name+" · "+date,cardioPlan(day.minutes,date===today?r.status:"normal",mode).text,
+      date===today && (mode==="usual"||r.status!=="normal") && r.summary].filter(Boolean).join("\n");
+    const week=1+Math.floor((Date.parse(date)-Date.parse(start))/604800000);
     const targets=day.exercises.map(goal=>{
       const plan=setPlan(goal,week,date,today,r.status,sessions && sessions!=="offline" ? sessions : [],mode);
       const range=goal.low===goal.high?goal.low:`${goal.low}–${goal.high}`;
@@ -77,9 +84,9 @@ export function answer(input:string,s:Snapshot,today:string,r:Recovery,sessions:
       return [goal.name,[plan.load,sets+" "+goal.unit].filter(Boolean).join(" · "),Array.isArray(sessions)&&plan.reason].filter(Boolean).join(" · ");
     });
     const sync=sessions==="offline"?"Sync your sessions for weights.":sessions===null?"Checking recent sets…":"";
-    const advice = date===today && r.status==="ease" ? "Keep it easy or rest. No increases." : mode==="short" ? (day.kind==="lift"?"Fewer sets. Keep warm-ups, rest breaks and your usual effort limit.":"Use half the planned time or rest. Keep the pace comfortable.")
+    const advice = date===today && r.status==="ease" ? "Keep it easy or rest. No increases." : mode==="short" ? "Fewer sets. Keep warm-ups, rest breaks and your usual effort limit."
       : mode==="easy" ? "Easy effort only. No progression. Rest if you need to." : day.note;
-    return [day.name+" · "+date,date===today&&(mode==="usual"||r.status!=="normal")&&r.summary,advice,...targets,date===today&&targets.length>0&&sync].filter(Boolean).join("\n");
+    return [day.name+" · "+date+" · "+day.minutes+" min maximum",date===today&&(mode==="usual"||r.status!=="normal")&&r.summary,advice,...targets,date===today&&targets.length>0&&sync].filter(Boolean).join("\n");
   }
   // Only an explicit reading lookup can include today's recovery prompt.
   if (/^(?:(?:what (?:does|do|is|was|are)|what's|how (?:was|is|did i|are)|how's|show(?: me)?|tell me about) )?(?:my |today's )?(?:oura |resting )?(?:hrv|heart rate variability|recovery|readiness|pulse|heart rate|sleep|steps|active energy|oura)(?: score| data| numbers)?(?: say| look| compare| mean)?(?: today| this morning| last night| to (?:my )?(?:usual|baseline))?[?.!]?$/i.test(q))

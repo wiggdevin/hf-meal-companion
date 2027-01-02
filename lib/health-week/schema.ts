@@ -41,7 +41,21 @@ export const nightSchema = z.strictObject({
   detail: detail.optional(), hrvSource: source.optional(), pulseSource: source.optional(), sleepSource: source.optional(),
 }).refine(x => [x.sleep,x.hrv,x.pulse,x.readiness,x.steps,x.active,x.inBed,...Object.values(x.detail ?? {})].some(n => n != null));
 
+const date = z.iso.date();
+export const dayEdit = z.discriminatedUnion("kind", [
+  z.strictObject({kind:z.literal("target"),date,exercise:text(120),sets:z.int().min(1).max(10).optional(),
+    reps:z.int().min(1).max(50).optional()}).refine(e=>e.sets !== undefined || e.reps !== undefined),
+  z.strictObject({kind:z.literal("duration"),date,minutes:z.int().min(1).max(240)}),
+  z.strictObject({kind:z.literal("swap"),date,exercise:text(120),replacement:text(120)}),
+  z.strictObject({kind:z.literal("move"),date,to:date}),
+]);
+export const workoutEdit = z.discriminatedUnion("kind",[
+  z.strictObject({kind:z.literal("mode"),mode:z.enum(["usual","easy","short","rest"])}),
+  ...dayEdit.options,
+]);
+
 export const snapshotSchema = z.strictObject({
+  workoutEdits: z.array(z.strictObject({base:text(3500),edit:dayEdit})).max(64).optional(),
   adjustment: z.strictObject({date:z.iso.date(),mode:z.enum(["easy","short","rest"])}).optional(),
   version: z.literal(1), start: z.iso.date(), name: text(46),
   days: z.array(day).max(7), records: z.array(record).max(300), items: z.array(item).max(50),

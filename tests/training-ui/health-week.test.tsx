@@ -36,7 +36,7 @@ async function imported(mode?: "rest" | "short" | "easy", sleep = 480, date = "2
       guide: { mode: "lift", sets: 3, reps: "8–12", restSeconds: 120, targets }, minutes: 30, weekday: 2 }] }));
   const fetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
-    if (String(input) === "/api/health/routine") return Response.json({ snapshot: {
+    if (String(input) === "/api/health/routine?training=1") return Response.json({ snapshot: {
       name: "Lift", start, nights: [], adjustment: mode && { mode, date },
       days: [{ name: "Lift A", weekday: 2, kind: "lift", minutes: 30, exercises: targets }],
     } });
@@ -101,7 +101,7 @@ it("uses two real log rows for the current set and withdraws the suggestion when
   await tap("lb");
   expect(screen.getByText("Set 1 of 3 · 55 lb · 6 reps")).toBeTruthy();
   const fetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => String(url) === "/api/health/routine" ? new Response("", { status: 503 }) : fetch(url, init);
+  globalThis.fetch = async (url, init) => String(url) === "/api/health/routine?training=1" ? new Response("", { status: 503 }) : fetch(url, init);
   fireEvent.focus(window);
   expect(await screen.findByText(/Today’s adjustments are unavailable/)).toBeTruthy();
   expect(screen.queryByText(/Set 1 of 3 · 55 lb/)).toBeNull();
@@ -130,13 +130,13 @@ it("waits to offer a workout while checking a day change and keeps a newer rest 
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
   globalThis.fetch = async (input, init) => {
-    if (String(input) === "/api/health/routine") await pending;
+    if (String(input) === "/api/health/routine?training=1") await pending;
     return fetch(input, init);
   };
   fireEvent.focus(window);
   await screen.findByText(/Checking today’s routine/);
   expect(screen.queryByRole("button", { name: "Start Lift A" })).toBeNull();
-  globalThis.fetch = async (input, init) => String(input) === "/api/health/routine"
+  globalThis.fetch = async (input, init) => String(input) === "/api/health/routine?training=1"
     ? Response.json({ snapshot: { name: "Lift", start: "2027-03-08", days: [], adjustment: { mode: "rest", date: "2027-03-10" } } })
     : fetch(input, init);
   fireEvent.focus(window);
@@ -152,4 +152,45 @@ it("honors today's pause in Train without changing the saved program",async()=>{
   await imported();
   expect(await screen.findByText(/Training suggestions are paused/)).toBeTruthy();
   expect(screen.queryByRole("button",{name:"Start Lift A"})).toBeNull();
+});
+
+it("extends the running timer and lowers future targets after high effort, then reverses without changing a completed set",async()=>{
+  const { live, inputVal } = await import("./_harness");
+  await imported(undefined,480,"2027-03-10",true);
+  await tap("Start Lift A");
+  await tap("Complete set 1");
+  await tap("1 more rep");
+  await screen.findByText(/That set felt hard/);
+  const first=(await sets()).find(x=>x.done);
+  expect(first?.rpe).toBe(9);
+  expect(inputVal("Reps")).toBe("6");
+  await tap("Make remaining sets easier");
+  await button("Undo lighter session");
+  expect((await live()).rest?.seconds).toBe(150);
+  expect(inputVal("Reps")).toBe("5");
+  expect(screen.getByText(/2 × 5 · rest 150 s/)).toBeTruthy();
+  expect(screen.queryByText(/55 lb · 6 reps/)).toBeNull();
+  await tap("Undo lighter session");
+  await button("Make remaining sets easier");
+  expect((await live()).rest?.seconds).toBe(120);
+  expect(inputVal("Reps")).toBe("6");
+  expect(screen.getByText(/3 × 6–8 · rest 120 s/)).toBeTruthy();
+  expect((await sets()).find(x=>x.done)).toEqual(first);
+});
+
+it("keeps typed edits and uses the lighter rest on the following set",async()=>{
+  const { live, type, inputVal, clock } = await import("./_harness");
+  await imported(undefined,480,"2027-03-10",true);
+  await tap("Start Lift A");
+  await tap("Make remaining sets easier");
+  await button("Undo lighter session");
+  clock(1);
+  await tap("Complete set 1");
+  await button("Complete set 2");
+  expect((await live()).rest?.seconds).toBe(150);
+  type("Reps","4");
+  await tap("Undo lighter session");
+  await button("Make remaining sets easier");
+  expect(inputVal("Reps")).toBe("4");
+  expect((await live()).rest?.seconds).toBe(150);
 });
