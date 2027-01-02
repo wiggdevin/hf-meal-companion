@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import DayTypeToggle from "@/components/DayTypeToggle";
 import { useToday } from "@/components/training/useToday";
 import Button from "@/components/ui/Button";
+import { applyDayType, undoDayType } from "@/lib/coach/apply-day-type";
 import type { UndoToken } from "@/lib/coach/apply-shared";
 import { assertCurrent, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { ROUTINE_CHANGED } from "@/lib/health-week/client";
@@ -20,19 +21,24 @@ import { PROGRAM_CHANGED } from "@/lib/training/active-program";
 import { SCHEDULE_CHANGED } from "@/lib/training/schedule";
 
 import QuickSwap from "./QuickSwap";
-type Props = { date: string; onSaved?: () => void };
+type Props = { date: string; onSaved?: () => void; onToggleMounted?: (date: string) => void };
 type Check = Awaited<ReturnType<typeof readFoodDay>>;
 type Change = Extract<UndoToken, { kind: "set_day_type" }>;
 const events = ["focus", "jados:oura-synced", ROUTINE_CHANGED, PROGRAM_CHANGED, SCHEDULE_CHANGED];
 const labels = { easy: "Easy session", short: "Short session", rest: "Rest selected" };
 
-export default function QuickPlan({ date, onSaved }: Props) {
+export default function QuickPlan({ date, onSaved, onToggleMounted }: Props) {
   const [owner, setOwner] = useState<AccountHandle | null>(null);
   const today = useToday();
   useEffect(() => {
     const ready = onAccountReady(setOwner), gone = onAccountGone(() => setOwner(null));
     return () => { ready(); gone(); };
   }, []);
+  useEffect(() => {
+    if (!owner || date < today || !onToggleMounted) return;
+    onToggleMounted(date);
+    return () => onToggleMounted("");
+  }, [owner, date, today, onToggleMounted]);
   return owner && date >= today ? <Plan key={owner.epoch + date} account={owner} date={date} today={today} onSaved={onSaved} /> : null;
 }
 
@@ -86,7 +92,6 @@ function Plan({ account, date, today, onSaved }: Props & { account: AccountHandl
     updating.current = true;
     wait(true);
     try {
-      const { applyDayType, undoDayType } = await import("@/lib/coach/apply-day-type");
       assertCurrent(account);
       const current = loadStore();
       if (override !== current.days[date]?.dayTypeOverride || targetRevisionOn(current.settings, date)?.revision !== target?.revision)

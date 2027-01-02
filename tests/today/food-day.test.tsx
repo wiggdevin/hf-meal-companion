@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { markAccountReady, unbindAccount, type AccountHandle } from "@/lib/device/account";
 import { emptySnapshot } from "@/lib/health-week/schema";
@@ -18,6 +18,7 @@ import QuickPlan from "@/components/today/QuickPlan";
 
 const mocks = vi.hoisted(() => ({ plan: vi.fn(), routine: vi.fn(), daily: vi.fn() }));
 vi.mock("@/lib/device/account", async o => ({ ...await o<typeof import("@/lib/device/account")>(), accountFetch: mocks.plan }));
+vi.mock("@/components/today/QuickSwap", () => { throw new Error("offline"); });
 vi.mock("@/components/training/useToday", () => ({ useToday: () => "2027-01-04" }));
 vi.mock("@/lib/health-week/client", () => ({ readRoutine: mocks.routine, ROUTINE_CHANGED: "jados:routine-updated" }));
 vi.mock("@/lib/health-client", () => ({ fetchDaily: mocks.daily }));
@@ -119,4 +120,22 @@ it("can move from a rest schedule to a training meal plan and undo from the menu
   fireEvent.click(undo);
   await screen.findByText("Previous meal plan restored.");
   expect(loadStore().days[mon].dayTypeOverride).toBeUndefined();
+});
+
+it("keeps an offline account's day toggle usable and releases it to the calendar on sign-out", async () => {
+  mocks.plan.mockRejectedValue(new Error("offline"));
+  mocks.routine.mockRejectedValue(new Error("offline"));
+  const visible = vi.fn();
+  render(<QuickPlan date={mon} onToggleMounted={visible} />);
+  await screen.findByText(/Couldn’t verify the full workout schedule/);
+  expect(visible).toHaveBeenLastCalledWith(mon);
+  fireEvent.click(screen.getByRole("button", { name: /Quick meal & recipe swaps/ }));
+  await screen.findByText(/Reconnect and reload to check meal swaps/);
+  fireEvent.click(screen.getByRole("button", { name: /Day type: training day/i }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Rest day/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Undo day change" }));
+  await screen.findByText("Previous meal plan restored.");
+  act(() => { unbindAccount(); });
+  expect(screen.queryByRole("button", { name: /Day type:/i })).toBeNull();
+  expect(visible).toHaveBeenLastCalledWith("");
 });
