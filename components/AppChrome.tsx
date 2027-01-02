@@ -7,7 +7,7 @@ import TabBar from "@/components/TabBar";
 import { noteScreen } from "@/lib/feedback-client";
 import "@/components/shared-modules";
 
-const PRIMARY_ROUTES = ["/shop", "/train", "/community", "/body", "/foods", "/coach", "/settings", "/week"] as const;
+const PRIMARY_ROUTES = ["/shop", "/train", "/community", "/body", "/foods", "/coach", "/routine", "/settings", "/week"] as const;
 export const isPrimaryRoute = (pathname: string): boolean =>
   pathname === "/" || PRIMARY_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`));
 

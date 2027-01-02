@@ -7,7 +7,8 @@ import type { ResolvedDay, RuleMark as Mark, SlotId, Store } from "@/lib/types";
 import type { TodayBodyState } from "@/lib/health/today-card";
 import type { TodayLive } from "@/lib/today/resolve-inputs";
 import type { WaterRead } from "@/lib/water-client";
-import { useAppearance } from "@/components/dash/use-appearance";
+import PageTitle from "@/components/ui/PageTitle";
+import HeaderAvatar from "@/components/HeaderAvatar";
 import { formatCount } from "@/lib/plan/ingredient-step";
 import { SlotRuleMarkLine } from "@/components/SlotRuleMarks";
 import RuleMark from "@/components/ui/RuleMark";
@@ -22,7 +23,7 @@ import { resolveStripDay } from "@/lib/today/resolve-strip-day";
 import { loggedMeals } from "@/lib/today/jados";
 import { openSlotCard } from "@/lib/today/open-slot-card";
 import { clock, useSettledMeal } from "@/components/today/overview/NextMealRow";
-import { Art, Avatar, Icon, Kit, PassSheet, Wordmark } from "./Kit";
+import { Icon, Kit, PassSheet } from "./Kit";
 import Nutrition from "./Nutrition";
 import { useNights } from "@/components/training/useNights";
 import Score, { useTraining } from "./Score";
@@ -76,7 +77,6 @@ function noMealAhead({ date, slots }: ResolvedDay, today: string): string {
 
 export default function Today(props: Props) {
   const { day, health, bodyEnabled, water, logButton, onScan, onWater, needsTargets, onLogMeal } = props;
-  const { look } = useAppearance();
   const training = useTraining(day.date, bodyEnabled), sleep = useNights(day.date, bodyEnabled)(day.date) ?? null;
   const next = nextMeal(day.slots, props.minutes, props.hold);
   const planned = next && day.slots.find((s) => s.slot === next.slot);
@@ -121,25 +121,19 @@ export default function Today(props: Props) {
 
   return <Kit screen={`today ${section === "Meal details" ? "lower" : ""}`} className="today-surface">
     <div className="todayScroll">
-      <div className="passArea">
-        <div className="aura" aria-hidden="true" />
-        <Link href="/settings" className="leftAvatar" aria-label="Profile"><Avatar /></Link>
-        <div className="passButton" aria-hidden="true"><span className="pass foil">
-          <Wordmark /><Art name={`stamp-${look}`} className="stamp" /><small>Day {day.date.slice(8)}</small></span></div>
-        <div className="balance"><small>{left == null ? "Calories logged" : left < 0 ? "Calories over" : "Calories left"}</small>
-          <div>{partial && (left == null || left < 0 ? "≥" : "≤")}{n(Math.abs(left ?? day.consumed.kcal))}</div></div>
-      </div>
-      <div className="dayTitle">
-        <div><h1>{props.title}</h1><small>{props.eyebrow}</small></div>
+      <PageTitle title={props.title} eyebrow={props.eyebrow} trailing={<>
         {props.onToday && <button type="button" onClick={props.onToday}><Icon name="back" size={16} />Back to today</button>}
-      </div>
+        <HeaderAvatar />
+      </>} />
+      <AskDash title={next?.name ?? "Day plan"} flow="today" label="Ask Dash about tonight"
+        guide={needsTargets ? "Tell me your goal and when you can train." : "What would you like to change today?"}
+        context={next ? `${day.date} · ${clock(next.time)} · ${n(next.kcal)} kcal` : day.date} />
       <div className="nextMeal">
         <div><span>{next ? `Next · ${clock(next.time)}` : "Plan"}</span>
           <b>{next?.name ?? noMealAhead(day, props.today)}</b></div>
-        <AskDash title={next?.name ?? "Day plan"} flow="today" label="Ask Dash about tonight"
-          context={next ? `${day.date} · ${clock(next.time)} · ${n(next.kcal)} kcal` : day.date} />
+        <div className="balance"><small>{left == null ? "Calories logged" : left < 0 ? "Calories over" : "Calories left"}</small>
+          <div>{partial && (left == null || left < 0) ? "≥" : partial ? "≤" : ""}{n(Math.abs(left ?? day.consumed.kcal))}</div></div>
       </div>
-      {day.date === props.today && <TrainRow date={day.date} training={training} />}
       <div className="todayPrimary">
         {primary === "setup" && <><Link href="/settings#goals">Set up your targets</Link>
           <p>You have no calorie or macro targets yet. You can still log what you eat.</p></>}
@@ -150,6 +144,7 @@ export default function Today(props: Props) {
           {next!.mark && <div id="next-meal-mark" className="mealMark"><RuleMark mark={next!.mark} /></div>}</>}
         {primary === "log" && logButton(true)}
       </div>
+      {day.date === props.today && <TrainRow date={day.date} training={training} />}
       <div className="roundActions">
         {primary !== "log" ? logButton(false) : onScan && <button type="button" onClick={onScan}>
           <span><Icon name="scan" size={21} /></span>Scan</button>}
@@ -157,6 +152,9 @@ export default function Today(props: Props) {
           <span><Icon name="dots" size={21} /></span>More</button>
       </div>
       <Score row={health.row} sleep={sleep} minutes={training?.minutes} protein={day.consumed.protein} partial={partial} />
+      <nav className="guide-links" aria-label="My plan">
+        <Link href="/routine">My routine</Link><Link href="/week">Week</Link><Link href="/body">Recovery</Link>
+      </nav>
       <Nutrition day={day} live={props.live} store={props.store} water={water} />
     </div>
     <PassSheet dialogRef={panel} title={section} titleId={sheetTitleId} ariaLabel="Day details"
