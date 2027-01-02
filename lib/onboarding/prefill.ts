@@ -2,6 +2,7 @@ import type { FactsLike } from "@/components/Onboarding/v2/facts-bridge";
 import { applyFactsToSettings } from "@/components/Onboarding/v2/facts-bridge";
 import { activityFor, trainingWeekdaysFor, type DayAnswer, type PlanAnswers, type WeekAnswer } from "@/components/Onboarding/v2/plan-answers";
 import { effectiveBand } from "@/components/Onboarding/facts/types";
+import type { OnboardingState } from "@/lib/profile/onboarding-state";
 import { LB_PER_KG } from "@/lib/profile/pace";
 import { settingsWithPrefsAnswers } from "@/lib/profile/onboarding-prefs-parse";
 import { defaultSettings } from "@/lib/store";
@@ -104,10 +105,19 @@ export function prefillPlanAnswers(base: Settings | null, facts: FactsLike): {
   return { week, day, goalWeightLb };
 }
 
-/** Builds pre-filled Settings for the accessible manual form escape hatch without losing any answers given so far. */
+/** Builds pre-filled Settings for the accessible manual form escape hatch without losing any answers or rules given so far. */
 export function manualFallbackSettings(base: Settings | null, facts: FactsLike, plan: PlanAnswers): Settings {
   const merged = applyFactsToSettings(base ?? defaultSettings(), facts);
-  const withPrefs = settingsWithPrefsAnswers(merged, { additionalFlags:facts.dietFlags, cuisines: plan.cuisines ?? null, dislikes: plan.dislikes ?? null });
+  const hasExplicitPractices = plan.practices !== null;
+  const baseForPrefs = hasExplicitPractices && merged.dietPrefs
+    ? { ...merged, dietPrefs: { ...merged.dietPrefs, flags: [] } }
+    : merged;
+  const resolvedFlags: readonly string[] = plan.practices ?? facts.dietFlags ?? [];
+  const withPrefs = settingsWithPrefsAnswers(baseForPrefs, {
+    additionalFlags: resolvedFlags.length > 0 ? resolvedFlags : undefined,
+    cuisines: plan.cuisines ?? null,
+    dislikes: plan.dislikes ?? null,
+  });
   const days = plan.week ? trainingWeekdaysFor(plan.week) : facts.trainingWeekdays ?? withPrefs.trainingWeekdays;
   const activityLevel = plan.week ? activityFor(plan.week) : withPrefs.activityLevel;
   const mealsPerDay = plan.day?.mealsPerDay ?? facts.mealsPerDay ?? withPrefs.mealsPerDay;
@@ -118,4 +128,37 @@ export function manualFallbackSettings(base: Settings | null, facts: FactsLike, 
     mealsPerDay,
     ...(plan.paceBp !== null ? { goalRateBpWeek: plan.paceBp } : {}),
   };
+}
+
+/** Extracts only explicitly entered fields from the step-by-step form so switching back to guided setup keeps edits without fabricating blanks. */
+export function partialSettingsFromManualState(base: Settings | null, state: OnboardingState): Partial<Settings> {
+  const out: Partial<Settings> = {};
+  if (state.body.sex === "male" || state.body.sex === "female") out.sex = state.body.sex;
+  const birthYear = Number(state.body.birthYear);
+  if (state.body.birthYear.trim() && Number.isInteger(birthYear) && birthYear >= 1900 && birthYear <= new Date().getUTCFullYear()) {
+    out.birthYear = birthYear;
+  }
+  const heightCm = Number(state.body.heightCm);
+  if (state.body.heightCm.trim() && Number.isFinite(heightCm) && heightCm > 0 && heightCm <= 260) {
+    out.heightCm = heightCm;
+  }
+  const rawWeight = Number(state.weight);
+  if (state.weight.trim() && Number.isFinite(rawWeight) && rawWeight > 0) {
+    const kg = state.weightSeed && state.weight === state.weightSeed.text && state.weightUnit === state.weightSeed.unit
+      ? state.weightSeed.kg
+      : state.weightUnit === "lb" ? rawWeight / LB_PER_KG : rawWeight;
+    if (kg > 0 && kg <= 400) out.weightKg = Math.round(kg * 10) / 10;
+  }
+  if (state.activityLevel) out.activityLevel = state.activityLevel;
+  if (state.goal) out.goal = state.goal;
+  if (state.trainingWeekdays.length > 0) out.trainingWeekdays = [...state.trainingWeekdays];
+  if (state.mealsPerDay !== null) out.mealsPerDay = state.mealsPerDay;
+  if (state.flags.length > 0 || state.prefsText.trim() || base?.dietPrefs) {
+    out.dietPrefs = {
+      ...(base?.dietPrefs ?? {}),
+      flags: [...state.flags],
+      ...(state.prefsText.trim() ? { text: state.prefsText.trim() } : {}),
+    };
+  }
+  return out;
 }
