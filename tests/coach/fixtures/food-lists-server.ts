@@ -73,9 +73,11 @@ export class FoodListsServer {
     }
     adoptServerMemberships(h, [...this.marks].map(([name_norm, mark]) => ({ name_norm, ...mark })), new Set(newestQueuedMarks(await allOps(h)).keys()), foodMembershipWriteMark());
     for (const ref of this.foods.keys()) { const row = this.prefs.get(ref); await (row ? putRow(h, "user_food_prefs", ref, { food_ref_id: ref, ...row }) : deleteRow(h, "user_food_prefs", ref)); }
-    const store = loadStore();
-    saveStore({ ...store, foods: Object.fromEntries(Object.entries(store.foods).map(([id, food]) => {
-      const mark = this.marks.get(normalizeFoodName(food.name)); return [id, mark ? { ...food, status: mark.status ?? "neutral", note: mark.note ?? undefined } : food];
+    // A phone has no foods after a page load until it reads them here, each with the id of its row. One that was made on this phone keeps its own id.
+    const store = loadStore(), own = Object.values(store.foods), queued = newestQueuedMarks(await allOps(h));
+    saveStore({ ...store, foods: Object.fromEntries([...this.foods].map(([ref, name]) => {
+      const key = normalizeFoodName(name), mark = queued.get(key) ?? this.marks.get(key), id = own.find((food) => food.name === name)?.id ?? `row-${ref}`;
+      return [id, { ...(store.foods[id] ?? { id, name, role: "protein", unit: "g", perUnit: { protein: 0, carbs: 0, fat: 0 }, updatedAt: "2026-10-01T00:00:00Z" }), status: mark?.status ?? "neutral", note: mark?.note ?? undefined }];
     })) as typeof store.foods });
     return { pull: { hasMore: false, projectionError: null } };
   }
