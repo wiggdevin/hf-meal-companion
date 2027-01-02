@@ -95,11 +95,13 @@ export function isServerUndoable(kind: string, inverse: Record<string, unknown>)
 const ANY_PHONE = new Set([
   "set_slot_meal", "plan_meals", "add_slot_item", "remove_slot_item", "set_slot_item", "move_slot", "shift_schedule", "mark_eaten", "mark_not_eaten", "note_meal",
   "move_entry", "correct_amount", "log_gut", "log_workout", "save_recipe", "add_to_shopping_list", "change_shopping_list", "build_shopping_list", "change_kitchen", "set_shopping_focus", "set_reminder", "delete_reminder",
-  "set_meal_count",
+  "set_meal_count", "routine_change",
 ]);
 export function isPhoneUndoable(kind: string, inverse: Record<string, unknown>): boolean {
   // A log that still waited to be sent is on the phone that has it.
   if (kind === "delete_entry") return inverse.waiting === undefined;
+  // The same for a weight, and for the targets that wait for it. A card of an older app does not say what it saw.
+  if (kind === "log_weight") return inverse.sent === true && inverse.targetRequestId === undefined && typeof inverse.lb === "number" && isString(inverse.targets) && isString(inverse.choices);
   return ANY_PHONE.has(kind) || (kind === "log_meal" && isRecord(inverse.instead));
 }
 

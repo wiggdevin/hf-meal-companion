@@ -15,7 +15,7 @@ export type ProgramDayDoc = { name: string; kind: "lift" | "run"; focus: string;
 export type ProgramDoc = {
   id: string; templateId: ProgramTemplateId; name: string; goal: ProgramGoal; level: ProgramLevel; equipment: Equipment;
   weeks: 4; minutesPerSession: number; progressionNote: string; days: ProgramDayDoc[];
-  schedule: { count: ScheduleCount; start: string; weekdays: number[] }; moves?: WorkoutMove[]; once?: DayExercises[]; sourceTitle?: string; createdAt: string;
+  schedule: { count: ScheduleCount; start: string; weekdays: number[] }; moves?: WorkoutMove[]; once?: DayExercises[]; sourceTitle?: string; origin?: "health-routine"; createdAt: string;
 };
 export type BuilderAnswers = { goal: ProgramGoal; level: ProgramLevel; days: ScheduleCount; equipment: Equipment; lengthMinutes: SessionLengthMinutes; weekdays?: number[]; sourceTitle?: string };
 export type BuilderContext = { today: string; sessionsLast28Days: number | null; activeProgram: ProgramDoc | null; legacyStrength: StrengthProgram | null; schedule: Schedule | null; healthConnected: boolean };

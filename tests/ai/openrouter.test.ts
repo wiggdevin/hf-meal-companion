@@ -43,6 +43,16 @@ describe("OpenRouter transport", () => {
   }, deps);
   beforeEach(() => { inserted = []; admin = spendAdmin([], inserted); vi.stubGlobal("fetch", vi.fn()); });
 
+  it("keeps hard limits for other Coach models and other Gemini purposes", async () => {
+    attest();
+    const limited = z.object({ text: z.string().max(16), items: z.array(z.string()).max(2) });
+    fm().mockImplementation(async () => okOr({ text: "ok", items: [] }));
+    const schemas = { schema: limited, providerSchema: limited };
+    await run(schemas);
+    await run({ ...schemas, modelId: "google/gemini-2.5-flash", payload: orP.documentPlanPayload({ kind: "image", bytes: JPEG }) });
+    for (const i of [0, 1]) expect(bodyAt(i).response_format.json_schema.schema).toEqual(toPlainJsonSchema(limited));
+  });
+
   it("builds an OpenAI-compatible request with ZDR, attribution headers, schema, and max_tokens", async () => {
     attest();
     fm().mockResolvedValue(okOr({ kind: "final", text: "hi" }));

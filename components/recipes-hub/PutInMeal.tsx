@@ -16,7 +16,7 @@ import { addDays, clock12, dayChoices, dayName, defaultSlot, localDate, slotChoi
   type SlotChoice, type SlotPlanStatus } from "@/lib/recipes-hub/put-in-meal";
 import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { displayAmount } from "@/lib/recipes/preview-display";
-import { localAvoidMark, recipeRuleInputs } from "@/lib/recipes/recipe-freshness";
+import { localAvoidMark, phoneRulesKey, recipeRuleInputs } from "@/lib/recipes/recipe-freshness";
 import { rulesUncheckedMark } from "@/lib/recipes/rule-mark-wire";
 import { useSavedPlanMark, type SavedPlan } from "@/lib/recipes/saved-mark";
 import { resolveDay } from "@/lib/resolve";
@@ -116,7 +116,7 @@ export function PutInMealPicker({ recipe, initialDate, initialSlotId, onPlanned,
   const when = dayName(date, today);
 
   async function place(slot: SlotChoice) {
-    const key = `${flights}${date}:${slot.slotId}`; const inputs = recipeRuleInputs();
+    const key = `${flights}${date}:${slot.slotId}`; const inputs = recipeRuleInputs(); const startRulesKey = phoneRulesKey();
     try {
       if (!opening) throw new AccountChanged();
       assertCurrent(opening);
@@ -128,6 +128,8 @@ export function PutInMealPicker({ recipe, initialDate, initialSlotId, onPlanned,
       if (!preview.approximateFitAvailable)
         throw new Error("Some nutrition is missing, so a portion can’t be sized here. Try Adjust portion.");
       if (avoidedNow.current || localAvoidMark(recipe.ingredients)) throw new Error(AVOIDED);
+      if (phoneRulesKey() !== startRulesKey)
+        throw new Error("Your food rules changed. Search again before planning this recipe.");
       const sel = await acceptRecipePlan(recipe.recipeId, preview.previewId, crypto.randomUUID(), !preview.exactFitAvailable);
       if (!isCurrent(opening)) throw new AccountChanged();
       window.dispatchEvent(new Event("recipe-plan-accepted"));
