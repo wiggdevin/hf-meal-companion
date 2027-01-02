@@ -23,7 +23,10 @@ const located = (s: SavedStore): s is SavedStore & { lat: number; lon: number } 
 
 export type StoreArrival = {
   store: SavedStore;
+  /** Unchecked items assigned to this store or without a store. */
   unchecked: number | null;
+  /** Unchecked items across the whole active shopping list. */
+  totalUnchecked?: number | null;
   supplements: readonly string[];
 };
 export type SaveStoreInput = { placeId: string; name: string; lat: number; lon: number };
@@ -142,10 +145,18 @@ export default function StoreAlert({
           .sort((a, b) => a.m - b.m);
         if (nearest.m <= RADIUS_M) {
           const left = pending?.filter((id) => !id || id === nearest.store.placeId).length;
+          const total = pending?.length;
           const status = left === undefined ? "Check what you still need before leaving."
-            : `At the start of this trip, your list had ${left} unchecked ${left === 1 ? "item" : "items"} here or without a store.`;
+            : total !== undefined && total !== left
+              ? `At the start of this trip, your list had ${left} unchecked ${left === 1 ? "item" : "items"} here (${total} across your whole list).`
+              : `At the start of this trip, your list had ${left} unchecked ${left === 1 ? "item" : "items"} here or without a store.`;
           stop({ near: nearest.store.name, status });
-          arriveRef.current?.({ store: nearest.store, unchecked: left ?? null, supplements: supplementsRef.current });
+          arriveRef.current?.({
+            store: nearest.store,
+            unchecked: left ?? null,
+            ...(total !== undefined ? { totalUnchecked: total } : {}),
+            supplements: supplementsRef.current,
+          });
         } else {
           setAlert({ status: ACTIVE });
         }

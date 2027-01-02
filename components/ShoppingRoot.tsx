@@ -37,7 +37,7 @@ import { onStoresChange, saveStore } from "@/lib/shopping/stores-client";
 import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { newShoppingDraft } from "@/lib/shopping/week/draft";
 import { usesMetric, type PlannedPart } from "@/lib/shopping/week/foods";
-import { laterFoods, shopRows, type ShopRow } from "@/lib/shopping/week/rows";
+import { laterFoods, shopRows, stillToBuy, type ShopRow } from "@/lib/shopping/week/rows";
 import { saveRunning } from "@/lib/shopping/week/save";
 import { loadStore } from "@/lib/store";
 import type { WeekStep } from "@/components/shopping/flow/WeekFlow";
@@ -633,7 +633,11 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     } }} />;
   }
   const store = storeOf(lines, extras.stores);
-  const openCount = lines.filter((l) => !l.checked).length;
+  const openLines = lines.filter(stillToBuy);
+  const openCount = openLines.length;
+  const arrivedStoreCount = arrived
+    ? openLines.filter((l) => !l.storePlaceId || l.storePlaceId === arrived.store.placeId).length
+    : openCount;
   // New foods go on the list on screen while it still runs. A finished or a past list is left as it is.
   const covers = period !== null && period.startDate <= today && period.endDate >= today;
   const running = covers && (lines.length === 0 || lines.some((l) => !l.checked)) ? period.id : null;
@@ -689,9 +693,13 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         title={period ? listName(period) : undefined}
         arrival={arrived && (
           <Notice tone="success" title={`At ${arrived.store.name}`} action={{ label: "Done", onClick: () => setArrived(null) }}>
-            {openCount === 0
-              ? "Everything on your list is in the cart."
-              : `${openCount} ${openCount === 1 ? "item" : "items"} left on your list.`}
+            {snapshot.readComplete === false
+              ? "Part of your list didn’t load yet — check your open items below."
+              : openCount === 0
+                ? "Everything on your list is in the cart."
+                : arrivedStoreCount !== openCount
+                  ? `${arrivedStoreCount} ${arrivedStoreCount === 1 ? "item" : "items"} for ${arrived.store.name} · ${openCount} across your whole list.`
+                  : `${openCount} ${openCount === 1 ? "item" : "items"} left on your list.`}
             {arrived.supplements.length > 0 && ` Private pickups: ${arrived.supplements.join(", ")}.`}
           </Notice>
         )}
@@ -721,6 +729,10 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
             listed={lines.map((l) => l.name)}
             fallbackParts={clearedParts}
             onAddItems={actions.addItems}
+            onItemsAdded={() => {
+              setArrivalSignal((n) => n + 1);
+              root.current?.querySelector<HTMLElement>('section[aria-label="Shopping list"] h2')?.focus();
+            }}
           />
         }
         metric={usesMetric(loadStore().settings)} overrides={extras.overrides} onMoveSection={extras.moveSection} actions={actions}
