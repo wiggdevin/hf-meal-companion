@@ -96,3 +96,34 @@ it("reduces sets and reps from the model wire, then restores them",async()=>{
   await undo();
   expect(workoutOnDate(s,date)?.exercises).toEqual(start.days[0].exercises);
 });
+
+it("confirms and undoes equipment-free travel without replacing the saved program",async()=>{
+  const action=await request("away",{numericArgs:[14]});
+  expect((await run(action,false)).status).toBe("failed");
+  const undo=await confirm(action);
+  expect(s.temporary).toEqual({kind:"away",from:date,through:"2030-01-20"});
+  expect(workoutOnDate(s,"2030-01-14")?.exercises.every(x=>x.bodyweightOnly&&x.holdLoad)).toBe(true);
+  expect(workoutOnDate(s,"2030-01-21")?.exercises[0].name).toBe("Row");
+  expect((await run(await request("light",{numericArgs:[7]}))).status).toBe("failed");
+  await undo();
+  expect(s).toEqual(start);
+});
+it("matches rest-day guidance within an inclusive break and rejects unbounded periods",async()=>{
+  const {foodDay}=await import("@/lib/today/food-day");
+  expect(await request("break",{numericArgs:[29]})).toBeUndefined();
+  const undo=await confirm(await request("break",{numericArgs:[7]}));
+  expect(foodDay(date,s,null,null).expected).toBe("rest");
+  expect(foodDay("2030-01-14",s,null,null).expected).toBe("training");
+  await undo();
+  expect(s).toEqual(start);
+});
+it("uses a full four weeks at most, and rest overrides a lighter workout",async()=>{
+  const {effortOn}=await import("@/lib/health-week/temporary");
+  s={...s,adjustment:{date,mode:"easy"}};
+  const undo=await confirm(await request("break",{numericArgs:[28]}));
+  expect(effortOn(s,date)).toBe("rest");
+  expect(effortOn(s,"2030-02-03")).toBe("rest");
+  expect(effortOn(s,"2030-02-04")).toBeNull();
+  await undo();
+  expect(effortOn(s,date)).toBe("easy");
+});

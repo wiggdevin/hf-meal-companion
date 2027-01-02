@@ -1,3 +1,5 @@
+import {periodStep,isSupplementStep} from "@/lib/coach/actions/routine-change";
+import {symptomStop} from "@/lib/health-week/dialogue";
 import type { RoutineSharing } from "@/lib/coach/types";
 import type {CoachAction,CoachActionInput} from "@/lib/coach/actions";
 import {basedOnFinding} from "@/lib/health-week/finding-request";
@@ -11,6 +13,18 @@ export function coordinateRoutine(actions:CoachActionInput[],question:string,not
     const kept=actions.filter(a=>!unsafe.has(a.kind));
     if(kept.length<actions.length)notices.push("I held back plan changes. A reported finding alone cannot establish a safe change.");
     return kept;
+  }
+  if(actions.some(a=>a.kind==="routine_change" && periodStep(a.step))){
+    const blocked=symptomStop(question);
+    let offered=false;
+    return actions.filter(a=>{
+      if(a.kind!=="routine_change")return !["move_workout","change_exercises","set_day_type"].includes(a.kind);
+      if(isSupplementStep(a.step))return true;
+      if(offered || !periodStep(a.step))return false;
+      if(blocked && a.step!=="break"){notices.push(blocked);return false;}
+      offered=true;
+      return true;
+    });
   }
   const held=new Set<string>();
   for(const a of actions)if(a.kind==="routine_change"&&(a.step==="rest"||a.step==="move")){

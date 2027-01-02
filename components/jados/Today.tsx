@@ -152,6 +152,9 @@ export default function Today(props: Props) {
           <span><Icon name="dots" size={21} /></span>More</button>
       </div>
       <Score row={health.row} sleep={sleep} minutes={training?.minutes} protein={day.consumed.protein} partial={partial} />
+      {day.date===props.today && !!training?.workouts.length && !!training.minutes &&
+        <Link className="guide-win" href="/community">You logged {training.minutes} minutes of movement today.
+          <small>Celebrate in Community · Choose what to share</small></Link>}
       <nav className="guide-links" aria-label="My plan">
         <Link href="/routine">My routine</Link><Link href="/week">Week</Link><Link href="/body">Recovery</Link>
       </nav>

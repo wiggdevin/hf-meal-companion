@@ -6,7 +6,7 @@ import type { ProgramGoal, ProgramLevel } from "@/lib/training/program-library";
 import type { ScheduleCount } from "@/lib/training/schedule";
 import type { Equipment } from "@/lib/training/strength-program";
 
-export type RequestSafetyLevel = "none" | "caution" | "hold";
+export type RequestSafetyLevel = "none" | "hold";
 export type RequestSafety = {
   level: RequestSafetyLevel;
   areas: string[];
@@ -131,32 +131,17 @@ function mapMinutes(rawMinutes: number, notes: string[]): SessionLengthMinutes {
   return 45;
 }
 
-function detectSafety(norm: string, goal: ProgramGoal | undefined, requestedDumbbells: boolean): RequestSafety {
+function detectSafety(norm: string): RequestSafety {
   const cleaned = norm.replace(NEGATED_INJURY, " ");
   const hasRedFlag = RED_FLAG.test(cleaned);
   const hasInjury = INJURY.test(cleaned);
   if (!hasRedFlag && !hasInjury) return { level: "none", areas: [], blockedLoadedPlan: false, title: null, message: null };
   const areas = SAFETY_AREAS.filter(([re]) => re.test(cleaned)).map(([, label]) => label);
-  const areaSuffix = areas.length ? ` (${areas.join(", ")})` : "";
-  const requestedLoaded = goal !== "mobility" || requestedDumbbells;
-  if (hasRedFlag) {
-    return {
-      level: "hold", areas, blockedLoadedPlan: requestedLoaded,
-      title: "Check with a clinician before starting a plan",
-      message: `You mentioned an injury, recovery, or medical note${areaSuffix}. Dash can't diagnose conditions or confirm that a workout plan is safe, so no loaded plan was assigned. Check with a clinician or physical therapist first — you can preview gentle bodyweight mobility or choose settings manually if cleared.`,
-    };
-  }
-  if (requestedLoaded) {
-    return {
-      level: "hold", areas, blockedLoadedPlan: true,
-      title: "Held back on a loaded plan",
-      message: `You mentioned pain or a limitation${areaSuffix}. Dash can't diagnose injuries or promise that loaded or impact exercises are safe, so a loaded plan wasn't assigned. Consider checking with a clinician or physical therapist, or preview gentle bodyweight mobility below.`,
-    };
-  }
+
   return {
-    level: "caution", areas, blockedLoadedPlan: false,
-    title: "Gentle bodyweight preview — check each movement",
-    message: `You mentioned discomfort${areaSuffix}. Dash can't diagnose injuries or guarantee any movement is safe. Review every exercise below, skip anything uncomfortable, and check with a clinician or physical therapist if pain persists.`,
+    level: "hold", areas, blockedLoadedPlan: true,
+    title: "Held back on a loaded plan",
+    message: "I can't diagnose this or choose safe movements. Check with a clinician before starting a program.",
   };
 }
 
@@ -318,7 +303,7 @@ export function parseProgramRequest(raw: string): ParsedProgramRequest {
     }
   }
 
-  const safety = detectSafety(norm, goal, wantsDumbbells || equipment === "dumbbells");
+  const safety = detectSafety(norm);
   const hasConstraints = Boolean(goal || level || days !== undefined || weekdays || requestedSingleDay !== undefined || avoidSet.size > 0 || equipment || lengthMinutes !== undefined);
   return { raw: trimmed, goal, level, days, weekdays, requestedSingleDay, avoidWeekdays: [...avoidSet].sort((a, b) => a - b),
     equipment, lengthMinutes, matched, notes, safety, hasConstraints };
@@ -344,11 +329,11 @@ export function applyProgramRequest(raw: string, context: BuilderContext, source
   }
 
   const goal = parsed.goal ?? base.goal;
-  const level = parsed.level ?? (parsed.safety.level === "caution" ? "new" : base.level);
+  const level = parsed.level ?? base.level;
   const days = parsed.days ?? base.days;
   const equipment: Equipment = goal === "mobility" ? "bodyweight" : (parsed.equipment ?? base.equipment);
   const lengthMinutes: SessionLengthMinutes = parsed.lengthMinutes
-    ?? (parsed.goal === "mobility" || parsed.goal === "express" || parsed.safety.level === "caution" ? 25 : base.lengthMinutes);
+    ?? (parsed.goal === "mobility" || parsed.goal === "express" ? 25 : base.lengthMinutes);
 
   let weekdays: number[];
   let notes = parsed.notes;

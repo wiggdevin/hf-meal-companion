@@ -138,7 +138,7 @@ export default function RoutineChat(props:Props) {
       <button className="rw-text" onClick={()=>{if(confirm("Remove today’s pause on this device? This is not medical clearance. Do not train with symptoms.")){cancel();pauseTraining(h,null);}}}>Remove today’s pause</button></div>}
     {active&&!hold&&<div className="rw-note">
       <b>{mode==="usual"?"Adjust today’s session":"Today · "+options[mode]}</b>
-      {mode!=="usual"&&<p><button className="rw-text" onClick={async()=>{if(await save(adjustment(s,today,"usual"))) show(null);}}>Undo today’s change</button></p>}
+      {s.adjustment?.date===today&&<p><button className="rw-text" onClick={async()=>{if(await save(adjustment(s,today,"usual"))) show(null);}}>Undo today’s change</button></p>}
       {mode!=="rest"&&<nav className="rw-mode">{(Object.keys(options) as Mode[]).map(k=>k!==mode&&<button key={k} disabled={!!pending} aria-pressed={preview===k} onClick={()=>show(k)}>{options[k]}</button>)}</nav>}
       {preview&&<Preview {...props} mode={preview} close={()=>show(null)}/>}
     </div>}

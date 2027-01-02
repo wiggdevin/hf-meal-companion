@@ -44,7 +44,7 @@ export function adjustedPlans(original: Plans, read?: RoutineDay | null): Plans 
 export function routineCue(program: ProgramDoc | null, today: string, input: RoutineDay, history: Parameters<typeof setPlan>[5] | null): RoutineCue | null {
   if (input.date !== today || input.program?.id !== program?.id || (program && input.start !== program.schedule.start)) return null;
   const { day, mode, recovery } = input;
-  if (mode === "rest") return { date: today, mode, summary: "Rest today. Your other days stay as planned.", targets: [] };
+  if (mode === "rest") return { date: today, mode, summary: "Rest today.", targets: [] };
   if (!day || day.weekday !== weekdayIndex(today) || day.kind === "rest") return null;
   const slot = input.program && programDayInWeek(input.program, today);
   const week = Math.floor((Date.parse(today) - Date.parse(input.start)) / 604800000) + 1;

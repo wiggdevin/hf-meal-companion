@@ -116,12 +116,21 @@ describe("parseProgramRequest", () => {
     expect(postOp.answers.days).toBeLessThanOrEqual(3);
   });
 
-  it("shows conservative caution on bodyweight mobility with mild discomfort without diagnosing", () => {
+  it("holds even mobility requests on discomfort, including mixed negation",()=>{
+    for(const text of ["no knee pain but my back hurts","sore shoulder, gentle mobility","my knee is injured","pregnant","recovering from surgery"]){
+      const result=applyProgramRequest(text,baseContext());
+      expect(result.parsed.safety.level,text).toBe("hold");
+      expect(result.canAutoReview).toBe(false);
+    }
+    expect(parseProgramRequest("pain-free").safety.level).toBe("none");
+  });
+
+  it("holds bodyweight mobility with mild discomfort without diagnosing", () => {
     const res = applyProgramRequest("Gentle mobility twice a week, bodyweight only, sore shoulder", baseContext({ sessionsLast28Days: 12 }));
-    expect(res.parsed.safety.level).toBe("caution");
-    expect(res.parsed.safety.blockedLoadedPlan).toBe(false);
+    expect(res.parsed.safety.level).toBe("hold");
+    expect(res.parsed.safety.blockedLoadedPlan).toBe(true);
     expect(res.parsed.safety.areas).toContain("shoulder");
-    expect(res.canAutoReview).toBe(true);
+    expect(res.canAutoReview).toBe(false);
     expect(res.answers.goal).toBe("mobility");
     expect(res.answers.equipment).toBe("bodyweight");
     expect(res.answers.level).toBe("new");

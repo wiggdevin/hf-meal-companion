@@ -404,16 +404,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   const answerPlan = (from: PlanBeat, patch: Partial<PlanAnswers>, freshStored?: TargetEligibility) => {
     const next = { ...plan, ...patch }; setPlan(next); void walk(from, next, freshStored);
   };
-  const skipPrefsToFoods = (day: DayAnswer) => {
-    const existingPractices = rules.filter((f): f is PracticeId => (PRACTICE_IDS as readonly string[]).includes(f));
-    const existingCuisines = (base?.cuisines ?? []).filter((k): k is CuisineKey => (CUISINES as readonly string[]).includes(k));
-    answerPlan("cuisines", {
-      day,
-      practices: plan.practices ?? existingPractices,
-      dislikes: plan.dislikes ?? [],
-      cuisines: plan.cuisines ?? existingCuisines,
-    });
-  };
+  // Preserve unanswered preferences, including any already-saved food rules.
+  const skipPrefsToFoods = (day: DayAnswer) => answerPlan("cuisines", {day});
   const changeFromPlan = (target: NonNullable<PlanNote["change"]> | RewardAnswerEdit["beat"]) => {
     setReturnToReward(true);
     if (target === "practices" || target === "safety") recheckFoods.current = true;
@@ -575,7 +567,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         }} /> : <Button variant="primary" size="lg" block onClick={() => { if (allRequiredFactsConfirmed(facts)) void walk("facts"); }}>That&rsquo;s me</Button>}
     </div>;
     if (beat === "minor") return <MinorStop busy={!!saving} onBrowse={() => void leaveOnboarding()} onChangeAge={() => { setEditingField("birthYear"); advance("facts"); }} />;
-    if (beat === "week") return <WeekBeat initial={plan.week ?? prefill.week} onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
+    if (beat === "week") return <WeekBeat guided initial={plan.week ?? prefill.week} onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
     if (beat === "safety") return slots.allergyCard ?? <SafetyRound initial={plan.safety} note={safetyNote} busy={checkingRules}
       onDone={(r) => void safetyDone(r)} onEditorUsed={markRulesTouched} onWritingChange={setRuleWriting} />;
     if (beat === "pace") {
@@ -591,7 +583,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         initialGoalLb={plan.goalWeightLb ?? prefill.goalWeightLb}
         onDone={({ bp, goalWeightLb }) => answerPlan("pace", { paceBp: bp, goalWeightLb })} />;
     }
-    if (beat === "day") return <YourDayBeat derivedCount={dayDefaults.derivedCount} initial={plan.day ?? prefill.day}
+    if (beat === "day") return <YourDayBeat guided derivedCount={dayDefaults.derivedCount} initial={plan.day ?? prefill.day}
       onDone={(day) => answerPlan("day", { day })} onSkipToFoods={!returnToReward ? skipPrefsToFoods : undefined} />;
     if (beat === "practices" || beat === "dislikes" || beat === "cuisines") {
       const cfg = PREFS_CFG[beat];

@@ -1,13 +1,13 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
 import { Component, type ReactNode } from "react";
 import { loadOnboardingDraft } from "@/components/Onboarding/v2/draft-store";
 import { loadOnboardingSettings } from "@/lib/profile/onboarding-client";
 import { defaultSettings } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 
-const OnboardingFlow = dynamic(() => import("@/components/Onboarding/OnboardingFlow"), { ssr: false });
+
 
 type State = { crashed: boolean; ready: boolean; initialSettings: Settings };
 

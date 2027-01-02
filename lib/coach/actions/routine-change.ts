@@ -1,10 +1,13 @@
+import {shiftCalendarDay} from "@/lib/today/calendar";
 import {z} from "zod";
 import {groundedBaseSchema,type GroundedBase} from "./fields";
 import type {ActionSpec} from "./spec";
 import {act,clarify} from "./ground-kit";
 import type {RoutineUndo} from "../routine-receipt";
 
-const step=z.enum(["easy","short","rest","usual","target","duration","swap","move","taken","untaken","active","stopped","planned","pickup","remove_pickup"]);
+export const periods = {away:"Travel · light sessions, replace loaded lifts with bodyweight squats, bridges and push-ups",light:"Light training · no increases",break:"Rest · use rest-day meal guidance"};
+export const periodStep=(step:string):step is keyof typeof periods=>Object.hasOwn(periods,step);
+const step=z.enum(["away","light","break","easy","short","rest","usual","target","duration","swap","move","taken","untaken","active","stopped","planned","pickup","remove_pickup"]);
 const name=z.string().trim().min(1).max(100);
 const fields={kind:z.literal("routine_change"),date:z.iso.date(),step,name:name.optional(),title:name.optional(),
   through:z.iso.date().optional(),firstCount:z.int().min(1).max(240).optional(),secondCount:z.int().min(1).max(50).optional()};
@@ -16,6 +19,7 @@ const words={taken:"Mark taken",untaken:"Clear check-off",active:"Record as acti
   pickup:"Add to private pickups",remove_pickup:"Remove from private pickups",easy:"Take it easy",short:"Shorten workout",rest:"Rest and use rest-day meals",usual:"Clear workout adjustment"};
 export function describeChange(a:Input){
   const d=a.date+" · ";
+  if(periodStep(a.step))return d+periods[a.step]+" through "+a.through+". Your regular plan resumes after that.";
   switch(a.step){
     case "target":return d+a.name+" · "+[a.firstCount&&a.firstCount+" sets",a.secondCount&&a.secondCount+" reps"].filter(Boolean).join(", ");
     case "duration":return d+"Shorten workout to "+a.firstCount+" min";
@@ -40,6 +44,13 @@ export const routineChange:ActionSpec<Types>={
       if((a.step==="taken"&&item.status!=="active")||(a.step==="pickup"&&item.status==="stopped"))return clarify("Only active supplements can be checked off. Stopped items stay off the pickup list.");
       expected=item.status;
       a={kind:a.kind,step:a.step,name:item.name,date:a.date};
+    }else if(periodStep(a.step)){
+      if(!data.schedule?.some(d=>d.kind==="lift"||d.kind==="cardio")||a.date!==issued||!a.firstCount||a.firstCount>28)
+        return clarify("Share a scheduled week and choose 1–28 days starting today.");
+      const through=shiftCalendarDay(issued,a.firstCount-1);
+      if(a.through && a.through!==through)return clarify("Please check the end date.");
+      expected="temporary";
+      a={kind:a.kind,step:a.step,date:issued,through,firstCount:a.firstCount};
     }else{
       const day=data.schedule?.find(d=>d.date===a.date);
       if(!day?.name||day.kind==="rest"||day.kind==="unknown")return clarify("Share your training week and choose a scheduled workout.");

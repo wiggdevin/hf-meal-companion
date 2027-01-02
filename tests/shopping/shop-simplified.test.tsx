@@ -13,7 +13,7 @@ import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { localToday } from "@/lib/shopping/labels";
 import { MAX_RECIPE_IDEAS, simpleCatalogIdeas, simpleMealIdeas } from "@/lib/shopping/recipe-ideas";
 import type { PlannedPart } from "@/lib/shopping/week/foods";
-import { bindReady, btn, clickBtn, mkLine, mkPeriod, mkStore, qTxt, rgn, USER } from "./_s3_ui";
+import { bindReady, btn, clickBtn, mkLine, mkPeriod, mkStore, qTxt, USER } from "./_s3_ui";
 
 const api = vi.hoisted(() => ({
   listShoppingPeriods: vi.fn(),
@@ -243,7 +243,7 @@ describe("StoreAlert voluntary in-shop location and save current store", () => {
     } as GeolocationPosition));
     const watchPosition = vi.fn(() => 99);
     const clearWatch = vi.fn();
-    vi.stubGlobal("navigator", Object.assign(Object.create(window.navigator), {
+    vi.stubGlobal("navigator", Object.assign({onLine: true}, {
       geolocation: { getCurrentPosition, watchPosition, clearWatch },
     }));
     const onSaveStore = vi.fn(async (input: SaveStoreInput) => mkStore(input.placeId, input.name, { lat: input.lat, lon: input.lon }));
@@ -283,7 +283,7 @@ describe("StoreAlert voluntary in-shop location and save current store", () => {
     const account = bindAccount(USER);
     const watchPosition = vi.fn((_cb: PositionCallback) => 42);
     const clearWatch = vi.fn();
-    vi.stubGlobal("navigator", Object.assign(Object.create(window.navigator), {
+    vi.stubGlobal("navigator", Object.assign({onLine: true}, {
       geolocation: { watchPosition, clearWatch },
     }));
     const saved = mkStore("st1", "Valley Market", { lat: 37.76, lon: -122.42 });
@@ -342,7 +342,7 @@ describe("simplified /shop layout and arrival flow", () => {
 
     const watchPosition = vi.fn((_cb: PositionCallback) => 77);
     const clearWatch = vi.fn();
-    vi.stubGlobal("navigator", Object.assign(Object.create(window.navigator), {
+    vi.stubGlobal("navigator", Object.assign({onLine: true}, {
       geolocation: { watchPosition, clearWatch },
     }));
 

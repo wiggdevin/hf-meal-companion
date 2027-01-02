@@ -1,4 +1,5 @@
 // Fetch only the workout projection. Never copy the routine, readings or health record into training storage.
+import { effortOn } from "@/lib/health-week/temporary";
 import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import { waitingForOura } from "@/lib/oura/sync-client";
 import { fetchDaily } from "@/lib/health-client";
@@ -11,15 +12,15 @@ import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { RoutineDay } from "@/lib/training/routine-day";
 import type { WorkoutMode } from "@/lib/training/set-plan";
 
-type Saved = { snapshot: Pick<Snapshot, "start"|"days"|"nights"|"adjustment"|"workoutEdits"> | null };
+type Saved = { snapshot: Pick<Snapshot, "start"|"days"|"nights"|"adjustment"|"temporary"|"workoutEdits"> | null };
 
 export async function readRoutineDay(h: AccountHandle, today: string, active: ProgramDoc | null): Promise<RoutineDay | null> {
   const response = await accountFetch(h, "/api/health/routine?training=1", { cache: "no-store" });
   if (!response.ok) throw new Error("Routine unavailable");
   const { snapshot } = await accountJson<Saved>(h, response);
   if (!snapshot && !active) return null;
-  const { adjustment, nights } = snapshot ?? {};
-  const mode: WorkoutMode = adjustment?.date === today ? adjustment.mode : "usual";
+  const { nights } = snapshot ?? {};
+  const mode: WorkoutMode = effortOn(snapshot,today) ?? "usual";
   const { on, start, changes, program } = workoutCalendar(snapshot ?? { start: today, days: [] }, active);
   const day = on(today);
   if (!active && !day && mode === "usual") return null;

@@ -27,7 +27,7 @@ export function factsFromSettings(settings: Partial<Settings> | null | undefined
   if (settings.goal === "lose_fat" || settings.goal === "recomp" || settings.goal === "maintain" || settings.goal === "gain_muscle") {
     set("goal", settings.goal);
   }
-  if (settings.sex === "male" || settings.sex === "female" || settings.sex === "unspecified") {
+  if (settings.sex === "male" || settings.sex === "female") {
     set("sex", settings.sex);
   }
   if (typeof settings.birthYear === "number" && Number.isInteger(settings.birthYear) && settings.birthYear >= 1900 && settings.birthYear <= new Date().getUTCFullYear()) {

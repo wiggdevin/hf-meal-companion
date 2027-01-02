@@ -22,7 +22,7 @@ function dayTimes(count: number, firstMealTime: string | null): string[] {
   return resolveSlotTimes("rest", { slotTimes: {}, shiftMinutes: shift, mealsPerDay: count }).map((s) => s.time);
 }
 
-export default function YourDayBeat({ derivedCount, initial, onDone, onSkipToFoods }: {
+export default function YourDayBeat({ derivedCount, initial, onDone, onSkipToFoods, guided }: { guided?: boolean;
   derivedCount: number; initial: DayAnswer | null; onDone: (answer: DayAnswer) => void;
   onSkipToFoods?: (answer: DayAnswer) => void;
 }) {
@@ -38,7 +38,7 @@ export default function YourDayBeat({ derivedCount, initial, onDone, onSkipToFoo
       <BeatQuestion>Your day</BeatQuestion>
       <BeatNote live>{meals === "auto" ? derivedCount : meals} meals: {times.map(clock12).join(", ")}. Looks right?</BeatNote>
     </div>
-    <Disclosure variant="row" size="sm" divider title="Adjust meal count, time, or region" aside={customized ? "Custom" : "Optional"} defaultOpen={customized}>
+    <Disclosure variant="row" size="sm" divider title="Adjust meal count, time, or region" aside={customized ? "Custom" : "Optional"} defaultOpen={!guided || customized}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <p className="m-0 text-body text-charcoal">How many times a day do you like to eat?</p>

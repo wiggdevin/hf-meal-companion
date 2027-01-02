@@ -59,7 +59,7 @@ function readCurrentSpot(): Promise<{ lat: number; lon: number } | "denied" | nu
     }
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
-        if (!Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) { resolve(null); return; }
+        if (!(coords.accuracy >= 0 && coords.accuracy <= RADIUS_M) || !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) { resolve(null); return; }
         const lat = roundSpot(coords.latitude), lon = roundSpot(coords.longitude);
         resolve(Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null);
       },

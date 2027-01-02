@@ -99,7 +99,7 @@ describe("ProgramBuilder conversational path", () => {
     expect(screen.getByText(/Bodyweight · Rest built in/)).toBeTruthy();
   });
 
-  it("handles injuries conservatively: blocks auto-assigned loaded plans, offers gentle mobility preview, and never writes unapproved", () => {
+  it("handles injuries conservatively: blocks auto-assigned loaded plans, avoids prescribing alternative movements, and never writes unapproved", () => {
     render(
       <ProgramBuilder
         variant="page"
@@ -115,11 +115,8 @@ describe("ProgramBuilder conversational path", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(readActiveProgram(h)).toBeNull();
 
-    // User can explicitly opt into a gentle bodyweight mobility preview, still keeping the caution notice.
-    fireEvent.click(screen.getByRole("button", { name: "Preview gentle mobility" }));
-    expect(screen.getByText("Review with Dash")).toBeTruthy();
-    expect(screen.getByText("Mobility & Recovery")).toBeTruthy();
-    expect(screen.getByText("Held back on a loaded plan")).toBeTruthy();
+    expect(screen.queryByRole("button",{name:"Preview gentle mobility"})).toBeNull();
+    expect(screen.queryByText("What are you into?")).toBeNull();
     expect(readActiveProgram(h)).toBeNull();
   });
 

@@ -44,7 +44,7 @@ export default function ShoppingList({
   pantryCheckAction?: (line: ShoppingLine) => (() => void) | undefined; primaryCard?: boolean; attention?: ReactNode;
   /** Shown at the top of the actionable list when the person arrives at a saved store. */
   arrival?: ReactNode;
-  /** Incremented on arrival to bring the actionable list into view and move focus to it. */
+  /** Incremented on arrival to bring the actionable list into view without interrupting keyboard focus. */
   focusSignal?: number;
   /** Gets the rows as they stand on screen, ticks still on their way included. */
   onShare?: (lines: ShoppingLine[]) => void; metric?: boolean;
@@ -56,14 +56,12 @@ export default function ShoppingList({
   const [missed, setMissed] = useState<{ want: Record<string, boolean>; why: string }>({ want: {}, why: "" });
   const tickSeq = useRef(0), flights = useRef(new Map<string, Promise<void>>());
   const inFlight = useRef(new Map<string, { queued: boolean | null }>()), latest = useRef(new Map<string, ShopRow>());
-  const rootRef = useRef<HTMLElement>(null), headingRef = useRef<HTMLHeadingElement>(null), leaving = useRef<{ from: string; to: string[] } | null>(null), tapped = useRef(false);
+  const rootRef = useRef<HTMLElement>(null), leaving = useRef<{ from: string; to: string[] } | null>(null), tapped = useRef(false);
   const moved = useRef<{ id: string; to: Aisle } | null>(null);
   const [said, setSaid] = useState("");
   useEffect(() => {
     if (!focusSignal) return;
-    rootRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-    const firstOpen = rootRef.current?.querySelector<HTMLElement>('[role="checkbox"][aria-checked="false"]');
-    (firstOpen ?? headingRef.current)?.focus({ preventScroll: true });
+    rootRef.current?.scrollIntoView?.({ behavior: "auto", block: "start" });
   }, [focusSignal]);
   // A row ticked or removed with the keyboard takes the focus with it: go on in the next row, else the one before, else where the row went.
   useLayoutEffect(() => {
@@ -165,7 +163,7 @@ export default function ShoppingList({
     <p aria-live="polite" className="sr-only">{said}</p>
     <div className="flex items-center justify-between gap-2">
       <div className="min-w-0">
-        <h2 ref={headingRef} tabIndex={-1} className="m-0 text-title font-semibold outline-none">Your list</h2>
+        <h2 className="m-0 text-title font-semibold outline-none">Your list</h2>
         <p className="m-0 truncate text-tiny text-muted">{title}</p>
       </div>
       {onShare && shown.length > 0 && <button type="button" aria-label="Share this list"

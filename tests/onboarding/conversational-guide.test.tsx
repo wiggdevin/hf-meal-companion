@@ -185,13 +185,20 @@ describe("lib/onboarding/prefill", () => {
 });
 
 describe("default /onboarding route and accessible manual escape hatch", () => {
-  it("renders conversational onboarding by default without a separate splash screen", () => {
-    vi.stubEnv("NEXT_PUBLIC_CHAT_ONBOARDING", "");
+  it("renders conversational onboarding when enabled without a separate splash screen", () => {
+    vi.stubEnv("NEXT_PUBLIC_CHAT_ONBOARDING", "1");
     const { container } = render(<OnboardingPage />);
     expect(container.querySelector('[data-onboarding-v2="true"]')).not.toBeNull();
     expect(screen.queryByText(/Hi, I’m Dash/)).toBeNull();
     screen.getByText(/Hey\. I’m JADOS\./);
     btn("Use step-by-step form");
+  });
+
+  it("offers a guided start alongside the manual form on an unset rollout", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CHAT_ONBOARDING", undefined);
+    render(<OnboardingPage />);
+    tap(/Guide me/);
+    await findBtn("Use step-by-step form");
   });
 
   it("supports NEXT_PUBLIC_CHAT_ONBOARDING=0 rollback to the manual form", async () => {
@@ -271,7 +278,7 @@ describe("guided prefill, progressive disclosure, and fast-track to recommendati
 
     // YourDayBeat starts pre-filled with 7:30 AM and lets users fast-track past optional taste beats.
     await fTid("your-day-beat");
-    screen.getByText(/7:30 AM/);
+    expect(screen.getAllByText(/7:30 AM/).length).toBeGreaterThan(0);
     expect(btn(/Adjust meal count, time, or region/).getAttribute("aria-expanded")).toBe("true");
     tap("Skip preferences, pick foods");
 

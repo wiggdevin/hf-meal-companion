@@ -59,6 +59,8 @@ export const workoutEdit = z.discriminatedUnion("kind",[
 ]);
 
 export const snapshotSchema = z.strictObject({
+  temporary: z.strictObject({kind:z.enum(["away","light","break"]),from:z.iso.date(),through:z.iso.date()})
+    .refine(t=>t.from<=t.through && Date.parse(t.through)-Date.parse(t.from)<=27*86400000).optional(),
   workoutEdits: z.array(z.strictObject({base:text(3500),edit:dayEdit})).max(64).optional(),
   adjustment: z.strictObject({date:z.iso.date(),mode:z.enum(["easy","short","rest"])}).optional(),
   version: z.literal(1), start: z.iso.date(), name: text(46),

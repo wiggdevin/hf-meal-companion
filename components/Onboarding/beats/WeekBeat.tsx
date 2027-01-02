@@ -19,7 +19,7 @@ const MOVEMENT: { value: DailyMovement; label: string }[] = [
 ];
 const LEVELS: ActivityLevel[] = ["sedentary", "light", "moderate", "active", "very_active"];
 
-export default function WeekBeat({ initial, onDone }: { initial: WeekAnswer | null; onDone: (answer: WeekAnswer) => void }) {
+export default function WeekBeat({ initial, onDone, guided }: { guided?: boolean; initial: WeekAnswer | null; onDone: (answer: WeekAnswer) => void }) {
   const [days, setDays] = useState<number[]>(initial?.trainingWeekdays ?? []); const [none, setNone] = useState(initial?.noWorkouts ?? false);
   const [movement, setMovement] = useState<DailyMovement | null>(initial?.dailyMovement ?? null);
   const [override, setOverride] = useState<ActivityLevel | null>(initial?.activityOverride ?? null); const [editing, setEditing] = useState(false);
@@ -38,7 +38,7 @@ export default function WeekBeat({ initial, onDone }: { initial: WeekAnswer | nu
       <ChoiceChips label="No workouts" multiple options={[{ value: "none", label: "I don’t work out right now" }]}
         value={none ? ["none"] : []} onChange={() => { setNone((cur) => !cur); setDays([]); setOverride(null); }} />
     </div>
-    <Disclosure variant="row" size="sm" divider title="Daily movement outside workouts" aside={movementLabel} defaultOpen={initial?.dailyMovement != null}>
+    <Disclosure variant="row" size="sm" divider title="Daily movement outside workouts" aside={movementLabel} defaultOpen={!guided || initial?.dailyMovement != null}>
       <div className="flex flex-col gap-2">
         <BeatNote>Outside of workouts, how much do you move on a normal day?</BeatNote>
         <ChoiceChips label="Daily movement" block options={MOVEMENT} value={movement} onChange={(v) => { setMovement(v); setOverride(null); }} />

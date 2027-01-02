@@ -113,16 +113,6 @@ export default function ProgramBuilder({
     setPhase("review");
   };
   const clearSentence = () => { setPromptText(""); setApplied(null); setManualOverride(false); setPromptFeedback(null); };
-  const previewGentleMobility = () => {
-    tapFeedback("select");
-    const gentle: BuilderAnswers = {
-      ...answers, goal: "mobility", level: "new", equipment: "bodyweight", lengthMinutes: 25,
-      days: Math.min(answers.days, 3) as ScheduleCount,
-    };
-    setAnswers(gentle); setManualOverride(false);
-    setDraftDoc(buildProgram(gentle, { today: context.today, held: context.activeProgram }));
-    setPhase("review");
-  };
   const next = () => {
     tapFeedback("select");
     if (phase === 1) setPhase(2); else if (phase === 2) setPhase(3);
@@ -147,10 +137,10 @@ export default function ProgramBuilder({
         {phase === 1 && <>
           <SentenceBox value={promptText} onChange={setPromptText} onSubmit={() => applySentence(promptText)}
             onClear={clearSentence} feedback={promptFeedback} safety={applied?.parsed.safety ?? null}
-            onPreviewGentle={applied?.parsed.safety.level === "hold" ? previewGentleMobility : undefined} />
-          <TileStep title="What are you into?" tiles={GOALS} value={answers.goal} onNext={next}
+            />
+          {applied?.parsed.safety.level!=="hold" && <TileStep title="What are you into?" tiles={GOALS} value={answers.goal} onNext={next}
             onPick={(goal) => update({ goal, ...(goal === "mobility" ? { equipment: "bodyweight", lengthMinutes: 25 } : {}),
-              ...(goal === "express" ? { lengthMinutes: 25 } : {}) })} />
+              ...(goal === "express" ? { lengthMinutes: 25 } : {}) })} />}
         </>}
         {phase === 2 && <TileStep title="Where are you at?" tiles={LEVELS} value={answers.level} onBack={back} onNext={next}
           onPick={(level) => update({ level })} />}
@@ -179,9 +169,9 @@ export default function ProgramBuilder({
   return variant === "sheet" ? <SheetDialog title="Build a program" titleId={titleId} onClose={onClose} dataVariant="sheet">{body}</SheetDialog>
     : <section aria-label="Build a training program" data-program-builder-variant="page">{body}</section>;
 }
-function SentenceBox({ value, onChange, onSubmit, onClear, feedback, safety, onPreviewGentle, submitLabel = "Draft plan" }: {
+function SentenceBox({ value, onChange, onSubmit, onClear, feedback, safety, submitLabel = "Draft plan" }: {
   value: string; onChange: (v: string) => void; onSubmit: () => void; onClear: () => void;
-  feedback: string | null; safety: RequestSafety | null; onPreviewGentle?: () => void; submitLabel?: string;
+  feedback: string | null; safety: RequestSafety | null; submitLabel?: string;
 }) {
   const fieldId = useId(), hintId = useId();
   return <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className="flex flex-col gap-2">
@@ -201,7 +191,7 @@ function SentenceBox({ value, onChange, onSubmit, onClear, feedback, safety, onP
     {feedback && <Notice tone="info" title={feedback} />}
     {safety && safety.level === "hold" && (
       <Notice tone="attention" title={safety.title ?? undefined}
-        action={onPreviewGentle ? { label: "Preview gentle mobility", onClick: onPreviewGentle } : undefined}>
+        >
         {safety.message}</Notice>
     )}
   </form>;
