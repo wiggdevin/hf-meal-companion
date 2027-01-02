@@ -8,6 +8,7 @@ import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { Snapshot } from "@/lib/health-week/schema";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import { effortOn } from "@/lib/health-week/temporary";
+import type { TravelEquipment } from "@/lib/health-week/travel-context";
 import { workoutCalendar } from "@/lib/health-week/workout-edits";
 import { cardioPlan } from "@/lib/training/cardio-plan";
 import { dayHeading, shiftCalendarDay } from "@/lib/today/calendar";
@@ -17,7 +18,7 @@ import { setPlan, type Recovery, type WorkoutDay, type WorkoutMode } from "@/lib
 import { finishedSessions, type Trained } from "@/lib/training/trained";
 
 export type History = Trained[] | "offline" | null;
-type Props = { days: WorkoutDay[]; start: string; today: string; recovery: Recovery; history: History; mode?: WorkoutMode; program?:ProgramDoc|null; temporary?:Snapshot["temporary"]; workoutEdits?:Snapshot["workoutEdits"] };
+type Props = { days: WorkoutDay[]; start: string; today: string; recovery: Recovery; history: History; mode?: WorkoutMode; program?:ProgramDoc|null; temporary?:Snapshot["temporary"]; workoutEdits?:Snapshot["workoutEdits"]; travelEquipment?:TravelEquipment };
 
 // The account-keyed reader owns this so private answers and set cards use the same sessions.
 export function useHistory(h: AccountHandle, today: string) {
@@ -43,8 +44,8 @@ export function useHistory(h: AccountHandle, today: string) {
   return history?.date === today ? history.rows : null;
 }
 
-export default function Workout({ days, start:base, today, recovery, history, mode = "usual", program,temporary,workoutEdits }: Props) {
-  const {on,start}=workoutCalendar({days,start:base,temporary,workoutEdits},program);
+export default function Workout({ days, start:base, today, recovery, history, mode = "usual", program,temporary,workoutEdits,travelEquipment = "bodyweight" }: Props) {
+  const {on,start}=workoutCalendar({days,start:base,temporary,workoutEdits},program,travelEquipment);
   const offset = Math.round((Date.parse(today) - Date.parse(start)) / 86_400_000);
   const [week, select] = useState(() => Math.min(4, Math.max(1, Math.floor(offset / 7) + 1)));
   const steps = program ? weekSteps(program) : weekAdvice;

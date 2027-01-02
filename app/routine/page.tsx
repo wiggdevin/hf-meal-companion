@@ -1,5 +1,7 @@
 "use client";
-import { temporaryOn } from "@/lib/health-week/temporary";
+import { temporaryOn, temporaryStatus } from "@/lib/health-week/temporary";
+import { addLimitation, dueLimitations, LIMITATIONS_DISCLAIMER, readLimitations, removeLimitation, updateLimitation, type MovementLimitation } from "@/lib/health-week/limitations";
+import { nearbyGymSearchUrl, readTravelContext, recordPeriodHistory, returnRampGuidance, saveTravelEquipment, TRAVEL_MEAL_TIPS, type TravelContext, type TravelEquipment } from "@/lib/health-week/travel-context";
 import Link from "next/link";
 import PageTitle from "@/components/ui/PageTitle";
 import HeaderAvatar from "@/components/HeaderAvatar";
@@ -58,15 +60,27 @@ function Reader({h}:{h:AccountHandle}){
   const [sync,setSync]=useState("Checking connected devices…");
   const today=useToday(),[rows,setRows]=useState<DailyHealthRow[]>([]);
   const paused=useTrainingPause(h,today);
+  const [limitations,setLimitations]=useState<MovementLimitation[]>(()=>readLimitations(h));
+  const [travel,setTravel]=useState<TravelContext>(()=>readTravelContext(h));
   useEffect(()=>{
     let live=true;
     const refresh=()=>void readRoutine(h).then(row=>{
-      if(live&&isCurrent(h))setSaved(old=>old&&old.rev>=row.rev?old:row);
+      if(!live||!isCurrent(h))return;
+      setSaved(old=>old&&old.rev>=row.rev?old:row);
+      const ended=row.snapshot?.temporary;
+      if(ended&&ended.through<today){
+        const cur=readTravelContext(h);
+        const already=cur.history.some(e=>e.kind===ended.kind&&e.from===ended.from&&e.through===ended.through);
+        if(!already){
+          const next=recordPeriodHistory(h,{kind:ended.kind,from:ended.from,through:ended.through,...(ended.kind==="away"?{equipment:cur.equipment}:{})});
+          if(next)setTravel(next);
+        }
+      }
     }).catch(()=>{if(live)notify("Couldn’t load your records. Reconnect and reload.");});
     refresh();
     window.addEventListener(ROUTINE_CHANGED,refresh);
     return ()=>{live=false;window.removeEventListener(ROUTINE_CHANGED,refresh);};
-  },[h]);
+  },[h,today]);
   useEffect(()=>{
     let generation=0,live=true;
     const read=()=>{
@@ -103,15 +117,23 @@ function Reader({h}:{h:AccountHandle}){
     window.addEventListener("hashchange",reveal);
     return ()=>window.removeEventListener("hashchange",reveal);
   },[ready]);
+  const completedDates = useMemo(
+    () => (Array.isArray(history) ? history.map((x) => x.date) : []),
+    [history],
+  );
   if(!saved)return <p role="status">{message||"Loading your routine…"}</p>;
   const s=saved.snapshot??emptySnapshot(mondayFor(today));
   const days=combineNights(rows,s.nights),reading=recoveryWeek(days,today);
   const r=(sync||ringError||waitingForOura(h))&&reading.status==="normal"
     ? {...reading,status:"unknown" as const,summary:"Waiting for fresh data. Avoid increasing the load."} : reading;
   const period=temporaryOn(s,today);
+  const periodInfo=temporaryStatus(s,today);
+  const returnRamp=returnRampGuidance(travel.history,s.temporary,today,completedDates);
+  const dueCount=dueLimitations(limitations,today).length;
   const mode=modeToday(s,today);
+  const effectiveMode=mode==="usual"&&returnRamp?"easy":mode;
   const ideas=habitIdeas(s);
-  const current=workoutOnDate(s,today,program);
+  const current=workoutOnDate(s,today,program,travel.equipment);
   async function save(snapshot:Snapshot|null){
     if(!saved||busy||!isCurrent(h))return false;
     if(snapshot && !snapshotSchema.safeParse(snapshot).success){notify("Check your entries before saving.");return false;}
@@ -130,7 +152,14 @@ function Reader({h}:{h:AccountHandle}){
     <section className="rw-hero"><small>{WEEKDAYS[weekdayIndex(today)]} · {today}</small>
       <h2>{paused?"Training paused":mode==="usual"?current?.name??"Your routine":options[mode]}</h2>
       {(paused||mode!=="usual"||r.status==="ease"||!current||current.note!==current.name)&&<p>{paused?pauseNotice:mode==="rest"?"Rest today.":current&&current.kind!=="rest"&&(mode!=="usual"||r.status==="ease")?"Check today’s adjusted targets below. Keep effort easy or rest.":current?.note??"Bring in your results or build a week below."}</p>}
-      {period&&<p>{{away:"Travel",light:"Light training",break:"Rest"}[period.kind]} through {period.through} · <button className="rw-text" disabled={busy} onClick={()=>void save({...s,temporary:period.from<today?{...period,through:shiftCalendarDay(today,-1)}:undefined})}>End early</button></p>}
+      {period&&<p>{{away:"Travel",light:"Light training",break:"Rest"}[period.kind]} through {period.through} · <button className="rw-text" disabled={busy} onClick={()=>{
+        const ended={kind:period.kind,from:period.from,through:period.from<today?shiftCalendarDay(today,-1):period.from,equipment:period.kind==="away"?travel.equipment:undefined,endedEarly:true};
+        void save({...s,temporary:period.from<today?{...period,through:shiftCalendarDay(today,-1)}:undefined}).then(ok=>{
+          if(ok){const next=recordPeriodHistory(h,ended); if(next)setTravel(next);}
+        });
+      }}>End early</button></p>}
+      {periodInfo?.state==="upcoming"&&<p>Upcoming {{away:"travel",light:"light training",break:"rest"}[periodInfo.period.kind]} · {periodInfo.period.from} to {periodInfo.period.through} · <button className="rw-text" disabled={busy} onClick={()=>void save({...s,temporary:undefined})}>Cancel</button></p>}
+      {returnRamp&&<p>Return ramp (first {returnRamp.sessions} sessions after {returnRamp.endedOn}): {returnRamp.summary}</p>}
       <nav><Link className="rw-button" href="/coach" onClick={e=>{if(!e.metaKey&&!e.ctrlKey&&openCoach())e.preventDefault()}}>Ask Coach</Link>
         <Link href="/train">Open Train</Link></nav>
     </section>
@@ -141,7 +170,9 @@ function Reader({h}:{h:AccountHandle}){
       {s.habits.length>0&&<Checklist h={h} habits={s.habits} date={today} key={today+JSON.stringify(s.habits)}/>}
       <details className="rw-fold"><summary>Workouts and schedule</summary>
         <section id="training" className="rw-panel"><h2>{program?.name??s.name}</h2>
-        {paused?<p>{pauseNotice}</p>:(s.days.length>0||program)&&<Workout program={program} temporary={s.temporary} workoutEdits={s.workoutEdits} mode={mode} key={(program?.schedule.start??s.start)+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
+        {paused?<p>{pauseNotice}</p>:(s.days.length>0||program)&&<Workout program={program} temporary={s.temporary} workoutEdits={s.workoutEdits} travelEquipment={travel.equipment} mode={effectiveMode} key={(program?.schedule.start??s.start)+today+travel.equipment} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
+        <LimitationsPanel h={h} today={today} items={limitations} dueCount={dueCount} onChange={setLimitations}/>
+        <TravelPanel travel={travel} returnRamp={returnRamp} onChangeEquipment={eq=>{const next=saveTravelEquipment(h,eq); if(next)setTravel(next); else notify("Could not save travel equipment on this device.");}}/>
         <EditWeek s={s} save={save} key={"edit-"+saved.rev}/>
         <Activate key={"activate-"+saved.rev} s={s} h={h} today={today}/>
       </section>
@@ -229,6 +260,74 @@ function Activate({s,h,today}:{s:Snapshot;h:AccountHandle;today:string}){
   }
   return <><p>Only strength days copy to Train. Cardio and rest stay here. Repeat after editing your week.</p>
     <button className="rw-button" disabled={busy} onClick={()=>void start()}>Use strength days in Train</button><p role="status">{message}</p></>;
+}
+
+function LimitationsPanel({h,today,items,dueCount,onChange}:{
+  h:AccountHandle;today:string;items:MovementLimitation[];dueCount:number;onChange:(next:MovementLimitation[])=>void;
+}){
+  const [editingId,setEditingId]=useState<string|null>(null);
+  const [error,setError]=useState("");
+  const defaultReview=shiftCalendarDay(today,14);
+  return <details>
+    <summary>Movement limitations ({items.length}){dueCount>0?` · ${dueCount} due for review`:""}</summary>
+    <p className="rw-fine">{LIMITATIONS_DISCLAIMER}</p>
+    {items.map(item=><article key={item.id} className="rw-note">
+      <b>{item.area}</b>{item.reviewDate<=today&&<span> · Review due ({item.reviewDate})</span>}
+      {item.note&&<p>{item.note}</p>}
+      <small>Review on {item.reviewDate}</small>
+      {editingId===item.id?<form onSubmit={e=>{
+        e.preventDefault();const f=new FormData(e.currentTarget);
+        const updated=updateLimitation(h,item.id,{area:String(f.get("area")),note:String(f.get("note")),reviewDate:String(f.get("reviewDate"))});
+        if(updated){onChange(updated);setEditingId(null);setError("");}else setError("Check the area and review date.");
+      }}>
+        <label>Area<input name="area" maxLength={60} defaultValue={item.area} required/></label>
+        <label>Reminder note<input name="note" maxLength={180} defaultValue={item.note}/></label>
+        <label>Review date<input name="reviewDate" type="date" defaultValue={item.reviewDate} required/></label>
+        <button className="rw-button">Save changes</button>
+        <button type="button" className="rw-text" onClick={()=>setEditingId(null)}>Cancel</button>
+      </form>:<nav>
+        <button type="button" className="rw-text" onClick={()=>setEditingId(item.id)}>Edit</button>
+        <button type="button" className="rw-text" onClick={()=>{const next=removeLimitation(h,item.id); if(next){onChange(next);setError("");}else setError("Could not remove reminder on this device.");}}>Remove</button>
+      </nav>}
+    </article>)}
+    {error&&<p role="alert">{error}</p>}
+    {items.length<8&&<form onSubmit={e=>{
+      e.preventDefault();const form=e.currentTarget,f=new FormData(form);
+      const next=addLimitation(h,{area:String(f.get("area")),note:String(f.get("note")),reviewDate:String(f.get("reviewDate")),today});
+      if(next){onChange(next);form.reset();setError("");}else setError("Enter an area and valid review date.");
+    }}>
+      <label>Body area or movement<input name="area" maxLength={60} placeholder="e.g., Left shoulder overhead" required/></label>
+      <label>Note (optional)<input name="note" maxLength={180} placeholder="Keep presses light until reviewed"/></label>
+      <label>Review date<input name="reviewDate" type="date" defaultValue={defaultReview} min={today} required/></label>
+      <button className="rw-button">Add reminder</button>
+    </form>}
+  </details>;
+}
+
+function TravelPanel({travel,returnRamp,onChangeEquipment}:{
+  travel:TravelContext;returnRamp:ReturnType<typeof returnRampGuidance>;onChangeEquipment:(eq:TravelEquipment)=>void;
+}){
+  return <details>
+    <summary>Travel & return plan</summary>
+    <label>Travel workout equipment
+      <select value={travel.equipment} onChange={e=>onChangeEquipment(e.target.value as TravelEquipment)}>
+        <option value="bodyweight">Bodyweight only (default)</option>
+        <option value="dumbbells">Dumbbells available (hold load)</option>
+        <option value="hotel_gym">Hotel gym available (hold load)</option>
+      </select>
+    </label>
+    <p className="rw-fine">Applies during away periods without changing your saved Train program. Never increases load.</p>
+    <p><a className="underline" href={nearbyGymSearchUrl()} target="_blank" rel="noopener noreferrer">Search nearby gyms on DuckDuckGo</a> (opens externally; no location is read by this app).</p>
+    {returnRamp&&<div className="rw-note"><b>Return-to-training ramp</b><p>{returnRamp.summary}</p></div>}
+    <details><summary>Travel meal ideas</summary>
+      <ul className="list-disc pl-5">{TRAVEL_MEAL_TIPS.map(tip=><li key={tip}>{tip}</li>)}</ul>
+    </details>
+    {travel.history.length>0&&<details><summary>Recent periods ({travel.history.length})</summary>
+      <ul className="list-disc pl-5">{travel.history.map((e,i)=><li key={`${e.kind}-${e.from}-${i}`}>
+        {{away:"Travel",light:"Light training",break:"Rest"}[e.kind]} · {e.from} to {e.through}{e.equipment?` (${e.equipment.replace("_"," ")})`:""}
+      </li>)}</ul>
+    </details>}
+  </details>;
 }
 
 function Checklist({h,habits,date}:{h:AccountHandle;habits:string[];date:string}){
