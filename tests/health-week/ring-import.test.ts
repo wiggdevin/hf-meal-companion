@@ -73,3 +73,20 @@ it("merges Oura stress, resilience and multiple workout CSV rows into separate e
     workoutCount:2,workoutMinutes:45,workoutCalories:198.5});
   expect(workouts.nights[0].active).toBeUndefined();
 });
+it("matches compact Membership Hub filenames and explicit Oura v2 collection and model keys",()=>{
+  const sleep=importText("day,score\n"+date+",77",blank,date,"dailysleep.csv");
+  const ready=importText("day,score\n"+date+",82",sleep,date,"dailyreadiness.csv");
+  const data=importText("day,score\n"+date+",74",ready,date,"dailyactivity.csv");
+  expect(data.nights[0]).toMatchObject({readiness:82,detail:{sleepScore:77,activityScore:74}});
+  const value = {
+    publicsleepmodel:[{day:date,type:"long_sleep",total_sleep_duration:27000}],
+    PublicDailySleep:{data:[{day:date,score:77}],next_token:null},
+    PublicDailyActivity:[{day:date,score:74}], PublicDailyReadiness:[{day:date,score:82}],
+    DailyResilienceModel:[{day:date,level:"adequate"}], PublicDailyStress:[{day:date,day_summary:"restored"}],
+    PublicDailySpO2:[{day:date,spo2_percentage:{average:98}}],
+  };
+  expect(importText(JSON.stringify(value),blank,date).nights[0]).toMatchObject({sleep:450,readiness:82,
+    detail:{sleepScore:77,activityScore:74,resilience:"adequate",stressSummary:"restored",spo2:98}});
+  expect(importText(JSON.stringify({PublicModifiedSleepModel:value.publicsleepmodel}),blank,date).nights[0].sleep).toBe(450);
+  expect(importText(JSON.stringify([{day:date,score:83}]),blank,date,"publicdailysleep.json").nights[0].detail?.sleepScore).toBe(83);
+});

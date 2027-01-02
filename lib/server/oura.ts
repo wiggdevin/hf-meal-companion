@@ -6,7 +6,7 @@ import { ringSamples } from "@/lib/health/ring-signals";
 import { ringNights } from "@/lib/oura/details";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { localDateOf } from "@/lib/health/daily";
-import { ouraGet } from "@/lib/oura/client";
+import { ouraGet, OuraRequestError } from "@/lib/oura/client";
 import { ouraActivityToSamples, ouraReadinessToSamples, ouraSleepToSamples } from "@/lib/oura/map";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
@@ -142,12 +142,18 @@ async function pullWindow(admin: SupabaseClient, source: OuraSourceRow, deps: To
   // A 401 during the main sync may have rotated or narrowed the grant.
   const extraOauth = inFlight ? await storedOauth(admin, source) : current.oauth;
   const grant = extraOauth ? openOauth(extraOauth) : null;
-  const extra = async (path: string) => {
-    if (!grant) return [];
-    try { return (await ouraGet(path, params, { fetchFn: deps.fetchFn, accessToken: grant.access_token })).data; }
-    catch { partial = true; return []; }
-  };
   const has = new Set(grant?.scope?.split(/\s+/));
+  const extra = async (path: string) => {
+    // Oura v2 lists no separate stress or resilience scope. Some accounts
+    // have daily access but cannot read these two additional collections.
+    const optionalDaily = path === "daily_stress" || path === "daily_resilience";
+    if (!grant || (optionalDaily && !has.has("daily"))) return [];
+    try { return (await ouraGet(path, params, { fetchFn: deps.fetchFn, accessToken: grant.access_token })).data; }
+    catch (error) {
+      if (!(optionalDaily && error instanceof OuraRequestError && error.status === 403)) partial = true;
+      return [];
+    }
+  };
   const [scores, oxygen, stress, resilience, workouts] = await Promise.all([
     extra("daily_sleep"), has.has("spo2") ? extra("daily_spo2") : [],
     extra("daily_stress"), extra("daily_resilience"), has.has("workout") ? extra("workout") : [],

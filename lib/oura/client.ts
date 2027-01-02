@@ -2,6 +2,12 @@ export const OURA_API_BASE = "https://api.ouraring.com/v2/usercollection";
 export const OURA_RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
 export type OuraCallOptions = { accessToken: string; fetchFn?: typeof fetch;
   refresh?: () => Promise<string>; sleepFn?: (ms: number) => Promise<void>; baseUrl?: string };
+/** No bearer token, query or provider response text in the error. */
+export class OuraRequestError extends Error {
+  constructor(path: string, readonly status: number) {
+    super(`Oura ${path} failed with ${status}`);
+  }
+}
 const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 export async function ouraGet(path: string, params: Record<string, string>,
     opts: OuraCallOptions): Promise<{ data: unknown[] }> {
@@ -38,7 +44,7 @@ export async function ouraGet(path: string, params: Record<string, string>,
         continue;
       }
       const retryable = res.status === 429 || res.status >= 500;
-      if (!retryable || attempt >= OURA_RETRY_DELAYS_MS.length) throw new Error(`Oura ${path} failed with ${res.status}`);
+      if (!retryable || attempt >= OURA_RETRY_DELAYS_MS.length) throw new OuraRequestError(path, res.status);
       const wait = Math.max(Number(res.headers.get("Retry-After")) * 1000 || 0, OURA_RETRY_DELAYS_MS[attempt++]);
       if (wait > 8000) throw new Error(`Oura ${path} is busy, retry later`);
       await sleepFn(wait);

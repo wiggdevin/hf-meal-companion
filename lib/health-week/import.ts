@@ -1,5 +1,5 @@
 export { combineNights } from "@/lib/health/combine-nights";
-import { ringJson } from "./ring-json";
+import { ringCollection, ringJson } from "./ring-json";
 import { csvNight } from "./ring-csv";
 import { type Snapshot, type Night, nightSchema, snapshotSchema } from "./schema";
 
@@ -67,7 +67,9 @@ function importCsv(text: string, current: Snapshot, today: string, fileName: str
   if (!rows.length || new Set(keys).size !== keys.length || (!keys.includes("date") && !keys.includes("day"))) throw new Error("Headers");
   // Membership exports name many columns simply "score". Disambiguate
   // only on an exact table name; never guess which score from the value.
-  const scoreKind = /^daily[_ -](activity|sleep|readiness)\.csv$/i.exec(fileName)?.[1]?.toLowerCase();
+  const collection = ringCollection(fileName);
+  const scoreKind = collection === "scores" ? "sleep" :
+    collection === "activity" || collection === "readiness" ? collection : undefined;
   if (scoreKind && keys.includes("score") && !keys.includes(scoreKind+" score")) keys[keys.indexOf("score")]=scoreKind+" score";
   const entries = rows.map(line=>{
     const fields = csv(line,separator);

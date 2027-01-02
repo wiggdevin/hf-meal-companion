@@ -102,3 +102,25 @@ it("takes a full month's baseline, matches sleep to local wake after DST, and to
   expect(preview.nights).toMatchObject([{date:"2027-03-14",steps:4581,sleep:430,hrv:55,pulse:50,readiness:82,
     detail:{activityScore:81,deep:70,respiratoryRate:14.6,tempDelta:-0.2}}]);
 });
+it("skips stress and resilience if daily isn't granted and treats their 403 as unavailable", async()=>{
+  const now = new Date("2027-03-14T10:00:00Z");
+  const fetchFn = vi.fn(async (u:RequestInfo|URL)=>{
+    const url=String(u);
+    if (/daily_(stress|resilience)/.test(url)) return new Response(null,{status:403});
+    return jsonRes({data:url.includes("daily_readiness")?[{id:"d",day:"2027-03-14",score:81}]:[]});
+  });
+  const synced=await syncOuraMonth(admin as never,UUID_A,true,{fetchFn,now});
+  expect(synced.partial).toBe(false);
+  expect(synced.nights[0].readiness).toBe(81);
+  expect(fetchFn.mock.calls.filter(([u])=>/daily_(stress|resilience)/.test(String(u)))).toHaveLength(2);
+  fetchFn.mockClear();
+  const oauth=sealOauth({...openOauth(sealPair()),scope:"workout"});
+  admin.read.mockImplementation(async()=>dbOk({user_id:UUID_A,id:"src",oauth}));
+  await syncOuraMonth(admin as never,UUID_A,false,{fetchFn,now});
+  expect(fetchFn.mock.calls.some(([u])=>/daily_(stress|resilience)/.test(String(u)))).toBe(false);
+});
+it("still flags malformed stress payloads and rejects denied core collections",async()=>{
+  const malformed = async (u:RequestInfo|URL)=>jsonRes({ data:String(u).includes("daily_stress")?null:[] });
+  expect((await syncOuraMonth(admin as never,UUID_A,false,{fetchFn:malformed})).partial).toBe(true);
+  await expect(syncOuraMonth(admin as never,UUID_A,false,{fetchFn:async()=>new Response(null,{status:403})})).rejects.toThrow(/403/);
+});

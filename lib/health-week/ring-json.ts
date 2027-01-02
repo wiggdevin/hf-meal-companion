@@ -1,10 +1,16 @@
 import { ringNights, type Documents } from "@/lib/oura/details";
 
 const names = new Map<string,keyof Documents>([
-  ["sleep","sleep"],["dailysleep","scores"],["dailyactivity","activity"],["dailyreadiness","readiness"],
-  ["dailyspo2","oxygen"],["dailystress","stress"],["dailyresilience","resilience"],["workout","workouts"],["workouts","workouts"],
+  ["sleep","sleep"],["sleepmodel","sleep"],["modifiedsleepmodel","sleep"],["dailysleep","scores"],["dailyactivity","activity"],["dailyreadiness","readiness"],
+  ["dailyspo2","oxygen"],["dailystress","stress"],["dailyresilience","resilience"],["dailyresiliencemodel","resilience"],
+  ["workout","workouts"],["workouts","workouts"],
 ]);
-const kind = (name: string) => names.get(name.toLowerCase().replace(/\.json$/,"").replace(/[^a-z0-9]/g,""));
+// Accept API route names, OpenAPI model names (e.g. PublicDailySleep),
+// and Membership Hub collection names (e.g. sleepmodel and dailysleep).
+export function ringCollection(name: string) {
+  const key = name.toLowerCase().replace(/\.(json|csv)$/,"").replace(/[^a-z0-9]/g,"");
+  return names.get(key.replace(/^(public|oura)/,""));
+}
 const record = (v: unknown): v is Record<string,unknown> => v != null && typeof v === "object" && !Array.isArray(v);
 
 // A score with no collection name is ambiguous. Infer only distinctive fields.
@@ -42,9 +48,9 @@ export function ringJson(value: unknown, file: string, today: string) {
   }
   if (record(value) && !("data" in value) && !("day" in value)) {
     for (const [name, data] of Object.entries(value)) {
-      const key = kind(name);
+      const key = ringCollection(name);
       if (key) collect(key, data);
     }
-  } else collect(kind(file), value);
+  } else collect(ringCollection(file), value);
   return ringNights(docs, "0001-01-01", today, "UTC", true);
 }
