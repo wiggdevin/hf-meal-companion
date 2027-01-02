@@ -54,7 +54,7 @@ const PROTEIN_KIND: Readonly<Record<string, string>> = {
   tuna: "fish", salmon: "fish", "white fish": "fish", "smoked salmon": "fish", scallops: "shellfish", shrimp: "shellfish", crab: "shellfish",
   dal: "legumes", "greek yogurt": "yogurt", "cottage cheese": "yogurt",
 };
-export const proteinKind = (food: Food): string => {
+export const proteinKind = (food: Pick<Food, "name">): string => {
   const family = mealFamily(food.name)?.key;
   return family ? PROTEIN_KIND[family] ?? family : foodKey(food);
 };
@@ -75,4 +75,4 @@ export const withinBand = (food: Food, part: Part, qty: number) => {
 };
 export const displayName = (name: string) => name.split(",")[0].replace(/\s*\(.*?\)\s*/g, " ").trim().replace(/\s+/g, " ");
 export const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-export const foodKey = (food: Food) => remember(keyCache, food.name, () => food.name.trim().toLowerCase().replace(/\s+/g, " "));
+export const foodKey = (food: Pick<Food, "name">) => remember(keyCache, food.name, () => food.name.trim().toLowerCase().replace(/\s+/g, " "));

@@ -5,7 +5,7 @@ import Button from "@/components/ui/Button";
 import { MealPanel } from "@/components/jados/MealPanel";
 import AiLabel from "@/components/ui/AiLabel";
 import type { ComposedMeal } from "@/lib/coach/compose";
-import { mealProvenance } from "@/lib/coach/message-view";
+import { mealProvenance } from "@/lib/coach/card-provenance";
 import type { Provenance } from "@/lib/types";
 import { CARD_SUMMARY, MEAL_TITLE } from "@/lib/design/meal-type";
 

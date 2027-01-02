@@ -1,5 +1,6 @@
 // log_gut: created only by tapping the gut_checkin card; model-emitted ones clarify instead.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { describedEnum, groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { clarify } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -21,5 +22,5 @@ export const logGut: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("log_gut"), date: z.string().regex(LOCAL_DATE), state: z.enum(GUT_STATES) }),
   ground: async () => clarify(GUT_CARD_TAP),
   history: (a) => ` ${a.date} ${a.state}`,
-  card: { title: (a) => `Logged gut check-in: ${a.state}`, pending: (a) => `Logging gut check-in: ${a.state}`, lines: () => [] },
+  card: CARDS.log_gut,
 };

@@ -1,6 +1,7 @@
 // update_profile: updates only the body, activity, goal, or display-unit fields named.
 import { z } from "zod";
 import type { BodyFatSource, Settings } from "@/lib/types";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { describedEnum, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -10,7 +11,6 @@ const ACTIVITY = ["sedentary", "light", "moderate", "active", "very_active"] as 
 const GOAL = ["lose_fat", "recomp", "maintain", "gain_muscle"] as const;
 const WEIGHT_UNIT = ["lb", "kg"] as const;
 const HEIGHT_UNIT = ["ft_in", "cm"] as const;
-const UNIT_NAME = { lb: "lb", kg: "kg", ft_in: "ft and in", cm: "cm" } as const;
 
 const fields = () => ({
   heightCm: z.number().min(50).max(260).optional(), weightKg: z.number().min(20).max(400).optional(),
@@ -36,14 +36,6 @@ type Types = {
   token: SettingsToken<"update_profile">;
 };
 
-export function unitsOnly(action: Record<string, unknown>): boolean {
-  const named = Object.keys(action).filter((k) => !["kind", "actionId", "flagged"].includes(k));
-  return named.length > 0 && named.every((k) => k === "weightUnit" || k === "heightUnit");
-}
-
-const unitTitle = (a: { weightUnit?: "lb" | "kg"; heightUnit?: "ft_in" | "cm" }) =>
-  [a.weightUnit ? `Weight unit: ${UNIT_NAME[a.weightUnit]}` : "", a.heightUnit ? `Height unit: ${UNIT_NAME[a.heightUnit]}` : ""].filter(Boolean).join(" · ");
-
 export const updateProfile: ActionSpec<Types> = {
   kind: "update_profile", input,
   wire: {
@@ -61,5 +53,5 @@ export const updateProfile: ActionSpec<Types> = {
   ground: async (value) => passThrough(value),
   history: (a) => ` ${Object.entries(a).filter(([k]) => !["kind", "actionId", "flagged"].includes(k))
     .map(([k, v]) => k === "weightUnit" || k === "heightUnit" ? `${k} → ${v}` : k).join(", ")}`,
-  card: { title: (a) => unitsOnly(a) ? unitTitle(a) : "Profile updated" },
+  card: CARDS.update_profile,
 };

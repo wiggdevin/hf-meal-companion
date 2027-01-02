@@ -64,7 +64,7 @@ describe("Eats/Avoid exclusivity", () => {
       expect(getFoods()[food.id].status).toBe("neutral");
       mocks.setFoodMembership.mockClear();
       await undoFoodListMark(tok);
-      expect(mocks.setFoodMembership).toHaveBeenCalledWith(food.name, "eats", { note: null, account: h });
+      expect(mocks.setFoodMembership).toHaveBeenCalledWith(food.name, "eats", { note: null, account: h, acknowledge: true });
       expect(mocks.saveFoodNoteForRef).toHaveBeenCalledWith(refs[0], null, h, undefined, note);
       expect(getFoods()[food.id]).toMatchObject({ status: "eats" });
     } finally { vi.useRealTimers(); }

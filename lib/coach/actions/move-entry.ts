@@ -1,5 +1,6 @@
 // move_entry: updates the clock time of one logged entry (prompt line shared with move_slot).
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { CLOCK_TIME, clockTime, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -20,5 +21,5 @@ export const moveEntry: ActionSpec<Types> = {
     return "clarification" in entry ? clarify(entry.clarification) : act((actionId) => ({ ...value, what: entry.what, actionId, flagged: [] }));
   },
   history: (a) => ` ${a.entryId} ${a.what} → ${a.at}`,
-  card: { title: (a) => `Moved ${a.what} to ${a.at}` },
+  card: CARDS.move_entry,
 };

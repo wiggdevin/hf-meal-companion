@@ -9,7 +9,7 @@ import { clockNow, localDate } from "@/lib/coach/chat-state";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { currentAccountOrNull } from "@/lib/device/account";
 import { MAX_TERMS } from "@/lib/coach/compose-terms";
-import { mealProvenance } from "@/lib/coach/message-view";
+import { mealProvenance } from "@/lib/coach/card-provenance";
 import type { Provenance, SlotId } from "@/lib/types";
 import { MealPanel } from "@/components/jados/MealPanel";
 import KcalText from "@/components/ui/KcalText";

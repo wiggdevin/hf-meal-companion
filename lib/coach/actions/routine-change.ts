@@ -1,12 +1,13 @@
 import {shiftCalendarDay} from "@/lib/today/calendar";
 import {z} from "zod";
+import {CARDS} from "./cards";
 import {groundedBaseSchema,type GroundedBase} from "./fields";
 import type {ActionSpec} from "./spec";
 import {act,clarify} from "./ground-kit";
+import {describeRoutineChange,isSupplementStep,periodStep,ROUTINE_PERIODS} from "./shared";
 import type {RoutineUndo} from "../routine-receipt";
 
-export const periods = {away:"Travel · light sessions, replace loaded lifts with bodyweight squats, bridges and push-ups",light:"Light training · no increases",break:"Rest · use rest-day meal guidance"};
-export const periodStep=(step:string):step is keyof typeof periods=>Object.hasOwn(periods,step);
+export {ROUTINE_PERIODS as periods,periodStep,isSupplementStep,describeRoutineChange as describeChange};
 const step=z.enum(["away","light","break","easy","short","rest","usual","target","duration","swap","move","taken","untaken","active","stopped","planned","pickup","remove_pickup"]);
 const name=z.string().trim().min(1).max(100);
 const fields={kind:z.literal("routine_change"),date:z.iso.date(),step,name:name.optional(),title:name.optional(),
@@ -15,21 +16,6 @@ const fields={kind:z.literal("routine_change"),date:z.iso.date(),step,name:name.
 const input=z.object(fields);
 type Input=z.infer<typeof input>;
 type Types={kind:"routine_change";input:Input;action:GroundedBase&Input&{issued:string;expected:string;expectedState?:string;name:string};token:RoutineUndo};
-export const isSupplementStep=(s:Input["step"])=>["taken","untaken","active","stopped","planned","pickup","remove_pickup"].includes(s);
-const words={taken:"Mark taken",untaken:"Clear check-off",active:"Record as active",stopped:"Record as stopped",planned:"Record as planned",
-  pickup:"Add to private pickups",remove_pickup:"Remove from private pickups",easy:"Take it easy",short:"Shorten workout",rest:"Rest and use rest-day meals",usual:"Clear workout adjustment"};
-export function describeChange(a:Input){
-  const d=a.date+" · ";
-  if(periodStep(a.step))return d+periods[a.step]+" through "+a.through+". Your regular plan resumes after that.";
-  switch(a.step){
-    case "target":return d+a.name+" · "+[a.firstCount&&a.firstCount+" sets",a.secondCount&&a.secondCount+" reps"].filter(Boolean).join(", ");
-    case "duration":return d+"Shorten workout to "+a.firstCount+" min";
-    case "swap":return d+"Replace "+a.name+" with "+a.title;
-    case "move":return d+"Move workout to "+a.through+(a.keepMeals?" (keep current meal days)":" and match both meal days");
-    case "rest":return d+(a.keepMeals?"Rest workout only (keep current meals)":words.rest);
-    default:return d+words[a.step]+(isSupplementStep(a.step)?" · "+a.name:"");
-  }
-}
 export const routineChange:ActionSpec<Types>={
   kind:"routine_change",input,
   wire:{named:["date","name","title","through"],strings:["step"],numbers:["firstCount","secondCount"],
@@ -68,5 +54,5 @@ export const routineChange:ActionSpec<Types>={
     }
     return act(actionId=>({...a,name:a.name||expected,issued,expected,...(expectedState?{expectedState}:{}),actionId,flagged:[]}));
   },
-  history:()=>" routine change",card:{title:describeChange,pending:describeChange},
+  history:()=>" routine change",card:CARDS.routine_change,
 };

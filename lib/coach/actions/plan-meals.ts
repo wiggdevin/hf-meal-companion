@@ -1,9 +1,10 @@
 // plan_meals: a different meal on each of several dates, behind one Confirm and one Undo. `set_slot_meal` puts the same meal on them.
 import { z } from "zod";
-import { dayLabel, itemLine, leftOut, slotName, type LeftOut } from "@/lib/coach/actions/copy";
+import { CARDS } from "@/lib/coach/actions/cards";
+import { itemLine, leftOut, placeOf, type LeftOut } from "@/lib/coach/actions/copy";
 import { foodName, grams, groundedActionItemSchema, groundedBaseSchema, LOCAL_DATE, localDate, type GroundedActionItem, type GroundedBase } from "@/lib/coach/actions/fields";
 import { flagged, groundItems } from "@/lib/coach/actions/ground-kit";
-import { DAYS_AHEAD, MAX_FOODS, placeOf, readMeals, type AskedMeal } from "@/lib/coach/actions/plan-lines";
+import { DAYS_AHEAD, MAX_FOODS, readMeals, type AskedMeal } from "@/lib/coach/actions/plan-lines";
 import type { SlotUndoState } from "@/lib/coach/actions/slot-items";
 import type { ActionSpec, GroundKit } from "@/lib/coach/actions/spec";
 import type { FoodHit } from "@/lib/coach/executors";
@@ -72,8 +73,6 @@ async function groundMeal(meal: AskedMeal, kit: GroundKit): Promise<WeekMeal | L
   return missing.length ? { place: placeOf(meal), why: `I found no clear match with full nutrition facts for ${missing.join(", ")}` } : { ...meal, items };
 }
 
-const kcalOf = (meal: WeekMeal) => Math.round(meal.items.reduce((sum, i) => sum + (i.kcalPer100g ?? 0) * i.grams / 100, 0));
-export const countMeals = (n: number) => (n === 1 ? "1 meal" : `${n} meals`);
 /** A week loses only the meals with a food that `bad` picks, and says which. */
 export function withoutMeals(action: Types["action"], bad: GroundedActionItem["verdict"], why: (names: string) => string): { action: Types["action"][]; said: string[] } {
   const names = (m: WeekMeal) => [...new Set(m.items.filter((i) => i.verdict === bad).map((i) => i.name))].join(", ");
@@ -108,8 +107,5 @@ export const planMeals: ActionSpec<Types> = {
     return { clarifications, ...(kept.length ? { action: (actionId) => ({ kind: "plan_meals", meals: kept, actionId, flagged: flagged(kept.flatMap((m) => m.items)) }) } : {}) };
   },
   history: (a) => ` ${a.meals.map((m) => `${m.date} ${m.slot} → ${m.title}: ${m.items.map(itemLine).join(", ")}`).join("; ")}`,
-  card: {
-    title: (a) => `Planned ${countMeals(a.meals.length)}`, pending: (a) => `Planning ${countMeals(a.meals.length)}`,
-    lines: (a) => a.meals.map((m) => ({ name: `${dayLabel(m.date)}, ${slotName(m.slot)}: ${m.title}`, detail: `${kcalOf(m)} kcal · ${m.items.map(itemLine).join(", ")}`, grams: null })),
-  },
+  card: CARDS.plan_meals,
 };

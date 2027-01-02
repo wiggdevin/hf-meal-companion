@@ -1,6 +1,7 @@
 // remove_logged_food: foods that they did not eat, out of a meal that is logged. The server finds each food in the meal; the phone writes, and keeps the foods for Undo.
 import { z } from "zod";
-import { displayName, itemLine } from "@/lib/coach/actions/copy";
+import { CARDS } from "@/lib/coach/actions/cards";
+import { itemLine } from "@/lib/coach/actions/copy";
 import { foodName, grams, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
 import { foodsMeant, loggedMeal } from "@/lib/coach/actions/logged-meal";
@@ -32,7 +33,6 @@ function onlyPart(food: string, said: string): boolean {
   const words = wordsOf(said), parts = food.split(",")[0].split(/&|\b(?:and|with|on|in)\b/i).filter((part) => part.trim());
   return parts.length > 1 && !parts.every((part) => wordsOf(part).some((word) => words.includes(word)));
 }
-const taken = (a: Types["action"]) => `${a.foods.length === 1 ? displayName(a.foods[0].name) : `${a.foods.length} foods`} out of ${a.what}`;
 
 export const removeLoggedFood: ActionSpec<Types> = {
   kind: "remove_logged_food", input, wire: { named: ["entryId", "items"] },
@@ -52,5 +52,5 @@ export const removeLoggedFood: ActionSpec<Types> = {
     return act((actionId) => ({ kind: "remove_logged_food", entryId, what: entry.what, foods: held.map(({ name, itemId }) => ({ name, itemId })), ...(title ? { title } : {}), actionId, flagged: [] }));
   },
   history: (a) => ` ${a.entryId} ${a.what} → without ${a.foods.map((food) => food.name).join(", ")}`,
-  card: { title: (a) => `Took ${taken(a)}`, pending: (a) => `Taking ${taken(a)}`, lines: (a) => a.foods.length === 1 ? [] : a.foods.map((food) => ({ name: displayName(food.name), grams: null })) },
+  card: CARDS.remove_logged_food,
 };

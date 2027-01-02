@@ -1,7 +1,7 @@
 import type { JevPayload, SuggestState } from "@/lib/ai/payloads";
 import type { ScoreAnswer, ScoreQuestion } from "@/lib/ai/jev-types";
 import type { ComposedItem, ComposedMeal } from "@/lib/coach/compose";
-import type { SuggestionCandidate } from "@/lib/coach/suggest-candidates";
+import { fitsNote, OUT_OF_PLACE, type SuggestionCandidate } from "@/lib/coach/suggest-candidates";
 import type { SuggestInput } from "@/lib/coach/executors";
 import { SLOT_LABELS } from "@/lib/meals";
 import type { Part } from "@/lib/meals/parts";
@@ -48,9 +48,15 @@ export function rankingState(
   };
 }
 
-export function suggestionRank(fit: number, jevScore: number | undefined, pairing = 1): number {
+export function suggestionRank(fit: number, jevScore: number | undefined, pairing = 1, place = 1): number {
   const base = jevScore === undefined ? fit : fit * (jevScore / 2);
-  return base * (1 - PAIRING_WEIGHT + PAIRING_WEIGHT * Math.max(0, Math.min(1, pairing)));
+  return base * place * (1 - PAIRING_WEIGHT + PAIRING_WEIGHT * Math.max(0, Math.min(1, pairing)));
+}
+
+/** What a choice is worth before its rank: right for the meal and on target, then right and close, then only on target. */
+export function choiceTier({ meal, place = 1, near = false }: Pick<SuggestionCandidate, "meal" | "place" | "near">): number {
+  if (place < OUT_OF_PLACE) return meal.fitsTarget ? 1 : 0;
+  return meal.fitsTarget ? 3 : near ? 2 : 0;
 }
 
 export function rankCandidates(
@@ -69,13 +75,13 @@ export function rankCandidates(
   const live = suggestVetoLive() && !tooMuch;
   const kept = live ? scored.filter((row) => !row.vetoed) : scored;
   const discardJev = (row: (typeof scored)[number]) => tooMuch || (row.vetoed && !live);
-  const rankOf = (row: (typeof scored)[number]) => suggestionRank(row.candidate.fit, discardJev(row) ? undefined : row.jev, row.pairing);
+  const rankOf = (row: (typeof scored)[number]) => suggestionRank(row.candidate.fit, discardJev(row) ? undefined : row.jev, row.pairing, row.candidate.place);
   return [...kept]
-    .sort((a, b) => Number(b.candidate.meal.fitsTarget) - Number(a.candidate.meal.fitsTarget)
+    .sort((a, b) => choiceTier(b.candidate) - choiceTier(a.candidate)
       || rankOf(b) - rankOf(a) || b.candidate.fit - a.candidate.fit || a.candidate.index - b.candidate.index)
     .map((row) => {
       const jevRanked = !discardJev(row) && row.jev !== undefined;
-      const pct = `fits ${Math.round(row.candidate.fit * 100)} %`;
+      const pct = fitsNote(row.candidate.meal);
       const label = row.jev! >= 1.5 ? `natural ${kind}` : row.jev! >= 0.5 ? `acceptable ${kind}` : `not a ${kind}`;
       return { candidate: row.candidate, reason: jevRanked ? `${pct}, ${label}` : pct, jevRanked };
     });
