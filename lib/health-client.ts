@@ -9,6 +9,8 @@ import { jsonInit } from "@/lib/client-http";
 import { accountFetch, accountHandle, accountJson, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { isHealthFeatureOff, readErrorBody } from "@/lib/health/feature-off";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
+import { clearPendingOura } from "@/lib/oura/sync-client";
 import { formatUserError, parseRetryAfterHeader } from "@/lib/errors/user-message";
 export { isHealthFeatureOff };
 const APPLE_SOURCE_KINDS = new Set(["apple_health_shortcut", "health_auto_export", "apple_healthkit"]);
@@ -129,7 +131,13 @@ export async function connectOura(
   (opts.assign ?? ((to: string) => window.location.assign(to)))(url);
 }
 export async function disconnectOura(): Promise<void> {
-  await postJson(accountHandle(), "/api/health/oura/disconnect");
+  const h = accountHandle();
+  await postJson(h, "/api/health/oura/disconnect");
+  clearPendingOura(h);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(BODY_CHANGED_EVENT));
+    window.dispatchEvent(new Event("jados:oura-synced"));
+  }
 }
 export function bodyDataCard(daily: DailyFetch | null): {
   hidden: boolean; caption: string; canManage: boolean; canEditProfile: boolean;
