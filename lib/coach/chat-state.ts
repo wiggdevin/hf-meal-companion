@@ -2,10 +2,9 @@
 import { ACTION_TIMEOUT_REASON, MAYBE_DONE_REASON, UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
-import { isSupplementStep, periodStep } from "@/lib/coach/actions/routine-change";
+import { placeOf } from "@/lib/coach/actions/copy";
+import { isSupplementStep, LIST_MARK_KINDS, periodStep } from "@/lib/coach/actions/shared";
 import { parseRoutineExclusions } from "@/lib/coach/routine-exclusions";
-import { placeOf } from "@/lib/coach/actions/plan-lines";
-import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { questionOnly } from "@/lib/coach/source";

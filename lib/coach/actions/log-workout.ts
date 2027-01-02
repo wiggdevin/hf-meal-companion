@@ -1,11 +1,12 @@
 // log_workout: saves a workout that the person did, with the times worked out here, so that a second try sends the same one.
 import { z } from "zod";
+import { CARDS, workoutFigures, workoutName, workoutTime } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, localDate, writtenDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { dayLabel, displayName } from "@/lib/coach/actions/copy";
 import { act, clarify } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import { MAX_WORKOUT_KCAL, WORKOUT_MODALITIES, type WorkoutModality } from "@/lib/health/contract";
-import { MAX_WORKOUT_MINUTES, MODALITY_LABELS, sameSession, workoutMinutes } from "@/lib/health/workouts";
+import { MAX_WORKOUT_MINUTES, sameSession, workoutMinutes } from "@/lib/health/workouts";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { distanceText, parseFigure, timeText, toMetres } from "@/lib/training/figures";
 import { pastInstantAt } from "@/lib/training/past-instant";
@@ -67,10 +68,6 @@ export function chainWorkouts<A extends { kind: string }>(actions: readonly A[],
     return own ? { ...a, before } : a;
   }).toReversed();
 }
-type Saved = Types["action"];
-const nameOf = (w: { title?: string | null; modality: WorkoutModality }) => w.title ?? MODALITY_LABELS[w.modality];
-const whenOf = ({ start, end, tz }: Pick<Saved, "start" | "end" | "tz">) => `${dayLabel(dateInZone(new Date(start), tz) ?? start)}, ${timeText(start, tz)} to ${timeText(end, tz)}`;
-const figuresOf = (a: Saved) => [`${workoutMinutes(a)} min`, ...(a.distanceM ? [distanceText(a.distanceM, a.unit ?? "km")] : []), ...(a.effort ? [`effort ${a.effort} of 10`] : []), ...(a.burned ? [`${Math.round(a.burned)} kcal`] : [])];
 
 /** The model writes the name of a workout. In an answer that is held back it stays when each word is theirs or says what sport it was. */
 export function inTheirWords<A extends { title?: string }>(workout: A, question: string): A {
@@ -112,11 +109,11 @@ export const logWorkoutOf: ActionSpec<Types> = {
     // A watch or Train may have saved it already. When that cannot be read, their word counts, and Undo takes it out.
     const there = await workoutsOn?.(userId, dateInZone(start, tz) ?? date).catch(() => []) ?? [];
     const twin = there.find((w) => sameSession(w, span) || (!time && w.modality === modality && Math.abs(workoutMinutes(w) - value.minutes!) <= ABOUT_THE_SAME));
-    if (twin) return clarify(`Your log has ${nameOf(twin)} already: ${whenOf(twin)}. I did not log it twice. ${time ? "" : "If this is another one, tell me when it started. "}To correct that one, take it out first, with Undo on its card or on Body.`);
+    if (twin) return clarify(`Your log has ${workoutName(twin)} already: ${workoutTime(twin)}. I did not log it twice. ${time ? "" : "If this is another one, tell me when it started. "}To correct that one, take it out first, with Undo on its card or on Body.`);
     if (workouts.some((w) => sameSession(w, span))) return clarify(`${title ?? "One workout"} would be at the same time as another one that you told me about. When did it start?`);
     workouts.push(span);
     return act((actionId) => ({ kind: "log_workout", modality, ...(title ? { title } : {}), ...span, tz, ...(far ?? {}), ...(value.effort ? { effort: value.effort } : {}), ...(value.burned ? { burned: value.burned } : {}), actionId, flagged: [] }));
   },
-  history: (a) => ` ${nameOf(a)}, ${whenOf(a)}, ${figuresOf(a).join(", ")}`,
-  card: { title: (a) => `Logged ${nameOf(a)}`, pending: (a) => `Logging ${nameOf(a)}`, lines: (a) => [whenOf(a), figuresOf(a).join(", ")].map((name) => ({ name, grams: null })) },
+  history: (a) => ` ${workoutName(a)}, ${workoutTime(a)}, ${workoutFigures(a)}`,
+  card: CARDS.log_workout,
 };

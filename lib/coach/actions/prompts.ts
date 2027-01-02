@@ -272,7 +272,9 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     prompt: { rank: 130, lines: [
       "  move_workout { stringArgs: [repeat, ...moves] } — move planned workouts to other days.",
       "    Each move is \"YYYY-MM-DD to YYYY-MM-DD\". Call get_training first and take the dates from its",
-      "    `plan`. Put every workout that moves in this one action: all of them move, or none. repeat",
+      "    `plan`, the runs and rides too. When that day has a run or ride beside another workout, put the",
+      "    name behind the dates: \"YYYY-MM-DD to YYYY-MM-DD Long run\".",
+      "    Put every workout that moves in this one action: all of them move, or none. repeat",
       "    is \"weekly\" only when they mean every week from now on, else \"once\". A workout that is not",
       "    in the action but stands on the new day changes places: say so. A missed workout needs a",
       "    free day. It moves a day in the plan, never a clock time or a workout they did.",
@@ -299,6 +301,25 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  User: "no goblet squats today, give me something else"',
       '  After get_training shows Full Body A today with Goblet squat:',
       '  Final: { "kind": "final", "text": "Swapped Goblet squat for Dumbbell reverse lunge, today only. Want it every week?", "actions": [{ "kind": "change_exercises", "name": "Full Body A", "date": "<today>", "stringArgs": ["Goblet squat -> Dumbbell reverse lunge"] }] }',
+    ] },
+  },
+  change_runs: {
+    prompt: { rank: 133, lines: [
+      "  change_runs { stringArgs: [run or ride, ...changes] } — change their four weeks of runs or of rides.",
+      "    A change is \"easier YYYY-MM-DD\", \"as planned YYYY-MM-DD\", \"pace 5:30 per km\" (or per mile),",
+      "    \"no pace\", \"start YYYY-MM-DD\" for a new plan from that day, or \"stop\". Call get_training first and",
+      "    take the days from `running` or `cycling`, as they are now. Easier means no pace goal; an easy",
+      "    run has none. The pace is for the steady runs, and only one that they told you. A new plan takes",
+      "    the place of the old one; when they named no day, start it next Monday and say so. It has one",
+      "    easy, one steady and one long run a week, no distances, and is not for a race: say so when they",
+      "    want that. Runs and rides are two actions. For another day use move_workout. When something",
+      "    hurts, make a run easier or stop the plan when they ask, but make nothing harder, never say that",
+      "    a run is safe for it, and say who can: a doctor or physiotherapist.",
+    ] },
+    example: { rank: 133, lines: () => [
+      '  User: "my legs are dead, make tomorrow\'s run easier"',
+      '  After get_training shows a Steady run on that day in `running`:',
+      '  Final: { "kind": "final", "text": "Made tomorrow\'s steady run easier.", "actions": [{ "kind": "change_runs", "stringArgs": ["run", "easier <that day>"] }] }',
     ] },
   },
   log_workout: {

@@ -1,5 +1,6 @@
 // log_weight: records a weigh-in in kg (prompt line is shared with log_water).
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -37,5 +38,5 @@ export const logWeight: ActionSpec<Types> = {
     candidate: (args, today) => args.kg === undefined ? null : { kind: "log_weight", kg: args.kg, date: args.dayOffset ? addLocalDays(today, args.dayOffset) : today },
     reply: (a) => `Logging ${Math.round(a.kg * 10) / 10} kg.`,
   },
-  card: { title: (a) => `Weight ${a.kg.toLocaleString()} kg`, pending: (a) => `Logging weight ${a.kg.toLocaleString()} kg` },
+  card: CARDS.log_weight,
 };
