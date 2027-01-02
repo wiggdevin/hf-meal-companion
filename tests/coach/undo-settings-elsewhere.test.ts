@@ -131,6 +131,9 @@ const CASES: [string, () => CoachAction, Partial<Settings>?][] = [
 ];
 
 describe("Undo of a target or a profile change on another phone", () => {
+  // The phones here are on UTC (ctx.tz): without this, "tomorrow 00:30Z" is still today west of Greenwich.
+  beforeEach(() => { vi.stubEnv("TZ", "UTC"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   it.each(CASES)("takes back %s", async (_what, make, before) => {
     if (before) await world(before);
     const was = shown(), id = await card(make()), changed = shown(); expect(changed).not.toEqual(was); agree();
