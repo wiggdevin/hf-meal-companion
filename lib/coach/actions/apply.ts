@@ -81,6 +81,10 @@ const BINDINGS: Bindings = {
     apply: (a, ctx) => online((m, acc) => m.applyKitchenChange(a, { ...ctx, account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoKitchenChange(t, acc)),
   },
+  routine_change: {
+    apply: (a,ctx)=>online((m,account)=>m.applyRoutine(a,{...ctx,account}),ctx.account),
+    undo: (t,ctx)=>online((m,account)=>m.undoRoutine(t,{...ctx,account}),ctx?.account),
+  },
   set_day_type: {
     apply: (a, ctx) => online((m, acc) => m.applyDayType(a, acc), ctx.account),
     undo: (t) => online((m, acc) => m.undoDayType(t, acc)),
@@ -109,6 +113,10 @@ const BINDINGS: Bindings = {
   correct_amount: {
     apply: (a, ctx) => online((m, acc) => m.applyCorrectAmount(a, acc), ctx.account),
     undo: (t) => online((m, acc) => m.undoCorrectAmount(t, acc)),
+  },
+  remove_logged_food: {
+    apply: (a, ctx) => online((m, acc) => m.applyRemoveLoggedFood(a, acc), ctx.account),
+    undo: (t) => online((m, acc) => m.undoRemoveLoggedFood(t, acc)),
   },
   mark_eaten: eaten, mark_not_eaten: eaten,
   note_meal: {

@@ -1,8 +1,14 @@
 // Wire contract schemas and types for health ingest, daily rollup, and Oura sync routes.
+import { signalTypes } from "./ring-signals";
 import { z } from "zod";
 import { isCalendarDate } from "@/lib/server/validate";
 
-export const SAMPLE_TYPES = ["body_mass", "step_count", "active_energy", "basal_energy", "sleep_asleep", "sleep_in_bed", "resting_heart_rate", "hrv_sdnn", "readiness_score"] as const;
+// Swift also reads the leading literal list from this declaration. Phone upload
+// allowlists below stay narrower than the complete health_samples read vocabulary.
+export const SAMPLE_TYPES = [
+  "body_mass", "step_count", "active_energy", "basal_energy", "sleep_asleep", "sleep_in_bed", "resting_heart_rate", "hrv_sdnn", "readiness_score",
+  ...Object.values(signalTypes).map(([type]) => type),
+] as const;
 export type SampleType = (typeof SAMPLE_TYPES)[number];
 export const INGEST_SAMPLE_TYPES = ["body_mass", "step_count", "active_energy", "sleep_asleep", "sleep_in_bed", "resting_heart_rate", "hrv_sdnn"] as const;
 const INGEST_UNITS = ["kg", "lb", "count", "kcal", "min", "bpm", "ms"] as const;
@@ -87,8 +93,17 @@ export type DailyHealthRow = {
   readiness_score: number | null; provenance: Record<string, { kind: string; end: string }>;
   /** Each sleep that began on this date, with its real start and end. `sleep_minutes` is the whole date: it can add up two nights and a nap. */
   sleeps?: DailySleep[];
+  /** Opt-in, wake-day summary. No manual sleep notes, device IDs or bed/wake timestamps. */
+  morning?: RecoveryMorning;
+  /** Supplementary measurements on the wake or activity date. */
+  detail?: import("./ring-signals").RingDetail;
 };
-export type DailySleep = { minutes: number; start: string; end: string; kind: string };
+type RingSleep = { hrv: number | null; rhr: number | null; inBed: number | null };
+export type DailySleep = { minutes: number; start: string; end: string; kind: string; ring?: RingSleep };
+export type RecoveryMorning = RingSleep & {
+  minutes: number | null; sleepSource: string | null; disputed: boolean;
+  hrvSource: string | null; rhrSource: string | null;
+};
 export type DailyHealthResponse = {
   days: DailyHealthRow[];
   sources: { id: string; kind: string; device_label: string | null; last_received_at: string | null; revoked: boolean }[];

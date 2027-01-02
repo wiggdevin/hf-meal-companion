@@ -19,7 +19,13 @@ const KCAL_SIZE = /\b(\d{1,4}(?:\.\d+)?)\s*(?:kcal|calories?)\b/i;
 const GRAM_SIZE = /\b\d+(?:\.\d+)?\s*(?:g|grams?)\b(?!\s*(?:protein|carbs?|fat|fibre|fiber)\b)/i;
 const normalizedName = (v: string) => v.trim().toLocaleLowerCase().replace(/\s+/g, " ");
 
-export type SuggestionCandidate = { meal: ComposedMeal; fit: number; index: number; pairing?: number; jevEligible?: boolean; coverage?: number };
+export type SuggestionCandidate = {
+  meal: ComposedMeal; fit: number; index: number; pairing?: number; jevEligible?: boolean; coverage?: number;
+  /** How well the plate suits this meal of this day, against the best of the list (0 to 1). Close macros alone do not make tuna and rice a breakfast. */
+  place?: number;
+  /** The planner itself would serve it: calories and protein are close, whatever the carbs and fat. */
+  near?: boolean;
+};
 export type CandidateBuild = {
   candidates: SuggestionCandidate[]; requested: number; pendingSlots: { slot: string; label: string }[] | undefined;
   hiddenUnverified: number; interrupted: boolean; openWorld?: boolean; notice?: string; offer?: "add_items";
@@ -29,6 +35,10 @@ export function fitScore(actual: MealMacros, target: MealMacros): number {
   const misses = (["kcal", "protein", "carbs", "fat"] as const).map((k) => target[k] <= 0 ? (actual[k] <= 0 ? 0 : 1) : Math.abs(actual[k] - target[k]) / target[k]);
   return Math.max(0, Math.min(1, 1 - misses.reduce((t, m) => t + m, 0) / 4));
 }
+/** What a card says of its macros. A candidate's own `fit` also holds taste and the chip's weight. */
+export const fitsNote = ({ totals, target }: ComposedMeal): string => `fits ${Math.round(fitScore(totals, target) * 100)} %`;
+/** Under this share of the best plate's worth, a plate is no choice for the meal: clams for breakfast. */
+export const OUT_OF_PLACE = 0.35;
 
 export async function buildCandidates(
   input: SuggestInput, ports: SuggestPorts, signal: AbortSignal,

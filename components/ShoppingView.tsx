@@ -26,6 +26,7 @@ export type ShoppingViewProps = {
   period: ShoppingPeriod | null; /** The list as `shopRows` gives it. */ lines: ShopRow[]; pantry?: PantryItem[];
   recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
   foods?: readonly Pick<Food, "name" | "status">[]; storeName?: string | null; title?: string; attention?: ReactNode;
+  arrival?: ReactNode; arrivalSignal?: number; routine?: ReactNode; ideas?: ReactNode;
   overrides?: ReadonlyMap<string, Aisle>; onMoveSection?: (name: string, section: Aisle | null) => Promise<void>;
   onStart: () => void; onStore: () => void; onAddFoods: () => void; onReceipt?: () => void; opening?: WeekCardProps["opening"]; onKitchen: (itemId: string) => void;
   onShare?: (lines: ShoppingLine[]) => void; metric?: boolean; actions: ShoppingViewActions;
@@ -33,9 +34,9 @@ export type ShoppingViewProps = {
 };
 const NO_FOODS: readonly Pick<Food, "name" | "status">[] = [];
 
-/** The whole Shop page: what to do next, and the list. */
+/** The whole Shop page: what to do next, the actionable list, weekly estimate & pickups, and tucked-away recipe ideas. */
 export default function ShoppingView({ period, lines, pantry = [], recalls, foods = NO_FOODS, storeName = null, title,
-  attention, overrides, onMoveSection, onStart, onStore, onAddFoods, onReceipt, opening, onKitchen, onShare, metric, actions, changes, changed = false }: ShoppingViewProps) {
+  attention, arrival, arrivalSignal, routine, ideas, overrides, onMoveSection, onStart, onStore, onAddFoods, onReceipt, opening, onKitchen, onShare, metric, actions, changes, changed = false }: ShoppingViewProps) {
   const today = localToday(), left = lines.filter((l) => !l.checked).length;
   const art = useMemo(() => weekArt(lines.filter((l) => !l.checked && !l.ruleMark).map((l) => l.name), foods), [foods, lines]);
   const pantryCheckAction = (line: ShoppingLine) => {
@@ -47,7 +48,7 @@ export default function ShoppingView({ period, lines, pantry = [], recalls, food
     {changes}
     {!changed && <WeekCard total={lines.length} left={left} storeName={storeName} art={art} onStart={onStart} onStore={onStore} onAddFoods={onAddFoods} onReceipt={onReceipt} opening={opening} />}
     <ShoppingList primaryCard title={title ?? (period ? shoppingRange(period.startDate, period.endDate) : "This week")} lines={lines}
-      recalls={recalls} attention={attention} overrides={overrides} onShare={onShare} metric={metric}
+      recalls={recalls} arrival={arrival} focusSignal={arrivalSignal} attention={attention} overrides={overrides} onShare={onShare} metric={metric}
       onMoveSection={onMoveSection ? (l, section) => onMoveSection(l.name, section) : undefined}
       onAddItems={actions.addItems} pantryCheckAction={pantryCheckAction}
       empty={<p className="m-0 text-body text-muted">Nothing here yet.</p>}
@@ -59,5 +60,7 @@ export default function ShoppingView({ period, lines, pantry = [], recalls, food
         confirmPantry: actions.confirmPantry,
         pantryGrams: (l) => (l.identity ? pantry.find((i) => identityKey(i.identity) === identityKey(l.identity!))?.confirmedGrams ?? null : null),
       }} />
+    {routine}
+    {ideas}
   </div>;
 }

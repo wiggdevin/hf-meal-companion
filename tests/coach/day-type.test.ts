@@ -74,6 +74,16 @@ beforeEach(async () => {
 });
 
 describe("the day on the phone", () => {
+  it("cannot write a shared Routine day without the owner's tap", async () => {
+    const a = { ...action("rest"), reviewWithRoutine: true as const };
+    await expect(run(a)).resolves.toMatchObject({ status: "failed", askConfirm: true });
+    expect(held()).toBeUndefined();
+    expect(kcal()).toBe(2200);
+    await expect(applyCoachAction(a, { owner: A, rules: STAMP, tz: "UTC", confirmed: true }))
+      .resolves.toMatchObject({ status: "applied" });
+    expect(held()).toBe("rest");
+  });
+
   it("gets the food of a rest day, goes to the account, and Undo gives the training day back", async () => {
     const a = action("rest", TODAY, "Upper Body"), out = await done(a); expect([resolveDay(loadStore(), TODAY).dayType, kcal()]).toEqual(["rest", 1800]);
     expect(out).toMatchObject({ token: { kind: KIND, days: [{ date: TODAY, previous: null, written: "rest" }] }, notices: ["Your food for that day: 1,800 kcal and 120 g protein. It was 2,200 kcal.",
