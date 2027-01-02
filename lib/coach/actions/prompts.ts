@@ -50,6 +50,11 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    31 calendar days. weekdays uses 0=Sunday through 6=Saturday after expansion.",
       "    The server fills `dates`; never write `dates`. Give grams when you do; otherwise use the catalog's",
       "    household portion, or a usual serving when it has none. Never ask how much.",
+      "    When explicitly asked to swap an uneaten meal today for something quick, call suggest_options",
+      "    with kind meal, its slot and wish 'quick meal in 15 minutes' (use their limit, default 20). Pick a different checked idea",
+      "    matching their request and copy its entire swap object, including grams, into actions.",
+      "    Never turn a request to browse into a save. If no swap fits, offer alternatives and leave the",
+      "    plan alone. Do not log the meal. A recovery signal alone never changes food targets.",
     ] },
     example: { rank: 90, lines: (ctx) => [
       '  User: "Change my 4th meal to tofu and rice"',
@@ -211,6 +216,14 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Added the chicken and the rice to your kitchen, and took the milk out.", "actions": [{ "kind": "change_kitchen", "stringArgs": ["have: 2 lb chicken", "have: 1 bag rice", "gone: milk"] }] }',
     ] },
   },
+  routine_change: {
+    prompt:{rank:221,lines:[
+      "  routine_change {date, stringArgs:[step]} only with shared Routine data and an explicit request. Confirm card required. No medical advice, prescriptions or doses.",
+      "    With schedule: easy, short, rest or usual for today. Rest also sets rest-day meals. For one dated workout use target with name and numericArgs:[sets,reps] (0 leaves one unchanged), duration with numericArgs:[minutes], swap with name and title (replacement), or move with through (free destination date). A move matches both food days. No increases. Do not duplicate with set_day_type or move_workout.",
+      "    With supplements: name must exactly match a saved supplement. Steps taken, untaken, pickup, remove_pickup, active, planned or stopped record an explicit decision for today. Never suggest starting or stopping. Do not use a shared shopping list for supplements.",
+      "    Use separate actions for each requested change. Do not infer changes from medical or genetic results. Never promise a save before confirmation.",
+    ]},
+  },
   set_day_type: {
     prompt: { rank: 44, lines: [
       "  set_day_type { date, through, stringArgs: [dayAs] } — makes a date a \"rest\" or a \"training\" day for",
@@ -218,7 +231,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    write the date, also for today, and through for the last of several days (\"rest until Friday\").",
       "    For \"every Sunday\" it is update_profile with trainingWeekdays: 0 is Sunday, and it takes the place of",
       "    all of them, so read get_targets first and send the others too. A planned workout stays on that day:",
-      "    move_workout moves it, and you cannot cancel it. Name no calories: the card has them.",
+      "    use routine_change rest to skip today with a shared schedule, otherwise move_workout can move it. Name no calories: the card has them.",
     ] },
     example: { rank: 94, lines: (ctx) => [
       '  User: "I am not training today, make it a rest day"',

@@ -88,3 +88,16 @@ describe("the program builder card and its chat", () => {
     await screen.findByText("Answer to How much rice?"); expect(card()).toBeNull();
   }, 20_000);
 });
+
+it("carries a spoken goal and schedule into a preview without treating it as an attached source",async()=>{
+  render(<CapabilitiesProvider value={{ coach: true, scan: false, captureMethods: [] } as never}>
+    <CoachConversation scope={{ kind:"global" }} onClose={()=>{}} />
+  </CapabilitiesProvider>);
+  await screen.findAllByRole("button",{name:/Build a training program/});
+  const text="I want to build strength 3 times a week, Mon Wed Fri, 30 minutes at home with dumbbells";
+  act(()=>{window.dispatchEvent(new CustomEvent("coach:dock-submit",{detail:{text}}));});
+  await screen.findByText("25 min per session",{},SLOW);
+  expect(readBuilderSession(null).source).toBeUndefined();
+  await close();
+  expect(readBuilderSession(null).initialText).toBeUndefined();
+},20_000);

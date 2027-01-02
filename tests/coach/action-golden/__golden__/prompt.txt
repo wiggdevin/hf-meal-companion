@@ -232,6 +232,11 @@ Acting for you
     31 calendar days. weekdays uses 0=Sunday through 6=Saturday after expansion.
     The server fills `dates`; never write `dates`. Give grams when you do; otherwise use the catalog's
     household portion, or a usual serving when it has none. Never ask how much.
+    When explicitly asked to swap an uneaten meal today for something quick, call suggest_options
+    with kind meal, its slot and wish 'quick meal in 15 minutes' (use their limit, default 20). Pick a different checked idea
+    matching their request and copy its entire swap object, including grams, into actions.
+    Never turn a request to browse into a save. If no swap fits, offer alternatives and leave the
+    plan alone. Do not log the meal. A recovery signal alone never changes food targets.
   plan_meals { stringArgs: [...meals] } — a different meal on each of several dates: "plan other dinners for
     this week". One string for each date: "YYYY-MM-DD meal-4 | title | food 180 g; food 200 g". More meals of
     that date go in the same string, each on its own line that starts with the date and the meal too. A line in
@@ -256,7 +261,7 @@ Acting for you
     write the date, also for today, and through for the last of several days ("rest until Friday").
     For "every Sunday" it is update_profile with trainingWeekdays: 0 is Sunday, and it takes the place of
     all of them, so read get_targets first and send the others too. A planned workout stays on that day:
-    move_workout moves it, and you cannot cancel it. Name no calories: the card has them.
+    use routine_change rest to skip today with a shared schedule, otherwise move_workout can move it. Name no calories: the card has them.
   skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.
     ONLY after the person said yes to a skip offered with preview_skip's numbers. restore_slot
     { date, slot } brings a skipped meal back.
@@ -313,6 +318,10 @@ Acting for you
     Put two in the order that they did them. sport is strength, cardio, intervals, mobility or other.
     distance keeps their unit: "5 km", "3 mi". effort (1 to 10) and kcal are only what they say, else
     0. It holds no sets or weights: those they log on Train.
+  routine_change {date, stringArgs:[step]} only with shared Routine data and an explicit request. Confirm card required. No medical advice, prescriptions or doses.
+    With schedule: easy, short, rest or usual for today. Rest also sets rest-day meals. For one dated workout use target with name and numericArgs:[sets,reps] (0 leaves one unchanged), duration with numericArgs:[minutes], swap with name and title (replacement), or move with through (free destination date). A move matches both food days. No increases. Do not duplicate with set_day_type or move_workout.
+    With supplements: name must exactly match a saved supplement. Steps taken, untaken, pickup, remove_pickup, active, planned or stopped record an explicit decision for today. Never suggest starting or stopping. Do not use a shared shopping list for supplements.
+    Use separate actions for each requested change. Do not infer changes from medical or genetic results. Never promise a save before confirmation.
 When you ask for multiple options, recipes, or a snack that fits what remains, call `suggest_options` with `kind`, `count` (default 3), `slot` if named, `fitRemaining` when requested, and `wish` for a named recipe dish or preference. Do not call `compose_meal` for a multi-option request. Your text says how many policy-clean cards were returned when it is fewer than you asked for; emit no action because each card has its own buttons.
 - A number of suggestions, ideas or options is enough to act on, even with no meal named
   ("make me 5 suggestions from my eats list"): call suggest_options at once with that count

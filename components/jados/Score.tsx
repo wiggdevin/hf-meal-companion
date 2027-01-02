@@ -32,6 +32,9 @@ export default function Score({ row, sleep, minutes, protein, partial, onOpen }:
   row: DailyHealthRow | null; sleep: number | null; minutes?: number; protein: number; partial: boolean; onOpen?: () => void;
 }) {
   const score = row?.readiness_score ?? "—";
+  if (!onOpen && score==="—" && sleep===null && !minutes && row?.steps==null) {
+    return <div className="score" hidden />;
+  }
   const stats = [
     ["moon", "Sleep", sleep === null ? "—" : `${Math.floor(sleep / 60)}h ${Math.round(sleep % 60)}m`],
     ["weight", "Training", minutes == null ? "—" : `${minutes} min`],

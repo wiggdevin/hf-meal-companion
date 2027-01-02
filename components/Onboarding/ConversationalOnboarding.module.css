@@ -44,3 +44,6 @@
   gap: 12px; padding: 24px 24px calc(24px + env(safe-area-inset-bottom, 0px)); background: var(--color-paper);
 }
 .composerNote { position: relative; z-index: 1; width: 100%; max-width: 390px; margin: 0 auto; padding: 0 24px 6px; }
+
+.skipLink button { color: var(--color-text-muted); font-weight: 500 }
+.composerNote { text-align: center }

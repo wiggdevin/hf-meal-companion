@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import "@/app/jados-train.css";
@@ -39,9 +40,12 @@ export default function TrainView({ bodyOpen = false }: { bodyOpen?: boolean }) 
   return (
     <MotionConfig reducedMotion="user">
       <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
-        <PageTitle title="Train" trailing={<HeaderAvatar />} />
+        <PageTitle title={bodyOpen ? "Body" : "Train"} trailing={<>
+          <Link href="/routine" className="tap inline-flex min-h-11 items-center text-caption font-semibold text-charcoal">My routine</Link>
+          <HeaderAvatar />
+        </>} />
         <OtherPlan />
-        <TrainingArea />
+        {!bodyOpen && <TrainingArea />}
         {proposal && <ProposalCard proposal={proposal} offline={pendingProposal?.stale ?? false} asOf={pendingProposal?.stale ? pendingProposal.asOf : undefined} onDecided={onProposalDecided} />}
         <Disclosure title="Body and recovery" variant="row" divider defaultOpen={bodyOpen} bodyClassName="flex flex-col gap-4 pb-3 pt-1">
           <NativeAppleHealthCard />
