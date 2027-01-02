@@ -4,15 +4,20 @@ vi.mock("@/lib/ai/typesafe", () => ({ systemOne: vi.fn(async () => null) }));
 
 import { composedActions } from "@/components/CoachComposedCard";
 import { coachActionSchema } from "@/lib/coach/actions";
-import { suggestOptions, type SuggestPorts } from "@/lib/coach/suggest";
+import { fitScore, suggestOptions, type SuggestPorts } from "@/lib/coach/suggest";
 import type { PoolInputs } from "@/lib/coach/suggest-pool";
 import type { OnHandEntry } from "@/lib/coach/suggest-shape";
+import type { Food } from "@/lib/foods";
+import { STARTERS, starterFood } from "@/lib/foods/starter";
+import { affinity } from "@/lib/meals/affinity";
+import { proteinKind } from "@/lib/meals/parts";
 import { bestPerAnchor, rankPlates } from "@/lib/meals/plate";
 import {
   capExcludeIds, chipInput, LIGHT_SCALE, MAX_EXCLUDE_IDS, NO_QUICK_MESSAGE, ON_HAND_COPY,
   ON_HAND_EMPTY_MESSAGE, ON_HAND_NO_FIT_MESSAGE, type PlanChip,
 } from "@/lib/plan/chips";
 import { plateMinutes } from "@/lib/plan/prep-minutes";
+import { datesFrom } from "@/tests/meals/_helpers";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 import { eats, F, MAIN } from "@/tests/helpers/meal-foods";
 import { inputsFor, openSnapshot, ownFood } from "@/tests/helpers/open-snapshot";
@@ -36,6 +41,8 @@ const ports = (pool: PoolInputs, over: Partial<SuggestPorts> = {}): SuggestPorts
 const closed = (foods = CLOSED): PoolInputs => ({ foods });
 const run = (chip: PlanChip, pool = closed(), over: Partial<SuggestPorts> = {}, excludeIds?: string[]) =>
   suggestOptions(chipInput({ chip, slot: "meal-2", date: DATE, excludeIds }), ports(pool, over));
+const STARTER_FOODS = Object.fromEntries(STARTERS.filter((s) => s.default).map((s) => starterFood(s.id, "eats")).map((f) => [f.id, f]));
+const leads = (cards: readonly { items: readonly { name: string; part?: string }[] }[]) => cards.map((c) => c.items.find((i) => i.part === "anchor")!.name);
 const onHand = (entries: OnHandEntry[]) => ({ onHand: async () => entries });
 
 describe("chips answer in code", () => {
@@ -62,6 +69,46 @@ describe("chips answer in code", () => {
     const surprise = await run("surprise", { foods: CLOSED, evidence: { accountId: "u1", computedAt: `${DATE}T00:00:00Z`,
       history: { [usual]: { lunch: 1, dinner: 1, breakfast: 1, snack: 1 } } } });
     expect(surprise[0].items.find((i) => i.part === "anchor")!.name.toLowerCase()).not.toBe(usual);
+  });
+
+  it("offers foods that belong at the meal, and different kinds of protein while they fit", async () => {
+    const alike: string[] = [], strange: string[] = [];
+    const meatless = Object.fromEntries(Object.entries(STARTER_FOODS).filter(([, f]) => !/chicken|turkey|beef|salmon|tuna|cod/i.test(f.name)));
+    for (const foods of [STARTER_FOODS, meatless]) for (const date of datesFrom("2026-12-31", 14)) for (const [clock, occasion] of [["08:00", "breakfast"], ["12:30", "lunch"], ["18:30", "dinner"]] as const) {
+      // With no meat or fish, only tofu, tempeh and edamame reach this protein at lunch and dinner.
+      for (const chip of foods === meatless && occasion !== "breakfast" ? [] : (["choose", "surprise"] as const)) {
+        const cards = await suggestOptions(chipInput({ chip, slot: "meal-2", date }), ports({ foods }, { slotClock: async () => clock }));
+        const names = leads(cards), said = `${date} ${clock} ${names.join(", ")}`;
+        expect(cards).toHaveLength(3);
+        // 0.15 is "never at this meal" in the food table: chicken or tuna for breakfast.
+        if (names.some((name) => affinity({ name } as Food, occasion, false).score <= 0.15)) strange.push(said);
+        // The sheet hides a card that does not fit, so a second fish that fits is worth more than a tofu that does not.
+        if (cards.some((c) => !c.fitsTarget) && new Set(names.map((name) => proteinKind({ name }))).size < 3) alike.push(said);
+      }
+    }
+    expect([strange, alike]).toEqual([[], []]);
+  });
+
+  it("fills the sheet with what fits before it asks for a new kind of protein", async () => {
+    const fish = Object.fromEntries(Object.entries(STARTER_FOODS).filter(([, f]) => !/chicken|turkey|beef/i.test(f.name)));
+    const shown = await Promise.all(datesFrom("2026-12-31", 14).map(async (date) =>
+      (await suggestOptions(chipInput({ chip: "choose", slot: "meal-2", date }), ports({ foods: fish }))).filter((c) => c.fitsTarget)));
+    expect(shown.filter((cards) => cards.length === 3).length).toBeGreaterThanOrEqual(12);
+  });
+
+  it("keeps a food to use up among the choices, whoever's turn it is", async () => {
+    const { name } = starterFood("egg-white", "eats"), focus = async () => ({ coverageOf: (items: readonly { key: string; kcal: number }[]) =>
+      items.reduce((sum, i) => sum + (i.key === name.toLowerCase() ? i.kcal : 0), 0) / items.reduce((sum, i) => sum + i.kcal, 0) });
+    const shown = await Promise.all(datesFrom("2026-12-31", 14).map(async (date) => leads(await suggestOptions(
+      chipInput({ chip: "choose", slot: "meal-2", date }), ports({ foods: STARTER_FOODS }, { slotClock: async () => "08:00", focus })))));
+    expect(shown.filter((names) => names.includes(name)).length).toBeGreaterThanOrEqual(12);
+  });
+
+  it("does not open a surprise with the food the person likes most, and says the fit from the macros", async () => {
+    const { name } = starterFood("tofu-firm", "eats"), taste = { [name.toLowerCase()]: { base: 0.8 } };
+    const days = await Promise.all(datesFrom("2026-12-31", 14).map((date) => suggestOptions(chipInput({ chip: "surprise", slot: "meal-2", date }), ports({ foods: STARTER_FOODS, taste }))));
+    expect(days.filter((cards) => leads(cards)[0] === name)).toEqual([]);
+    for (const c of days.flat()) expect(c.rankNote).toBe(`fits ${Math.round(fitScore(c.totals, c.target) * 100)} %`);
   });
 
   it("filters before best-per-anchor, excludes Not-this ids and caps excludeIds under 2 KB", async () => {

@@ -4,13 +4,14 @@ import { systemOne as callSystemOne } from "@/lib/ai/typesafe";
 import { NOTHING_LEFT, type ComposePorts, type ComposedMeal } from "@/lib/coach/compose";
 import type { MealMacros } from "@/lib/coach/compose-size";
 import type { MealClockPorts } from "@/lib/coach/meal-type";
-import { buildCandidates, fitScore, NO_SAVED_FOODS, NO_TARGET, type SuggestionCandidate } from "@/lib/coach/suggest-candidates";
+import { buildCandidates, fitScore, fitsNote, NO_SAVED_FOODS, NO_TARGET, type SuggestionCandidate } from "@/lib/coach/suggest-candidates";
 import { asksForNoCook, filterSuggestionCandidates, loadSuggestionEvidence, type SuggestionEvidencePort } from "@/lib/coach/suggest-policy";
-import { rankCandidates, rankingState, suggestionRank, type JevAnswers, type JevPort } from "@/lib/coach/suggest-rank";
+import { choiceTier, rankCandidates, rankingState, suggestionRank, type JevAnswers, type JevPort } from "@/lib/coach/suggest-rank";
 import { LABELS_HIDDEN_MESSAGE, NOTHING_LEFT_MESSAGE, NO_MEAL_FIT_MESSAGE, NO_SAVED_FOODS_MESSAGE, NO_SNACK_FIT_MESSAGE,
   NO_TARGET_SUGGEST_MESSAGE, REQUIRES_PREPARATION_MESSAGE, RULE_REVIEW_SUGGEST_MESSAGE,
   SUGGEST_TIMEOUT_MESSAGE } from "@/lib/coach/suggest-messages";
 import type { FoodHit, SuggestInput } from "@/lib/coach/executors";
+import { proteinKind } from "@/lib/meals/parts";
 import type { FocusRanking } from "@/lib/meals/plate";
 import { focusNameKey } from "@/lib/shopping/focus";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
@@ -64,7 +65,7 @@ export async function suggestOptions<T extends SuggestPorts>(input: SuggestInput
     })) : filtered.candidates;
     const withSlots = (meal: ComposedMeal): ComposedMeal => ({ ...meal, ...(pendingSlots ? { pendingSlots } : {}) });
     const ordered = formulaOrder(candidates);
-    const fitOrdered = ordered.slice(0, requested).map(({ meal, fit }) => ({ ...withSlots(meal), rankNote: `fits ${Math.round(fit * 100)} %`, provenance: BY_APP }));
+    const fitOrdered = ordered.slice(0, requested).map(({ meal }) => ({ ...withSlots(meal), rankNote: fitsNote(meal), provenance: BY_APP }));
     const hasUnverified = filtered.unverified + built.hiddenUnverified > 0;
     const noFitMessage = () => (input.kind === "snack" ? NO_SNACK_FIT_MESSAGE : NO_MEAL_FIT_MESSAGE);
     if (!candidates.length && hasUnverified && !(needsNoCook && filtered.requiresPreparation > 0)) return messageResult(LABELS_HIDDEN_MESSAGE);
@@ -82,9 +83,9 @@ export async function suggestOptions<T extends SuggestPorts>(input: SuggestInput
     let nextRanked = 0;
     const merged = ordered.flatMap((candidate, i) => shortlistSlots.has(i)
       ? (nextRanked < rankedShortlist.length ? [rankedShortlist[nextRanked++]] : (nextRanked++, []))
-      : [{ candidate, reason: `fits ${Math.round(candidate.fit * 100)} %`, jevRanked: false }]);
-    if (focus) merged.sort((a, b) => Number(b.candidate.meal.fitsTarget) - Number(a.candidate.meal.fitsTarget) || (b.candidate.coverage ?? 0) - (a.candidate.coverage ?? 0));
-    const selected = merged.slice(0, requested).map(({ candidate, reason, jevRanked }) => ({
+      : [{ candidate, reason: fitsNote(candidate.meal), jevRanked: false }]);
+    if (focus) merged.sort((a, b) => choiceTier(b.candidate) - choiceTier(a.candidate) || (b.candidate.coverage ?? 0) - (a.candidate.coverage ?? 0));
+    const selected = (focus || input.wish?.trim() ? merged : differentFirst(merged, input.plateTitles)).slice(0, requested).map(({ candidate, reason, jevRanked }) => ({
       ...withSlots(candidate.meal), rankNote: reason, provenance: jevRanked ? byJev("suggest-options") : BY_APP,
     }));
     if (built.interrupted && selected.length < requested) return partialResult(selected);
@@ -117,9 +118,20 @@ async function askJev(
 }
 
 function formulaOrder(candidates: readonly SuggestionCandidate[]): SuggestionCandidate[] {
-  const rankOf = (c: SuggestionCandidate) => suggestionRank(c.fit, undefined, c.pairing ?? c.meal.pairing);
-  return [...candidates].sort((a, b) => Number(b.meal.fitsTarget) - Number(a.meal.fitsTarget)
+  const rankOf = (c: SuggestionCandidate) => suggestionRank(c.fit, undefined, c.pairing ?? c.meal.pairing, c.place);
+  return [...candidates].sort((a, b) => choiceTier(b) - choiceTier(a)
     || (b.coverage ?? 0) - (a.coverage ?? 0) || rankOf(b) - rankOf(a) || b.fit - a.fit || a.index - b.index);
+}
+/** Three choices are three different meals: among the ones that suit the meal, a second plate with the same kind of protein comes last.
+ * The plan sheet shows only what fits, so there a plate that is merely close comes after all of those. */
+function differentFirst<R extends { candidate: SuggestionCandidate }>(rows: readonly R[], onlyFits = false): R[] {
+  const had = new Set<string>(), good = (row: R) => choiceTier(row.candidate) >= 2;
+  const level = (row: R) => (!good(row) ? 0 : onlyFits && !row.candidate.meal.fitsTarget ? 1 : 2), ordered = [...rows].sort((a, b) => level(b) - level(a));
+  const again = new Set(ordered.filter((row) => {
+    const main = row.candidate.meal.items.find((item) => item.part === "anchor"), kind = main ? proteinKind(main) : "";
+    return good(row) && (had.has(kind) || !had.add(kind));
+  }));
+  return ordered.sort((a, b) => level(b) - level(a) || Number(again.has(a)) - Number(again.has(b)));
 }
 function decorate<R extends SuggestionResult>(cards: ComposedMeal[], message: string, offer?: "add_items", partial?: true): R {
   const result = [...cards] as R;
