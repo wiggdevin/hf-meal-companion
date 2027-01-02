@@ -481,6 +481,7 @@ body[data-typing="field"] .sheet-popover-root { padding-bottom: var(--safe-botto
 
 /* Inputs, focus, tap targets, and touch affordances. */
 input, textarea { color-scheme: light; }
+.day-card select { color-scheme: dark; }
 :focus-visible { outline: 2px solid rgb(var(--primary-rgb) / 0.8); outline-offset: 2px; }
 :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"],
     [type="button"], [type="submit"], [type="reset"]), textarea, select) { caret-color: rgb(var(--primary-rgb)); }

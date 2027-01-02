@@ -72,7 +72,9 @@ export async function runTurn(
   if (typeof answers !== "string") return finish(open, answers);
   const recalled = medicine ? null : await recallHistory(open, started, model); if (recalled) return finish(open, recalled);
   const kit = armTurn(open, await passHealthGate(open, started)), intent = await readIntent(open, started);
-  const fast = medicine ? { kind: "miss" as const, intentReason: intent.intentReason, preGroundMs: 0 } : await runFastPath(open, kit, intent);
+  // A single-purpose fast path would discard other parts of a coordinated request.
+  const withRoutine=!deps.connected && !!req.routineSharing && Object.values(req.routineSharing).some(Boolean);
+  const fast = medicine || (withRoutine && !intent.localAvoid) ? { kind: "miss" as const, intentReason: intent.intentReason, preGroundMs: 0 } : await runFastPath(open, kit, intent);
   if (fast.kind !== "miss") return finish(open, fast);
   const { env, transcript } = await prepareModelTurn(open, kit, intent, fast.intentReason);
   const lists = env.context?.lists, state = newModelState(transcript, fast.preGroundMs, lists?.allAvoided ?? lists?.avoid ?? null);

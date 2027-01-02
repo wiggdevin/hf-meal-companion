@@ -14,6 +14,7 @@ import Tag from "@/components/ui/Tag";
 import { currentAccountOrNull, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { searchCatalogRecipes, type RecipeSearchResponse } from "@/lib/recipe-catalog-client";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
+import { quickRotation, QUICK_RECIPE_MINUTES } from "@/lib/recipes-hub/quick-rotation";
 import { fitLabel, fitToday, recipePhoto, servingFacts, type Fit } from "@/lib/recipes-hub/hub";
 import { phoneRulesKey, RecipeFreshness, recipesJudgedNow, shownRecipeRuleMark, useRecipeReader } from "@/lib/recipes/recipe-freshness";
 import type { ServingMacros } from "@/lib/recipes/swap-contract";
@@ -42,7 +43,7 @@ function Details({ recipe, date, onPlanned, onSwapsActive }: {
 }
 
 /** Swipeable recipe catalog row bound to the active account and rule freshness. */
-export default function RecipeCarousel({ remaining, date, onPlanned }: { remaining: Macros | null; date: string; onPlanned?: () => void }) {
+export default function RecipeCarousel({ remaining, date, onPlanned, quick = false }: { quick?: boolean; remaining: Macros | null; date: string; onPlanned?: () => void }) {
   const [account, setAccount] = useState<AccountHandle | null>(currentAccountOrNull);
   const [recipes, setRecipes] = useState<RecipeCandidate[] | null>(null);
   const [failed, setFailed] = useState<"error" | "account" | null>(null);
@@ -63,11 +64,11 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: { remaini
     return () => { gone(); ready(); };
   }, [reader]);
   const load = useCallback((h: AccountHandle) => void reader.read((sig) => isCurrent(h)
-    ? searchCatalogRecipes({ query: "", limit: CAROUSEL_LIMIT }, sig) : Promise.reject(new Error("Account changed.")))
-    .then((o) => { if (o.status === "failed" && isCurrent(h) && !shown.current) setFailed("error"); }), [reader]);
+    ? searchCatalogRecipes({ query: "", limit: CAROUSEL_LIMIT, ...(quick && { maxMinutes: QUICK_RECIPE_MINUTES }) }, sig) : Promise.reject(new Error("Account changed.")))
+    .then((o) => { if (o.status === "failed" && isCurrent(h) && !shown.current) setFailed("error"); }), [reader, quick]);
   const retry = useCallback(() => { if (account && isCurrent(account)) { setFailed(null); load(account); } }, [account, load]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (account) load(account); }, [account?.userId, account?.epoch]);
+  useEffect(() => { if (account) load(account); }, [account?.userId, account?.epoch, load]);
   useEffect(() => {
     if (failed !== "error") return;
     window.addEventListener("online", retry); return () => window.removeEventListener("online", retry);
@@ -78,19 +79,24 @@ export default function RecipeCarousel({ remaining, date, onPlanned }: { remaini
     <p role="status" className="m-0 text-caption text-graphite">The recipe catalog didn’t load. Try again, or ask below.</p>
     <Button onClick={retry}>Try again</Button></div>;
   if (!recipes) return <p role="status" className="m-0 text-caption text-graphite">Loading recipes…</p>;
+  const phoneKey = phoneRulesKey();
+  const options = quick ? quickRotation(recipes, date, (r) => !stale && r.ruleMarkRulesKey === phoneKey
+    && shownRecipeRuleMark(r, stale, phoneKey) === null) : recipes;
+  if (quick && !options.length) return <p role="status" className="m-0 text-caption text-muted">
+    {stale ? "Checking your food rules…" : "No quick recipes cleared your food rules. Try the full recipe catalog."}</p>;
   if (!recipes.length) return <div className="flex flex-col gap-2">
     <p role="status" className="m-0 text-caption text-graphite">No catalog recipes fit your food rules yet.</p>
     <HalalKosherNote /></div>;
-  const phoneKey = phoneRulesKey();
   const tagOf = (r: RecipeCandidate, facts: Parameters<typeof fitToday>[0], mark: boolean, showCost: boolean) => (
     <span className="flex flex-wrap items-center gap-1">
+    {quick && <Tag size="md">{r.totalMinutes} min</Tag>}
     <FitTag fit={fitToday(facts, remaining)} />
     {mark && <RuleMark variant="tag" mark={shownRecipeRuleMark(r, stale, phoneKey)} className="self-start" />}
     {showCost && r.cost && <span className="basis-full text-tiny"><RecipeCostLine cost={r.cost} protein={servingFacts(r).protein} /></span>}
   </span>);
   return <RecipeFreshness.Provider value={{ stale }}>
     <section aria-label="Recipe catalog" className="flex min-w-0 flex-col">
-      <SuggestionCarousel label="Recipes" items={recipes.map((r) => {
+      <SuggestionCarousel label="Recipes" edge={quick ? "tray" : "bleed"} items={options.map((r) => {
         const swapped = swapping.get(r.recipeId); const pub = servingFacts(r); const facts = swapped ?? pub;
         return {
           id: r.recipeId, name: r.name, image: specificPhoto(recipePhoto(r)),

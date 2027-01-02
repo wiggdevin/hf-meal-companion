@@ -46,7 +46,10 @@ function nodes(node: unknown, path = "$"): [string, Json][] {
   return [[path, node as Json], ...Object.entries(node).flatMap(([k, v]) => nodes(v, `${path}.${k}`))];
 }
 function expectLightSchema(s: Sent): void {
-  const schema = configOf(s).responseSchema, plain = toPlainJsonSchema(turnStepProviderSchema);
+  expectDescribedLimits(configOf(s).responseSchema);
+}
+function expectDescribedLimits(schema: Json): void {
+  const plain = toPlainJsonSchema(turnStepProviderSchema);
   expect(nodes(schema).filter(([, n]) => LIMITS.some((k) => k in n)).map(([path]) => path)).toEqual([]);
   // The shape is unchanged: the same keys in the same order, all of them required.
   expect(schema.required).toEqual(plain.required);
@@ -80,21 +83,42 @@ describe("the coach's outgoing requests", () => {
     expect(sent.map((s) => configOf(s).thinkingConfig)).toEqual([{ thinkingLevel: "MINIMAL" }, { thinkingLevel: "LOW" }]);
   });
 
-  it("leaves the OpenRouter request as it was and sends the light schema when Gemini takes over", async () => {
+  it("describes limits on both routes and keeps strict OpenRouter decoding and private routing", async () => {
     stubEnv(OPENROUTER_ENV);
     const sent = stubProviders((url) => (url.includes("openrouter.ai") ? refusal(402, "PAYMENT") : geminiReply()));
     const res = await turn();
     expect(sent).toHaveLength(2);
     expect(res.model).toMatchObject({ provider: "gemini", modelId: MAIN });
     const { strict, schema } = (sent[0].body.response_format as { json_schema: { strict: boolean; schema: Json } }).json_schema;
-    const plain = structuredClone(toPlainJsonSchema(turnStepProviderSchema)) as { properties: { calls: { items: { properties: Json } } } };
-    plain.properties.calls.items.properties.args = { type: "string", description: expect.any(String) };
     expect(strict).toBe(true);
-    expect(schema).toEqual(plain);
-    expect(schema).toMatchObject({ properties: { calls: { maxItems: 6 }, suggestions: { maxItems: 8 },
-      actions: { maxItems: 3, items: { properties: { items: { maxItems: 8 }, numericArgs: { maxItems: 11 }, stringArgs: { maxItems: 8 } } } } } });
+    expect(sent[0].body.provider).toEqual({ data_collection: "deny", zdr: true, require_parameters: true });
+    expectDescribedLimits(schema);
+    expect(schema).toMatchObject({ additionalProperties: false, properties: {
+      calls: { items: { properties: { args: { type: "string", description: expect.any(String) } } } },
+      actions: { items: { additionalProperties: false, properties: {
+        kind: { enum: expect.arrayContaining(["routine_change"]) },
+        numericArgs: { description: expect.stringMatching(/routine_change.*At most 11 items/) },
+      } } },
+    } });
     expect(modelOf(sent[1])).toBe(MAIN);
     expectLightSchema(sent[1]);
+  });
+
+  it("checks nested reply limits locally on the OpenRouter stream", async () => {
+    stubEnv(OPENROUTER_ENV);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const reply = (n: number, name = "rice") => {
+      const content = JSON.stringify({ ...STEP, suggestions: Array.from({ length: n }, () => ({ name })) });
+      return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`);
+    };
+    const ok = stubProviders(() => reply(8));
+    await expect(turn()).resolves.toMatchObject({ model: { provider: "openrouter" } });
+    expect(ok).toHaveLength(1);
+    const rejected = stubProviders(() => reply(9));
+    await expect(turn()).rejects.toMatchObject({ status: 503, code: "coach_unavailable" });
+    expect(rejected).toHaveLength(1);
+    stubProviders(() => reply(1, "x".repeat(121)));
+    await expect(turn()).rejects.toMatchObject({ status: 503, code: "coach_unavailable" });
   });
 
   it("still refuses a reply that breaks a limit the request no longer enforces", async () => {

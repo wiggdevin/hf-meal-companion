@@ -93,10 +93,12 @@ export function saveStore(store: Store, opts: { silent?: boolean } = {}): void {
     && scheduleSignature(cached.settings) !== scheduleSignature(store.settings);
   const next: Store = settingsChanged && !opts.silent
     ? { ...store, settings: { ...store.settings, updatedAt: new Date().toISOString() } } : store;
+  const datesChanged = cached?.days !== next.days;
   cached = next; cachedFor = id;
   if (typeof window === "undefined" || h === null) return;
   try { window.localStorage.setItem(accountKey(h, STORE_NAME), JSON.stringify(next)); persistFailed = false; }
   catch { persistFailed = true; }
+  if (datesChanged) window.dispatchEvent(new (window.Event ?? Event)("jados:meals-updated"));
   if (scheduleEdited) onScheduleEdit?.(h, next.settings);
   if (!opts.silent) onSave?.();
 }
@@ -131,6 +133,7 @@ export const getFoods = (): Record<string, Food> => currentStore().foods;
 type SyncedFoodRow = {
   id?: unknown; name?: unknown; per_100g?: unknown; unit?: unknown; per_unit?: unknown;
   catalog_food_id?: unknown; deleted_at?: unknown; note?: unknown; updated_at?: unknown;
+  kind?: unknown; brand?: unknown; ingredients_text?: unknown; allergen_tags?: unknown;
 };
 type SyncedFoodRefRow = { id?: unknown; user_food_id?: unknown };
 type SyncedFoodPrefRow = {
@@ -167,6 +170,8 @@ function catalogLink(value: unknown): number | undefined {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) ? parsed : undefined;
 }
+const hasOwnLabel = (row: SyncedFoodRow): boolean => (typeof row.kind === "string" && row.kind !== "custom")
+  || Boolean(row.brand) || Boolean(row.ingredients_text) || (Array.isArray(row.allergen_tags) && row.allergen_tags.length > 0);
 export function foodsFromSyncRows(
   foodRows: readonly SyncedFoodRow[], prefRows: readonly SyncedFoodPrefRow[], refRows: readonly SyncedFoodRefRow[] = [],
 ): Record<string, Food> {
@@ -207,7 +212,7 @@ export function foodsFromSyncRows(
       }),
       status, noCook: pref?.no_cook === true, ...(note ? { note } : {}),
       updatedAt: typeof pref?.updated_at === "string" ? pref.updated_at : typeof row.updated_at === "string" ? row.updated_at : new Date(0).toISOString(),
-      ...(link !== undefined ? { catalogFoodId: link } : {}),
+      ...(link !== undefined ? { catalogFoodId: link } : {}), ...(hasOwnLabel(row) ? { ownLabel: true as const } : {}),
     };
   }
   return foods;

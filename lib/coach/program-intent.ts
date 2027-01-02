@@ -20,10 +20,10 @@ const NOT_TRAINING = /\b(?:meals?|foods?|diet|eat(?:ing)?|nutrition|breakfast|lu
 const NUTRIENTS = /\b(?:protein|macros?|calories?|kcal|carbs?|hydration|water|electrolytes?|supplements?|creatine)\b/i, ENDS_IN_TRAINING = new RegExp(`\\b(?:${TRAINING})\\s*$`, "i");
 const TIME_OF_DAY = /\b(?:bedtime|morning|evening)\b/i;
 export const OPEN_PROGRAM_BUILDER_EVENT = "coach:open-program-builder";
-export type ProgramBuilderSource = { title?: string };
+export type ProgramBuilderSource = { title?: string; initialText?: string };
 /** `undo` is the committed program's own Undo, gone once it can do no more; `note` is what it answered, `partly` that a routine did not come back. */
 export type BuilderSessionState = {
-  open: boolean; done: boolean; undone: boolean; partly?: boolean; source?: ProgramBuilderSource;
+  open: boolean; initialText?: string; done: boolean; undone: boolean; partly?: boolean; source?: ProgramBuilderSource;
   undo?: () => Promise<{ undid: "all" | "part" | "none"; message: string; again?: true }>; note?: string;
 };
 /** The chat that a card belongs to. A new chat is its own key, and gets its `id` when it is saved. */
@@ -41,10 +41,25 @@ const keyOf = (chat: BuilderChat | string | null | undefined) =>
  * What the question is about does not count: a recipe or a post can say "make this plan" too. */
 export function isProgramBuilderIntent(message: string): boolean {
   const text = questionOnly(message).replace(SECOND, "$1. Make ");
-  if (NAMED.test(text) || MINE.test(text)) return true;
+  const hasQuestion = /\?\s*$/.test(text.trim()) && /\b(?:what|how|when|should|can)\b/i.test(text);
+  if (/^i (?:want to|can|would like to) (?:get stronger|build (?:muscle|strength)|train|work out)\b/i.test(text)
+      && /\b(?:[2-6]|two|three|four|five|six) (?:days|times) (?:a |per |each )?week\b/i.test(text)
+      && !hasQuestion
+      && !NOT_TRAINING.test(text) && !NUTRIENTS.test(text)
+      && !/\b(?:eat|travel|traveling|away|instead|change|can.t|cannot|no gym|next|injur\w*|hurts?|pain)\b/i.test(text)) return true;
+  if (NAMED.test(text) || MINE.test(text)) {
+    const clauses = text.split(/[.!?\n]+/).filter((c) => NAMED.test(c) || MINE.test(c));
+    if (clauses.some((c) => !/\b(?:meal|food|recipe|grocery|shopping|diet|breakfast|lunch|dinner|snack|smoothie|shake)\s+(?:plan|routine|list)\b/i.test(c)
+      && !/\b(?:plan|routine|program(?:me)?|split)\s+(?:for|of)\b[^.?!\n]{0,40}\b(?:meals?|foods?|eating|diet|breakfast|lunch|dinner|groceries|nutrition|macros?|protein|calories)\b/i.test(c))) {
+      return true;
+    }
+  }
   return [...text.matchAll(NEW_ONE)].some(([, between, what, after]) => {
     if (NOT_TRAINING.test(between) || (NUTRIENTS.test(between) && !ENDS_IN_TRAINING.test(between) && !/^workout$/i.test(what))) return false;
-    if (TRAINS.test(between + what)) return true;
+    if (TRAINS.test(between + what)) {
+      if (/^\s+(?:(?:program(?:me)?|routine|split|plan)\s+)?(?:for|of)\b[^.?!\n]{0,40}\b(?:meals?|foods?|eating|diet|breakfast|lunch|dinner|groceries|nutrition|macros?|protein|calories)\b/i.test(after)) return false;
+      return true;
+    }
     if (TIME_OF_DAY.test(between)) return false;
     return !/^(?:plan|split)$/i.test(what) || (TRAINS_FOR.test(after) && !NOT_TRAINING.test(after) && !NUTRIENTS.test(after));
   });
