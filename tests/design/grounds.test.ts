@@ -13,7 +13,7 @@ const blackRole = (name: string) => {
   return hexToRgb(m[1]);
 };
 
-describe("selectable grounds (DESIGN.md §Grounds)", () => {
+describe("selectable grounds", () => {
   it("offers White and Black, Black by default and White equal to the light tokens", () => {
     expect(GROUNDS.map((g) => g.id)).toEqual(["white", "black"]);
     expect(GROUNDS.map((g) => g.base)).toEqual(["#ffffff", "#000000"]);
@@ -69,7 +69,7 @@ describe("selectable grounds (DESIGN.md §Grounds)", () => {
       return ratio < min ? [`${name} on black: ${ratio.toFixed(2)}:1 < ${min}`] : [];
     })).toEqual([]);
   });
-  it("the card is separated from the White ground by its hairline, and steps off Black (DESIGN.md §Elevation)", () => {
+  it("the card is separated from the White ground by its hairline, and steps off Black", () => {
     expect(contrast(token("border"), hexToRgb(GROUNDS[0].base))).toBeGreaterThanOrEqual(1.2);
     expect(gradient("card").flatMap((stop) => {
       const ratio = contrast(stop, hexToRgb(GROUNDS[1].base));

@@ -344,7 +344,7 @@ least 7 days and 3 on each side, and none is built by a model. Activity counts t
 the shown days with their total time, from Train, Apple Health and hand logs, each one once; a dot marks
 a day that had one, and a tap on the day names it. Someone with workouts and no active calories sees the
 workouts, and while they load or cannot be read nothing is said about how many there were. Details:
-AGENTS.md, DESIGN.md Day card.
+AGENTS.md.
 
 ## Today simplification (2026-09-15)
 
@@ -352,7 +352,7 @@ The date picker now lives on Today as a swipeable week strip. Week and Coach do 
 
 The day strip and the Week grid mark a day by one rule (`lib/today/calendar.ts`). A day is all done only when every meal place is eaten. An empty place makes it partially done, unless the person cleared it, logged a food in it, or marked the day fully logged. A planned meal that was not eaten keeps the day partially done, marked or not.
 
-Calories and the three macro gauges share a compact card. Tap a meal card to edit portions, its note, and its time together. Hold and drag the card vertically to preview a time in 15-minute increments, then release to save for that date. Ordinary scrolling, eaten marks and swaps remain independent. Details and validation: [Today UI simplification](plans/2026-09-15-today-ui-simplification.md).
+Calories and the three macro gauges share a compact card. Tap a meal card to edit portions, its note, and its time together. Hold and drag the card vertically to preview a time in 15-minute increments, then release to save for that date. Ordinary scrolling, eaten marks and swaps remain independent.
 
 ## Foods: Favorites and Avoids (recipe pilot merged 2026-09-27)
 

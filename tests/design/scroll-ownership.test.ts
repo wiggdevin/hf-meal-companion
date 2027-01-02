@@ -4,7 +4,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { lineOf, parseSource, ROOT, walkFiles } from "./_helpers";
 
-/** One scroller per screen (DESIGN.md §Layout, PRD U6): vertical overscroll containment is overlay-only. */
+/** One scroller per screen (PRD U6): vertical overscroll containment is overlay-only. */
 const OVERLAYS: Record<string, { count: number; why: string }> = {
   "app/globals.css": { count: 1, why: "body: the page itself is the one scroller" },
   "app/jados-train.css": { count: 1, why: "Train's modal sheet body" },

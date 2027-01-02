@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { collectConsts, jsxAttr, lineOf, openingOf, parseSource, ROOT, walkFiles } from "./_helpers";
 
 /**
- * WCAG contrast class scan (DESIGN.md §Contrast, contrast-table.ts): (1) `olive-panel` + `text-on-olive*`,
+ * WCAG contrast class scan (contrast-table.ts): (1) `olive-panel` + `text-on-olive*`,
  * (2) `text-on-olive*` anywhere, (3) `text-on-primary/selected` on light surface, (4) `text-on-primary/selected`
  * with no fill in file, (5) gauge hue text or bare `.macro-*`, (6) light surface in `.matte` without `.matte-reset`.
  */

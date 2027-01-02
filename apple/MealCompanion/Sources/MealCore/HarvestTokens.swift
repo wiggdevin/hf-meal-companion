@@ -1,6 +1,6 @@
 import Foundation
 
-// Headless JADOS design tokens (`DESIGN.md`, exported as `app/design-tokens.css`).
+// Headless JADOS design tokens (`app/design-tokens.css`).
 public struct TokenColor: Sendable, Hashable {
     public let hex: UInt32
     public let opacity: Double

@@ -1,5 +1,8 @@
 # JADOS master plan
 
+> 2027-01-02: navigation (JQ1, phase 02) and everything about the look are superseded by
+> [the north star](../ux/north-star.md). The rest, including the authority table, still holds.
+
 **12 December 2026 · Web and iPhone · Product decisions approved in three rounds.** This plan scopes future work from the upgrade branch at `26af5e7`. The first release candidate must make one real day work end to end. A member can start a planned lift, finish it, choose a suitable meal and update a shopping basket. They can use controls or ask Dash. Either path leaves the same account state.
 
 ```mermaid

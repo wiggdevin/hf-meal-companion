@@ -28,7 +28,7 @@ use, and queues changes made offline. It never derives or invents targets:
 | `MealCompanionApp` | The Mac app; the same binary is the CLI and the MCP server |
 | `Apps/iOS`, `Apps/watchOS` | The iPhone and Watch app shells and their entitlements (built from `project.yml`) |
 
-The design values are JADOS tokens from the repo's `DESIGN.md`. The file and type names
+The design values are JADOS tokens from the repo's `app/design-tokens.css`. The file and type names
 still say Harvest. The display/body fonts (Inter, Archivo, Instrument Serif) are not bundled, so the app uses
 the system font until they are.
 
