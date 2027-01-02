@@ -2,12 +2,15 @@
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { localDateOf } from "@/lib/health/daily";
 import { weekdayIndex } from "@/lib/today/calendar";
+import { routineNameForDay } from "@/lib/training/active-program";
+import { isNamed } from "@/lib/training/trained";
+import { repRange } from "@/lib/training/progression";
 import { cardioPlan } from "@/lib/training/cardio-plan";
 import { planSlots, runSlots, type Plans } from "@/lib/training/plan-slots";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { DayGuide, ExerciseTarget } from "@/lib/training/program-library";
 import type { TrainingSession } from "@/lib/training/schema";
-import { setPlan, type Recovery, type WorkoutDay, type WorkoutMode } from "@/lib/training/set-plan";
+import { adjustedSets, setPlan, type Recovery, type WorkoutDay, type WorkoutMode } from "@/lib/training/set-plan";
 import { exerciseKey, liveSets } from "@/lib/training/shared";
 import { programDayInWeek } from "@/lib/training/week-plan";
 
@@ -16,9 +19,10 @@ export type RoutineDay = {
   mode: WorkoutMode; recovery: Recovery; summary: string; unavailable?: boolean;
   changes: Map<string, WorkoutDay>; readings: DailyHealthRow[];
 };
+export type RecoveryLimit = Pick<RoutineDay, "mode" | "recovery">;
 type Target = { goal: ExerciseTarget; plan: ReturnType<typeof setPlan> };
 export type RoutineCue = {
-  date: string; mode: WorkoutMode; summary: string; targets: Target[]; title?: string;
+  date: string; mode: WorkoutMode; summary: string; targets: Target[]; title?: string; saved?: string;
   lowOnly?: boolean; guide?: DayGuide; cardio?: ReturnType<typeof cardioPlan>; minutes?: number;
 };
 
@@ -61,20 +65,34 @@ export function routineCue(program: ProgramDoc | null, today: string, input: Rou
     return { goal, plan };
   });
   const guide = slot?.guide ?? { mode: "lift" as const, sets: 1, reps: "", rpe: "", restSeconds: 120 };
-  return { date: today, mode, summary, targets, guide, lowOnly, title: day.name, minutes: day.minutes };
+  const saved = program ? routineNameForDay(program.name, day.name) : undefined;
+  return { date: today, mode, summary, targets, guide, lowOnly, title: day.name, saved, minutes: day.minutes };
 }
 
 export function liveCue(cue: RoutineCue | null, session: TrainingSession, date: string | null): RoutineCue | null {
   if (!cue || session.kind !== "lift") return null;
   if (cue.mode === "rest") return cue;
   if (cue.date !== date || localDateOf(session.startedAt, session.tz) !== date || !cue.targets.length) return null;
+  if (!cue.title || !session.details.title || !isNamed({name:cue.title, saved:cue.saved}, session.details.title)) return null;
+  // A lift resumed on another device or edited mid-session may have only some of the planned movements.
   const names = new Set(liveSets(session).map(x => exerciseKey(x.exercise)));
-  return cue.targets.every(t => names.has(exerciseKey(t.goal.name))) ? cue : null;
+  const targets = cue.targets.filter(t => names.has(exerciseKey(t.goal.name)));
+  return targets.length ? { ...cue, targets } : null;
 }
 
 export const targetFor = (cue: RoutineCue | null, name: string) => cue?.targets.find((x) => exerciseKey(x.goal.name) === exerciseKey(name));
-export function liveGuide(guide: DayGuide | undefined, cue: RoutineCue | null): DayGuide | undefined {
-  if (!cue) return guide;
+/** Off-plan lifts keep their own movements. Only the day-wide safety limit carries over. */
+function limitedGuide(guide: DayGuide | undefined, limit?: RecoveryLimit): DayGuide | undefined {
+  if (!guide || !limit || (limit.mode === "usual" && limit.recovery !== "ease")) return guide;
+  if (limit.mode === "rest") return;
+  const count = (n: number) => adjustedSets(n, limit.mode, limit.recovery);
+  if (guide.mode === "interval") return { ...guide, rounds: count(guide.rounds) };
+  const reps = repRange(guide)?.low;
+  return { ...guide, sets: count(guide.sets), reps: reps ? String(reps) : guide.reps,
+    targets: guide.targets?.map(t => ({ ...t, sets: count(t.sets), high: t.low })) };
+}
+export function liveGuide(guide: DayGuide | undefined, cue: RoutineCue | null, limit?: RecoveryLimit): DayGuide | undefined {
+  if (!cue) return limitedGuide(guide, limit);
   if (cue.mode === "rest") return undefined;
   const base = cue.guide ?? guide;
   if (!base || !cue.targets.length) return guide;

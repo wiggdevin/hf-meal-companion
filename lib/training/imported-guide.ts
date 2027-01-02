@@ -1,5 +1,12 @@
+import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { DayGuide, ExerciseTarget } from "@/lib/training/program-library";
 import { exerciseKey } from "@/lib/training/shared";
+
+/** Provenance is only for import-specific rules and id reuse. Existing imports predate the marker. */
+export function isRoutineProgram(doc: ProgramDoc) {
+  return doc.origin === "health-routine" || (doc.sourceTitle === "Imported routine" &&
+    doc.days.some(d => d.guide.mode === "lift" && Array.isArray(d.guide.targets) && d.guide.targets.length > 0));
+}
 
 export const setsInWeek = (sets: number, week: number) => week === 1 ? Math.min(sets, 2) : sets;
 

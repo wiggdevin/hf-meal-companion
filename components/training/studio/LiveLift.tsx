@@ -12,7 +12,7 @@ import { guideSummary } from "@/lib/training/guide-text";
 import { guideForExercise } from "@/lib/training/imported-guide";
 import { isOneSided, movementGuideFor } from "@/lib/training/movement-guide";
 import { MAX_EFFORT, plannedSetsDone, repRange } from "@/lib/training/progression";
-import { liveCue, liveGuide, targetFor, type RoutineCue } from "@/lib/training/routine-day";
+import { liveCue, liveGuide, targetFor, type RecoveryLimit, type RoutineCue } from "@/lib/training/routine-day";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { guideOf } from "@/lib/training/session-guide";
 import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, setCount, setNumber, sideCounts, TrainingRefused } from "@/lib/training/shared";
@@ -51,11 +51,11 @@ function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraf
 }
 
 /** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
-export default function LiveLift({ store: base, session, planned, cue = null, planDate = null, onFinished, onDiscarded }: LiveProps & { planned?: boolean; cue?: RoutineCue | null; /** The date of the program it counts for. */ planDate?: string | null }) {
+export default function LiveLift({ store: base, session, planned, limit, cue = null, planDate = null, onFinished, onDiscarded }: LiveProps & { planned?: boolean; limit?: RecoveryLimit; cue?: RoutineCue | null; /** The date of the program it counts for. */ planDate?: string | null }) {
   const { h } = base;
   const printed = guideOf(h, session, planDate)?.week;
   const advice = liveCue(cue, session, readPlanDate(h, session.id) ?? planDate);
-  const original = liveGuide(printed, advice);
+  const original = liveGuide(printed, advice, limit);
   const [backup, setBackup] = useState(() => readEasierSession(h,session.id));
   const easier = !!backup;
   const [regularRest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (original?.mode === "lift" ? original.restSeconds : 90));
@@ -301,7 +301,7 @@ export default function LiveLift({ store: base, session, planned, cue = null, pl
           {refusal && <AlertLine text={refusal.message} />}
           {current && (!pending || paused) && rows(current.sets)}
           {/* A planned session has one progression rule, including while its recovery check is pending. */}
-          {!planned && !advice && !easier && !hard && !hold && <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
+          {!planned && !advice && !easier && !hard && !hold && <LastTime historyOnly={limit !== undefined} key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
             onUse={(p) => change(priorDraft(p, draft, num))}
             onStepUp={(n) => change({ ...draftOf({ ...n, exercise: draft.exercise, side: draft.side, rpe: null, bodyweight: n.bodyweight ?? false }, draft.unit), rpe: draft.rpe })} />}
           <Disclosure key={key} variant="row" size="sm" title="How to" divider aside={info.side === "each" ? "Each side" : info.equipmentLabel}

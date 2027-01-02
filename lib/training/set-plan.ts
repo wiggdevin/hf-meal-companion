@@ -33,12 +33,19 @@ function performance(sets: LiftedExercise["sets"], goal: WorkoutTarget) {
   return { reps, top, load: head.load, unit: head.unit, label: `${head.load} ${head.unit}` };
 }
 
+/** Same volume limit for a scheduled exercise and a different lift chosen on a reduced day. */
+export function adjustedSets(full: number, mode: WorkoutMode, recovery: Recovery) {
+  if (mode === "rest") return 0;
+  const ease = recovery === "ease" || mode === "easy";
+  return Math.max(1, Math.min(full - Number(ease), mode === "short" ? Math.ceil(full / 2) : full));
+}
+
 /** Only today's targets can use today's signal. Future weeks retain the printed range until that day arrives. */
 export function setPlan(goal: WorkoutTarget, week: number, date: string, today: string, recovery: Recovery, sessions: readonly Session[], mode: WorkoutMode = "usual"): Plan {
   const current = date === today, choice = dayMode(mode, date, today), easing = current && (recovery === "ease" || choice === "easy");
   if (choice === "rest") return { count: 0, load: null, reps: [], reason: "Rest today. Leave this session for another day." };
   const full = goal.weekly ? goal.sets : setsInWeek(goal.sets, week);
-  const count = Math.max(1, Math.min(full - Number(easing), choice === "short" ? Math.ceil(full / 2) : full));
+  const count = adjustedSets(full, choice, current ? recovery : "unknown");
   const base = (reason: string): Plan => ({ count, load: null, reps: [], reason });
   if (!current) return base("");
   if (easing || choice === "short") return {
@@ -61,6 +68,8 @@ export function setPlan(goal: WorkoutTarget, week: number, date: string, today: 
   const hold = (reason: string): Plan => ({ count, load: last.label, unit: last.unit, value:last.load, reps: last.reps.map((n) => Math.min(n, goal.high)), reason });
   if (recovery !== "normal" || week === 1) return hold("Stay at or below your last comfortable effort.");
   const prev = two?.stats;
+  // The two successes must each be the only entry for that exercise on their date.
+  // A third row on the second date could be a failed session or a duplicate sync.
   if (last.top && prev?.top && one.date !== two.date && two.date !== matches[2]?.date && last.load === prev.load && last.unit === prev.unit && last.unit) {
     const step = LOAD_STEP[last.unit], next = Math.round((last.load + step) * 100) / 100;
     // Skip a standard plate jump if it would add over 10% or exceed the logger's ceiling.

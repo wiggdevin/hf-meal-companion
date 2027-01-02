@@ -20,6 +20,7 @@ import {modeToday,options} from "@/lib/health-week/dialogue";
 import {emptySnapshot,snapshotSchema,type Snapshot} from "@/lib/health-week/schema";
 import {activeBlock,workoutOnDate} from "@/lib/health-week/workout-edits";
 import {parseProgramDoc,storedActiveProgram,subscribeActiveProgram} from "@/lib/training/active-program";
+import {isRoutineProgram} from "@/lib/training/imported-guide";
 import {strengthBlock} from "@/lib/health-week/program";
 import {commitProgram} from "@/lib/training/program-client";
 import {syncTrainingPlan} from "@/lib/training/plan-sync";
@@ -189,7 +190,7 @@ function Activate({s,h,today}:{s:Snapshot;h:AccountHandle;today:string}){
       const previous=await accountFetch(h,"/api/training/plan",{cache:"no-store"});
       if(!previous.ok)throw new Error();
       const {plan}=await accountJson<{plan:{program?:typeof doc}|null}>(h,previous);
-      if(plan?.program?.days.every(d=>d.guide.mode==="lift"&&d.guide.targets) && JSON.stringify(plan.program.days.map(x=>[x.weekday,x.name,x.exercises]))===JSON.stringify(doc.days.map(x=>[x.weekday,x.name,x.exercises]))){
+      if(plan?.program && isRoutineProgram(plan.program) && plan.program.days.every(d=>d.guide.mode==="lift"&&d.guide.targets) && JSON.stringify(plan.program.days.map(x=>[x.weekday,x.name,x.exercises]))===JSON.stringify(doc.days.map(x=>[x.weekday,x.name,x.exercises]))){
         doc.days.forEach((d,i)=>{d.routineId=plan.program!.days[i].routineId;});
       }
       const saved=await commitProgram(h,doc);

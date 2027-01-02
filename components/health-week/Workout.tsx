@@ -10,6 +10,7 @@ import type { ProgramDoc } from "@/lib/training/program-builder";
 import { workoutCalendar } from "@/lib/health-week/workout-edits";
 import { cardioPlan } from "@/lib/training/cardio-plan";
 import { dayHeading, shiftCalendarDay } from "@/lib/today/calendar";
+import { weekSteps } from "@/lib/training/week-plan";
 import { weekAdvice } from "@/lib/training/imported-guide";
 import { setPlan, type Recovery, type WorkoutDay, type WorkoutMode } from "@/lib/training/set-plan";
 import { finishedSessions, type Trained } from "@/lib/training/trained";
@@ -45,12 +46,13 @@ export default function Workout({ days, start:base, today, recovery, history, mo
   const {on,start}=workoutCalendar({days,start:base,workoutEdits},program);
   const offset = Math.round((Date.parse(today) - Date.parse(start)) / 86_400_000);
   const [week, select] = useState(() => Math.min(4, Math.max(1, Math.floor(offset / 7) + 1)));
-  const advice = weekAdvice[week - 1], first = shiftCalendarDay(start, (week - 1) * 7);
+  const steps = program ? weekSteps(program) : weekAdvice;
+  const advice = steps[week - 1], first = shiftCalendarDay(start, (week - 1) * 7);
   const current = offset >= 0 && Math.floor(offset / 7) === week - 1;
   const reduced = mode !== "usual" || recovery !== "normal";
   return <section aria-label="Four-week routine" className="flex flex-col gap-3">
     <div role="group" aria-label="Training week" className="grid grid-cols-4 gap-1">
-      {weekAdvice.map((item, i) => <Button key={item.title} variant={week === i + 1 ? "primary" : "secondary"} aria-pressed={week === i + 1}
+      {steps.map((_, i) => <Button key={i} variant={week === i + 1 ? "primary" : "secondary"} aria-pressed={week === i + 1}
         onClick={() => select(i + 1)}>{`Wk ${i + 1}`}</Button>)}
     </div>
     {(!current || !reduced) && <div aria-live="polite"><strong>{advice.title}</strong><p className="m-0 text-caption text-graphite">{advice.detail}</p></div>}

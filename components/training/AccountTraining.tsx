@@ -72,7 +72,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const today = useToday();
   if (picked === today) setPicked(null); // The day that was chosen has come, and goes with midnight like any today.
   const workoutLog = useWorkoutLog(h, today), plans = useCalendar(h, { ...view, ...workoutLog }, today), distanceUnit = preferredDistance(h);
-  const { cue, notice, checking, read } = useRoutineCue(h, plans.program, today, view);
+  const { cue, notice, checking, read, limit } = useRoutineCue(h, plans.program, today, view);
   const calendar = useMemo(() => ({ ...adjustedPlans(plans, read), distanceUnit }), [plans, read, distanceUnit]);
   const { program: activeProgram } = calendar;
   const sessions = view.sessions ?? [];
@@ -80,7 +80,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const liveId = shown && isLive(shown.session) ? shown.session.id : null;
   // The date of the program that the lift on screen counts for. Once the account has told of every session it stays that one, also after a reload.
   const planDate = shown && liveId ? countsFor(calendar, { kind: shown.session.kind, name: shown.session.details.title, date: localDateOf(shown.session.startedAt, shown.session.tz) })[0] ?? null : null;
-  useEffect(() => { if (liveId && planDate && view.reached && readPlanDate(h, liveId) === null) keepPlanDate(h, liveId, planDate); }, [h, liveId, planDate, view.reached]);
+  useEffect(() => { if (!checking && liveId && planDate && view.reached && readPlanDate(h, liveId) === null) keepPlanDate(h, liveId, planDate); }, [h, liveId, planDate, view.reached, checking]);
   const ended = useRef<HTMLDivElement>(null);
   const lastLive = useRef<string | null>(null);
   useEffect(() => {
@@ -180,7 +180,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} recent={view.recent} c={calendar} arrived={arrived === shown.session.id} onClose={close} />}
       {shown?.session.status === "finished" && <NextMealRow h={h} held={shown} />}
       {shown && <div key={shown.session.id} ref={session} tabIndex={-1} role="group" className="flex flex-col gap-4 outline-none"
-        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView planned={!!activeProgram && (planDate===today || activeProgram.days.some(d=>d.guide.mode==="lift" && d.guide.targets))} cue={cue} store={store} held={shown} planDate={planDate}
+        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView limit={limit} planned={!!activeProgram && (planDate===today || activeProgram.days.some(d=>d.guide.mode==="lift" && d.guide.targets))} cue={cue} store={store} held={shown} planDate={planDate}
         onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
         onClose={close} /></div>}
       {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}

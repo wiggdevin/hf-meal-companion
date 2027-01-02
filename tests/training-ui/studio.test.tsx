@@ -364,14 +364,21 @@ describe("LiveLift with a plan", () => {
     expect([...figures].map((x) => x.textContent)).toEqual(["45min", "3sets", "1,080 lblifted"]); // 6 reps, the least of this week, six times.
   });
   it.each([[[8, 9, 8], "Your lowest set was 8 reps. Try 9 in every set.", "Use 9 reps", "9", null], [[10, 10, 10], "You reached 10 reps in every set. Try Single-leg glute bridge, or add 5 lb.", "Add 5 lb", "8", "5"]] as const)(
-    "after bodyweight sets of %s says what to try next, and one tap fills it in", async (reps, words, name, asked, added) => {
+    "after bodyweight sets of %s and a fresh normal recovery check, a one-off lift can use the suggestion", async (reps, words, name, asked, added) => {
       const doc = buildProgramFromTemplate("strength-foundation", { today: shiftCalendarDay(localIsoDate(new Date()), -8), equipment: "bodyweight" }), exercise = "Glute bridge"; // Week 2 asks for 3 × 8–10.
       writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc)); const title = { type: "details" as const, baseRev: 1, patch: { title: doc.days[0].name } };
       const { id } = await seedSession("lift", () => [title, ...reps.flatMap((n) => { const setId = crypto.randomUUID();
         return [{ type: "set_add" as const, setId, exercise, fields: { reps: n, bodyweight: true } }, { type: "set_complete" as const, setId, baseRev: 1 }]; })]);
       clock(10); await record(id, { type: "finish", baseRev: 2 }); await sync();
       await seedSession("lift", () => [title, { type: "set_add" as const, setId: crypto.randomUUID(), exercise, fields: { bodyweight: true } }]);
-      await openTrain(); await sees(words); await tap(name); expect([inputVal("Reps"), added && inputVal("Added weight (optional)")]).toEqual([asked, added]);
+      const original = globalThis.fetch;
+      let minutes = 300;
+      globalThis.fetch = async (url, init) => String(url).startsWith("/api/health/daily?")
+        ? Response.json({ days: [{ local_date: localIsoDate(new Date()), morning: { minutes } }], sources: [] }) : original(url, init);
+      await openTrain(); await sees(/Under six hours/); await screen.findByRole("region", { name: "Last time" });
+      noBtn(name); noBtn("Use these figures"); noText(words);
+      minutes = 480; fireEvent.focus(window);
+      await sees(words); await tap(name); expect([inputVal("Reps"), added && inputVal("Added weight (optional)")]).toEqual([asked, added]);
     });
   it("a timed circuit asks for no side, so three rounds are three sets, and a side picked by hand still works", async () => {
     const doc = buildProgramFromTemplate("express-25", { today: "2026-12-22", equipment: "bodyweight" })!, day = doc.days.find((d) => d.exercises.includes("Reverse lunge"))!;

@@ -76,3 +76,17 @@ describe("one calendar in Coach, Routine and Train", () => {
     expect(cardioPlan(35,"normal").intensity).toMatch(/conversational/);
   });
 });
+
+it("keeps custom target counts and limits swaps that would increase difficulty or add a side",()=>{
+  const p=plan(),day=p.days[0];
+  const name="Glute bridge", target={name,sets:4,low:6,high:8,unit:"reps" as const};
+  day.exercises=[name];
+  day.guide={mode:"lift",sets:4,reps:"6–8",targets:[target],restSeconds:90,rpe:"7"};
+  expect(workoutOnDate(s,today,p)?.exercises[0]).toMatchObject({sets:4,weekly:true});
+  for(const replacement of ["Single-leg glute bridge","Dumbbell glute bridge","Split squat"]) {
+    expect(()=>editWorkout(s,{kind:"swap",exercise:name,date:today,replacement},today,p)).toThrow(/simpler/);
+  }
+  p.origin="health-routine";
+  p.sourceTitle="Renamed custom program";
+  expect(workoutOnDate(s,today,p)?.exercises[0]).toMatchObject({sets:2});
+});

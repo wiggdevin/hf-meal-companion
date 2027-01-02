@@ -3,7 +3,8 @@ import type { z } from "zod";
 import { shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { plannedDay, programDayOn, programOver } from "@/lib/training/active-program";
 import { withMove } from "@/lib/training/moves";
-import { isOneSided } from "@/lib/training/movement-guide";
+import { isRoutineProgram } from "@/lib/training/imported-guide";
+import { harderThan, isBodyweightMove, isOneSided, movementGuideFor } from "@/lib/training/movement-guide";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import { repRange } from "@/lib/training/progression";
 import type { WorkoutDay, WorkoutTarget } from "@/lib/training/set-plan";
@@ -32,7 +33,7 @@ function baseDay(s:Source, date:string, p: Program): WorkoutDay | undefined {
   if (!dateIn(date,p.schedule.start)) return;
   const slot=programDayInWeek(p,date);
   // Standalone cardio days in the private routine can fill a free day in its activated strength block.
-  if (!slot) return saved?.kind==="cardio" && p.schedule.start===s.start && p.days.every(x=>x.guide.mode==="lift" && x.guide.targets)
+  if (!slot) return saved?.kind==="cardio" && p.schedule.start===s.start && isRoutineProgram(p) && p.days.every(x=>x.guide.mode==="lift" && x.guide.targets)
     ? saved : rest(date);
   const {guide,name,minutes}=slot;
   if (slot.kind==="run") return {weekday,name,minutes,kind:"cardio",note:slot.focus,exercises:[]};
@@ -40,12 +41,12 @@ function baseDay(s:Source, date:string, p: Program): WorkoutDay | undefined {
   const exercises=slot.exercises.flatMap((name,i):WorkoutTarget[]=>{
     if (guide.mode==="interval") return [{name,weekly:true,sets:guide.rounds,low:guide.workSeconds,high:guide.workSeconds,unit:"seconds"}];
     const match=guide.targets?.find(t=>same(t.name,name));
-    if (match) return [{...match,name}];
+    if (match) return [{...match,name,weekly:true,bodyweightOnly:p.equipment==="bodyweight"}];
     // A native substitution has no weight history attached to the previous movement.
     const range=repRange(guide), previous=guide.targets?.[i];
     if (range) return [{name,weekly:true,bodyweightOnly:p.equipment==="bodyweight",progressionHigh,sets:guide.sets,...range,unit:unitOf(name)}];
     if (!previous) return [];
-    return [{name,holdLoad:true,sets:previous.sets,low:previous.low,high:previous.low,unit:previous.unit==="seconds"?"seconds":unitOf(name)}];
+    return [{name,weekly:true,holdLoad:true,sets:previous.sets,low:previous.low,high:previous.low,unit:previous.unit==="seconds"?"seconds":unitOf(name)}];
   });
   return {weekday,name,minutes,kind:"lift",note:slot.focus,exercises};
 }
@@ -68,6 +69,12 @@ function change(day:WorkoutDay, edit:Exclude<DatedEdit,{kind:"move"}>, available
     if (!name || day.exercises.some(x=>same(x.name,name))) throw new Error("Choose a different movement from Train or your routine.");
     const knownHold=/\b(plank|hold|hang|wall sit)\b/i.test(name);
     if (knownHold !== (goal.unit==="seconds")) throw new Error("Choose a replacement measured in the same way.");
+    // Never turn bilateral work into two sides, add equipment or choose a known progression.
+    const harder = harderThan(goal.name);
+    if ((harder && same(harder,name)) || (goal.unit !== "per side" && isOneSided(name)) ||
+      ((goal.bodyweightOnly || isBodyweightMove(goal.name)) && !isBodyweightMove(name)) ||
+      (movementGuideFor(goal.name).equipment === "bodyweight" && movementGuideFor(name).equipment !== "bodyweight"))
+      throw new Error("Choose a simpler variation without extra weight or added sides.");
     exercises[index]={...goal,holdLoad:true,name,high:goal.low,unit:goal.unit==="seconds"?"seconds":unitOf(name)};
   } else {
     if (edit.reps!==undefined && goal.unit==="seconds") throw new Error("This movement is timed. Adjust sets instead.");

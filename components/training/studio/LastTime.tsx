@@ -22,8 +22,8 @@ function offer(hint: ProgressionHint, exercise: string, unit: WeightUnit): { tex
   return { text: `${reached} ${side ? "Now try" : "You are ready for"} ${next}${load === null ? " without help" : ""}.`, tap: load === null ? "Use no help" : `Use ${Math.abs(load)} ${hint.unit}`, hint };
 }
 /** What was lifted last time, and what to try next when that record earned it. Both fill the fields only on a tap. */
-export default function LastTime({ h, exercise, sessionId, tz, unit, guide, onUse, onStepUp }: {
-  h: AccountHandle; exercise: string; sessionId: string; tz: string; unit: WeightUnit; guide?: DayGuide;
+export default function LastTime({ h, exercise, sessionId, tz, unit, guide, historyOnly, onUse, onStepUp }: {
+  h: AccountHandle; exercise: string; sessionId: string; tz: string; unit: WeightUnit; guide?: DayGuide; historyOnly?: boolean;
   onUse: (prior: PriorPerformance) => void; onStepUp: (hint: ProgressionHint) => void;
 }) {
   const [answer, setAnswer] = useState<PriorState>({ state: "loading" });
@@ -42,11 +42,11 @@ export default function LastTime({ h, exercise, sessionId, tz, unit, guide, onUs
   if (answer.state === "loading") return <Aside>Looking up last time…</Aside>;
   if (answer.state === "failed") return <Aside>Last time can&apos;t be shown without a connection. You can record sets as usual.</Aside>;
   if (!answer.prior) return <Aside>No earlier record of this exercise.</Aside>;
-  const { prior } = answer; const hint = progressionHint(prior, guide), next = hint && offer(hint, exercise, unit);
+  const { prior } = answer; const hint = !historyOnly && progressionHint(prior, guide), next = hint && offer(hint, exercise, unit);
   return <section aria-label="Last time" className="flex flex-col gap-2">
     <div className="flex items-center justify-between gap-2">
       <p className="m-0 text-caption font-semibold text-charcoal">{`Last time, ${dayText(prior.startedAt, tz)}`}</p>
-      <Button variant="ghost" size="sm" onClick={() => onUse(prior)}>Use these figures</Button></div>
+      {!historyOnly && <Button variant="ghost" size="sm" onClick={() => onUse(prior)}>Use these figures</Button>}</div>
     <ul className="lift-prior">
       {prior.sets.map((s, i) => <li key={i} className="first-letter:uppercase">{[sideText(s.side), setText(s)].filter(Boolean).join(": ")}</li>)}
     </ul>
