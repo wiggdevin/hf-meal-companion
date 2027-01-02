@@ -20,6 +20,7 @@ vi.mock("@/lib/trends/sources", async (orig) => ({ ...(await orig<typeof import(
   readWaterWindow: async () => new Map(), readWaterGoal: async () => null }));
 
 const { default: TrendsSlot } = await import("@/components/today/overview/TrendsSlot");
+await import("@/app/_today/sheets");
 await import("@/components/today/overview/RecapSheet");
 const TODAY = "2026-10-21", DAY = { kcal: 2000, protein: 150, carbs: 200, fat: 70 };
 const makeStore = (birthYear = 1990): Store => {

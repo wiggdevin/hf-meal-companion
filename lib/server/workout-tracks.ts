@@ -35,14 +35,25 @@ function fromStoredTrack(workoutId: unknown, raw: unknown): Track {
   logUnreadable(TABLE, "workoutId", workoutId, parsed.error.issues);
   throw new HttpError(409, "track_unreadable", "A saved track could not be read.");
 }
+/** The route of a recording was deleted and its workout stayed: saved again, it goes back to that one, unless that has other times by now. */
+async function putBack(client: SupabaseClient, userId: string, track: Track): Promise<TrackSummary | null> {
+  const workout = q(await client.from("health_workouts").select("id").eq("user_id", userId).eq("request_id", `workout-track:${track.id}`)
+    .eq("start_time", track.start).eq("end_time", track.end).is("deleted_at", null).maybeSingle(), "workout_tracks put back");
+  if (!workout) return null;
+  q(await client.from(TABLE).insert({ user_id: userId, workout_id: workout.id, source: track.source, id: track.id, start_time: track.start, track }), "workout_tracks put back");
+  return trackSummary(track, cleanId(workout.id, "workoutId"));
+}
 export async function saveWorkoutTrack(client: SupabaseClient, userId: string, track: Track): Promise<TrackSummary> {
   const parsed = trackSchema.safeParse(track);
   if (!parsed.success) throw new HttpError(400, "bad_request", "Track does not match the expected shape.");
-  const clean = parsed.data;
-  const data = q(await client.rpc("save_workout_track", {
-    p_user_id: cleanId(userId, "userId"), p_source: clean.source, p_track_id: clean.id, p_sport: clean.sport,
+  const clean = parsed.data, uid = cleanId(userId, "userId");
+  const saved = await client.rpc("save_workout_track", {
+    p_user_id: uid, p_source: clean.source, p_track_id: clean.id, p_sport: clean.sport,
     p_start_time: clean.start, p_end_time: clean.end, p_tz: clean.tz, p_distance_m: trackSummary(clean, clean.id).distanceM, p_track: clean,
-  }), "workout_tracks save");
+  });
+  const back = saved.error?.message === "workout_conflict" && clean.source === "recorder" ? await putBack(client, uid, clean) : null;
+  if (back) return back;
+  const data = q(saved, "workout_tracks save");
   const row = (Array.isArray(data) ? data[0] : data) as SaveRpcRow | null | undefined;
   if (!row || typeof row.saved_workout_id !== "string") throw new Error("workout_tracks save: missing result");
   const workoutId = cleanId(row.saved_workout_id, "workoutId");

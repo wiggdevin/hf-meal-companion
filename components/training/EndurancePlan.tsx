@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import DateField from "@/components/ui/DateField";
@@ -7,7 +7,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import { shiftCalendarDay } from "@/lib/today/calendar";
-import { enduranceName, makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier, type EndurancePlan as Plan,
+import { enduranceName, makeEndurancePlan, moveLongRun, saveEndurancePlan, storedEndurance, toggleEasier, type EndurancePlan as Plan,
   type EnduranceSession, type Sport } from "@/lib/training/endurance-plan";
 import { clockText, dayText, parseFigure } from "@/lib/training/figures";
 import { subscribeSchedule } from "@/lib/training/schedule";
@@ -16,6 +16,7 @@ import { ChipGroup } from "./sets";
 import type { TrainingStore } from "./store";
 import { AccountGate, AlertLine, Aside, BtnRow, H3_CLS, LIST_CLS, Stack, StatusLine, useStepFocus } from "./ui";
 import { useToday } from "./useToday";
+import StopPlan, { sportPlanName } from "./week/StopPlan";
 
 type Work = { draft: Plan | null; choosing: boolean; start: string | null; minutes: string; seconds: string; week: number | null };
 type Problem = { at: "pace" | "move" | "save" | "start"; text: string } | null;
@@ -47,23 +48,22 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
   const [open, setOpen] = useState(false);
   const today = useToday();
   const [sport, setSport] = useState<Sport>("run");
-  const [plans, setPlans] = useState<Record<Sport, Plan | null>>({ run: null, ride: null });
+  // Live: the week on Train can stop a plan too.
+  const held = JSON.parse(useSyncExternalStore(subscribeSchedule, () => storedEndurance(h), () => "[]")) as Plan[];
+  const planOf = (of: Sport) => held.find((p) => p.sport === of) ?? null;
   const [works, setWorks] = useState<Record<Sport, Work>>({ run: FRESH, ride: FRESH });
   const [said, setSaid] = useState(NOTHING);
   const [problem, setProblem] = useState<Problem>(null);
   const [starting, setStarting] = useState(false);
-  const [saved, work] = [plans[sport], works[sport]];
+  const [saved, work] = [planOf(sport), works[sport]];
   const { draft } = work;
-  // The coach can move a run while this stands open below it.
-  useEffect(() => (open ? subscribeSchedule(() => setPlans({ run: readEndurancePlan(h, "run"), ride: readEndurancePlan(h, "ride") })) : undefined), [open, h]);
   const step = draft !== null ? "draft" : saved === null || work.choosing ? "choose" : "saved";
   const { heading, markMoved } = useStepFocus(step);
   const tell = (text: string, quiet = false) => { setSaid({ text, quiet }); setProblem(null); };
   const change = (next: Partial<Work>) => setWorks({ ...works, [sport]: { ...work, ...next } });
   const go = (next: Partial<Work>, text = "") => { markMoved(); change(next); tell(text); };
   const toggle = (next: boolean) => {
-    setOpen(next); if (!next) return;
-    setPlans({ run: readEndurancePlan(h, "run"), ride: readEndurancePlan(h, "ride") }); tell("", true);
+    setOpen(next); if (next) tell("", true);
   };
   const preview = () => {
     const { pace, wrong } = sport === "run" ? readPace(work) : { pace: null, wrong: null };
@@ -85,7 +85,7 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
       setSaid(NOTHING); setProblem({ at: "save", text: saved === null ? "Your preview is still here. Try saving again."
         : "Your changes are still here, and the saved plan is unchanged. Try saving again." }); return;
     }
-    setPlans({ ...plans, [sport]: plan }); go({ draft: null, choosing: false }, "Saved to this device.");
+    go({ draft: null, choosing: false }, "Saved to this device.");
   };
   const decline = () => go({ draft: null, choosing: false }, saved ? "Your saved plan is unchanged." : "Nothing was saved.");
   const start = async (s: EnduranceSession) => {
@@ -99,7 +99,7 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
     <Disclosure title="Endurance plan" heading={2} open={open} onOpenChange={toggle}><Stack>
       <ChipGroup label="Sport">{SPORTS.map(([v, label]) => <Chip key={v} selected={sport === v} disabled={starting}
         onClick={() => { if (v !== sport) { setSport(v); tell("", true); } }}>{label}</Chip>)}</ChipGroup>
-      {waiting && JSON.stringify(waiting) !== JSON.stringify(plans[other[0]]) && (
+      {waiting && JSON.stringify(waiting) !== JSON.stringify(planOf(other[0])) && (
         <Aside>{`Your ${other[1].toLowerCase()} plan isn't saved yet. Switch back to save or decline it.`}</Aside>)}
       <h3 ref={heading} tabIndex={-1} className={H3_CLS}>
         {draft ? `Preview: 4 weeks of ${word}` : step === "saved" ? `4 weeks of ${word}` : `Plan 4 weeks of ${word}`}</h3>
@@ -149,6 +149,7 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
             seconds: saved.paceSecondsPerKm === null ? "" : String(saved.paceSecondsPerKm % 60).padStart(2, "0"),
           })}>New plan</Button></BtnRow>
       </>}
+      {draft === null && <StopPlan key={sport} h={h} plan={sport} name={saved && sportPlanName(sport)} onStopped={() => tell("", true)} />}
     </Stack></Disclosure>);
 }
 function Week({ plan, week, onWeek, action, children }: {

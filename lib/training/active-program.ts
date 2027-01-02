@@ -7,6 +7,7 @@ import { parseDayExercises } from "@/lib/training/exercise-changes";
 import { MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import { MAX_PLAN_WEEKS, originOf, parseMoves, PLAN_WEEKS, placeOf } from "@/lib/training/moves";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
+import type { Schedule } from "@/lib/training/schedule";
 import type { SessionKind } from "@/lib/training/schema";
 
 export const PROGRAM_DOC_KEY = "training-program";
@@ -77,6 +78,9 @@ export const programOver = (doc: ProgramDoc, date: string): boolean => date >= s
 const within = (doc: ProgramDoc, date: string) => date >= doc.schedule.start && !programOver(doc, date);
 /** Tells one program from the next, whatever was moved or changed in it. */
 export const planKey = (doc: ProgramDoc): string => `${doc.id} ${doc.createdAt} ${doc.schedule.start} ${doc.days.map((d) => d.weekday)}`;
+/** The week that a program writes on the calendar when it starts. One planned by hand since then belongs to the person. */
+export const isWeekOf = (doc: ProgramDoc, week: Schedule | null): boolean =>
+  week?.start === doc.schedule.start && week.count === doc.schedule.count && week.name === doc.name.slice(0, 60);
 const RACE_DAY = { name: "Race day", kind: "run", focus: "Start slower than feels right", routineId: null, minutes: null } as const;
 function raceDayOn(days: readonly ProgramDayDoc[], race: ProgramRace, date: string): ProgramDayDoc | undefined {
   if (date === race.date) return { ...RACE_DAY, exercises: [], weekday: weekdayIndex(date), guide: { mode: "distance", metres: race.metres } };

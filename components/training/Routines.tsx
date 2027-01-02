@@ -5,14 +5,15 @@ import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import { PROGRAM_CHANGED } from "@/lib/training/active-program";
-import { MAX_EXERCISE_NAME, MAX_EXERCISES, MAX_ROUTINE_NAME, readRoutines, routineProblem, saveRoutine, type Routine,
+import { deleteRoutine, MAX_EXERCISE_NAME, MAX_EXERCISES, MAX_ROUTINE_NAME, readRoutines, routineProblem, saveRoutine, type Routine,
   type RoutinesRead } from "@/lib/training/routines-client";
+import AskFirst from "./AskFirst";
 import type { Refusal, TrainingStore } from "./store";
 import { Aside, BtnRow, H3_CLS, LIST_CLS, RowText, Stack, StatusLine } from "./ui";
 
 type List = RoutinesRead | { state: "unread" | "reading" };
 type Draft = { id: string; baseRev: number; name: string; rows: { key: string; text: string }[] };
-type Trouble = "offline" | "failed" | "conflict" | "unloaded";
+type Trouble = "offline" | "failed" | "conflict" | "unloaded" | "kept" | "undeleted";
 const rowOf = (text: string) => ({ key: crypto.randomUUID(), text });
 const draftOf = (r: Routine): Draft => ({ id: r.id, baseRev: r.rev, name: r.name, rows: r.exercises.map(rowOf) });
 const TROUBLE: Record<Trouble, readonly [string, string]> = {
@@ -22,6 +23,8 @@ const TROUBLE: Record<Trouble, readonly [string, string]> = {
   conflict: ["Your account holds a different copy of this routine",
     "Nothing was overwritten. Loading the saved copy replaces what you typed here."],
   unloaded: ["The saved copy couldn't be loaded", "What you typed is still here. Try again in a moment."],
+  kept: ["Deleting a routine needs a connection", "It is still in your account. Try again when you are back online."],
+  undeleted: ["We couldn't confirm that this was deleted", "It may still be in your account. Try again in a moment."],
 };
 /** Saved lift routines read on open; starting one copies its names into a new live lift. */
 export default function Routines({ store, tz, shown = true }: { store: TrainingStore; tz: string; shown?: boolean }) {
@@ -61,6 +64,10 @@ export default function Routines({ store, tz, shown = true }: { store: TrainingS
       routines: held.routines.some((x) => x.id === r.id) ? held.routines.map((x) => (x.id === r.id ? r : x)) : [...held.routines, r] });
     setDraft(null); setSaid(`${r.name} is saved.`);
   };
+  const deleted = (id: string) => {
+    setList((held) => held.state !== "read" ? held : { state: "read", routines: held.routines.filter((r) => r.id !== id) });
+    setDraft(null); setSaid("The routine is deleted.");
+  };
   const reload = async (id: string): Promise<Draft | null> => {
     const next = await readRoutines(h); if (next.state !== "read") return null;
     setList(next); const found = next.routines.find((r) => r.id === id); if (found) return draftOf(found);
@@ -72,7 +79,7 @@ export default function Routines({ store, tz, shown = true }: { store: TrainingS
   return (
     <Disclosure title="Routines" variant="row" divider open={open} onOpenChange={toggle}><Stack>
       <StatusLine text={said} />
-      {draft ? <RoutineForm store={store} opened={draft} onSaved={saved} onReload={reload}
+      {draft ? <RoutineForm store={store} opened={draft} onSaved={saved} onDeleted={deleted} onReload={reload}
         onCancel={(unsure) => { setDraft(null); if (unsure) void read(); }} />
         : <div ref={lists} tabIndex={-1} role="group" aria-label="Saved routines" className="flex flex-col gap-3 outline-none">
         {list.state === "unread" ? null : list.state === "reading" ? <Aside>Reading your routines…</Aside>
@@ -95,8 +102,8 @@ export default function Routines({ store, tz, shown = true }: { store: TrainingS
       {refusal && <Notice tone="error" title={refusal.message} />}
     </Stack></Disclosure>);
 }
-function RoutineForm({ store, opened, onSaved, onReload, onCancel }: {
-  store: TrainingStore; opened: Draft; onSaved: (r: Routine) => void;
+function RoutineForm({ store, opened, onSaved, onDeleted, onReload, onCancel }: {
+  store: TrainingStore; opened: Draft; onSaved: (r: Routine) => void; onDeleted: (id: string) => void;
   onReload: (id: string) => Promise<Draft | null>; onCancel: (unsure: boolean) => void;
 }) {
   const [draft, setDraft] = useState(opened);
@@ -140,6 +147,12 @@ function RoutineForm({ store, opened, onSaved, onReload, onCancel }: {
       setDraft(copy); setTried(false); setTrouble(null);
     }, "unloaded");
   };
+  const remove = () => run(async () => {
+    setTrouble(null);
+    const { state } = await deleteRoutine(store.h, { id: draft.id, rev: draft.baseRev });
+    if (state === "deleted") { onDeleted(draft.id); return; }
+    if (state !== "offline") setUnsure(true); setTrouble(state === "offline" ? "kept" : state === "failed" ? "undeleted" : state);
+  }, "undeleted");
   const tr = trouble ? TROUBLE[trouble] : null;
   return (
     <form className="flex flex-col gap-3" aria-busy={busy || undefined} onSubmit={save}>
@@ -162,9 +175,11 @@ function RoutineForm({ store, opened, onSaved, onReload, onCancel }: {
           onClick={() => setDraft({ ...draft, rows: [...draft.rows, rowOf("")] })}>Add exercise</Button></div>
         {draft.baseRev > 0 && <Aside>Changes apply to future lifts. Your logged lifts stay the same.</Aside>}
         {tr && <div ref={note} tabIndex={-1} className="outline-none">
-          <Notice tone={trouble === "failed" || trouble === "unloaded" ? "error" : "attention"} title={tr[0]}
+          <Notice tone={trouble === "failed" || trouble === "unloaded" || trouble === "undeleted" ? "error" : "attention"} title={tr[0]}
             action={stale ? { label: "Load the saved copy", onClick: load, disabled: busy } : undefined}>{tr[1]}</Notice></div>}
         <BtnRow>
           <Button variant="secondary" type="submit" status={busy ? "pending" : "idle"} disabled={stale}>Save routine</Button>
-          <Button variant="tertiary" onClick={() => onCancel(unsure)}>Cancel</Button></BtnRow></fieldset></form>);
+          <Button variant="tertiary" onClick={() => onCancel(unsure)}>Cancel</Button></BtnRow>
+        {draft.baseRev > 0 && <AskFirst label="Delete routine" title="Delete this routine?" confirmLabel="Delete routine" onConfirm={remove}>
+          It goes from your account and your other phones, and can&apos;t be brought back. Lifts you did with it stay in your history. A program that uses it keeps its exercises.</AskFirst>}</fieldset></form>);
 }

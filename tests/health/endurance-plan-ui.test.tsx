@@ -58,6 +58,11 @@ describe("endurance plan UI", () => {
     await ui.saveAndSee(); expect([vi.mocked(sv).mock.calls.length, rd(h, "run")]).toEqual([1, edited]);
     await ui.reopenOffline(); await expectWeek(edited, 0, ES3); expect(ui.shown("Preview plan")).toBe(false);
   });
+  it("stops the saved plan after a question, leaves the other sport, and Undo has it back", async () => {
+    await openSaved(RUNS, RIDES); await tap("Stop your running plan"); await tap("Keep it"); expect(rd(h, "run")).toEqual(RUNS);
+    await tap("Stop your running plan"); await tap("Stop plan"); await sees("Your running plan is stopped"); await button("Preview plan"); expect([rd(h, "run"), rd(h, "ride")]).toEqual([null, RIDES]);
+    await tap("Undo"); await expectWeek(RUNS, 0, E3); expect(rd(h, "run")).toEqual(RUNS); await gone("Your running plan is stopped");
+  });
   it("shows a run where the coach moved it, and keeps it there on the next save", async () => {
     await openSaved(RUNS); act(() => { moveWorkouts(h, { moves: [{ from: long.date, to: FREE, workout: "Long run" }] }, RUNS.start); });
     const moved = moveLongRun(RUNS, long.id, FREE)!; await expectWeek(moved, 0, E3); await ui.taps("Change plan"); await ui.saveAndSee(); expect(rd(h, "run")).toEqual(moved);

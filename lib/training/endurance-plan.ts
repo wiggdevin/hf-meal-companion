@@ -94,6 +94,11 @@ export function saveEndurancePlan(h: AccountHandle, plan: EndurancePlan): boolea
     return kept;
   } catch { return false; }
 }
+export function dropEndurancePlan(h: AccountHandle, sport: Sport): boolean {
+  if (!isCurrent(h) || isAccountClosing()) return false;
+  removeAccountItem(h, storageKey(sport)); window.dispatchEvent(new Event(SCHEDULE_CHANGED));
+  return readAccountItem(h, storageKey(sport)) === null;
+}
 export function clearEndurancePlan(h: AccountHandle, sport: Sport): boolean {
   if (!h || !isCurrent(h) || isAccountClosing()) return false;
   removeAccountItem(h, storageKey(sport));
