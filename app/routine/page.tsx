@@ -76,7 +76,8 @@ function Reader({h}:{h:AccountHandle}){
         const connected=result.response?.sources?.some(x=>x.kind==="oura"&&!x.revoked);
         setRows(result.response?.days??[]);link(connected);
         setSync(result.response?"":"Device sync unavailable. Showing only saved readings.");
-        if(connected) void refreshOnVisit(h,date).then(notice=>{
+        if(!connected) showRingError("");
+        else void refreshOnVisit(h,date).then(notice=>{
           if(live&&isCurrent(h)&&notice)showRingError(notice);
         });
       }).catch(()=>{if(id===generation){setRows([]);setSync("Device sync unavailable. Showing only saved readings.");}});
