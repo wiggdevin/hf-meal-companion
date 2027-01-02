@@ -50,12 +50,28 @@ function walk(node: unknown, path: string, opts: GeminiSchemaOptions): unknown {
       ? Object.fromEntries(Object.entries(value as Node).map(([name, child]) => [name, walk(child, `${path}.properties.${name}`, opts)]))
       : walk(value, `${path}.${key}`, opts);
   }
-  if (opts.describeLimits) {
-    const limit = typeof collapsed.maxItems === "number" ? `At most ${collapsed.maxItems} items.`
-      : typeof collapsed.maxLength === "number" ? `At most ${collapsed.maxLength} characters.` : null;
-    if (limit) out.description = [collapsed.description, limit].filter(Boolean).join(" ");
-  }
+  if (opts.describeLimits) describeLimits(collapsed, out);
   return out;
+}
+
+function describeLimits(source: Node, out: Node) {
+  const limit = typeof source.maxItems === "number" ? `At most ${source.maxItems} items.`
+    : typeof source.maxLength === "number" ? `At most ${source.maxLength} characters.` : null;
+  if (limit) out.description = [source.description, limit].filter(Boolean).join(" ");
+}
+
+// OpenRouter needs JSON Schema (including additionalProperties and nullable unions),
+// even when Gemini serves it. Only loosen the generation hints, never the reply parser.
+function compactGeminiNode({ jsonSchema }: { jsonSchema: Node }) {
+  describeLimits(jsonSchema, jsonSchema);
+  delete jsonSchema.maxItems;
+  delete jsonSchema.maxLength;
+  if (typeof jsonSchema.minimum === "number" && typeof jsonSchema.maximum === "number") {
+    const range = `Between ${jsonSchema.minimum} and ${jsonSchema.maximum} inclusive.`;
+    jsonSchema.description = [jsonSchema.description, range].filter(Boolean).join(" ");
+  }
+  delete jsonSchema.minimum;
+  delete jsonSchema.maximum;
 }
 
 function lowerRoot(schema: z.ZodType): z.ZodType {
@@ -63,8 +79,8 @@ function lowerRoot(schema: z.ZodType): z.ZodType {
   return piped.in instanceof z.ZodType ? piped.in : schema;
 }
 
-export function toPlainJsonSchema(schema: z.ZodType): Record<string, unknown> {
-  const json = z.toJSONSchema(lowerRoot(schema), { reused: "inline" }) as Node;
+export function toPlainJsonSchema(schema: z.ZodType, opts: GeminiSchemaOptions = {}): Record<string, unknown> {
+  const json = z.toJSONSchema(lowerRoot(schema), { reused: "inline", override: opts.describeLimits ? compactGeminiNode : undefined }) as Node;
   delete json.$schema;
   return json as Record<string, unknown>;
 }
