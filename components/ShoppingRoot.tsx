@@ -736,6 +736,9 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
               setArrivalSignal((n) => n + 1);
               root.current?.querySelector<HTMLElement>('section[aria-label="Shopping list"] h2')?.focus();
             }}
+            onMealPlanned={(name) => {
+              listFeedback.notify({ tone: "success", message: `Placed ${name} in your meals. Checking your list…` });
+            }}
           />
         }
         metric={usesMetric(loadStore().settings)} overrides={extras.overrides} onMoveSection={extras.moveSection} actions={actions}
