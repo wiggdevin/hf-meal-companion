@@ -39,5 +39,6 @@
   "change_kitchen",
   "set_day_type",
   "remove_logged_food",
-  "routine_change"
+  "routine_change",
+  "change_runs"
 ]

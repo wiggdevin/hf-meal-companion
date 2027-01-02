@@ -1,9 +1,10 @@
 // log_meal: logs an eaten meal as one entry; off-plan foods are marked, never refused.
 import { z } from "zod";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { actionItem, CLOCK_TIME, clockTime, describedEnum, groundedActionItemSchema, groundedBaseSchema, LOCAL_DATE, localDate, LOG_SLOT_IDS,
   mealTitle, withDerivedTitle, type GroundedActionItem, type GroundedBase, type LogSlot } from "@/lib/coach/actions/fields";
-import { itemLine, slotName } from "@/lib/coach/actions/copy";
+import { itemLine } from "@/lib/coach/actions/copy";
 import { act, clarify, flagged, groundItems } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import { MEAL_SLOT_IDS } from "@/lib/coach/types";
@@ -54,8 +55,5 @@ export const logMeal: ActionSpec<{
       : act((actionId) => ({ ...rawInput, title, ...(instead && isPlanSlot(rawInput.slot) ? { instead: true as const } : {}), actionId, flagged: flagged(grounded.items), items: grounded.items }));
   },
   history: (a) => ` ${a.slot}${a.at ? ` at ${a.at}` : ""}${a.instead ? " in place of the plan" : ""} → ${a.items.map(itemLine).join(", ")}${a.confirm ? ` (it waits on a card with Confirm: it is logged only if the entries of ${a.date} have it, so look there before you log it again)` : ""}`,
-  card: {
-    title: (a) => a.slot === "snack" ? `Logged a snack${a.at ? ` at ${a.at}` : ""}` : `Logged ${slotName(a.slot)}`,
-    lines: (a) => a.items, macroItems: (a) => a.items,
-  },
+  card: CARDS.log_meal,
 };

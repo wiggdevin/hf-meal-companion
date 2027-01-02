@@ -3,9 +3,10 @@ import { z } from "zod";
 import { calendarDateRange } from "@/lib/dates/range";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
 import { SLOT_IDS } from "@/lib/coach/types";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { foodName, grams, groundedActionItemSchema, groundedBaseSchema, LOCAL_DATE, localDate, mealTitle, withDerivedTitle,
   type GroundedActionItem, type GroundedBase, type PlanSlot } from "@/lib/coach/actions/fields";
-import { itemLine, slotName } from "@/lib/coach/actions/copy";
+import { itemLine } from "@/lib/coach/actions/copy";
 import { act, clarify, flagged, groundItems } from "@/lib/coach/actions/ground-kit";
 import type { SlotUndoState } from "@/lib/coach/actions/slot-items";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -30,10 +31,6 @@ const RANGE_REASONS = {
   reversed: "The meal-plan end date must be on or after its start date.",
   invalid: "I could not read that meal-plan date range. Try the dates again.",
 } as const;
-
-/** A series waits for a tap, and it stays one when a newer change leaves one day of it. `series`: a day of an answer that plans more days. */
-export const isSeries = (a: { date?: string; from?: string; through?: string; dates?: string[]; series?: true }): boolean =>
-  a.series === true || new Set(a.dates).size > 1 || (a.through ?? a.from) !== a.from;
 
 export const setSlotMeal: ActionSpec<{
   kind: "set_slot_meal"; input: Input;
@@ -79,5 +76,5 @@ export const setSlotMeal: ActionSpec<{
       : { clarification: "That date range has none of the selected weekdays." };
   },
   history: (a) => ` ${a.slot} → ${a.items.map(itemLine).join(", ")}`,
-  card: { title: (a) => `Changed ${slotName(a.slot)}`, lines: (a) => a.items, macroItems: (a) => a.items },
+  card: CARDS.set_slot_meal,
 };

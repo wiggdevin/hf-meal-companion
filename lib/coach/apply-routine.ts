@@ -1,6 +1,6 @@
 "use client";
 import type {CoachAction} from "./actions";
-import {isSupplementStep,periodStep} from "./actions/routine-change";
+import {isSupplementStep,periodStep} from "./actions/shared";
 import {applyDayType,undoDayType} from "./apply-day-type";
 import type {ApplyContext,ApplyResult,UndoWriteContext,UndoToken} from "./apply-shared";
 import {accountFetch,accountHandle,accountJson,assertCurrent} from "@/lib/device/account";

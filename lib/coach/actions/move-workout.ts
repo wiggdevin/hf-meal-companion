@@ -1,7 +1,9 @@
 // move_workout: puts planned workouts on other days of the plan that the person's phone holds, all of them or none.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { describedEnum, groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
-import { dayLabel, weekdayName } from "@/lib/coach/actions/copy";
+import { dayLabel } from "@/lib/coach/actions/copy";
+import { afterRuns } from "@/lib/coach/actions/change-runs";
 import { act, clarify } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import { movableIn, type TrainingPlan } from "@/lib/coach/training-plan";
@@ -18,8 +20,6 @@ type Types = {
   action: GroundedBase & { kind: "move_workout"; moves: { from: string; to: string; workout: string }[]; everyWeek?: boolean };
   token: { kind: "move_workout" } & MoveReceipt;
 };
-const target = (a: Pick<Input, "everyWeek">, to: string) => a.everyWeek ? `${weekdayName(to)}s` : dayLabel(to);
-const what = ({ moves, ...a }: Types["action"]) => moves.length === 1 ? `${moves[0].workout} to ${target(a, moves[0].to)}` : `${moves.length} workouts${a.everyWeek ? ", every week" : ""}`;
 /** The plan that the model reads gives each date its weekday, so that can come along. Behind the dates stands the workout, where a day has two. */
 const PAIR = /^(?:[a-z]{3,9},?\s+)?(\d{4}-\d\d-\d\d)\s*(?:to|-+>|→)\s*(?:[a-z]{3,9},?\s+)?(\d{4}-\d\d-\d\d)(?:[\s:,;("“'–—-]+(?!(?:once|weekly|every)\b)([\p{L}\p{N}].*?)[)"”']*)?$/iu;
 /** "…to 2027-03-09, Tuesday" says the day once more, and names no workout. */
@@ -67,10 +67,10 @@ export const moveWorkout: ActionSpec<Types> = {
   },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("move_workout"), everyWeek: z.boolean().optional(),
     moves: z.array(z.object({ from: z.string().regex(LOCAL_DATE), to: z.string().regex(LOCAL_DATE), workout: z.string().min(1).max(MAX_ROUTINE_NAME) })).min(1).max(MAX_MOVES) }),
-  ground: async (value, { ports: { training } }) => {
+  ground: async (value, { ports: { training }, asked = [] }) => {
     if (!training?.plan) return clarify("I could not see the training plan of your phone just now, so no workout moved.");
     // The days as they stand now, so the phone comes to the same answer. It checks again before it writes.
-    const plans = movableIn(training.plan), meant = value.moves.map((m) => meantBy(plans, m, value.everyWeek)), day = (i: number) => dayLabel(value.moves[i].from);
+    const plans = movableIn(afterRuns(training.plan, asked, training.today)), meant = value.moves.map((m) => meantBy(plans, m, value.everyWeek)), day = (i: number) => dayLabel(value.moves[i].from);
     const open = meant.findIndex((x) => namesOf(x).length > 1), gone = meant.findIndex((x) => !x.length);
     if (open >= 0) return clarify(`Your plan has ${namesOf(meant[open]).join(" and ")} on ${day(open)}, so no workout moved yet. Which one do you mean?`);
     if (gone >= 0) {
@@ -84,8 +84,5 @@ export const moveWorkout: ActionSpec<Types> = {
     return clarify(`I did not move ${names.join(" and ")}. ${names.length > 1 && done.name ? `${done.name}: ` : ""}${done.reason}`);
   },
   history: (a) => ` ${a.moves.map((m) => `${m.workout} ${m.from} → ${m.to}`).join("; ")}${a.everyWeek ? " every week" : ""}`,
-  card: {
-    title: (a) => `Moved ${what(a)}`, pending: (a) => `Moving ${what(a)}`,
-    lines: (a) => a.moves.length === 1 ? [] : a.moves.map((m) => ({ name: `${m.workout} to ${target(a, m.to)}`, grams: null })),
-  },
+  card: CARDS.move_workout,
 };

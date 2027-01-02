@@ -1,6 +1,6 @@
 // Four-week endurance plan builder and per-sport/per-account device persistence.
 import { isAccountClosing, isCurrent, type AccountHandle } from "@/lib/device/account";
-import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
+import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { SCHEDULE_CHANGED } from "@/lib/training/schedule";
 
@@ -93,6 +93,13 @@ export function saveEndurancePlan(h: AccountHandle, plan: EndurancePlan): boolea
     if (kept) window.dispatchEvent(new Event(SCHEDULE_CHANGED)); // The calendar on Train shows these days too.
     return kept;
   } catch { return false; }
+}
+export function clearEndurancePlan(h: AccountHandle, sport: Sport): boolean {
+  if (!h || !isCurrent(h) || isAccountClosing()) return false;
+  removeAccountItem(h, storageKey(sport));
+  if (readAccountItem(h, storageKey(sport)) !== null) return false;
+  window.dispatchEvent(new Event(SCHEDULE_CHANGED));
+  return true;
 }
 /** Both plans as they are stored, so a change of either can be watched like the schedule. */
 export const storedEndurance = (h: AccountHandle): string => JSON.stringify([readEndurancePlan(h, "run"), readEndurancePlan(h, "ride")].filter(Boolean));

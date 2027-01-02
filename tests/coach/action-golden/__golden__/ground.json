@@ -774,6 +774,31 @@
     {
       "actions": [
         {
+          "kind": "change_runs",
+          "sport": "run",
+          "start": "2026-09-21",
+          "pace": 330,
+          "easier": [
+            {
+              "date": "2026-09-26",
+              "workout": "Long run"
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "You have no cycling plan, so there is nothing to stop."
+      ]
+    },
+    {
+      "actions": [
+        {
           "kind": "log_workout",
           "modality": "endurance",
           "title": "Run",
@@ -1731,19 +1756,6 @@
         "flagged": []
       },
       {
-        "kind": "move_workout",
-        "moves": [
-          {
-            "from": "2026-09-21",
-            "to": "2026-09-22",
-            "workout": "Upper Body"
-          }
-        ],
-        "everyWeek": true,
-        "actionId": "g34",
-        "flagged": []
-      },
-      {
         "kind": "change_exercises",
         "workout": "Upper Body",
         "date": "2026-09-21",
@@ -1751,6 +1763,20 @@
           {
             "remove": "Push-up",
             "add": "Pike push-up"
+          }
+        ],
+        "actionId": "g34",
+        "flagged": []
+      },
+      {
+        "kind": "change_runs",
+        "sport": "run",
+        "start": "2026-09-21",
+        "pace": 330,
+        "easier": [
+          {
+            "date": "2026-09-26",
+            "workout": "Long run"
           }
         ],
         "actionId": "g35",
@@ -2006,8 +2032,10 @@
       "I could not find \"mystery\" — what should I log it as?",
       "I can put the next 14 days on your shopping list at most, so nothing changed. How many days do you want?",
       "Which day do you mean? I left your days as they are.",
+      "Your plan has Upper Body and Easy run on Mon, Sep 21, so no workout moved yet. Which one do you mean?",
       "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?",
       "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull.",
+      "You have no cycling plan, so there is nothing to stop.",
       "How long did Leg day take? Then I log it.",
       "How much eggs was it? If you did not eat it, I can take it out of eggs at 09:00.",
       "Which food in eggs at 09:00 was it, and how much?",

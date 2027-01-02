@@ -3,13 +3,14 @@ import {coordinateRoutine,reviewRoutinePlan,routineProseNotices} from "./routine
 import { actionsInScope, scopeDropNotice } from "@/lib/coach/scope";
 import { claimsListMark, hasMismatchedListConfirmation, withoutListMarkConfirmations, withoutListMarkMirrors }
   from "@/lib/coach/list-mark-confirmation";
-import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
+import { LIST_MARK_KINDS } from "@/lib/coach/actions/shared";
 import { GUT_CARD_ABSENT, GUT_CARD_TAP } from "@/lib/coach/actions/log-gut";
 import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
 import { promisesCard } from "@/lib/coach/actions/confirm";
 import { listLast } from "@/lib/coach/actions/build-shopping-list";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
+import { afterRuns, runsFirst } from "@/lib/coach/actions/change-runs";
 import { chainWorkouts } from "@/lib/coach/actions/log-workout";
 import { marksFirst } from "@/lib/coach/actions/mark-eaten";
 import { countFirst } from "@/lib/coach/actions/set-meal-count";
@@ -55,7 +56,7 @@ const SAID = new Set(["log_workout", "correct_amount", "remove_logged_food", "ma
 /** A week can lose some of its meals, and that is said too. */
 const wishes = (actions: readonly { kind: string; meals?: unknown; left?: unknown }[]) => actions.filter(mustSay)
   .reduce((n, { meals, left }) => n + (Array.isArray(meals) ? meals.length + (Array.isArray(left) ? left.length : 0) : 1), 0);
-const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string, plan: OpenTurn["req"]["trainingPlan"]) => listLast(marksFirst(countFirst(chainWorkouts(joinChanges(joinMoves(joinMeals(actions, today), plan)), today))));
+const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string, plan: OpenTurn["req"]["trainingPlan"]) => listLast(marksFirst(countFirst(chainWorkouts(runsFirst(joinChanges(joinMoves(joinMeals(actions, today), plan && afterRuns(plan, actions, today)))), today))));
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(

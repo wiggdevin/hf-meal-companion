@@ -1,7 +1,7 @@
 "use client";
 /** The note of a logged entry or of a planned meal, written as the Note fields on Today write it. */
 import type { CoachAction } from "@/lib/coach/actions";
-import { NOTE_MAX } from "@/lib/coach/actions/note-meal";
+import { NOTE_MAX } from "@/lib/coach/actions/shared";
 import type { AlreadyDone, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
 import { readPlannedDay } from "@/lib/coach/shown-day-client";
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";

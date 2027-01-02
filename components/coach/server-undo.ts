@@ -1,4 +1,5 @@
-import { actionSpecFor, type CoachAction } from "@/lib/coach/actions";
+import type { CoachAction } from "@/lib/coach/actions";
+import { cardFor } from "@/lib/coach/actions/cards";
 import type { ChatAction, ChatMessage } from "@/lib/coach/chat-state";
 import type { CoachUndoView } from "@/lib/coach/undo-client";
 import { readStoredTasteChips } from "@/components/coach/taste-chips-storage";
@@ -9,7 +10,7 @@ export const serverCanUndo = (r: CoachUndoView | undefined) => !!r && (r.serverU
 function whatOf(rec: CoachUndoView, msg: ChatMessage | undefined): { what?: string } {
   if (rec.card.type !== "generic") return {};
   const issued = (msg as { actions?: CoachAction[] } | undefined)?.actions?.find((a) => a.actionId === rec.actionId && a.kind === rec.kind);
-  const what = issued && actionSpecFor(issued.kind)?.card.title(issued);
+  const what = issued && cardFor(issued.kind)?.title(issued);
   return what ? { what } : {};
 }
 export const placementOf = (r: CoachUndoView) => (r.card.type === "receipt" ? r.card.messageId : r.messageId);
