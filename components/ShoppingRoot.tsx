@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import ShopRoutine from "@/components/health-week/ShopRoutine";
+import type { StoreArrival } from "@/components/health-week/StoreAlert";
 import RuleReviewCard from "@/components/RuleReviewCard";
 import ShoppingView, { type ShoppingViewActions } from "@/components/ShoppingView";
+import SimpleRecipeIdeas from "@/components/shopping/SimpleRecipeIdeas";
 import { copyOrShare } from "@/components/shopping/share";
 import OwnFoodRecalls from "@/components/shopping/OwnFoodRecalls";
 import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
@@ -31,10 +33,10 @@ import { listAsText } from "@/lib/shopping/quick-add";
 import { cycleOrder, listName } from "@/lib/shopping/saved-lists";
 import type { ReceiptsMode } from "@/lib/shopping/receipt/read";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
-import { onStoresChange } from "@/lib/shopping/stores-client";
+import { onStoresChange, saveStore } from "@/lib/shopping/stores-client";
 import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { newShoppingDraft } from "@/lib/shopping/week/draft";
-import { usesMetric } from "@/lib/shopping/week/foods";
+import { usesMetric, type PlannedPart } from "@/lib/shopping/week/foods";
 import { laterFoods, shopRows, type ShopRow } from "@/lib/shopping/week/rows";
 import { saveRunning } from "@/lib/shopping/week/save";
 import { loadStore } from "@/lib/store";
@@ -153,6 +155,10 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
   const [next, setNext] = useState<WeekStep | null>(null);
   /** The meals are other ones than the list was made for, and the person is asked about it. */
   const [changed, setChanged] = useState(false);
+  /** Local on-device store arrival surfaced at the top of the actionable list until dismissed. */
+  const [arrived, setArrived] = useState<StoreArrival | null>(null);
+  const [arrivalSignal, setArrivalSignal] = useState(0);
+  const [clearedParts, setClearedParts] = useState<readonly PlannedPart[]>([]);
   const s = useRef(freshRefs());
   const serials = useRef({ refresh: 0, selection: 0, newView: 0 });
   const root = useRef<HTMLDivElement>(null), focused = useRef<Element | null>(null);
@@ -310,6 +316,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
       resetRefs();
       setOwner(nextOwner); setSnapshot(EMPTY_SNAPSHOT); setPeriods([]); setPantry([]);
       setViewKey("new"); setFlow(null); setOpening(null); setUnread(null); setStatus("loading"); setBehind(null); setCopy(null); setNext(null); setUnsent([]);
+      setArrived(null); setClearedParts([]);
     };
     const ready = onAccountReady((account) => {
       flushDeletes(account);
@@ -626,6 +633,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
     } }} />;
   }
   const store = storeOf(lines, extras.stores);
+  const openCount = lines.filter((l) => !l.checked).length;
   // New foods go on the list on screen while it still runs. A finished or a past list is left as it is.
   const covers = period !== null && period.startDate <= today && period.endDate >= today;
   const running = covers && (lines.length === 0 || lines.some((l) => !l.checked)) ? period.id : null;
@@ -678,13 +686,43 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
           && <WeekChanges key={period.id} account={owner} period={period} lines={lines} today={today} storePlaceId={store?.placeId ?? null}
             onShown={setChanged} onDone={(message) => listFeedback.notify({ tone: "success", message })} />}
         recalls={recalls.lines} foods={foods} storeName={store?.name ?? null}
-        title={period ? listName(period) : undefined} attention={<>
+        title={period ? listName(period) : undefined}
+        arrival={arrived && (
+          <Notice tone="success" title={`At ${arrived.store.name}`} action={{ label: "Done", onClick: () => setArrived(null) }}>
+            {openCount === 0
+              ? "Everything on your list is in the cart."
+              : `${openCount} ${openCount === 1 ? "item" : "items"} left on your list.`}
+            {arrived.supplements.length > 0 && ` Private pickups: ${arrived.supplements.join(", ")}.`}
+          </Notice>
+        )}
+        arrivalSignal={arrivalSignal}
+        attention={<>
           <RuleReviewCard />
-          <ShopRoutine key={"routine-"+owner.epoch} today={today}/>
           {recalls.pantry.size > 0 && <Notice tone="attention" title="A food in your kitchen has a recall report."
             action={{ label: "See it", onClick: () => onSheet?.("kitchen") }} />}
           <OwnFoodRecalls key={owner.epoch} account={owner} shown={reported} onRead={toWeek} />
         </>}
+        routine={
+          <ShopRoutine
+            key={`routine-${owner.epoch}`}
+            today={today}
+            store={store}
+            stores={extras.stores}
+            onArrive={(info) => { setArrived(info); setArrivalSignal((n) => n + 1); }}
+            onSaveStore={(input) => saveStore(owner, input)}
+            onClearedParts={setClearedParts}
+          />
+        }
+        ideas={
+          <SimpleRecipeIdeas
+            key={`ideas-${owner.epoch}`}
+            account={owner}
+            today={today}
+            listed={lines.map((l) => l.name)}
+            fallbackParts={clearedParts}
+            onAddItems={actions.addItems}
+          />
+        }
         metric={usesMetric(loadStore().settings)} overrides={extras.overrides} onMoveSection={extras.moveSection} actions={actions}
         onStart={() => press("foods")} onAddFoods={() => press("foods")} onStore={() => press(store ? "ready" : "store")} opening={opening}
         onReceipt={receipts === "off" ? undefined : () => onSheet?.("receipts")}
