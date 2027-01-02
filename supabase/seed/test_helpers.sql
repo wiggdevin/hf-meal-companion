@@ -61,6 +61,11 @@ begin
     revoke all on table public.support_replies from service_role;
     grant select, insert, update, delete on table public.support_replies to service_role;
   end if;
+  -- 20270222090000: who read a message stays on record.
+  if to_regclass('public.support_message_log') is not null then
+    revoke all on table public.support_message_log from service_role;
+    grant select, insert (feedback_id, actor, action) on table public.support_message_log to service_role;
+  end if;
   if to_regclass('public.billing_refund_requests') is not null then
     revoke all on table public.billing_refund_requests from service_role;
     grant select, insert, delete on table public.billing_refund_requests to service_role;

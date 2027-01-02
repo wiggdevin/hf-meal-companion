@@ -616,6 +616,14 @@
     "test": "tests/tenancy/admin-shared-prices.test.ts",
     "via": "@/app/api/shopping/compare/route"
   },
+  "app/api/support/review/route.ts": {
+    "test": "tests/tenancy/admin-support-cases.test.ts",
+    "via": "@/app/api/support/review/route"
+  },
+  "lib/server/support/inbox.ts": {
+    "test": "tests/tenancy/admin-support-cases.test.ts",
+    "via": "@/app/api/support/review/route"
+  },
   "lib/server/support/intake.ts": {
     "test": "tests/tenancy/admin-support-cases.test.ts",
     "via": "@/app/api/feedback/route"

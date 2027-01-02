@@ -150,6 +150,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   food_facets: "worked out by a model from the names of the person's own foods, which are in the file",
   support_cases: "how a message was sorted: the message is under Feedback you sent",
   support_replies: "which ready-made answer was mailed: the person has the mail",
+  support_message_log: "which of the reviewers read a message and when: the message is under Feedback you sent",
   "social.follows": PEOPLE, "social.blocks": PEOPLE, "social.post_reactions": PEOPLE, "social.feed_events": PEOPLE,
   "social.conversations": PEOPLE, "social.conversation_members": PEOPLE, "social.activity_shares": PEOPLE,
   "social.coach_links": PEOPLE, "social.coach_note_plays": PEOPLE, "social.chef_leads": PEOPLE,

@@ -10,7 +10,8 @@ const withoutRenewal: typeof fetch = async (input, init) => {
 
 /**
  * Whose sign-in a request to a public page carries: null for nobody, undefined when it cannot be told, such as
- * for one that has run out. For counting only. It gives no access: a route uses `requireUser`.
+ * for one that has run out. For counting, and for hiding a page that holds nothing itself. It gives no access to
+ * anything: a route uses `requireUser`.
  */
 export async function pageUserId(headers: Headers): Promise<string | null | undefined> {
   const cookies = parseCookieHeader(headers.get("cookie"));
