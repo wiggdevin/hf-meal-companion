@@ -4,10 +4,9 @@ export type MealIdea = {
   mealKey: string;
   date: string;
   slot: string;
-  title: string;
   ingredients: string[];
-  steps: string[];
-  minutes: number;
+  /** Assembly only. Neither the name nor a food's role verifies readiness. */
+  afterPreparing: () => { title: string; minutes: number; steps: string[] };
 };
 
 const amount = (p: PlannedPart) => `${p.qty} ${p.unit} · ${p.name}`;
@@ -23,32 +22,31 @@ const vegetables = any(/\b(?:broccoli|peppers?|greens|tomatoes?|spinach|cucumber
 const oil = any(/\boil\b/i);
 const savory = any(/\b(?:chicken|turkey|salmon|eggs?|pork|tuna|shrimp|prawns?|beef|steak|halibut|cod|tilapia|tofu|tempeh|lentils?|beans|chickpeas?|edamame|seitan)\b/i);
 
-/** Account foods may have arbitrary names or use any language. For a meal with
- * verified roles use those to organize a plate without guessing how a food is cooked. */
+/** Keep arbitrary labels (including "raw" in any language) out of assembly instructions.
+ * Nutrition roles are enough to arrange portions after the person verifies preparation. */
 function portionedPlate(rows: PlannedPart[], day: number) {
-  const groups = (role: PlannedPart["role"]) => rows.filter(p => p.role === role).map(p => p.name).join(", ");
-  const main = groups("protein"), side = groups("carb"), finish = groups("fat");
-  if (!main || !side || rows.some(p => !p.role)) return null;
-  const last = finish ? ["Measure the remaining portion separately and serve alongside: " + finish + "."] : [];
+  const has = (role: PlannedPart["role"]) => rows.some(p => p.role === role);
+  if (!has("protein") || !has("carb") || rows.some(p => !p.role)) return null;
+  const last = has("fat") ? ["Keep the measured fat portion separate or use it as directed on its label."] : [];
   if (day % 3 === 0) return { title: "Two-course plate", minutes: 5, steps: [
-    "Divide the prepared " + side + " between a small side dish and your plate.",
-    "Pair the main portion with " + main + ". Keep the side dish separate for a second course.",
+    "Divide the carb portion between a small side dish and your plate.",
+    "Pair the main portion with the protein. Keep the side dish separate for a second course.",
     ...last,
   ] };
   if (day % 3 === 1) return { title: "Lunch box", minutes: 6, steps: [
-    "Put the ready-to-eat " + main + " in the largest compartment.",
-    "Pack the " + side + " separately to preserve its texture. Combine a little of each as you eat.",
+    "Place the protein in the largest compartment.",
+    "Pack the carbs separately to preserve their texture. Combine a little of each as you eat.",
     ...last,
   ] };
   return { title: "Split bowl", minutes: 5, steps: [
-    "Arrange the prepared " + side + " along one side of a wide bowl.",
-    "Place the " + main + " opposite it. Keep separate until serving.",
+    "Arrange the carbs along one side of a wide bowl.",
+    "Place the protein opposite them. Keep separate until serving.",
     ...last,
   ] };
 }
 
 /** Serve only the existing, checked portions of one meal. Never suggest a swap, garnish or added ingredient. */
-function recipe(rows: PlannedPart[], day: number): Pick<MealIdea, "title" | "steps" | "minutes"> | null {
+function recipe(rows: PlannedPart[], day: number): ReturnType<MealIdea["afterPreparing"]> | null {
   const base = rows.find(cream), main = rows.find(savory);
   if (base && !main && rows.some((p) => p !== base && sweet(p)) &&
       rows.every((p) => p === base || sweet(p) || /\b(?:nuts?|seeds?|almonds?|walnuts?|cashews?)\b/i.test(p.name))) {
@@ -128,6 +126,6 @@ export function quickMeals(cleared: readonly PlannedPart[]): MealIdea[] {
     const named = rows.every(p => [savory, starch, coldFinish, vegetables, sweet, cream, oil, bread].some(test => test(p)));
     const dish = (named && recipe(rows, index)) || portionedPlate(rows, index);
     if (!dish) return [];
-    return [{ mealKey, date: of.localDate, slot: of.slotId.replace(/^meal-/, "Meal "), ingredients: rows.map(amount), ...dish }];
+    return [{ mealKey, date: of.localDate, slot: of.slotId.replace(/^meal-/, "Meal "), ingredients: rows.map(amount), afterPreparing: () => dish }];
   });
 }

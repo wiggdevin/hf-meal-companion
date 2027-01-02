@@ -3,6 +3,7 @@
 import "@/app/jados-shop.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import MealPreparation from "@/components/health-week/MealPreparation";
 import RecipeCarousel from "@/components/recipes-hub/RecipeCarousel";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
@@ -68,17 +69,14 @@ function Cooking({ result, today }: { result: Basket; today: string }) {
   const selected = dates.find((d) => d.date === wanted) ?? dates[0];
   if (!selected) return null;
   return <Disclosure title="Quick ways to cook your meals" keepMounted={false}>
-    <p className="text-caption">These use the exact portions already in your plan. Start with cooked or ready-to-eat ingredients. Times cover assembly. Reheat leftovers to <a className="underline" href="https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures" target="_blank" rel="noreferrer">165°F (74°C)</a>.</p>
     <label className="block text-caption">Meals with prep ideas
       <select value={selected.date} onChange={(e) => choose(e.target.value)}>
         {dates.map((d) => <option key={d.date} value={d.date}>{d.name}</option>)}
       </select>
     </label>
     {dishes.filter((m) => m.date === selected.date).map((m) => <article key={m.mealKey} className="rw-note">
-      <span className="text-caption text-muted">{m.slot} · About {m.minutes} min</span>
-      <h3 className="m-0 text-body-md font-medium">{m.title}</h3>
-      <ul className="list-disc pl-5 text-caption">{m.ingredients.map((item, i) => <li key={i}>{item}</li>)}</ul>
-      <ol className="list-decimal pl-5 text-caption">{m.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+      <h3 className="m-0 text-body-md font-medium">{m.slot} portions</h3>
+      <MealPreparation meal={m} />
     </article>)}
     <Link href={"/?d=" + selected.date} className={buttonClasses({ block: true })}>See that day’s plan</Link>
   </Disclosure>;

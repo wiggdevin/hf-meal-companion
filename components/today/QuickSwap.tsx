@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import MealPreparation, { prepGuidance } from "@/components/health-week/MealPreparation";
 import Button from "@/components/ui/Button";
 import type { SlotUndoState } from "@/lib/coach/apply-shared";
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
@@ -20,12 +21,10 @@ function Prep({ choice, date, slot }: { choice: QuickChoice; date: string; slot:
   })));
   return <details className="my-1">
     <summary className="tap cursor-pointer py-3 font-medium">{dish ? "Portions & prep" : "Portions"}</summary>
-    <ul className="mb-2 list-disc pl-5">{choice.components.map((c, i) =>
-      <li key={i}>{c.qty} {c.unit} · {c.name}</li>)}</ul>
-    {dish && <>
-      <strong>{dish.title}</strong>
-      <p className="my-1">Start with fully cooked or ready-to-eat foods. Reheat leftovers to 165°F (74°C).</p>
-      <ol className="list-decimal pl-5">{dish.steps.map(step => <li className="mb-1" key={step}>{step}</li>)}</ol>
+    {dish ? <MealPreparation meal={dish} /> : <>
+      <ul className="mb-2 list-disc pl-5">{choice.components.map((c, i) =>
+        <li key={i}>{c.qty} {c.unit} · {c.name}</li>)}</ul>
+      <p>{prepGuidance}</p>
     </>}
   </details>;
 }
@@ -93,7 +92,7 @@ export default function QuickSwap({ account, date, onSaved, version }: Props) {
       </label>
       <p className="text-muted">Estimates for one portion. Swapping changes this meal only and leaves it unlogged.</p>
       {slot.choices.map((c, index) => <article key={c.id} className="border-t border-hairline py-2">
-        <span className="text-muted">{c.source} · About {Math.max(1, c.minutes)} min</span>
+        <span className="text-muted">{c.source} · Est. prep {Math.max(1, c.minutes)} min</span>
         <h3 className="m-0 text-body-md font-semibold">{c.name}</h3>
         <p>{Math.round(c.macros.kcal)} kcal · {Math.round(c.macros.protein)} g protein · {Math.round(c.macros.carbs)} g carbs · {Math.round(c.macros.fat)} g fat</p>
         <Prep date={date} slot={slot.slot} choice={c} />
