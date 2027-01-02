@@ -441,6 +441,25 @@ recalled, or that nothing is. A daily job (`/api/cron/food-recalls`) reads new a
 reports from openFDA and writes them in one transaction; a failed, cut-off or short read changes
 nothing, and a failed read on the phone shows nothing.
 
+**Shop together.** "Shop together" in the More menu sends a link to a person you shop with. The link works
+once, for seven days, and who opens it joins only after a tap. From then on both see the lists of the person who
+sent it, tick them and change them, and a list that either of them starts is for both. A change by the other one
+shows within about 20 seconds while the page is open. Up to five people can join. It is free and has nothing to
+do with the household plan. A guest sees the foods, the amounts, the store and the ticks of the lists that end on or
+after the day they joined, and not the meals a food is for, the budget, the kitchen or the food rules. They tick a
+food, take it off, and change its note and store; a planned food keeps its name. Food
+warnings are those of the person who looks, and a food that nobody could check for them is marked, so the sheet
+asks both to tell each other about allergies. The two know each other by the first and
+last letter of their address before the @ and what is behind it. A store that a guest picks is saved with the
+owner's stores and stays there. Only the person whose lists they are renames or deletes one. Either can end it at
+any time, and the guest is back at their own lists at once. Until then a guest's own lists say "Only yours" and
+open only when they pick one, so a new food never goes on a list that the other person does not see. A person shops from one other list at a time, and
+somebody whose lists others share cannot join another. Somebody who opens the link before they have an account finds
+it again on their first visit to Shop, for one day. Not there yet: a plan for a whole month, which is ticked week by
+week, stays with its owner; a guest's tick fills the kitchen of the
+person whose list it is and not their own; "This week's foods" of a guest offers a food that is already on the
+shared list without a tick; the chat and connected apps read a person's own lists only.
+
 **Receipts (off until `RECEIPT_SCAN_ENABLED` is set).** "Your receipts" in the More menu, or "Add your
 receipt" when everything on the list is picked up, opens one sheet. It says what happens to the photo
 before the camera opens. The photo is read once and deleted, and the person looks the lines over: a

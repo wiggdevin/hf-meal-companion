@@ -102,5 +102,7 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   billing_checkouts: "short-lived checkout attempts: the provider holds the result",
   household_grants: "on purpose: a restore must not bring back access that somebody took back",
   household_invitations: "short-lived invitations: they run out within seven days",
+  shopping_list_people: "on purpose: a restore must not let somebody back on a list that they were taken off",
+  shopping_list_links: "short-lived links: they run out within seven days",
   legacy_backfill_rows: "one-time legacy import ledger",
 };

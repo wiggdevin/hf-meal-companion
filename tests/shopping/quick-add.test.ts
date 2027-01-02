@@ -79,8 +79,10 @@ describe("quick-add, list text, preservation, current period, contracts, and foc
     expect([currentShoppingPeriod(lists, "2026-10-19")?.id,
       currentShoppingPeriod([list("past", "2026-09-01", "2026-09-07")], "2026-10-19"),
       currentShoppingPeriod([], "2026-10-19"),
+      // Somebody who shops from another list does not land on an own one by themselves.
+      currentShoppingPeriod([{ ...lists[2], shared: "aside" as const }], "2026-10-19"),
       compareLists(list("a", "2026-10-15", "2026-10-21"), list("b", "2026-10-15", "2026-10-21", "2026-10-16T00:00:00Z"))])
-      .toEqual(["week-new", null, null, 1]);
+      .toEqual(["week-new", null, null, null, 1]);
     const periodId = "550e8400-e29b-41d4-a716-446655440000";
     expect([{ date: "2026-02-30", slotId: "meal-1" }, { date: "2026-10-01", slotId: "pouches-pre" },
       { date: "2026-10-01", slotId: "meal-1", servingFraction: 2.1 }].map((b) => recipePreviewBody.safeParse(b).success))

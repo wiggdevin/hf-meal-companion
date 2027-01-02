@@ -1,5 +1,5 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
-import { adminClient } from "../helpers/supabase";
+import { adminClient, ensureUser } from "../helpers/supabase";
 import { seedPilotCatalog } from "@/lib/server/recipe-catalog-seed";
 
 export type Row = Record<string, unknown>;
@@ -89,6 +89,11 @@ const DEFS: Record<string, Def> = {
     if (error) throw new Error(`clear households: ${error.message}`);
     await ins("households", { id: household_id, organizer_id: o });
     return mk(t, { household_id, user_id: o }, {}, { joined_at: TS41 }, { user_id: o });
+  }),
+  // A guest of the other one of the two test accounts.
+  shopping_list_people: raw(async (t, o) => {
+    const [a, b] = await Promise.all([ensureUser("a"), ensureUser("b")]);
+    return mk(t, { user_id: o }, { owner_id: o === a.id ? b.id : a.id }, { joined_at: TS41 });
   }),
   calendar_connections: own({ oauth: "sealed" }, { lost_at: TS }),
   calendar_feeds: key(() => ({}), () => ({ token_hash: hex() }), { show_names: true }),

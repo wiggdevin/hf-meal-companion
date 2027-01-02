@@ -136,6 +136,16 @@ it("knows the recipe when it is added again, and adds more only when asked", asy
   expect(now()).toEqual([["Carrots", "About 8 oz · 1 meal"]]);
 });
 
+it("does not add a recipe twice to the list of somebody else, where no row says what it is for", async () => {
+  const now = openList({ name: "Carrots", checked: true }, { name: "Chicken", checked: true });
+  const [shared] = await client.listShoppingPeriods(); client.listShoppingPeriods.mockResolvedValue([{ ...shared, shared: "theirs" }]);
+  show(recipe([line(1, "Carrots"), line(3, "Chicken")])); await press("Add 2 to shopping list");
+  expect([now().length, screen.getByText(LIST_ALREADY)]).toEqual([2, expect.anything()]);
+  // One food that is ticked there was bought for something else.
+  cleanup(); show(recipe([line(1, "Carrots"), line(5, "Tofu")])); await press("Add 2 to shopping list");
+  expect(now().slice(2).map(([name]) => name)).toEqual(["Carrots", "Tofu"]); expect(screen.getByText("Added 2 to your shopping list.")).toBeTruthy();
+});
+
 it("knows it again when a planned meal is this recipe, or when its food is in the cart", async () => {
   const now = openList({ name: "Carrots", note: "About 8 oz · 1 meal", sources: [planned(8, "meal-2", "r1")] }, { name: "Chicken" });
   show(recipe([line(1, "Carrots"), line(3, "Chicken")]));

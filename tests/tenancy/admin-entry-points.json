@@ -794,6 +794,18 @@
     "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
     "via": "@/app/api/social/clubs/route"
   },
+  "app/api/shopping/people/route.ts": {
+    "test": "tests/tenancy/admin-shopping-people.test.ts",
+    "via": "@/app/api/shopping/people/route"
+  },
+  "lib/server/list-people.ts": {
+    "test": "tests/tenancy/admin-shopping-people.test.ts",
+    "via": "@/app/api/shopping/people/route"
+  },
+  "lib/server/shared-list.ts": {
+    "test": "tests/tenancy/admin-shopping-people.test.ts",
+    "via": "@/app/api/shopping/periods/[id]/route"
+  },
   "app/api/health/routine/chat/route.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/app/api/health/routine/chat/route"

@@ -45,13 +45,15 @@ export async function putRecipeOnList(account: AccountHandle, ask: RecipeAsk): P
     return addManualShoppingLine(periodId, need.name, id, account, extra);
   };
   const needs = recipeNeeds(recipe, ask.items, ask.servings / recipe.servings, homeStock(pantry, today), metric, today), here = (l: ShopRow) => l.sources.some((s) => s.recipeId === recipe.recipeId);
+  // A list of somebody else does not say what a food is for. When every food of the recipe is on it, the ticked ones are this recipe's.
+  const whole = found?.shared === "theirs" && needs.every((n) => n.inKitchen || rows.some((l) => matchOf(l.name, n) === "food"));
   for (const need of needs) {
     if (ask.only && !ask.only.includes(need.name)) continue;
     const say = (where: keyof RecipeOnList) => { out[where] = [...out[where], need.name]; };
     const its = rows.filter((l) => matchOf(l.name, need) === "food"), open = its.filter((l) => !l.checked), upTo = job.upTo.get(need.key);
     if (upTo && open.some((l) => askedOn(l, need) >= upTo.qty)) { say(upTo.to); continue; }
     // One that is in the cart counts too: it is bought.
-    if (!ask.again && its.some(here)) { say("already"); continue; }
+    if (!ask.again && (its.some(here) || (whole && its.length > 0 && !open.length))) { say("already"); continue; }
     // "Milk" may be the oat milk that the recipe wants. Only the person knows. The recipe's own whole milk is not.
     const other = (l: ShopRow) => here(l) || needs.some((n) => n !== need && matchOf(l.name, n) === "food");
     if (!open.length && rows.some((l) => !l.checked && matchOf(l.name, need) === "family" && !other(l))) { say("check"); continue; }

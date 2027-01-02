@@ -66,6 +66,14 @@ describe("a link opened before the account is set up", () => {
     expect(nav.replace.mock.calls).toEqual([["/onboarding"]]);
     const h = here(); expect([takeHeldClub(h), takeHeldClub(h)]).toEqual(["austin-tempo", null]);
   });
+  it("keeps the link to a shopping list too, next to a coach's invite, and drops each by itself", async () => {
+    const list = () => heldInvite(here(), Date.now(), "list");
+    await open(`/shop#join=${OTHER}`); expect([nav.replace.mock.calls, list(), heldInvite(here())]).toEqual([[["/onboarding"]], OTHER, null]);
+    await open(`/train?coach=${TOKEN}`); expect([list(), heldInvite(here())]).toEqual([OTHER, TOKEN]);
+    dropInvite(here(), TOKEN); expect([list(), heldInvite(here())]).toEqual([OTHER, null]);
+    dropInvite(here(), OTHER, "list"); expect(stored()).not.toMatch(/A{43}|B{43}/);
+    await open(`/shop#join=${OTHER}`); expect(await signOutHere(port, "user-a")).toBe("leaving"); await nextPage(); expect(stored()).not.toContain(OTHER);
+  });
   it.each([["is not a complete code", "/train?coach=hello"], ["is on another page", `/?coach=${TOKEN}`], ["holds no code", "/train"]])(
     "that %s goes to the setup too, and nothing is kept", async (_, address) => {
       await open(address); expect(nav.replace.mock.calls).toEqual([["/onboarding"]]); expect(stored()).not.toMatch(/coach-invite|A{43}/);

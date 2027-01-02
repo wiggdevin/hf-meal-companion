@@ -6,6 +6,7 @@ import { normalizeMealPeople } from "@/lib/shopping/diners";
 import { identityKey } from "@/lib/shopping/aggregate";
 import { namesOtherFood } from "@/lib/shopping/name-key";
 import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
+import type { SavedStore } from "@/lib/shopping/saved-stores";
 import { withRuleMark, withRuleMarks } from "@/lib/shopping/rule-mark-wire";
 import { refreshShoppingFocus } from "@/lib/shopping/focus-client";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
@@ -16,6 +17,7 @@ import { localDate } from "@/lib/recipes-hub/put-in-meal";
 export type ShoppingSnapshot = {
   period: ShoppingPeriod | null; lines: ShoppingLine[];
   purchaseWindows?: ShoppingPurchaseWindow[]; readComplete?: boolean;
+  /** The stores on a list that somebody else shares: they are not saved stores of this person. */ stores?: SavedStore[];
 };
 export class ShoppingStaleRevision extends Error {
   constructor() { super("Shopping changed elsewhere."); this.name = "ShoppingStaleRevision"; }
@@ -35,7 +37,7 @@ export const shoppingRefused = (error: unknown): boolean => {
 const PASSTHROUGH_CODES = new Set([
   "needs_profile", "target_changes_in_period", "bad_period", "bad_coverage", "slot_unavailable",
   "recipe_policy_requires_review", "infeasible_plan", "recipe_plan_unavailable",
-  "shopping_unavailable", "preview_unavailable",
+  "shopping_unavailable", "preview_unavailable", "not_your_list", "store_limit",
 ]);
 async function shoppingRequest<T>(
   path: string, init: RequestInit = {}, budget: "search" | "prefs" | "commit" = "prefs", account?: AccountHandle,
