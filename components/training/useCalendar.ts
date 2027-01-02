@@ -20,10 +20,11 @@ const WHOLE_LIST = 20;
 export function useCalendar(h: AccountHandle, { sessions, recent, reached, workouts, logFrom }: Trainings, today: string): Plans {
   const programRaw = useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null), scheduleRaw = useSyncExternalStore(subscribeSchedule, storedSchedule, () => null);
   const enduranceRaw = useSyncExternalStore(subscribeSchedule, () => storedEndurance(h), () => "[]");
+  const program = useMemo(() => parseProgramDoc(programRaw), [programRaw]);
   return useMemo(() => {
-    const program = parseProgramDoc(programRaw), endurance = JSON.parse(enduranceRaw) as EndurancePlan[], trained = withLogged(finishedSessions(sessions ?? [], recent), workouts ?? []);
+    const endurance = JSON.parse(enduranceRaw) as EndurancePlan[], trained = withLogged(finishedSessions(sessions ?? [], recent), workouts ?? []);
     const oldest = recent.at(-1), listFrom = oldest && recent.length >= WHOLE_LIST ? shiftCalendarDay(localDateOf(oldest.startedAt, oldest.tz), 1) : "0000-01-01"; // The list may end in the middle of a day.
     const knownFrom = !reached || !logFrom ? null : listFrom > logFrom ? listFrom : logFrom, slots = program ? planSlots(program, trained) : [];
     return { today, program, slots, schedule: parseSchedule(scheduleRaw), endurance, runs: runSlots(endurance, trained, slots), trained, knownFrom };
-  }, [sessions, recent, reached, workouts, logFrom, today, programRaw, scheduleRaw, enduranceRaw]);
+  }, [sessions, recent, reached, workouts, logFrom, today, program, scheduleRaw, enduranceRaw]);
 }

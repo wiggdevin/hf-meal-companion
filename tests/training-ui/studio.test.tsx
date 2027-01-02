@@ -147,8 +147,12 @@ describe("a tap names one set of one side", () => {
   it("is refused when another tab moved the last set to the side on the button", async () => {
     await lift(); await figures("60", "5"); await tap("Bodyweight, sides and rest"); await tap("Left");
     await tap("Complete set 1, left"); await button("Complete set 1, right"); await sees(SAVED); await wait(1);
-    const { id, rev } = await row(); await record((await live()).id, { type: "set_update", setId: id, baseRev: rev, patch: { side: "right" } });
-    await tap("Complete set 1, right"); await sees(STALE_TAP); expect(await sets()).toHaveLength(1);
+    const { id, rev } = await row(); const sessionId = (await live()).id;
+    const shown = await button("Complete set 1, right");
+    await record(sessionId, { type: "set_update", setId: id, baseRev: rev, patch: { side: "right" } });
+    // Tap the displayed control synchronously, before another async lookup can redraw it.
+    expect(shown.isConnected).toBe(true); expect(shown.textContent).toBe("Complete set 1, right");
+    fireEvent.click(shown); await sees(STALE_TAP); expect(await sets()).toHaveLength(1);
   });
   it("is refused when another tab added the set while the routine's empty one waited", async () => {
     const id = await seededRoutine("Squat"); await button("Complete set 1"); await figures("60", "5"); await sees(SAVED);
@@ -292,6 +296,27 @@ describe("ExercisePicker", () => {
 });
 
 describe("SetConsole", () => {
+  it("does not transfer a press to the other side when the console redraws", async () => {
+    await lift(); await figures("60", "5"); await tap("Bodyweight, sides and rest"); await tap("Left");
+    const control = await button("Complete set 1, left");
+    control.focus(); fireEvent.pointerDown(control);
+    await tap("Right"); expect(await button("Complete set 1, right")).toBe(control);
+    fireEvent.pointerUp(control); fireEvent.click(control, { detail: 1 });
+    await sees(/^The set changed. Nothing was logged/);
+    expect(await sets()).toHaveLength(0);
+    fireEvent.pointerDown(control); fireEvent.click(control, { detail: 1 });
+    await button("Complete set 1, left");
+    expect((await sets()).map(s => s.side)).toEqual(["right"]);
+    expect(document.activeElement).toBe(control);
+  });
+  it("keeps assistive clicks independent of a cancelled pointer gesture", async () => {
+    await lift(); await figures("60", "5"); await tap("Bodyweight, sides and rest"); await tap("Left");
+    const control = await button("Complete set 1, left");
+    fireEvent.pointerDown(control); fireEvent.pointerLeave(control);
+    await tap("Right"); await tap("Complete set 1, right");
+    await button("Complete set 1, left");
+    expect((await sets()).map(s => s.side)).toEqual(["right"]);
+  });
   it("steps weight and reps by thumb and records what it shows", async () => {
     await lift(); await figures("60", "5"); await tap("More weight"); await tap("Fewer reps");
     const load = Number(inputVal("Weight")); expect(load).toBeGreaterThan(60); expect(inputVal("Reps")).toBe("4");
@@ -371,14 +396,21 @@ describe("LiveLift with a plan", () => {
     expect([...figures].map((x) => x.textContent)).toEqual(["45min", "3sets", "1,080 lblifted"]); // 6 reps, the least of this week, six times.
   });
   it.each([[[8, 9, 8], "Your lowest set was 8 reps. Try 9 in every set.", "Use 9 reps", "9", null], [[10, 10, 10], "You reached 10 reps in every set. Try Single-leg glute bridge, or add 5 lb.", "Add 5 lb", "8", "5"]] as const)(
-    "after bodyweight sets of %s says what to try next, and one tap fills it in", async (reps, words, name, asked, added) => {
+    "after bodyweight sets of %s and a fresh normal recovery check, a one-off lift can use the suggestion", async (reps, words, name, asked, added) => {
       const doc = buildProgramFromTemplate("strength-foundation", { today: shiftCalendarDay(localIsoDate(new Date()), -8), equipment: "bodyweight" }), exercise = "Glute bridge"; // Week 2 asks for 3 × 8–10.
       writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc)); const title = { type: "details" as const, baseRev: 1, patch: { title: doc.days[0].name } };
       const { id } = await seedSession("lift", () => [title, ...reps.flatMap((n) => { const setId = crypto.randomUUID();
         return [{ type: "set_add" as const, setId, exercise, fields: { reps: n, bodyweight: true } }, { type: "set_complete" as const, setId, baseRev: 1 }]; })]);
       clock(10); await record(id, { type: "finish", baseRev: 2 }); await sync();
       await seedSession("lift", () => [title, { type: "set_add" as const, setId: crypto.randomUUID(), exercise, fields: { bodyweight: true } }]);
-      await openTrain(); await sees(words); await tap(name); expect([inputVal("Reps"), added && inputVal("Added weight (optional)")]).toEqual([asked, added]);
+      const original = globalThis.fetch;
+      let minutes = 300;
+      globalThis.fetch = async (url, init) => String(url).startsWith("/api/health/daily?")
+        ? Response.json({ days: [{ local_date: localIsoDate(new Date()), morning: { minutes } }], sources: [] }) : original(url, init);
+      await openTrain(); await sees(/Under six hours/); await screen.findByRole("region", { name: "Last time" });
+      noBtn(name); noBtn("Use these figures"); noText(words);
+      minutes = 480; fireEvent.focus(window);
+      await sees(words); await tap(name); expect([inputVal("Reps"), added && inputVal("Added weight (optional)")]).toEqual([asked, added]);
     });
   it("a timed circuit asks for no side, so three rounds are three sets, and a side picked by hand still works", async () => {
     const doc = buildProgramFromTemplate("express-25", { today: "2026-12-22", equipment: "bodyweight" })!, day = doc.days.find((d) => d.exercises.includes("Reverse lunge"))!;

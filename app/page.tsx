@@ -94,6 +94,9 @@ import { AddFoodSheet, BarcodeScanSheet, CaptureSheet, computeSlotFocus, dayLabe
   MealSwapSheet, type MealUndo, NoteSheet, type NoteUndo, NutrientBreakdown, PlanSheet, RecipeEatenConfirm, sameAccount,
   ScanConfirmSheet, ScanReadySheet, ShellSkeleton, SwapSheet, withoutSlotOverride, onWindowEvents } from "@/app/_today/helpers";
 
+import DailySupplements from "@/components/health-week/DailySupplements";
+import QuickPlan from "@/components/today/QuickPlan";
+
 export default function Today() {
   useIdlePreload(LAZY_SHEETS);
   const [mounted, setMounted] = useState(false), [viewedDate, setViewedDate] = useState("");
@@ -122,6 +125,7 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
   const relogs = useRelogBatches(refresh), [labelLog] = useState(labelAttempts), dayControlsRef = useRef<HTMLDetailsElement>(null);
   const planInputs = useRef<(d: string) => ReturnType<typeof resolveDay>>(() => { throw new Error("not mounted"); });
   const waterSets = useRef(new Map<string, (n: { account: AccountHandle; cups: number }) => Promise<void>>());
+  const [planDate, setPlanDate] = useState("");
   const [swapSlot, setSwapSlot] = useState<SlotId | null>(null), [editSlot, setEditSlot] = useState<SlotId | null>(null);
   const [planSlot, setPlanSlot] = useState<SlotId | null>(null), [planOpening, setPlanOpening] = useState(0);
   const [planMode, setPlanMode] = useState<"plan" | "log">("plan"), [logOpen, setLogOpen] = useState<"food" | "meal" | null>(null);
@@ -438,10 +442,12 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
       onScan={scanOn ? () => { setHandoffSlot(null); setScanReady(true); } : undefined}
       onWater={() => { const c = dayControlsRef.current; if (!c) return; c.open = true; c.scrollIntoView({ block: "start" });
         c.querySelector<HTMLButtonElement>("[data-cup-control]")?.focus({ preventScroll: true }); }} />
+    {viewedDate >= todayIso && <QuickPlan date={viewedDate} onSaved={refresh} onToggleMounted={setPlanDate} />}
+    <DailySupplements date={viewedDate} />
     <details id="day-controls" ref={dayControlsRef}><summary>Calendar, water and day settings</summary>
       <div className="flex flex-col gap-4"><div className="flex min-w-0 items-center justify-end gap-2 px-1">
-        <DayTypeToggle key={viewedDate} date={viewedDate} quickMeals={resolved.isFloorDay}
-          dayType={resolved.dayType} override={getDay(viewedDate)?.dayTypeOverride} onSaved={refresh} />
+        {planDate !== viewedDate && <DayTypeToggle key={viewedDate} date={viewedDate} quickMeals={resolved.isFloorDay}
+          dayType={resolved.dayType} override={getDay(viewedDate)?.dayTypeOverride} onSaved={refresh} />}
         <Link href={isToday ? "/week" : `/week?d=${viewedDate}`} aria-label="Open the Week screen"
           className="tap flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border-hairline border px-4 text-caption
             font-semibold text-charcoal">Week</Link></div>

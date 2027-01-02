@@ -68,13 +68,13 @@ export function typedNights<T extends Typed>(typed: readonly T[], tz: string): M
 type Measured = Pick<DailyHealthRow, "local_date" | "sleeps">;
 /** One evening: the measured sleep with the daily row it came from, if any, and what was typed in for it. `minutes` is the measured figure.
  * `shortest` is the least any record of that night says, spoken for or not: food is never cut while it is short. */
-export type FiledNight<D, T> = { day: D | null; minutes: number | null; kind: string | null; manual: T | null; shortest: number | null };
+export type FiledNight<D, T> = { day: D | null; minutes: number | null; kind: string | null; manual: T | null; shortest: number | null; ring?: DailySleep["ring"] };
 type Slept<D> = DailySleep & { day: D };
 /** The one measured sleep that speaks for a morning. Records that overlap are one sleep: Oura's, else the one on the earlier row, else the longest.
  * Of sleeps hours apart the longest speaks; they are never added up. */
 function speaker<D extends Measured>(all: readonly Slept<D>[]): Slept<D> | null {
   const kept: Slept<D>[] = [];
-  for (const s of [...all].sort((a, b) => Number(b.kind === "oura") - Number(a.kind === "oura") || a.day.local_date.localeCompare(b.day.local_date) || b.minutes - a.minutes))
+  for (const s of [...all].sort((a, b) => Number(b.kind === "oura") - Number(a.kind === "oura") || Number(!!b.ring) - Number(!!a.ring) || a.day.local_date.localeCompare(b.day.local_date) || b.minutes - a.minutes))
     if (!kept.some((k) => overlap(k, s))) kept.push(s);
   return kept.reduce<Slept<D> | null>((held, s) => (!held || s.minutes > held.minutes ? s : held), null);
 }
@@ -107,7 +107,7 @@ export function filedNights<D extends Measured, T extends Typed>(days: readonly 
     // Two dozes apart are what a broken night leaves behind, so all of them are one record of it. Records of the same doze are one doze, at its least.
     const broken = dozes.some((a) => dozes.some((b) => Date.parse(a.end) <= Date.parse(b.start))) ? [runs(dozes, 0).reduce((sum, same) => sum + Math.min(...same.map((s) => s.minutes)), 0)] : [];
     const least = [...broken, ...[...sleeps, ...said.filter((s) => spoken && overlap(s, spoken))].map((s) => s.minutes)];
-    out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual,
+    out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual, ...(slept?.ring ? { ring: slept.ring } : {}),
       shortest: spoken === null ? null : Math.min(slept?.minutes ?? spanMinutes(spoken), ...least) });
   }
   return out;

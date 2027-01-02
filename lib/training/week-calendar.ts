@@ -5,12 +5,12 @@ import { programOver } from "@/lib/training/active-program";
 import type { TodaysWorkout } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { distanceText, kindText } from "@/lib/training/figures";
+import { guideForExercise } from "@/lib/training/imported-guide";
 import { planSlots, plansOn, runSlots, type Plans, type PlanSlot } from "@/lib/training/plan-slots";
 import type { DayGuide } from "@/lib/training/program-library";
-import { progressionHint, repRange } from "@/lib/training/progression";
+import { repRange } from "@/lib/training/progression";
 import type { LiftedExercise, SessionKind } from "@/lib/training/schema";
 import { countSets, exerciseKey } from "@/lib/training/shared";
-import { loadStep } from "@/lib/training/strength-program";
 import type { Trained } from "@/lib/training/trained";
 import { dayStep } from "@/lib/training/week-plan";
 
@@ -54,7 +54,7 @@ function markOf(c: Pick<Calendar, "program">, name: string, kind: SessionKind | 
   if (letter) return days.some((d) => d.name !== name && LETTER.exec(d.name)?.[1] === letter) ? name.charAt(0) + letter : letter;
   return at < 0 ? null : String(at + 1);
 }
-export const askText = (g: DayGuide): string => g.mode === "lift" ? `${g.sets} × ${g.reps.replace("-", "–")}`
+export const askText = (g: DayGuide): string => g.mode === "lift" ? g.targets && !g.targetUnit ? "Targets by exercise" : `${g.sets} × ${g.reps.replace("-", "–")}`
   : g.holdOnly ? `${g.rounds} × ${g.workSeconds} s holds` : g.workSeconds >= 600 ? "Easy enough to talk" : `${g.rounds} rounds, ${g.workSeconds} s on, ${g.restSeconds} s off`;
 
 /** Rest is a word for a day the program covers. Anywhere else there is no plan to rest from. */
@@ -70,7 +70,7 @@ export function dayCard(c: Calendar, date: string): DayCard {
     return { date, state, kind, title: name, mark: markOf(c, name, kind), minutes, sets: null, sessionId: null,
       line: slot && [askText(slot.day.guide), ...(slot.day.kind === "lift" ? [dayStep(c.program!, c.program!.days.find((d) => d.name === slot.day.name)!, slot.week)] : [])].join(". "),
       note: [also.length > 0 && `Also planned: ${also.map((p) => p.name).join(", ")}`, here.length > 0 && `${here.map(nameOf).join(", ")} done`].filter(Boolean).join(". ") || null,
-      moves: slot && kind === "lift" ? slot.day.exercises.map((exercise) => ({ exercise, ...figure(liftPath(c, slot.day.name, exercise).find((x) => x.date === date)) })) : [] };
+      moves: slot && kind === "lift" ? slot.day.exercises.map((exercise) => ({ exercise, ...figure(liftPath(c, slot.day.name, exercise,date).find((x) => x.date === date)) })) : [] };
   }
   const did = here.find((s) => plans[0]?.done === s) ?? here[0] ?? elsewhere;
   if (!did) return { date, state: "rest", kind: null, title: emptyTitle(c, date), mark: null, minutes: null, line: null, note: null, moves: [], sets: null, sessionId: null };
@@ -105,22 +105,18 @@ function lifted(x: LiftedExercise, planned = 0): Pick<WeekLift, "load" | "unit" 
   const each = sets.map((s, i) => (i > 0 && at(s) === at(sets[i - 1]) ? `, ${s.reps}` : `${i > 0 ? " · " : ""}${at(s)} × ${s.reps}`)).join("");
   return { load, unit: load === null ? null : top.unit, reps: sets.map((s) => s.reps!), did: sets.length === 0 ? "Done" : new Set(sets.map(at)).size > 1 ? each : sets.map((s) => s.reps).join(", ") };
 }
-/** The way of one exercise through the program. The next weight is the one the live session will offer; a later week is one step up where the
- *  program goes heavier. Without a weight on record nothing is expected. */
-export function liftPath(c: Pick<Calendar, "program" | "slots" | "trained" | "today" | "knownFrom">, dayName: string, exercise: string): WeekLift[] {
+/** Completed loads are facts. Only a current-day routine cue can supply a new weight. */
+export function liftPath(c: Pick<Calendar, "program" | "slots" | "trained" | "today" | "knownFrom">, dayName: string, exercise: string, onDate?: string): WeekLift[] {
   const key = exerciseKey(exercise), inSession = (s: Trained | null) => s?.lifts?.find((x) => exerciseKey(x.exercise) === key);
-  const last = c.trained.filter((s) => s.kind === "lift" && inSession(s)).at(-1), prior = last && inSession(last);
-  let next = prior ? figure(lifted(prior)) : figure(null), first = true;
-  const same = c.slots.filter((s) => s.day.name === dayName), path = same.map((slot): WeekLift => {
-    const { date, week, day: { guide }, done } = slot, was = inSession(done);
-    const base = { week, date, ask: askText(guide), state: slotState(c, slot), step: null, ...(guide.mode === "lift" ? { plan: guide.reps, goal: { sets: guide.sets, reps: repRange(guide)?.high ?? 1 } }
+  const slotDay = onDate && c.slots.find(slot => slot.date === onDate)?.day;
+  const same = c.slots.filter(s => slotDay ? s.day.weekday === slotDay.weekday : s.day.name === dayName), path = same.map((slot): WeekLift => {
+    const { date, week, day, done } = slot, was = inSession(done);
+    const guide = guideForExercise(day.guide, exercise) ?? day.guide;
+    const individual = guide.mode === "lift" && guide.targets;
+    const base = { week, date, ask: askText(guide), state: slotState(c, slot), step: null, ...(guide.mode === "lift" ? { plan: guide.reps, goal: individual && (!guide.targetUnit || guide.targetUnit === "seconds") ? null : { sets: guide.sets, reps: repRange(guide)?.high ?? 1 } }
       : { plan: `${guide.workSeconds} s`, goal: null }) };
     if (done || date < c.today) return { ...base, ...(was ? lifted(was, base.goal?.sets) : { load: null, unit: null, reps: [], did: done?.lifts ? "Skipped" : null }) };
-    if (first) {
-      const hint = prior && last && progressionHint({ sessionId: last.id, startedAt: last.startedAt, sets: prior.sets }, guide, loadStep(exercise));
-      if (hint?.load && hint.load > 0) next = figure(hint); first = false;
-    } else if (week === 3 && guide.mode === "lift" && c.program?.equipment !== "bodyweight" && next.load !== null && next.unit !== null) next = { load: next.load + loadStep(exercise)[next.unit], unit: next.unit };
-    return { ...base, ...next, reps: [], did: null };
+    return { ...base, ...figure(null), reps: [], did: null };
   });
   return path.map((x, i) => ({ ...x, step: i === 0 ? null : stepText(x, path[i - 1], same[i].day.guide, same[i - 1].day.guide) }));
 }

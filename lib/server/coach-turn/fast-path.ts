@@ -1,4 +1,6 @@
 /** Jev / Plan-sheet fast path: answers eligible chart, suggestion, or single-action turns without Gemini. */
+import { coordinateRoutine, reviewRoutinePlan } from "./routine-actions";
+import { asksToSwap } from "@/lib/coach/quick-swap";
 import { actionsInScope } from "@/lib/coach/scope";
 import { groundActions, type CoachAction } from "@/lib/coach/actions";
 import { hydrateRecipeResults, runDirectBlockTool } from "@/lib/coach/blocks";
@@ -69,7 +71,7 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
     && (localAvoid || structuredPlan || (intentResult && intentReason === "none" && isFastPathEligible(intentResult, question)))) {
     if (intentResult?.intent === "show_chart" && intentResult.args.chart) return chartFastPath(turn, kit, intent, intentResult);
     const mixed = /\b(?:log|logged|ate|eaten|had|track)\b/i.test(question) && /\b(?:find|search|show|suggest|ideas?|recommend|look for)\b/i.test(question);
-    const suggestionArgs = mixed ? null : structuredPlan ?? (intentResult?.intent === "suggest_options" ? intentResult.args : null);
+    const suggestionArgs = mixed || (!req.surface && asksToSwap(question)) ? null : structuredPlan ?? (intentResult?.intent === "suggest_options" ? intentResult.args : null);
     if (suggestionArgs) {
       const validated = validateToolCall("suggest_options", {
         kind: suggestionArgs.kind, count: suggestionArgs.count ?? 3, fitRemaining: suggestionArgs.fitRemaining,
@@ -80,7 +82,10 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
     }
     const candidate = req.surface === "recipes" ? null : localAvoid
       ? { kind: "add_to_avoid" as const, name: localAvoid } : intentResult ? fastPathAction(intentResult, today, kit.blocks.today, question) : null;
-    const input = candidate && actionsInScope([candidate], req.scope).length === 1 ? candidate : null;
+    const scoped = candidate && actionsInScope([candidate], req.scope).length === 1 ? candidate : null;
+    const fastNotices: string[] = [];
+    const coordinated = scoped ? coordinateRoutine([scoped], question, fastNotices) : [];
+    const input = coordinated.length === 1 && !fastNotices.length ? coordinated[0] : null;
     if (input && (intentResult || localAvoid)) {
       const actionIntent = localAvoid ? "add_to_avoid" : intentResult!.intent, started = Date.now();
       try {
@@ -94,11 +99,13 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
         });
         preGroundMs = Date.now() - started;
         if (policy?.actions.length === 1 && !policy.recipeRefusals.length) {
+          const actions = reviewRoutinePlan(policy.actions, req.routineSharing);
+          const words = actions[0].reviewWithRoutine ? "Review the proposed change." : fastPathReply(actions[0], kit.blocks.today);
           return fastOutcome({
-            content: waitingText([fastPathReply(policy.actions[0], kit.blocks.today), ...policy.logNotices].join(" "), policy.actions), messages: "plain",
+            content: waitingText([words, ...policy.logNotices].join(" "), actions), messages: "plain",
             provenance: localAvoid ? BY_APP : JEV_INTENT, intent: actionIntent,
             bodyIntent: actionIntent === "show_chart" ? undefined : actionIntent,
-            intentMs, groundMs: preGroundMs, calls: [], toolsUsed: [], actions: policy.actions, fastPath: true, ok: true, reason: "none", recordIntent,
+            intentMs, groundMs: preGroundMs, calls: [], toolsUsed: [], actions, fastPath: true, ok: true, reason: "none", recordIntent,
           });
         }
       } catch (error) { preGroundMs = Date.now() - started; logErr("coach action fast-path grounding failed", error); }

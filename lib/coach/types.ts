@@ -35,7 +35,10 @@ export type CoachScope = z.infer<typeof coachScopeSchema>;
 export const threadKindFor = (surface: CoachSurface | undefined, scope?: CoachScope): "plan" | "chat" =>
   surface || scope?.kind === "component" ? "plan" : "chat";
 
+const routineSharing=z.strictObject({training:z.boolean().optional(),medicines:z.boolean().optional(),supplements:z.boolean().optional(),findings:z.boolean().optional()});
+export type RoutineSharing=z.infer<typeof routineSharing>;
 export type CoachTurnRequest = {
+  routineSharing?: RoutineSharing;
   threadId: string | null; messageId: string; text: string;
   now?: string; tz?: string; planningSlot?: MealSlotId; planSlot?: MealSlotId;
   surface?: CoachSurface; scope?: CoachScope; planSource?: PlanSource; planSkipped?: string[];
@@ -81,7 +84,7 @@ export const coachTurnRequestSchema: z.ZodType<CoachTurnRequest> = z.object({
   recentEntries: z.array(z.object({ entryId: z.uuid(), what: z.string().min(1).max(120) })).max(20).optional(),
   // What only the phone has is an extra: a malformed copy is dropped and never costs the person their question.
   shownDay: shownDaySchema.optional().catch(undefined), trainingPlan: trainingPlanSchema.optional().catch(undefined),
-  attachment: coachAttachmentSchema.optional(), scope: coachScopeSchema.optional(), showsMemory: z.boolean().optional(), confirmsLogs: z.boolean().optional(),
+  attachment: coachAttachmentSchema.optional(), scope: coachScopeSchema.optional(), showsMemory: z.boolean().optional(), routineSharing:routineSharing.optional(), confirmsLogs: z.boolean().optional(),
 }).superRefine((value, ctx) => {
   const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
   if (value.scope && (value.surface || value.planningSlot || value.planSlot)) {

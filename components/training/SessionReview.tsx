@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { flushSync } from "react-dom";
 import AutoHeight from "@/components/ui/AutoHeight";
 import Button from "@/components/ui/Button";
@@ -225,6 +226,12 @@ function NextTime({ store, session, synced }: { store: TrainingStore; session: T
     if (synced && navigator.onLine !== false) focusAfter(document.activeElement ?? document.body, button.current);
   };
   const busy = shown !== null && answer === null;
+  const guide = guideOf(h, session)?.week;
+  if (guide?.mode === "lift" && guide.targets) {
+    return <Link href="/routine#training" className="tap inline-flex min-h-11 items-center font-semibold text-link">
+      Check your routine before the next lift
+    </Link>;
+  }
   return (
     <section aria-label="Next time" className="border-t border-hairline pt-3"><AutoHeight><Stack>
       <div><Button ref={button} variant="secondary" {...(busy ? BUSY : {})}

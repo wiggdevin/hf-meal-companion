@@ -242,3 +242,35 @@ html[data-look] .jados .roundActions button { height: auto; border: none }
   .jados .kit .macroRing b { font-size: 18px } .jados .kit .tiles { gap: 3px } .jados .kit .tiles>div { padding-inline: 4px }
 }
 @media (max-width: 375px) { .jados .coach .tasks .chips { display: none } }
+
+/* The first decision on Today fits above the dock, including large text. */
+main:has(.today-surface) { padding-top: max(16px, var(--safe-top)) }
+.today-surface .todayScroll .jados-title :is(h1,p) { color: inherit }
+.today-surface .todayScroll .jados-title p { opacity: .76 }
+.jados .kit .todayScroll .guide-ask {
+  width: 100%; display: flex; justify-content: flex-start; text-align: left; padding: 18px 16px; gap: 14px;
+  border-radius: var(--card-radius-md); background: linear-gradient(112deg,var(--jados-glow),transparent 85%),var(--jados-panel);
+  border: 1px solid var(--jados-glow); color: inherit;
+}
+.guide-ask span:nth-child(2) { flex: 1; min-width: 0 }
+.guide-ask b { display: block; font-size: 20px; letter-spacing: -.04em }
+.guide-ask small { display: block; margin-top: 3px; font-size: 14px; line-height: 1.35; opacity: .85 }
+.guide-ask svg:last-child { color: var(--hot) }
+.jados .kit .todayScroll .nextMeal { padding: 10px 4px 2px; gap: 16px }
+.jados .kit .todayScroll .nextMeal>div { flex-direction: column; gap: 5px }
+.jados .kit .todayScroll .nextMeal b { font-size: 21px; line-height: 1.1; white-space: normal; margin: 0; overflow-wrap: anywhere }
+.jados .kit .todayScroll .balance { position: static; transform: none; text-align: right; flex: none; max-width: 38% }
+.jados .kit .todayScroll .balance div { font-size: 22px; font-weight: 650 }
+.jados .kit .todayScroll .roundActions { padding-block: 0 }
+.jados .kit .todayScroll .roundActions button {
+  flex: 1; width: auto; flex-direction: row; font-size: 15px; border-radius: 16px;
+  border: 1px solid var(--color-hairline); background: var(--jados-panel);
+}
+.jados .kit .todayScroll .roundActions span { width: 28px; height: 36px; background: none; border: 0; box-shadow: none }
+.jados .kit .guide-links { display: flex; justify-content: space-around; flex-wrap: wrap; font-size: 14px; font-weight: 600 }
+.jados .todayScroll > header .pill { padding: 0; border-radius: 50%; aspect-ratio: 1; align-items: center; justify-content: center }
+.jados .todayScroll > header .pill-in { width: 40px; height: 40px }
+.jados .kit .todayScroll .guide-links a { padding: 12px 6px; min-height: 44px; text-decoration: none }
+.jados .kit .todayScroll .guide-win { display: block; background: var(--jados-panel); padding: 14px; border-radius: 18px; line-height: 1.4 }
+.jados .kit .todayScroll .guide-win small { display: block; margin-top: 4px; color: var(--hot) }
+.jados .todayScroll .score[hidden] { display: none }

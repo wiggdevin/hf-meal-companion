@@ -1,5 +1,6 @@
 "use client";
 import { MessagesSquare, SquarePen, X } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import CompanionFace, { StateName } from "@/components/dash/DashFace";
 import type { Expression } from "@/components/dash/companions";
@@ -45,6 +46,10 @@ export default function CoachHeader({
           <X size={20} strokeWidth={1.9} aria-hidden="true" /></button>
       </div>
     </div>
+    <nav aria-label="Coach tools" className="flex flex-wrap items-center gap-x-4">
+      <Link className="tap inline-flex min-h-11 items-center text-caption font-semibold underline underline-offset-2" href="/settings#coach-memory" onClick={() => { if (pathname !== "/coach") onClose(); }}>What Coach knows</Link>
+      <Link className="tap inline-flex min-h-11 items-center text-caption font-medium text-muted underline underline-offset-2" href="/routine#ask" onClick={() => { if (pathname !== "/coach") onClose(); }}>On-device routine helper</Link>
+    </nav>
     {source && <div className="coach-source-row"><div className="glass-pill coach-source-pill" data-coach-source-chip="true">
       <span className="coach-source-pill-text">Viewing · {source}</span>
       {onRemoveSource && <button type="button" className="coach-source-remove" aria-label="Remove source" onClick={onRemoveSource}>

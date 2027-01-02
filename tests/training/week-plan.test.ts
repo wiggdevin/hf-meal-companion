@@ -53,12 +53,12 @@ describe("the weeks of a program", () => {
   it("says what is new in each week in a few words", () => {
     const steps = (id: (typeof PROGRAM_LIBRARY)[number]["id"], equipment?: "bodyweight" | "gym") =>
       weekSteps(buildProgramFromTemplate(id, { today: START, equipment })).map((s) => s.title);
-    expect(steps("strength-foundation")).toEqual(["Learn the moves", "2 more reps", "Go heavier", "2 more reps"]);
+    expect(steps("strength-foundation")).toEqual(["Learn the moves", "2 more reps", "Review the load", "2 more reps"]);
     expect(steps("strength-foundation", "bodyweight")).toEqual(["Learn the moves", "2 more reps", "One more set", "2 more reps"]);
     expect(steps("strength-foundation", "gym")).toEqual(steps("strength-foundation"));
     expect(steps("express-25")).toEqual(["Find your pace", "5 s longer", "One more round", "5 s longer"]);
     expect(steps("mobility-recovery")).toEqual(["Find your range", "Hold 5 s longer", "Hold 5 s longer", "Hold 5 s longer"]);
-    expect(weekSteps(buildProgramFromTemplate("hybrid-run-lift", { today: START }))[2].detail).toBe("3 sets of 6–8 reps, one step up in weight. Runs are 5 min longer.");
+    expect(weekSteps(buildProgramFromTemplate("hybrid-run-lift", { today: START }))[2].detail).toBe("3 sets of 6–8 reps, check your last two lifts before adding weight. Runs are 5 min longer.");
   });
   it("never asks for less than the week before, in any program that can be built", () => {
     for (const t of PROGRAM_LIBRARY) for (const equipment of t.equipment) for (const level of ["new", "some", "regular"] as const) for (const lengthMinutes of [25, 35, 45] as const) {

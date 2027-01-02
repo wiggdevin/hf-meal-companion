@@ -70,8 +70,10 @@ describe("onboarding gates", () => {
       return renderToStaticMarkup(createElement(OnboardingPage));
     };
     const unset = await renderPage(undefined);
-    expect([unset.includes("onboarding-form"), unset.includes("onboarding-v2")]).toEqual([true, false]);
-    for (const v of ["0", "true", "garbage", ""]) expect(await renderPage(v)).toContain("onboarding-form");
+    expect([unset.includes("onboarding-v2"), unset.includes("onboarding-form")]).toEqual([true, false]);
+    const blank = await renderPage("");
+    expect([blank.includes("onboarding-v2"), blank.includes("onboarding-form")]).toEqual([true, false]);
+    for (const v of ["0", "true", "garbage"]) expect(await renderPage(v)).toContain("onboarding-form");
     const on = await renderPage("1");
     expect([on.includes("onboarding-v2"), on.includes("onboarding-form")]).toEqual([true, false]);
 

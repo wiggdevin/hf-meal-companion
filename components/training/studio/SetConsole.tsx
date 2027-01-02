@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState, type Ref } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
@@ -41,13 +41,31 @@ function Stepper({ moreRef, label, unit, value, error, step, max, less, more, mo
     {error && <span id={`${id}-error`} role="alert" className="text-tiny text-alert">{error}</span>}</div>;
 }
 /** The next set, built for a sweaty thumb: two steppers and one large button. Everything rarer waits in the row below. */
-export default function SetConsole({ ref, draft, number, rest, past, saving, onChange, onAdd, onRest }: {
-  ref: Ref<HTMLDivElement>; draft: SetDraft; number: number; rest: number; past: boolean; saving: boolean;
-  onChange: (n: SetDraft) => void; onAdd: (done: boolean, tapped: number) => void; onRest: (s: number) => void;
+export default function SetConsole({ ref, draft, hold, extra, number, rest, past, saving, onChange, onAdd, onStale, onRest }: {
+  ref: Ref<HTMLDivElement>; draft: SetDraft; hold?: boolean; extra?: boolean; number: number; rest: number; past: boolean; saving: boolean;
+  onChange: (n: SetDraft) => void; onAdd: (done: boolean, tapped: number) => void; onRest: (s: number) => void; onStale: () => void;
 }) {
   const id = useId();
   const { errors, valid } = checkDraft(draft);
   const name = [`set ${number}`, sideText(draft.side)].filter(Boolean).join(", ");
+  // A redraw between press and release must never retarget the tap to a different set.
+  const target = JSON.stringify([draft.exercise, draft.side, number]);
+  const pressed = useRef<{ target: string; pointer: boolean } | null>(null);
+  const cancel = () => { pressed.current = null; };
+  const press = {
+    onPointerDown: () => { pressed.current = { target, pointer: true }; },
+    onPointerCancel: cancel, onBlur: cancel,
+    onKeyDown: (event: KeyboardEvent) => {
+      if (!event.repeat && (event.key === " " || event.key === "Enter")) pressed.current = { target, pointer: false };
+    },
+  };
+  const commit = (done: boolean, event: MouseEvent) => {
+    const shown = pressed.current;
+    cancel();
+    // A zero-detail activation (keyboard or assistive tech) is independent of an abandoned pointer press.
+    if (shown && shown.pointer === (event.detail > 0) && shown.target !== target) return onStale();
+    onAdd(done, event.timeStamp);
+  };
   const busy = saving ? BUSY : {};
   // Bodyweight alone has no weight to enter. Once a weight is asked for its field stays, also while it is being cleared.
   const [added, setAdded] = useState(""); const more = useRef<HTMLButtonElement>(null);
@@ -59,19 +77,19 @@ export default function SetConsole({ ref, draft, number, rest, past, saving, onC
           const pressed = e.currentTarget; flushSync(() => setAdded(draft.exercise)); focusAfter(pressed, more.current); }}>Add weight</Button></div>
         : <Stepper moreRef={more} label={LOAD_LABEL[draft.kind]} unit={draft.unit} value={draft.load} error={errors.load} step={loadStep(draft.exercise)[draft.unit]} max={MAX_LOAD}
           less="Less weight" more="More weight" mode="decimal" onChange={(load) => { setAdded(draft.exercise); onChange({ ...draft, load }); }} />}
-      <Stepper label="Reps" value={draft.reps} error={errors.reps} step={1} max={MAX_REPS}
-        less="Fewer reps" more="More reps" mode="numeric" onChange={(reps) => onChange({ ...draft, reps })} /></div>
-    <Button variant={past ? "secondary" : "primary"} size="lg" block disabled={!valid} {...busy}
-      onClick={(e) => onAdd(true, e.timeStamp)}>{`Complete ${name}`}</Button>
+      {hold && !draft.reps ? <span className="self-center text-caption text-muted">Complete the set after the hold. No reps needed.</span> : <Stepper label="Reps" value={draft.reps} error={errors.reps} step={1} max={MAX_REPS}
+        less="Fewer reps" more="More reps" mode="numeric" onChange={(reps) => onChange({ ...draft, reps })} />}</div>
+    <Button {...press} variant={past ? "secondary" : "primary"} size="lg" block disabled={!valid} {...busy}
+      onClick={(e) => commit(true, e)}>{`Complete ${name}`}</Button>
     <div className="flex items-center gap-2">
       {!bare && <div className="pill-in flex w-28 shrink-0 gap-1 p-1" role="group" aria-label="Unit">{(["kg", "lb"] as const).map((u) => (
         <Chip key={u} selected={draft.unit === u} onClick={() => onChange({ ...draft, unit: u })}>{u}</Chip>))}</div>}
-      <Button variant="tertiary" className="flex-1" disabled={!valid} {...busy} onClick={(e) => onAdd(false, e.timeStamp)}>Add for later</Button></div>
+      <Button {...press} variant="tertiary" className="flex-1" disabled={!valid} {...busy} onClick={(e) => commit(false, e)}>Add for later</Button></div>
     {errors.rpe && <AlertLine text={`Effort: ${errors.rpe}`} />}
     <Disclosure variant="row" size="sm" title="Bodyweight, sides and rest" divider>
       <div className="flex flex-col gap-3 pb-2"><SetKind draft={draft} onChange={onChange} />
-        <ChipGroup label={draft.side && isOneSided(draft.exercise) ? "Rest after both sides" : "Rest after each set"}>{RESTS.map((s) => (
-          <Chip key={s} selected={rest === s} onClick={() => onRest(s)}>{s === 0 ? "Off" : clockText(s)}</Chip>))}</ChipGroup>
+        {extra ? <p className="m-0 text-caption">Rest between sets · {rest} seconds</p> : <ChipGroup label={draft.side && isOneSided(draft.exercise) ? "Rest after both sides" : "Rest after each set"}>{RESTS.map((s) => (
+          <Chip key={s} selected={rest === s} onClick={() => onRest(s)}>{s === 0 ? "Off" : clockText(s)}</Chip>))}</ChipGroup>}
         <Field id={`${id}-rpe`} label="Effort, 1 to 10 (optional)" inputMode="decimal" autoComplete="off"
           hint="Or answer how many more you could have done while you rest." value={draft.rpe}
           onChange={(e) => onChange({ ...draft, rpe: e.target.value })} /></div>
