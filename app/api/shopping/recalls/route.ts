@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { readBoughtRows, readOwnFoodReports, readPantryRows, readRecallAlerts } from "@/lib/server/recall-alerts";
+import { onList } from "@/lib/server/shared-list";
 import type { RecallRowInput } from "@/lib/shopping/recall-alerts";
 import { getPeriod } from "@/lib/shopping/repository";
 import { HttpError, enforceRateLimit, requireRecipeUser, noStoreRoute } from "@/app/api/shopping/_route";
@@ -17,7 +18,7 @@ export const GET = (req: Request) => noStoreRoute(async () => {
   const rows: RecallRowInput[] = [];
   let periodId: string | null = null;
   if (parsed.data.periodId) {
-    const { period, lines, readComplete } = await getPeriod(client, userId, parsed.data.periodId);
+    const listId = parsed.data.periodId, { period, lines, readComplete } = await onList({ client, userId }, listId, (at) => getPeriod(at.client, at.ownerId, listId));
     if (!readComplete) throw new HttpError(503, "recalls_unavailable", "Recall reports could not be read.");
     periodId = period.id;
     // A line counts by its food record. A food that the person typed or renamed has none, so no report is matched to it.

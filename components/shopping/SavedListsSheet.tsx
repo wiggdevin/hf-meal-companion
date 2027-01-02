@@ -10,7 +10,7 @@ import Notice from "@/components/ui/Notice";
 import { compactRange, cycleOrder, listName, newListDates, newListProblem, type NewListSpan } from "@/lib/shopping/saved-lists";
 import type { ShoppingPeriod } from "@/lib/shopping/types";
 
-type ListRow = Pick<ShoppingPeriod, "id" | "title" | "startDate" | "endDate" | "updatedAt">;
+type ListRow = Pick<ShoppingPeriod, "id" | "title" | "startDate" | "endDate" | "updatedAt" | "shared">;
 const SPANS: { value: NewListSpan; label: string }[] = [
   { value: "this_week", label: "This week" }, { value: "next_week", label: "Next week" }, { value: "custom", label: "Custom" },
 ];
@@ -72,12 +72,12 @@ export default function SavedListsSheet({ periods, currentId, today, onClose, on
             <button type="button" onClick={() => { onOpen(row.id); onClose(); }} aria-current={open ? "true" : undefined}
               className="tap flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl px-1 text-left">
               <span className="flex min-w-0 flex-1 flex-col"><span className="truncate text-body font-medium text-charcoal">{name}</span>
-                <span className="truncate text-tiny text-muted">{compactRange(row.startDate, row.endDate)}</span></span>
+                <span className="truncate text-tiny text-muted">{compactRange(row.startDate, row.endDate)}{row.shared && (row.shared === "aside" ? " · Only yours" : " · Shared")}</span></span>
               {open && <Check size={18} aria-label="Open now" className="shrink-0 text-charcoal" />}</button>
-            <Button variant="quiet" shape="circle" aria-label={`Rename ${name}`} onClick={() => setRenaming({ id: row.id, title: row.title ?? "" })}>
+            {row.shared !== "theirs" && <><Button variant="quiet" shape="circle" aria-label={`Rename ${name}`} onClick={() => setRenaming({ id: row.id, title: row.title ?? "" })}>
               <Pencil size={16} aria-hidden="true" /></Button>
             <Button variant="quiet" shape="circle" aria-label={`Delete ${name}`} onClick={() => setConfirming(row)}>
-              <Trash2 size={16} aria-hidden="true" /></Button></>}</li>;
+              <Trash2 size={16} aria-hidden="true" /></Button></>}</>}</li>;
       })}</ul>}
     </div>
   </Sheet>;

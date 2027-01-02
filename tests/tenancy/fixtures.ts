@@ -1,5 +1,5 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
-import { adminClient } from "../helpers/supabase";
+import { adminClient, ensureUser } from "../helpers/supabase";
 import { seedPilotCatalog } from "@/lib/server/recipe-catalog-seed";
 
 export type Row = Record<string, unknown>;
@@ -90,6 +90,11 @@ const DEFS: Record<string, Def> = {
     await ins("households", { id: household_id, organizer_id: o });
     return mk(t, { household_id, user_id: o }, {}, { joined_at: TS41 }, { user_id: o });
   }),
+  // A guest of the other one of the two test accounts.
+  shopping_list_people: raw(async (t, o) => {
+    const [a, b] = await Promise.all([ensureUser("a"), ensureUser("b")]);
+    return mk(t, { user_id: o }, { owner_id: o === a.id ? b.id : a.id }, { joined_at: TS41 });
+  }),
   calendar_connections: own({ oauth: "sealed" }, { lost_at: TS }),
   calendar_feeds: key(() => ({}), () => ({ token_hash: hex() }), { show_names: true }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
@@ -107,6 +112,7 @@ const DEFS: Record<string, Def> = {
     entity_id: uid(), source_check: "none", applied: {} }), { source_check: "match" }),
   support_cases: raw(async (t, o) => mk(t, { feedback_id: await par("feedback", o) },
     { category: "billing", status: "open", priority: "normal" }, { priority: "urgent" })),
+  support_message_log: raw(async (t, o) => mk(t, { feedback_id: await par("feedback", o) }, { actor: uid(), action: "read" }, { action: "closed" })),
   support_replies: raw(async (t, o) => mk(t, { operation_key: uid() }, { case_id: await caseOf(o), case_revision: 1,
     template: "tenancy.v1", state: "sent", lease_until: TS }, { error_code: "touched" })),
   taste_chip_receipts: id((o) => tasteRow(o), { added_dislikes: [] }),

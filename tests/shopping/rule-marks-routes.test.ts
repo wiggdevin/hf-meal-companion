@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   putPantry: vi.fn(), preview: vi.fn(), accept: vi.fn(), getPeriod: vi.fn(), stubPeriod: false,
   admin: { from: vi.fn(), rpc: vi.fn() },
 }));
+vi.mock("@/lib/server/list-people", () => ({ listRole: async () => ({ host: null, sharedSince: null }) }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => mocks.admin }));
 vi.mock("@/lib/server/ratelimit", () => ({ enforceRateLimit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/server/recipe-plan", () => ({

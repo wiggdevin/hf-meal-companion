@@ -1,6 +1,7 @@
 import "server-only";
-// The wall between support messages and the operations API. This is the only place that turns cases into something that
-// leaves the server. It reads the named columns of `support_cases` and never `feedback`, so no words, account or screen can pass.
+// The wall between support messages and the operations API. This is the only place that turns cases into something for
+// that API. It reads the named columns of `support_cases` and never `feedback`, so no words, account or screen can pass.
+// The words are for the named reviewers only (./inbox).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import type { CaseCategory, CasePriority } from "@/lib/server/support/classify";
@@ -26,6 +27,7 @@ type CaseRow = { id: string; revision: number; category: CaseCategory; status: C
 const hexOf = (id: string): string => id.replaceAll("-", "");
 const uuidOf = (hex: string): string => hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 
+export const caseRefOf = (id: string): string => `case_${hexOf(id)}`;
 /** The `support_cases.id` behind a public reference, or null when it is not one. */
 export function caseIdOf(ref: string): string | null {
   const hex = REF.exec(ref)?.[1];
@@ -40,7 +42,7 @@ export function templatesFor(row: { category: CaseCategory; status: CaseStatus; 
 
 /** Field by field on purpose: a column added to the table later does not leave by itself. */
 const summaryOf = (row: CaseRow, templates: CaseTemplates): CaseSummary => ({
-  ref: `case_${hexOf(row.id)}`, revision: row.revision, category: row.category, status: row.status, priority: row.priority,
+  ref: caseRefOf(row.id), revision: row.revision, category: row.category, status: row.status, priority: row.priority,
   allowedTemplates: templatesFor(row, templates),
 });
 

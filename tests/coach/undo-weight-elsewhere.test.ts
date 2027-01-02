@@ -135,6 +135,17 @@ beforeEach(async () => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("Undo of a weight on another phone", () => {
+  it("gives the targets from before an own one the weight that was logged since", async () => {
+    const target = { kind: "set_targets", actionId: `t${++n}`, flagged: [], dayType: "both", kcal: 2100 } as unknown as CoachAction;
+    const done = await applyCoachAction(target, { ...ctx, rules: STAMP, tz: "UTC", confirmed: true }); if (done.status !== "applied") throw new Error("not applied"); made.set(target.actionId, { on: "a", token: done.token });
+    await vi.waitFor(() => expect(kept).toHaveLength(1)); typed.set(TODAY, 60); await undo(target.actionId);
+    expect([inForce(), revisions.at(-1)!.source, loadStore().settings.activeTargetProfile!.id]).toEqual([60, "derived", revisions.at(-1)!.id]);
+  });
+  it("on its own phone, leaves an own target alone that this phone did not read yet", async () => {
+    const card = await weigh(60), { id: _i, revision: _r, ...last } = revisions.at(-1)!; void _i; void _r;
+    const own = add({ ...last, source: "manual", pins: { ...last.pins, trainingKcal: 2300 }, training: { ...last.training, kcal: 2300 } });
+    await expect(undo(card)).rejects.toThrow("Your targets were left as they are now"); expect([typed.has(TODAY), revisions.at(-1)!.id]).toEqual([false, own.id]);
+  });
   it("takes the weight away, and puts the targets from before it back", async () => {
     const card = await weigh(60); expect([typed.get(TODAY), inForce()]).toEqual([60, 60]);
     await on("b"); let told = 0; window.addEventListener(BODY_CHANGED_EVENT, () => { told += 1; }, { once: true }); await undo(card);
