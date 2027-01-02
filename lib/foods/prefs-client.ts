@@ -8,11 +8,12 @@ import { normalizeFoodName } from "@/lib/foods/normalize";
 import {FOOD_PREF_REFS_KEY, forgetUnsavedPrefRefs, MEMBERSHIP_CACHE_PREFIX, readStoredPrefRefs, writeStoredPrefRefs,
 } from "@/lib/foods/pref-ref-store";
 import { isMissingPerUnitColumn, withoutPerUnit } from "@/lib/foods/per-unit-columns";
+import { isSameFood } from "@/lib/foods/same-food";
 import { uuidV5 } from "@/lib/foods/uuid5";
 import { accountFetch, accountHandle, assertCurrent, currentAccountOrNull, isCurrent, onAccountGone, rethrowAccountChanged,
   type AccountHandle } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
-import { loadStore, saveStoreFor } from "@/lib/store";
+import { foodsFromSyncRows, loadStore, saveStoreFor } from "@/lib/store";
 import { browserClient } from "@/lib/supabase/client";
 import {abortQuietly, allOps, META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, forgetMealSnapshot, getRow, openAccountDb, outboxRow, putRow,
 } from "@/lib/sync/idb";
@@ -28,7 +29,6 @@ const LEGACY_FOOD_NAMESPACE = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
 const ROW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A food pulled from the account carries its row's id; a food made on this phone has a name as its id. */
 const rowIdOf = (food: Pick<Food, "id">): string | undefined => (ROW_ID.test(food.id) ? food.id : undefined);
-const OWN_FOOD_KINDS = ["custom", "label_scan"] as const;
 const EATS_WARM_DEBOUNCE_MS = 2_000;
 const NOTE_LIMIT_ERR = "Keep food notes under 2,000 characters.";
 export const FOOD_MEMBERSHIP_SAVE_MESSAGE = "Could not save — try again";
@@ -107,7 +107,7 @@ const isLocalNewerOrBusy = (h: AccountHandle, nameNorm: string, mark: number) =>
   return (prefsState.localWrites.get(ck) ?? 0) > mark || (prefsState.activeCalls.get(`${h.epoch}:${ck}`) ?? 0) > 0;
 };
 const foodNoteError = (error: unknown) => new Error(typeof error === "object" && error !== null && "code" in error && error.code === "40001"
-    ? "This note changed on another device. Reload and try again." : "Could not save this note. Check your connection and try again.");
+    ? "This note changed on another device. Reload and try again." : "Could not save this note. Check your connection and try again.", { cause: error });
 const trimOrNull = (s: string | null | undefined) => s?.trim() || null;
 const USER_FOOD_COLS = "id,catalog_food_id,rev";
 const normStatus = (food: Food) => (food.status === "neutral" ? null : food.status);
@@ -444,12 +444,23 @@ export function per100gFor(food: Food): Record<string, number> {
   return grams === null ? {} : omitUnmeasured(food, perUnitTo100g(food.perUnit, grams, food.kcalPerUnit));
 }
 export const legacyFoodRowId = (userId: string, foodId: string) => uuidV5(LEGACY_FOOD_NAMESPACE, `legacy-food:${userId}:${foodId}`);
-const findUserFoodRow = (h: AccountHandle, supabase: SupabaseClient, food: Food, userFoodId = rowIdOf(food)) =>
-  withAccount(h, (owner) => userFoodId
-    ? supabase.from("user_foods").select(USER_FOOD_COLS).eq("id", userFoodId).eq("user_id", owner).is("deleted_at", null).maybeSingle()
-    : supabase.from("user_foods").select(USER_FOOD_COLS).eq("user_id", owner).eq("name", food.name)
-      .in("kind", OWN_FOOD_KINDS).is("deleted_at", null).order("catalog_food_id", { ascending: false, nullsFirst: false })
-      .order("created_at", { ascending: true }).limit(1).maybeSingle());
+/** A food made on this phone has no row id yet. Its name only narrows the search: the saved row has to be the same food.
+ * The row is read without its name, because a starter's name hides numbers that are kept for another unit. */
+const isRowOf = (row: Record<string, unknown>, food: Food) => Object.values(foodsFromSyncRows([{ ...row, name: "" }], []))
+  .some((saved) => isSameFood({ ...saved, name: String(row.name) }, food));
+async function findUserFoodRow(h: AccountHandle, supabase: SupabaseClient, food: Food, userFoodId = rowIdOf(food),
+): Promise<{ data: UserFoodRow | null; error: unknown }> {
+  if (userFoodId) {
+    return withAccount(h, (owner) => supabase.from("user_foods").select(USER_FOOD_COLS).eq("id", userFoodId).eq("user_id", owner)
+      .is("deleted_at", null).maybeSingle());
+  }
+  // A starter is one food of the app itself, also when an older version stored other numbers for it.
+  const starterRow = food.id.startsWith("starter:") ? await legacyFoodRowId(h.userId, food.id) : null;
+  const named = await withAccount(h, (owner) => supabase.from("user_foods").select("*").eq("user_id", owner).eq("name", food.name)
+    .is("deleted_at", null).order("created_at", { ascending: true }));
+  const rows = (named.data ?? []) as (UserFoodRow & Record<string, unknown>)[];
+  return { data: rows.find((row) => row.id === starterRow || isRowOf(row, food)) ?? null, error: named.error };
+}
 async function foodRefFor(
   h: AccountHandle, supabase: SupabaseClient, kind: "user" | "catalog", catalogFoodId: number | null, userFoodId: string | null) {
   const { data, error } = await withAccount(h, (owner) => supabase.rpc("get_or_create_food_ref", {
@@ -461,14 +472,24 @@ async function userFoodRowFor(h: AccountHandle, supabase: SupabaseClient, food: 
   if (found.error) return null;
   if (found.data) return found.data as UserFoodRow;
   if (!userFoodId && rowIdOf(food)) return null; // Deleted elsewhere or not sent yet; another food of this name is not it.
-  const row: Record<string, unknown> = {id: userFoodId ?? await legacyFoodRowId(h.userId, food.id), user_id: h.userId, name: food.name,
-    kind: "custom", per_100g: per100gFor(food), allergen_tags: [],
+  const row: Record<string, unknown> = {name: food.name, kind: "custom", per_100g: per100gFor(food), allergen_tags: [],
     ...(accountUnitGrams(food) === null ? { unit: food.unit, per_unit: accountPerUnit(food) ?? null } : {}),};
-  const insert = (values: Record<string, unknown>) => withAccount(h, (owner) =>
-    supabase.from("user_foods").upsert({ ...values, user_id: owner }, { onConflict: "id" }).select(USER_FOOD_COLS).maybeSingle());
-  let inserted = await insert(row);
-  if (inserted.error && isMissingPerUnitColumn(inserted.error) && "unit" in row) inserted = await insert(withoutPerUnit(row));
-  return inserted.error || !inserted.data ? null : inserted.data as UserFoodRow;
+  const put = (values: Record<string, unknown>) => withAccount(h, (owner) => supabase.from("user_foods")
+    .upsert({ ...values, user_id: owner }, { onConflict: "id", ignoreDuplicates: !userFoodId }).select(USER_FOOD_COLS).maybeSingle());
+  const insert = async (id: string) => {
+    const inserted = await put({ id, ...row });
+    return inserted.error && isMissingPerUnitColumn(inserted.error) && "unit" in row ? put({ id, ...withoutPerUnit(row) }) : inserted;
+  };
+  if (userFoodId) return (await insert(userFoodId)).data as UserFoodRow | null;
+  // A food that was removed or got other numbers keeps its id: this one takes the next id and never writes over it.
+  for (const key of [food.id, `${food.id}+`, `${food.id}++`]) {
+    const id = await legacyFoodRowId(h.userId, key), inserted = await insert(id);
+    if (inserted.error || inserted.data) return inserted.error ? null : inserted.data as UserFoodRow;
+    const held = await withAccount(h, (owner) => supabase.from("user_foods").select("*").eq("id", id).eq("user_id", owner).maybeSingle());
+    if (held.error) return null;
+    if (held.data && isRowOf(held.data, food)) return held.data as UserFoodRow;
+  }
+  return null;
 }
 async function resolveRefs(h: AccountHandle, supabase: SupabaseClient, food: Food, userFoodId?: string): Promise<ResolvedRefs | null> {
   const row = await userFoodRowFor(h, supabase, food, userFoodId);

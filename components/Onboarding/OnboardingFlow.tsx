@@ -14,6 +14,7 @@ import { AdultOnlyError, paceAllowed, safetyConditionEntries } from "@/lib/profi
 import { TargetSaveRefusedError } from "@/lib/targets/client";
 import { todayIso } from "@/lib/settings/date";
 import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING, planWeighInKg, starterRules } from "@/lib/profile/onboarding-client";
+import { partialSettingsFromManualState } from "@/lib/onboarding/prefill";
 import { classifyDietaryPreferences, createPreferenceClassifier, type PreferenceClassifier, type PrefsResponse } from "@/lib/profile/prefs-client";
 import type { DietaryTextOffer } from "@/components/ui/DietaryTextHint";
 import { parseCookingEffort, type CookingEffort } from "@/lib/sync/user-settings";
@@ -96,9 +97,9 @@ const isAdultOnly = (error: unknown) =>
   error instanceof AdultOnlyError || (error instanceof TargetSaveRefusedError && error.code === "adult_only");
 
 export default function OnboardingFlow({
-  initial = 0, returnTo = "/", initialSettings, onFinished, onClose, deviceCapability, offerDevice = true,
+  initial = 0, returnTo = "/", initialSettings, onDraftChange, onFinished, onClose, deviceCapability, offerDevice = true,
 }: {
-  initial?: number; returnTo?: string; initialSettings?: Settings;
+  initial?: number; returnTo?: string; initialSettings?: Settings; onDraftChange?: (partial: Partial<Settings>) => void;
   onFinished?: () => void; onClose?: () => void; deviceCapability?: DeviceCapability; offerDevice?: boolean;
 }) {
   const [reduceMotion, present] = [useReducedMotion(), useIsPresent()];
@@ -187,6 +188,9 @@ export default function OnboardingFlow({
   useEffect(() => {
     if (draftHandle.current && state && (edited || restored || state.step > 0)) writeLegacyDraft(draftHandle.current, state);
   }, [state, edited, restored]);
+  useEffect(() => {
+    if (state && onDraftChange) onDraftChange(partialSettingsFromManualState(base, state));
+  }, [base, state, onDraftChange]);
 
   const safetyScreen = state?.step === 2 && (safetyRound === null || safetyOpen);
   const stepKey = state ? `${state.step}:${cuisine.at ? "c" : ""}:${safetyScreen ? "s" : ""}` : null;

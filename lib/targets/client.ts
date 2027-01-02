@@ -161,12 +161,12 @@ const restorePendingForOwner = (
     const rest = pending.filter((i) => i.ownerId !== ownerId);
     await putMeta(h, PENDING_TARGET_REVISIONS_KEY, previous ? [...rest, previous] : rest);
   });
-/** Persist intent before sending so a lost answer on account switch replays the newest requestId. */
+/** Persist intent before sending so a lost answer on account switch replays the newest requestId. `guarded`: as a weigh-in it leaves newer targets alone, but it does not wait. */
 async function sendRevision(
-  h: AccountHandle, body: AuthorityBody, send: typeof fetch, opts: { requestId: string; queue: boolean },
+  h: AccountHandle, body: AuthorityBody, send: typeof fetch, opts: { requestId: string; queue: boolean; guarded?: boolean },
 ): Promise<SentTargets> {
   const entry: PendingTargetRevision = { ownerId: h.userId, requestId: opts.requestId, body,
-    ...(opts.queue ? { basis: loadStore().settings.activeTargetProfile?.id ?? null } : { direct: true }) };
+    ...(opts.queue || opts.guarded ? { basis: loadStore().settings.activeTargetProfile?.id ?? null } : { direct: true }) };
   let written = true;
   let previous: PendingTargetRevision | undefined;
   try {
@@ -211,12 +211,12 @@ export const dropTargetsOfWeight = (h: AccountHandle, kg: number): Promise<void>
 
 export async function persistDerivedTargetRevisionSet(
   input: DeriveTargetRevisionInput,
-  options: { fetchImpl?: typeof fetch; predecessor?: TargetPredecessor; queueOnFailure?: boolean; account?: AccountHandle; requestIds?: [string, string] } = {},
+  options: { fetchImpl?: typeof fetch; predecessor?: TargetPredecessor; queueOnFailure?: boolean; guarded?: boolean; account?: AccountHandle; requestIds?: [string, string] } = {},
 ): Promise<SentTargets> {
   const h = options.account ?? accountHandle();
   const body = authorityBody(input, options.requestIds?.[0]);
   if (options.predecessor) body.predecessor = authorityBody(options.predecessor.input, options.requestIds?.[1]);
-  return sendRevision(h, body, options.fetchImpl ?? fetch, { requestId: body.requestId, queue: options.queueOnFailure === true });
+  return sendRevision(h, body, options.fetchImpl ?? fetch, { requestId: body.requestId, queue: options.queueOnFailure === true, guarded: options.guarded });
 }
 
 export async function drainPendingTargetRevisions(

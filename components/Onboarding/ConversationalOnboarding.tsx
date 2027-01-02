@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import { ChevronLeft } from "lucide-react";
 import Button from "@/components/ui/Button";
+import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import HfLogo from "@/components/brand/HfLogo";
 import { APP_NAME } from "@/lib/brand";
@@ -14,7 +15,28 @@ import { INSTANT, SPRINGS } from "@/lib/design/motion";
 import { dbFood } from "@/lib/food-db";
 import { mealCountFor, resolveSlotTimes } from "@/lib/plan";
 import { todayIso } from "@/lib/settings/date";
-import { onAccountGone, onAccountReady } from "@/lib/device/account";
+import { currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
+import { readAccountItem } from "@/lib/device/account-storage";
+import { PROGRAM_DOC_KEY, readActiveProgram } from "@/lib/training/active-program";
+import type { ProgramDoc } from "@/lib/training/program-builder";
+import { SCHEDULE_KEY } from "@/lib/training/schedule";
+import type { Equipment } from "@/lib/training/strength-program";
+
+function sameActiveAccount(h: AccountHandle | null): h is AccountHandle {
+  if (!h) return false;
+  const now = currentAccountOrNull();
+  return now !== null && now.userId === h.userId && now.epoch === h.epoch;
+}
+
+function hasExistingLocalTraining(h: AccountHandle | null): boolean {
+  if (!h) return false;
+  try {
+    return readActiveProgram(h) !== null
+      || Boolean(readAccountItem(h, "strength-program"))
+      || Boolean(readAccountItem(h, SCHEDULE_KEY))
+      || Boolean(readAccountItem(h, PROGRAM_DOC_KEY));
+  } catch { return false; }
+}
 import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
 import { buildCompletedSettings, missingProfileFields, normalizePreferenceFlags, ONBOARDING_COUNTRY_CHIP }
   from "@/lib/profile/onboarding-state";
@@ -30,6 +52,9 @@ import { starterFillShortRoles, starterFood, type StarterMark } from "@/lib/food
 import { starterReadiness } from "@/lib/foods/starter-availability";
 import { starterFillOrder } from "@/lib/foods/starter-variety";
 import { onboardingPlanPreview, type PlanPreviewMeal } from "@/lib/onboarding/plan-preview";
+import { recommendedOnboardingProgram } from "@/lib/onboarding/training-preview";
+import { factsFromSettings, hasKnownBodyFacts, initialBeatFor, manualFallbackSettings, mergeConfirmedFacts,
+  mergeSettingsIntoFacts, prefillPlanAnswers } from "@/lib/onboarding/prefill";
 import { RATE_NOT_ELIGIBLE_ERROR, saveOnboardingPlan } from "@/lib/onboarding/save-plan";
 import type { FastPathFacts } from "@/lib/coach/onboarding-fast-path";
 import type { Settings } from "@/lib/types";
@@ -37,7 +62,7 @@ import { persistTribeBestEffort, readStashedTribePreference, stashTribePreferenc
   from "@/components/social/tribe-preference";
 import { backTarget } from "./v2/beat-history";
 import { activityFor, clock12, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes, safetyAnswersFrom,
-  takesInsulin, trainingWeekdaysFor, type PlanAnswers, type PlanNote } from "./v2/plan-answers";
+  takesInsulin, trainingWeekdaysFor, type DayAnswer, type PlanAnswers, type PlanNote } from "./v2/plan-answers";
 import { applyFactsToSettings, buildOnboardingStateFromFacts, factsToPartialSettings, type FactsLike, type PlanStateAnswers }
   from "./v2/facts-bridge";
 import { clearOnboardingDraft, loadOnboardingDraft, onboardingTargetRequestId, onboardingTargetRequestKey, saveOnboardingDraft }
@@ -56,7 +81,7 @@ import YourDayBeat from "./beats/YourDayBeat";
 import MinorStop from "./beats/MinorStop";
 import PrefsBeat from "./beats/PrefsBeat";
 import RewardPlateCard, { type RewardAnswerEdit, type RewardPlateFood, type RewardPlateTargets } from "./reward/RewardPlateCard";
-import SproutGuide, { type OnboardingPose } from "./SproutGuide";
+import SproutGuide, { type OnboardingPose } from "@/components/Onboarding/SproutGuide";
 import { OnboardingSignOutButton, OnboardingSignOutNotice, useOnboardingSignOut } from "./OnboardingSignOut";
 import FallingFoodPile from "./FallingFoodPile";
 import FoodsTopPickChips from "./FoodsTopPickChips";
@@ -193,8 +218,9 @@ function BeatLayer({ reduce, arrived, step, onArrive, children }: { reduce: bool
     transition={reduce ? INSTANT : CONTAINER_ENTER}>{children}</motion.div>;
 }
 
-export default function ConversationalOnboarding({ slots = {}, onSkip, onComplete, onAllergyAnswer }: {
-  slots?: ConversationalOnboardingSlots; onSkip?: () => void; onComplete?: () => void; onAllergyAnswer?: (key: string) => void;
+export default function ConversationalOnboarding({ slots = {}, seedSettings, onSkip, onComplete, onAllergyAnswer, onManualForm }: {
+  slots?: ConversationalOnboardingSlots; seedSettings?: Partial<Settings>; onSkip?: () => void; onComplete?: () => void;
+  onAllergyAnswer?: (key: string) => void; onManualForm?: (initialSettings: Settings | undefined) => void;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
   const router = useRouter();
@@ -213,9 +239,15 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   const [shownFoodIds, setShownFoodIds] = useState<readonly string[]>([]); const [userPicks, setUserPicks] = useState<readonly string[]>([]);
   const [tappedOff, setTappedOff] = useState<ReadonlySet<string>>(() => new Set()); const [extractCalls, setExtractCalls] = useState(0);
   const [confirmingFoods, setConfirmingFoods] = useState(false); const [reading, setReading] = useState(false);
+  const [installTraining, setInstallTraining] = useState(true);
+  const [trainingEquipment, setTrainingEquipment] = useState<Equipment>("dumbbells");
+  const [nutritionSaved, setNutritionSaved] = useState(false);
+  const [pendingTrainingDoc, setPendingTrainingDoc] = useState<ProgramDoc | null>(null);
   const [safetyNote, setSafetyNote] = useState<string | null>(null); const [tribe, setTribe] = useState<TribeChoice | null>(null);
   const [draftChecked, setDraftChecked] = useState(false); const scroller = useRef<HTMLDivElement | null>(null);
   const shownBeat = useRef<OnboardingBeat>(beat); const recheckFoods = useRef(false); const rulesTouched = useRef(false);
+  const seedRef = useRef(seedSettings);
+  useEffect(() => { seedRef.current = seedSettings; }, [seedSettings]);
   useEffect(() => { shownBeat.current = beat; }, [beat]);
   const signOut = useOnboardingSignOut(saving !== null);
   const meta = BEAT_META[beat];
@@ -228,6 +260,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     setBase(null); setFacts(emptyFacts()); setBeat("opener"); setPlan(emptyPlanAnswers());
     setReturnToReward(false); setServerHeld(false); setEditingField(null); setDraftChecked(false);
     setShownFoodIds([]); setUserPicks([]); setTappedOff(new Set()); setTyped(""); setComposerNote(null);
+    setInstallTraining(true); setTrainingEquipment("dumbbells"); setNutritionSaved(false); setPendingTrainingDoc(null);
     if (clearCalls) setExtractCalls(0);
     setTribe(null); resetPersistence();
   }, [resetPersistence]);
@@ -257,20 +290,33 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         try { s = await loadOnboardingSettings(); } catch { return; }
         if (!live || h.epoch !== handledEpoch) return;
         setBase(s); setTribe(readStashedTribePreference());
+        const known = factsFromSettings(s);
+        let nextFacts = known;
+        let nextBeat: "opener" | "facts" = initialBeatFor(null, known);
         try {
           const draft = await loadOnboardingDraft();
-          if (!live || h.epoch !== handledEpoch || !draft) return;
-          const { goal, sex, birthYear, heightCm, weightKg, activityLevel } = draft.settings;
-          const restored: Partial<FactsLike> = {
-            ...(goal ? { goal } : {}), ...(sex ? { sex } : {}),
-            ...(typeof birthYear === "number" ? { birthYear } : {}), ...(typeof heightCm === "number" ? { heightCm } : {}),
-            ...(typeof weightKg === "number" ? { weightKg } : {}), ...(activityLevel ? { activity: activityLevel } : {}),
-          };
-          const conf = Object.fromEntries(Object.keys(restored).map((k) => [k, 1]));
-          setFacts((cur) => ({ ...cur, ...restored, confidence: { ...cur.confidence, ...conf } }));
-          if (draft.beat && draft.beat !== "opener") setBeat("facts");
-          if (typeof draft.callsUsed === "number" && draft.callsUsed > 0) setExtractCalls(draft.callsUsed);
-        } finally { if (live && h.epoch === handledEpoch) setDraftChecked(true); }
+          if (!live || h.epoch !== handledEpoch) return;
+          if (draft) {
+            nextFacts = mergeSettingsIntoFacts(known, draft.settings);
+            nextBeat = initialBeatFor(draft.beat, nextFacts);
+            if (typeof draft.callsUsed === "number" && draft.callsUsed > 0) setExtractCalls(draft.callsUsed);
+          }
+        } finally {
+          if (live && h.epoch === handledEpoch) {
+            const carried = seedRef.current;
+            if (carried) {
+              nextFacts = mergeSettingsIntoFacts(nextFacts, carried);
+              if (carried.dietPrefs?.flags) {
+                const seededPractices = carried.dietPrefs.flags.filter((f): f is PracticeId => (PRACTICE_IDS as readonly string[]).includes(f));
+                setPlan((cur) => (cur.practices === null ? { ...cur, practices: seededPractices } : cur));
+              }
+              nextBeat = initialBeatFor(nextBeat === "facts" ? "facts" : null, nextFacts);
+            }
+            if (Object.keys(nextFacts.confidence).length > 0) setFacts((cur) => mergeConfirmedFacts(nextFacts, cur));
+            if (nextBeat !== "opener") setBeat((cur) => (cur === "opener" ? nextBeat : cur));
+            setDraftChecked(true);
+          }
+        }
       })();
     });
     const offGone = onAccountGone(() => { if (live) { handledEpoch = -1; resetSession(true); } });
@@ -289,6 +335,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     { ...applyFactsToSettings(base, ruleFacts), heightUnit: "ft_in" as const, weightUnit: "lb" as const },
     { cuisines: plan.cuisines ?? null, dislikes: plan.dislikes ?? null },
   ) : null, [base, ruleFacts, plan]);
+  const prefill = useMemo(() => prefillPlanAnswers(base, ruleFacts), [base, ruleFacts]);
   const today = todayIso();
   const storedState = useStoredEligibility(!!base, serverHeld ? 1 : 0);
   const notedEligibility = useMemo(() => mergeEligibility(eligibilityFor(plan), storedState.eligibility), [plan, storedState.eligibility]);
@@ -337,6 +384,19 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     try { return onboardingPlanPreview(derived.completed, starter.choices.filter((i) => starter.marks[i.id] === "eats").map((i) => starterFood(i.id, "eats")), todayIso(), previewAccount).meals.slice(0, 3); }
     catch { return []; }
   }, [beat, previewAccount, derived.completed, starter.choices, starter.marks]);
+  const recommendedProgram = useMemo(() => {
+    if (beat !== "reward" || !derived.completed) return null;
+    if (hasExistingLocalTraining(currentAccountOrNull())) return null;
+    return recommendedOnboardingProgram({
+      goal: facts.goal,
+      trainingWeekdays: trainingWeekdaysFor(plan.week),
+      noWorkouts: plan.week?.noWorkouts ?? false,
+      equipment: trainingEquipment,
+      eligibility: baseEligibility,
+      minor,
+      today,
+    });
+  }, [beat, derived.completed, facts.goal, plan.week, trainingEquipment, baseEligibility, minor, today]);
   const dayDefaults = useMemo(() => {
     const fallback = { derivedCount: 3, mealCount: 3, firstMealTime: "08:00" };
     if (!derived.completed || !settings || !onboardingState) return fallback;
@@ -395,6 +455,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   const answerPlan = (from: PlanBeat, patch: Partial<PlanAnswers>, freshStored?: TargetEligibility) => {
     const next = { ...plan, ...patch }; setPlan(next); void walk(from, next, freshStored);
   };
+  // Preserve unanswered preferences, including any already-saved food rules.
+  const skipPrefsToFoods = (day: DayAnswer) => answerPlan("cuisines", {day});
   const changeFromPlan = (target: NonNullable<PlanNote["change"]> | RewardAnswerEdit["beat"]) => {
     setReturnToReward(true);
     if (target === "practices" || target === "safety") recheckFoods.current = true;
@@ -457,43 +519,74 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   const savePlanAndFinish = useCallback(async () => {
     if (!tryLockLeave()) return;
     setConfirmSkipAt(null);
+    const accountAtStart = currentAccountOrNull();
     if (!settings || !onboardingState) { setLeaveError(ONBOARDING_SYNC_WARNING); setSaveFailed(true); unlockLeave(); return; }
-    let stored = storedState.eligibility;
-    if (storedState.status !== "ready") {
-      stored = await storedState.refresh();
-      if (!stored) { unlockLeave(); setLeaveError(HEALTH_ANSWERS_UNCHECKED); setSaveFailed(true); return; }
-    }
-    setSavingState({ title: "Building your plan…", step: "Saving your profile, targets and foods." }); setLeaveError(null);
-    const writesFoods = foodAccess.status === "legacy" || foodAccess.status === "pilot";
-    const requestKey = onboardingTargetRequestKey(onboardingState, safetyAnswers);
-    const result = await saveOnboardingPlan({
-      settings, onboardingState, safety: safetyAnswers, targetRequestId: await onboardingTargetRequestId(requestKey),
-      storedEligibility: serverHeldEligibility(mergeEligibility(stored), serverHeld),
-      starter: writesFoods ? { status: foodAccess.status as "legacy" | "pilot", marks: starter.marks, plannedCount } : null,
-    }, {
-      // Cuisines and foods to skip are no part of the target request, but a change to them still has to be saved.
-      persistPlan: (s, st, now, deps, safety, reqId, held, opts) => persistCompleted(
-        JSON.stringify([requestKey, settings.cuisines, settings.dietPrefs]), s, st, now, deps, safety, reqId, held,
-        { ...opts, loadedDiet: base?.dietPrefs ?? null }),
-      retryConstraints,
-    });
-    if (!result.ok) {
-      if (result.code === "starter_rules") {
-        setSaveFailed(false);
-        try { await starter.reread(); advance("foods"); setLeaveError(result.error); } finally { unlockLeave(); setSavingState(null); }
+    if (!nutritionSaved) {
+      let stored = storedState.eligibility;
+      if (storedState.status !== "ready") {
+        stored = await storedState.refresh();
+        if (accountAtStart && !sameActiveAccount(accountAtStart)) { unlockLeave(); setSavingState(null); return; }
+        if (!stored) { unlockLeave(); setLeaveError(HEALTH_ANSWERS_UNCHECKED); setSaveFailed(true); return; }
+      }
+      setSavingState({ title: "Building your plan…", step: "Saving your profile, targets and foods." }); setLeaveError(null);
+      const writesFoods = foodAccess.status === "legacy" || foodAccess.status === "pilot";
+      const requestKey = onboardingTargetRequestKey(onboardingState, safetyAnswers);
+      const result = await saveOnboardingPlan({
+        settings, onboardingState, safety: safetyAnswers, targetRequestId: await onboardingTargetRequestId(requestKey),
+        storedEligibility: serverHeldEligibility(mergeEligibility(stored), serverHeld),
+        starter: writesFoods ? { status: foodAccess.status as "legacy" | "pilot", marks: starter.marks, plannedCount } : null,
+      }, {
+        // Cuisines and foods to skip are no part of the target request, but a change to them still has to be saved.
+        persistPlan: (s, st, now, deps, safety, reqId, held, opts) => persistCompleted(
+          JSON.stringify([requestKey, settings.cuisines, settings.dietPrefs]), s, st, now, deps, safety, reqId, held,
+          { ...opts, loadedDiet: base?.dietPrefs ?? null }),
+        retryConstraints,
+      });
+      if (accountAtStart && !sameActiveAccount(accountAtStart)) { unlockLeave(); setSavingState(null); return; }
+      if (!result.ok) {
+        if (result.code === "starter_rules") {
+          setSaveFailed(false);
+          try { await starter.reread(); advance("foods"); setLeaveError(result.error); } finally { unlockLeave(); setSavingState(null); }
+          return;
+        }
+        unlockLeave(); setSavingState(null);
+        if (result.code === "adult_only") { setLeaveError(null); advance("minor"); return; }
+        setSaveFailed(true);
+        setLeaveError(result.code === "rate_not_eligible" ? (setServerHeld(true), RATE_NOT_ELIGIBLE_ERROR) : result.error);
         return;
       }
-      unlockLeave(); setSavingState(null);
-      if (result.code === "adult_only") { setLeaveError(null); advance("minor"); return; }
-      setSaveFailed(true);
-      setLeaveError(result.code === "rate_not_eligible" ? (setServerHeld(true), RATE_NOT_ELIGIBLE_ERROR) : result.error);
-      return;
+      setNutritionSaved(true);
+      if (tribe) void persistTribeBestEffort(tribe);
     }
-    if (tribe) void persistTribeBestEffort(tribe);
+    const programToInstall = pendingTrainingDoc ?? recommendedProgram;
+    if (programToInstall && installTraining && accountAtStart && sameActiveAccount(accountAtStart)) {
+      setSavingState({ title: "Building your plan…", step: "Adding your training week to Train." });
+      setLeaveError(null);
+      try {
+        // Recheck latest eligibility before writing a training plan in case another device added a health hold.
+        const freshEligibility = await storedState.refresh();
+        if (!sameActiveAccount(accountAtStart)) { unlockLeave(); setSavingState(null); return; }
+        const freshHolds = freshEligibility ? mergeEligibility(freshEligibility).holds : null;
+        if (freshHolds && freshHolds.length === 0 && !minor && !serverHeld) {
+          const { installOnboardingTraining } = await import("@/lib/onboarding/install-training");
+          const installed = await installOnboardingTraining(accountAtStart, programToInstall);
+          if (!sameActiveAccount(accountAtStart)) { unlockLeave(); setSavingState(null); return; }
+          if (installed.state === "partial") {
+            setPendingTrainingDoc(installed.doc);
+            setSaveFailed(true);
+            setLeaveError(installed.message);
+            unlockLeave(); setSavingState(null);
+            return;
+          }
+          setPendingTrainingDoc(null);
+        }
+      } catch { /* Nutrition plan is already saved; training can be added anytime in Train. */ }
+    }
+    if (accountAtStart && !sameActiveAccount(accountAtStart)) { unlockLeave(); setSavingState(null); return; }
     setSavingState({ title: "Building your plan…", step: "Opening Today." });
     await clearOnboardingDraft(); await telemetry.finish(); router.replace("/");
-  }, [router, base, settings, onboardingState, safetyAnswers, foodAccess.status, plannedCount,
-    storedState, serverHeld, telemetry, starter, tribe, tryLockLeave, unlockLeave, persistCompleted, retryConstraints, advance]);
+  }, [router, base, settings, onboardingState, safetyAnswers, foodAccess.status, plannedCount, nutritionSaved, pendingTrainingDoc,
+    storedState, serverHeld, minor, telemetry, starter, tribe, recommendedProgram, installTraining, tryLockLeave, unlockLeave, persistCompleted, retryConstraints, advance]);
 
   const confirmSkip = confirmSkipAt !== null && confirmSkipAt === beat;
   const handleSkip = () => {
@@ -538,7 +631,17 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     return <Placeholder label={foodAccess.status === "review" ? "Review your food rules in Foods › Avoids before choosing suggestions." : "Checking your food rules…"} />;
   }
   function renderStream() {
-    if (beat === "opener") return <GoalPillRow value={facts.goal} onSelect={(k: Goal) => { setFacts((c) => ({ ...c, goal: k, confidence: { ...c.confidence, goal: 1 } })); advance("facts"); }} />;
+    if (beat === "opener") {
+      const picker = <GoalPillRow value={facts.goal} onSelect={(k: Goal) => { setFacts((c) => ({ ...c, goal: k, confidence: { ...c.confidence, goal: 1 } })); advance("facts"); }} />;
+      if (!hasKnownBodyFacts(facts)) return picker;
+      return <div className="flex w-full flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <PlaybackSentence facts={facts} activeField={null} onEdit={(k) => { setEditingField(k); setComposerNote(null); advance("facts"); }} />
+          <p className="m-0 text-caption text-graphite">Already on your profile — tap any to change.</p>
+        </div>
+        {picker}
+      </div>;
+    }
     if (beat === "facts") return slots.factsSentence ?? <div className="flex w-full flex-col gap-5">
       <PlaybackSentence facts={facts} activeField={askingField} onEdit={(k) => { setEditingField(k); setComposerNote(null); }} />
       {askingField ? <FactQuestion key={askingField} field={askingField} facts={facts} onAnswer={(a: FactAnswer) => {
@@ -546,7 +649,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         }} /> : <Button variant="primary" size="lg" block onClick={() => { if (allRequiredFactsConfirmed(facts)) void walk("facts"); }}>That&rsquo;s me</Button>}
     </div>;
     if (beat === "minor") return <MinorStop busy={!!saving} onBrowse={() => void leaveOnboarding()} onChangeAge={() => { setEditingField("birthYear"); advance("facts"); }} />;
-    if (beat === "week") return <WeekBeat initial={plan.week} onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
+    if (beat === "week") return <WeekBeat guided initial={plan.week ?? prefill.week} onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
     if (beat === "safety") return slots.allergyCard ?? <SafetyRound initial={plan.safety} note={safetyNote} busy={checkingRules}
       onDone={(r) => void safetyDone(r)} onEditorUsed={markRulesTouched} onWritingChange={setRuleWriting} />;
     if (beat === "pace") {
@@ -558,10 +661,12 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       </div>;
       if (!pace || (pace.kind !== "choices" && pace.kind !== "minimum") || !facts.goal || facts.weightKg === undefined || facts.heightCm === undefined) return <Placeholder label="Working out your pace…" />;
       return <PaceBeat pace={pace} goal={facts.goal} currentLb={facts.weightKg * LB_PER_KG} heightCm={facts.heightCm} today={today}
-        requestedLb={facts.requestedPaceLbPerWeek} insulin={takesInsulin(plan.safety)} initialBp={plan.paceBp} initialGoalLb={plan.goalWeightLb}
+        requestedLb={facts.requestedPaceLbPerWeek} insulin={takesInsulin(plan.safety)} initialBp={plan.paceBp}
+        initialGoalLb={plan.goalWeightLb ?? prefill.goalWeightLb}
         onDone={({ bp, goalWeightLb }) => answerPlan("pace", { paceBp: bp, goalWeightLb })} />;
     }
-    if (beat === "day") return <YourDayBeat derivedCount={dayDefaults.derivedCount} initial={plan.day} onDone={(day) => answerPlan("day", { day })} />;
+    if (beat === "day") return <YourDayBeat guided derivedCount={dayDefaults.derivedCount} initial={plan.day ?? prefill.day}
+      onDone={(day) => answerPlan("day", { day })} onSkipToFoods={!returnToReward ? skipPrefsToFoods : undefined} />;
     if (beat === "practices" || beat === "dislikes" || beat === "cuisines") {
       const cfg = PREFS_CFG[beat];
       const initial = beat === "practices" ? (plan.practices ?? rules.filter((f): f is PracticeId => (PRACTICE_IDS as readonly string[]).includes(f)))
@@ -574,10 +679,17 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     if (beat === "foods") return slots.foodGame ?? renderFoods();
     return slots.plateReward ?? <div className="flex w-full flex-col gap-3">
       <RewardPlateCard targets={targets} lovedFoods={lovedFoods} meals={previewMeals} starterFree={starterFree}
+        trainingProgram={recommendedProgram} installTraining={installTraining}
+        onToggleTraining={(next) => { setInstallTraining(next); if (!next) { setPendingTrainingDoc(null); setLeaveError(null); setSaveFailed(false); } }}
+        onChangeTrainingEquipment={(next) => { setTrainingEquipment(next); setPendingTrainingDoc(null); }}
         notes={planNotes} onChangeNote={changeFromPlan} edits={answerEdits} onEdit={changeFromPlan}
         showNumbers={showNumbers} onToggleNumbers={() => setShowNumbers((v) => !v)} />
-      <OwnAgentStage line="This is your agent. Pick a face you like." />
-      <TribeSelector value={tribe} disabled={saving !== null} onChange={(next) => { setTribe(next); stashTribePreference(next); }} />
+      <Disclosure variant="row" size="sm" divider title="Personalize your guide & community" aside={tribe ? "Customized" : "Optional"} keepMounted={false}>
+        <div className="flex flex-col gap-3">
+          <OwnAgentStage line="This is your agent. Pick a face you like." />
+          <TribeSelector value={tribe} disabled={saving !== null} onChange={(next) => { setTribe(next); stashTribePreference(next); }} />
+        </div>
+      </Disclosure>
     </div>;
   }
 
@@ -627,7 +739,19 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
               <Button variant="ghost" size="sm" className="min-h-11" onClick={handleSkip}>Skip setup</Button>
             </div>
           </div>
-        : <Button variant="ghost" size="sm" className="min-h-11" onClick={handleSkip}>Skip for now</Button>}
+        : <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button variant="ghost" size="sm" className="min-h-11" onClick={handleSkip}>Skip for now</Button>
+            {onManualForm && <Button variant="ghost" size="sm" className="min-h-11"
+              onClick={() => {
+                const confirmed = confirmedFactsOnly(facts);
+                const hasAnswers = base !== null || Object.keys(confirmed).some((k) => k !== "confidence")
+                  || rules.length > 0 || plan.week !== null || plan.day !== null || plan.practices !== null
+                  || plan.cuisines !== null || plan.dislikes !== null || plan.paceBp !== null;
+                onManualForm(hasAnswers
+                  ? manualFallbackSettings(base, { ...confirmed, ...(rules.length > 0 ? { dietFlags: rules } : {}) }, plan)
+                  : undefined);
+              }}>Use step-by-step form</Button>}
+          </div>}
     </div>}
     {dockMode && <div className={styles.dockRow}>
       <OnboardingDock mode={dockMode} reduce={reduce} voiceOnly={beat === "facts" && askingField !== null}

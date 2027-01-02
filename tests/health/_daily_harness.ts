@@ -36,10 +36,12 @@ export function stubSelect(rows: unknown[], cap = 1000, onRequest?: (call: numbe
   const served: string[][] = [];
   const query = () => {
     const order: { column: string; ascending: boolean }[] = [];
+    let types: readonly string[] | undefined;
     let limit: number | null = null, offset = 0, after: { time: string; id: string } | null = null;
     const run = () => {
       onRequest?.(calls++);
       let out = rows as Record<string, unknown>[];
+      if (types) out = out.filter(r => types!.includes(String(r.type)));
       if (after) {
         const { time: t, id } = after;
         out = out.filter((r) => String(r.start_time ?? "") > t || (String(r.start_time ?? "") === t && String(r.id ?? "") > id));
@@ -53,6 +55,7 @@ export function stubSelect(rows: unknown[], cap = 1000, onRequest?: (call: numbe
     };
     const q = {
       select: () => q, eq: () => q, gte: () => q, lt: () => q,
+      in: (column: string, values: readonly string[]) => { if (column !== "type") throw new Error(column); types = values; return q; },
       order: (column: string, o?: { ascending?: boolean }) => { order.push({ column, ascending: o?.ascending !== false }); return q; },
       limit: (n: number) => { limit = n; return q; },
       range: (from: number, to: number) => { offset = from; limit = to - from + 1; return q; },

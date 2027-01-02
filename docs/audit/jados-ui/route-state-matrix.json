@@ -428,6 +428,21 @@
       "evidence": ["app/shop/page.tsx", "app/shop/ShopView.tsx"]
     },
     {
+      "id": "UI-136",
+      "category": "route",
+      "path": "app/routine/page.tsx",
+      "route": "/routine",
+      "howReached": "Train, Shop, Connections or private lookup in chat",
+      "statesPresent": ["loading", "empty", "error"],
+      "verificationStatus": "untested",
+      "targetHome": "Train",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "Owner-only routine and recovery",
+      "featureFlags": ["HEALTH_INGEST_ENABLED"],
+      "a11yNotes": "Labelled controls and status updates",
+      "evidence": ["app/routine/page.tsx"]
+    },
+    {
       "id": "UI-125",
       "category": "route",
       "path": "app/train/page.tsx",

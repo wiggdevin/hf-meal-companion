@@ -13,15 +13,16 @@ const TIMED_OUT = Symbol("weigh-in post timed out");
 /** An Undo has seen these pounds on the server (null: no weigh-in). It writes only over one of them, so a newer weight from another phone stays. */
 export type SeenWeights = readonly (number | null)[];
 export type WeighInRequest = { localDate: string; lb: number; tz: string; over?: SeenWeights };
-export type PendingWeighIn = { userId: string; request: WeighInRequest };
+/** `card`: an Undo of this coach card failed here, and the weight stays only as long as no other phone takes the card back. */
+export type PendingWeighIn = { userId: string; request: WeighInRequest; card?: string };
 export type WeighInOptions = {
-  fetchImpl?: typeof fetch; tz?: string; timeoutMs?: number; account?: AccountHandle; over?: SeenWeights;
-  /** The pounds that this weigh-in replaced on the server, maybe from another phone. Not called when the day had none, or without an answer. */
-  onReplaced?: (lb: number) => void;
+  fetchImpl?: typeof fetch; tz?: string; timeoutMs?: number; account?: AccountHandle; over?: SeenWeights; card?: string;
+  /** The pounds that this weigh-in replaced on the server, maybe from another phone, or null when the day had none. Not called without an answer. */
+  onReplaced?: (lb: number | null) => void;
 };
 /** `changed`: the days where a waiting Undo found a newer weight on the server, and left it alone. */
 export type DrainResult = { posted: number; pending: number; changed?: string[] };
-type PostResult = { kind: "ok"; replacedKg?: number } | { kind: "refused"; message: string } | { kind: "changed" } | { kind: "retry" };
+type PostResult = { kind: "ok"; replacedKg?: number | null } | { kind: "refused"; message: string } | { kind: "changed" } | { kind: "retry" };
 export const WEIGHT_CHANGED = "Your weight has changed since, so Undo left it alone.";
 /** The answer to a write or a delete that names what it has seen. */
 export const isWeightChanged = async (h: AccountHandle, res: Response): Promise<boolean> =>
@@ -122,7 +123,7 @@ async function postOnce(h: AccountHandle, request: WeighInRequest, opts: WeighIn
   // The server has it, only the rest of the answer is late. Sent again, it could go over a newer one.
   if (res === TIMED_OUT && heard.ok) return { kind: "ok" };
   if (res === TIMED_OUT || (!res.ok && res.status !== 422)) return { kind: "retry" }; // only 422 is final
-  if (res.ok) return { kind: "ok", ...(typeof replacedKg === "number" && replacedKg > 0 ? { replacedKg } : {}) };
+  if (res.ok) return { kind: "ok", ...(replacedKg === null || (typeof replacedKg === "number" && replacedKg > 0) ? { replacedKg } : {}) };
   const message = await accountJson(h, res).then((b: unknown) => (b as { message?: string }).message).catch(() => undefined);
   return { kind: "refused", message: message ?? "Could not save that weight." };
 }
@@ -134,7 +135,7 @@ export async function saveWeighIn(localDate: string, lb: number, opts: WeighInOp
   writes += 1;
   const request: WeighInRequest = { localDate, lb, tz: zone(opts), ...(opts.over ? { over: opts.over } : {}) };
   const h = opts.account ?? accountHandle();
-  const entry: PendingWeighIn = { userId: h.userId, request };
+  const entry: PendingWeighIn = { userId: h.userId, request, ...(opts.card ? { card: opts.card } : {}) };
   if (opts.onReplaced) sending.add(entry);
   try { return await sendNow(h, entry, opts); } finally { sending.delete(entry); }
 }
@@ -162,7 +163,7 @@ async function sendNow(h: AccountHandle, entry: PendingWeighIn, opts: WeighInOpt
     return result.kind === "changed" ? WEIGHT_CHANGED : result.message;
   }
   await updatePending(h, (list) => retireThrough(list, entry));
-  if (result.replacedKg !== undefined) opts.onReplaced?.(kgToTypedLb(result.replacedKg));
+  if (result.replacedKg !== undefined) opts.onReplaced?.(result.replacedKg === null ? null : kgToTypedLb(result.replacedKg));
   return null;
 }
 
@@ -198,6 +199,11 @@ function forgetRefusedWeight(h: AccountHandle, request: WeighInRequest): void {
   } catch { /* blocked localStorage must not abort the rest of the batch */ }
 }
 
+/** Another phone took this card back meanwhile. Null when that cannot be read now. */
+const undoneMeanwhile = (h: AccountHandle, actionId: string, opts: WeighInOptions): Promise<boolean | null> =>
+  import("@/lib/coach/undo-client").then((m) => m.listCoachUndos(h, { actionId }, { fetchImpl: opts.fetchImpl }))
+    .then((records) => records.some((r) => r.undoneAt !== null), (e: unknown) => { rethrowAccountChanged(e); return null; });
+
 async function runDrain(h: AccountHandle, opts: WeighInOptions): Promise<DrainResult> {
   const mine = (await readPendingWeighIns(h)).filter((e) => e.userId === h.userId);
   if (mine.length === 0) return { posted: 0, pending: 0 };
@@ -205,7 +211,9 @@ async function runDrain(h: AccountHandle, opts: WeighInOptions): Promise<DrainRe
   const changed: string[] = [];
   for (const entry of newestPerDay(mine).slice(0, DRAIN_PER_RUN)) {
     if (isSending(entry) || !(await stillNewest(h, entry)) || !isCurrent(h)) continue;
-    const result = await post(h, entry.request, opts);
+    const gone = entry.card ? await undoneMeanwhile(h, entry.card, opts) : false;
+    if (gone === null) continue;
+    const result: PostResult = gone ? { kind: "changed" } : await post(h, entry.request, opts);
     if (!isCurrent(h)) break;
     if (result.kind === "retry") continue;
     if (result.kind === "ok") posted += 1;

@@ -108,7 +108,7 @@ describe("Shop", () => {
     }
     fireEvent.click(more());
     expect(screen.getAllByRole("link").map((a) => a.getAttribute("href")))
-      .toEqual(["/foods#eats", "/foods#avoids", "/foods#recipes", "/settings"]);
+      .toEqual(["/routine#groceries", "/foods#eats", "/foods#avoids", "/foods#recipes", "/settings"]);
     fireEvent.keyDown(document, { key: "Escape" }); expect(more().getAttribute("aria-expanded")).toBe("false");
   });
 

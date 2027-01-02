@@ -21,6 +21,7 @@ let h: AccountHandle;
 const RICE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const REF_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const RICE = "White rice, cooked";
+const RICE_100G = { protein: 2.7, carbohydrate: 28.2, fat_total: 0.3 };
 type URow = { id: string; name: string; catalog_food_id: number | null; created_at?: string; rev?: number;
   note?: string; per_100g?: Record<string, number> };
 type RpcCall = { kind: string; catalogFoodId: number | null; userFoodId: string | null };
@@ -32,7 +33,7 @@ type Opts = {
 };
 
 function fakeSupa(opts: Opts = {}) {
-  const rows: URow[] = [...(opts.rows ?? [])]; const refused = new Set(opts.failNames ?? []);
+  const rows: URow[] = (opts.rows ?? []).map((r) => ({ per_100g: RICE_100G, ...r })); const refused = new Set(opts.failNames ?? []);
   const pref = { food_ref_id: REF_ID, user_id: TEST_USER, status: "avoid", role: "carb", no_cook: false, note: "Old", rev: 3 };
   const sub = opts.userId === null ? null : (opts.userId ?? USER_ID); const refs = new Map<string, string>();
   const out = { client: null as unknown, rpcCalls: [] as RpcCall[], reads: 0,
@@ -46,8 +47,8 @@ function fakeSupa(opts: Opts = {}) {
     const f: Record<string, unknown> = {};
     const orders: { column: string; ascending: boolean; nullsFirst: boolean }[] = [];
     let staged: URow | null = null; let bad = false; let patch: Record<string, unknown> | null = null;
-    const pick = () => table === "user_food_prefs" ? (f.food_ref_id === pref.food_ref_id ? { ...pref } : null)
-      : rows.filter((r) => (f.name !== undefined ? r.name === f.name : r.id === f.id)).sort((a, b) => {
+    const pick = () => table === "user_food_prefs" ? (f.food_ref_id === pref.food_ref_id ? { ...pref } : null) : pickAll()[0] ?? null;
+    const pickAll = () => rows.filter((r) => (f.name !== undefined ? r.name === f.name : r.id === f.id)).sort((a, b) => {
         for (const o of orders) {
           const av = (a as Record<string, unknown>)[o.column] ?? null;
           const bv = (b as Record<string, unknown>)[o.column] ?? null;
@@ -57,7 +58,7 @@ function fakeSupa(opts: Opts = {}) {
           return (String(av) < String(bv) ? -1 : 1) * (o.ascending ? 1 : -1);
         }
         return 0;
-      })[0] ?? null;
+      });
     const c = {
       select: () => c, in: () => c, is: () => c, limit: () => c,
       eq: (k: string, v: unknown) => { f[k] = v; return c; },
@@ -84,6 +85,10 @@ function fakeSupa(opts: Opts = {}) {
         if (++reads === 1) await opts.beforeFirstRead?.();
         out.reads += 1; return { data: pick(), error: null };
       },
+      then: (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) => (async () => {
+        if (++reads === 1) await opts.beforeFirstRead?.();
+        out.reads += 1; return { data: pickAll(), error: null };
+      })().then(ok, no),
     };
     return c;
   };
@@ -153,11 +158,11 @@ beforeEach(async () => { await fresh(); });
 afterEach(() => { __resetEatsFacetWarmTimers(); vi.unstubAllGlobals(); });
 
 describe("syncFoodPref", () => {
-  it("protects mapped foods and queues one op minting both refs (preferring mapped dupes)", async () => {
+  it("protects mapped foods and queues one op minting both refs (a mapped row only for its catalog food)", async () => {
     const mapped = makeFood({ catalogFoodId: 42 }); const f = rice(42);
     await expect(saveFoodEdits(mapped, "", mapped.role, { ...mapped.perUnit, protein: 5.3 }, supa(f)))
       .rejects.toThrow(/nutrition values/);
-    expect([f.updates, await verifyFoodNutrientsEditable(makeFood({ catalogFoodId: undefined, unit: "g" }),
+    expect([f.updates, await verifyFoodNutrientsEditable(makeFood({ id: RICE_ID, catalogFoodId: undefined, unit: "g" }),
       f.client as never)]).toEqual([[], false]);
     await syncFoodPref(makeFood({ status: "avoid", note: "hurt on 9/12" }), supa(rice()));
     const ops = await allOps(h);
@@ -170,7 +175,9 @@ describe("syncFoodPref", () => {
       { id: RICE_ID, name: RICE, catalog_food_id: null, created_at: "2026-09-01" },
       { id: REF_ID, name: RICE, catalog_food_id: 4242, created_at: "2026-09-02" },
     ] });
-    await syncFoodPref(makeFood({ status: "avoid" }), supa(dup));
+    await syncFoodPref(makeFood({ id: "typed-rice", status: "avoid" }), supa(dup));
+    expect(dup.rpcCalls.splice(0)).toEqual([{ kind: "user", catalogFoodId: null, userFoodId: RICE_ID }]);
+    await syncFoodPref(makeFood({ status: "avoid", catalogFoodId: 4242 }), supa(dup));
     expect([dup.rpcCalls, Boolean(readPrefRefCache(USER_ID)["white-rice"].catalogRefId), (await allOps(h)).length]).toEqual([
       [{ kind: "user", catalogFoodId: null, userFoodId: REF_ID }, { kind: "catalog", catalogFoodId: 4242, userFoodId: null }],
       true, 1,
@@ -179,10 +186,10 @@ describe("syncFoodPref", () => {
 
   it("retries half-resolved refs, writes deterministic ids, and skips unchanged marks", async () => {
     const half = rice(4242, { failCatalogRefs: 1 });
-    await expect(setFoodMembership(RICE, "avoid", { ...supa(half), food: makeFood({ status: "avoid" }) }))
+    await expect(setFoodMembership(RICE, "avoid", { ...supa(half), food: makeFood({ status: "avoid", catalogFoodId: 4242 }) }))
       .rejects.toBeInstanceOf(FoodMembershipSaveError);
     expect([await allOps(h), readPrefRefCache(USER_ID)]).toEqual([[], {}]);
-    await syncFoodPref(makeFood({ status: "avoid" }), supa(half));
+    await syncFoodPref(makeFood({ status: "avoid", catalogFoodId: 4242 }), supa(half));
     expect([half.rpcCalls.filter((c) => c.kind === "catalog").length,
       Boolean(readPrefRefCache(USER_ID)["white-rice"].catalogRefId)]).toEqual([2, true]);
 
@@ -196,9 +203,9 @@ describe("syncFoodPref", () => {
     expect([noPortion.inserted[0].per_100g, (await allOps(h)).length]).toEqual([{}, 3]);
 
     await fresh(); const cached = rice(4242);
-    await syncFoodPref(makeFood({ status: "avoid", note: "hurt on 9/12" }), supa(cached));
+    await syncFoodPref(makeFood({ status: "avoid", note: "hurt on 9/12", catalogFoodId: 4242 }), supa(cached));
     const snap = [cached.rpcCalls.length, cached.reads, (await allOps(h)).length];
-    await syncFoodPref(makeFood({ status: "avoid", note: "hurt on 9/12" }), supa(cached));
+    await syncFoodPref(makeFood({ status: "avoid", note: "hurt on 9/12", catalogFoodId: 4242 }), supa(cached));
     expect([cached.rpcCalls.length, cached.reads, (await allOps(h)).length]).toEqual(snap);
     await syncFoodPref(makeFood({ status: "eats", note: "hurt on 9/12" }), supa(cached));
     const ops = await allOps(h);
@@ -307,7 +314,7 @@ describe("backfillFoodPrefs and SyncBootstrap trigger", () => {
 
     await fresh(); const all53 = manyFoods(53); const ok = fakeSupa({ rows: [] });
     for (let i = 0; i < 3; i += 1) await bf(all53, ok);
-    const late: Food = makeFood({ id: "food-99", name: "Food 99" });
+    const late: Food = makeFood({ id: "food-99", name: "Food 99", catalogFoodId: 7 });
     await syncFoodPref(late, supa(fakeSupa({ rows: [], failNames: ["Food 99"] })));
     expect(readPrefRefCache(USER_ID)["food-99"]).toBeUndefined();
     const opsBefore = (await allOps(h)).length;

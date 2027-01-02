@@ -1,13 +1,16 @@
 // Canonical unit conversions for health samples; unknown units throw rather than passing through.
+import { signalTypes } from "./ring-signals";
 import type { SampleType } from "@/lib/health/contract";
 
 export const LB_PER_KG = 2.2046226218;
 export type WeightUnit = "lb" | "kg";
 const KCAL_PER_KJ = 4.184;
-const CANONICAL: Record<SampleType, string> = {
+type RingType = (typeof signalTypes)[keyof typeof signalTypes][0];
+const CANONICAL: Record<Exclude<SampleType, RingType>, string> = {
   body_mass: "kg", step_count: "count", active_energy: "kcal", basal_energy: "kcal",
   sleep_asleep: "min", sleep_in_bed: "min", resting_heart_rate: "bpm", hrv_sdnn: "ms", readiness_score: "score",
 };
+const units = new Map<string, string>([...Object.entries(CANONICAL), ...Object.values(signalTypes)]);
 const CONVERSIONS: Record<string, Record<string, number>> = {
   kg: { lb: 1 / LB_PER_KG, lbs: 1 / LB_PER_KG, g: 1 / 1000 },
   min: { h: 60, hr: 60, hour: 60, hours: 60, s: 1 / 60, sec: 1 / 60, seconds: 1 / 60 },
@@ -27,7 +30,7 @@ export const formatWeight = (kg: number | null, unit: WeightUnit): string =>
   kg === null || !Number.isFinite(kg) ? "—" : `${Math.round((unit === "lb" ? kgToLb(kg) : kg) * 10) / 10} ${unit}`;
 
 export function canonicalUnit(type: SampleType): string {
-  const unit = CANONICAL[type];
+  const unit = units.get(type);
   if (!unit) throw new Error(`unknown sample type "${type}"`);
   return unit;
 }

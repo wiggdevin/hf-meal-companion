@@ -26,6 +26,7 @@ import "@/lib/sync/idb";
 import "@/lib/errors/user-message";
 import "@/components/AddFoodSheet";
 import "@/components/HealthSources";
+import ProgramBuilderLoader from "@/components/training/ProgramBuilderLoader";
 import "@/components/recipes-hub/SuggestionCard";
 import "@/components/recipes-hub/SuggestionCarousel";
 import "@/components/body/NativeAppleHealthCard";
@@ -74,6 +75,13 @@ import { useCalendar } from "@/components/training/useCalendar";
 import { loadTaste } from "@/lib/foods/taste-client";
 import { loadDiet } from "@/lib/foods/diet-client";
 import { MotionConfig } from "motion/react";
+import StillBlocked from "@/components/StillBlocked";
+import { SavedRuleNotice } from "@/components/DietRuleNotices";
+import { applyFlagConstraints } from "@/lib/profile/choice-rules-client";
+import { clampMealsPerDay } from "@/lib/settings/meal-count-change";
+import { saveExtraNote } from "@/lib/log-note-client";
+import { withTicks } from "@/lib/shopping/offline/ticks";
+import { shopRows } from "@/lib/shopping/week/rows";
 
 // The bundler drops an import when nothing uses it and the module does nothing by itself, so these are named here.
 Object.freeze([OnboardingSignOutButton, isSavableText, readStashedTribePreference, remindersRequest,
@@ -81,4 +89,48 @@ Object.freeze([OnboardingSignOutButton, isSavableText, readStashedTribePreferenc
   canCorrect, parseAmount, PAPERS, FIELDS, useMascot, useHiddenCompanions, PhotoCapture, RuleReviewCard, FirstRun, recentMeals, ErrorScreen,
   SignInCodeForm, FoodWorldSection, fetchSleep, useTodayBody, chartDays, useNights, planHere, useOnline, PhotoPrivacyNotice, SettingsSection, MotionConfig,
   Card, NoticeTurn, useReminders, persistProfilePatch, nextMealKey, useAcceptedRecipes, rateLabel, TourLayer, signInAuth, readBodyCapability,
-  useCalendar, loadTaste, loadDiet]);
+  useCalendar, loadTaste, loadDiet, StillBlocked, SavedRuleNotice, applyFlagConstraints, clampMealsPerDay,
+  saveExtraNote, withTicks, shopRows]);
+
+// Today, Train, Shop, Routine and Coach share these readers and calculators.
+// Importing their definitions performs no reads and starts no account watches.
+import { useRoutine } from "@/components/health-week/useRoutine";
+import { stepItem } from "@/lib/health-week/supplements";
+import { workoutCalendar } from "@/lib/health-week/workout-edits";
+import { recoveryWeek } from "@/lib/health/recovery-week";
+import { combineNights } from "@/lib/health/combine-nights";
+import { setPlan } from "@/lib/training/set-plan";
+import { cardioPlan } from "@/lib/training/cardio-plan";
+import { quickMeals } from "@/lib/shopping/week/quick-meals";
+import { searchWeek } from "@/lib/meals/week-search";
+import { readWeek } from "@/lib/shopping/week/load";
+import { useTrainingPause } from "@/lib/health-week/training-pause";
+Object.freeze([useRoutine,stepItem,workoutCalendar,recoveryWeek,combineNights,setPlan,cardioPlan,quickMeals,searchWeek,readWeek,useTrainingPause]);
+
+// The program builder opens from Coach, Train and Onboarding. The same recovery panel and
+// foreground store actions are used from multiple routes. Keep one copy.
+import { commitProgram, undoProgramCommit } from "@/lib/training/program-client";
+import { syncTrainingPlan } from "@/lib/training/plan-sync";
+import { useToday } from "@/components/training/useToday";
+import { temporaryOn } from "@/lib/health-week/temporary";
+import { refreshOnVisit } from "@/lib/oura/auto-refresh";
+import { SHOPPING_CHANGED } from "@/lib/shopping/changed";
+import { metresBetween } from "@/lib/shopping/distance";
+import { readTrainingPrefs } from "@/lib/training/device-prefs";
+import { loadStores, saveStore } from "@/lib/shopping/stores-client";
+import { refreshOura } from "@/lib/oura/sync-client";
+import Signals from "@/components/health-week/Signals";
+import { dayTypeChoices } from "@/lib/plan-day";
+import { recentSwapAlternatives } from "@/lib/today/swap-alternatives";
+import * as ProgramBuilderLib from "@/lib/training/program-builder";
+import * as RecipeResultCardMod from "@/components/RecipeResultCard";
+import * as RecallReportMod from "@/components/shopping/RecallReport";
+import * as CaptureDraftsMod from "@/lib/capture/drafts";
+import * as SocialWorkoutMod from "@/lib/social/workout";
+import * as WeekSaveMod from "@/lib/shopping/week/save";
+import * as WeekFoodsMod from "@/lib/shopping/week/foods";
+import * as MealPreparationMod from "@/components/health-week/MealPreparation";
+import * as QuickRotationMod from "@/lib/recipes-hub/quick-rotation";
+import * as ApplyDayTypeMod from "@/lib/coach/apply-day-type";
+import * as TrainingUiMod from "@/components/training/ui";
+Object.freeze([commitProgram,undoProgramCommit,syncTrainingPlan,useToday,temporaryOn,refreshOnVisit,SHOPPING_CHANGED,metresBetween,readTrainingPrefs,loadStores,saveStore,refreshOura,Signals,dayTypeChoices,recentSwapAlternatives,ProgramBuilderLoader,ProgramBuilderLib,RecipeResultCardMod,RecallReportMod,CaptureDraftsMod,SocialWorkoutMod,WeekSaveMod,WeekFoodsMod,MealPreparationMod,QuickRotationMod,ApplyDayTypeMod,TrainingUiMod]);
