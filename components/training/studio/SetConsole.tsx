@@ -48,6 +48,17 @@ export default function SetConsole({ ref, draft, hold, extra, number, rest, past
   const id = useId();
   const { errors, valid } = checkDraft(draft);
   const name = [`set ${number}`, sideText(draft.side)].filter(Boolean).join(", ");
+  // A redraw between press and release must never retarget the tap to a different set.
+  const target = JSON.stringify([draft.exercise, draft.side, number]);
+  const pressed = useRef<string | null>(null);
+  const remember = () => { pressed.current = target; };
+  const cancel = () => { pressed.current = null; };
+  const press = { onPointerDown: remember, onPointerCancel: cancel, onKeyDown: remember, onBlur: cancel };
+  const commit = (done: boolean, tapped: number) => {
+    const shown = pressed.current;
+    cancel();
+    if (shown === null || shown === target) onAdd(done, tapped);
+  };
   const busy = saving ? BUSY : {};
   // Bodyweight alone has no weight to enter. Once a weight is asked for its field stays, also while it is being cleared.
   const [added, setAdded] = useState(""); const more = useRef<HTMLButtonElement>(null);
@@ -61,12 +72,12 @@ export default function SetConsole({ ref, draft, hold, extra, number, rest, past
           less="Less weight" more="More weight" mode="decimal" onChange={(load) => { setAdded(draft.exercise); onChange({ ...draft, load }); }} />}
       {hold && !draft.reps ? <span className="self-center text-caption text-muted">Complete the set after the hold. No reps needed.</span> : <Stepper label="Reps" value={draft.reps} error={errors.reps} step={1} max={MAX_REPS}
         less="Fewer reps" more="More reps" mode="numeric" onChange={(reps) => onChange({ ...draft, reps })} />}</div>
-    <Button variant={past ? "secondary" : "primary"} size="lg" block disabled={!valid} {...busy}
-      onClick={(e) => onAdd(true, e.timeStamp)}>{`Complete ${name}`}</Button>
+    <Button {...press} variant={past ? "secondary" : "primary"} size="lg" block disabled={!valid} {...busy}
+      onClick={(e) => commit(true, e.timeStamp)}>{`Complete ${name}`}</Button>
     <div className="flex items-center gap-2">
       {!bare && <div className="pill-in flex w-28 shrink-0 gap-1 p-1" role="group" aria-label="Unit">{(["kg", "lb"] as const).map((u) => (
         <Chip key={u} selected={draft.unit === u} onClick={() => onChange({ ...draft, unit: u })}>{u}</Chip>))}</div>}
-      <Button variant="tertiary" className="flex-1" disabled={!valid} {...busy} onClick={(e) => onAdd(false, e.timeStamp)}>Add for later</Button></div>
+      <Button {...press} variant="tertiary" className="flex-1" disabled={!valid} {...busy} onClick={(e) => commit(false, e.timeStamp)}>Add for later</Button></div>
     {errors.rpe && <AlertLine text={`Effort: ${errors.rpe}`} />}
     <Disclosure variant="row" size="sm" title="Bodyweight, sides and rest" divider>
       <div className="flex flex-col gap-3 pb-2"><SetKind draft={draft} onChange={onChange} />

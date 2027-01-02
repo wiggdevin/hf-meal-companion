@@ -147,8 +147,12 @@ describe("a tap names one set of one side", () => {
   it("is refused when another tab moved the last set to the side on the button", async () => {
     await lift(); await figures("60", "5"); await tap("Bodyweight, sides and rest"); await tap("Left");
     await tap("Complete set 1, left"); await button("Complete set 1, right"); await sees(SAVED); await wait(1);
-    const { id, rev } = await row(); await record((await live()).id, { type: "set_update", setId: id, baseRev: rev, patch: { side: "right" } });
-    await tap("Complete set 1, right"); await sees(STALE_TAP); expect(await sets()).toHaveLength(1);
+    const { id, rev } = await row(); const sessionId = (await live()).id;
+    const shown = await button("Complete set 1, right");
+    await record(sessionId, { type: "set_update", setId: id, baseRev: rev, patch: { side: "right" } });
+    // Tap the displayed control synchronously, before another async lookup can redraw it.
+    expect(shown.isConnected).toBe(true); expect(shown.textContent).toBe("Complete set 1, right");
+    fireEvent.click(shown); await sees(STALE_TAP); expect(await sets()).toHaveLength(1);
   });
   it("is refused when another tab added the set while the routine's empty one waited", async () => {
     const id = await seededRoutine("Squat"); await button("Complete set 1"); await figures("60", "5"); await sees(SAVED);
@@ -285,6 +289,18 @@ describe("ExercisePicker", () => {
 });
 
 describe("SetConsole", () => {
+  it("does not transfer a press to the other side when the console redraws", async () => {
+    await lift(); await figures("60", "5"); await tap("Bodyweight, sides and rest"); await tap("Left");
+    const control = await button("Complete set 1, left");
+    control.focus(); fireEvent.pointerDown(control);
+    await tap("Right"); expect(await button("Complete set 1, right")).toBe(control);
+    fireEvent.pointerUp(control); fireEvent.click(control);
+    expect(await sets()).toHaveLength(0);
+    fireEvent.pointerDown(control); fireEvent.click(control);
+    await button("Complete set 1, left");
+    expect((await sets()).map(s => s.side)).toEqual(["right"]);
+    expect(document.activeElement).toBe(control);
+  });
   it("steps weight and reps by thumb and records what it shows", async () => {
     await lift(); await figures("60", "5"); await tap("More weight"); await tap("Fewer reps");
     const load = Number(inputVal("Weight")); expect(load).toBeGreaterThan(60); expect(inputVal("Reps")).toBe("4");
