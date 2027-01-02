@@ -7,3 +7,4 @@ export { default as NutrientBreakdown } from "@/components/NutrientBreakdown";
 export { default as ScanConfirmSheet } from "@/components/ScanConfirmSheet";
 export { default as SwapSheet } from "@/components/SwapSheet";
 export { default as ScanReadySheet } from "@/components/today/ScanReadySheet";
+export { default as RecapSheet } from "@/components/today/overview/RecapSheet";

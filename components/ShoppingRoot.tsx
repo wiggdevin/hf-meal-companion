@@ -51,7 +51,7 @@ const WeekFlow = lazySheet(() => import("@/components/shopping/flow/WeekFlow"), 
 const KitchenSheet = lazySheet(fromShopSheet("KitchenSheet"), "Your kitchen");
 const SavedListsSheet = lazySheet(fromShopSheet("SavedListsSheet"), "Your lists");
 const ReceiptsSheet = lazySheet(fromShopSheet("ReceiptsSheet"), "Your receipts");
-const TogetherSheet = lazySheet(() => import("@/components/shopping/TogetherSheet"), "Shop together");
+const TogetherSheet = lazySheet(fromShopSheet("TogetherSheet"), "Shop together");
 /** Looks at the meals once the list is there. The page never waits for it. */
 const WeekChanges = dynamic(() => import("@/components/shopping/flow/WeekFlow").then((m) => m.WeekChanges), { ssr: false });
 const SHEETS = [WeekFlow, KitchenSheet, SavedListsSheet];

@@ -26,7 +26,10 @@ import type { WaterUnit } from "@/lib/water-units";
 import charts from "@/components/charts/Charts.module.css";
 import styles from "@/components/today/overview/TrendsCard.module.css";
 
-const RecapSheet = lazySheet(() => import("@/components/today/overview/RecapSheet"), "Recap");
+type TodaySheets = typeof import("@/app/_today/sheets");
+const fromTodaySheet = <K extends keyof TodaySheets>(name: K) =>
+  () => import("@/app/_today/sheets").then((all) => ({ default: all[name] }));
+const RecapSheet = lazySheet(fromTodaySheet("RecapSheet"), "Recap");
 
 type Range = "week" | "month";
 type Units = { weightUnit: WeightUnit; waterUnit: WaterUnit };
