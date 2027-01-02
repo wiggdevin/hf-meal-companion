@@ -23,6 +23,7 @@ export const OPENROUTER_PINS = {
   planPhoto: LANES.plan.model, planDocument: LANES.plan.model, capture: "google/gemini-3-flash-preview",
   onboardingExtract: "google/gemini-3-flash-preview", captureVoice: "google/gemini-3-flash-preview",
 } as const;
+export const isRoutedGemini = (model: string): boolean => model.startsWith("google/gemini-");
 export function laneCleared(name: LaneName): readonly DataClass[] {
   const provider = (LANES[name] as Lane).provider;
   return provider === null ? [] : CLEARED[provider];

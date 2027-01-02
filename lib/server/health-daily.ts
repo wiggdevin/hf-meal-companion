@@ -3,6 +3,7 @@ import { readByDateChunks } from "@/lib/server/date-chunks";
 import { readKeysetPages } from "@/lib/server/query-helpers";
 import type { DailyHealthResponse, DailyHealthRow, NormalizedSample, SampleType } from "@/lib/health/contract";
 import { emptyDay, healthKitSleepDates, localDateOf, reconcileHourlyTotals, rollUpDay } from "@/lib/health/daily";
+import { addSignal, type RingDetail } from "@/lib/health/ring-signals";
 import { toCanonical } from "@/lib/health/units";
 
 const DAY_MS = 86_400_000;
@@ -18,7 +19,7 @@ type SampleRow = {
   id: string; type: string; value: number; unit: string; start_time: string;
   end_time: string; tz: string; device_label: string | null; vendor_sample_id: string | null; health_sources: { kind: string } | null;
 };
-async function rawSamples(client: SupabaseClient, userId: string, from: string, to: string, types?: readonly SampleType[]): Promise<NormalizedSample[]> {
+async function rawSamples(client: SupabaseClient, userId: string, from: string, to: string, detail: Map<string, RingDetail>, types?: readonly SampleType[]): Promise<NormalizedSample[]> {
   const lower = new Date(Date.parse(`${from}T00:00:00Z`) - DAY_MS).toISOString();
   const upper = new Date(Date.parse(`${to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
   const samples: NormalizedSample[] = [];
@@ -30,23 +31,38 @@ async function rawSamples(client: SupabaseClient, userId: string, from: string, 
     if (after) q = q.or(`start_time.gt.${after.start_time},and(start_time.eq.${after.start_time},id.gt.${after.id})`);
     return q.limit(limit);
   }, (page) => {
-    for (const r of page) samples.push({ type: r.type as NormalizedSample["type"], value: Number(r.value), unit: r.unit,
-      start_time: r.start_time, end_time: r.end_time, tz: r.tz, device_label: r.device_label ?? undefined,
-      vendor_sample_id: r.vendor_sample_id ?? undefined, source_kind: r.health_sources?.kind ?? undefined });
+    for (const r of page) {
+      if (r.health_sources?.kind === "oura") {
+        const date = r.start_time.slice(0, 10);
+        const values = detail.get(date) ?? {};
+        if (addSignal(values, r.type, Number(r.value), r.unit)) {
+          detail.set(date, values);
+          continue;
+        }
+      }
+      samples.push({ type: r.type as NormalizedSample["type"], value: Number(r.value), unit: r.unit,
+        start_time: r.start_time, end_time: r.end_time, tz: r.tz, device_label: r.device_label ?? undefined,
+        vendor_sample_id: r.vendor_sample_id ?? undefined, source_kind: r.health_sources?.kind ?? undefined });
+    }
     const last = page.at(-1); if (last) after = { start_time: last.start_time, id: String(last.id) };
   }, (error) => { throw error; });
   return samples;
 }
 /** `types` reads those figures only, for a long range that needs no other. */
 export async function mergedDays(client: SupabaseClient, userId: string, from: string, to: string, types?: readonly SampleType[]): Promise<DailyHealthRow[]> {
-  const samples = reconcileHourlyTotals(await rawSamples(client, userId, from, to, types), (s) => s.source_kind);
+  const details = new Map<string, RingDetail>();
+  const samples = reconcileHourlyTotals(await rawSamples(client, userId, from, to, details, types), (s) => s.source_kind);
   const buckets = new Map<string, NormalizedSample[]>();
   const sleepDates = healthKitSleepDates(samples);
   for (const s of samples) {
     const d = sleepDates.get(s) ?? localDateOf(s.start_time, s.tz);
     (buckets.get(d) ?? buckets.set(d, []).get(d)!).push(s);
   }
-  return eachLocalDate(from, to).map((d) => { const b = buckets.get(d); return !b?.length ? emptyDay(d) : rollUpDay(b, b[0].tz); });
+  return eachLocalDate(from, to).map(d => {
+    const b = buckets.get(d), detail = details.get(d);
+    const row = !b?.length ? emptyDay(d) : rollUpDay(b, b[0].tz);
+    return detail ? { ...row, detail } : row;
+  });
 }
 export async function weighInsKg(client: SupabaseClient, userId: string, from: string, to: string) {
   const data = await readByDateChunks(from, to, async (start, end) => {

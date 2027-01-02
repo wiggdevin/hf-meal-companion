@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import RoutineControls from "./RoutineSharing";
+import type { RoutineSharing } from "@/lib/coach/types";
 import { coachExpression } from "@/components/dash/coach-expression";
 import CoachComposedCard from "@/components/CoachComposedCard";
 import CoachSuggestions from "@/components/CoachSuggestions";
@@ -213,6 +215,8 @@ export default function CoachShell({
   }, [hasOlder, loadOlder, olderMessages]);
   const [unresolvedFirstTurn, inlineDetail, toastDetail] =
     turnErrorView(state.threadId, state.retryable, state.pendingMessageId, state.errorCode);
+  const [sharing,share]=useState<{epoch?:number;thread:string|null;fields:RoutineSharing}|null>(null);
+  const routineSharing=sharing && sharing.epoch===account?.epoch && sharing.thread===state.threadId ? sharing.fields : undefined;
   const send = useCallback((text: string, retryOf?: string | null): boolean => {
     if (restoring || restoreError || state.typing || state.composerDisabled) return false;
     if (unresolvedFirstTurn && retryOf !== state.pendingMessageId) return false;
@@ -229,6 +233,7 @@ export default function CoachShell({
         const trainingPlan = account ? readTrainingPlan(account, localDate(tz, now)) : undefined;
         const request: CoachTurnRequest & { historySourceThreadId?: string } = {
           threadId: state.threadId, messageId, text, now: now.toISOString(), tz, showsMemory: true, confirmsLogs: true,
+          ...(routineSharing&&Object.values(routineSharing).some(Boolean)?{routineSharing}:{}),
           recentEntries: recentEntriesFor(localDate(tz, now), tz, loadStore),
           ...(shownDay ? { shownDay } : {}), ...(trainingPlan ? { trainingPlan } : {}), ...(historySourceThreadId ? { historySourceThreadId } : {}), ...(scope ? { scope } : {}),
         };
@@ -238,6 +243,7 @@ export default function CoachShell({
         };
         const res = await runSendFeedback(() => postTurn(request, { onDraft, account: account ?? undefined }),
           carriedCode(state.pendingMessageId, state.errorCode, messageId));
+        if(alive.current && !request.threadId && res.ok && routineSharing)share(prev=>prev?.fields===routineSharing?{...prev,thread:res.value.threadId}:prev);
         if (!alive.current && request.threadId === null) return void (res.ok && res.value.threadId ? moveBuilderSession(res.value.threadId, chat) : returnToNewChat(chat));
         if (!alive.current) return;
         clearDraft(); if (!res.ok) throw res.error;
@@ -251,7 +257,7 @@ export default function CoachShell({
       }
     })();
     return true;
-  }, [account, followDispatch, historySourceThreadId, onClearHistorySource, onOpenHistorySource,
+  }, [account, routineSharing, followDispatch, historySourceThreadId, onClearHistorySource, onOpenHistorySource,
     onThreadSaved, restoreError, restoring, runSendFeedback, scope, state, tz, unresolvedFirstTurn]);
   useCoachDockSubmit(send, !restoring && !restoreError && !state.typing && !state.composerDisabled);
   const turnBlocked = state.composerDisabled || restoring || state.typing || !!restoreError;
@@ -300,6 +306,7 @@ export default function CoachShell({
         retryable={state.retryable} detail={inlineDetail} onRetry={retryFailed} />}
     </Transcript>}
     composer={<div className="flex flex-col gap-2 px-4 pb-2">
+      {account&&<RoutineControls disabled={!!busy||composerOff} value={routineSharing??{}} change={fields=>share({epoch:account.epoch,thread:state.threadId,fields})}/>}
       {onOpenHistorySource && <div className="flex min-w-0 flex-wrap gap-2">
         <Button variant="tertiary" size="sm" onClick={onOpenHistorySource} disabled={busy}>Ask from history</Button>
         {historySourceThreadId && <Button variant="tertiary" size="sm" onClick={onClearHistorySource}

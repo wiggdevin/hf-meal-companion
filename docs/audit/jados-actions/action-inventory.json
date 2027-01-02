@@ -2113,6 +2113,31 @@
       "offlineBehaviour": "Needs a connection; nothing changes without one, and the card says so",
       "existingTest": "tests/coach/take-out-action.test.ts, tests/coach/take-out-phone.test.ts",
       "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-085",
+      "description": "Apply a dated workout change or update a saved supplement record",
+      "ownerModule": "lib/coach/apply-routine.ts:1",
+      "entryPoints": {
+        "ui": "components/health-week/Regimen.tsx:1, components/health-week/RoutineChat.tsx:1",
+        "dash": "lib/coach/actions/routine-change.ts:1",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["routine_change"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "requireUser, matching account header and row owner",
+      "requiredInputs": "Opted-in schedule or supplement list, action and date",
+      "preview": "Dated card with target and effects",
+      "confirmation": "Required for every Coach edit",
+      "idempotencyKey": "actionId receipt",
+      "revisionOrStalenessCheck": "Snapshot revision, schedule and exact item status",
+      "undo": "Compare against applied values, restore only affected fields and day overrides",
+      "policyOrAllergyCheckAtExecution": "No medicine changes. Standard food-day rules apply",
+      "offlineBehaviour": "Requires a live routine read and write",
+      "existingTest": "tests/coach/routine-change.test.ts",
+      "authorityClass": "confirm current preview"
     }
   ],
   "readOnlyMcpTools": [

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Button from "@/components/ui/Button";
+import Disclosure from "@/components/ui/Disclosure";
 import Reveal from "@/components/Onboarding/beats/Reveal";
 import ChoiceChips from "@/components/Onboarding/beats/ChoiceChips";
 import { BeatNote, BeatQuestion } from "@/components/Onboarding/beats/BeatQuestion";
@@ -18,26 +19,31 @@ const MOVEMENT: { value: DailyMovement; label: string }[] = [
 ];
 const LEVELS: ActivityLevel[] = ["sedentary", "light", "moderate", "active", "very_active"];
 
-export default function WeekBeat({ initial, onDone }: { initial: WeekAnswer | null; onDone: (answer: WeekAnswer) => void }) {
+export default function WeekBeat({ initial, onDone, guided }: { guided?: boolean; initial: WeekAnswer | null; onDone: (answer: WeekAnswer) => void }) {
   const [days, setDays] = useState<number[]>(initial?.trainingWeekdays ?? []); const [none, setNone] = useState(initial?.noWorkouts ?? false);
   const [movement, setMovement] = useState<DailyMovement | null>(initial?.dailyMovement ?? null);
   const [override, setOverride] = useState<ActivityLevel | null>(initial?.activityOverride ?? null); const [editing, setEditing] = useState(false);
   const draft: WeekAnswer = { trainingWeekdays: none ? [] : days, noWorkouts: none, dailyMovement: movement, activityOverride: override, skipped: false };
   const level = activityFor(draft);
-  const answered = none || days.length > 0 || movement !== null;
+  const prefilled = initial !== null && !initial.skipped;
+  const answered = none || days.length > 0 || movement !== null || override !== null;
+  const movementLabel = MOVEMENT.find((m) => m.value === movement)?.label ?? "Optional";
   const toggleDay = (day: number) => { setNone(false); setOverride(null); setDays((c) => (c.includes(day) ? c.filter((d) => d !== day) : [...c, day])); };
 
   return <div className="flex w-full flex-col gap-5" data-testid="week-beat">
     <div className="flex flex-col gap-3">
       <BeatQuestion>Which days do you usually work out?</BeatQuestion>
+      {prefilled && <BeatNote>Pre-filled from what you shared — adjust anything or tap Next.</BeatNote>}
       <ChoiceChips label="Workout days" multiple options={WEEKDAYS} value={none ? [] : days} onChange={toggleDay} />
       <ChoiceChips label="No workouts" multiple options={[{ value: "none", label: "I don’t work out right now" }]}
         value={none ? ["none"] : []} onChange={() => { setNone((cur) => !cur); setDays([]); setOverride(null); }} />
     </div>
-    <div className="flex flex-col gap-3">
-      <BeatQuestion>Outside of workouts, how much do you move on a normal day?</BeatQuestion>
-      <ChoiceChips label="Daily movement" block options={MOVEMENT} value={movement} onChange={(v) => { setMovement(v); setOverride(null); }} />
-    </div>
+    <Disclosure variant="row" size="sm" divider title="Daily movement outside workouts" aside={movementLabel} defaultOpen={!guided || initial?.dailyMovement != null}>
+      <div className="flex flex-col gap-2">
+        <BeatNote>Outside of workouts, how much do you move on a normal day?</BeatNote>
+        <ChoiceChips label="Daily movement" block options={MOVEMENT} value={movement} onChange={(v) => { setMovement(v); setOverride(null); }} />
+      </div>
+    </Disclosure>
     {answered && <div className="flex flex-col gap-2" data-testid="activity-chip">
       <BeatNote live>Activity: <strong className="font-medium text-charcoal">{activityLabel(level)}</strong>{override ? "" : " — from your answers."}</BeatNote>
       <Button variant="tertiary" size="sm" className="min-h-11 self-start" aria-expanded={editing} aria-controls="activity-levels"

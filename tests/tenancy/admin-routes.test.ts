@@ -19,15 +19,18 @@ vi.mock("@/lib/ai/adapter", async (orig) => ({
   generateStructured: vi.fn(async (...args: unknown[]) => {
     prompts.push(JSON.stringify(args, (_k, v: unknown) => (v !== null && typeof v === "object"
       && !Array.isArray(v) && Object.getPrototypeOf(v) !== Object.prototype ? undefined : v)));
+    if (prompts.at(-1)?.includes("shorter routine today")) return {reply:"Keep the same warm-up.",proposal:"short"};
     return { kind: "final", text: "Eat rice.", suggestions: [] };
   }),
 }));
 
+const { POST: routineChat } = await import("@/app/api/health/routine/chat/route");
 const { POST: coachPOST } = await import("@/app/api/coach/route");
 const { POST: mcpPOST } = await import("@/app/api/mcp/route");
 const { POST: ingestPOST } = await import("@/app/api/health/ingest/route");
 const { POST: tokensPOST } = await import("@/app/api/health/tokens/route");
 const { DELETE: tokenDELETE } = await import("@/app/api/health/tokens/[id]/route");
+const { POST: ouraSync } = await import("@/app/api/health/oura/sync/route");
 const { POST: ouraDisconnect } = await import("@/app/api/health/oura/disconnect/route");
 const { POST: ouraStartPOST } = await import("@/app/api/health/oura/start/route");
 const { GET: ouraCallback } = await import("@/app/api/health/oura/callback/route");
@@ -83,6 +86,22 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
     vi.stubEnv("OURA_REDIRECT_URI", "https://app.test/api/health/oura/callback");
   });
   afterAll(async () => { vi.unstubAllEnvs(); await purge([a.id, b.id]); });
+
+  it("routine chat uses only the caller's supplied context, ignoring other accounts", async () => {
+    vi.stubEnv("HEALTH_CONTEXT_PROVIDER","gemini");
+    vi.stubEnv("GEMINI_BILLING_ATTESTED","1");
+    prompts.length=0;
+    const prompt={question:"A shorter routine today?",summary:"A planned lift",consent:true,turns:[]};
+    await keepB(async()=>{
+      const send=(body:unknown)=>routineChat(req("/api/health/routine/chat",aCookie,"POST",body));
+      const res=await send(prompt);
+      expect(res.status).toBe(200);
+      expect(await res.text()).not.toContain(CANARY);
+      expect((await send({...prompt,user_id:b.id})).status).toBe(400);
+      expect(prompts).toHaveLength(1);
+      expect(prompts[0]).not.toContain(CANARY);
+    });
+  });
 
   it("coach route: A's turn carries no canary of B's, and B's thread id gets A nothing", async () => {
     const turn = async (cookie: string, threadId: string | null, text = "which food on my eats list has the most fiber") => {
@@ -193,6 +212,12 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
     const revoke = await tokenDELETE(req(`/api/health/tokens/${bSource}`, aCookie, "DELETE"), { params: Promise.resolve({ id: bSource }) });
     expect(revoke.status).toBe(404);
     expect(await revoke.text()).not.toContain(CANARY);
+  }));
+
+  it("oura sync ignores account and source IDs in the body", () => keepB(async () => {
+    const res = await ouraSync(req("/api/health/oura/sync?preview=1", aCookie, "POST", { user_id: b.id, source_id: bSource }));
+    expect(res.status).toBe(409);
+    expect(await res.text()).not.toContain(CANARY);
   }));
 
   it("oura disconnect: A's call leaves B's Oura source and tokens alone", () => keepB(async () => {

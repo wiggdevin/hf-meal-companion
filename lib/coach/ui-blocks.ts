@@ -154,6 +154,7 @@ export const composedMealSchema = z.object({
   reasons: z.array(z.string()).transform((chips) => shownReasonChips(chips)).optional().catch(undefined),
   leftOut: z.array(z.object({ term: z.string(), why: z.enum(["over_limit", "not_found"]) })).optional().catch(undefined),
   rankNote: z.string().nullable().optional(), shortfallNote: z.string().nullable().optional(),
+  prepMinutes: z.number().nonnegative().finite().optional(), refusals: z.array(z.string()).optional(),
   anchorProtein: z.string().optional(), allItemsOnEats: z.boolean().optional(),
   pendingSlots: z.array(z.object({ slot: z.string(), label: z.string() })).optional(), provenance: provenanceSchema.optional(),
 });

@@ -134,6 +134,7 @@ export async function dynamicNutritionFor(
       return { date: d.local_date, activeKcal: d.active_kcal, steps: d.steps,
         sleepMinutes: nightMinutes(nights.get(d.local_date)), shortestSleepMinutes: nights.get(d.local_date)?.shortest ?? null,
         hrv: d.hrv_sdnn, rhr: d.resting_heart_rate, readiness: d.readiness_score,
+        hrvSource: d.provenance.hrv_sdnn?.kind, rhrSource: d.provenance.resting_heart_rate?.kind,
         intakeKcal: qualifiedWeeklyIntakeKcal(qualifiedByDate.get(d.local_date), eaten ? eaten.kcal.partial : true, opts.today, marksStartedOn),
         targetKcal: eaten?.target?.kcal ?? null };
     }),

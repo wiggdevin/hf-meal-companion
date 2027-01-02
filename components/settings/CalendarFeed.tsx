@@ -1,6 +1,6 @@
 "use client";
 /** The calendar that keeps itself up to date, in Settings. The server stores only a hash of the address, so the address is on the screen right after it is made and never again. */
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import AutoHeight from "@/components/ui/AutoHeight";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import { useButtonStatus } from "@/components/ui/useButtonStatus";
@@ -42,7 +42,7 @@ export default function CalendarFeed() {
     return () => { live = false; };
   }, [online, asked]);
   // The pressed button is gone or changed, and the address can be read only now.
-  useEffect(() => { if (path || ended) line.current?.focus(); }, [path, ended]);
+  useLayoutEffect(() => { if (path || ended) line.current?.focus(); }, [path, ended]);
 
   // One at a time: a late answer to the first would undo on the screen what the second did. When it is not sure that nothing happened, the server is asked what is true now.
   const change = async <T extends FeedStatus>(op: () => Promise<T>): Promise<T> => {

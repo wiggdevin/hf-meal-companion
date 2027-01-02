@@ -62,8 +62,8 @@ html[data-ground="black"] .community-gate-rules { color: rgb(255 255 255 / 0.72)
 .community-segments { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; flex: 1 1 100%; min-width: 0 }
 .jados .communityRow .community-segment-btn {
   width: 100%; min-height: 44px; min-width: 44px; padding: 0 8px; border-radius: 999px;
-  font-size: 13px; font-weight: 600; color: rgb(255 255 255 / 0.78); white-space: nowrap; }
-html[data-ground="white"] .jados .communityRow .community-segment-btn:not([aria-pressed="true"]) { color: var(--color-charcoal, #141a19) }
+  font-size: 13px; font-weight: 600; color: rgb(255 255 255 / 0.84); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
 .jados .communityRow .community-segment-btn[aria-pressed="true"] {
   background: var(--hot, var(--dash-hot)); color: var(--jados-ink, #0b0c0e); font-weight: 700
 }

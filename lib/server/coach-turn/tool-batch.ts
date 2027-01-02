@@ -53,12 +53,19 @@ async function runTool(turn: OpenTurn, kit: TurnKit, env: ModelEnv, state: Model
       return { kind: "ok", name, data: hydrated.data, resolvedData: undefined, persistResult: hydrated.block !== null, block: hydrated.block };
     }
     const execArgs = name === "search_foods" ? { ...(validated.args as object), limit: Math.min(11, ((validated.args as { limit?: number }).limit ?? 5) + 1) } : validated.args;
-    const raw = await kit.executors[name as ToolName](turn.userId, execArgs), started = Date.now();
+    // Preserve the existing tool contract. Resolve preparation time from the
+    // supplied meal wish and the person's own request, preferring their limit.
+    const meal=execArgs as {kind?:string;wish?:string};
+    const minutes=(text:string)=>Number(text.match(/\b(\d{1,3})[ -]*(?:min(?:ute)?s?|mins?)\b/i)?.[1]??0);
+    const cap=minutes(turn.question)||minutes(meal.wish??"");
+    const quick=name==="suggest_options"&&meal.kind==="meal"&&(cap>0||/\b(?:quick|fast|speedy)\b/i.test(meal.wish??""));
+    const request = quick ? { ...(execArgs as object), maxMinutes: Math.min(cap||20,60), plateTitles: true, novelty: true, date: turn.today } : execArgs;
+    const raw = await kit.executors[name as ToolName](turn.userId, request), started = Date.now();
     const recipe = name === "compose_meal"
       ? await filterRecipeMeal(turn.userId, raw as ComposedMeal, kit.profile, { acceptAllowedGrounding: turn.deps.ports?.compose !== undefined }) : null;
     const resolvedData = recipe ? recipe.meal : raw;
     const hydrated = recipe?.meal === null ? { block: null, data: { ok: true, block: "food_ideas", ideas: [] } }
-      : hydrateResolvedTool(name, validated.args, resolvedData, env.blockContext);
+      : hydrateResolvedTool(name, quick ? request : validated.args, resolvedData, env.blockContext);
     state.groundMs += Date.now() - started;
     return { kind: "ok", name, resolvedData, block: hydrated.block,
       data: recipe ? recipeToolResult(hydrated.data, recipe.refusals) : hydrated.data,
