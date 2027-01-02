@@ -45,7 +45,7 @@ export type GroundedRoleAdvice = {
   proposedRole?: "protein" | "carb" | "fat" | null; currentRole?: "protein" | "carb" | "fat" | null;
   reason?: string; confidence: number; requiresConfirmation: boolean;
 };
-export type GroundedBase = { actionId: string; flagged: string[] };
+export type GroundedBase = { actionId: string; flagged: string[]; reviewWithRoutine?: true };
 
 export const groundedNamedFoodSchema = z.object({
   name: foodName, foodRefId: z.uuid(), catalogFoodRevisionId: z.number().int().nullable(),
@@ -58,4 +58,4 @@ export const groundedActionItemSchema = groundedNamedFoodSchema.extend({
   grams, sanity: sanityAnnotationSchema.optional(), typicalServing: typicalServingSchema.optional(),
 });
 export const sameNameRefs = z.array(z.uuid()).max(SAME_NAME_CAP).optional();
-export const groundedBaseSchema = { actionId: z.string().min(1).max(64), flagged: z.array(foodName).max(8) };
+export const groundedBaseSchema = { reviewWithRoutine: z.literal(true).optional(), actionId: z.string().min(1).max(64), flagged: z.array(foodName).max(8) };

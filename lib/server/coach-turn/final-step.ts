@@ -1,4 +1,4 @@
-import {coordinateRoutine} from "./routine-actions";
+import {coordinateRoutine,reviewRoutinePlan} from "./routine-actions";
 /** Final-step settlement: parallel reply scan, grounding, policy/skip/scope gates, and one-shot correction checks. */
 import { actionsInScope, scopeDropNotice } from "@/lib/coach/scope";
 import { claimsListMark, hasMismatchedListConfirmation, withoutListMarkConfirmations, withoutListMarkMirrors }
@@ -175,7 +175,7 @@ export async function settleFinalStep(
   const skips = gateSkips({ actions: policy.actions, userText: turn.question, lastCoachMessage: env.lastCoachMessage ?? null,
     previewedThisTurn: state.toolCalls.some((c) => c.name === "preview_skip") });
   const series = markSeries(skips.actions, kit.blocks.today, context?.day.date === kit.blocks.today ? context.day.slots.flatMap((s) => (s.state === "eaten" ? [s.slot] : [])) : []);
-  const list = withoutEarlyList(series.actions);
+  const list = withoutEarlyList(reviewRoutinePlan(series.actions, req.routineSharing));
   state.actions = list.actions;
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,
     amounts: (text) => withLoggedAmounts(text, pendingActions, policy.actions),
