@@ -33,7 +33,10 @@ const SHORTCUT = { source_kind: "apple_health_shortcut", sent_at: "2026-09-15T14
 describe("Phase 5 contract, time zones & user_settings mapping", () => {
   it("pins types/limits, accepts valid/old envelopes, Shortcut summary, and HAE body", () => {
     expect(SAMPLE_TYPES).toEqual(["body_mass", "step_count", "active_energy", "basal_energy",
-      "sleep_asleep", "sleep_in_bed", "resting_heart_rate", "hrv_sdnn", "readiness_score"]);
+      "sleep_asleep", "sleep_in_bed", "resting_heart_rate", "hrv_sdnn", "readiness_score",
+      "sleep_deep", "sleep_rem", "sleep_light", "sleep_awake", "sleep_efficiency", "sleep_score", "activity_score",
+      "temperature_deviation", "spo2_average", "breathing_rate", "stress_high", "recovery_high", "stress_summary",
+      "resilience_level", "workout_duration", "workout_count", "workout_calories"]);
     expect([REPLAY_WINDOW_MS, MAX_INGEST_BYTES, MAX_DAILY_WINDOW_DAYS, DEFAULT_TZ])
       .toEqual([600_000, 2 * 1024 * 1024, 90, "UTC"]);
     expect([ok(), ok({ sent_at: "2020-01-01T00:00:00-05:00" })]).toEqual([true, true]);

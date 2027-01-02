@@ -1,8 +1,14 @@
 // Wire contract schemas and types for health ingest, daily rollup, and Oura sync routes.
+import { signalTypes } from "./ring-signals";
 import { z } from "zod";
 import { isCalendarDate } from "@/lib/server/validate";
 
-export const SAMPLE_TYPES = ["body_mass", "step_count", "active_energy", "basal_energy", "sleep_asleep", "sleep_in_bed", "resting_heart_rate", "hrv_sdnn", "readiness_score"] as const;
+// Swift also reads the leading literal list from this declaration. Phone upload
+// allowlists below stay narrower than the complete health_samples read vocabulary.
+export const SAMPLE_TYPES = [
+  "body_mass", "step_count", "active_energy", "basal_energy", "sleep_asleep", "sleep_in_bed", "resting_heart_rate", "hrv_sdnn", "readiness_score",
+  ...Object.values(signalTypes).map(([type]) => type),
+] as const;
 export type SampleType = (typeof SAMPLE_TYPES)[number];
 export const INGEST_SAMPLE_TYPES = ["body_mass", "step_count", "active_energy", "sleep_asleep", "sleep_in_bed", "resting_heart_rate", "hrv_sdnn"] as const;
 const INGEST_UNITS = ["kg", "lb", "count", "kcal", "min", "bpm", "ms"] as const;

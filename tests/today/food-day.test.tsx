@@ -14,6 +14,8 @@ import { foodDay, compareProfile } from "@/lib/today/food-day";
 import { readFoodDay } from "@/lib/today/read-food-day";
 import { resolveDay } from "@/lib/resolve";
 import type { TargetInputs } from "@/lib/types";
+import { buildProgramFromTemplate } from "@/lib/training/program-builder";
+import { workoutOnDate } from "@/lib/health-week/workout-edits";
 import QuickPlan from "@/components/today/QuickPlan";
 
 const mocks = vi.hoisted(() => ({ plan: vi.fn(), routine: vi.fn(), daily: vi.fn() }));
@@ -138,4 +140,18 @@ it("keeps an offline account's day toggle usable and releases it to the calendar
   act(() => { unbindAccount(); });
   expect(screen.queryByRole("button", { name: /Day type:/i })).toBeNull();
   expect(visible).toHaveBeenLastCalledWith("");
+});
+
+it("fills free dates of an edited template with Routine cardio and respects occupied weekdays", () => {
+  const program = buildProgramFromTemplate("strength-foundation", { today: mon, weekdays: [0, 2], days: 2 });
+  program.sourceTitle = "Custom strength";
+  program.days[0].name = "Day A";
+  const routine = emptySnapshot(mon);
+  routine.days = [0, 1].map(weekday => ({ weekday, kind: "cardio", name: "Bike", minutes: 40, exercises: [], note: "Easy" }));
+  expect(foodDay(mon, routine, program, null)).toMatchObject({ workout: "Day A", trainingDays: [1, 2, 3] });
+  expect(foodDay(tue, routine, program, null)).toMatchObject({ workout: "Bike", expected: "training", trainingDays: [1, 2, 3] });
+  expect(workoutOnDate(routine, tue, program)?.name).toBe("Bike");
+  program.moves = [{ from: mon, to: "2027-01-07" }];
+  expect(foodDay(mon, routine, program, null).expected).toBe("rest");
+  expect(workoutOnDate(routine, mon, program)?.kind).toBe("rest");
 });

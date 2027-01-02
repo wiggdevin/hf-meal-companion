@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import { SAMPLE_TYPES } from "@/lib/health/contract";
-import { signalTypes } from "@/lib/health/ring-signals";
 import { HAS_PG, startTempPg } from "./_pg-harness";
 
 const up = "20270226093000_ring_signals.sql";
@@ -11,7 +10,7 @@ it.skipIf(!HAS_PG)("keeps existing data, admits every canonical signal and refus
   try {
     db.must("create table health_samples(type text not null constraint health_samples_type_ck check(type='body_mass')); insert into health_samples values ('body_mass')");
     db.mustApply(up);
-    for (const key of [...SAMPLE_TYPES, ...Object.values(signalTypes).map(([type]) => type)]) {
+    for (const key of SAMPLE_TYPES) {
       db.must("insert into health_samples values ('" + key + "')");
     }
     expect(db.sql("insert into health_samples values ('unknown')").ok).toBe(false);

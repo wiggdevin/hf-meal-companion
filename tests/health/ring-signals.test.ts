@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mergedDays } from "@/lib/server/health-daily";
 import { stubSelect } from "./_daily_harness";
 import { ringNights } from "@/lib/oura/details";
-import { ringSamples } from "@/lib/health/ring-signals";
+import { healthIngestSampleSchema, healthKitIngestSampleSchema } from "@/lib/health/contract";
+import { ringSamples, signalTypes } from "@/lib/health/ring-signals";
 import { recoveryWeek } from "@/lib/health/recovery-week";
 import { combineNights } from "@/lib/health/combine-nights";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
@@ -81,4 +82,22 @@ it("needs complete same-source stage readings for at least seven earlier nights"
   expect(read(...history,{...latest,source:"manual"}).status).toBe("normal");
   expect(read(...history,{...latest,detail:{deep:40,rem:50}}).status).toBe("normal");
   expect(read(...history,{...latest,detail:{deep:40,rem:50,light:200}}).status).toBe("normal");
+});
+
+it("filters canonical readings without extending phone upload permissions", async () => {
+  const samples = ringSamples([{ ...base, detail: { deep: 80, sleepScore: 91, tempDelta: -0.25, stressSummary: "normal" } }]);
+  const client = stubSelect(samples.map((s, i) => ({ ...s, id: String(i), health_sources: { kind: "oura" } })));
+  const [read] = await mergedDays(client, "owner", day, day, ["sleep_deep", "temperature_deviation", "stress_summary"]);
+  expect(read.detail).toEqual({ deep: 80, tempDelta: -0.25, stressSummary: "normal" });
+  const valid = { ...samples[0], type: "step_count", unit: "count" };
+  for (const schema of [healthIngestSampleSchema, healthKitIngestSampleSchema]) {
+    expect(schema.safeParse(valid).success).toBe(true);
+    for (const [type] of Object.values(signalTypes)) {
+      expect(schema.safeParse({ ...valid, type }).success).toBe(false);
+    }
+  }
+  for (const sample of samples) {
+    expect(healthIngestSampleSchema.safeParse(sample).success).toBe(false);
+    expect(healthKitIngestSampleSchema.safeParse(sample).success).toBe(false);
+  }
 });
