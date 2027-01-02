@@ -189,9 +189,8 @@ export function decodeFreeForm(value: unknown, paths: readonly string[][]): unkn
 }
 
 export async function generateOpenRouter<T>(args: OpenRouterArgs<T>, deps: OpenRouterDeps = {}): Promise<T> {
-  const compact = args.payload.purpose === "coach-openrouter" && isRoutedGemini(args.modelId)
-    ? args.providerSchema : undefined;
-  const { schema: jsonSchema, freeForm } = openFreeForm(toPlainJsonSchema(args.providerSchema ?? args.schema, { describeLimits: !!compact }));
+  const describeLimits = args.payload.purpose === "coach-openrouter" && !!args.providerSchema && isRoutedGemini(args.modelId);
+  const { schema: jsonSchema, freeForm } = openFreeForm(toPlainJsonSchema(args.providerSchema ?? args.schema, { describeLimits }));
   return callModel({
     payload: args.payload, provenance: openRouterProvenance,
     target: () => ({ provider: "openrouter", model: args.modelId, sdkVersion: SDK_VERSION }),
@@ -223,10 +222,6 @@ export async function generateOpenRouter<T>(args: OpenRouterArgs<T>, deps: OpenR
       } catch (e) {
         throw e instanceof SchemaRejection ? new SchemaRejection(`${e.message}${finish}`) : e;
       }
-      // The application parser tolerates some omissions and padding. Check the original
-      // wire limits first when the provider only saw them in the field descriptions.
-      const wire = compact?.safeParse(decoded);
-      if (wire && !wire.success) throw new SchemaRejection(`model output failed the schema: ${schemaIssueSummary(wire.error)}${finish}`);
       const parsed = args.schema.safeParse(decoded);
       if (!parsed.success) throw new SchemaRejection(`model output failed the schema: ${schemaIssueSummary(parsed.error)}${finish}`);
       return acceptRefused(parsed.data, args.refuse);

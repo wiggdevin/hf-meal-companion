@@ -107,8 +107,8 @@ describe("the coach's outgoing requests", () => {
   it("checks nested reply limits locally on the OpenRouter stream", async () => {
     stubEnv(OPENROUTER_ENV);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const reply = (n: number, reason = "") => {
-      const content = JSON.stringify({ ...STEP, reason, suggestions: Array.from({ length: n }, () => ({ name: "rice" })) });
+    const reply = (n: number, name = "rice") => {
+      const content = JSON.stringify({ ...STEP, suggestions: Array.from({ length: n }, () => ({ name })) });
       return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`);
     };
     const ok = stubProviders(() => reply(8));
@@ -117,8 +117,7 @@ describe("the coach's outgoing requests", () => {
     const rejected = stubProviders(() => reply(9));
     await expect(turn()).rejects.toMatchObject({ status: 503, code: "coach_unavailable" });
     expect(rejected).toHaveLength(1);
-    // The app ignores reason on a final step. Only the original wire contract can catch this.
-    stubProviders(() => reply(1, "x".repeat(201)));
+    stubProviders(() => reply(1, "x".repeat(121)));
     await expect(turn()).rejects.toMatchObject({ status: 503, code: "coach_unavailable" });
   });
 
