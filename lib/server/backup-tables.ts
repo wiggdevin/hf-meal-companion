@@ -43,7 +43,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("care_inventory", "user_id", "item_id"), table("care_equipped", "user_id"),
   table("care_accolades", "user_id", "key", "version"), table("care_messages"),
   table("food_signal_events"), table("onboarding_events"), table("coach_intent_events"),
-  table("client_timings"), table("feedback"),
+  table("client_timings"), table("feedback"), table("support_message_log"),
   table("health_workouts"), table("workout_tracks", "user_id", "workout_id"), table("manual_sleep_logs"),
   table("training_sessions", "user_id", "id"), table("training_routines", "user_id", "id"),
   table("health_routines", "user_id"),
@@ -102,5 +102,7 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   billing_checkouts: "short-lived checkout attempts: the provider holds the result",
   household_grants: "on purpose: a restore must not bring back access that somebody took back",
   household_invitations: "short-lived invitations: they run out within seven days",
+  shopping_list_people: "on purpose: a restore must not let somebody back on a list that they were taken off",
+  shopping_list_links: "short-lived links: they run out within seven days",
   legacy_backfill_rows: "one-time legacy import ledger",
 };

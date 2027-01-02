@@ -82,6 +82,12 @@ async function fromElsewhere(h: AccountHandle, { lb, fetchImpl }: WeightToken, i
   if (!held || held.id === id || lb === undefined || loadStore().settings.targetHistory?.some((r) => r.id === held.id)) return false;
   return !(Math.abs((held.inputs?.weightKg ?? 0) - lbToKg(lb)) < 0.001);
 }
+/** Another phone set an own target since, and this one did not read it yet. */
+async function ownTargetSince(h: AccountHandle, fetchImpl?: typeof fetch): Promise<boolean> {
+  const server = await fetchTargetState(fetchImpl, h).catch((e) => { rethrowAccountChanged(e); return null; });
+  const held = server?.status === "ready" ? server.target.revision : undefined, active = loadStore().settings.activeTargetProfile;
+  return !!held && isOwnTarget(held) && held.id !== active?.id && (held.revision ?? 0) > ((active && "revision" in active ? active.revision : 0) ?? 0);
+}
 /** JG-024: the weight logged after this card, if any. A day already back on `previousLb` is a second try at the same Undo. */
 const laterWeight = ({ date, lb, previousLb }: WeightToken): number | null => {
   const now = getDay(date)?.weightLb;
@@ -261,7 +267,7 @@ export async function undoLogWeight(made: WeightToken, { now, elsewhere, card }:
   if (revId && !(unknown && await fromElsewhere(h, token, revId))) {
     // The weight is back by now. A target the person set meanwhile, or after a card that kept no record of its own, stays.
     const old = token.targets === undefined || token.choices === undefined;
-    if (choicesNow() !== seen || (old && !onlyWeightApart(revId))) throw new Error(TARGETS_KEPT);
+    if (choicesNow() !== seen || (old && !onlyWeightApart(revId)) || (!elsewhere && await ownTargetSince(h, token.fetchImpl))) throw new Error(TARGETS_KEPT);
     const restored = await undoRestore(() => restoreTargetRevisionOnline(revId, today, token.fetchImpl, h));
     assertCurrent(h);
     if (restored.id) await leadOn(h, { [restored.id]: { before: revId } });

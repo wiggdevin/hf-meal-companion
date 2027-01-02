@@ -25,6 +25,7 @@ import RemindersRow from "@/components/settings/RemindersRow";
 import ScheduleSection from "@/components/settings/ScheduleSection";
 import SettingsRow from "@/components/settings/SettingsRow";
 import SignOutCard from "@/components/settings/SignOutCard";
+import SupportRow from "@/components/settings/SupportRow";
 import TargetsSection from "@/components/settings/TargetsSection";
 import WaterSection from "@/components/settings/WaterSection";
 import { accountLine, connectionsLine, mealsLine, targetsLine } from "@/components/settings/row-copy";
@@ -46,7 +47,7 @@ const ROWS = ["goals", "schedule", "food", "coach-memory", "health", "account"] 
 
 export default function SettingsPage() {
   const state = useSettingsController(), row = useOpenRows(state !== null, ROWS), sync = useSyncStatus(), reminders = useHasMealReminders();
-  const [profileOpen, setProfileOpen] = useState(false), { membership, household } = useCapabilities();
+  const [profileOpen, setProfileOpen] = useState(false), { membership, household, support } = useCapabilities();
   if (!state) return null;
 
   const { store, settings, daily, targetsStatus, trainingResolved: training, restResolved: rest, saveError, targetSheetOpen, targetInitial, floors } = state;
@@ -94,6 +95,7 @@ export default function SettingsPage() {
       <SettingsRow {...row("account")} title="Account" summary={accountLine(sync.state)}>
         <div className="flex flex-col divide-y divide-hairline">
           <SyncCard {...sync} /><ExportCard /><HowItWorksCard /><FeedbackCard />
+          {support && <SupportRow />}
           <ActionRow label="Privacy and who handles your data" href="/privacy" />
           <SignOutCard /><DeleteAccountCard />
         </div>

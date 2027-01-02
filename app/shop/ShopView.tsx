@@ -9,15 +9,18 @@ import ShoppingRoot, { type ShopSheet } from "@/components/ShoppingRoot";
 import EmptyState from "@/components/ui/EmptyState";
 import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
-import { onAccountGone, onAccountReady } from "@/lib/device/account";
+import { currentAccountOrNull, onAccountGone, onAccountReady } from "@/lib/device/account";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
 import { cartReturn, type CartReturn } from "@/lib/shopping/kroger/cart-result";
+import { codeInHash } from "@/lib/shopping/list-people";
 import type { ReceiptsMode } from "@/lib/shopping/receipt/read";
+import { dropInvite, heldInvite } from "@/lib/training/held-invite";
 
-const SHEETS: readonly (readonly [ShopSheet, string])[] = [["lists", "Your lists"], ["kitchen", "Your kitchen"], ["receipts", "Your receipts"]];
-/** `/shop#week` opens the guided shop and `/shop#kitchen` the kitchen, so any screen can link to them. */
+const SHEETS: readonly (readonly [ShopSheet, string])[] = [["lists", "Your lists"], ["kitchen", "Your kitchen"], ["receipts", "Your receipts"], ["together", "Shop together"]];
+/** `/shop#week` opens the guided shop and `/shop#kitchen` the kitchen, so any screen can link to them. `/shop#join=…` is the link that somebody sends to share a list. */
 const HASHES: Readonly<Record<string, ShopSheet>> = { "#week": "week", "#kitchen": "kitchen" };
-const dropLink = () => { if (HASHES[window.location.hash]) window.history.replaceState(window.history.state, "", window.location.pathname); };
+const linkedSheet = (hash: string): ShopSheet | undefined => (codeInHash(hash) ? "together" : HASHES[hash]);
+const dropLink = () => { if (linkedSheet(window.location.hash)) window.history.replaceState(window.history.state, "", window.location.pathname); };
 const FOOD_LINKS = [["/foods#eats", "Favorites"], ["/foods#avoids", "Avoids"], ["/foods#recipes", "Recipes"]] as const;
 
 export default function ShopView({ kroger = false, receipts = "off" }: { kroger?: boolean; receipts?: ReceiptsMode }) {
@@ -27,14 +30,14 @@ export default function ShopView({ kroger = false, receipts = "off" }: { kroger?
   const [accountEpoch, setAccountEpoch] = useState(0);
   const [visited, setVisited] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [sheet, setSheet] = useState<ShopSheet | null>(null);
+  const [sheet, setSheet] = useState<ShopSheet | null>(null), [joinCode, setJoinCode] = useState<string | null>(null);
   const [back, setBack] = useState<CartReturn | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   if (enabled && !visited) setVisited(true);
   const mounted = enabled || ((visited || before) && (loading || noAnswer));
 
   useEffect(() => {
-    const read = () => { const linked = HASHES[window.location.hash]; if (linked) setSheet(linked); };
+    const read = () => { const { hash } = window.location, linked = linkedSheet(hash); if (linked) { setSheet(linked); setJoinCode(codeInHash(hash)); } };
     read(); window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
@@ -48,13 +51,19 @@ export default function ShopView({ kroger = false, receipts = "off" }: { kroger?
   }, []);
   // The address names a sheet only while it is open: a reload or a second link must work again.
   const show = (next: ShopSheet | null) => {
-    if (next === null) dropLink();
+    const account = currentAccountOrNull();
+    if (next === null) { dropLink(); if (account && joinCode) dropInvite(account, joinCode, "list"); setJoinCode(null); }
     setSheet(next);
   };
   useEffect(() => {
-    const ready = onAccountReady((account) => setAccountEpoch(account.epoch));
+    const ready = onAccountReady((account) => {
+      setAccountEpoch(account.epoch);
+      // They opened the link to a list before they had an account. This is their first time here.
+      const kept = codeInHash(window.location.hash) ? null : heldInvite(account, Date.now(), "list");
+      if (kept) { setSheet("together"); setJoinCode(kept); }
+    });
     // The next person starts at their own page: what this one had open goes, and so does its link, which would open it again.
-    const gone = onAccountGone(() => { dropLink(); setSheet(null); setMenuOpen(false); setVisited(false); });
+    const gone = onAccountGone(() => { dropLink(); setSheet(null); setJoinCode(null); setMenuOpen(false); setVisited(false); });
     return () => { ready(); gone(); };
   }, []);
   useEffect(() => {
@@ -106,7 +115,7 @@ export default function ShopView({ kroger = false, receipts = "off" }: { kroger?
       </Notice>}
       {!enabled && !loading && !noAnswer && <EmptyState title="Shopping isn’t on for your account yet"
         body="Lists, plan groceries and the pantry will appear here when it is. Until then, your favorites, food rules and recipes are in the links above." />}
-      {mounted && <div hidden={unavailable} className="flex flex-col gap-5"><ShoppingRoot key={accountEpoch} sheet={sheet} onSheet={show}
+      {mounted && <div hidden={unavailable} className="flex flex-col gap-5"><ShoppingRoot key={accountEpoch} sheet={sheet} onSheet={show} joinCode={joinCode}
         kroger={kroger} receipts={receipts} back={back} onBackSeen={() => setBack(null)} /></div>}
     </>
   );
