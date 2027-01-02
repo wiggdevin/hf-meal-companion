@@ -163,7 +163,7 @@ export default function ShoppingList({
     <p aria-live="polite" className="sr-only">{said}</p>
     <div className="flex items-center justify-between gap-2">
       <div className="min-w-0">
-        <h2 className="m-0 text-title font-semibold outline-none">Your list</h2>
+        <h2 tabIndex={-1} className="m-0 text-title font-semibold outline-none">Your list</h2>
         <p className="m-0 truncate text-tiny text-muted">{title}</p>
       </div>
       {onShare && shown.length > 0 && <button type="button" aria-label="Share this list"

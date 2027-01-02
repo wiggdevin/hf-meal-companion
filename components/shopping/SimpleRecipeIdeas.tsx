@@ -23,6 +23,8 @@ export type SimpleRecipeIdeasProps = {
   today: string;
   listed: readonly string[];
   onAddItems: (names: string[]) => Promise<void>;
+  /** Called right after ingredients are added so /shop can focus the actionable checklist in one tap. */
+  onItemsAdded?: () => void;
   /** Cleared planned meal parts already read for this account, used only when catalog returns no quick matches. */
   fallbackParts?: readonly PlannedPart[];
   /** Optional reader override for tests. */
@@ -32,7 +34,7 @@ export type SimpleRecipeIdeasProps = {
 const CATALOG_FETCH_LIMIT = 12;
 
 function IdeasBody({
-  account, today, listed, onAddItems, fallbackParts = [], search = searchCatalogRecipes,
+  account, today, listed, onAddItems, onItemsAdded, fallbackParts = [], search = searchCatalogRecipes,
 }: SimpleRecipeIdeasProps) {
   useRecipeRuleInputs();
   const [recipes, setRecipes] = useState<RecipeCandidate[] | null>(null);
@@ -91,7 +93,10 @@ function IdeasBody({
     setError(null);
     try {
       await onAddItems(safeToAdd);
-      if (isCurrent(account)) setAddedIds((cur) => new Set(cur).add(idea.id));
+      if (isCurrent(account)) {
+        setAddedIds((cur) => new Set(cur).add(idea.id));
+        onItemsAdded?.();
+      }
     } catch (cause) {
       if (isCurrent(account)) setError(errMsg(cause, "Could not add ingredients. Try again."));
     } finally {
