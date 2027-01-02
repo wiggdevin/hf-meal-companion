@@ -42,10 +42,13 @@ import { saveRunning } from "@/lib/shopping/week/save";
 import { loadStore } from "@/lib/store";
 import type { WeekStep } from "@/components/shopping/flow/WeekFlow";
 
+type ShopSheets = typeof import("@/components/shopping/sheets");
+const fromShopSheet = <K extends keyof ShopSheets>(name: K) =>
+  () => import("@/components/shopping/sheets").then((all) => ({ default: all[name] }));
 const WeekFlow = lazySheet(() => import("@/components/shopping/flow/WeekFlow"), "This week's foods");
-const KitchenSheet = lazySheet(() => import("@/components/shopping/KitchenSheet"), "Your kitchen");
-const SavedListsSheet = lazySheet(() => import("@/components/shopping/SavedListsSheet"), "Your lists");
-const ReceiptsSheet = lazySheet(() => import("@/components/shopping/receipts/ReceiptsSheet"), "Your receipts");
+const KitchenSheet = lazySheet(fromShopSheet("KitchenSheet"), "Your kitchen");
+const SavedListsSheet = lazySheet(fromShopSheet("SavedListsSheet"), "Your lists");
+const ReceiptsSheet = lazySheet(fromShopSheet("ReceiptsSheet"), "Your receipts");
 /** Looks at the meals once the list is there. The page never waits for it. */
 const WeekChanges = dynamic(() => import("@/components/shopping/flow/WeekFlow").then((m) => m.WeekChanges), { ssr: false });
 const SHEETS = [WeekFlow, KitchenSheet, SavedListsSheet];

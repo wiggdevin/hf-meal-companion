@@ -8,11 +8,12 @@ import {importPreview, withNights} from "@/lib/health-week/import";
 type Save=(s:Snapshot|null)=>Promise<boolean>;
 export function NightEntry({s,today,save,linked}:{s:Snapshot;today:string;save:Save;linked?:boolean}) {
   const [error,setError]=useState("");
-  return <details className="rw-panel"><summary>Oura and morning readings</summary>
-    {linked===false?<p><a href="#records" className="rw-text">Import an Oura CSV or JSON</a> or <a href="/settings#health" className="rw-text">connect a ring</a>.</p>:
-      <RefreshRing/>}
-    <p>Gen2 works without a membership. For Gen3 or later with an inactive membership, use an export from the <a className="rw-text" href="https://membership.ouraring.com/" target="_blank" rel="noopener noreferrer">Oura Membership Hub</a>. Open Export data, then Request your data. Unzip it and import supported CSV or JSON files under Private records.</p>
-    <p>Enter the wake date and just the measurements you have. Only filled fields update. Device sync takes priority. Keep the same device for comparisons. Save up to 120 dates.</p>
+  return <details className="rw-fold"><summary>Oura and morning readings</summary>
+    <div className="rw-panel">
+      {linked===false?<p><a href="#records" className="rw-text">Import an Oura CSV or JSON</a> or <a href="/settings#health" className="rw-text">connect a ring</a>.</p>:
+        <RefreshRing/>}
+      <p>Gen2 works without a membership. For Gen3 or later with an inactive membership, use an export from the <a className="rw-text" href="https://membership.ouraring.com/" target="_blank" rel="noopener noreferrer">Oura Membership Hub</a>. Open Export data, then Request your data. Unzip it and import supported CSV or JSON files under Private records.</p>
+      <p>Enter the wake date and just the measurements you have. Only filled fields update. Device sync takes priority. Keep the same device for comparisons. Save up to 120 dates.</p>
     <form onSubmit={async e=>{
       e.preventDefault();const form=e.currentTarget,f=new FormData(form);
       const n=(k:string)=>f.get(k)?Number(f.get(k)):null;
@@ -43,7 +44,7 @@ export function NightEntry({s,today,save,linked}:{s:Snapshot;today:string;save:S
     {s.nights.length>0&&<details><summary>Review saved readings ({s.nights.length})</summary>
       <ReviewReadings nights={s.nights} remove={n=>
           <button type="button" className="rw-text" onClick={()=>{if(confirm("Remove this date’s saved readings? Device history is separate."))void save({...s,nights:s.nights.filter(x=>x.date!==n.date)});}}>Remove {n.date}</button>}/></details>}
-  </details>;
+  </div></details>;
 }
 function download(s:Snapshot) {
   const a=document.createElement("a");
