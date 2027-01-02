@@ -48,9 +48,9 @@ function BasketCost({ account, result, pickups = [] }: { account: AccountHandle;
   return <div className="week-cart min-w-0 break-words">
     <strong className="text-body-md text-charcoal">{!priced ? "Add prices for an estimate" :
       `${missing || result.partial ? "Priced subtotal" : "Estimated groceries"} · ${usd(subtotal)}`}</strong>
-    <p className="m-0 text-caption text-muted">{priced} of {needed.length} {pickups.length ? "items" : "foods"} priced in USD · {myCount} from you
-      {missing > 0 && `. Missing prices for ${lines.filter((l) => l.cents === null).map((l) => l.food.pickup ? "private pickup" : l.food.name).join(", ")}.`}</p>
     <Disclosure title="Add or edit prices" variant="row" size="sm" keepMounted={false}>
+      <p className="m-0 text-caption text-muted">{priced} of {needed.length} {pickups.length ? "items" : "foods"} priced in USD · {myCount} from you
+      {missing > 0 && `. Missing prices for ${lines.filter((l) => l.cents === null).map((l) => l.food.pickup ? "private pickup" : l.food.name).join(", ")}.`}</p>
       <p className="text-caption text-muted">Enter the total you expect to pay for each listed amount. Leave blank to use any available US average. Personal prices apply to this account on this device for 30 days while the amount stays the same.</p>
       <form onSubmit={(e) => {
         e.preventDefault();

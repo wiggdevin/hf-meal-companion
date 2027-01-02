@@ -1,5 +1,5 @@
 // Fetch only the workout projection. Never copy the routine, readings or health record into training storage.
-import { effortOn } from "@/lib/health-week/temporary";
+import { effortOn, temporaryOn } from "@/lib/health-week/temporary";
 import { accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import { waitingForOura } from "@/lib/oura/sync-client";
 import { fetchDaily } from "@/lib/health-client";
@@ -27,7 +27,8 @@ export async function readRoutineDay(h: AccountHandle, today: string, active: Pr
   const result = await fetchDaily(h, shiftCalendarDay(today, -29), today, { cache: false, recovery: true });
   const readings = combineNights(result.response?.days ?? [], nights ?? []);
   const r = recoveryWeek(readings, today);
-  const base = { date: today, start, mode, day, changes, program, readings };
+  const period=temporaryOn(snapshot,today);
+  const base = { ...(period?.kind==="away"?{away:true}:{}), ...(period?.kind==="break"?{breakEnd:period.through}:{}),date: today, start, mode, day, changes, program, readings };
   if (result.offline || result.disabled || waitingForOura(h)) return {
     ...base, unavailable: true, recovery: r.status === "normal" ? "unknown" : r.status,
     summary: r.status === "ease" || r.status === "hold" ? r.summary : "Device sync unavailable. Avoid increases.",

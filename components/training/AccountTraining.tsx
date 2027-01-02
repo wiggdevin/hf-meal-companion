@@ -224,9 +224,9 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         <MoreTraining h={h} store={store} view={view} workouts={workoutLog.workouts} tz={tz} runningId={running ? activeProgram!.templateId : null} startLift={startLift} problem={problem(true)} onStart={(kind, from) => { void start(kind, null, from); }}
           onLog={(kind, from) => log(kind, null, { from })} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately, activeProgram) })} onHelp={() => setBuilderOpen(true)}
           onOpenSession={(id) => { void open(id); }} /></div>
-      {sheet && <ProgramSheet h={h} {...sheet} onClose={() => { sheet.onClosed?.(); setSheet(null); }} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}
+      {sheet && <ProgramSheet h={h} {...sheet} onClose={() => { sheet.onClosed?.(); setSheet(null); }} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={read?.away || cue?.mode==="rest" || checking ? undefined : (d, e) => { void startDay(d, e); }} />}
       {builderOpen && <ProgramBuilder variant="sheet" h={h} sessionsLast28Days={lately} onDone={() => { setAdded(null); setPicked(null); }} onClose={() => setBuilderOpen(false)}
-        onStartDay={(d, e) => { void startDay(d, e); }} />}</section>);
+        onStartDay={read?.away || cue?.mode==="rest" || checking ? undefined : (d, e) => { void startDay(d, e); }} />}</section>);
 }
 function EndedElsewhere({ view, id, shown, onOpen, onDismiss }: {
   view: TrainingView; id: string; shown: boolean; onOpen: () => void; onDismiss: () => void;

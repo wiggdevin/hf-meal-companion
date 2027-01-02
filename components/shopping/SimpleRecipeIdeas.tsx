@@ -161,7 +161,7 @@ function IdeasBody({
 export default function SimpleRecipeIdeas(props: SimpleRecipeIdeasProps) {
   return (
     <section aria-label="Recipe ideas" className="min-w-0 w-full rounded-2xl border border-hairline bg-surface px-4 py-1 text-charcoal">
-      <Disclosure title="Simple recipe ideas" aside="2–3 quick picks" variant="row" size="md" keepMounted={false}>
+      <Disclosure title="Simple recipe ideas" aside="Up to 3 ideas" variant="row" size="md" keepMounted={false}>
         <IdeasBody {...props} />
       </Disclosure>
     </section>

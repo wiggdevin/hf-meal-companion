@@ -23,7 +23,7 @@ export const OPEN_PROGRAM_BUILDER_EVENT = "coach:open-program-builder";
 export type ProgramBuilderSource = { title?: string; initialText?: string };
 /** `undo` is the committed program's own Undo, gone once it can do no more; `note` is what it answered, `partly` that a routine did not come back. */
 export type BuilderSessionState = {
-  open: boolean; done: boolean; undone: boolean; partly?: boolean; source?: ProgramBuilderSource;
+  open: boolean; initialText?: string; done: boolean; undone: boolean; partly?: boolean; source?: ProgramBuilderSource;
   undo?: () => Promise<{ undid: "all" | "part" | "none"; message: string; again?: true }>; note?: string;
 };
 /** The chat that a card belongs to. A new chat is its own key, and gets its `id` when it is saved. */

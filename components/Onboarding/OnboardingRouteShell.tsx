@@ -31,8 +31,8 @@ export default function OnboardingRouteShell({ forceManual = false, offerGuide =
       <ManualOnboardingFlow key={owner} initial={0} initialSettings={manualSettings} /></div>;
   }
   return (
-    <OnboardingErrorBoundary key={owner}>
+    <div className="jados-setup"><OnboardingErrorBoundary key={owner}>
       <ConversationalOnboarding onManualForm={(settings) => { setManualSettings(settings); setManual(true); }} />
-    </OnboardingErrorBoundary>
+    </OnboardingErrorBoundary></div>
   );
 }

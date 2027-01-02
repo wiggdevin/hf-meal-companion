@@ -135,9 +135,14 @@ export const parseCuisinesText = (text: string): { cuisines: CuisineKey[]; none:
 };
 
 export function settingsWithPrefsAnswers(
-  settings: Settings, answers: { cuisines: readonly CuisineKey[] | null; dislikes: readonly TasteDislike[] | null },
+  settings: Settings, answers: { additionalFlags?: readonly string[]; cuisines: readonly CuisineKey[] | null; dislikes: readonly TasteDislike[] | null },
 ): Settings {
   let next = settings;
+  if (answers.additionalFlags?.length) {
+    const prefs = settings.dietPrefs;
+    const flags = [...new Set([...(prefs?.flags ?? []), ...answers.additionalFlags])];
+    next = { ...settings, dietPrefs: { ...prefs, flags } };
+  }
   if (answers.cuisines) next = { ...next, cuisines: answers.cuisines.slice(0, CUISINES_MAX) };
   if (answers.dislikes && answers.dislikes.length > 0) {
     const prefs = (next.dietPrefs ?? { flags: [] }) as ProfileDietPrefs;

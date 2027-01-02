@@ -21,7 +21,7 @@ export function coordinateRoutine(actions:CoachActionInput[],question:string,not
       if(a.kind!=="routine_change")return !["move_workout","change_exercises","set_day_type"].includes(a.kind);
       if(isSupplementStep(a.step))return true;
       if(offered || !periodStep(a.step))return false;
-      if(blocked && a.step!=="break"){notices.push(blocked);return false;}
+      if(blocked && a.step!=="break"){if(!notices.includes(blocked))notices.push(blocked);return false;}
       offered=true;
       return true;
     });

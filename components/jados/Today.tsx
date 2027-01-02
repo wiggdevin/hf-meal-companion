@@ -156,7 +156,7 @@ export default function Today(props: Props) {
         <Link className="guide-win" href="/community">You logged {training.minutes} minutes of movement today.
           <small>Celebrate in Community · Choose what to share</small></Link>}
       <nav className="guide-links" aria-label="My plan">
-        <Link href="/routine">My routine</Link><Link href="/week">Week</Link><Link href="/body">Recovery</Link>
+        <Link href="/routine">My routine</Link><Link href="/week">Schedule</Link><Link href="/body">Recovery</Link>
       </nav>
       <Nutrition day={day} live={props.live} store={props.store} water={water} />
     </div>

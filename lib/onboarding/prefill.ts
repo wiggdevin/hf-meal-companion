@@ -107,17 +107,15 @@ export function prefillPlanAnswers(base: Settings | null, facts: FactsLike): {
 /** Builds pre-filled Settings for the accessible manual form escape hatch without losing any answers given so far. */
 export function manualFallbackSettings(base: Settings | null, facts: FactsLike, plan: PlanAnswers): Settings {
   const merged = applyFactsToSettings(base ?? defaultSettings(), facts);
-  const withPrefs = settingsWithPrefsAnswers(merged, { cuisines: plan.cuisines ?? null, dislikes: plan.dislikes ?? null });
+  const withPrefs = settingsWithPrefsAnswers(merged, { additionalFlags:facts.dietFlags, cuisines: plan.cuisines ?? null, dislikes: plan.dislikes ?? null });
   const days = plan.week ? trainingWeekdaysFor(plan.week) : facts.trainingWeekdays ?? withPrefs.trainingWeekdays;
   const activityLevel = plan.week ? activityFor(plan.week) : withPrefs.activityLevel;
   const mealsPerDay = plan.day?.mealsPerDay ?? facts.mealsPerDay ?? withPrefs.mealsPerDay;
-  const flags = facts.dietFlags ?? withPrefs.dietPrefs?.flags;
   return {
     ...withPrefs,
     activityLevel,
     trainingWeekdays: days ?? null,
     mealsPerDay,
     ...(plan.paceBp !== null ? { goalRateBpWeek: plan.paceBp } : {}),
-    ...(flags ? { dietPrefs: { ...withPrefs.dietPrefs, flags: [...flags] } } : {}),
   };
 }

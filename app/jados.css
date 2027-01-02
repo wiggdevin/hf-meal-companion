@@ -270,7 +270,7 @@ main:has(.today-surface) { padding-top: max(16px, var(--safe-top)) }
 .jados .kit .guide-links { display: flex; justify-content: space-around; flex-wrap: wrap; font-size: 14px; font-weight: 600 }
 .jados .todayScroll > header .pill { padding: 0; border-radius: 50%; aspect-ratio: 1; align-items: center; justify-content: center }
 .jados .todayScroll > header .pill-in { width: 40px; height: 40px }
-.jados .kit .todayScroll .guide-links a { padding: 12px 6px; min-height: 44px; text-decoration: underline; text-underline-offset: 4px }
+.jados .kit .todayScroll .guide-links a { padding: 12px 6px; min-height: 44px; text-decoration: none }
 .jados .kit .todayScroll .guide-win { display: block; background: var(--jados-panel); padding: 14px; border-radius: 18px; line-height: 1.4 }
 .jados .kit .todayScroll .guide-win small { display: block; margin-top: 4px; color: var(--hot) }
 .jados .todayScroll .score[hidden] { display: none }

@@ -657,7 +657,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         : <div className="flex flex-wrap items-center justify-center gap-2">
             <Button variant="ghost" size="sm" className="min-h-11" onClick={handleSkip}>Skip for now</Button>
             {onManualForm && <Button variant="ghost" size="sm" className="min-h-11"
-              onClick={() => onManualForm(manualFallbackSettings(base, ruleFacts, plan))}>Use step-by-step form</Button>}
+              onClick={() => onManualForm(manualFallbackSettings(base, confirmedFactsOnly(ruleFacts), plan))}>Use step-by-step form</Button>}
           </div>}
     </div>}
     {dockMode && <div className={styles.dockRow}>
