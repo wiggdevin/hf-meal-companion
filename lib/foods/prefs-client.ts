@@ -107,7 +107,7 @@ const isLocalNewerOrBusy = (h: AccountHandle, nameNorm: string, mark: number) =>
   return (prefsState.localWrites.get(ck) ?? 0) > mark || (prefsState.activeCalls.get(`${h.epoch}:${ck}`) ?? 0) > 0;
 };
 const foodNoteError = (error: unknown) => new Error(typeof error === "object" && error !== null && "code" in error && error.code === "40001"
-    ? "This note changed on another device. Reload and try again." : "Could not save this note. Check your connection and try again.");
+    ? "This note changed on another device. Reload and try again." : "Could not save this note. Check your connection and try again.", { cause: error });
 const trimOrNull = (s: string | null | undefined) => s?.trim() || null;
 const USER_FOOD_COLS = "id,catalog_food_id,rev";
 const normStatus = (food: Food) => (food.status === "neutral" ? null : food.status);
