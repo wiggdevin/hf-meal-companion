@@ -301,7 +301,7 @@ export default function LiveLift({ store: base, session, planned, limit, cue = n
           {refusal && <AlertLine text={refusal.message} />}
           {current && (!pending || paused) && rows(current.sets)}
           {/* A planned session has one progression rule, including while its recovery check is pending. */}
-          {!planned && !advice && !easier && !hard && !hold && <LastTime historyOnly={limit !== undefined} key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
+          {(!planned || !cue) && !advice && !easier && !hard && !hold && <LastTime historyOnly={!!planned || limit !== undefined} key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
             onUse={(p) => change(priorDraft(p, draft, num))}
             onStepUp={(n) => change({ ...draftOf({ ...n, exercise: draft.exercise, side: draft.side, rpe: null, bodyweight: n.bodyweight ?? false }, draft.unit), rpe: draft.rpe })} />}
           <Disclosure key={key} variant="row" size="sm" title="How to" divider aside={info.side === "each" ? "Each side" : info.equipmentLabel}

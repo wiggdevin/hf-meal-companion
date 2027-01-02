@@ -187,7 +187,7 @@ export function hydrateResolvedTool(name: string, args: unknown, data: unknown, 
     const message = (data as { message?: unknown })?.message;
     const quick = args as { kind?: string; slot?: string; maxMinutes?: number };
     const slot = ctx.context?.day?.slots?.find(s => s.slot === quick.slot);
-    const canSwap = name === "suggest_options" && (!slot || (slot.state === "pending" && !slot.skipped));
+    const canSwap = name === "suggest_options" && slot?.state === "pending" && !slot.skipped;
     return {
       block,
       data: block?.kind === "food_ideas" ? {

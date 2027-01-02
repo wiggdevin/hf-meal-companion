@@ -48,3 +48,12 @@ it("keeps unrelated meal actions and suppresses decisions attributed to genetic 
   expect(coordinateRoutine(changes,"Rest today. What does my report mean?")).toEqual(changes);
   expect(coordinateRoutine(changes,"Given my APOE result should I rest today?")).toEqual([]);
 });
+it("leaves independent logs intact and explains any held plan change",()=>{
+  const log={kind:"log_water" as const,ml:200};
+  const rest={kind:"routine_change" as const,date,step:"rest" as const};
+  const notes:string[]=[];
+  expect(coordinateRoutine([log,rest],"Record my water and rest today. Show my results.",notes)).toEqual([log,rest]);
+  expect(notes).toEqual([]);
+  expect(coordinateRoutine([log,rest],"Record my water. Given my genetic report, rest today.",notes)).toEqual([log]);
+  expect(notes).toHaveLength(1);
+});

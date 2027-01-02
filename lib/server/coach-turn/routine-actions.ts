@@ -3,8 +3,14 @@ import {basedOnFinding} from "@/lib/health-week/finding-request";
 
 /** A rest/move card owns both the dated exercise and its food-day inverse.
  * Concurrent one-tap actions cannot preempt a pending confirmation. */
-export function coordinateRoutine(actions:CoachActionInput[],question:string){
-  if(basedOnFinding(question))return [];
+export function coordinateRoutine(actions:CoachActionInput[],question:string,notices:string[]=[]){
+  if(basedOnFinding(question)){
+    const unsafe=new Set(["routine_change","set_targets","update_profile","set_day_type","move_workout","change_exercises",
+      "add_to_eats","remove_from_avoid","plan_meals","set_slot_meal","add_slot_item","set_slot_item","remove_slot_item","skip_slot"]);
+    const kept=actions.filter(a=>!unsafe.has(a.kind));
+    if(kept.length<actions.length)notices.push("I held back plan changes. A reported finding alone cannot establish a safe change.");
+    return kept;
+  }
   const held=new Set<string>();
   for(const a of actions)if(a.kind==="routine_change"&&(a.step==="rest"||a.step==="move")){
     held.add(a.date);

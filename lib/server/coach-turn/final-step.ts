@@ -122,7 +122,8 @@ export async function settleFinalStep(
   // Only an answer that is final keeps what it learned: a second try and one that comes too late keep nothing.
   const learned = env.memory ? learnFrom(finalStep.memory, { message: turn.question, lastCoach: env.lastCoachMessage ?? null, facts: env.memory }, newId) : NOTHING_LEARNED;
   state.learned = NOTHING_LEARNED;
-  const groundStarted = Date.now(), pendingActions = coordinateRoutine(askedFor(finalStep.actions ?? [], kit.blocks.today),turn.question)
+  const routineNotices:string[]=[];
+  const groundStarted = Date.now(), pendingActions = coordinateRoutine(askedFor(finalStep.actions ?? [], kit.blocks.today),turn.question,routineNotices)
     // Without its text the coach asks what the note should say.
     .map((a) => (a.kind === "note_meal" && a.how !== "remove" && a.note && unsaidClaim(a.note, turn.question) ? { ...a, note: undefined } : a));
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
@@ -183,7 +184,7 @@ export async function settleFinalStep(
   state.logPolicyNotices = policy.logNotices;
   state.recipeRefusals = policy.recipeRefusals;
   state.actionClarifications = [
-    ...grounded.clarifications.map((l) => l === GUT_CARD_TAP && !gutCardShown ? GUT_CARD_ABSENT : l),
+    ...routineNotices, ...grounded.clarifications.map((l) => l === GUT_CARD_TAP && !gutCardShown ? GUT_CARD_ABSENT : l),
     ...series.said, ...list.said, ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
   ];
   const reply = sanitiseReply(finalStep.text), actions = state.actions;

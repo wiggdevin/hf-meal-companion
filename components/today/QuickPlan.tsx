@@ -114,6 +114,7 @@ function Plan({ account, date, today, onSaved }: Props & { account: AccountHandl
       if (!inMenu) refresh();
     } catch (e) {
       if (isCurrent(account)) say(e instanceof Error ? e.message : "Couldn’t save the day. Try again.");
+      if(inMenu)throw e;
     } finally {
       updating.current = false;
       if (isCurrent(account)) wait(false);

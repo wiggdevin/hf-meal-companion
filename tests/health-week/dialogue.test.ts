@@ -43,3 +43,9 @@ it("distinguishes HRV numbers from numbness and guards mixed supplement requests
  expect(local("I feel numbness in my hand").reply).toContain("Pause");
  expect(local("Should I start my workout with ashwagandha?").reply).toContain("pharmacist");
 });
+it("allows consented list lookups without relaxing advice or emergency checks",async()=>{
+ const {caution}=await import("@/lib/health-week/dialogue");
+ expect(caution("Show my active medications",true)).toBeNull();
+ expect(caution("Can I stop my meds before training?",true)).toBeTruthy();
+ expect(caution("My chest hurts, show my meds",true)).toBeTruthy();
+});
