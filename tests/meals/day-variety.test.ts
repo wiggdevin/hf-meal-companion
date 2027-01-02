@@ -1,7 +1,7 @@
 // A new account's default foods over many dates: days that differ, and plates a person would put together.
 import { describe, expect, it } from "vitest";
 import type { Food } from "@/lib/foods";
-import { STARTERS, starterFood } from "@/lib/foods/starter";
+import { STARTERS, starterChoices, starterFood } from "@/lib/foods/starter";
 import { cuisineRanking } from "@/lib/meals/cuisine";
 import { planDay } from "@/lib/meals/day";
 import { proteinKind } from "@/lib/meals/parts";
@@ -48,7 +48,7 @@ describe("a day of plates from a new account's foods", () => {
 
   it("puts no cooking oil on a sweet plate, no peanut butter on rice, and gives protein powder its porridge", () => {
     expect(meals.filter((p) => holds(p, /\boil\b/i) && holds(p, /yogurt|whey|oatmeal|banana|blueberries/i))).toEqual([]);
-    expect(meals.filter((p) => holds(p, /peanut butter/i) && !holds(p, /oatmeal|banana|yogurt|whey/i))).toEqual([]);
+    expect(meals.filter((p) => holds(p, /peanut butter/i) && !holds(p, /oatmeal|banana|yogurt|whey|bread/i))).toEqual([]);
     expect(meals.filter((p) => holds(p, /whey/i) && !holds(p, /oatmeal/i)).length).toBeLessThan(meals.length * 0.03);
   });
 
@@ -69,6 +69,32 @@ describe("a day of plates from a new account's foods", () => {
     expect(soy(untimed(evidence))).toBeGreaterThan(soy(untimed()));
     const named = (cuisine: string) => DATES.flatMap((date) => planDay(date, SLOTS, starters(), undefined, undefined, undefined, undefined, undefined, cuisineRanking([cuisine])).plates.map((p) => p.plate));
     expect(soy(named("chinese"))).toBeGreaterThan(2 * soy(meals));
+  });
+});
+
+describe("the foods a new account starts with", () => {
+  const ids = STARTERS.filter((s) => s.default).map((s) => s.id);
+  it("are ones most kitchens have, with three vegetables for the savoury meals", () => {
+    expect(ids).toEqual(expect.arrayContaining(["spinach-cooked", "broccoli-cooked", "green-beans-cooked", "ground-beef-90-10-cooked", "cod-cooked", "whole-wheat-bread", "corn-tortilla"]));
+    expect(ids).not.toContain("whey-protein-powder");
+  });
+
+  // The list an account gets: the defaults that its food rules allow. With these foods a vegan day of this size
+  // comes to at least 130 g of protein, not always to the 142.5 g that is within 5 % of the target. Without eggs the
+  // morning has two savoury plates to take turns: spinach is the one starter vegetable that the pair table has with tofu then.
+  it.each([
+    ["omnivore", [], [], 110, 142.5], ["pescatarian", ["pescatarian"], [], 60, 142.5], ["vegetarian", ["vegetarian"], [], 40, 142.5], ["vegan", ["vegan"], [], 40, 130],
+    ["no gluten", [], ["gluten"], 65, 142.5], ["no dairy", [], ["dairy"], 75, 142.5], ["no egg", [], ["egg"], 70, 142.5], ["no soy", [], ["soy"], 75, 142.5], ["no nuts", [], ["peanut", "tree-nut"], 75, 142.5],
+  ] as const)("give an account (%s) meals that differ, on target", (_who, flags, avoid, atLeast, protein) => {
+    const rules = { conditions: [], notes: null, avoid_allergens: [...avoid], avoid_food_ref_ids: [], banned_categories: [] };
+    const choices = starterChoices(flags, rules).filter((s) => s.default);
+    const days = plan(choices.map((s) => starterFood(s.id, "eats")));
+    expect(days.filter((day) => day.length < 4 || day.reduce((sum, p) => sum + p.macros.protein, 0) < protein)).toEqual([]);
+    expect(new Set(days.flat().map((p) => p.key)).size).toBeGreaterThan(atLeast);
+    // Before spinach was among them, two meals a day at most could have a vegetable of their own.
+    expect(days.filter((day) => new Set(day.flatMap(veg)).size >= 3).length).toBeGreaterThan(days.length / 3);
+    const breakfasts = days.map((day) => day[0].key);
+    expect(Math.max(...breakfasts.map((key) => breakfasts.filter((k) => k === key).length))).toBeLessThanOrEqual(DATES.length / 2);
   });
 });
 

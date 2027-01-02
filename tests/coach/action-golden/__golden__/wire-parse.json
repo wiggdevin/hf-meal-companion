@@ -552,6 +552,35 @@
   {
     "ok": true,
     "data": {
+      "kind": "change_runs",
+      "sport": "run",
+      "easier": [
+        "2026-09-26"
+      ],
+      "pace": 317,
+      "perMile": 510
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "change_runs",
+      "sport": "ride",
+      "start": "2026-09-21"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
       "kind": "log_workout",
       "name": "Run",
       "minutes": 30,
@@ -996,6 +1025,28 @@
           "name": "eggs"
         }
       ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": [
+        {
+          "name": "rice"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1"
     }
   },
   {

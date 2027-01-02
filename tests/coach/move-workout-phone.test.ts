@@ -10,6 +10,7 @@ import { readTrainingPlan } from "@/lib/coach/training-plan-client";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
+import { makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier } from "@/lib/training/endurance-plan";
 import { buildProgram } from "@/lib/training/program-builder";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { STAMP } from "./fixtures/rules-stamp";
@@ -70,6 +71,39 @@ describe("on the phone", () => {
     expect(done).toMatchObject({ status: "applied" }); expect(done).not.toHaveProperty("notices"); expect(on(MON, WED, FRI, "2027-03-13")).toEqual([null, FIRST, SECOND, THIRD]);
     await undoCoachAction(a.actionId, done.status === "applied" ? done.token : null, { owner: A }); expect(stored()).toBe(before);
     expect(await run(many([later[2], { ...later[0], to: "2027-03-07" }]))).toEqual({ status: "failed", reason: `${FIRST}: Your training plan does not cover that day.` }); expect(stored()).toBe(before);
+  });
+  describe("with a plan of runs", () => {
+    const THU = "2027-03-11", SAT = "2027-03-13", SUN = "2027-03-14";
+    const runsOn = () => Object.fromEntries(readEndurancePlan(h, "run")!.sessions.map((s) => [s.date, `${s.kind}${s.easier ? " (easier)" : ""}`]));
+    const undo = (a: CoachAction, done: Awaited<ReturnType<typeof run>>) => undoCoachAction(a.actionId, done.status === "applied" ? done.token : null, { owner: A });
+    beforeEach(() => { saveEndurancePlan(h, toggleEasier(makeEndurancePlan(MON, "run", 330), "run-w1-long")); });
+    it("moves a run, keeps its effort, leaves the program alone, and takes it back", async () => {
+      const lifts = stored(), before = readEndurancePlan(h, "run"), a = action({ from: SAT, to: SUN, workout: "Long run" }), done = await run(a);
+      expect(done).toMatchObject({ status: "applied" }); expect(done).not.toHaveProperty("notices"); expect(runsOn()).toMatchObject({ [MON]: "easy", [WED]: "steady", [SUN]: "long (easier)", "2027-03-20": "long" }); expect(runsOn()).not.toHaveProperty(SAT); expect(stored()).toBe(lifts);
+      await undo(a, done); expect(readEndurancePlan(h, "run")).toEqual(before); expect(stored()).toBe(lifts);
+    });
+    it("moves the run and not the workout of the program that stands on the same day, and the other way round", async () => {
+      expect(await run(action({ from: MON, to: TUE, workout: "Easy run" }))).toMatchObject({ status: "applied" }); expect(on(MON, TUE)).toEqual([FIRST, null]); expect(runsOn()[TUE]).toBe("easy");
+      expect(await run(action({ from: WED, to: THU, workout: SECOND }))).toMatchObject({ status: "applied" }); expect(on(WED, THU)).toEqual([null, SECOND]); expect(runsOn()[WED]).toBe("steady");
+    });
+    it("changes places with another run", async () => {
+      expect(await run(action({ from: SAT, to: WED, workout: "Long run" }))).toMatchObject({ notices: ["Steady run is on Sat, Mar 13 now."] }); expect(runsOn()).toMatchObject({ [WED]: "long (easier)", [SAT]: "steady" });
+    });
+    it("moves it in each week, the one that was moved before too, and keeps the runs of another week", async () => {
+      saveEndurancePlan(h, moveLongRun(readEndurancePlan(h, "run")!, "run-w2-long", "2027-03-21")!);
+      const before = readEndurancePlan(h, "run"), a = action({ from: SAT, to: "2027-03-12", workout: "Long run", everyWeek: true }), done = await run(a);
+      expect(done).toMatchObject({ status: "applied", notices: ["Changed 4 weeks of your plan."] }); expect(Object.entries(runsOn()).filter(([, k]) => k.startsWith("long")).map(([d]) => d)).toEqual(["2027-03-12", "2027-03-19", "2027-03-26", "2027-04-02"]);
+      await undo(a, done); expect(readEndurancePlan(h, "run")).toEqual(before);
+      expect(await run(action({ from: "2027-03-15", to: SUN, workout: "Easy run" })), "into the week before").toMatchObject({ status: "applied" }); expect(runsOn()).toMatchObject({ [MON]: "easy", [SUN]: "easy" });
+    });
+    it("changes nothing when the plan changed since then, or the day is not in it", async () => {
+      const a = action({ from: SAT, to: SUN, workout: "Long run" }), done = await run(a); await run(action({ from: WED, to: THU, workout: "Steady run" })); await expect(undo(a, done)).rejects.toThrow("Your training plan changed");
+      saveEndurancePlan(h, makeEndurancePlan("2027-03-09", "run", null)); await expect(undo(a, done)).rejects.toThrow("Your training plan changed");
+      expect(await run(action({ from: "2027-04-03", to: "2027-04-06", workout: "Long run" }))).toMatchObject({ status: "failed" }); expect(await run(action({ from: SUN, to: "2027-04-06", workout: "Long run" }))).toEqual({ status: "failed", reason: "Your training plan does not cover that day." });
+    });
+    it("moves a run without any program", async () => {
+      localStorage.removeItem(`smc:u:${A}:${PROGRAM_DOC_KEY}`); expect(await run(action({ from: SAT, to: SUN, workout: "Long run" }))).toMatchObject({ status: "applied" }); expect(runsOn()[SUN]).toBe("long (easier)");
+    });
   });
   it("takes today from the person's own time zone", async () => {
     const back = action({ from: WED, to: MON, workout: SECOND }), at = (tz: string) => applyCoachAction({ ...back, actionId: crypto.randomUUID() }, { owner: A, rules: STAMP, tz, now: new Date("2027-03-09T02:00:00Z") });

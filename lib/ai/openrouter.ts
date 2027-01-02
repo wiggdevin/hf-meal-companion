@@ -5,6 +5,7 @@ import type { ZodType } from "zod";
 import { acceptRefused, callModel, isFinalReply, parseModelJson, ProviderHttpError, SchemaRejection, schemaIssueSummary,
   type RefuseArg } from "@/lib/ai/call";
 import { stripJsonFence, toPlainJsonSchema } from "@/lib/ai/json-schema";
+import { isRoutedGemini } from "@/lib/ai/lanes";
 import { openRouterProvenance, type OpenRouterPayload } from "@/lib/ai/openrouter-payloads";
 import { APP_NAME } from "@/lib/brand";
 import { openRouterAttemptCeilingUsd, openRouterAttemptCost } from "@/lib/ai/spend";
@@ -188,7 +189,8 @@ export function decodeFreeForm(value: unknown, paths: readonly string[][]): unkn
 }
 
 export async function generateOpenRouter<T>(args: OpenRouterArgs<T>, deps: OpenRouterDeps = {}): Promise<T> {
-  const { schema: jsonSchema, freeForm } = openFreeForm(toPlainJsonSchema(args.providerSchema ?? args.schema));
+  const describeLimits = args.payload.purpose === "coach-openrouter" && !!args.providerSchema && isRoutedGemini(args.modelId);
+  const { schema: jsonSchema, freeForm } = openFreeForm(toPlainJsonSchema(args.providerSchema ?? args.schema, { describeLimits }));
   return callModel({
     payload: args.payload, provenance: openRouterProvenance,
     target: () => ({ provider: "openrouter", model: args.modelId, sdkVersion: SDK_VERSION }),

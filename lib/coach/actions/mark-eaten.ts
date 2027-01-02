@@ -1,10 +1,12 @@
 // mark_eaten / mark_not_eaten: the Eaten mark of a planned meal. The phone knows which meal that is, and what is in it.
 import { z } from "zod";
 import { MEAL_SLOT_IDS } from "@/lib/coach/types";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { dayLabel, displayName, slotName } from "@/lib/coach/actions/copy";
 import { clarify, passThrough } from "@/lib/coach/actions/ground-kit";
-import type { ActionSpec } from "@/lib/coach/actions/spec";
+import { NOT_MARKED } from "@/lib/coach/actions/shared";
+import type { ActionSpec, CardPart } from "@/lib/coach/actions/spec";
 import { TITLE_MAX } from "@/lib/coach/shown-day";
 import type { FoodComponent } from "@/lib/types";
 
@@ -21,12 +23,6 @@ type Types<K extends Kind> = {
   kind: K; input: { kind: K; date: string; slot: MealSlot; more?: MealSlot[] };
   action: GroundedBase & { kind: K; date: string; slot: MealSlot; was?: SeenMeal }; token: EatenUndoToken<K>;
 };
-/** Why a meal is not marked. The server says it when it can tell, and else the phone does. */
-export const NOT_MARKED = {
-  recipe: (name: string) => `${name} is a recipe that you planned. Mark it on Today, where you say how much of it you ate.`,
-  rules: (name: string) => `${name} has a mark from your food rules. Look at it on Today, and mark it there if you ate it.`,
-  logged: (name: string, foods: string[]) => `Your log has ${foods.join(" and ")} for ${name} already. If you ate the planned meal too, mark it on Today.`,
-};
 /** These make another meal of it, or say that it was not eaten. A later time, or one food more, stays with the meal that they saw. */
 const REPLACES = new Set(["log_meal", "set_slot_meal", "restore_slot", "skip_slot", "mark_not_eaten"]);
 const replaces = (other: object, { date, slot }: { date: string; slot: string }) => {
@@ -39,7 +35,7 @@ const replaces = (other: object, { date, slot }: { date: string; slot: string })
 const NO_SLOT = /^(?:(?:at\s+)?(?:\d{1,2}(?:[:.]\d\d){1,2}(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?|noon|now))?$/i;
 const otherSlots = (more: unknown) => (Array.isArray(more) ? more : []).flatMap((s) => String(s).split(",")).map((s) => s.trim()).filter((s) => !NO_SLOT.test(s)).map((s) => s.replace(/^meal[\s-]*(?=\d$)/i, "meal-"));
 
-const specFor = <K extends Kind>(kind: K, verb: string, pending: string, as: string): ActionSpec<Types<K>> => ({
+const specFor = <K extends Kind>(kind: K): ActionSpec<Types<K>> => ({
   kind, input: z.object({ kind: z.literal(kind), date: localDate(), slot: z.enum(MEAL_SLOT_IDS), more: z.array(z.enum(MEAL_SLOT_IDS)).max(MAX_MORE).optional() }),
   wire: { named: ["date", "slot"], stringsRest: { field: "more", max: MAX_MORE }, fields: { more: z.array(z.string().max(20)).max(MAX_MORE) }, stringsDoc: ", the other slots of that date",
     candidate: ({ more, ...c }) => { const slots = otherSlots(more); return slots.length ? { ...c, more: slots } : c; } },
@@ -63,10 +59,10 @@ const specFor = <K extends Kind>(kind: K, verb: string, pending: string, as: str
     return passThrough({ ...value, ...(plate ? { was: { title: plate.title, kcal: plate.kcal } } : {}) });
   },
   history: (a) => ` ${a.slot} on ${a.date}`,
-  card: { title: (a) => `${verb} ${slotName(a.slot)} on ${dayLabel(a.date)} as ${as}`, pending: (a) => `${pending} ${slotName(a.slot)} on ${dayLabel(a.date)} as ${as}` },
+  card: CARDS[kind] as CardPart<Types<K>["action"]>,
 });
-export const markEaten = specFor("mark_eaten", "Marked", "Marking", "eaten");
-export const markNotEaten = specFor("mark_not_eaten", "Marked", "Marking", "not eaten");
+export const markEaten = specFor("mark_eaten");
+export const markNotEaten = specFor("mark_not_eaten");
 
 /** The marks come first: the app picks the open meals again once other food is logged, and they ate the ones that they saw.
     A meal that a log takes the place of needs no word that it was not eaten. */

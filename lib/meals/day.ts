@@ -3,7 +3,7 @@ import type { Food } from "@/lib/foods";
 import type { CuisineRanking } from "@/lib/meals/cuisine";
 import { clockMinutes, isUntimed, occasionAt, type Occasion, type OccasionOverrides } from "@/lib/meals/occasion";
 import { byCode, foodKey, proteinKind } from "@/lib/meals/parts";
-import { bestPerAnchor, byFocus, byScore, FIT_FIRST, rankPlates, type FocusRanking, type OpenRanking, type Plate, type Shortage } from "@/lib/meals/plate";
+import { bestPerAnchor, byFocus, byScore, ownScore, rankPlates, type FocusRanking, type OpenRanking, type Plate, type Shortage } from "@/lib/meals/plate";
 import { generationPool } from "@/lib/meals/pool";
 import { hasTasteValues, type TasteValues } from "@/lib/meals/preference";
 import { SUGGESTIONS_NEED_CONNECTION, type MealEvidence } from "@/lib/meals/snapshot";
@@ -20,8 +20,6 @@ const SAME_KIND = 0.8, SIDE_REPEAT = 0.75, SAME_PLATE = 0.5;
 
 const SEARCH_LIMIT = 200_000;
 const QUICK_FIT_WEIGHT = 1e9;
-/** The score without the bonus that puts a fitting plate first in an open food world. */
-const ownScore = (p: Plate) => (p.score > FIT_FIRST ? p.score - FIT_FIRST : p.score);
 const scoreValue: PlateValue = (p, repeat, alike) => p.score * (repeat ? 0.5 : 1) - (alike && !repeat ? ownScore(p) * (1 - SAME_KIND) : 0);
 const focusValue: PlateValue = (p, repeat, alike) => (p.fits ? 1e6 : 0) + (p.coverage ?? 0) * 1e4 + scoreValue(p, repeat, alike);
 

@@ -5,8 +5,9 @@ import type { Equipment } from "@/lib/training/strength-program";
 export type ProgramTemplateId = "strength-foundation" | "hypertrophy-split" | "hybrid-run-lift" | "mobility-recovery" | "express-25";
 export type ProgramGoal = "strength" | "muscle" | "hybrid" | "mobility" | "express";
 export type ProgramLevel = "new" | "some" | "regular";
+export type ExerciseTarget = { name: string; sets: number; low: number; high: number; unit: "reps" | "seconds" | "per side" };
 export type DayGuide =
-  | { mode: "lift"; sets: number; reps: string; restSeconds: number; rpe: string }
+  | { mode: "lift"; sets: number; reps: string; restSeconds: number; rpe: string; targets?: ExerciseTarget[]; targetUnit?: ExerciseTarget["unit"] }
   | { mode: "interval"; rounds: number; workSeconds: number; restSeconds: number; holdOnly?: boolean }
   /** A run of a race plan. Null on the day of the week, because each date has its own. */ | { mode: "distance"; metres: number | null };
 export type ProgramDayTemplate = { name: string; kind: "lift" | "run"; focus: string; exercisesByEquipment: Record<Equipment, readonly string[]>; guide: DayGuide; minutes: number };

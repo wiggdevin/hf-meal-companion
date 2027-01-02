@@ -14,3 +14,14 @@ it("loads the health sheet from one place, which comes with the layout", () => {
   expect(loaders).toEqual([join("components", "HealthSources.tsx")]);
   expect(readFileSync(join("components", "shared-modules.ts"), "utf8")).toContain('import "@/components/HealthSources";');
 });
+
+/** Apart, the sheets of Today are eight small files, which compress worse. */
+it("loads the sheets of Today as one file", () => {
+  const names = [...readFileSync("app/_today/sheets.ts", "utf8").matchAll(/^export \{ default as (\w+) \} from "@\/([^"]+)";$/gm)].map(([, name, from]) => [name!, from!] as const);
+  const helpers = readFileSync("app/_today/helpers.tsx", "utf8");
+  expect(names.map(([name]) => name)).toEqual(["EditSlotSheet", "LogFoodSheet", "MealSwapSheet", "NoteSheet", "NutrientBreakdown", "ScanConfirmSheet", "SwapSheet", "ScanReadySheet"]);
+  for (const [name, from] of names) {
+    expect(helpers).toMatch(new RegExp(`export const ${name} = (lazySheet|dynamic)\\(from\\("${name}"\\), `));
+    expect(helpers).not.toContain(`import("@/${from}")`);
+  }
+});

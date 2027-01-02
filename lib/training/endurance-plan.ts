@@ -1,6 +1,6 @@
 // Four-week endurance plan builder and per-sport/per-account device persistence.
 import { isAccountClosing, isCurrent, type AccountHandle } from "@/lib/device/account";
-import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
+import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { SCHEDULE_CHANGED } from "@/lib/training/schedule";
 
@@ -12,8 +12,10 @@ export type EndurancePlan = { start: string; sport: Sport; paceSecondsPerKm: num
 export const enduranceName = ({ kind, easier }: Pick<EnduranceSession, "kind" | "easier">, sport: Sport): string =>
   easier ? `Easier ${kind} ${sport}` : `${kind[0].toUpperCase()}${kind.slice(1)} ${sport}`;
 
-const [WEEKS, DAYS, MIN_PACE_SEC, MAX_PACE_SEC, MAX_ID_LENGTH] = [4, 28, 1, 3599, 60];
+export const ENDURANCE_DAYS = 28;
+const [WEEKS, MIN_PACE_SEC, MAX_PACE_SEC, MAX_ID_LENGTH] = [4, 1, 3599, 60];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** The days that a new plan starts with. */
 const WEEK_TEMPLATE: readonly { kind: EnduranceSession["kind"]; offset: number }[] = [
   { kind: "easy", offset: 0 }, { kind: "steady", offset: 2 }, { kind: "long", offset: 5 },
 ];
@@ -24,7 +26,7 @@ const isKind = (v: unknown): v is EnduranceSession["kind"] => v === "easy" || v 
 const isCalendarDate = (v: unknown): v is string => typeof v === "string" && DATE_RE.test(v) && shiftCalendarDay(v, 0) === v;
 const isValidPace = (sport: Sport, v: unknown): v is number | null =>
   v === null || (sport !== "ride" && typeof v === "number" && Number.isInteger(v) && v >= MIN_PACE_SEC && v <= MAX_PACE_SEC);
-const buildDayOffsets = (start: string) => new Map(Array.from({ length: DAYS }, (_, day) => [shiftCalendarDay(start, day), day]));
+const buildDayOffsets = (start: string) => new Map(Array.from({ length: ENDURANCE_DAYS }, (_, day) => [shiftCalendarDay(start, day), day]));
 
 function parsePlan(value: unknown): EndurancePlan | null {
   if (!isObj(value) || !isCalendarDate(value.start) || !isSport(value.sport) || !isValidPace(value.sport, value.paceSecondsPerKm)) return null;
@@ -32,18 +34,16 @@ function parsePlan(value: unknown): EndurancePlan | null {
   const dayOffsets = buildDayOffsets(value.start);
   const seenIds = new Set<string>();
   const seenDates = new Set<string>();
-  const weekKinds = Array.from({ length: WEEKS }, () => new Set<EnduranceSession["kind"]>());
   const sessions: EnduranceSession[] = [];
   for (const raw of value.sessions) {
     if (!isObj(raw) || typeof raw.id !== "string" || !isKind(raw.kind) || typeof raw.easier !== "boolean" || typeof raw.date !== "string") return null;
     const id = raw.id.trim();
-    const offset = dayOffsets.get(raw.date);
-    if (!id || id !== raw.id || id.length > MAX_ID_LENGTH || seenIds.has(id) || offset === undefined || seenDates.has(raw.date)) return null;
-    const [week, dayInWeek] = [Math.floor(offset / 7), offset % 7];
-    if ((raw.kind === "easy" && (raw.easier || dayInWeek !== 0)) || (raw.kind === "steady" && dayInWeek !== 2) || weekKinds[week].has(raw.kind)) return null;
-    seenIds.add(id); seenDates.add(raw.date); weekKinds[week].add(raw.kind);
+    if (!id || id !== raw.id || id.length > MAX_ID_LENGTH || seenIds.has(id) || !dayOffsets.has(raw.date) || seenDates.has(raw.date) || (raw.kind === "easy" && raw.easier)) return null;
+    seenIds.add(id); seenDates.add(raw.date);
     sessions.push({ id, date: raw.date, kind: raw.kind, easier: raw.easier });
   }
+  // Each of them can stand on any free day of the four weeks: the person can move it.
+  if (WEEK_TEMPLATE.some(({ kind }) => sessions.filter((s) => s.kind === kind).length !== WEEKS)) return null;
   return { start: value.start, sport: value.sport, paceSecondsPerKm: value.paceSecondsPerKm, sessions: sessions.sort((a, b) => a.date.localeCompare(b.date)) };
 }
 
@@ -93,6 +93,13 @@ export function saveEndurancePlan(h: AccountHandle, plan: EndurancePlan): boolea
     if (kept) window.dispatchEvent(new Event(SCHEDULE_CHANGED)); // The calendar on Train shows these days too.
     return kept;
   } catch { return false; }
+}
+export function clearEndurancePlan(h: AccountHandle, sport: Sport): boolean {
+  if (!h || !isCurrent(h) || isAccountClosing()) return false;
+  removeAccountItem(h, storageKey(sport));
+  if (readAccountItem(h, storageKey(sport)) !== null) return false;
+  window.dispatchEvent(new Event(SCHEDULE_CHANGED));
+  return true;
 }
 /** Both plans as they are stored, so a change of either can be watched like the schedule. */
 export const storedEndurance = (h: AccountHandle): string => JSON.stringify([readEndurancePlan(h, "run"), readEndurancePlan(h, "ride")].filter(Boolean));

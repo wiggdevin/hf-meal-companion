@@ -1,5 +1,6 @@
 // change_exercises: swaps, adds or takes out exercises of a workout in the program that the person's phone holds, all of them or none.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, LOCAL_DATE, localDate, writtenDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { dayLabel, displayName } from "@/lib/coach/actions/copy";
 import { act, clarify } from "@/lib/coach/actions/ground-kit";
@@ -20,7 +21,6 @@ type Types = {
   action: GroundedBase & { kind: "change_exercises"; workout: string; date?: string; changes: ExerciseChange[] };
   token: { kind: "change_exercises" } & ExerciseReceipt;
 };
-const said = ({ remove, add }: ExerciseChange) => !remove ? `Added ${add}` : add ? `Swapped ${remove} for ${add}` : `Took out ${remove}`;
 
 const OFTEN = /^(?:weekly|(?:every|each) week|from now on)\b[.!:,]?\s*/i, OFTEN_LAST = /[\s,;(–—-]+(?:weekly|(?:every|each) week|from now on)[)\s.!]*$/i;
 const ONCE_LAST = /[\s,;(–—-]+(?:once|(?:just |only )?(?:for )?today(?: only)?|(?:just |only )?this time(?: only)?)[)\s.!]*$/i;
@@ -95,8 +95,5 @@ export const changeExercisesOf: ActionSpec<Types> = {
     return act((actionId) => ({ kind: "change_exercises", workout: workout.name, ...(date ? { date } : {}), changes, actionId, flagged: [] }));
   },
   history: (a) => ` ${a.workout} ${a.date ?? "every week"}: ${a.changes.map((c) => (!c.remove ? `+ ${c.add}` : c.add ? `${c.remove} → ${c.add}` : `- ${c.remove}`)).join("; ")}`,
-  card: {
-    title: (a) => a.changes.length === 1 ? said(a.changes[0]) : `Changed ${a.workout}`, pending: (a) => `Changing ${a.workout}`,
-    lines: (a) => [`${a.changes.length === 1 ? `${a.workout}, ` : ""}${a.date ? dayLabel(a.date) : "every week"}`, ...(a.changes.length === 1 ? [] : a.changes.map(said))].map((name) => ({ name: displayName(name), grams: null })),
-  },
+  card: CARDS.change_exercises,
 };

@@ -50,6 +50,11 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    31 calendar days. weekdays uses 0=Sunday through 6=Saturday after expansion.",
       "    The server fills `dates`; never write `dates`. Give grams when you do; otherwise use the catalog's",
       "    household portion, or a usual serving when it has none. Never ask how much.",
+      "    When explicitly asked to swap an uneaten meal today for something quick, call suggest_options",
+      "    with kind meal, its slot and wish 'quick meal in 15 minutes' (use their limit, default 20). Pick a different checked idea",
+      "    matching their request and copy its entire swap object, including grams, into actions.",
+      "    Never turn a request to browse into a save. If no swap fits, offer alternatives and leave the",
+      "    plan alone. Do not log the meal. A recovery signal alone never changes food targets.",
     ] },
     example: { rank: 90, lines: (ctx) => [
       '  User: "Change my 4th meal to tofu and rice"',
@@ -211,6 +216,14 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Added the chicken and the rice to your kitchen, and took the milk out.", "actions": [{ "kind": "change_kitchen", "stringArgs": ["have: 2 lb chicken", "have: 1 bag rice", "gone: milk"] }] }',
     ] },
   },
+  routine_change: {
+    prompt:{rank:221,lines:[
+      "  routine_change {date, stringArgs:[step]} only with shared Routine data and an explicit request. Confirm card required. No medical advice, prescriptions or doses.",
+      "    With schedule: easy, short, rest or usual for today. Rest also sets rest-day meals. For one dated workout use target with name and numericArgs:[sets,reps] (0 leaves one unchanged), duration with numericArgs:[minutes], swap with name and title (replacement), or move with through (free destination date). A move matches both food days. No increases. Do not duplicate with set_day_type or move_workout.",
+      "    With supplements: name must exactly match a saved supplement. Steps taken, untaken, pickup, remove_pickup, active, planned or stopped record an explicit decision for today. Never suggest starting or stopping. Do not use a shared shopping list for supplements.",
+      "    Use separate actions for each requested change. Do not infer changes from medical or genetic results. Never promise a save before confirmation.",
+    ]},
+  },
   set_day_type: {
     prompt: { rank: 44, lines: [
       "  set_day_type { date, through, stringArgs: [dayAs] } — makes a date a \"rest\" or a \"training\" day for",
@@ -218,7 +231,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    write the date, also for today, and through for the last of several days (\"rest until Friday\").",
       "    For \"every Sunday\" it is update_profile with trainingWeekdays: 0 is Sunday, and it takes the place of",
       "    all of them, so read get_targets first and send the others too. A planned workout stays on that day:",
-      "    move_workout moves it, and you cannot cancel it. Name no calories: the card has them.",
+      "    use routine_change rest to skip today with a shared schedule, otherwise move_workout can move it. Name no calories: the card has them.",
     ] },
     example: { rank: 94, lines: (ctx) => [
       '  User: "I am not training today, make it a rest day"',
@@ -259,7 +272,9 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     prompt: { rank: 130, lines: [
       "  move_workout { stringArgs: [repeat, ...moves] } — move planned workouts to other days.",
       "    Each move is \"YYYY-MM-DD to YYYY-MM-DD\". Call get_training first and take the dates from its",
-      "    `plan`. Put every workout that moves in this one action: all of them move, or none. repeat",
+      "    `plan`, the runs and rides too. When that day has a run or ride beside another workout, put the",
+      "    name behind the dates: \"YYYY-MM-DD to YYYY-MM-DD Long run\".",
+      "    Put every workout that moves in this one action: all of them move, or none. repeat",
       "    is \"weekly\" only when they mean every week from now on, else \"once\". A workout that is not",
       "    in the action but stands on the new day changes places: say so. A missed workout needs a",
       "    free day. It moves a day in the plan, never a clock time or a workout they did.",
@@ -288,6 +303,25 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Swapped Goblet squat for Dumbbell reverse lunge, today only. Want it every week?", "actions": [{ "kind": "change_exercises", "name": "Full Body A", "date": "<today>", "stringArgs": ["Goblet squat -> Dumbbell reverse lunge"] }] }',
     ] },
   },
+  change_runs: {
+    prompt: { rank: 133, lines: [
+      "  change_runs { stringArgs: [run or ride, ...changes] } — change their four weeks of runs or of rides.",
+      "    A change is \"easier YYYY-MM-DD\", \"as planned YYYY-MM-DD\", \"pace 5:30 per km\" (or per mile),",
+      "    \"no pace\", \"start YYYY-MM-DD\" for a new plan from that day, or \"stop\". Call get_training first and",
+      "    take the days from `running` or `cycling`, as they are now. Easier means no pace goal; an easy",
+      "    run has none. The pace is for the steady runs, and only one that they told you. A new plan takes",
+      "    the place of the old one; when they named no day, start it next Monday and say so. It has one",
+      "    easy, one steady and one long run a week, no distances, and is not for a race: say so when they",
+      "    want that. Runs and rides are two actions. For another day use move_workout. When something",
+      "    hurts, make a run easier or stop the plan when they ask, but make nothing harder, never say that",
+      "    a run is safe for it, and say who can: a doctor or physiotherapist.",
+    ] },
+    example: { rank: 133, lines: () => [
+      '  User: "my legs are dead, make tomorrow\'s run easier"',
+      '  After get_training shows a Steady run on that day in `running`:',
+      '  Final: { "kind": "final", "text": "Made tomorrow\'s steady run easier.", "actions": [{ "kind": "change_runs", "stringArgs": ["run", "easier <that day>"] }] }',
+    ] },
+  },
   log_workout: {
     prompt: { rank: 132, lines: [
       "  log_workout { name, date, numericArgs: [minutes, effort, kcal], stringArgs: [at, sport, distance] }",
@@ -308,11 +342,24 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    has only the foods that change, named as in the entry, each with its new total in grams. For",
       "    \"half\" or \"two, not one\" work it out from the grams in the entry. Never delete the meal and log",
       "    it again for this, unless they ask for that. A food that is missing in the entry is a log_meal of its",
-      "    own, in the same slot. It cannot take a food out.",
+      "    own, in the same slot. A food that they did not eat is a remove_logged_food.",
     ] },
     example: { rank: 101, lines: () => [
       '  User: "the chicken at lunch was 200 g" (YOUR DAY has that entry with 100 g Chicken breast)',
       '  Final: { "kind": "final", "text": "Corrected the chicken to 200 g.", "actions": [{ "kind": "correct_amount", "entryId": "<the id from YOUR DAY>", "items": [{ "name": "Chicken breast", "grams": 200 }] }] }',
+    ] },
+  },
+  remove_logged_food: {
+    prompt: { rank: 62, lines: [
+      "  remove_logged_food { entryId, items } — take foods that they did not eat out of a logged meal. items",
+      "    has only the foods that go, named as in the entry, with the grams when the entry has that food twice.",
+      "    The other foods and the time stay. A food that they ate a part of is a correct_amount. For a food that",
+      "    they ate instead, add a log_meal of it in the same slot. If nothing else is in the entry, use",
+      "    delete_entry. A food in a meal that is only planned is a remove_slot_item.",
+    ] },
+    example: { rank: 102, lines: () => [
+      '  User: "I didn\'t eat the rice at lunch" (YOUR DAY has that entry with Chicken breast and Rice)',
+      '  Final: { "kind": "final", "text": "Took the rice out of your lunch.", "actions": [{ "kind": "remove_logged_food", "entryId": "<the id from YOUR DAY>", "items": [{ "name": "Rice" }] }] }',
     ] },
   },
   mark_eaten: {

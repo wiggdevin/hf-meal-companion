@@ -127,8 +127,7 @@ describe("endurance plans", () => {
     ["dup id", ps(1, { id: run().sessions[0].id })], ["blank id", ps(0, { id: "   " })],
     ["untrimmed id", ps(0, { id: " run-w1-easy " })], ["dup date", ps(2, { date: run().sessions[0].date })],
     ["out of window", ps(11, { date: "2026-05-04" })], ["easy easier", ps(0, { easier: true })],
-    ["easy offset", ps(0, { date: "2026-04-07" })], ["steady offset", ps(1, { date: "2026-04-09" })],
-    ["two long in block", ps(5, { date: "2026-04-12" })], ["non-bool easier", ps(1, { easier: "yes" })],
+    ["five long", ps(1, { kind: "long" })], ["non-bool easier", ps(1, { easier: "yes" })],
     ["bad kind", ps(1, { kind: "tempo" })],
   ];
   it("throws RangeError on invalid makeEndurancePlan inputs and rejects malformed/cross-sport storage", () => {
@@ -141,6 +140,12 @@ describe("endurance plans", () => {
     const a = bindAccount(A); writeAccountItem(a, RUN_KEY, "{not-json"); expect(rd(a, "run")).toBeNull();
     writeAccountItem(a, RUN_KEY, JSON.stringify(ride())); writeAccountItem(a, RIDE_KEY, JSON.stringify(run()));
     expect([rd(a, "run"), rd(a, "ride"), rd(a, "swim" as Sport)]).toEqual([null, null, null]);
+  });
+  it("keeps each run on the day that the person moved it to, in another week too", () => {
+    const a = bindAccount(A);
+    for (const moved of [ps(0, { date: "2026-04-07" }), ps(1, { date: "2026-04-09" }), ps(5, { date: "2026-04-12" })] as EndurancePlan[]) {
+      expect(sv(a, moved)).toBe(true); expect(rd(a, "run")).toEqual({ ...moved, sessions: [...moved.sessions].sort((x, y) => x.date.localeCompare(y.date)) });
+    }
   });
   it.each(invalidStored)("rejects %s on save (preserving valid plans) and returns null on read", (_l, bad) => {
     const [a, r, ri] = [bindAccount(A), run(), ride()];

@@ -10,7 +10,7 @@ import { applySetTargets, applyUpdateProfile, undoSettingsAction } from "@/lib/c
 import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedule";
 import { applyRestoreSlot, applySkipSlot, undoSkipSlot } from "@/lib/coach/apply-skip";
 import { applyMove, applyPlanMeals, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
-import { applyChangeExercises, applyMoveWorkout, undoChangeExercises, undoMoveWorkout } from "@/lib/coach/apply-training";
+import { applyChangeExercises, applyChangeRuns, applyMoveWorkout, undoChangeExercises, undoChangeRuns, undoMoveWorkout } from "@/lib/coach/apply-training";
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RegisteredTypes } from "@/lib/coach/actions";
 import type { ApplyBinding, SpecTypes } from "@/lib/coach/actions/spec";
@@ -62,7 +62,7 @@ const BINDINGS: Bindings = {
   },
   shift_schedule: { apply: applyShiftSchedule, undo: undoShiftSchedule },
   log_water: { apply: applyLogWater, undo: undoLogWater },
-  log_weight: { apply: applyLogWeight, undo: (t) => undoLogWeight(t) },
+  log_weight: { apply: applyLogWeight, undo: (t, ctx) => (ctx?.elsewhere ? online((m, acc) => m.undoWeightElsewhere(acc, t, ctx.now, ctx.actionId), ctx.account) : undoLogWeight(t, { card: ctx?.actionId })) },
   update_profile: { apply: applyUpdateProfile, undo: (t) => undoSettingsAction(t) },
   set_targets: { apply: applySetTargets, undo: (t) => undoSettingsAction(t) },
   add_to_shopping_list: {
@@ -80,6 +80,10 @@ const BINDINGS: Bindings = {
   change_kitchen: {
     apply: (a, ctx) => online((m, acc) => m.applyKitchenChange(a, { ...ctx, account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoKitchenChange(t, acc)),
+  },
+  routine_change: {
+    apply: (a,ctx)=>online((m,account)=>m.applyRoutine(a,{...ctx,account}),ctx.account),
+    undo: (t,ctx)=>online((m,account)=>m.undoRoutine(t,{...ctx,account}),ctx?.account),
   },
   set_day_type: {
     apply: (a, ctx) => online((m, acc) => m.applyDayType(a, acc), ctx.account),
@@ -102,6 +106,7 @@ const BINDINGS: Bindings = {
   log_gut: { apply: applyLogGut, undo: undoLogGut },
   move_workout: { apply: applyMoveWorkout, undo: undoMoveWorkout },
   change_exercises: { apply: applyChangeExercises, undo: undoChangeExercises },
+  change_runs: { apply: applyChangeRuns, undo: undoChangeRuns },
   log_workout: {
     apply: (a, ctx) => online((m, acc) => m.applyLogWorkout(a, { ...ctx, account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoLogWorkout(t, acc)),
@@ -109,6 +114,10 @@ const BINDINGS: Bindings = {
   correct_amount: {
     apply: (a, ctx) => online((m, acc) => m.applyCorrectAmount(a, acc), ctx.account),
     undo: (t) => online((m, acc) => m.undoCorrectAmount(t, acc)),
+  },
+  remove_logged_food: {
+    apply: (a, ctx) => online((m, acc) => m.applyRemoveLoggedFood(a, acc), ctx.account),
+    undo: (t) => online((m, acc) => m.undoRemoveLoggedFood(t, acc)),
   },
   mark_eaten: eaten, mark_not_eaten: eaten,
   note_meal: {

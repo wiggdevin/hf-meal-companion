@@ -6,7 +6,8 @@ import RoleConfirm from "@/components/coach/RoleConfirm";
 import { MacroLine } from "@/components/nutrition/MacroText";
 import { MACROS, formatMacro, type MacroValues } from "@/components/nutrition/spec";
 import Thinking from "@/components/ui/Thinking";
-import { actionSpecFor, type CoachAction } from "@/lib/coach/actions";
+import type { CoachAction } from "@/lib/coach/actions";
+import { cardFor } from "@/lib/coach/actions/cards";
 import { serverLines, type ServerCard } from "@/components/coach/server-card";
 import { actionCardNotes, appliedLabel, ALREADY_UNDONE_COPY, type CoachActionStatus } from "@/components/coach/action-notes";
 import type { CardLine } from "@/lib/coach/actions/spec";
@@ -16,7 +17,7 @@ import { heldHere } from "@/lib/coach/avoid-now";
 import { loadStore } from "@/lib/store";
 
 export { ALREADY_UNDONE_COPY, type CoachActionStatus };
-const cardOf = (a: CoachAction) => actionSpecFor(a.kind)?.card;
+const cardOf = (a: CoachAction) => cardFor(a.kind);
 export const actionTitle = (a: CoachAction): string => cardOf(a)?.title(a) ?? "Updated your plan";
 export const actionFlaggedCopy = (flagged: string[]): string | null => flagged.length ? `Marked off-plan: ${flagged.join(", ")}` : null;
 export const actionUndoLabel = (): "Undo" => "Undo";

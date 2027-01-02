@@ -2,9 +2,10 @@
 import { z } from "zod";
 import { SLOT_IDS, type SlotId } from "@/lib/coach/types";
 import type { FoodComponent, SlotOverride } from "@/lib/types";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { actionItem, foodName, grams, groundedActionItemSchema, groundedBaseSchema, groundedNamedFoodSchema, LOCAL_DATE, localDate,
   type GroundedActionItem, type GroundedBase, type GroundedNamedFood, type PlanSlot } from "@/lib/coach/actions/fields";
-import { itemLine, slotName } from "@/lib/coach/actions/copy";
+import { itemLine } from "@/lib/coach/actions/copy";
 import { act, clarification, clarify, flagged, groundItems, groundNamedFood } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec, GroundKit } from "@/lib/coach/actions/spec";
 
@@ -41,7 +42,7 @@ export const addSlotItem: ActionSpec<{
       : act((actionId) => ({ ...input, actionId, flagged: flagged(grounded.items), item: grounded.items[0] }));
   },
   history: (a) => ` ${a.slot} → ${itemLine(a.item)}`,
-  card: { title: (a) => `Added to ${slotName(a.slot)}`, lines: (a) => [a.item], macroItems: (a) => [a.item] },
+  card: CARDS.add_slot_item,
 };
 
 export const removeSlotItem: ActionSpec<{
@@ -53,7 +54,7 @@ export const removeSlotItem: ActionSpec<{
   replay: groundedNamedFoodSchema.extend({ ...groundedBaseSchema, kind: z.literal("remove_slot_item"), date: z.string().regex(LOCAL_DATE), slot: z.enum(SLOT_IDS) }),
   ground: (input, kit) => groundNamedLine(input, null, kit),
   history: (a) => ` ${a.slot} → ${a.name}`,
-  card: { title: (a) => `Removed ${a.name} from ${slotName(a.slot)}`, lines: (a) => [{ name: a.name, grams: null }] },
+  card: CARDS.remove_slot_item,
 };
 
 export const setSlotItem: ActionSpec<{
@@ -66,5 +67,5 @@ export const setSlotItem: ActionSpec<{
   ground: (input, kit) => groundNamedLine(input, input.grams, kit),
   history: (a) => ` ${a.slot} → ${a.name} ${Math.round(a.grams)} g`,
   // No macro strip: grounded row may differ from the slot's own food scaled by apply.
-  card: { title: (a) => `Changed ${a.name} to ${a.grams} g`, lines: (a) => [{ name: a.name, grams: a.grams }] },
+  card: CARDS.set_slot_item,
 };

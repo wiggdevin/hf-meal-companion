@@ -233,6 +233,20 @@
   {
     "ok": true,
     "data": {
+      "kind": "change_runs",
+      "sport": "run",
+      "pace": null
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
       "kind": "log_workout",
       "name": "Run",
       "minutes": 30,
@@ -375,6 +389,21 @@
       "time": "08:00",
       "date": "2026-09-18"
     }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": [
+        {
+          "name": "eggs"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
   },
   {
     "ok": false
@@ -652,6 +681,21 @@
     "ok": false
   },
   {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": true,
     "data": {
       "kind": "log_workout",
@@ -845,6 +889,20 @@
   },
   {
     "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "remove_logged_food",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": []
+    }
   },
   {
     "ok": false

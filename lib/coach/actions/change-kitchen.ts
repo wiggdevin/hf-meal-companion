@@ -1,5 +1,6 @@
 // change_kitchen: what they have at home now, and what is gone. The server reads the amounts and finds what is gone; the phone writes, and keeps the old rows for Undo.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { isAre, isThat, quoted, THE } from "@/lib/coach/actions/change-shopping-list";
 import { clarify } from "@/lib/coach/actions/ground-kit";
@@ -39,10 +40,6 @@ function goneRow(rows: readonly KitchenRow[], said: string): KitchenRow[] | stri
   return new Set(can.map((row) => foodNameKey(row.name))).size === 1 ? own : `"${said}" can be ${quoted(can.map((row) => row.name), "or")}. Which one is gone?`;
 }
 const amount = (grams: number | null) => (grams === null ? "" : ` ${Math.round(grams) || grams} g`);
-const titleOf = ({ have, gone }: Pick<Types["action"], "have" | "gone">, [put, took, changed]: readonly [string, string, string]): string => {
-  const what = (all: readonly { name: string }[]) => (all.length === 1 ? all[0].name : `${all.length} foods`);
-  return !gone.length ? `${put} ${what(have)} in your kitchen` : !have.length ? `${took} ${what(gone)} out of your kitchen` : `${changed} ${have.length + gone.length} foods in your kitchen`;
-};
 
 export const changeKitchen: ActionSpec<Types> = {
   kind: "change_kitchen",
@@ -77,8 +74,5 @@ export const changeKitchen: ActionSpec<Types> = {
     return { clarifications: [...new Set(said)], ...(rows.length || gone.size ? { action: (actionId) => ({ kind: "change_kitchen", typed: rows, have, gone: [...gone.values()].slice(0, MAX_FOODS), actionId, flagged: [] }) } : {}) };
   },
   history: ({ have, gone }) => ` ${[...have.map((f) => `have ${f.name}${amount(f.grams)}`), ...(gone.length ? [`${quoted(gone.map((f) => f.name))} ${isAre(gone.map((f) => f.name))} gone`] : [])].join("; ")}`,
-  card: {
-    title: (a) => titleOf(a, ["Put", "Took", "Changed"]), pending: (a) => titleOf(a, ["Putting", "Taking", "Changing"]),
-    lines: ({ have, gone }) => (have.length === 0 && gone.length === 1 ? [] : [...have, ...gone.map((f) => ({ name: `${f.name}: gone`, grams: null }))]),
-  },
+  card: CARDS.change_kitchen,
 };
