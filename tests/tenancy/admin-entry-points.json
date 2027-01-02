@@ -99,6 +99,10 @@
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/app/api/health/oura/start/route"
   },
+  "app/api/health/oura/sync/route.ts": {
+    "test": "tests/tenancy/admin-routes.test.ts",
+    "via": "@/app/api/health/oura/sync/route"
+  },
   "app/api/health/route.ts": {
     "test": "tests/tenancy/admin-health.test.ts",
     "via": "@/app/api/health/route"
@@ -801,5 +805,13 @@
   "lib/server/training-delete.ts": {
     "test": "tests/tenancy/admin-training-delete.test.ts",
     "via": "@/lib/server/training-delete"
+  },
+  "app/api/health/routine/chat/route.ts": {
+    "test": "tests/tenancy/admin-routes.test.ts",
+    "via": "@/app/api/health/routine/chat/route"
+  },
+  "lib/server/routine-coach.ts": {
+    "test": "tests/tenancy/admin-routes.test.ts",
+    "via": "@/app/api/health/routine/chat/route"
   }
 }

@@ -1,8 +1,10 @@
 "use client";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "@/app/jados-train.css";
 import Button from "@/components/ui/Button";
+import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import { type AccountHandle } from "@/lib/device/account";
 import { localDateOf } from "@/lib/health/daily";
@@ -14,12 +16,14 @@ import type { ProgramTemplate } from "@/lib/training/program-library";
 import type { SessionKind } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import type { Equipment } from "@/lib/training/strength-program";
+import { adjustedPlans } from "@/lib/training/routine-day";
 import { countsFor, countsToday, type DayCard } from "@/lib/training/week-calendar";
 import { useOnline } from "@/lib/use-online";
 import CoachCorner, { CoachSheets } from "./coach/CoachCorner";
 import NextMealRow from "./NextMeal";
 import FromPost from "./FromPost";
 import { focusAfter } from "./place";
+import CardioLog from "./CardioLog";
 import ProgramSheet from "./ProgramSheet";
 import RunForm, { firstToLog } from "./RunForm";
 import SessionMessages from "./SessionMessages";
@@ -28,6 +32,7 @@ import { isLive, type DistanceKind, type Refusal, type TrainingClient, type Trai
 import FinishMoment from "./studio/FinishMoment";
 import { AlertLine, preferredDistance, type ProgramUndo } from "./ui";
 import { useCalendar } from "./useCalendar";
+import { useRoutineCue } from "./useRoutineCue";
 import { useToday } from "./useToday";
 import { useTrainingStore } from "./useTrainingStore";
 import { useWorkoutLog } from "./useWorkoutLog";
@@ -37,9 +42,11 @@ import RaceHold from "./week/RaceHold";
 import { StopPlans } from "./week/StopPlan";
 import TrainWeek, { hasWeek, isRunning } from "./week/TrainWeek";
 import type { DayAction } from "./week/WeekView";
+import ProgramBuilder from "./ProgramBuilderLoader";
+import Signals from "@/components/health-week/Signals";
 import YourDay from "./YourDay";
 
-const ProgramBuilder = dynamic(() => import("./ProgramBuilder"), { ssr: false }), RacePlan = dynamic(() => import("./RacePlan"), { ssr: false });
+const RacePlan = dynamic(() => import("./RacePlan"), { ssr: false });
 /** A longer name does not fit on a button, and it stands right above it. */
 const LONG_NAME = 24;
 const shownSession = (sessions: LocalTrainingSession[], chosen: string | null) => {
@@ -68,14 +75,26 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const [builderOpen, setBuilderOpen] = useState(false), [raceOpen, setRaceOpen] = useState(false);
   const today = useToday();
   if (picked === today) setPicked(null); // The day that was chosen has come, and goes with midnight like any today.
-  const workoutLog = useWorkoutLog(h, today), plans = useCalendar(h, { ...view, ...workoutLog }, today), distanceUnit = preferredDistance(h), calendar = useMemo(() => ({ ...plans, distanceUnit }), [plans, distanceUnit]);
+  const workoutLog = useWorkoutLog(h, today), plans = useCalendar(h, { ...view, ...workoutLog }, today), distanceUnit = preferredDistance(h);
+  const { cue, notice, checking, read, limit } = useRoutineCue(h, plans.program, today, view);
+  const calendar = useMemo(() => ({ ...adjustedPlans(plans, read), distanceUnit }), [plans, read, distanceUnit]);
   const { program: activeProgram } = calendar;
+  const [cardioForm, setCardioForm] = useState("");
+  const [savedCardio, setSavedCardio] = useState("");
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (savedCardio) confirmation.current?.focus(); }, [savedCardio]);
+  const cardio = !checking && cue?.mode !== "rest" && cue?.cardio?.minutes && cue.date === today
+    ? { title: cue.title ?? "Cardio", minutes: cue.cardio.minutes } : null;
+  const cardioId = cardio ? JSON.stringify([today, cardio.title]) : "";
+  const cardioKey = cardio ? JSON.stringify([cardioId, cardio.minutes]) : "";
+  const logged = cardio && (savedCardio === cardioId || workoutLog.workouts?.some(w =>
+    w.modality === "endurance" && w.title === cardio.title && localDateOf(w.start, w.tz) === today));
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
   const liveId = shown && isLive(shown.session) ? shown.session.id : null;
   // The date of the program that the lift on screen counts for. Once the account has told of every session it stays that one, also after a reload.
   const planDate = shown && liveId ? countsFor(calendar, { kind: shown.session.kind, name: shown.session.details.title, date: localDateOf(shown.session.startedAt, shown.session.tz) })[0] ?? null : null;
-  useEffect(() => { if (liveId && planDate && view.reached && readPlanDate(h, liveId) === null) keepPlanDate(h, liveId, planDate); }, [h, liveId, planDate, view.reached]);
+  useEffect(() => { if (!checking && liveId && planDate && view.reached && readPlanDate(h, liveId) === null) keepPlanDate(h, liveId, planDate); }, [h, liveId, planDate, view.reached, checking]);
   const ended = useRef<HTMLDivElement>(null);
   const lastLive = useRef<string | null>(null);
   useEffect(() => {
@@ -115,12 +134,20 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const log = (kind: DistanceKind, title: string | null, { day, from }: { day?: string; from?: Element } = {}) => { remember(from); setAdded(null); setStartRefusal(null); setLogging({ kind, title, day }); };
   const startDay = async (d: ProgramDayDoc, eq: Equipment, date = today) => {
     if (d.kind === "run") { await start("run", d.name); return; }
-    remember(); await begin(store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight", date));
+    const projected = read?.changes.get(date);
+    const travel = projected?.kind==="lift" && projected.name===d.name && projected.exercises.length>0 &&
+      projected.exercises.every((e,i)=>e.bodyweightOnly && e.name===d.exercises[i]) && projected.exercises.length===d.exercises.length;
+    remember(); await begin(store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight" || travel, date));
   };
   const lately = countLast28Days(view);
   /** The button of a day. A run or a ride that is over can be logged there as well: for a day behind on that day, else for today. */
   const action = (day: DayCard): DayAction | null => {
     if (day.state === "done" && day.sessionId !== null) return { label: "See what you did", main: false, onPress: () => { void open(day.sessionId!); } };
+    if ((cue?.mode === "rest" || checking) && (day.date >= today || day.kind === "lift")) return null;
+    if (day.date === today && cue?.cardio && day.kind === null) {
+      if (!cardioKey || logged || day.state === "done") return null;
+      return { label: "Log cardio", main: true, onPress: () => setCardioForm(cardioKey) };
+    }
     if (day.state === "rest") return day.date === today ? { label: day.title === "Rest" ? "Lift anyway" : "Start a lift", main: false, onPress: () => { void start("lift", null); } } : null;
     const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title);
     // Known from the workout log only. Its sets can still be written down on the day.
@@ -150,6 +177,25 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   if (!view.sessions) return null;
   return (
     <section aria-label="Training sessions" className="flex flex-col gap-4" onFocus={(e) => { held.current = e.target; }}>
+      {notice && !logging && (!shown || liveId) && <div className="text-caption text-graphite">
+        <span role="status">{notice}</span>{" "}
+        <Link className="text-link underline" href="/routine#training">Review routine</Link>
+      </div>}
+      {cardio && !shown && !logging && (logged
+        ? <p role="status" tabIndex={-1} ref={confirmation} className="m-0 text-caption text-graphite">{cardio.title} logged today.</p>
+        : <>
+          {!week && <Button variant="primary" onClick={() => setCardioForm(cardioKey)}>Log cardio</Button>}
+          {cardioForm === cardioKey && <CardioLog h={h} today={today} {...cardio} tz={tz} onCancel={() => setCardioForm("")}
+            onSaved={() => { setSavedCardio(cardioId); setCardioForm(""); }} />}
+        </>)}
+      {!week && !shown && !logging && !!cue?.targets.length && cue.title &&
+        <Button variant="primary" onClick={() => { remember(); void begin(store.startRoutine(tz, cue.title!, cue.targets.map(t=>t.goal.name),false,today)); }}>
+          Start {cue.title}
+        </Button>}
+      {read && !logging && (!shown || liveId) &&
+        <Disclosure title="Today’s recovery readings" variant="row" keepMounted={false}>
+          <Signals days={read.readings} today={today} guidance={notice ?? read.summary} />
+        </Disclosure>}
       <SessionMessages store={store} sessions={sessions} unreadable={view.unreadable} shownId={shown?.session.id ?? null} />
       {refusal && <Notice tone="error" title={refusal} onDismiss={() => setRefusal(null)} />}
       {view.ended.length > 0 && <div ref={ended} tabIndex={-1} className="flex flex-col gap-4 outline-none">{view.ended.map((id) => (
@@ -162,7 +208,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} recent={view.recent} c={calendar} arrived={arrived === shown.session.id} onClose={close} />}
       {shown?.session.status === "finished" && <NextMealRow h={h} held={shown} />}
       {shown && <div key={shown.session.id} ref={session} tabIndex={-1} role="group" className="flex flex-col gap-4 outline-none"
-        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView store={store} held={shown} planDate={planDate}
+        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView limit={limit} planned={!!activeProgram && (planDate===today || activeProgram.days.some(d=>d.guide.mode==="lift" && d.guide.targets))} cue={cue} store={store} held={shown} planDate={planDate}
         onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
         onClose={close} /></div>}
       {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}
@@ -175,7 +221,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         onDismiss={() => setAdded(null)} action={added.undone && !added.undone.again ? undefined : { label: "Undo", onClick: () => { void added.undo().then((undone) => setAdded((now) => (now === added || (!now && undone.undid === "part") ? { ...added, undone } : now))); } }} />}
       {!shown && !logging && <>
         {running && activeProgram!.race && <RaceHold h={h} c={calendar} />}
-        {week ? <TrainWeek h={h} c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => (activeProgram?.race ? setRaceOpen : setBuilderOpen)(true)}
+        {week ? <TrainWeek cue={cue} h={h} c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => (activeProgram?.race ? setRaceOpen : setBuilderOpen)(true)}
           problem={problem(false)} coach={coach} food={food} /> : coach}
         <StopPlans h={h} c={calendar} program={running ? activeProgram!.name : null} onStopped={stopped} />{picker}{!week && food}
       </>}
@@ -183,10 +229,10 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         <MoreTraining h={h} store={store} view={view} workouts={workoutLog.workouts} tz={tz} runningId={running ? activeProgram!.templateId : null} onRace={() => setRaceOpen(true)} startLift={startLift} problem={problem(true)} onStart={(kind, from) => { void start(kind, null, from); }}
           onLog={(kind, from) => log(kind, null, { from })} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately, activeProgram) })} onHelp={() => setBuilderOpen(true)}
           onOpenSession={(id) => { void open(id); }} /></div>
-      {sheet && <ProgramSheet h={h} {...sheet} running={running && activeProgram!.templateId === sheet.template.id ? activeProgram!.name : null} onStopped={stopped} onClose={() => { sheet.onClosed?.(); setSheet(null); }} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}
+      {sheet && <ProgramSheet h={h} {...sheet} running={running && activeProgram!.templateId === sheet.template.id ? activeProgram!.name : null} onStopped={stopped} onClose={() => { sheet.onClosed?.(); setSheet(null); }} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={read?.away || cue?.mode === "rest" || checking ? undefined : (d, e) => { void startDay(d, e); }} />}
       {raceOpen && <RacePlan h={h} today={today} held={activeProgram} trained={calendar.trained} sessionsLast28Days={lately} onAdded={(doc, undo) => { setAdded({ doc, undo }); setPicked(null); }} onClose={() => setRaceOpen(false)} />}
       {builderOpen && <ProgramBuilder variant="sheet" h={h} sessionsLast28Days={lately} onDone={() => { setAdded(null); setPicked(null); }} onClose={() => setBuilderOpen(false)}
-        onStartDay={(d, e) => { void startDay(d, e); }} />}</section>);
+        onStartDay={read?.away || cue?.mode==="rest" || checking ? undefined : (d, e) => { void startDay(d, e); }} />}</section>);
 }
 function EndedElsewhere({ view, id, shown, onOpen, onDismiss }: {
   view: TrainingView; id: string; shown: boolean; onOpen: () => void; onDismiss: () => void;

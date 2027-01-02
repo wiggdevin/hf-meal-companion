@@ -2,8 +2,8 @@
 import { z } from "zod";
 import type { SlotId } from "@/lib/coach/types";
 import type { FoodComponent } from "@/lib/types";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { describedEnum, groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
-import { direction } from "@/lib/coach/actions/copy";
 import { passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import { addLocalDays, choiceConfidence, dayArgs, FAST_PATH_ARGUMENT_CONFIDENCE, measuredNumber, minutesOf, type MissingArgs } from "@/lib/coach/intent-args";
@@ -54,8 +54,5 @@ export const shiftSchedule: ActionSpec<Types> = {
     },
     reply: (a) => `Moving your ${a.scope === "remaining" ? "remaining" : "planned"} meals ${Math.abs(a.minutes)} minutes ${a.minutes < 0 ? "earlier" : "later"}.`,
   },
-  card: {
-    title: (a) => `Moved ${a.scope === "all" ? "all" : "remaining"} meals ${direction(a.minutes)}`,
-    pending: (a) => `Moving ${a.scope === "all" ? "all" : "remaining"} meals ${direction(a.minutes)}`,
-  },
+  card: CARDS.shift_schedule,
 };

@@ -33,6 +33,8 @@ const bodyAnswer = async (answer: unknown) => {
 };
 async function fetchOfDevice(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const path = String(input);
+  if (path === "/api/health/routine?training=1") return Response.json({ snapshot: null });
+  if (path.startsWith("/api/health/daily?")) return Response.json({ days: [], sources: [] });
   if (path.startsWith("/api/training/sessions")) return opts().fetchImpl(input, init);
   if (path.startsWith("/api/training/prior")) {
     if (net.signal === "offline") throw new TypeError("Failed to fetch");

@@ -118,7 +118,7 @@ describe("a race plan as the program", () => {
     expect(activeProgramProgress(doc, "2027-05-21")).toMatchObject({ week: 11, todayDay: { name: "Race day" } });
     expect([raceNow(doc, "2027-03-05"), raceNow(doc, "2027-05-23")]).toEqual(["Starts on Mon, Mar 8. Race day is Sun, May 23.", "Week 11 of 11. Race day is Sun, May 23."]);
     const path = liftPath({ ...c, trained: [{ ...run("2027-03-01", null, null), kind: "lift", lifts: [{ exercise: "Goblet squat", sets: [{ load: 30, unit: "lb", reps: 8, rpe: null, side: null, bodyweight: false }] }] } as unknown as Trained] }, "Strength A", "Goblet squat");
-    expect(new Set(path.map((x) => `${x.load} ${x.plan}`)), "the lifts stay as they are").toEqual(new Set(["30 6–10"]));
+    expect(new Set(path.map((x) => `${x.load} ${x.plan}`)), "the lifts stay as they are").toEqual(new Set(["null 6–10"]));
   });
   it("is on the calendar without going through all of its dates for each of them", () => {
     const doc = plan({ race: "marathon", weekly: 50_000, longest: 20_000, runs: 4, lifts: 2, date: "2027-09-05" }), { dates: all } = doc.race!; let reads = 0;

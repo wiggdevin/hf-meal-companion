@@ -75,6 +75,12 @@ describe("store migration, food projection, and persistence", () => {
       expect(t).toMatchObject({ status: "eats", role: "protein", unit: "oz" });
       expect(t.perUnit.protein).toBeCloseTo(2.835);
     }],
+    ["says which food has a label, a brand or ingredients of its own", () => {
+      const own = (over: Record<string, unknown>) => foodsFromSyncRows([{ id: "n", name: "Protein bar", per_100g: {}, ...over }], []).n.ownLabel;
+      expect([{}, { kind: "custom", brand: null, ingredients_text: "", allergen_tags: [] }].map(own)).toEqual([undefined, undefined]);
+      expect([{ kind: "label_scan" }, { kind: "recipe" }, { brand: "Acme" }, { ingredients_text: "Oats" }, { allergen_tags: ["egg"] }].map(own))
+        .toEqual([true, true, true, true, true]);
+    }],
     ["keeps authored note on a neutral food", () =>
       expect(foodsFromSyncRows([{ id: "n", name: "White rice", note: "Only a little", per_100g: {} }], []).n)
         .toMatchObject({ status: "neutral", note: "Only a little" })],

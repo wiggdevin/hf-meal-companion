@@ -29,16 +29,16 @@ const OPENING = "Opening…";
 export default function WeekCard({ total, left, storeName, art, onStart, onStore, onAddFoods, onReceipt, opening = null }: WeekCardProps) {
   const foods = opening === "foods", toStore = opening !== null && !foods;
   const shopping = left > 0, done = total - left, share = total ? Math.round((done / total) * 100) : 0;
-  const pictures = useMemo(() => art.map((src, i) => (
+  const pictures = useMemo(() => art.slice(0,total || art.length).map((src, i) => (
     // eslint-disable-next-line @next/next/no-img-element -- small bundled pictures with no other size
     <img key={src} src={src} alt="" width={64} height={64} decoding="async" fetchPriority={i === 0 ? "high" : undefined}
       // Without a signal a picture that this phone never showed is not there: better none than a broken one.
-      onError={(e) => { e.currentTarget.hidden = true; }} />)), [art]);
+      onError={(e) => { e.currentTarget.hidden = true; }} />)), [art,total]);
   return <section className="week-card" data-primary-card="week" aria-label="This week's groceries">
     {pictures.length > 0 && <div className="week-art" aria-hidden="true">{pictures}</div>}
     {shopping ? <>
       <h2>{left} left{storeName ? <span> at {storeName}</span> : null}</h2>
-      <div className="week-bar" role="progressbar" aria-label="In your cart" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
+      <div className={done ? "week-bar" : "sr-only"} role="progressbar" aria-label="In your cart" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
         aria-valuetext={`${done} of ${total} in your cart`}><span style={{ transform: `scaleX(${share / 100})` }} /></div>
       <Button variant="primary" size="lg" block aria-busy={toStore || undefined} onClick={onStore}>{toStore ? OPENING : storeName ? "Go or get it delivered" : "Find a store near me"}</Button>
       <button type="button" className="week-quiet tap" aria-busy={foods || undefined} onClick={onAddFoods}>{foods ? OPENING : "Add this week's foods"}</button>

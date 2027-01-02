@@ -27,7 +27,7 @@ export function groundPorts(over: Partial<GroundActionPorts> = {}): GroundAction
     knownEntries: async () => new Map([[ENTRY, "eggs at 09:00"]]),
     knownReminders: new Map([[STRETCH.id, { ...STRETCH, nextAt: null, lastAt: null, lastResult: null }]]),
     sameNameRefIds: async () => [REF1, REF2, REF3],
-    loggedFoods: async () => ({ title: "Eggs", foods: [{ itemId: REF1, name: "Egg, whole, boiled", grams: 100 }] }),
+    loggedFoods: async () => ({ title: "Eggs", foods: [{ itemId: REF1, name: "Egg, whole, boiled", grams: 100 }, { itemId: REF2, name: "Toast", grams: 40 }] }),
     training: { plan: { days: [{ date: "2026-09-21", workout: "Upper Body" }], workouts: [{ name: "Upper Body", kind: "lift", minutes: 35, guide: null, exercises: ["Push-up", "Superman pull"] }] }, today: TODAY },
     clock: { now: new Date(`${TODAY}T16:00:00Z`), tz: "America/New_York" }, workoutsOn: async () => [],
     shopLines: async () => ({ periodId: REF1, lines: [{ id: REF2, name: "Whole milk", manual: true, checked: false }, { id: REF3, name: "Rice", manual: false, checked: false }] }),
@@ -72,6 +72,7 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_day_type", date: "2026-09-21", dayAs: "rest" }, { kind: "set_day_type", date: "2026-09-21", through: "2026-09-23", dayAs: "schedule" }, { kind: "set_day_type", dayAs: "rest" },
   { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22" }], everyWeek: true }, { kind: "move_workout", moves: [{ from: "2026-09-22", to: "2026-09-23" }] },
   { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", workout: "Upper Body", everyWeek: true, changes: [{ remove: "Leg press" }] },
+  { kind: "change_runs", sport: "run", start: "2026-09-21", pace: 330, easier: ["2026-09-26"] }, { kind: "change_runs", sport: "ride", stop: true },
   { kind: "log_workout", name: "run", minutes: 30, distance: "3 mi", effort: 6 }, { kind: "log_workout", name: "Leg day", at: "7 am", minutes: 45, sport: "strength" }, { kind: "log_workout", name: "Leg day" },
   { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs", grams: 120.04 }] }, { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs" }] }, { kind: "correct_amount", entryId: ENTRY }, { kind: "correct_amount", entryId: REF1, items: [{ name: "eggs", grams: 10 }] },
   { kind: "mark_eaten", date: "2026-09-16", slot: "meal-2" }, { kind: "mark_eaten", date: "2026-09-19", slot: "meal-2" }, { kind: "mark_not_eaten", date: "2026-09-17", slot: "meal-5" },
@@ -84,4 +85,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 3] },
   { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [1, 3], entryId: STRETCH.id }, { kind: "delete_reminder", ids: [STRETCH.id, STRETCH.id, "3f1b1a2c-0000-4000-8000-000000000778"] },
   { kind: "set_meal_count", count: 5 }, { kind: "set_meal_count", count: 7 },
+  { kind: "remove_logged_food", entryId: ENTRY, items: [{ name: "eggs" }] }, { kind: "remove_logged_food", entryId: ENTRY }, { kind: "remove_logged_food", entryId: REF1, items: [{ name: "eggs" }] },
 ] as CoachActionInput[];

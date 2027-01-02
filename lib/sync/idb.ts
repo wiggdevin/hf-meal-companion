@@ -93,7 +93,10 @@ const finiteNum = (v: unknown) => { const n = Number(v ?? 0); return Number.isFi
 const inputWrites = new Map<string, number>();
 export const snapshotInputWrites = (userId: string) => inputWrites.get(userId) ?? 0;
 const bump = (userId: string) => inputWrites.set(userId, snapshotInputWrites(userId) + 1);
-const inputChannel: BroadcastChannel | null = typeof BroadcastChannel === "function" ? new BroadcastChannel("meal-snapshot-inputs") : null;
+const inputChannel: BroadcastChannel | null = (() => {
+  try { return typeof BroadcastChannel === "function" ? new BroadcastChannel("meal-snapshot-inputs") : null; }
+  catch { return null; }
+})();
 if (inputChannel) {
   inputChannel.onmessage = (event: MessageEvent) => {
     const userId = (event.data as { userId?: unknown } | null)?.userId;

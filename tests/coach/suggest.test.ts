@@ -36,6 +36,11 @@ describe("suggestOptions", () => {
     expect((jev.mock.calls[0][0] as { candidates: unknown[] }).candidates).toHaveLength(6);
     expect(Object.keys(jev.mock.calls[0][1])).toHaveLength(6);
   });
+  it("keeps two fish that the person names together, though both are one kind of protein", async () => {
+    const foods = ["Tuna", "Salmon", "Cod", "Chicken breast", "Ground beef", "Tofu"].map((name, i) => protein(i + 1, { name }));
+    const cards = await run({ kind: "meal", count: 3, wish: "tuna or salmon" }, foods);
+    expect(cards.map((c) => c.anchorProtein)).toEqual(expect.arrayContaining(["Tuna", "Salmon"]));
+  });
   it("says foods were hidden, not that none fits, when the search could not verify any anchor", async () => {
     const cards = await run({ kind: "meal", count: 3 }, proteins().map((food) => ({ ...food, unverified: true })));
     expect(jsonOf(cards)).toEqual({ cards: [], message: LABELS_HIDDEN_MESSAGE });

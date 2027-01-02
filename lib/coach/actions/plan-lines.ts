@@ -1,6 +1,6 @@
 // Reads the lines of a week plan: "2026-12-28 meal-4 | Chicken rice bowl | chicken breast 180 g; white rice 200 g".
 // A line in another form is left out, with words: no meal gets a day, a place or an amount that nobody wrote.
-import { dayLabel, slotName, type LeftOut } from "@/lib/coach/actions/copy";
+import { dayLabel, placeOf, type LeftOut } from "@/lib/coach/actions/copy";
 import { foodName, MAX_ITEM_GRAMS } from "@/lib/coach/actions/fields";
 import { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 import { MEAL_SLOT_IDS, type MealSlotId } from "@/lib/coach/types";
@@ -8,7 +8,6 @@ import { shiftCalendarDate } from "@/lib/dates/range";
 
 export const DAYS_AHEAD = 30, MAX_FOODS = 8;
 export type AskedMeal = { date: string; slot: MealSlotId; title: string; items: { name: string; grams?: number }[] };
-export const placeOf = (m: { date: string; slot: string }) => `${slotName(m.slot).replace("meal", "Meal")} on ${dayLabel(m.date)}`;
 const UNREAD = "I could not read its foods in grams", WHICH = "I could not read which day and which meal it is for";
 
 /* The foods. */

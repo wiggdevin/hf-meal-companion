@@ -25,6 +25,7 @@ import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { shoppingRuleMark } from "@/lib/shopping/rule-marks";
 import { followWeek, isChanged, rememberWeek } from "@/lib/shopping/week/follow";
 import { listNote, weekFoods } from "@/lib/shopping/week/foods";
+import { quickMeals } from "@/lib/shopping/week/quick-meals";
 import { dayParts, readWeek, stampNow, WEEK_DAYS_MAX } from "@/lib/shopping/week/load";
 import type { FoodComponent, ResolvedDay, ResolvedSlot, RuleMark, SlotId, Store, StoredDay } from "@/lib/types";
 import { F, food } from "@/tests/helpers/meal-foods";
@@ -110,6 +111,24 @@ describe("dayParts", () => {
 });
 
 describe("readWeek", () => {
+  it("can read a gated account’s own Today meals without requesting or proposing shared recipes", async () => {
+    const week = await readWeek(account, TODAY, "today-only");
+    const parts = await week.parts(2);
+    expect(quickMeals(parts)).toHaveLength(6);
+    expect(parts.length).toBeGreaterThan(0);
+    expect(parts.every((p) => p.of?.recipeId === null && !p.mark)).toBe(true);
+    expect(await week.holds()).toBe(true);
+    expect(await week.propose(7)).toBeNull();
+    for (const call of [mocks.recipes, mocks.pantry, mocks.taste, mocks.favorites]) expect(call).not.toHaveBeenCalled();
+    mocks.eligible.mockRejectedValue(new Error("offline"));
+    await expect(readWeek(account, TODAY, "today-only")).rejects.toThrow("offline");
+  });
+  it("keeps an unknown component out of cooking ideas even when the shared catalog is off", async () => {
+    holdStore([F.eggs, F.rice], { [TODAY]: mine([comp("Halibut"), comp(F.rice.name)]) });
+    const parts = await (await readWeek(account, TODAY, "today-only")).parts(1);
+    expect(parts.find((p) => p.name === "Halibut")?.mark?.verdict).toBe("unknown");
+    expect(quickMeals(parts).some((m) => m.slot === "Meal 1")).toBe(false);
+  });
   it("throws when the food rules cannot be read", async () => {
     mocks.eligible.mockRejectedValue(new Error("Couldn’t check your food rules. Try again."));
     await expect(readWeek(account, TODAY)).rejects.toThrow("food rules");

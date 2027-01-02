@@ -49,7 +49,9 @@ export function useRecipeAccess(): RecipeAccess {
     retry: () => { setAccess(null); setRetryVersion((v) => v + 1); },
   };
 }
-export async function recipeAccessForCurrentAccount(account: AccountHandle = accountHandle()): Promise<boolean> {
+export async function recipeAccessForCurrentAccount(account: AccountHandle = accountHandle(), strict = false): Promise<boolean> {
   const res = await accountFetch(account, "/api/recipes/access", { cache: "no-store" }, { budget: "prefs" });
-  return res.ok && (await accountJson<{ enabled: boolean }>(account, res)).enabled === true;
+  const enabled = res.ok ? (await accountJson<{ enabled: boolean }>(account, res)).enabled : undefined;
+  if (strict && typeof enabled !== "boolean") throw new Error("Couldn’t check your planned recipes. Reconnect and try again.");
+  return enabled === true;
 }

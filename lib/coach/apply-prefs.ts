@@ -10,6 +10,8 @@ import { currentPrefStatus, isLatestFoodMembershipIntent, raiseFoodMembershipInt
 import { getFoods, setFoodNote, setFoodStatus } from "@/lib/store";
 import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
 import { confirmMealComponentRole } from "@/lib/coach/role-confirm";
+import { withinBudget } from "@/lib/fetch-with-deadline";
+import { syncOnce } from "@/lib/sync/client";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { todayIso } from "@/lib/settings/date";
 
@@ -21,6 +23,9 @@ const statusFor = (kind: ListAction["kind"]): Exclude<FoodStatus, "neutral"> | n
 /** The list that this action takes the food off. A Favored mark takes it off Avoid. */
 const listOf = (kind: ListAction["kind"]): "eats" | "avoid" | null => kind === "add_to_avoid" ? null : kind === "remove_from_eats" ? "eats" : "avoid";
 const REPLACED = "A newer food choice replaced this action.";
+/** The foods of this phone that a mark is on. A food made on another phone can have another id here. */
+const idsHere = (ids: readonly string[], name: string) => (ids.some((id) => getFoods()[id]) ? ids
+  : Object.values(getFoods()).filter((f) => normalizeFoodName(f.name) === normalizeFoodName(name)).map((f) => f.id));
 const localIdFor = (name: string) => Object.values(getFoods()).find((f) => normalizeFoodName(f.name) === normalizeFoodName(name))?.id ?? null;
 async function roleRowIsReady(h: AccountHandle, foodRefId: string): Promise<boolean> {
   const { getRow } = await import("@/lib/sync/idb");
@@ -120,6 +125,18 @@ function assertAsLeft(h: AccountHandle, name: string, left: Exclude<FoodStatus, 
     throw new Error(`${name} has changed since, so Undo left it alone.`);
   }
 }
+/** The coach's note took the place of theirs. A note that they wrote since stays. */
+async function noteBack(h: AccountHandle, token: ListToken, name: string, was: NonNullable<PrefBefore>, ids: readonly string[]): Promise<void> {
+  const save = () => saveFoodNoteForRef(token.foodRefId, was.note, h, undefined, token.appliedNote);
+  // The removal and the new mark can reach the server while this runs: its row is gone for a moment, or is a newer one. After a pass it is the row to write on.
+  try { await save().catch(async (error) => { rethrowAccountChanged(error); await withinBudget(syncOnce(h).catch(rethrowAccountChanged), "foods", undefined); assertCurrent(h); await save(); }); }
+  catch (error) {
+    rethrowAccountChanged(error);
+    if (error instanceof Error && (error.cause as { code?: unknown } | undefined)?.code === "40001") return;
+    throw new Error(`${name} is on your ${listLabel(was.status)} list again, but its note is not back yet. Check your connection, and try Undo again.`, { cause: error });
+  }
+  for (const id of ids) setFoodNote(id, (token.localPrevious ?? was).note ?? "");
+}
 export async function undoFoodListMark(token: ListToken): Promise<void> {
   const h = accountHandle(), name = token.name ?? (token.localId ? getFoods()[token.localId]?.name : undefined);
   if (!name) throw new Error("Cannot undo food membership without its name");
@@ -127,20 +144,22 @@ export async function undoFoodListMark(token: ListToken): Promise<void> {
   // A form that is back already needs nothing: an Undo that stopped half-way can run again.
   const lifted = (token.lifted ?? []).filter((form) => readFoodMembership(h.userId, form.name)?.status !== back);
   for (const form of lifted) assertAsLeft(h, form.name, null, form.rev);
-  if (!token.ownKept) assertAsLeft(h, name, statusFor(token.kind), token.markRev);
+  // The coach wrote a note too, so there are two things to put back. An Undo that did only the first one runs again for the note.
+  const noted = token.appliedNote !== undefined && token.previous?.status ? token.previous : null;
+  const onlyNote = noted !== null && readFoodMembership(h.userId, name)?.status === noted.status;
+  if (!token.ownKept && !onlyNote) assertAsLeft(h, name, statusFor(token.kind), token.markRev);
   for (const form of lifted) {
     await setFoodMembership(form.name, back, { note: form.note, account: h });
     assertCurrent(h);
-    for (const id of form.ids) setFoodStatus(id, back ?? "neutral");
+    for (const id of idsHere(form.ids, form.name)) setFoodStatus(id, back ?? "neutral");
   }
   if (token.ownKept) return;
-  await setFoodMembership(name, token.previous?.status ?? null, { note: null, account: h });
+  // The note is kept with the mark on the server, so the mark has to be there first.
+  if (!onlyNote) await setFoodMembership(name, token.previous?.status ?? null, { note: null, account: h, ...(noted ? { acknowledge: true } : {}) });
   assertCurrent(h);
-  const localPrevious = token.localPrevious ?? (token.previous ? { status: token.previous.status, note: token.previous.note } : null);
-  if (token.localId && localPrevious) setFoodStatus(token.localId, localPrevious.status);
-  if (token.appliedNote !== undefined && token.previous?.status) {
-    try { await saveFoodNoteForRef(token.foodRefId, token.previous.note, h, undefined, token.appliedNote); if (token.localId && localPrevious) setFoodNote(token.localId, localPrevious.note ?? ""); }
-    catch (cause) { throw new Error("List change undone, but the earlier note could not be restored. Try again.", { cause }); }
-  } else if (token.localId && localPrevious) setFoodNote(token.localId, localPrevious.note ?? "");
+  const ids = idsHere(token.localId ? [token.localId] : [], name), was = token.localPrevious ?? token.previous;
+  for (const id of ids) setFoodStatus(id, was?.status ?? "neutral");
+  if (noted) await noteBack(h, token, name, noted, ids);
+  else if (was) for (const id of ids) setFoodNote(id, was.note ?? "");
 }
 export const undoAvoidMark = undoFoodListMark;

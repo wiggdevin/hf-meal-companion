@@ -504,6 +504,7 @@ client never blind-retries. An unknown `entity_id` on an update answers `status:
 | `log_entries` | Field-wise. `note` keeps both texts joined by a newline; `slot`, `eaten_at`, `local_date` take the newer `client_ts`; items merge per the row below. |
 | `log_items` | Keyed by `id`. Same id on both sides → newer `client_ts` wins per field. An id on one side only is kept. |
 | `user_food_prefs` | `status` and `role` take the newer `client_ts`. `note` keeps both — the user's notes are symptom evidence, and losing one loses a record. |
+| `gut_log` | `state` takes the newer `client_ts`; `note` keeps both. A check-in tapped on this phone is written again, as an explicit `restore` and an `update`, when another phone removed the day's row: that removal never saw it. |
 | `water_log` | `cups` takes the **larger** value. A cup the user drank is never un-drunk by a stale device. |
 | `favorites_*`, `constraint_profiles` | Set union for membership; scalar fields take the newer `client_ts`. |
 | `recipes` | Immutable revisions: a conflict creates a new `rev` on top of `current_rev`, with no field merge. |

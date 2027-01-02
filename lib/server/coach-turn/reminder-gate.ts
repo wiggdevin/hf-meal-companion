@@ -1,5 +1,5 @@
 /** A reminder is set, changed or deleted only when the person asked for it, in their own words, and for a moment that is still to come (docs/specs/reminders.md). What the reply says about it is written here, from what is done. */
-import { isoDays, REMINDER_GONE, zoneOf } from "@/lib/coach/actions/set-reminder";
+import { isoDays, REMINDER_GONE, zoneOf } from "@/lib/coach/actions/shared";
 import type { CoachActionInput } from "@/lib/coach/actions";
 import { renderDataBlock } from "@/lib/coach/envelope";
 import { asksForReminder, asksToChange, declines, isPlainReminder, pointsAtSomething, speaksOfHarm, wordsNobodySaid } from "@/lib/coach/reminder-ask";

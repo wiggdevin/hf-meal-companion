@@ -4,6 +4,7 @@ import type { SlotId } from "@/lib/coach/types";
 import type { DeferredPickedCommit } from "@/lib/log/deferred-store";
 import type { StoodFor } from "@/lib/plan/eaten-estimate";
 import type { LoggedFood } from "@/lib/types";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -34,5 +35,5 @@ export const deleteEntry: ActionSpec<Types> = {
     return "clarification" in entry ? clarify(entry.clarification) : act((actionId) => ({ ...value, what: entry.what, actionId, flagged: [] }));
   },
   history: (a) => ` ${a.entryId} ${a.what}`,
-  card: { title: (a) => `Deleted ${a.what}` },
+  card: CARDS.delete_entry,
 };

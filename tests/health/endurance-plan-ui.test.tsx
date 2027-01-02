@@ -12,6 +12,7 @@ import {
   saveEndurancePlan as sv, toggleEasier as ez, type EndurancePlan as Plan,
 } from "@/lib/training/endurance-plan";
 import { dayText } from "@/lib/training/figures";
+import { moveWorkouts } from "@/lib/training/move-client";
 import * as client from "@/lib/training/sessions-client";
 import { DAY } from "@/tests/fixtures/jados-health/training";
 import { h, held } from "@/tests/fixtures/jados-health/training-devices";
@@ -61,6 +62,10 @@ describe("endurance plan UI", () => {
     await openSaved(RUNS, RIDES); await tap("Stop your running plan"); await tap("Keep it"); expect(rd(h, "run")).toEqual(RUNS);
     await tap("Stop your running plan"); await tap("Stop plan"); await sees("Your running plan is stopped"); await button("Preview plan"); expect([rd(h, "run"), rd(h, "ride")]).toEqual([null, RIDES]);
     await tap("Undo"); await expectWeek(RUNS, 0, E3); expect(rd(h, "run")).toEqual(RUNS); await gone("Your running plan is stopped");
+  });
+  it("shows a run where the coach moved it, and keeps it there on the next save", async () => {
+    await openSaved(RUNS); act(() => { moveWorkouts(h, { moves: [{ from: long.date, to: FREE, workout: "Long run" }] }, RUNS.start); });
+    const moved = moveLongRun(RUNS, long.id, FREE)!; await expectWeek(moved, 0, E3); await ui.taps("Change plan"); await ui.saveAndSee(); expect(rd(h, "run")).toEqual(moved);
   });
   it("starts today with no pace when blank, and can be declined without writes", async () => {
     await ui.open(); const before = ui.stored(); await tap("Preview plan");

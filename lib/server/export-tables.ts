@@ -51,6 +51,7 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
     + "active_kcal, distance_m, notes", "started_at,id", { page: 200 }),
   own("Workouts that belong to a session", "training_import_links", "session_id, workout_id, status", "session_id,workout_id"),
   own("Routines", "training_routines", "name, exercises, created_at, updated_at"),
+  own("Private routine", "health_routines", "snapshot, rev, updated_at", "user_id", { page: 1 }),
   own("Training plan", "training_plans", "program, week, created_at, updated_at", "user_id"),
   own("GPS routes", "workout_tracks", "workout_id, source, start_time, track", "workout_id", { page: 10 }),
   own("Sleep you entered", "manual_sleep_logs", "local_date, start_time, end_time, duration_minutes, quality, notes", "local_date,id", LIVE),
