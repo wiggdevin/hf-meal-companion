@@ -333,6 +333,7 @@ describe("guided prefill, progressive disclosure, and fast-track to recommendati
     expect((m.commitProgram.mock.calls[0][1] as { schedule: { count: number; weekdays: number[] } }).schedule).toMatchObject({
       count: 3, weekdays: [0, 2, 4],
     });
+    await waitFor(() => expect(m.replace).toHaveBeenCalledWith("/"));
   });
 
   it("derives conservative training previews and withholds auto-install under safety holds or opt-out", () => {
