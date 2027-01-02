@@ -68,6 +68,8 @@ function targetsOf(a: CoachAction): string[] {
   if (!needsConfirmation(a) || mealsOf(a).length || a.kind === "log_meal") return [];
   if (a.kind === "set_day_type") return a.dates.map(d => `:day-type:${d}`);
   if (a.kind === "move_workout") return a.moves.map(m => `:move:${a.everyWeek ? "weekly" : "once"}:${m.from}`);
+  if (a.kind === "routine_change" && (a.step === "pickup" || a.step === "remove_pickup"))
+    return [`:pickup:${a.date}:${a.name.toLowerCase()}`];
   if (a.kind === "change_exercises" || a.kind === "routine_change") return [];
   const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged", "reviewWithRoutine"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
   return a.kind === "set_targets" ? (a.dayType === "both" ? ["training", "rest"] : [a.dayType]).flatMap((day) => fields.map((f) => `:${day}:${f}`)) : fields.map((f) => `:profile:${f}`);
@@ -108,7 +110,13 @@ function loggedAgain(a: Extract<CoachAction, { kind: "log_meal" }>, incoming: re
 }
 /** A newer one that waits too takes the place of an older one, when it sets all of it. Else the person would lose the rest: "2,300 on training days", then "2,000 on rest days". */
 const supersede = (entries: ChatAction[], incoming: readonly CoachAction[]): ChatAction[] => {
-  const keys = (a: CoachAction) => [...targetsOf(a), ...mealsOf(a).map(mealKey)], now = new Set(incoming.filter((a) => !mealsOf(a).length || needsConfirmation(a)).flatMap(keys));
+  // A proposed ingredient edit cannot replace another ingredient or the whole lunch.
+  const keys = (a: CoachAction) => {
+    if (a.kind === "skip_slot" || a.kind === "restore_slot") return [`:skip:${mealKey(a)}`];
+    if (CHANGES.has(a.kind)) return [];
+    return [...targetsOf(a), ...mealsOf(a).map(mealKey)];
+  };
+  const now = new Set(incoming.filter((a) => !mealsOf(a).length || needsConfirmation(a)).flatMap(keys));
   const replaced = (a: CoachAction) => { const own = keys(a); return a.kind === "log_meal" ? loggedAgain(a, incoming) : own.length > 0 && own.every((k) => now.has(k)); };
   return entries.map((e): ChatAction => e.status === "proposed" && replaced(e.action) ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : e);
 };

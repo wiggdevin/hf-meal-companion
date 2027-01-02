@@ -90,11 +90,21 @@ it("retains the review requirement on shared workout, meal and ingredient edits 
     { kind: "change_exercises", workout: "Upper", date, changes: [{ add: "Row" }] },
     { kind: "set_slot_meal", slot, title: "Rice", from: date, through: date, dates: [date], items: [item] },
     { kind: "add_slot_item", date, slot, item },
-    { kind: "remove_slot_item", date, slot, ...item },
+    { kind: "remove_slot_item", date, slot, ...item, name: "Beans", foodRefId: uid("45") },
     { kind: "set_slot_item", date, slot, ...item },
     { kind: "skip_slot", date, slot },
     { kind: "restore_slot", date, slot },
   ].map((a, i) => groundedCoachActionSchema.parse({ ...a, actionId: String(i), flagged: [] }));
+  // A full meal, adding rice and removing beans from the same slot are distinct proposals.
+  let state = initialChatState("thread");
+  for (const action of reviewRoutinePlan(edits.slice(2, 5), { training: true })) {
+    state = nextChatState(state, { type: "turn", response: {
+      threadId: "thread", messages: [{ id: action.actionId, role: "assistant", content: "Review", seq: state.actions.length + 1 }],
+      suggestions: [], draft: null, toolsUsed: [], deflected: false, model: { provider: "gemini", modelId: "test" },
+      actions: [action],
+    } });
+  }
+  expect(state.actions.map(a => a.status)).toEqual(["proposed", "proposed", "proposed"]);
   expect(reviewRoutinePlan(edits)).toBe(edits);
   expect(reviewRoutinePlan(edits, { findings: true })).toBe(edits);
   for (const sharing of [{ training: true }, { supplements: true }]) {

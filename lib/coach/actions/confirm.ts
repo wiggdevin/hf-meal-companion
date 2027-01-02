@@ -37,6 +37,8 @@ export function proposalTitle(a: CoachAction): string | null {
     switch (a.kind) {
       case "move_workout": return a.moves.map(m => `Move ${m.workout} from ${dayLabel(m.from)} to ${dayLabel(m.to)}`).join(" · ") + (a.everyWeek ? " every week" : "");
       case "change_exercises": return `Edit ${a.workout} ${a.date ? dayLabel(a.date) : "every week"}`;
+      case "skip_slot": return `Skip ${slotName(a.slot)} on ${dayLabel(a.date)}`;
+      case "restore_slot": return `Restore ${slotName(a.slot)} on ${dayLabel(a.date)}`;
       case "add_slot_item": return `Add to ${slotName(a.slot)} on ${dayLabel(a.date)}`;
       case "remove_slot_item": return `Remove ${a.name} from ${slotName(a.slot)} on ${dayLabel(a.date)}`;
       case "set_slot_item": return `Set ${a.name} to ${a.grams} g for ${slotName(a.slot)} on ${dayLabel(a.date)}`;

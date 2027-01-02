@@ -29,7 +29,7 @@ export function coordinateRoutine(actions:CoachActionInput[],question:string,not
 }
 
 // A model can return plan edits separately from a pickup or workout card.
-// Mark them after policy checks and expansion, before saving or dispatching.
+// Hold plan edits throughout sharing, even without a sibling Routine card.
 const planEdits = new Set<CoachAction["kind"]>([
   "set_day_type", "set_slot_meal", "move_workout", "change_exercises",
   "add_slot_item", "remove_slot_item", "set_slot_item", "skip_slot", "restore_slot",
