@@ -28,7 +28,9 @@ export async function coachRoutine(client:SupabaseClient,userId:string,today:str
     share.training?readTrainingPlan(client,userId):null,
     share.training?readRecoveryWeek(client,userId,today,tz,s.nights):null,
   ]);
-  const program=activeBlock(plan?.program?parseProgramDoc(JSON.stringify(plan.program)):null,today);
+  const parsed=plan?.program?parseProgramDoc(JSON.stringify(plan.program)):null;
+  if(plan?.unreadable||(plan?.program&&!parsed))throw Error("Training plan unavailable");
+  const program=activeBlock(parsed,today);
   const schedule=share.training?Array.from({length:7},(_,i)=>{
     const date=shiftCalendarDay(today,i),day=workoutOnDate(s,date,program);
     return day?{date,name:day.name,kind:day.kind,minutes:day.minutes,

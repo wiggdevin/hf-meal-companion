@@ -9,7 +9,7 @@ export type RingDetail = NonNullable<Night["detail"]>;
 export const signalTypes = {
   deep: ["sleep_deep", "min"], rem: ["sleep_rem", "min"], light: ["sleep_light", "min"], awake: ["sleep_awake", "min"],
   efficiency: ["sleep_efficiency", "%"], sleepScore: ["sleep_score", "score"], activityScore: ["activity_score", "score"],
-  tempDelta: ["temperature_deviation", "degC"], spo2: ["spo2_average", "%"], respiratoryRate: ["breathing_rate", "breaths/min"],
+  tempDelta: ["temperature_deviation", "degC"], spo2: ["spo2_average", "%"], respiratoryRate: ["breathing_rate", "breaths per minute"],
   stressHigh: ["stress_high", "min"], recoveryHigh: ["recovery_high", "min"],
   stressSummary: ["stress_summary", "category"], resilience: ["resilience_level", "category"],
   workoutMinutes: ["workout_duration", "min"], workoutCount: ["workout_count", "count"], workoutCalories: ["workout_calories", "kcal"],

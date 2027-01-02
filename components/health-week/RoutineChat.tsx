@@ -52,16 +52,21 @@ export default function RoutineChat(props:Props) {
   const summary=context?JSON.stringify(routineContext(s,today,r,sessions,program)).slice(0,7400):"";
   const eligible=s.records.filter(x=>!s.records.some(d=>d.status==="disputed"&&d.title.toLowerCase()===x.title.toLowerCase()));
   const record=eligible.find(x=>JSON.stringify(x)===selected);
-  const audience=JSON.stringify([context,regimen,selected]);
+  const [reportSession,setReportSession]=useState("");
+  // Nothing derived from a report, including its title, belongs in the history key.
+  const audience=JSON.stringify([context,regimen,record?reportSession:null]);
   const inventory=regimen?s.items.filter(i=>i.status!=="stopped").map(i=>({name:i.name,kind:i.kind,status:i.status,
     ...(i.kind==="supplement"?{checked:!!i.taken?.includes(today),pickup:i.pickup}:{})})):undefined;
-  useEffect(()=>{if(!keepTurns(h,turns.filter(t=>!symptomStop(t.question))))warn("This browser couldn’t save chat history.");},[h,turns]);
+  function remember(next:SavedExchange[]){
+    set(next);
+    if(!keepTurns(h,next.filter(t=>!symptomStop(t.question))))warn("This browser couldn’t save chat history.");
+  }
   useEffect(()=>()=>{inflight.current?.abort();inflight.current=null;},[]);
   useEffect(()=>{const box=feed.current;if(box) box.scrollTop=box.scrollHeight;},[turns,pending]);
   function cancel() {
     inflight.current?.abort();inflight.current=null;wait("");warn("");show(null);
   }
-  function clear(){cancel();set([]);type("");}
+  function clear(){cancel();remember([]);type("");}
   async function ask(raw:string) {
     const q=raw.trim();
     if(!q || inflight.current || !isCurrent(h))return;
@@ -71,14 +76,15 @@ export default function RoutineChat(props:Props) {
       if(!isCurrent(h))return;
       const proposal=result.proposal;
       if(active && mode!=="rest" && proposal!=="none" && proposal!==mode) show(proposal);
-      set(prev=>[...prev,{...result,question:q,cloud,scope:audience,date:today}].slice(-24));
+      remember([...turns,{...result,question:q,cloud,scope:audience,date:today}].slice(-24));
     }
     const stop=symptomStop(q);
     if(stop||hold){if(stop)pauseTraining(h,today);add(plain(stop||pauseNotice),false);return;}
     const local=localTurn(q,turns.at(-1),s,today,r,sessions,program);
     const item=s.items.some(x=>q.toLowerCase().includes(x.name.toLowerCase()));
-    if(!ai || (!regimen&&item)
-      || caution(q,regimen)) {
+    const privateList=item||/\b(?:medications?|medicines?|meds|supplements?|prescriptions?|dosage)\b/i.test(q);
+    const privateReport=/\b(?:apoe|genetic\w*|genes?|dna|reports?|findings?|results?)\b/i.test(q);
+    if(!ai || (!regimen&&privateList) || (!record&&privateReport) || caution(q,!!inventory?.length)) {
       add(local,false);return;
     }
     const control=new AbortController();
@@ -116,7 +122,7 @@ export default function RoutineChat(props:Props) {
       {context&&<details><summary>Preview the summary sent with each question</summary><pre className="rw-context">{summary}</pre></details>}
       <details><summary>{record?"Attached · "+record.title:"Include one report (optional)"}</summary>
         <p>Only attach a finding if you want the provider to see it. Disputed reports cannot be shared. Medication sharing is separate.</p>
-        <label>Finding<select value={selected} onChange={e=>{cancel();choose(e.target.value);}}>
+        <label>Finding<select value={selected} onChange={e=>{cancel();choose(e.target.value);setReportSession(crypto.randomUUID());}}>
           <option value="">None</option>{eligible.map((x,i)=><option value={JSON.stringify(x)} key={i}>{x.title} · {x.date}</option>)}</select></label>
         {record&&<p>{record.status} · {record.finding}</p>}
       </details>

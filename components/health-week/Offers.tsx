@@ -16,7 +16,7 @@ export default function Offers({item,today,save}:{item:Item; today:string;save:(
       <strong>{label}</strong>
       <p>{(totalCents/count).toFixed(2)}¢ per unit · ${(totalCents/100).toFixed(2)} for {count} · {date}</p>
       {rank===0&&offers.length>1&&<p>Lowest recorded unit price. Check today’s total before buying.</p>}
-      {url&&<a className="underline" target="_blank" rel="noopener noreferrer" href={url}>View at {new URL(url).hostname}</a>}
+      {url&&URL.canParse(url)&&new URL(url).protocol==="https:"&&<a className="underline" target="_blank" rel="noopener noreferrer" href={url}>View at {new URL(url).hostname}</a>}
       <button type="button" className="rw-text" onClick={()=>void save(offers.filter((_,j)=>j!==i))}>Remove quote</button>
     </div>)}
     {offers.length<8&&<form onSubmit={async e=>{

@@ -71,10 +71,9 @@ export const REGISTRY: readonly CoachTool[] = Object.freeze([
     input: z.object({
       kind: z.enum(["meal", "snack", "recipe"]), count: z.number().int().min(1).max(5).default(3),
       slot: z.enum(SLOT_IDS).optional(), fitRemaining: z.boolean().optional(),
-      maxMinutes: z.number().int().min(1).max(60).optional(),
       wish: z.string().min(1).max(200).optional(),
     }),
-    description: "Find complete published recipe candidates when kind is recipe; wish is the dish or cuisine query. These are checked against current account rules and Avoids and returned as recipe cards. For meal or snack, build composed meal ideas that fit their rules, their Favorites first. For quick meal swaps pass slot and maxMinutes to get exact portions. This tool only browses and never logs, saves, or changes a plan. If the person also asks to log something they ate, keep that separate action in the final answer." },
+    description: "Find complete published recipe candidates when kind is recipe; wish is the dish or cuisine query. These are checked against current account rules and Avoids and returned as recipe cards. For meal or snack, build composed meal ideas that fit their rules, their Favorites first. For quick meal swaps pass slot and a time limit in wish to get exact portions. This tool only browses and never logs, saves, or changes a plan. If the person also asks to log something they ate, keep that separate action in the final answer." },
   { name: "preview_skip", effect: "read", maxCallsPerTurn: 2,
     input: z.object({ date: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), slot: z.enum(MEAL_SLOT_IDS) }),
     description: "What skipping one meal on one date would do, before anything changes: whether it can be skipped, the kcal it frees, and every meal's kcal and protein before and after (open meals grow; a saved meal keeps its size). Call it before you offer skip_slot, and quote its numbers. It writes nothing." },

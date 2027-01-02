@@ -15,13 +15,8 @@ import {trainingPaused} from "@/lib/health-week/training-pause";
 
 type Change=Extract<CoachAction,{kind:"routine_change"}>;
 import type {DayType} from "@/lib/types";
-type FoodDay={date:string;previous:DayType|null;written:DayType|null};
-type Fields=Pick<Item,"date"|"status"|"taken"|"pickup">;
+import type {Before,Fields,FoodDay} from "./routine-receipt";
 const facts=({date,status,taken,pickup}:Item):Fields=>({date,status,taken,pickup});
-type Before={type:"item";name:string;before:Fields;after:Fields}
-  |{type:"mode";before:Snapshot["adjustment"];after:Snapshot["adjustment"]}
-  |{type:"edit";after:NonNullable<Snapshot["workoutEdits"]>[number]};
-export type RoutineUndo={kind:"routine_change";change:Before;food:FoodDay[]};
 const same=(a:unknown,b:unknown)=>JSON.stringify(a,(_k,v:unknown)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)===
   JSON.stringify(b,(_k,v:unknown)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v);
 function edit(a:Change):WorkoutEdit {
@@ -41,7 +36,7 @@ export function restoreRoutine(s:Snapshot,c:Before):Snapshot {
     const i=supplementIndex(s,c.name),item=s.items[i];
     if(same(facts(item),c.before))return s;
     if(!same(facts(item),c.after))return stale();
-    return replaceItem(s,i,{...item,...c.before,taken:c.before.taken});
+    return replaceItem(s,i,{...item,...facts({...item,...c.before,taken:c.before.taken})});
   }
   if(c.type==="mode"){
     if(same(s.adjustment,c.before))return s;
@@ -49,7 +44,8 @@ export function restoreRoutine(s:Snapshot,c:Before):Snapshot {
     return {...s,adjustment:c.before};
   }
   const edits=s.workoutEdits??[];
-  if(!same(edits.at(-1),c.after))return stale();
+  if(edits.length===c.depth && !edits.some(x=>same(x,c.after)))return s;
+  if(edits.length!==c.depth+1||!same(edits.at(-1),c.after))return stale();
   return {...s,workoutEdits:edits.slice(0,-1)};
 }
 
@@ -76,7 +72,7 @@ export async function applyRoutine(a:Change,ctx:ApplyContext):Promise<ApplyResul
       const program=activeBlock(parsed,today),day=workoutOnDate(s,a.date,program),cmd=edit(a);
       if(!day||day.kind==="rest"||day.name!==a.expected||(cmd.kind==="mode"&&a.date!==today))throw Error("Your workout changed. Please ask again.");
       next=editWorkout(s,cmd,today,program);
-      change=cmd.kind==="mode"?{type:"mode",before:s.adjustment,after:next.adjustment}:{type:"edit",after:next.workoutEdits!.at(-1)!};
+      change=cmd.kind==="mode"?{type:"mode",before:s.adjustment,after:next.adjustment}:{type:"edit",depth:next.workoutEdits!.length-1,after:next.workoutEdits!.at(-1)!};
       if(a.step==="rest"||a.step==="move")sync.push({date:a.date,dayAs:"rest"});
       if(a.step==="move")sync.push({date:a.through!,dayAs:"training"});
     }

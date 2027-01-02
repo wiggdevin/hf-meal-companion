@@ -160,8 +160,8 @@ function Week({ account, today, pendingSupplements, catalog, inShop }: Scope) {
       <RecipeCarousel key={date} remaining={null} date={date} quick onPlanned={() => update((n) => n + 1)} />
       <Link className="tap inline-flex min-h-11 items-center text-caption underline" href="/foods#recipes">Browse all recipes</Link>
     </Disclosure>}
-    {!!pendingSupplements?.length && <p className="m-0 text-caption">
-      <Link href="/routine#supplements" className="underline">Private pickup list</Link> · {pendingSupplements.join(", ")}.
+    {!inShop && !!pendingSupplements?.length && <p className="m-0 text-caption">
+      <Link href="/routine#supplements" className="inline-flex min-h-11 items-center underline">Private pickup list</Link> · {pendingSupplements.join(", ")}.
       These are private. Enter package prices above to include them in the subtotal.
     </p>}
     {catalog && <StoreAlert account={account} today={today} pendingSupplements={pendingSupplements} />}

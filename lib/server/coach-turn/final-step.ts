@@ -1,3 +1,4 @@
+import {coordinateRoutine} from "./routine-actions";
 /** Final-step settlement: parallel reply scan, grounding, policy/skip/scope gates, and one-shot correction checks. */
 import { actionsInScope, scopeDropNotice } from "@/lib/coach/scope";
 import { claimsListMark, hasMismatchedListConfirmation, withoutListMarkConfirmations, withoutListMarkMirrors }
@@ -121,7 +122,7 @@ export async function settleFinalStep(
   // Only an answer that is final keeps what it learned: a second try and one that comes too late keep nothing.
   const learned = env.memory ? learnFrom(finalStep.memory, { message: turn.question, lastCoach: env.lastCoachMessage ?? null, facts: env.memory }, newId) : NOTHING_LEARNED;
   state.learned = NOTHING_LEARNED;
-  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today)
+  const groundStarted = Date.now(), pendingActions = coordinateRoutine(askedFor(finalStep.actions ?? [], kit.blocks.today),turn.question)
     // Without its text the coach asks what the note should say.
     .map((a) => (a.kind === "note_meal" && a.how !== "remove" && a.note && unsaidClaim(a.note, turn.question) ? { ...a, note: undefined } : a));
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;

@@ -30,7 +30,7 @@ export default function HealthConnectionsSection({ daily, onManage }: { daily: D
         disabled={cannotManage} aria-haspopup="dialog" onClick={onManage} />}
     <ActionRow label="Import Oura readings" href="/routine#records" detail={configured ?
       "Use an Oura CSV or JSON export instead of linking a ring." :
-      "Live Oura sync is unavailable here. Choose a CSV or JSON export."} />
+      "Not linked · Live sync is unavailable here. Choose a CSV or JSON export."} />
     <CalendarRow />
   </div>;
 }

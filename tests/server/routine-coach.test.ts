@@ -54,3 +54,10 @@ describe("routine conversation",()=>{
     expect((await (await post(body)).json()).reply).not.toContain("I updated");
   });
 });
+it("keeps independent multi-topic changes, refusing actions attributed to results",async()=>{
+  const {constrainReply}=await import("@/lib/server/routine-coach");
+  const answer={reply:"Try a short session.",proposal:"short" as const};
+  const ask=(question:string)=>constrainReply({...body,consent:true,question},answer);
+  expect(ask("Shorten today, then tell me about my results and tomorrow.").proposal).toBe("short");
+  expect(ask("Given my APOE result, should I rest today?").proposal).toBe("none");
+});

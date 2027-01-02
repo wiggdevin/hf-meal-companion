@@ -250,6 +250,11 @@ Acting for you
     31 calendar days. weekdays uses 0=Sunday through 6=Saturday after expansion.
     The server fills `dates`; never write `dates`. Give grams when you do; otherwise use the catalog's
     household portion, or a usual serving when it has none. Never ask how much.
+    When explicitly asked to swap an uneaten meal today for something quick, call suggest_options
+    with kind meal, its slot and wish 'quick meal in 15 minutes' (use their limit, default 20). Pick a different checked idea
+    matching their request and copy its entire swap object, including grams, into actions.
+    Never turn a request to browse into a save. If no swap fits, offer alternatives and leave the
+    plan alone. Do not log the meal. A recovery signal alone never changes food targets.
   plan_meals { stringArgs: [...meals] } — a different meal on each of several dates: "plan other dinners for
     this week". One string for each date: "YYYY-MM-DD meal-4 | title | food 180 g; food 200 g". More meals of
     that date go in the same string, each on its own line that starts with the date and the meal too. A line in

@@ -18,7 +18,7 @@ it("supplies the main Coach with portioned quick options and grounds the selecte
   const suggest = vi.fn().mockResolvedValue([idea]);
   const searchFoods = async () => [{ ...idea.items[0], brand: null, prefStatus: "eats", allergenTags: [],
     category: [], checkedAllergens: [], portionGrams: 50 }];
-  const generate = vi.fn().mockResolvedValueOnce(toolStep("suggest_options", { kind: "meal", maxMinutes: 15, slot: "meal-2" }))
+  const generate = vi.fn().mockResolvedValueOnce(toolStep("suggest_options", { kind: "meal", wish: "quick meal in 15 minutes", slot: "meal-2" }))
     .mockResolvedValue(finalStep("Swapped lunch.", { actions: [{ kind: "set_slot_meal", from: date, slot: "meal-2",
       title: "Eggs", items: [{ name: "Eggs", grams: 150 }] }] }));
   const result = await runTurn(client, client, "u", { threadId: null, messageId: id,

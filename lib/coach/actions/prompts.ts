@@ -51,7 +51,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    The server fills `dates`; never write `dates`. Give grams when you do; otherwise use the catalog's",
       "    household portion, or a usual serving when it has none. Never ask how much.",
       "    When explicitly asked to swap an uneaten meal today for something quick, call suggest_options",
-      "    with kind meal, its slot and maxMinutes (20 unless specified). Pick a different checked idea",
+      "    with kind meal, its slot and wish 'quick meal in 15 minutes' (use their limit, default 20). Pick a different checked idea",
       "    matching their request and copy its entire swap object, including grams, into actions.",
       "    Never turn a request to browse into a save. If no swap fits, offer alternatives and leave the",
       "    plan alone. Do not log the meal. A recovery signal alone never changes food targets.",

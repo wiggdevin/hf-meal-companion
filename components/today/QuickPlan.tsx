@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import DayTypeToggle from "@/components/DayTypeToggle";
@@ -20,7 +21,9 @@ import { readFoodDay } from "@/lib/today/read-food-day";
 import { PROGRAM_CHANGED } from "@/lib/training/active-program";
 import { SCHEDULE_CHANGED } from "@/lib/training/schedule";
 
-import QuickSwap from "./QuickSwap";
+const Unavailable = () => <p role="status">Reconnect and reload to check meal swaps.</p>;
+const QuickSwap = dynamic(() => import("./QuickSwap").catch(() => Unavailable),
+  { ssr: false, loading: () => <p role="status">Opening meal options…</p> });
 type Props = { date: string; onSaved?: () => void; onToggleMounted?: (date: string) => void };
 type Check = Awaited<ReturnType<typeof readFoodDay>>;
 type Change = Extract<UndoToken, { kind: "set_day_type" }>;

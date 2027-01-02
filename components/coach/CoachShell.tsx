@@ -306,7 +306,7 @@ export default function CoachShell({
         retryable={state.retryable} detail={inlineDetail} onRetry={retryFailed} />}
     </Transcript>}
     composer={<div className="flex flex-col gap-2 px-4 pb-2">
-      {account&&!scope&&<RoutineControls disabled={!!busy||composerOff} value={routineSharing??{}} change={fields=>share({epoch:account.epoch,thread:state.threadId,fields})}/>}
+      {account&&<RoutineControls disabled={!!busy||composerOff} value={routineSharing??{}} change={fields=>share({epoch:account.epoch,thread:state.threadId,fields})}/>}
       {onOpenHistorySource && <div className="flex min-w-0 flex-wrap gap-2">
         <Button variant="tertiary" size="sm" onClick={onOpenHistorySource} disabled={busy}>Ask from history</Button>
         {historySourceThreadId && <Button variant="tertiary" size="sm" onClick={onClearHistorySource}

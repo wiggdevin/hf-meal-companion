@@ -155,7 +155,7 @@ export default function BodyDashboard({
           : <TdeeLines estimate={estimate} profile={profile} days={response.days} />}
       </CardFrame>
       <CardFrame as="section" size="md" title="Sources">
-        {!response.sources.length && <p className={`m-0 ${MUTED}`}>No devices linked. You can also import readings in your private routine.</p>}
+        {!response.sources.length && <p className={`m-0 ${MUTED}`}>No source yet. Connect your phone in Settings. You can also import Oura readings in Routine.</p>}
         {response.sources.map((src) => <div key={src.id} className="flex items-center justify-between gap-3">
           <span className="text-caption font-normal text-graphite">{src.device_label ?? src.kind}</span>
           <span className={MUTED}>{src.revoked ? "revoked" : `last received ${lastSeen(src.last_received_at)}`}</span>

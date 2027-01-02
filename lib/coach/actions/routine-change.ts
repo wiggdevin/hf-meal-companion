@@ -2,7 +2,7 @@ import {z} from "zod";
 import {groundedBaseSchema,type GroundedBase} from "./fields";
 import type {ActionSpec} from "./spec";
 import {act,clarify} from "./ground-kit";
-import type {RoutineUndo} from "../apply-routine";
+import type {RoutineUndo} from "../routine-receipt";
 
 const step=z.enum(["easy","short","rest","usual","target","duration","swap","move","taken","untaken","active","stopped","planned","pickup","remove_pickup"]);
 const name=z.string().trim().min(1).max(100);

@@ -1,3 +1,4 @@
+import {basedOnFinding} from "@/lib/health-week/finding-request";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateStructured } from "@/lib/ai/adapter";
@@ -35,12 +36,12 @@ export function constrainReply(input: RequestBody, result: Reply): Reply {
   const normalized=result.reply.replaceAll("’","'");
   if (namesMedicine(normalized) || /\b(?:mg|mcg|iu|milligrams?|dosage|diagnosed|cures?|treats?)\b|https?:|\b(?:you (?:have|are at risk of) (?:a |an )?(?:disease|condition)|safe to (train|exercise)|cleared to|push through|double your|skip your medication|i(?:'ve| have)? (?:updated|saved|changed|applied|scheduled|logged))\b/i.test(normalized))
     return plain("I can help with the routine, but I can’t verify that advice or change a prescription. Check medical questions with your clinician.");
-  if(!input.summary)return plain(result.reply);
+  if(!input.summary||basedOnFinding(input.question))return plain(result.reply);
   return result;
 }
 
 export async function routineCoach(input: RequestBody, userId: string, admin: SupabaseClient): Promise<Reply> {
-  const guard=caution(input.question,!!input.inventory)??input.turns.map(t=>symptomStop(t.question)).find(Boolean);
+  const guard=caution(input.question,!!input.inventory?.length)??input.turns.map(t=>symptomStop(t.question)).find(Boolean);
   if(guard) return plain(guard);
   await reserveTurn(userId);
   const transcript = [...instructions,JSON.stringify({summary:input.summary,inventory:input.inventory,report:input.report,prior:input.turns,current:input.question})];
