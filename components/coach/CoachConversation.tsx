@@ -1,4 +1,5 @@
 "use client";
+import { questionOnly } from "@/lib/coach/source";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence } from "motion/react";
 import "@/app/jados-coach.css";
@@ -47,8 +48,8 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
   const asked = useAttachedSource(), unread = useUnreadThreads(), { thinking = false } = useDockComposerState(true);
   const builder = useSyncExternalStore(subscribeBuilderSession, () => readBuilderSession(resume.threadId), closedBuilderSession);
   const syncBuilder = useCallback((to: BuilderChat | string | null, next: BuilderSessionState) => writeBuilderSession(to, next), []);
-  const openBuilder = useCallback((source?: ProgramBuilderSource) => syncBuilder(resume.threadId, {
-    open: true, done: false, undone: false, source,
+  const openBuilder = useCallback((source?: ProgramBuilderSource, initialText?: string) => syncBuilder(resume.threadId, {
+    open: true, done: false, undone: false, source, initialText,
   }), [resume.threadId, syncBuilder]);
   useEffect(() => {
     const onOpen = (e: Event) => openBuilder((e as CustomEvent<{ source?: ProgramBuilderSource }>).detail?.source);
@@ -57,7 +58,7 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
       if (typeof text !== "string" || !text.trim()) return;
       if (!isProgramBuilderIntent(text)) return;
       const source = extractSourceTitle(text);
-      openBuilder(source ? { title: source } : undefined);
+      openBuilder(source ? { title: source } : undefined, questionOnly(text).trim());
     };
     window.addEventListener(OPEN_PROGRAM_BUILDER_EVENT, onOpen);
     window.addEventListener(COACH_DOCK_SUBMIT_EVENT, onSubmit);
@@ -219,8 +220,8 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
       : <CoachFrame header={header} transcript={notice} />}
     <AnimatePresence>
       {building && <ProgramBuilderPage key={`builder-${page.nth}`} threadId={resume.threadId}
-        source={builder.source} onClose={closeBuilder}
-        onDone={(undo) => { attachSource(null); syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source, undo }); }} />}
+        source={builder.initialText ? {...builder.source,initialText:builder.initialText} : builder.source} onClose={closeBuilder}
+        onDone={(undo) => { attachSource(null); syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source?.title ? { title: builder.source.title } : undefined, undo }); }} />}
       {picker && resume.userId && <ConversationPicker key="picker" mode={picker} threads={threads} reviews={reviews}
         currentThreadId={resume.threadId} selectedSourceId={sourceId} busy={busy} loading={listLoading}
         error={listError} limit={CHAT_LIMIT} onNew={() => choose(null)} onClose={() => setPicker(null)}

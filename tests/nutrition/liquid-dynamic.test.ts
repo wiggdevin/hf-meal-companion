@@ -108,6 +108,14 @@ describe("protein lock, floors, sleep, weekly roll and modality bias", () => {
     expect(run({ ...heavy, baseline: { ...base, pins: { ...noPins, proteinG: 160 } } }).delta!.protein).toBe(0);
   });
 
+  it("does not compare one provider’s heart signals with another’s for the food adjustment", () => {
+    const history = prior([2, 3, 4], 2200).map((d) => ({ ...d, hrv: 90, hrvSource: "oura", rhr: 45, rhrSource: "oura" }));
+    const result = (source: string) => run({ recentDays: [...history, day("2026-12-09", { sleepMinutes: 450 }),
+      day(D, { hrv: 40, hrvSource: source, rhr: 57, rhrSource: source })] });
+    expect(result("oura").recoveryState).toBe("recovering");
+    expect(result("apple_healthkit").recoveryState).toBe("primed");
+  });
+
   it("handles sleep states, weekly roll filtering, and modality carb bias", () => {
     const rec = eod(0, { recentDays: [day("2026-12-09", { sleepMinutes: 300 }), ...prior([2, 3, 4], 2800)] });
     expect([rec.recoveryState, rec.delta!.kcal, rec.drivers.find((d) => d.kind === "sleep")?.deltaKcal]).toEqual(["recovering", 0, 0]);

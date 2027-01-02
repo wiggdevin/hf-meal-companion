@@ -39,7 +39,10 @@ export type CoachActivity = {
   activeKcal7dAvg: number | null; activeKcalDays: number | null;
   band: ActivityContextV1["band"] | null; smoothing: ActivityContextV1["smoothing"] | null;
 };
+import {coachRoutine} from "./coach-routine";
+import type {RoutineSharing} from "@/lib/coach/types";
 export type CoachContext = {
+  routine?: Awaited<ReturnType<typeof coachRoutine>>;
   now: string; tz: string; date: string; day: DayContext; lists: FoodLists;
   recipes: RecipeSummary[]; recipesMore: number; profile?: string | null; activity?: CoachActivity;
   platesUnseen?: true;
@@ -167,10 +170,11 @@ export async function recipeLookup(client: SupabaseClient, userId: string, query
 export async function buildCoachContext(
   admin: SupabaseClient, client: SupabaseClient, userId: string, { shown, now, tz, date }: { now: string; tz: string; date: string; shown?: ShownDay },
   classified: CoachContextIntent | Promise<CoachContextIntent> = { intent: null, message: "" },
+  share?:RoutineSharing,
 ): Promise<CoachContext> {
   // Only these three: what else the phone sent stays out of the context.
   const clock = { now, tz, date };
-  const [day, lists, recipes, profile, activity] = await Promise.all([
+  const [day, lists, recipes, profile, activity,routine] = await Promise.all([
     buildDayContext(admin, userId, clock.date, clock.tz).then((read) => withShownDay(read, shown)), foodLists(client, userId), recipeSummaries(client, userId),
     Promise.resolve(classified).then(async (v) => {
       if (!needsProfileContext(v)) return null;
@@ -179,8 +183,9 @@ export async function buildCoachContext(
       return profileLine(data as ProfileRow | null);
     }),
     process.env.COACH_ACTIVITY_CONTEXT_ENABLED === "true" ? activityContext(admin, userId, clock.date) : undefined,
+    share ? Promise.resolve(classified).then(v=>coachRoutine(client,userId,date,tz,v.message,share)).catch(()=>undefined) : undefined,
   ]);
-  return { ...clock, day, ...(unseenPlates(day) ? { platesUnseen: true as const } : {}), lists, recipes: recipes.recipes, recipesMore: recipes.more, profile, ...(activity ? { activity } : {}) };
+  return { ...clock, ...(routine?{routine}:{}), day, ...(unseenPlates(day) ? { platesUnseen: true as const } : {}), lists, recipes: recipes.recipes, recipesMore: recipes.more, profile, ...(activity ? { activity } : {}) };
 }
 
 export function renderCoachContext(context: CoachContext): string {

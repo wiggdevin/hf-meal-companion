@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Sheet from "@/components/Sheet";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import type { DayProjection } from "@/components/ProjectedDayTotals";
+import RecallReport, { RECALL_INTRO } from "@/components/shopping/RecallReport";
+import Notice from "@/components/ui/Notice";
 import BarcodeDraftEditor, { badgeFor, gramsFor, searchHintText, type BarcodeDraftEdits } from "@/components/coach/editors/BarcodeDraftEditor";
 import { toCachedRevision, type BarcodeMatch, type BarcodeResponse } from "@/lib/barcode/client";
 import { offPlanFor } from "@/lib/catalog-client";
@@ -60,6 +62,9 @@ export default function ScanConfirmSheet({ response, slot, projection, onLogged,
   const { title, subtitle } = scanHeading(response, headingMatch);
   return (
     <Sheet title={title} subtitle={subtitle} onClose={onClose}>
+      {!!response.recalls?.length && <div className="flex flex-col gap-1">
+        <Notice tone="attention" title={RECALL_INTRO} /><RecallReport name="this barcode" alerts={response.recalls} />
+      </div>}
       {/* T0 source guard: the editor owns <WorkingLine active={saving} step="commit" /> now. */}
       <BarcodeDraftEditor
         draft={{ response, slot, saving, error: null, canSearchManually: onSearch !== undefined, canEditSlot: false, showSearchManually: response.status === "not_found", showDismiss: false }}

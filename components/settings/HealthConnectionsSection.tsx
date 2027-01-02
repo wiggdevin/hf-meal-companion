@@ -1,5 +1,6 @@
 import type { DailyHealthResponse } from "@/lib/health/contract";
 import { appleHealthConnectionState, type DailyFetch } from "@/lib/health-client";
+import { useCapabilities } from "@/components/CapabilitiesProvider";
 import ActionRow from "./ActionRow";
 import CalendarRow from "./CalendarRow";
 
@@ -16,6 +17,7 @@ export function healthConnectionStatus(conn: "oura", sources: DailyHealthRespons
   return last ? `Linked · last sync ${relativeTime(last, now)}` : "Linked · waiting for first sync";
 }
 export default function HealthConnectionsSection({ daily, onManage }: { daily: DailyFetch | null; onManage: () => void }) {
+  const configured = useCapabilities().device?.ouraConfigured;
   const sources = daily?.response?.sources ?? [], unavailable = daily?.disabled === true;
   const unsettled = daily === null ? "Checking…" : !unavailable && daily.response === null ? "Couldn’t check · try again online" : null;
   const cannotManage = unavailable || daily === null || daily.response === null || daily.offline;
@@ -23,8 +25,12 @@ export default function HealthConnectionsSection({ daily, onManage }: { daily: D
   return <div className="flex flex-col">
     <ActionRow label="Apple Health" detail={unsettled ?? [apple.status, apple.detail].filter(Boolean).join(". ")}
       value={unsettled ? undefined : apple.action} disabled={cannotManage} aria-haspopup="dialog" onClick={onManage} />
-    <ActionRow label="Oura" detail={unsettled ?? healthConnectionStatus("oura", sources, unavailable)}
-      disabled={cannotManage} aria-haspopup="dialog" onClick={onManage} />
+    {(configured || sources.some(s => s.kind === "oura" && !s.revoked)) &&
+      <ActionRow label="Oura" detail={unsettled ?? healthConnectionStatus("oura", sources, unavailable)}
+        disabled={cannotManage} aria-haspopup="dialog" onClick={onManage} />}
+    <ActionRow label="Import Oura readings" href="/routine#records" detail={configured ?
+      "Use an Oura CSV or JSON export instead of linking a ring." :
+      "Not linked · Live sync is unavailable here. Choose a CSV or JSON export."} />
     <CalendarRow />
   </div>;
 }

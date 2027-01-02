@@ -23,7 +23,7 @@ import { CAPTION, FIELD_LABEL, ROW_TITLE, ROW_VALUE } from "./settings-styles";
 
 type WaterPatch = { unit: WaterUnit } | { mode: WaterGoalMode; start?: [training: number, rest: number] } | { cups: number; dayType: "training-10" | "rest" };
 const EMPTY: WaterSettings = { stored: {}, prefs: {}, profileWeightKg: null };
-const MARK = "flex h-7 w-7 items-center justify-center rounded-full border border-hairline text-[16px] leading-none text-graphite";
+const MARK = "flex h-7 w-7 items-center justify-center rounded-full border border-hairline text-body-md leading-none text-graphite";
 
 function mirrorPrefs(prefs: WaterPrefs): void {
   try {

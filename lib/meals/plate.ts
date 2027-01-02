@@ -36,12 +36,15 @@ export const OPEN_ANCHOR_LIMIT = 24;
 export const SMALL_SNACK_KCAL = 350;
 export const FIT_FIRST = 10; // Exceeds max plate score (~e^0.8) so fitting plates always outrank misses in open mode.
 const SIDES_PER_PART: Record<Part, number> = { anchor: 1, starch: 2, fruit: 2, veg: 2, fat: 1, protein: 1 };
+/** A short list of own foods has few plates, so it weighs a third vegetable: three savoury meals then get three of them. */
+const OWN_VEG = 3;
 /** Sides this close to the best one take turns by date, and the last in the date's order counts for this much less. */
 const SIDE_BAND = 0.25, SIDE_SPREAD = 0.3;
 /** How far the last protein in the date's order falls behind the first. */
 const ANCHOR_SPREAD = 0.45;
 /** Under this share of the meal's fat a plate is dry: plain fish and rice with nothing on it. */
 const DRY_UNDER = 0.45, DRY = 0.85;
+export const isDry = (macros: Macros, target: Macros) => macros.fat < target.fat * DRY_UNDER;
 /** Tofu and tempeh step back for a person who eats meat, unless their own meals, marks or cuisine say otherwise. */
 const MEAT: ReadonlySet<string> = new Set(["poultry", "beef", "pork", "lamb"]), BESIDE_MEAT = 0.75;
 const SIDE_PARTS: readonly Part[] = ["starch", "fruit", "veg", "fat", "protein"];
@@ -117,7 +120,7 @@ function platesFor(anchor: Food | null, pool: PartPools, input: PlateInput, day:
     const pin = forced?.get(part);
     // Pinned sides bypass shortlist and PAIR_FLOOR, but still face coherence, policy and honest pairing weight.
     if (pin) { const { score } = pairScore(anchor, pin, part, key, input.occasion); return [part, [{ food: pin, score, worth: score }]]; }
-    return [part, allowed(part) ? sideCandidates(anchor, pool, part, key, input.occasion, day, wide ? 6 : undefined) : []];
+    return [part, allowed(part) ? sideCandidates(anchor, pool, part, key, input.occasion, day, wide ? 6 : part === "veg" && !input.open ? OWN_VEG : undefined) : []];
   }));
   if (anchor && !forced?.has("protein")) {
     const band = unitBand(anchor, "anchor");

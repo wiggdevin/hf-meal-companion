@@ -5,8 +5,8 @@ import type { WeightUnit } from "@/lib/health/units";
 import { loadStore } from "@/lib/store";
 import { PREFS_KEY } from "@/lib/training/distance-unit";
 
-const [DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY] =
-  ["training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date"];
+const [DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY, NO_SIDES_KEY] =
+  ["training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date", "training-no-sides"];
 
 export type IntervalPhase = "ready" | "work" | "rest";
 export type IntervalTimerState = {
@@ -93,5 +93,29 @@ export function readPlanDate(h: AccountHandle, sessionId: string): string | null
 }
 export const keepPlanDate = (h: AccountHandle, sessionId: string, date: string): void => writeIfCurrent(h, PLAN_KEY, { sessionId, date });
 
+/** The person does this movement with both sides in one set, although the library has it one side at a time. */
+export const readNoSides = (h: AccountHandle, key: string): boolean => readRecord(h, NO_SIDES_KEY)[key] === true;
+export const rememberNoSides = (h: AccountHandle, key: string, off: boolean): void => writeIfCurrent(h, NO_SIDES_KEY, { ...readRecord(h, NO_SIDES_KEY), [key]: off });
+
 export const readHowToOpen = (h: AccountHandle, key: string): boolean => readRecord(h, HOWTO_KEY)[key] === true;
 export const rememberHowToOpen = (h: AccountHandle, key: string, open: boolean): void => writeIfCurrent(h, HOWTO_KEY, { ...readRecord(h, HOWTO_KEY), [key]: open });
+
+// Session-local undo. A later workout must never inherit the choice, timer, or draft.
+const EASY_KEY = "training-easy-session";
+export type EasierSession = {
+  exercise:string; side:SetDraft["side"]; before:string; after:string; completed:number;
+  timer: { original:string; extended:string } | null;
+};
+export function readEasierSession(h:AccountHandle,id:string):EasierSession|null {
+  const entry=readScoped(h,EASY_KEY,"choice",id);
+  if (!entry || typeof entry.exercise!=="string" || typeof entry.before!=="string" || typeof entry.after!=="string" ||
+    typeof entry.completed!=="number" || !Number.isSafeInteger(entry.completed)) return null;
+  const { exercise,before,after,completed } = entry;
+  const side=oneOf(entry.side,["left","right"] as const)??null;
+  const timer=entry.timer as EasierSession["timer"];
+  const valid=timer && typeof timer.original==="string" && typeof timer.extended==="string" &&
+    Date.parse(timer.extended)>Date.parse(timer.original) && Date.parse(timer.extended)-Date.parse(timer.original)<32_000;
+  return { exercise,side,before,after,completed,timer:valid?timer:null };
+}
+export const keepEasierSession = (h: AccountHandle, sessionId: string, choice: EasierSession|null) =>
+  writeIfCurrent(h, EASY_KEY, { sessionId,choice });
