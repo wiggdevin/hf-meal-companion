@@ -1,3 +1,4 @@
+import { effortOn } from "@/lib/health-week/temporary";
 import type { Snapshot } from "@/lib/health-week/schema";
 import type { ActiveTargetProfile, Settings } from "@/lib/types";
 import { shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
@@ -5,7 +6,7 @@ import { programDayOn, type parseProgramDoc } from "@/lib/training/active-progra
 import { plannedOn, scheduleDates, type Schedule } from "@/lib/training/schedule";
 
 type Program = ReturnType<typeof parseProgramDoc>;
-type Routine = Pick<Snapshot, "days" | "adjustment" | "start">;
+type Routine = Pick<Snapshot, "days" | "adjustment" | "start" | "temporary">;
 export type FoodDay = {
   workout: string | null;
   mode: "easy" | "short" | "rest" | null;
@@ -21,7 +22,7 @@ const sundayBased = (index: number) => (index + 1) % 7;
 export function foodDay(date: string, routine: Routine | null, doc: Program, schedule: Schedule | null): FoodDay {
   const days = routine && covers(routine.start, date) ? routine.days : [];
   const today = days.find(d => d.weekday === weekdayIndex(date));
-  const mode = routine?.adjustment?.date === date ? routine.adjustment.mode : null;
+  const mode = effortOn(routine,date);
   const program = doc && covers(doc.schedule.start, date) ? doc : null;
   const week = schedule && covers(schedule.start, date) ? schedule : null;
   const session = program ? programDayOn(program, date)?.name : plannedOn(week, date);

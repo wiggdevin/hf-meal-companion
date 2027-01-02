@@ -131,7 +131,10 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const log = (kind: DistanceKind, title: string | null, { day, from }: { day?: string; from?: Element } = {}) => { remember(from); setAdded(null); setStartRefusal(null); setLogging({ kind, title, day }); };
   const startDay = async (d: ProgramDayDoc, eq: Equipment, date = today) => {
     if (d.kind === "run") { await start("run", d.name); return; }
-    remember(); await begin(store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight", date));
+    const projected = read?.changes.get(date);
+    const travel = projected?.kind==="lift" && projected.name===d.name && projected.exercises.length>0 &&
+      projected.exercises.every((e,i)=>e.bodyweightOnly && e.name===d.exercises[i]) && projected.exercises.length===d.exercises.length;
+    remember(); await begin(store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight" || travel, date));
   };
   const lately = countLast28Days(view);
   /** The button of a day. A run or a ride that is over can be logged there as well: for a day behind on that day, else for today. */
@@ -221,9 +224,9 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         <MoreTraining h={h} store={store} view={view} workouts={workoutLog.workouts} tz={tz} runningId={running ? activeProgram!.templateId : null} startLift={startLift} problem={problem(true)} onStart={(kind, from) => { void start(kind, null, from); }}
           onLog={(kind, from) => log(kind, null, { from })} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately, activeProgram) })} onHelp={() => setBuilderOpen(true)}
           onOpenSession={(id) => { void open(id); }} /></div>
-      {sheet && <ProgramSheet h={h} {...sheet} onClose={() => { sheet.onClosed?.(); setSheet(null); }} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}
+      {sheet && <ProgramSheet h={h} {...sheet} onClose={() => { sheet.onClosed?.(); setSheet(null); }} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={read?.away || cue?.mode==="rest" || checking ? undefined : (d, e) => { void startDay(d, e); }} />}
       {builderOpen && <ProgramBuilder variant="sheet" h={h} sessionsLast28Days={lately} onDone={() => { setAdded(null); setPicked(null); }} onClose={() => setBuilderOpen(false)}
-        onStartDay={(d, e) => { void startDay(d, e); }} />}</section>);
+        onStartDay={read?.away || cue?.mode==="rest" || checking ? undefined : (d, e) => { void startDay(d, e); }} />}</section>);
 }
 function EndedElsewhere({ view, id, shown, onOpen, onDismiss }: {
   view: TrainingView; id: string; shown: boolean; onOpen: () => void; onDismiss: () => void;

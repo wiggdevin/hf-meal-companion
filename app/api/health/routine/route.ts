@@ -12,8 +12,8 @@ export const GET = (req: Request) => noStoreAll(async () => {
   const { data, error } = await client.from("health_routines").select(fields).eq("user_id",userId).maybeSingle();
   if (error || (data && !snapshotSchema.nullable().safeParse(data.snapshot).success)) throw unavailable();
   if(data?.snapshot && new URL(req.url).searchParams.get("training")==="1"){
-    const {name,start,days,nights,adjustment,workoutEdits}=data.snapshot;
-    return {rev:data.rev,snapshot:{name,start,days,nights,adjustment,workoutEdits}};
+    const {name,start,days,nights,temporary,adjustment,workoutEdits}=data.snapshot;
+    return {rev:data.rev,snapshot:{name,start,days,nights,temporary,adjustment,workoutEdits}};
   }
   return data ?? { rev: 0, snapshot: null };
 });

@@ -126,3 +126,9 @@ it("keeps separate dates open and replaces only the day proposed again", () => {
   }
   expect(state.actions.map(a => a.status)).toEqual(["dismissed", "proposed", "proposed"]);
 });
+it("limits periods to one card and withholds movement suggestions for injuries",()=>{
+  const away={kind:"routine_change" as const,step:"away" as const,date,firstCount:14};
+  const pause={...away,step:"break" as const};
+  expect(coordinateRoutine([away,pause],"I hurt my knee and have pain. Let me rest.")).toEqual([pause]);
+  expect(coordinateRoutine([away,pause],"No gym for two weeks")).toEqual([away]);
+});

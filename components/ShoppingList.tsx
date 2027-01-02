@@ -36,12 +36,16 @@ export async function runBatch(
 }
 
 export default function ShoppingList({
-  title, lines, actions, empty, overrides, onMoveSection, recalls, onAddItems, pantryCheckAction, primaryCard = false, attention, onShare, metric,
+  title, lines, actions, empty, overrides, onMoveSection, recalls, onAddItems, pantryCheckAction, primaryCard = false, attention, arrival, focusSignal = 0, onShare, metric,
 }: {
   title: string; lines: ShopRow[]; actions: ShoppingListActions; empty?: ReactNode; overrides?: ReadonlyMap<string, Aisle>;
   onMoveSection?: (line: ShoppingLine, section: Aisle | null) => Promise<void>;
   recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>; onAddItems?: (names: string[]) => Promise<void>;
   pantryCheckAction?: (line: ShoppingLine) => (() => void) | undefined; primaryCard?: boolean; attention?: ReactNode;
+  /** Shown at the top of the actionable list when the person arrives at a saved store. */
+  arrival?: ReactNode;
+  /** Incremented on arrival to bring the actionable list into view without interrupting keyboard focus. */
+  focusSignal?: number;
   /** Gets the rows as they stand on screen, ticks still on their way included. */
   onShare?: (lines: ShoppingLine[]) => void; metric?: boolean;
 }) {
@@ -55,6 +59,10 @@ export default function ShoppingList({
   const rootRef = useRef<HTMLElement>(null), leaving = useRef<{ from: string; to: string[] } | null>(null), tapped = useRef(false);
   const moved = useRef<{ id: string; to: Aisle } | null>(null);
   const [said, setSaid] = useState("");
+  useEffect(() => {
+    if (!focusSignal) return;
+    rootRef.current?.scrollIntoView?.({ behavior: "auto", block: "start" });
+  }, [focusSignal]);
   // A row ticked or removed with the keyboard takes the focus with it: go on in the next row, else the one before, else where the row went.
   useLayoutEffect(() => {
     const root = rootRef.current, gap = leaving.current; leaving.current = null;
@@ -155,13 +163,14 @@ export default function ShoppingList({
     <p aria-live="polite" className="sr-only">{said}</p>
     <div className="flex items-center justify-between gap-2">
       <div className="min-w-0">
-        <h2 className="m-0 text-title font-semibold">Your list</h2>
+        <h2 className="m-0 text-title font-semibold outline-none">Your list</h2>
         <p className="m-0 truncate text-tiny text-muted">{title}</p>
       </div>
       {onShare && shown.length > 0 && <button type="button" aria-label="Share this list"
         onClick={() => onShare(shown.map((l) => ({ ...l, checked: isDone(l) })))}
         className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-charcoal"><Share size={18} aria-hidden="true" /></button>}
     </div>
+    {arrival}
     {attention}
     {notice && <Notice tone="error" title={notice} />}
     {shown.length === 0 ? empty : <>

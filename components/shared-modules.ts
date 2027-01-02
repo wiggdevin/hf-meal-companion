@@ -105,3 +105,14 @@ import { searchWeek } from "@/lib/meals/week-search";
 import { readWeek } from "@/lib/shopping/week/load";
 import { useTrainingPause } from "@/lib/health-week/training-pause";
 Object.freeze([useRoutine,stepItem,workoutCalendar,recoveryWeek,combineNights,setPlan,cardioPlan,quickMeals,searchWeek,readWeek,useTrainingPause]);
+
+// The program builder opens from Coach and Train. The same recovery panel and
+// foreground store actions are used from multiple routes. Keep one copy.
+import { commitProgram, undoProgramCommit } from "@/lib/training/program-client";
+import { readTrainingPrefs } from "@/lib/training/device-prefs";
+import { loadStores, saveStore } from "@/lib/shopping/stores-client";
+import { refreshOura } from "@/lib/oura/sync-client";
+import Signals from "@/components/health-week/Signals";
+import { dayTypeChoices } from "@/lib/plan-day";
+import { recentSwapAlternatives } from "@/lib/today/swap-alternatives";
+Object.freeze([commitProgram,undoProgramCommit,readTrainingPrefs,loadStores,saveStore,refreshOura,Signals,dayTypeChoices,recentSwapAlternatives]);

@@ -17,6 +17,7 @@ export function GoalPillRow({ value, onSelect, question }: { value?: Goal; onSel
       <h2 className="m-0 font-display text-[28px] font-normal leading-[1.1] tracking-display-md text-charcoal">
         {question ?? <>Hey. I&rsquo;m {APP_NAME}. What&rsquo;s your main goal right now?</>}
       </h2>
+      {!question && <p className="m-0 text-caption text-graphite">Tell me what you want to achieve, or pick a goal to get started.</p>}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Goal">
         {PILLS.map((p) => (
           <button key={p.value} type="button" onClick={() => onSelect(p.value)} aria-pressed={value === p.value}

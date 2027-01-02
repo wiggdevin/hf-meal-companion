@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import { ChevronLeft } from "lucide-react";
 import Button from "@/components/ui/Button";
+import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import HfLogo from "@/components/brand/HfLogo";
 import { APP_NAME } from "@/lib/brand";
@@ -30,6 +31,8 @@ import { starterFillShortRoles, starterFood, type StarterMark } from "@/lib/food
 import { starterReadiness } from "@/lib/foods/starter-availability";
 import { starterFillOrder } from "@/lib/foods/starter-variety";
 import { onboardingPlanPreview, type PlanPreviewMeal } from "@/lib/onboarding/plan-preview";
+import { factsFromSettings, hasKnownBodyFacts, initialBeatFor, manualFallbackSettings, mergeConfirmedFacts,
+  mergeSettingsIntoFacts, prefillPlanAnswers } from "@/lib/onboarding/prefill";
 import { RATE_NOT_ELIGIBLE_ERROR, saveOnboardingPlan } from "@/lib/onboarding/save-plan";
 import type { FastPathFacts } from "@/lib/coach/onboarding-fast-path";
 import type { Settings } from "@/lib/types";
@@ -37,7 +40,7 @@ import { persistTribeBestEffort, readStashedTribePreference, stashTribePreferenc
   from "@/components/social/tribe-preference";
 import { backTarget } from "./v2/beat-history";
 import { activityFor, clock12, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes, safetyAnswersFrom,
-  takesInsulin, trainingWeekdaysFor, type PlanAnswers, type PlanNote } from "./v2/plan-answers";
+  takesInsulin, trainingWeekdaysFor, type DayAnswer, type PlanAnswers, type PlanNote } from "./v2/plan-answers";
 import { applyFactsToSettings, buildOnboardingStateFromFacts, factsToPartialSettings, type FactsLike, type PlanStateAnswers }
   from "./v2/facts-bridge";
 import { clearOnboardingDraft, loadOnboardingDraft, onboardingTargetRequestId, onboardingTargetRequestKey, saveOnboardingDraft }
@@ -193,8 +196,9 @@ function BeatLayer({ reduce, arrived, step, onArrive, children }: { reduce: bool
     transition={reduce ? INSTANT : CONTAINER_ENTER}>{children}</motion.div>;
 }
 
-export default function ConversationalOnboarding({ slots = {}, onSkip, onComplete, onAllergyAnswer }: {
-  slots?: ConversationalOnboardingSlots; onSkip?: () => void; onComplete?: () => void; onAllergyAnswer?: (key: string) => void;
+export default function ConversationalOnboarding({ slots = {}, onSkip, onComplete, onAllergyAnswer, onManualForm }: {
+  slots?: ConversationalOnboardingSlots; onSkip?: () => void; onComplete?: () => void;
+  onAllergyAnswer?: (key: string) => void; onManualForm?: (initialSettings: Settings) => void;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
   const router = useRouter();
@@ -257,20 +261,24 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         try { s = await loadOnboardingSettings(); } catch { return; }
         if (!live || h.epoch !== handledEpoch) return;
         setBase(s); setTribe(readStashedTribePreference());
+        const known = factsFromSettings(s);
+        let nextFacts = known;
+        let nextBeat: "opener" | "facts" = initialBeatFor(null, known);
         try {
           const draft = await loadOnboardingDraft();
-          if (!live || h.epoch !== handledEpoch || !draft) return;
-          const { goal, sex, birthYear, heightCm, weightKg, activityLevel } = draft.settings;
-          const restored: Partial<FactsLike> = {
-            ...(goal ? { goal } : {}), ...(sex ? { sex } : {}),
-            ...(typeof birthYear === "number" ? { birthYear } : {}), ...(typeof heightCm === "number" ? { heightCm } : {}),
-            ...(typeof weightKg === "number" ? { weightKg } : {}), ...(activityLevel ? { activity: activityLevel } : {}),
-          };
-          const conf = Object.fromEntries(Object.keys(restored).map((k) => [k, 1]));
-          setFacts((cur) => ({ ...cur, ...restored, confidence: { ...cur.confidence, ...conf } }));
-          if (draft.beat && draft.beat !== "opener") setBeat("facts");
-          if (typeof draft.callsUsed === "number" && draft.callsUsed > 0) setExtractCalls(draft.callsUsed);
-        } finally { if (live && h.epoch === handledEpoch) setDraftChecked(true); }
+          if (!live || h.epoch !== handledEpoch) return;
+          if (draft) {
+            nextFacts = mergeSettingsIntoFacts(known, draft.settings);
+            nextBeat = initialBeatFor(draft.beat, nextFacts);
+            if (typeof draft.callsUsed === "number" && draft.callsUsed > 0) setExtractCalls(draft.callsUsed);
+          }
+        } finally {
+          if (live && h.epoch === handledEpoch) {
+            if (Object.keys(nextFacts.confidence).length > 0) setFacts((cur) => mergeConfirmedFacts(nextFacts, cur));
+            if (nextBeat !== "opener") setBeat((cur) => (cur === "opener" ? nextBeat : cur));
+            setDraftChecked(true);
+          }
+        }
       })();
     });
     const offGone = onAccountGone(() => { if (live) { handledEpoch = -1; resetSession(true); } });
@@ -289,6 +297,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     { ...applyFactsToSettings(base, ruleFacts), heightUnit: "ft_in" as const, weightUnit: "lb" as const },
     { cuisines: plan.cuisines ?? null, dislikes: plan.dislikes ?? null },
   ) : null, [base, ruleFacts, plan]);
+  const prefill = useMemo(() => prefillPlanAnswers(base, ruleFacts), [base, ruleFacts]);
   const today = todayIso();
   const storedState = useStoredEligibility(!!base, serverHeld ? 1 : 0);
   const notedEligibility = useMemo(() => mergeEligibility(eligibilityFor(plan), storedState.eligibility), [plan, storedState.eligibility]);
@@ -395,6 +404,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
   const answerPlan = (from: PlanBeat, patch: Partial<PlanAnswers>, freshStored?: TargetEligibility) => {
     const next = { ...plan, ...patch }; setPlan(next); void walk(from, next, freshStored);
   };
+  // Preserve unanswered preferences, including any already-saved food rules.
+  const skipPrefsToFoods = (day: DayAnswer) => answerPlan("cuisines", {day});
   const changeFromPlan = (target: NonNullable<PlanNote["change"]> | RewardAnswerEdit["beat"]) => {
     setReturnToReward(true);
     if (target === "practices" || target === "safety") recheckFoods.current = true;
@@ -538,7 +549,17 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     return <Placeholder label={foodAccess.status === "review" ? "Review your food rules in Foods › Avoids before choosing suggestions." : "Checking your food rules…"} />;
   }
   function renderStream() {
-    if (beat === "opener") return <GoalPillRow value={facts.goal} onSelect={(k: Goal) => { setFacts((c) => ({ ...c, goal: k, confidence: { ...c.confidence, goal: 1 } })); advance("facts"); }} />;
+    if (beat === "opener") {
+      const picker = <GoalPillRow value={facts.goal} onSelect={(k: Goal) => { setFacts((c) => ({ ...c, goal: k, confidence: { ...c.confidence, goal: 1 } })); advance("facts"); }} />;
+      if (!hasKnownBodyFacts(facts)) return picker;
+      return <div className="flex w-full flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <PlaybackSentence facts={facts} activeField={null} onEdit={(k) => { setEditingField(k); setComposerNote(null); advance("facts"); }} />
+          <p className="m-0 text-caption text-graphite">Already on your profile — tap any to change.</p>
+        </div>
+        {picker}
+      </div>;
+    }
     if (beat === "facts") return slots.factsSentence ?? <div className="flex w-full flex-col gap-5">
       <PlaybackSentence facts={facts} activeField={askingField} onEdit={(k) => { setEditingField(k); setComposerNote(null); }} />
       {askingField ? <FactQuestion key={askingField} field={askingField} facts={facts} onAnswer={(a: FactAnswer) => {
@@ -546,7 +567,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
         }} /> : <Button variant="primary" size="lg" block onClick={() => { if (allRequiredFactsConfirmed(facts)) void walk("facts"); }}>That&rsquo;s me</Button>}
     </div>;
     if (beat === "minor") return <MinorStop busy={!!saving} onBrowse={() => void leaveOnboarding()} onChangeAge={() => { setEditingField("birthYear"); advance("facts"); }} />;
-    if (beat === "week") return <WeekBeat initial={plan.week} onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
+    if (beat === "week") return <WeekBeat guided initial={plan.week ?? prefill.week} onDone={(week) => answerPlan("week", { week, ...(returnToReward ? { paceBp: null } : {}) })} />;
     if (beat === "safety") return slots.allergyCard ?? <SafetyRound initial={plan.safety} note={safetyNote} busy={checkingRules}
       onDone={(r) => void safetyDone(r)} onEditorUsed={markRulesTouched} onWritingChange={setRuleWriting} />;
     if (beat === "pace") {
@@ -558,10 +579,12 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       </div>;
       if (!pace || (pace.kind !== "choices" && pace.kind !== "minimum") || !facts.goal || facts.weightKg === undefined || facts.heightCm === undefined) return <Placeholder label="Working out your pace…" />;
       return <PaceBeat pace={pace} goal={facts.goal} currentLb={facts.weightKg * LB_PER_KG} heightCm={facts.heightCm} today={today}
-        requestedLb={facts.requestedPaceLbPerWeek} insulin={takesInsulin(plan.safety)} initialBp={plan.paceBp} initialGoalLb={plan.goalWeightLb}
+        requestedLb={facts.requestedPaceLbPerWeek} insulin={takesInsulin(plan.safety)} initialBp={plan.paceBp}
+        initialGoalLb={plan.goalWeightLb ?? prefill.goalWeightLb}
         onDone={({ bp, goalWeightLb }) => answerPlan("pace", { paceBp: bp, goalWeightLb })} />;
     }
-    if (beat === "day") return <YourDayBeat derivedCount={dayDefaults.derivedCount} initial={plan.day} onDone={(day) => answerPlan("day", { day })} />;
+    if (beat === "day") return <YourDayBeat guided derivedCount={dayDefaults.derivedCount} initial={plan.day ?? prefill.day}
+      onDone={(day) => answerPlan("day", { day })} onSkipToFoods={!returnToReward ? skipPrefsToFoods : undefined} />;
     if (beat === "practices" || beat === "dislikes" || beat === "cuisines") {
       const cfg = PREFS_CFG[beat];
       const initial = beat === "practices" ? (plan.practices ?? rules.filter((f): f is PracticeId => (PRACTICE_IDS as readonly string[]).includes(f)))
@@ -576,8 +599,12 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       <RewardPlateCard targets={targets} lovedFoods={lovedFoods} meals={previewMeals} starterFree={starterFree}
         notes={planNotes} onChangeNote={changeFromPlan} edits={answerEdits} onEdit={changeFromPlan}
         showNumbers={showNumbers} onToggleNumbers={() => setShowNumbers((v) => !v)} />
-      <OwnAgentStage line="This is your agent. Pick a face you like." />
-      <TribeSelector value={tribe} disabled={saving !== null} onChange={(next) => { setTribe(next); stashTribePreference(next); }} />
+      <Disclosure variant="row" size="sm" divider title="Personalize your guide & community" aside={tribe ? "Customized" : "Optional"} keepMounted={false}>
+        <div className="flex flex-col gap-3">
+          <OwnAgentStage line="This is your agent. Pick a face you like." />
+          <TribeSelector value={tribe} disabled={saving !== null} onChange={(next) => { setTribe(next); stashTribePreference(next); }} />
+        </div>
+      </Disclosure>
     </div>;
   }
 
@@ -627,7 +654,11 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
               <Button variant="ghost" size="sm" className="min-h-11" onClick={handleSkip}>Skip setup</Button>
             </div>
           </div>
-        : <Button variant="ghost" size="sm" className="min-h-11" onClick={handleSkip}>Skip for now</Button>}
+        : <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button variant="ghost" size="sm" className="min-h-11" onClick={handleSkip}>Skip for now</Button>
+            {onManualForm && <Button variant="ghost" size="sm" className="min-h-11"
+              onClick={() => onManualForm(manualFallbackSettings(base, confirmedFactsOnly(ruleFacts), plan))}>Use step-by-step form</Button>}
+          </div>}
     </div>}
     {dockMode && <div className={styles.dockRow}>
       <OnboardingDock mode={dockMode} reduce={reduce} voiceOnly={beat === "facts" && askingField !== null}

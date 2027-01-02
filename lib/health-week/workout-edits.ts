@@ -15,7 +15,7 @@ import { workoutEdit, type Snapshot } from "./schema";
 export { workoutEdit };
 export type WorkoutEdit = z.infer<typeof workoutEdit>;
 type DatedEdit = Exclude<WorkoutEdit, {kind:"mode"}>;
-type Source = Pick<Snapshot,"start"|"days"|"workoutEdits">;
+type Source = Pick<Snapshot,"start"|"days"|"temporary"|"workoutEdits">;
 type Program = ProgramDoc | null | undefined;
 export const activeBlock = (p: Program, today: string) =>
   p && p.schedule.start <= today && !programOver(p, today) ? p : null;
@@ -113,6 +113,20 @@ export function workoutCalendar(s:Source, program?:Program) {
   }
   for(const event of s.workoutEdits??[]) {
     try { apply(event.edit,event.base); } catch { /* The source day was removed or changed. Never apply a stale edit to its replacement. */ }
+  }
+  // Project the same equipment-free alternative on each screen. Never rewrite saved exercises.
+  if (s.temporary?.kind==="away") {
+    const {from,through}=s.temporary;
+    for (let i=0;i<28;i++) {
+      const date=shiftCalendarDay(from,i);
+      if(date>through)break;
+      const day=on(date);
+      if(day?.kind!=="lift" || day.exercises.every(x=>x.bodyweightOnly || x.unit==="seconds")) continue;
+      const exercises=["Bodyweight squat","Glute bridge","Push-up"].map((name):WorkoutTarget=>({
+        name,sets:1,low:6,high:6,unit:"reps",bodyweightOnly:true,holdLoad:true,
+      }));
+      changes.set(date,{...day,minutes:Math.min(day.minutes,15),note:"Travel · bodyweight only",exercises});
+    }
   }
   return {on,apply,changes,program:moved??null,start};
 }

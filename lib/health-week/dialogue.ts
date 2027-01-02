@@ -1,3 +1,4 @@
+import { effortOn } from "@/lib/health-week/temporary";
 import { workoutOnDate } from "./workout-edits";
 import { cardioPlan } from "@/lib/training/cardio-plan";
 import type { ProgramDoc } from "@/lib/training/program-builder";
@@ -14,7 +15,7 @@ export type Reply = { reply: string; proposal: Mode | "none" };
 export type Exchange = Reply & { question: string; cloud: boolean };
 export const options = { easy: "Take it easy", short: "Shorten the session", rest: "Rest today" };
 export const modeToday = (s: Snapshot, today: string) =>
-  s.adjustment?.date === today ? s.adjustment.mode : "usual";
+  effortOn(s,today) ?? "usual";
 
 export const scheduled = workoutOnDate;
 

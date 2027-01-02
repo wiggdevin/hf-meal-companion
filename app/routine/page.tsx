@@ -1,5 +1,9 @@
 "use client";
+import { temporaryOn } from "@/lib/health-week/temporary";
 import Link from "next/link";
+import PageTitle from "@/components/ui/PageTitle";
+import HeaderAvatar from "@/components/HeaderAvatar";
+import {openCoach} from "@/components/dock/open-coach";
 import {useEffect,useMemo,useState,useSyncExternalStore} from "react";
 import {accountFetch,accountJson,currentAccountOrNull,isCurrent,type AccountHandle} from "@/lib/device/account";
 import {readAccountItem,writeAccountItem} from "@/lib/device/account-storage";
@@ -41,7 +45,7 @@ export default function RoutinePage(){
   const epoch=useSyncExternalStore(subscribeSchedule,accountEpoch,()=>undefined);
   const h=useMemo(()=>epoch===undefined?null:currentAccountOrNull(),[epoch]);
   return <main className="page-safe-top rw">
-    <header><Link href="/">Today</Link><b>Private routine</b><Link href="/settings">Settings</Link></header>
+    <PageTitle title="My routine" trailing={<HeaderAvatar/>}/>
     {h?<Reader key={epoch} h={h}/>:<p>Opening your account…</p>}
   </main>;
 }
@@ -88,13 +92,23 @@ function Reader({h}:{h:AccountHandle}){
   const history=useHistory(h,today);
   const ready=saved!==null;
   useEffect(()=>{
-    if(ready&&location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    if(!ready)return;
+    const reveal=()=>{
+      const part=document.getElementById(location.hash.slice(1));
+      const fold=part?.closest("details");
+      if(fold)fold.open=true;
+      if(part)(fold??part).scrollIntoView({block:"start"});
+    };
+    reveal();
+    window.addEventListener("hashchange",reveal);
+    return ()=>window.removeEventListener("hashchange",reveal);
   },[ready]);
   if(!saved)return <p role="status">{message||"Loading your routine…"}</p>;
   const s=saved.snapshot??emptySnapshot(mondayFor(today));
   const days=combineNights(rows,s.nights),reading=recoveryWeek(days,today);
   const r=(sync||ringError||waitingForOura(h))&&reading.status==="normal"
     ? {...reading,status:"unknown" as const,summary:"Waiting for fresh data. Avoid increasing the load."} : reading;
+  const period=temporaryOn(s,today);
   const mode=modeToday(s,today);
   const ideas=habitIdeas(s);
   const current=workoutOnDate(s,today,program);
@@ -114,30 +128,42 @@ function Reader({h}:{h:AccountHandle}){
   }
   return <>
     <section className="rw-hero"><small>{WEEKDAYS[weekdayIndex(today)]} · {today}</small>
-      <h1>{paused?"Training paused":mode==="usual"?current?.name??"Your routine":options[mode]}</h1>
-      <p>{paused?pauseNotice:mode==="rest"?"Rest today. Your regular plan resumes tomorrow.":current&&current.kind!=="rest"&&(mode!=="usual"||r.status==="ease")?"Check today’s adjusted targets below. Keep effort easy or rest.":current?.note??"Bring in your results or build a week below."}</p>
-      <nav><a href="#training">Training</a><a href="#ask">Routine coach</a><a href="#records">Import results</a></nav>
+      <h2>{paused?"Training paused":mode==="usual"?current?.name??"Your routine":options[mode]}</h2>
+      {(paused||mode!=="usual"||r.status==="ease"||!current||current.note!==current.name)&&<p>{paused?pauseNotice:mode==="rest"?"Rest today.":current&&current.kind!=="rest"&&(mode!=="usual"||r.status==="ease")?"Check today’s adjusted targets below. Keep effort easy or rest.":current?.note??"Bring in your results or build a week below."}</p>}
+      {period&&<p>{{away:"Travel",light:"Light training",break:"Rest"}[period.kind]} through {period.through} · <button className="rw-text" disabled={busy} onClick={()=>void save({...s,temporary:period.from<today?{...period,through:shiftCalendarDay(today,-1)}:undefined})}>End early</button></p>}
+      <nav><Link className="rw-button" href="/coach" onClick={e=>{if(!e.metaKey&&!e.ctrlKey&&openCoach())e.preventDefault()}}>Ask Coach</Link>
+        <Link href="/train">Open Train</Link></nav>
     </section>
-    <nav><a href="#groceries">Groceries</a><a href="#supplements">Supplements</a><a href="#records">Account records ({s.records.length})</a></nav>
     {message&&<div className="rw-alert" role="status">{message} <button type="button" onClick={()=>notify("")}>Dismiss</button></div>}
     <fieldset disabled={busy}>
-      <div className="rw-panel">{sync&&<p role="status">{sync}</p>}{ringError&&<p role="status">{ringError}</p>}<Signals days={days} today={today} guidance={paused?pauseNotice:mode==="rest"?"Rest today. Your other sessions stay as planned.":(mode!=="usual"&&r.status==="normal")?"Stay with today’s reduced session.":r.summary}/></div>
-      <NightEntry linked={linked} s={s} save={save} today={today}/>
+      <div className="rw-panel">{sync&&<p role="status">{sync}</p>}{ringError&&<p role="status">{ringError}</p>}<Signals days={days} today={today} guidance={paused?pauseNotice:mode==="rest"?"Rest today.":(mode!=="usual"&&r.status==="normal")?"Stay with today’s reduced session.":r.summary}/></div>
+
       {s.habits.length>0&&<Checklist h={h} habits={s.habits} date={today} key={today+JSON.stringify(s.habits)}/>}
+      <details className="rw-fold"><summary>Workouts and schedule</summary>
+        <section id="training" className="rw-panel"><h2>{program?.name??s.name}</h2>
+        {paused?<p>{pauseNotice}</p>:(s.days.length>0||program)&&<Workout program={program} temporary={s.temporary} workoutEdits={s.workoutEdits} mode={mode} key={(program?.schedule.start??s.start)+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
+        <EditWeek s={s} save={save} key={"edit-"+saved.rev}/>
+        <Activate key={"activate-"+saved.rev} s={s} h={h} today={today}/>
+      </section>
+      </details>
+      <details className="rw-fold"><summary>Medicines and supplements</summary>
+        <Regimen s={s} today={today} save={save}/>
+      </details>
+      <details className="rw-fold"><summary>Groceries and recipes</summary>
+        <div className="rw-panel"><Pantry today={today} pendingSupplements={s.items.filter(x=>x.pickup).map(x=>x.name)}/></div>
+      </details>
+      <details className="rw-fold"><summary>Import results and records ({s.records.length})</summary>
+        <Records s={s} rev={saved.rev} today={today} save={save}/>
+      </details>
+      <NightEntry linked={linked} s={s} save={save} today={today}/>
       {ideas.length>0&&<details className="rw-panel"><summary>Habits to try from your reports</summary>
         <p>Optional ideas based on your report topics. These don’t confirm a risk or change your targets.</p>
         {ideas.map(x=><article className="rw-note" key={x.habit}><b>{x.title}</b><p>{x.habit}</p>
           {s.habits.includes(x.habit)?<span>On your checklist</span>:s.habits.length<24&&<button className="rw-text" onClick={()=>void save({...s,habits:[...s.habits,x.habit]})}>Add to daily checklist</button>}</article>)}
       </details>}
-      <RoutineChat {...{program}} sessions={history} h={h} save={save} key={today+":"+clearCount+":"+program?.id} s={s} today={today} r={r}/>
-      <section id="training" className="rw-panel"><h2>{program?.name??s.name}</h2>
-        {paused?<p>{pauseNotice}</p>:(s.days.length>0||program)&&<Workout program={program} workoutEdits={s.workoutEdits} mode={mode} key={(program?.schedule.start??s.start)+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
-        <EditWeek s={s} save={save} key={"edit-"+saved.rev}/>
-        <Activate key={"activate-"+saved.rev} s={s} h={h} today={today}/>
-      </section>
-      <Regimen s={s} today={today} save={save}/>
-      <div className="rw-panel"><Pantry today={today} pendingSupplements={s.items.filter(x=>x.pickup).map(x=>x.name)}/></div>
-      <Records s={s} rev={saved.rev} today={today} save={save}/>
+      <details className="rw-fold"><summary>Routine coach history and tools</summary>
+        <RoutineChat {...{program}} sessions={history} h={h} save={save} key={today+":"+clearCount+":"+program?.id} s={s} today={today} r={r}/>
+      </details>
     </fieldset>
   </>;
 }

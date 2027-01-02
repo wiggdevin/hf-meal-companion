@@ -1,3 +1,4 @@
+import { effortOn,temporaryOn } from "@/lib/health-week/temporary";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RoutineSharing } from "@/lib/coach/types";
 import { emptySnapshot, snapshotSchema, type Snapshot } from "@/lib/health-week/schema";
@@ -37,7 +38,7 @@ export async function coachRoutine(client:SupabaseClient,userId:string,today:str
       exercises:day.exercises.slice(0,12).map(e=>i===0?[e.name,e.sets,e.low,e.high,e.unit]:e.name)}:{date,kind:"unknown"};
   }):undefined;
   return {
-    ...(share.training?{schedule,adjustment:s.adjustment?.date===today?s.adjustment.mode:"usual",recovery}:{}),
+    ...(share.training?{schedule,temporary:temporaryOn(s,today),adjustment:effortOn(s,today)??"usual",recovery}:{}),
     ...(share.medicines?{medicines:s.items.filter(i=>i.kind==="medicine"&&i.status==="active").map(i=>i.name)}:{}),
     ...(share.supplements?{supplements:s.items.filter(i=>i.kind==="supplement").map(x=>({
       name:x.name,status:x.status,checked:!!x.taken?.includes(today),pickup:x.pickup

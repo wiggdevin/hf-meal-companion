@@ -8,7 +8,7 @@ import { latestCallbackPorts, type HoldCallbacks } from "@/lib/coach/hold-ports"
 import { micAvailable } from "@/lib/coach/speech-api";
 import { dictationIo } from "@/lib/voice/dictation-io";
 
-export const MIC_UNAVAILABLE_COPY = "Voice is not available here. Type it instead.";
+export const MIC_UNAVAILABLE_COPY = "Type or use your keyboard’s microphone.";
 export const MIC_OFF_COPY = "Microphone access is off. Type it instead, or allow it in Settings.";
 type DictateMicProps = { readBox: () => string; writeBox: (text: string) => void; disabled: boolean; onView: (view: HoldView) => void };
 const noSub = (): (() => void) => () => {};

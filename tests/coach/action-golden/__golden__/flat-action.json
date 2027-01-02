@@ -325,6 +325,9 @@
     },
     "step": {
       "enum": [
+        "away",
+        "light",
+        "break",
         "easy",
         "short",
         "rest",

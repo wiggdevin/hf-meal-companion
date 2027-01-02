@@ -64,6 +64,9 @@ export async function prepareModelTurn(
       ...(req.routineSharing?.training || req.routineSharing?.supplements ? [
         "Workout edits, meal-day changes and meal swaps here need Confirm. Describe them as proposals. If asked only for advice, send no action. For routine_change use the exact step in stringArgs, e.g. [\"rest\"] for a scheduled workout or [\"remove_pickup\"] with the saved supplement in name. Leave other fields empty. If no workout is scheduled, only change the meal day when explicitly requested.",
       ] : []),
+      ...(req.routineSharing?.training ? [
+        'For an explicit temporary plan starting today use one routine_change dated today with numericArgs [days] (1–28 inclusive), stringArgs ["away"] for travel without gym access, ["light"] for lighter training, or ["break"] for complete rest. Ask when duration is unclear. No separate day overrides. Rest suggests rest meals in Today. Keep food rules, targets and existing program. Do not propose exercises for symptoms or injury. Active temporary plans can be ended in Routine.',
+      ] : []),
       renderDataBlock("context","consented routine",context.routine),
     ]:[]),
     ...renderFacts(memory, clock.tz, learns && !context?.routine),

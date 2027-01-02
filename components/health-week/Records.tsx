@@ -82,7 +82,7 @@ export function Records({s,today,save,rev}:{s:Snapshot;today:string;save:Save;re
       <p>Oura JSON · Choose the unpacked sleep, daily_sleep, daily_activity, daily_readiness, daily_spo2, daily_stress, daily_resilience or workout file. Keep the original filenames for daily scores. You can also import a combined file with those keys. These readings merge by date. Location, IDs and raw heart traces stay out.</p>
       <p>Routine JSON · Use the private download to edit your week, habits and records. Monday is 0. Use a Monday start for Train. Keep this file private.</p>
       <button className="rw-text" onClick={()=>download(s)}>Download my data</button>
-      <button className="rw-text" onClick={()=>download({...s,adjustment:undefined,records:[],items:[],nights:[],habits:[],name:"My week",days:s.days.map(d=>({...d,note:"Check recovery before training."}))})}>Download workouts only</button>
+      <button className="rw-text" onClick={()=>download({...s,temporary:undefined,adjustment:undefined,records:[],items:[],nights:[],habits:[],name:"My week",days:s.days.map(d=>({...d,note:"Check recovery before training."}))})}>Download workouts only</button>
     </details>
     <details><summary>Search {s.records.length} results</summary>
       <label>Gene or topic<input type="search" value={query} onChange={e=>search(e.target.value)}/></label>

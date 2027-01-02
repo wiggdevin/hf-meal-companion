@@ -7,6 +7,7 @@ import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { Snapshot } from "@/lib/health-week/schema";
 import type { ProgramDoc } from "@/lib/training/program-builder";
+import { effortOn } from "@/lib/health-week/temporary";
 import { workoutCalendar } from "@/lib/health-week/workout-edits";
 import { cardioPlan } from "@/lib/training/cardio-plan";
 import { dayHeading, shiftCalendarDay } from "@/lib/today/calendar";
@@ -16,7 +17,7 @@ import { setPlan, type Recovery, type WorkoutDay, type WorkoutMode } from "@/lib
 import { finishedSessions, type Trained } from "@/lib/training/trained";
 
 export type History = Trained[] | "offline" | null;
-type Props = { days: WorkoutDay[]; start: string; today: string; recovery: Recovery; history: History; mode?: WorkoutMode; program?:ProgramDoc|null; workoutEdits?:Snapshot["workoutEdits"] };
+type Props = { days: WorkoutDay[]; start: string; today: string; recovery: Recovery; history: History; mode?: WorkoutMode; program?:ProgramDoc|null; temporary?:Snapshot["temporary"]; workoutEdits?:Snapshot["workoutEdits"] };
 
 // The account-keyed reader owns this so private answers and set cards use the same sessions.
 export function useHistory(h: AccountHandle, today: string) {
@@ -42,8 +43,8 @@ export function useHistory(h: AccountHandle, today: string) {
   return history?.date === today ? history.rows : null;
 }
 
-export default function Workout({ days, start:base, today, recovery, history, mode = "usual", program,workoutEdits }: Props) {
-  const {on,start}=workoutCalendar({days,start:base,workoutEdits},program);
+export default function Workout({ days, start:base, today, recovery, history, mode = "usual", program,temporary,workoutEdits }: Props) {
+  const {on,start}=workoutCalendar({days,start:base,temporary,workoutEdits},program);
   const offset = Math.round((Date.parse(today) - Date.parse(start)) / 86_400_000);
   const [week, select] = useState(() => Math.min(4, Math.max(1, Math.floor(offset / 7) + 1)));
   const steps = program ? weekSteps(program) : weekAdvice;
@@ -61,12 +62,13 @@ export default function Workout({ days, start:base, today, recovery, history, mo
     {Array.from({ length: 7 }, (_, i) => {
       const date = shiftCalendarDay(first, i), day = on(date);
       const { title, short } = dayHeading(date, today), now = date === today;
-      if (now && mode === "rest") return <div key={date} className="border-t border-hairline py-3">
-        <strong>Today · Rest</strong><p className="m-0 text-caption">No workout targets today. Your other days stay as planned.</p>
+      const effort=now?mode:effortOn({temporary},date)??"usual";
+      if (effort === "rest") return <div key={date} className="border-t border-hairline py-3">
+        <strong>{now?"Today":short} · Rest</strong><p className="m-0 text-caption">No workout targets for this date.</p>
       </div>;
       if (!day) return null;
       const shortDay = now && mode === "short" && day.kind === "lift";
-      const cardio=day.kind==="cardio"?cardioPlan(day.minutes,now?recovery:"normal",now?mode:"usual"):null;
+      const cardio=day.kind==="cardio"?cardioPlan(day.minutes,now?recovery:"normal",effort):null;
       const minutes=cardio?.minutes??day.minutes;
       return <Disclosure key={date} variant="row" divider defaultOpen={now} keepMounted={false}
         title={`${now ? title : short} · ${day.name}`} aside={shortDay ? "Short session" : minutes > 0 ? `${minutes} min` : undefined}>
@@ -74,7 +76,7 @@ export default function Workout({ days, start:base, today, recovery, history, mo
         {cardio && <p>{cardio.intensity}</p>}
         {day.kind === "lift" && <p className="text-caption">Warm up first. Rest about two minutes between sets. Leave two good reps in reserve.</p>}
         {day.exercises.map((goal, index) => {
-          const { count, reps, load, reason } = setPlan(goal, week, date, today, recovery, Array.isArray(history) ? history : [], mode);
+          const { count, reps, load, reason } = setPlan(goal, week, date, today, recovery, Array.isArray(history) ? history : [], effort);
           const range = goal.low === goal.high ? goal.low : `${goal.low}–${goal.high}`;
           return <div key={index} className="mb-3 break-words">
             <strong>{goal.name}</strong>

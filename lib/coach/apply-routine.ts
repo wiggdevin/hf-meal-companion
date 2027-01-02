@@ -1,6 +1,6 @@
 "use client";
 import type {CoachAction} from "./actions";
-import {isSupplementStep} from "./actions/routine-change";
+import {isSupplementStep,periodStep} from "./actions/routine-change";
 import {applyDayType,undoDayType} from "./apply-day-type";
 import type {ApplyContext,ApplyResult,UndoWriteContext,UndoToken} from "./apply-shared";
 import {accountFetch,accountHandle,accountJson,assertCurrent} from "@/lib/device/account";
@@ -9,7 +9,7 @@ import {emptySnapshot,type Snapshot} from "@/lib/health-week/schema";
 import {replaceItem,stepItem,supplementIndex,type Item,type SupplementStep} from "@/lib/health-week/supplements";
 import {activeBlock,editWorkout,workoutOnDate,type WorkoutEdit} from "@/lib/health-week/workout-edits";
 import {parseProgramDoc} from "@/lib/training/active-program";
-import {mondayFor} from "@/lib/today/calendar";
+import {mondayFor,shiftCalendarDay} from "@/lib/today/calendar";
 import {dateInZone} from "@/lib/zoned-time";
 import {trainingPaused} from "@/lib/health-week/training-pause";
 
@@ -37,6 +37,11 @@ export function restoreRoutine(s:Snapshot,c:Before):Snapshot {
     if(!same(facts(item),c.after))return stale();
     return replaceItem(s,i,{...item,...facts({...item,...c.before,taken:c.before.taken})});
   }
+  if(c.type==="temporary"){
+    if(same(s.temporary,c.before))return s;
+    if(!same(s.temporary,c.after))return stale();
+    return {...s,temporary:c.before};
+  }
   if(c.type==="mode"){
     if(same(s.adjustment,c.before))return s;
     if(!same(s.adjustment,c.after))return stale();
@@ -62,18 +67,31 @@ export async function applyRoutine(a:Change,ctx:ApplyContext):Promise<ApplyResul
       change={type:"item",name:x.name,before:facts(x),after:facts(item)};
       next=replaceItem(s,i,item);
     }else{
-      if(trainingPaused(h,today)&&a.step!=="rest")throw Error("Training suggestions are paused. Review Routine before changing this session.");
+      if(trainingPaused(h,today)&&a.step!=="rest"&&a.step!=="break")throw Error("Training suggestions are paused. Review Routine before changing this session.");
       const res=await accountFetch(h,"/api/training/plan",{cache:"no-store"});
       if(!res.ok)throw Error("Couldn’t verify your training plan.");
       const {plan}=await accountJson<{plan:{program:unknown;unreadable?:boolean}|null}>(h,res);
       const parsed=plan?.program?parseProgramDoc(JSON.stringify(plan.program)):null;
       if(plan?.unreadable||(plan?.program&&!parsed))throw Error("Check your saved plan first.");
-      const program=activeBlock(parsed,today),day=workoutOnDate(s,a.date,program),cmd=edit(a);
+      const program=activeBlock(parsed,today);
+      if(periodStep(a.step)){
+        if(a.date!==today||!a.firstCount||a.firstCount>28||!a.through||shiftCalendarDay(today,a.firstCount-1)!==a.through)
+          throw Error("Check the start and end of this change.");
+        if(s.temporary && s.temporary.through>=today)throw Error("End the current temporary plan in Routine first.");
+        if(!Array.from({length:7},(_,i)=>workoutOnDate(s,shiftCalendarDay(today,i),program)).some(d=>d&&d.kind!=="rest"))
+          throw Error("Review your training week first.");
+        next={...s,temporary:{kind:a.step,from:today,through:a.through}};
+        change={type:"temporary",before:s.temporary,after:next.temporary};
+      }else{
+      if(s.temporary && a.date<=s.temporary.through && a.date>=s.temporary.from && a.step!=="rest" && a.step!=="usual")
+        throw Error("End the temporary plan in Routine before editing that workout.");
+      const day=workoutOnDate(s,a.date,program),cmd=edit(a);
       if(!day||day.kind==="rest"||day.name!==a.expected||(cmd.kind==="mode"&&a.date!==today))throw Error("Your workout changed. Please ask again.");
       next=editWorkout(s,cmd,today,program);
       change=cmd.kind==="mode"?{type:"mode",before:s.adjustment,after:next.adjustment}:{type:"edit",depth:next.workoutEdits!.length-1,after:next.workoutEdits!.at(-1)!};
       if(a.step==="rest"||a.step==="move")sync.push({date:a.date,dayAs:"rest"});
       if(a.step==="move")sync.push({date:a.through!,dayAs:"training"});
+      }
     }
     await writeRoutine(h,row.rev,next);
     const food:FoodDay[]=[],notices:string[]=[];
