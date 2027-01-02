@@ -6,6 +6,8 @@ import { AISLES, FAMILY_SECTION, SECTION_TABLE, aisleLabel, aisleOf, aisleRank, 
   type Aisle } from "@/lib/foods/aisle";
 import { kcalPer100Label, NO_NUTRITION_LABEL, per100Base } from "@/lib/foods/display";
 import { layoutMealsForDay, planMealsForDay } from "@/lib/foods/layout-plan";
+import { SECTION_RUNS } from "@/lib/foods/section-runs.generated";
+import SECTIONS from "@/lib/foods/section-table.json";
 import { EXTRA_FAMILIES } from "@/lib/meals/data/cuisine";
 import { PAIRING_FAMILIES } from "@/lib/meals/data/pairings";
 import { normalizedNameKey } from "@/lib/shopping/name-key";
@@ -24,6 +26,12 @@ const SHELVED: [string, Aisle][] = [
   ["cheeseburger-fast-food", "other"], ["egg-whole-large", "dairy_eggs"], ["tuna-canned-in-water-light", "pantry"],
 ];
 describe("lib/foods: aisles, sections, display, and layout", () => {
+  it("gives the phone the section table as runs in the order of the foods", () => {
+    const table = SECTIONS as Record<string, Aisle>, runs: [Aisle, number][] = [];
+    for (const { id } of FOOD_DB) { const last = runs.at(-1); if (last?.[0] === table[id]) last![1]++; else runs[runs.length] = [table[id]!, 1]; }
+    expect(SECTION_RUNS, "a food or its section changed: this is the new line for lib/foods/section-runs.generated.ts").toBe(runs.map((run) => run.join(" ")).join(";"));
+    expect(SECTION_TABLE).toEqual(table);
+  });
   it("lists aisles in shop order and covers every FOOD_DB row and meal family validly", () => {
     expect(AISLES.map((r) => r.id)).toEqual(["produce", "bakery", "protein", "dairy_eggs", "grains", "pantry",
       "spices_condiments", "snacks", "drinks", "frozen", "household", "other"]);

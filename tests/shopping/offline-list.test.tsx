@@ -215,7 +215,7 @@ describe("a tick that the server has, and this phone's list does not show yet", 
     server.signal = true; await sendTicks(currentAccountOrNull()!); expect([server.wrote, waiting()]).toEqual([["soap true"], []]); await soapIn(); cleanup();
     // Another phone took it out again since: the read is right, and the tick from before is forgotten.
     server.lists.get("p1")!.lines[0] = { ...server.lists.get("p1")!.lines[0], checked: false, revision: 9 }; server.signal = true;
-    await open(); await settle(); expect([chk("Soap, to buy") !== null, heldTicks(currentAccountOrNull()!)]).toEqual([true, []]);
+    await open(); await waitFor(() => expect([chk("Soap, to buy") !== null, heldTicks(currentAccountOrNull()!)]).toEqual([true, []]));
   });
   it("is shown while it is on its way, also on a page that opens meanwhile", async () => {
     const v = await open(); await settle(); const go = hold("/lines/soap"), before = server.lists.get("p1")!.lines.map((l) => ({ ...l }));

@@ -1,7 +1,7 @@
 /* JADOS Train styles: the week, the program builder, and the interval timer. */
 .train-mono-overline {
   font: 600 11px var(--dash-mono, var(--font-mono-face, monospace));
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-muted, #8e9299); }
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-muted); }
 .train-mono-meta {
   font: 400 11px var(--dash-mono, var(--font-mono-face, monospace)); letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.8
 }
@@ -11,7 +11,7 @@
 html[data-ground="white"] .train-success-overline { color: #1f6a3b }
 .train-using-line {
   font: 400 11px/1.45 var(--dash-mono, var(--font-mono-face, monospace));
-  padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / 0.06); color: var(--color-muted, #8e9299); }
+  padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / 0.06); color: var(--color-muted); }
 :is(html[data-ground="white"], .sheet-surface) .train-using-line { background: rgb(11 12 14 / 0.05) }
 
 .train-art-sm { width: 36px; height: 36px }
@@ -158,7 +158,9 @@ html[data-ground="white"] .lift-row em { color: var(--color-charcoal) }
 
 .train-review-card {
   display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: 22px; background: var(--jados-panel, #17181b);
-  color: #f4f4f6
+  color: #f4f4f6;
+  --hairline-card: rgb(255 255 255 / 0.42); --color-charcoal: #f4f4f6; --color-graphite: #e4e4e7;
+  --color-muted: #c8c8cc; --color-text-secondary: #d4d4d6;
 }
 .train-cut-numeral {
   font: 500 44px/0.95 var(--dash-head, var(--font-display-face, sans-serif)); letter-spacing: -0.04em; color: var(--dash-hot)

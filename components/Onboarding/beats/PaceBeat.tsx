@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import Button from "@/components/ui/Button";
+import Disclosure from "@/components/ui/Disclosure";
 import ChoiceChips from "@/components/Onboarding/beats/ChoiceChips";
 import { BeatNote, BeatQuestion } from "@/components/Onboarding/beats/BeatQuestion";
 import { FIELD_CLASS } from "@/components/Onboarding/facts/FactQuestion";
@@ -53,18 +54,21 @@ export default function PaceBeat({ pace, goal, currentLb, heightCm, today, reque
     {bound && <BeatNote live>{bound}</BeatNote>}
     {chosen?.label === "Faster" && !single && <BeatNote live>Faster is harder to keep up. Protein stays high, and you can slow down any time in Settings.</BeatNote>}
     {insulin && losing && <BeatNote live>If you take insulin or a sulfonylurea, check with your clinician before eating less.</BeatNote>}
-    <div className="flex flex-col gap-2">
-      <label htmlFor={fieldId} className="flex flex-col gap-0.5">
-        <span className="text-body text-charcoal">Do you have a goal weight in mind?</span>
-        <span className="text-caption text-graphite">Optional. We never save it.</span>
-      </label>
-      <span className="relative flex items-center">
-        <input id={fieldId} type="number" inputMode="numeric" enterKeyHint="done" min={50} max={880} value={goalText}
-          onChange={(e) => setGoalText(e.target.value)} className={`${FIELD_CLASS} pr-10`} />
-        <span aria-hidden="true" className="pointer-events-none absolute right-3 text-body text-muted">lb</span>
-      </span>
-      {dateNote && <BeatNote live>{dateNote}</BeatNote>}
-    </div>
+    <Disclosure variant="row" size="sm" divider title="Add an optional goal weight"
+      aside={goalLb !== null ? `${Math.round(goalLb)} lb` : "Optional"} defaultOpen={initialGoalLb !== null}>
+      <div className="flex flex-col gap-2">
+        <label htmlFor={fieldId} className="flex flex-col gap-0.5">
+          <span className="text-body text-charcoal">Do you have a goal weight in mind?</span>
+          <span className="text-caption text-graphite">Optional. We never save it.</span>
+        </label>
+        <span className="relative flex items-center">
+          <input id={fieldId} type="number" inputMode="numeric" enterKeyHint="done" min={50} max={880} value={goalText}
+            onChange={(e) => setGoalText(e.target.value)} className={`${FIELD_CLASS} pr-10`} />
+          <span aria-hidden="true" className="pointer-events-none absolute right-3 text-body text-muted">lb</span>
+        </span>
+        {dateNote && <BeatNote live>{dateNote}</BeatNote>}
+      </div>
+    </Disclosure>
     <Button variant="primary" size="lg" block disabled={!chosen} onClick={() => chosen && onDone({ bp: chosen.bp, goalWeightLb: goalLb })}>
       {single ? "Next" : `Use ${chosen?.label ?? "this pace"}`}
     </Button>

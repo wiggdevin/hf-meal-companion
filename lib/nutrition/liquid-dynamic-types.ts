@@ -19,6 +19,8 @@ export type LiquidRecentDay = {
   date: string; activeKcal: number | null; steps: number | null; sleepMinutes: number | null;
   /** The least any record of that sleep says; short, it rules out a cut even when a longer record speaks. */
   shortestSleepMinutes?: number | null;
+  /** Compare heart readings only across days from the same provider. */
+  hrvSource?: string; rhrSource?: string;
   hrv: number | null; rhr: number | null; readiness: number | null; intakeKcal: number | null; targetKcal: number | null;
 };
 export type LiquidDynamicInput = {

@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 36,
+    "routes": 37,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 135,
+    "total": 136,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -426,6 +426,21 @@
       "featureFlags": ["RECIPE_PLANNING_USER_IDS"],
       "a11yNotes": "PageTitle h1; nav aria-label='Your foods' in the More menu; regions 'This week's groceries' and 'Shopping list'; the access check is a role='status' line",
       "evidence": ["app/shop/page.tsx", "app/shop/ShopView.tsx"]
+    },
+    {
+      "id": "UI-136",
+      "category": "route",
+      "path": "app/routine/page.tsx",
+      "route": "/routine",
+      "howReached": "Train, Shop, Connections or private lookup in chat",
+      "statesPresent": ["loading", "empty", "error"],
+      "verificationStatus": "untested",
+      "targetHome": "Train",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "Owner-only routine and recovery",
+      "featureFlags": ["HEALTH_INGEST_ENABLED"],
+      "a11yNotes": "Labelled controls and status updates",
+      "evidence": ["app/routine/page.tsx"]
     },
     {
       "id": "UI-125",

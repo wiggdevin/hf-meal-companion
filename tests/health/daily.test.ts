@@ -52,7 +52,7 @@ describe("localDateOf & rollUpDay", () => {
     expect(emptyDay("2026-09-16")).toEqual(emptyDayRow("2026-09-16"));
   });
 
-  it("computes RHR min, HRV mean (unrounded), and latest readiness with provenance", () => {
+  it("takes the HRV mean from one provider, RHR min and latest readiness with provenance", () => {
     const later = span("19:00", "19:05");
     const day = rollUpDay([
       s({ type: "resting_heart_rate", value: 52, unit: "bpm", source_kind: "oura" }),
@@ -62,9 +62,9 @@ describe("localDateOf & rollUpDay", () => {
       s({ type: "readiness_score", value: 82, unit: "score", source_kind: "oura" }),
       s({ type: "readiness_score", value: 70, unit: "score", source_kind: "oura", ...later }),
     ], TZ);
-    expect([day.resting_heart_rate, day.hrv_sdnn, day.readiness_score]).toEqual([47, 45, 70]);
+    expect([day.resting_heart_rate, day.hrv_sdnn, day.readiness_score]).toEqual([47, 40, 70]);
     expect([day.provenance.resting_heart_rate, day.provenance.hrv_sdnn, day.provenance.readiness_score]).toEqual([
-      { kind: "oura", end: later.end_time }, { kind: "apple_health_shortcut", end: later.end_time },
+      { kind: "oura", end: later.end_time }, { kind: "oura", end: t15("18:00") },
       { kind: "oura", end: later.end_time },
     ]);
     const frac = rollUpDay([

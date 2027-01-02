@@ -37,9 +37,12 @@ import { clubIn, takeHeldClub } from "@/lib/social/held-club";
 import { DISCOVER_ALL, discoverParams, isSearch, type DiscoverQuery } from "@/lib/social/discover";
 import type { ClubMember, SocialCircle, SocialClubView, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
-const OptInSheet = lazySheet(() => import("@/components/social/OptInSheet"), "Join JADOS Community");
-const AdaptRecipeSheet = lazySheet(() => import("@/components/social/AdaptRecipeSheet"), "Adapt for me");
-const FindPeopleSheet = lazySheet(() => import("@/components/social/FindPeopleSheet"), "Find people");
+type SocialSheets = typeof import("@/components/social/sheets");
+const fromSocialSheet = <K extends keyof SocialSheets>(name: K) =>
+  () => import("@/components/social/sheets").then((all) => ({ default: all[name] }));
+const OptInSheet = lazySheet(fromSocialSheet("OptInSheet"), "Join JADOS Community");
+const AdaptRecipeSheet = lazySheet(fromSocialSheet("AdaptRecipeSheet"), "Adapt for me");
+const FindPeopleSheet = lazySheet(fromSocialSheet("FindPeopleSheet"), "Find people");
 const LAZY_SHEETS = [OptInSheet, AdaptRecipeSheet, FindPeopleSheet];
 const EMPTY_CONSENTS = { weight_milestone: false, avg_meal_cost: false, active_streak: false };
 const QUICK_CIRCLES = [
