@@ -12,7 +12,7 @@ import Segmented, { tabId } from "@/components/ui/Segmented";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
-import { lazySheet } from "@/components/ui/lazy-sheet";
+import { RecapSheet } from "@/app/_today/helpers";
 import type { OverviewData } from "@/components/today/overview/types";
 import type { WeightUnit } from "@/lib/health/units";
 import { insights } from "@/lib/trends/insights";
@@ -25,11 +25,6 @@ import { lengthText } from "@/lib/training/figures";
 import type { WaterUnit } from "@/lib/water-units";
 import charts from "@/components/charts/Charts.module.css";
 import styles from "@/components/today/overview/TrendsCard.module.css";
-
-type TodaySheets = typeof import("@/app/_today/sheets");
-const fromTodaySheet = <K extends keyof TodaySheets>(name: K) =>
-  () => import("@/app/_today/sheets").then((all) => ({ default: all[name] }));
-const RecapSheet = lazySheet(fromTodaySheet("RecapSheet"), "Recap");
 
 type Range = "week" | "month";
 type Units = { weightUnit: WeightUnit; waterUnit: WaterUnit };

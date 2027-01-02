@@ -16,6 +16,7 @@ export const SwapSheet = lazySheet(from("SwapSheet"), "Swap meal");
 export const BarcodeScanSheet = lazySheet(() => import("@/components/BarcodeScanSheet"), "Scan a barcode");
 export const ScanConfirmSheet = lazySheet(from("ScanConfirmSheet"), "Scanned food");
 export const ScanReadySheet = lazySheet(from("ScanReadySheet"), "Scan a barcode");
+export const RecapSheet = lazySheet(from("RecapSheet"), "Recap");
 export const CaptureSheet = lazySheet(() => import("@/components/CaptureSheet"), "Log meal");
 export const RecipeEatenConfirm = lazySheet(() => import("@/components/RecipeEatenConfirm"), "Log recipe");
 export const NutrientBreakdown = dynamic(from("NutrientBreakdown"), { ssr: false });
