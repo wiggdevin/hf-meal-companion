@@ -1,4 +1,4 @@
-import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
+import { LIST_MARK_KINDS } from "@/lib/coach/actions/shared";
 
 const LIST = "(?:your|the)\\s+(?:favou?red|favou?rites|eats|avoid)(?:\\s+list)?";
 const CONFIRMATION = new RegExp(`^\\W*(?:(?:done|got it|sure|okay|ok|all set)\\W+)?(?:i(?:'ve|’ve| have|'m|’m| am)?\\s+)?(?:just\\s+)?(?:now\\s+)?(?:added|adding|put|putting|marked|marking|moved|moving|removed|removing|took|taking|taken)\\s+(?:(?:and|&|,|both|also|back)\\s*)*(?:on|to|onto|from|off|off of|back on|back to)\\s+${LIST}(?:\\s+and\\s+removed\\s+(?:it|them)\\s+from\\s+${LIST})?\\W*$`, "i");

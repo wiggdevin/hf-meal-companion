@@ -233,6 +233,20 @@
   {
     "ok": true,
     "data": {
+      "kind": "change_runs",
+      "sport": "run",
+      "pace": null
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
       "kind": "log_workout",
       "name": "Run",
       "minutes": 30,
@@ -611,6 +625,21 @@
     "data": {
       "kind": "build_shopping_list"
     }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
   },
   {
     "ok": false

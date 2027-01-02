@@ -1,5 +1,6 @@
 // set_day_type: makes dates rest days or training days for the food, or puts them back on the schedule, as the day type menu on Today does.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { dayLabel } from "@/lib/coach/actions/copy";
 import { describedEnum, groundedBaseSchema, LOCAL_DATE, localDate, writtenDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify } from "@/lib/coach/actions/ground-kit";
@@ -16,10 +17,6 @@ type Types = {
   /** `workouts`: what the training plan has on those days. It stays there. */
   action: GroundedBase & { kind: "set_day_type"; dates: string[]; dayAs: DayAs; workouts?: { date: string; name: string }[] };
   token: { kind: "set_day_type"; days: { date: string; previous: DayType | null; written: DayType | null }[] };
-};
-const what = ({ dates, dayAs }: { dates: string[]; dayAs: DayAs }) => {
-  const one = dates.length === 1, when = one ? dayLabel(dates[0]) : `${dayLabel(dates[0])} to ${dayLabel(dates.at(-1)!)}`;
-  return `${when} ${dayAs === "schedule" ? "back on your schedule" : one ? `as a ${dayAs} day` : `as ${dayAs} days`}`;
 };
 /** "2026-11-31" is no day. */
 const isDay = (date: string) => { const at = new Date(`${date}T12:00:00Z`); return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(date); };
@@ -54,5 +51,5 @@ export const setDayType: ActionSpec<Types> = {
     return act((actionId) => ({ kind, dates, dayAs, ...(workouts.length ? { workouts } : {}), actionId, flagged: [] }));
   },
   history: (a) => ` ${a.dates.length > 1 ? `${a.dates[0]} to ${a.dates.at(-1)}` : a.dates[0]} ${a.dayAs}`,
-  card: { title: (a) => `Set ${what(a)}`, pending: (a) => `Setting ${what(a)}` },
+  card: CARDS.set_day_type,
 };

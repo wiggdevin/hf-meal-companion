@@ -1,5 +1,6 @@
 // add_to_shopping_list: plain manual items via stringArgs rest (max 8 for provider schema limits).
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -26,9 +27,5 @@ export const addToShoppingList: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("add_to_shopping_list"), names: names() }),
   ground: async (value) => passThrough(value),
   history: (a) => ` ${a.names.join(", ")}`,
-  card: {
-    title: (a) => a.names.length === 1 ? `Added ${a.names[0]} to your list` : `Added ${a.names.length} items to your list`,
-    pending: (a) => a.names.length === 1 ? `Adding ${a.names[0]} to your list` : `Adding ${a.names.length} items to your list`,
-    lines: (a) => a.names.map((name) => ({ name, grams: null })),
-  },
+  card: CARDS.add_to_shopping_list,
 };

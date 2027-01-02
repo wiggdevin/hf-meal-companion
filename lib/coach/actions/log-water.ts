@@ -1,5 +1,6 @@
 // log_water: adds water to the day's cups; Undo applies the inverse delta while after/afterRev match.
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { clarify, passThrough } from "@/lib/coach/actions/ground-kit";
 import { cupsLabel, wholeCups } from "@/lib/water";
@@ -42,5 +43,5 @@ export const logWater: ActionSpec<Types> = {
       : { kind: "log_water", ml: Math.round(args.ml), date: args.dayOffset ? addLocalDays(today, args.dayOffset) : today },
     reply: (a) => `Logging ${cupsLabel(wholeCups(a.ml))} of water.`,
   },
-  card: { title: (a) => `Logged ${cupsLabel(wholeCups(a.ml))} of water`, pending: (a) => `Logging ${cupsLabel(wholeCups(a.ml))} of water` },
+  card: CARDS.log_water,
 };
