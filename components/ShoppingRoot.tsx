@@ -666,7 +666,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, joinCode = null, k
       void refresh(accountHandle()).catch((c) => { setStatus("error"); setError(errText(c, "Shopping could not load.")); });
     } }} />;
   }
-  const store = storeOf(lines, extras.stores);
+  const store = storeOf(lines, stores);
   const openLines = lines.filter(stillToBuy);
   const openCount = openLines.length;
   const arrivedStoreCount = arrived
