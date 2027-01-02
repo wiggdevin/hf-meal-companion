@@ -117,7 +117,7 @@ describe("the day on the phone", () => {
     const days = ["2026-12-14", "2026-12-21", "2026-12-28"], out = await done(action("rest", days)), token = out.token as Parameters<typeof undoDayType>[0]; expect(days.map((d) => held(d))).toEqual(["rest", "rest", "rest"]);
     trap.full = days[1]; await savePlanDay(days[0], { dayTypeOverride: "training-10" });
     await expect(undoDayType(token, h)).rejects.toThrow("Mon, Dec 21 did not go back. Try Undo again. Mon, Dec 14 changed since, so Undo left it alone."); expect(days.map((d) => held(d))).toEqual(["training-10", "rest", undefined]);
-    trap.full = ""; expect(await undoDayType(token, h)).toEqual({ note: "Mon, Dec 14 changed since, so Undo left it alone." }); expect(held(days[1])).toBeUndefined();
+    trap.full = ""; expect(await undoDayType(token, h)).toEqual({ note: "Mon, Dec 14 changed since, so Undo left it alone. Mon, Dec 28 was back already." }); expect(held(days[1])).toBeUndefined();
   });
   it("counts the days that were so already when there are many", async () => {
     const days = Array.from({ length: 7 }, (_, i) => `2026-12-${14 + i}`); expect((await done(action("rest", days))).notices![0]).toBe("6 of the days were like that already.");

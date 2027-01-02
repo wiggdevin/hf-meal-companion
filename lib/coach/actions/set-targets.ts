@@ -1,7 +1,7 @@
 // set_targets: pins kcal or proteinG for training, rest, or both day types (null clears a pin).
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { describedEnum, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
-import { displayName } from "@/lib/coach/actions/copy";
 import { passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import type { SettingsToken } from "@/lib/coach/actions/update-profile";
@@ -29,12 +29,5 @@ export const setTargets: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("set_targets"), ...fields() }),
   ground: async (value) => passThrough(value),
   history: (a) => ` ${a.dayType}${a.kcal ? ` ${a.kcal} kcal` : ""}${a.proteinG ? ` ${a.proteinG} g protein` : ""}`,
-  card: {
-    title: (a) => {
-      const day = a.dayType === "both" ? "Both days" : `${displayName(a.dayType)} day`;
-      const pin = (v: number | null | undefined, shown: (n: number) => string, what: string) =>
-        v === undefined ? null : v === null ? `${what} back to automatic` : shown(v);
-      return `${day} ${[pin(a.kcal, (n) => `${n.toLocaleString()} kcal`, "kcal"), pin(a.proteinG, (n) => `${n} g protein`, "protein")].filter(Boolean).join(" · ")}`;
-    },
-  },
+  card: CARDS.set_targets,
 };

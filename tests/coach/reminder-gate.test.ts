@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CoachActionInput } from "@/lib/coach/actions";
-import { REMINDER_GONE } from "@/lib/coach/actions/set-reminder";
+import { REMINDER_GONE } from "@/lib/coach/actions/shared";
 import type { Reminder } from "@/lib/reminders/types";
 import { asksAbout, gateReminders, KEPT, NO_TIME, NOT_SET, ONE_DAY, reminderReply, TOO_LATE, WHOSE_WORDS, type ReminderTurn } from "@/lib/server/coach-turn/reminder-gate";
 

@@ -1,5 +1,6 @@
 // set_shopping_focus: toggles "use my shopping list" (gated per account, positional args).
 import { z } from "zod";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { describedEnum, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
@@ -23,9 +24,5 @@ export const setShoppingFocus: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("set_shopping_focus"), on: z.boolean(), days: z.number().int().min(1).max(FOCUS_MAX_DAYS).optional() }),
   ground: async (value) => passThrough(value),
   history: (a) => (a.on ? ` on${a.days ? ` for ${a.days} days` : ""}` : " off"),
-  card: {
-    title: (a) => a.on ? "Turned on \"use my shopping list\"" : "Turned off \"use my shopping list\"",
-    pending: (a) => a.on ? "Turning on \"use my shopping list\"" : "Turning off \"use my shopping list\"",
-    lines: () => [],
-  },
+  card: CARDS.set_shopping_focus,
 };

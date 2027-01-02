@@ -1,5 +1,6 @@
 // change_shopping_list: ticks, renames, notes or removes lines that are on the list already. The server finds each line; the phone writes, and keeps the old one for Undo.
 import { z } from "zod";
+import { CARDS, lineChange } from "@/lib/coach/actions/cards";
 import { groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { clarify } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec, ShopLine } from "@/lib/coach/actions/spec";
@@ -66,14 +67,6 @@ const line = z.object({
 });
 /** The line keeps its name, and gets the rest. */
 export const withoutRename = ({ rename: _rename, ...line }: LineChange): LineChange[] => { void _rename; return Object.keys(line).length > 2 ? [line] : []; };
-const say = ({ name, remove, checked, rename, note }: LineChange): string => remove ? `${name}: removed` : `${name}: ${[
-  ...(checked === undefined ? [] : [checked ? "ticked" : "not ticked"]), ...(rename ? [`now ${rename}`] : []), ...(note === undefined ? [] : [note ? `note "${note}"` : "no note"]),
-].join(", ")}`;
-const only = (lines: readonly LineChange[], key: "remove" | "checked", value: boolean) => lines.every((l) => l[key] === value && Object.keys(l).length === 3);
-const titleOf = (lines: readonly LineChange[], [ticked, unticked, removed, changed]: readonly [string, string, string, string]): string => {
-  const what = lines.length === 1 ? lines[0].name : `${lines.length} items`;
-  return only(lines, "checked", true) ? `${ticked} ${what}` : only(lines, "checked", false) ? `${unticked} ${what}` : only(lines, "remove", true) ? `${removed} ${what} from your list` : `${changed} ${what} on your list`;
-};
 
 export const changeShoppingList: ActionSpec<Types> = {
   kind: "change_shopping_list",
@@ -127,9 +120,6 @@ export const changeShoppingList: ActionSpec<Types> = {
     if (lines.size > MAX_LINES) return clarify(`That is ${lines.size} lines, and I can change ${MAX_LINES} at once. Tell me which ones, or do it on the Shop page.`);
     return { clarifications: [...new Set(said)], ...(lines.size ? { action: (actionId) => ({ kind: "change_shopping_list", periodId: list.periodId, lines: [...lines.values()], actionId, flagged: [] }) } : {}) };
   },
-  history: (a) => ` ${a.lines.map(say).join("; ")}`,
-  card: {
-    title: (a) => titleOf(a.lines, ["Ticked off", "Unticked", "Removed", "Changed"]), pending: (a) => titleOf(a.lines, ["Ticking off", "Unticking", "Removing", "Changing"]),
-    lines: (a) => (a.lines.length === 1 && (a.lines[0].remove || only(a.lines, "checked", true) || only(a.lines, "checked", false)) ? [] : a.lines.map((l) => ({ name: say(l), grams: null }))),
-  },
+  history: (a) => ` ${a.lines.map(lineChange).join("; ")}`,
+  card: CARDS.change_shopping_list,
 };

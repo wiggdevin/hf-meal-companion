@@ -1,7 +1,8 @@
 // C8 (2026-10-04 P2 #16): provenance derivation and toMessageView contract.
 import { describe, expect, it } from "vitest";
 import type { ComposedMeal } from "@/lib/coach/compose";
-import { cardProvenance, messageProvenance, toMessageView } from "@/lib/coach/message-view";
+import { cardProvenance } from "@/lib/coach/card-provenance";
+import { messageProvenance, toMessageView } from "@/lib/coach/message-view";
 import { uiBlockSchema } from "@/lib/coach/ui-blocks";
 import { BY_APP, parseProvenance } from "@/lib/provenance";
 

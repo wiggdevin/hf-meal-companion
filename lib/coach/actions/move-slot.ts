@@ -2,8 +2,8 @@
 import { z } from "zod";
 import { SLOT_IDS, type SlotId } from "@/lib/coach/types";
 import type { FoodComponent, SlotOverride } from "@/lib/types";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { CLOCK_TIME, clockTime, groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase, type PlanSlot } from "@/lib/coach/actions/fields";
-import { slotName } from "@/lib/coach/actions/copy";
 import { passThrough } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 
@@ -20,5 +20,5 @@ export const moveSlot: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("move_slot"), date: z.string().regex(LOCAL_DATE), slot: z.enum(SLOT_IDS), time: z.string().regex(CLOCK_TIME) }),
   ground: async (value) => passThrough(value),
   history: (a) => ` ${a.slot} → ${a.time}`,
-  card: { title: (a) => `Moved ${slotName(a.slot)} to ${a.time}` },
+  card: CARDS.move_slot,
 };
