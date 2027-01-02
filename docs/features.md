@@ -302,6 +302,7 @@ MCP tools on top of what Phase 4 ships.
 | F-115 | Supplement tick (creatine) | A daily tick for a 5g creatine dose, pending confirmation the user is not already taking it. Owner call: the owner rules on the supplement question. | — | deferred | PRD §9.7, §12 | Not applicable until the reviewer answers the open supplement question. |
 | F-116 | ChatGPT web connector | Wiring `/api/mcp` for ChatGPT's web connector (OAuth or no-auth) alongside the supported Codex client. Owner call: a privacy review, and the owner approves any new vendor or cost. | — | deferred | AGENTS.md | Not applicable; Codex remains the only supported MCP client today. |
 | F-174 | A recap of the last week and month | "Recap" in the opened "Your week" card on Today opens a sheet with the last full week (Monday to Sunday) or calendar month on the person's own date, and pages back from there: days logged, days within 10% of that day's calorie target, average calories and protein beside the average target in force on the same days, workouts with their time and distance, average sleep and steps with the number of nights and days behind them, and the change of the 14-day weight trend. Beside a figure stands the period before, only when both have at least 4 days of a week or 14 of a month. Workouts need one in the period before, weight a trend in both. A day with an unknown amount counts as logged and is left out of the averages. What was not recorded is named in one sentence, and what could not be read is said with "Try again". Calories, days on target and weight stay out for an eating disorder, a pregnancy, breastfeeding and anyone under 18, and while those answers cannot be read. The Sunday coach message is unchanged. | 7 | exists | `components/today/overview/RecapSheet.tsx`, `lib/trends/recap.ts` | On a Wednesday the sheet opens on the Monday to Sunday before it; a week with 3 logged days shows no change in calories; two single weigh-ins show "Not known"; an account with a pregnancy sees no calories and no weight. |
+| F-177 | Read the messages from Settings and mark them done | What people send with "Send feedback" lands on one page for the people whose accounts the owner has named on the server. For everybody else the page and its routes do not exist, and with nobody named nobody gets in. Open messages come with their words, the date and what kind they are, the newest first and urgent ones on top. "Done" takes a message off the list and keeps who closed it and when; "Undo", or "Open again" under Done, brings it back. The page never says who wrote a message, shows nothing else of that account and cannot send an answer. Each time a message is shown, the server first notes who read it. For a reader, Settings has the line "Messages from people" with the number that is open, under Account. It works with and without the membership; with it, the support case is closed together with its message. | JADOS 05 | exists | `app/support/review/page.tsx`, `components/support/SupportInbox.tsx`, `lib/server/support/inbox.ts` | A named reader sees an urgent message above a newer one, marks it done and finds it under Done with their own mark; any other account gets "Page not found". |
 
 ---
 
@@ -441,6 +442,25 @@ second, the scan goes on and says nothing about them. The app never says a produ
 recalled, or that nothing is. A daily job (`/api/cron/food-recalls`) reads new and corrected
 reports from openFDA and writes them in one transaction; a failed, cut-off or short read changes
 nothing, and a failed read on the phone shows nothing.
+
+**Shop together.** "Shop together" in the More menu sends a link to a person you shop with. The link works
+once, for seven days, and who opens it joins only after a tap. From then on both see the lists of the person who
+sent it, tick them and change them, and a list that either of them starts is for both. A change by the other one
+shows within about 20 seconds while the page is open. Up to five people can join. It is free and has nothing to
+do with the household plan. A guest sees the foods, the amounts, the store and the ticks of the lists that end on or
+after the day they joined, and not the meals a food is for, the budget, the kitchen or the food rules. They tick a
+food, take it off, and change its note and store; a planned food keeps its name. Food
+warnings are those of the person who looks, and a food that nobody could check for them is marked, so the sheet
+asks both to tell each other about allergies. The two know each other by the first and
+last letter of their address before the @ and what is behind it. A store that a guest picks is saved with the
+owner's stores and stays there. Only the person whose lists they are renames or deletes one. Either can end it at
+any time, and the guest is back at their own lists at once. Until then a guest's own lists say "Only yours" and
+open only when they pick one, so a new food never goes on a list that the other person does not see. A person shops from one other list at a time, and
+somebody whose lists others share cannot join another. Somebody who opens the link before they have an account finds
+it again on their first visit to Shop, for one day. Not there yet: a plan for a whole month, which is ticked week by
+week, stays with its owner; a guest's tick fills the kitchen of the
+person whose list it is and not their own; "This week's foods" of a guest offers a food that is already on the
+shared list without a tick; the chat and connected apps read a person's own lists only.
 
 **Receipts (off until `RECEIPT_SCAN_ENABLED` is set).** "Your receipts" in the More menu, or "Add your
 receipt" when everything on the list is picked up, opens one sheet. It says what happens to the photo

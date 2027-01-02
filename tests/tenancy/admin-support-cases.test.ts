@@ -7,7 +7,9 @@ import { LOCAL_READY, authReq, localPair, resetRateLimits, rowsOf, runSql } from
 const routeAdmin = vi.hoisted(() => ({ client: null as SupabaseClient | null }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => routeAdmin.client }));
 import { POST as FEEDBACK } from "@/app/api/feedback/route";
+import * as review from "@/app/api/support/review/route";
 import { caseIdOf, listCases, type CasePage } from "@/lib/server/support/restricted";
+import type { SupportList } from "@/lib/support/types";
 import { readDown, readMig } from "../migrations/_sql-read";
 
 const FILE = "20270201090200_support_cases.sql";
@@ -95,6 +97,26 @@ describe.skipIf(!LOCAL_READY)("support cases (canary)", () => {
     const [cases, words] = [casesOf(c.b.id).length, (await rowsOf("feedback", c.b.id, "id", c.admin)).length];
     expect(await send("b", "Where is my invoice?")).toBe(201);
     expect([casesOf(c.b.id).length, (await rowsOf("feedback", c.b.id, "id", c.admin)).length]).toEqual([cases, words + 1]);
+  });
+
+  it("shows the words to a named reviewer only, without who wrote them, and closes the message with its case", async () => {
+    const PATH = "/api/support/review", words = `I feel sick today ${marker}`;
+    expect(await send("a", words)).toBe(201);
+    const [id, text] = [casesOf(c.a.id).at(-1)![0], () => review.GET(authReq(c.b, `${PATH}?take=300`)).then((r) => r.text())];
+    const message = runSql(`select feedback_id from public.support_cases where id = '${id}'`);
+    const move = (who: "a" | "b", closed: boolean) => review.POST(authReq(c[who], PATH, { body: { id: message, closed } })).then((r) => r.status);
+    const log = () => runSql(`select actor || ' ' || action from public.support_message_log where feedback_id = '${message}' order by created_at`).split("\n").filter(Boolean);
+    const state = () => runSql(`select s.status || ' ' || coalesce(f.closed_by::text, '-') from public.support_cases s join public.feedback f on f.id = s.feedback_id where s.id = '${id}'`);
+    vi.stubEnv("SUPPORT_REVIEWER_USER_IDS", c.b.id);
+    expect([(await review.GET(authReq(c.a, PATH))).status, await move("a", true), log(), state()]).toEqual([404, 404, [], "escalated -"]);
+
+    const shown = await text(), { items } = JSON.parse(shown) as SupportList;
+    expect(items.find((i) => i.id === message)).toMatchObject({ text: words, kind: "restricted", screen: "/foods", caseRef: `case_${id.replaceAll("-", "")}`, closed: null });
+    expect(shown).not.toContain(c.a.id);
+    expect([await move("b", true), state(), (await text()).includes(message)]).toEqual([200, `resolved ${c.b.id}`, false]);
+    expect([await move("b", false), state(), log()]).toEqual([200, "escalated -", ["read", "closed", "reopened"].map((did) => `${c.b.id} ${did}`)]);
+    expect((await c.b.client.from("support_message_log").select("id")).error?.code).toBe("42501");
+    expect((await c.b.client.rpc("support_close_message", { p_reviewer: c.b.id, p_message: message, p_closed: true })).error?.code).toBe("42501");
   });
 
   it("goes with the account, and leaves the other one alone", async () => {

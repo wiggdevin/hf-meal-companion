@@ -5,6 +5,7 @@ import type { ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { jsonReq, PERIOD_ID, ruleCtx } from "./_s3_routes";
 
 const m = vi.hoisted(() => ({ signedIn: true, session: "u1" as string | null, snapshot: null as unknown, context: null as unknown }));
+vi.mock("@/lib/server/list-people", () => ({ listRole: async () => ({ host: null, sharedSince: null }) }));
 vi.mock("@/lib/server/recipe-access", () => ({ requireRecipeUser: async () => {
   if (!m.signedIn) throw new HttpError(401, "unauthorized", "Sign in."); return { client: {}, userId: "u1" }; } }));
 vi.mock("@/lib/shopping/repository", async (orig) => ({ ...(await orig<object>()), getPeriod: async () => m.snapshot }));

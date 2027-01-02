@@ -7,6 +7,7 @@ import { purchaseWindowPatch } from "@/lib/shopping/validation";
 import type { Row } from "./_s2_plan";
 
 const db = vi.hoisted(() => ({ auth: vi.fn(), rows: [] as Record<string, unknown>[], hideOnce: false }));
+vi.mock("@/lib/server/list-people", () => ({ listRole: async () => ({ host: null, sharedSince: null }) }));
 vi.mock("@/lib/server/ratelimit", () => ({ enforceRateLimit: vi.fn() }));
 vi.mock("@/lib/server/recipe-access", () => ({ requireRecipeUser: db.auth }));
 vi.mock("@/lib/server/shopping-rule-marks", () => ({

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
+import { guestPatch, onList, shownLines } from "@/lib/server/shared-list";
 import { patchLine } from "@/lib/shopping/repository";
 import { requireSavedStore } from "@/lib/shopping/saved-store-check";
 import { id, linePatch, requestId, revision } from "@/lib/shopping/validation";
@@ -19,9 +19,13 @@ export async function PATCH(req: Request, context: Context): Promise<Response> {
     await enforceRateLimit(`shopping-lines:${userId}`, 60, 60);
     const { periodId, lineId } = await ids(context);
     const body = await readJson(req, Edit, 30_000);
-    if (typeof body.patch.storePlaceId === "string") await requireSavedStore(client, userId, body.patch.storePlaceId);
-    const saved = await patchLine(client, userId, periodId, lineId, body.expectedRevision, body.requestId, body.patch);
-    return { line: (await markShoppingItems(client, userId, [saved]))[0] };
+    const asker = { client, userId };
+    return onList(asker, periodId, async (at) => {
+      const patch = at.guest ? await guestPatch(asker, at, lineId, body.patch) : body.patch;
+      if (!at.guest && typeof patch.storePlaceId === "string") await requireSavedStore(client, userId, patch.storePlaceId);
+      const saved = await patchLine(at.client, at.ownerId, periodId, lineId, body.expectedRevision, body.requestId, patch);
+      return { line: (await shownLines(asker, at, [saved]))[0] };
+    });
   });
 }
 export async function DELETE(req: Request, context: Context): Promise<Response> {
@@ -30,7 +34,7 @@ export async function DELETE(req: Request, context: Context): Promise<Response> 
     await enforceRateLimit(`shopping-lines:${userId}`, 60, 60);
     const { periodId, lineId } = await ids(context);
     const body = await readJson(req, Remove, 1024);
-    await patchLine(client, userId, periodId, lineId, body.expectedRevision, body.requestId, {}, true);
+    await onList({ client, userId }, periodId, (at) => patchLine(at.client, at.ownerId, periodId, lineId, body.expectedRevision, body.requestId, {}, true));
     return { deleted: true };
   });
 }

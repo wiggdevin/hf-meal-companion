@@ -616,6 +616,14 @@
     "test": "tests/tenancy/admin-shared-prices.test.ts",
     "via": "@/app/api/shopping/compare/route"
   },
+  "app/api/support/review/route.ts": {
+    "test": "tests/tenancy/admin-support-cases.test.ts",
+    "via": "@/app/api/support/review/route"
+  },
+  "lib/server/support/inbox.ts": {
+    "test": "tests/tenancy/admin-support-cases.test.ts",
+    "via": "@/app/api/support/review/route"
+  },
   "lib/server/support/intake.ts": {
     "test": "tests/tenancy/admin-support-cases.test.ts",
     "via": "@/app/api/feedback/route"
@@ -793,6 +801,18 @@
   "lib/server/social-challenges.ts": {
     "test": "tests/tenancy/admin-social-clubs-moderation.test.ts",
     "via": "@/app/api/social/clubs/route"
+  },
+  "app/api/shopping/people/route.ts": {
+    "test": "tests/tenancy/admin-shopping-people.test.ts",
+    "via": "@/app/api/shopping/people/route"
+  },
+  "lib/server/list-people.ts": {
+    "test": "tests/tenancy/admin-shopping-people.test.ts",
+    "via": "@/app/api/shopping/people/route"
+  },
+  "lib/server/shared-list.ts": {
+    "test": "tests/tenancy/admin-shopping-people.test.ts",
+    "via": "@/app/api/shopping/periods/[id]/route"
   },
   "app/api/health/routine/chat/route.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
