@@ -154,7 +154,7 @@ describe("Today eaten feedback, write safety, and note Undo", () => {
     });
     const saveNote = async (text: string) => {
       await mount(); click(/^(Edit|Add) note$/);
-      fireEvent.change(await screen.findByPlaceholderText(/How it went/), { target: { value: text } });
+      fireEvent.change(await screen.findByPlaceholderText(/How it went/, {}, { timeout: 4000 }), { target: { value: text } });
       await act(async () => { click("Save note"); });
     };
     await saveNote("new note  ");

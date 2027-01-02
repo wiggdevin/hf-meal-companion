@@ -338,13 +338,15 @@ function Checklist({h,habits,date}:{h:AccountHandle;habits:string[];date:string}
     return habits.map((_,i)=>value.startsWith(stamp+":")&&value[stamp.length+1+i]==="1");
   });
   const [saved,keep]=useState(true);
-  return <section className="rw-panel"><h2>Today’s checklist</h2>
-    <p>{flags.filter(Boolean).length} of {flags.length} · {saved?"On this device":"This visit only"}</p>
-    {habits.map((x,i)=><label key={i} className="rw-check">
-      <input type="checkbox" checked={flags[i]} onChange={()=>{
-        const next=flags.map((v,j)=>i===j?!v:v);
-        keep(writeAccountItem(h,key,stamp+":"+next.map(Number).join("")));change(next);
-      }}/>{x}
-    </label>)}
-  </section>;
+  return <details className="rw-fold"><summary>Today’s checklist ({flags.filter(Boolean).length} of {flags.length})</summary>
+    <section className="rw-panel">
+      <p className="rw-fine">{saved?"Saved on this device":"This visit only"}</p>
+      {habits.map((x,i)=><label key={i} className="rw-check">
+        <input type="checkbox" checked={flags[i]} onChange={()=>{
+          const next=flags.map((v,j)=>i===j?!v:v);
+          keep(writeAccountItem(h,key,stamp+":"+next.map(Number).join("")));change(next);
+        }}/>{x}
+      </label>)}
+    </section>
+  </details>;
 }
