@@ -14,7 +14,6 @@ import {dateInZone} from "@/lib/zoned-time";
 import {trainingPaused} from "@/lib/health-week/training-pause";
 
 type Change=Extract<CoachAction,{kind:"routine_change"}>;
-import type {DayType} from "@/lib/types";
 import type {Before,Fields,FoodDay} from "./routine-receipt";
 const facts=({date,status,taken,pickup}:Item):Fields=>({date,status,taken,pickup});
 const same=(a:unknown,b:unknown)=>JSON.stringify(a,(_k,v:unknown)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)===

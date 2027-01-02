@@ -114,3 +114,13 @@ it("gives daily instructions and a private pickup list without catalog or GPS ac
   expect(screen.getByText(/Example pickup/)).toBeTruthy();
   expect(screen.getByText("Schedule a shopping reminder")).toBeTruthy();
 });
+
+it("uses an exact package quote on the personal basket without reusing it for a different pickup",()=>{
+  const first=pricedBasket([],[],["Item A"]);
+  expect(first).toMatchObject({missing:1,subtotal:0});
+  const {key,name,amount}=first.lines[0].food;
+  const quotes=[{key:JSON.stringify([key,name,amount]),cents:1299,at:Date.now()}];
+  expect(pricedBasket([],quotes,["Item A","Item B"])).toMatchObject({missing:1,myCount:1,subtotal:1299});
+  expect(pricedBasket([],quotes,["Item B"])).toMatchObject({missing:1,subtotal:0});
+  expect(pricedBasket([],quotes,[]).lines).toHaveLength(0);
+});
