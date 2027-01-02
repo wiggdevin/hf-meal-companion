@@ -4,13 +4,15 @@ import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
 import { loadStore } from "@/lib/store";
-import { readPlanDate, keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberNoSides, rememberTrainingPrefs,
-  type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
+import { readEasierSession, keepEasierSession, readPlanDate, keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberNoSides, rememberTrainingPrefs,
+  type EasierSession, type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
+import { easierDraft, easierGuide, extendRest, extraRest, type RestChange } from "@/lib/training/fatigue";
 import { lengthText, sideText } from "@/lib/training/figures";
+import { guideSummary } from "@/lib/training/guide-text";
 import { guideForExercise } from "@/lib/training/imported-guide";
 import { isOneSided, movementGuideFor } from "@/lib/training/movement-guide";
 import { MAX_EFFORT, plannedSetsDone, repRange } from "@/lib/training/progression";
-import { liveCue, liveGuide, targetFor, type RoutineCue } from "@/lib/training/routine-day";
+import { liveCue, liveGuide, targetFor, type RecoveryLimit, type RoutineCue } from "@/lib/training/routine-day";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { guideOf } from "@/lib/training/session-guide";
 import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, setCount, setNumber, sideCounts, TrainingRefused } from "@/lib/training/shared";
@@ -49,11 +51,16 @@ function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraf
 }
 
 /** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
-export default function LiveLift({ store: base, session, imported, cue = null, planDate = null, onFinished, onDiscarded }: LiveProps & { imported?: boolean; cue?: RoutineCue | null; /** The date of the program it counts for. */ planDate?: string | null }) {
+export default function LiveLift({ store: base, session, planned, limit, cue = null, planDate = null, onFinished, onDiscarded }: LiveProps & { planned?: boolean; limit?: RecoveryLimit; cue?: RoutineCue | null; /** The date of the program it counts for. */ planDate?: string | null }) {
   const { h } = base;
   const printed = guideOf(h, session, planDate)?.week;
-  const advice = liveCue(cue, session, readPlanDate(h, session.id) ?? planDate, printed);
-  const day = liveGuide(printed, advice);
+  const advice = liveCue(cue, session, readPlanDate(h, session.id) ?? planDate);
+  const original = liveGuide(printed, advice, limit);
+  const [backup, setBackup] = useState(() => readEasierSession(h,session.id));
+  const easier = !!backup;
+  const [regularRest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (original?.mode === "lift" ? original.restSeconds : 90));
+  const rest = easier ? extraRest(regularRest) : regularRest;
+  const day = easier ? easierGuide(original, rest) : original;
   const timed = day?.mode === "interval";
   const [draft, setDraft] = useState<SetDraft>(() => {
     const saved = readSetDraft(h, session.id); if (saved) return saved;
@@ -64,7 +71,6 @@ export default function LiveLift({ store: base, session, imported, cue = null, p
     const hasDone = sets.some((s) => s.done && exerciseKey(s.exercise) === exerciseKey(base.exercise));
     return !hasDone && base.exercise && !base.reps && range ? { ...base, reps: String(range.low) } : base; });
   const guide = guideForExercise(day, draft.exercise);
-  const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (guide?.mode === "lift" ? guide.restSeconds : 90));
   const [said, setSaid] = useState("");
   const [phase, setPhase] = useState<IntervalTimerState | null>(null);
   const [sound, setSound] = useState(() => toneState(h));
@@ -110,7 +116,7 @@ export default function LiveLift({ store: base, session, imported, cue = null, p
   const hold = guide?.mode === "lift" && guide.targetUnit === "seconds" ? guide.targets?.find((g) => exerciseKey(g.name) === key) : null;
   const rangeText = target && (target.goal.low === target.goal.high ? target.goal.low : `${target.goal.low}–${target.goal.high}`);
   const mismatch = target?.plan.unit && (draft.unit !== target.plan.unit || draft.kind !== "weight");
-  const hard = target && liveSets(session).some((x) => x.done && x.rpe !== null && x.rpe > MAX_EFFORT);
+  const hard = liveSets(session).some((x) => x.done && x.rpe !== null && x.rpe > MAX_EFFORT);
   const others = groups.filter((g) => g !== current);
   const change = (next: SetDraft) => { newest.current = next; setDraft(next); keepSetDraft(h, session.id, next); };
   const go = (ex: string) => {
@@ -118,7 +124,7 @@ export default function LiveLift({ store: base, session, imported, cue = null, p
     went.current = true; setRefusal(null); const next = nextDraft(h, session, ex, draft.unit, timed);
     const range = repRange(guideForExercise(day, ex));
     const fresh = !groups.some((g) => exerciseKey(g.name) === exerciseKey(ex) && g.sets.some((s) => s.done));
-    change(ex && fresh && !next.reps && range ? { ...next, reps: String(range.low) } : next);
+    change(easier ? easierDraft(next, day) : ex && fresh && !next.reps && range ? { ...next, reps: String(range.low) } : next);
   };
   /** Completes a set and starts the rest, or none between two sides: the rest from before is over then too. `then` says which. */
   const then = useRef("");
@@ -135,6 +141,36 @@ export default function LiveLift({ store: base, session, imported, cue = null, p
     storing.current = what; setSaving(what); setRefusal(null); setSaid(""); // Emptied first, or the same words would not be read out twice.
     try { const failed = await store.change(session.id, build); setRefusal(failed); return failed; }
     finally { storing.current = null; setSaving(null); }
+  };
+  const adjust = async () => {
+    if (paused || storing.current || advice?.mode === "rest") return;
+    const completed = liveSets(session).filter(x => x.done).length;
+    let timer: RestChange | null = null;
+    if (session.rest && (!easier || backup?.timer)) {
+      const failed = await storeSet(CONSOLE, (s, now) => {
+        refuseUnlessActive(s);
+        if (!s.rest || s.rest.endsAt !== session.rest?.endsAt) return [];
+        if (backup && (backup.timer?.extended !== s.rest.endsAt || backup.completed !== liveSets(s).filter(x => x.done).length)) return [];
+        timer = easier ? null : extendRest(s, now);
+        const end = easier ? backup?.timer?.original : timer?.extended;
+        if (!end) return [];
+        const seconds = Math.ceil((Date.parse(end)-now.getTime())/1000);
+        return seconds > 0 ? [{ type: "rest_start", seconds }] : [{ type: "rest_clear" }];
+      });
+      if (failed) return;
+    }
+    let choice: EasierSession | null = null;
+    const current = newest.current;
+    if (backup) {
+      if (backup.completed === completed && current.exercise === backup.exercise && current.side === backup.side && current.reps === backup.after)
+        change({ ...current, reps: backup.before });
+    } else {
+      const after = easierDraft(current, easierGuide(original, extraRest(regularRest)));
+      choice = { exercise:current.exercise, side:current.side, before:current.reps, after:after.reps, completed, timer };
+      change(after);
+    }
+    keepEasierSession(h, session.id, choice);
+    setBackup(choice);
   };
   const addSet = async (done: boolean, tapped: number) => {
     const { figures, valid } = checkDraft(draft);
@@ -238,8 +274,16 @@ export default function LiveLift({ store: base, session, imported, cue = null, p
         {hold && !past && <IntervalTimer key={`${key}-${num}`} h={h} sessionId={`${session.id}:${key}:${num}`}
           workSeconds={hold.low} restSeconds={0} totalRounds={1} holdOnly onState={setPhase} sound={soundButton} />}
         <CardFrame as="section" aria-label={draft.exercise}>
-          {target && num <= target.plan.count && <div className="text-caption text-graphite" role="status">
-            {hard ? "A set felt hard. Skip increases and take a break." : mismatch ?
+          {!paused && advice?.mode !== "rest" && (hard || easier || day) && <div className="flex flex-col gap-1">
+            {hard && !easier && <p role="status" className="m-0 text-caption">That set felt hard. Take a break or finish here. Skip increases.</p>}
+            {easier && <p role="status" className="m-0 text-caption">Lighter targets for this session. Rest {rest} seconds between sets.</p>}
+            {session.rest && guide && (easier || hard) && <p className="m-0 text-caption">{guideSummary(guide)}</p>}
+            <Button variant="secondary" size="sm" {...held} onClick={() => void adjust()}>
+              {easier ? "Undo lighter session" : "Make remaining sets easier"}
+            </Button>
+          </div>}
+          {target && !hard && !easier && num <= target.plan.count && <div className="text-caption text-graphite" role="status">
+            {mismatch ?
               `Your earlier sets used ${target.plan.unit}. Choose Weight and ${target.plan.unit} below to see a comparable target.` : <>
               <strong className="text-charcoal">{`Set ${num} of ${target.plan.count} · ${target.plan.load ? target.plan.load + " · " : ""}${target.plan.reps[num - 1] ?? rangeText} ${target.goal.unit}`}</strong>
               <p className="m-0">{target.plan.reason}</p>
@@ -252,12 +296,13 @@ export default function LiveLift({ store: base, session, imported, cue = null, p
             : <SetConsole hold={!!hold} ref={fields} draft={draft} number={num} rest={rest} past={past} saving={saving !== null}
               onChange={(next) => {
                 if (!timed && isOneSided(draft.exercise) && !next.side !== !draft.side) rememberNoSides(h, key, !next.side); change(next); }}
+              onStale={() => { setSaid(""); setRefusal({ code: "stale", message: "The set changed. Nothing was logged. Check the side and number, then try again." }); }}
               onAdd={(done, tapped) => { void addSet(done, tapped); }}
-              onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} />}
+              onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} extra={easier} />}
           {refusal && <AlertLine text={refusal.message} />}
           {current && (!pending || paused) && rows(current.sets)}
-          {/* An imported plan has one progression rule, including while its recovery check is pending. */}
-          {!imported && !cue && !hard && !hold && <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
+          {/* A planned session has one progression rule, including while its recovery check is pending. */}
+          {(!planned || !cue) && !advice && !easier && !hard && !hold && <LastTime historyOnly={!!planned || limit !== undefined} key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} unit={draft.unit} guide={guide}
             onUse={(p) => change(priorDraft(p, draft, num))}
             onStepUp={(n) => change({ ...draftOf({ ...n, exercise: draft.exercise, side: draft.side, rpe: null, bodyweight: n.bodyweight ?? false }, draft.unit), rpe: draft.rpe })} />}
           <Disclosure key={key} variant="row" size="sm" title="How to" divider aside={info.side === "each" ? "Each side" : info.equipmentLabel}

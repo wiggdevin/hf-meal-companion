@@ -1,4 +1,5 @@
 /** Jev / Plan-sheet fast path: answers eligible chart, suggestion, or single-action turns without Gemini. */
+import { asksToSwap } from "@/lib/coach/quick-swap";
 import { actionsInScope } from "@/lib/coach/scope";
 import { groundActions, type CoachAction } from "@/lib/coach/actions";
 import { hydrateRecipeResults, runDirectBlockTool } from "@/lib/coach/blocks";
@@ -69,7 +70,7 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
     && (localAvoid || structuredPlan || (intentResult && intentReason === "none" && isFastPathEligible(intentResult, question)))) {
     if (intentResult?.intent === "show_chart" && intentResult.args.chart) return chartFastPath(turn, kit, intent, intentResult);
     const mixed = /\b(?:log|logged|ate|eaten|had|track)\b/i.test(question) && /\b(?:find|search|show|suggest|ideas?|recommend|look for)\b/i.test(question);
-    const suggestionArgs = mixed ? null : structuredPlan ?? (intentResult?.intent === "suggest_options" ? intentResult.args : null);
+    const suggestionArgs = mixed || (!req.surface && asksToSwap(question)) ? null : structuredPlan ?? (intentResult?.intent === "suggest_options" ? intentResult.args : null);
     if (suggestionArgs) {
       const validated = validateToolCall("suggest_options", {
         kind: suggestionArgs.kind, count: suggestionArgs.count ?? 3, fitRemaining: suggestionArgs.fitRemaining,

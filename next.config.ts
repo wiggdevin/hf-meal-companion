@@ -20,14 +20,15 @@ const nextConfig: NextConfig = {
   // Without this, `next dev` writes its own upgrade instructions into AGENTS.md and leaves the checkout changed.
   experimental: {
     agentUpgrade: false,
-    // Measured on this app: at 0 Turbopack puts the shared code of a page in half as many files (43 to 23 on Today).
-    // Bigger files compress better, so every page loads about 20 KB less. Measure again after an upgrade of Next.
-    turbopackChunking: { requestCost: 0 },
+    // Separate shared modules early so screens can reuse one copy across navigations.
+    // Measure both first-load and total compressed size on each production build.
+    turbopackChunking: { requestCost: 0, minChunkSize: 10000, maxMergeChunkSize: 35000, maxChunkSize: 800000, maxChunkCountPerGroup: 30 },
   },
   // Keep the development toolbar away from the phone dock and the header avatar (top-right).
   devIndicators: { position: "top-left" },
   turbopack: {
     rules: {
+      "**/lib/coach/actions/*.ts": { condition: "browser", loaders: ["./scripts/build/action-cards.cjs"], as: "*.ts" },
       // The phone gets the bundled food table by column, which is a quarter smaller. The server reads the JSON itself.
       "**/lib/food-db.json": { condition: "browser", loaders: ["./scripts/build/pack-food-db.cjs"], as: "*.js" },
     },

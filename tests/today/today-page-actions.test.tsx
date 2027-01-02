@@ -208,3 +208,14 @@ describe("Today and a food search opened from the coach", () => {
     window.history.replaceState(null, "", "/");
   });
 });
+
+
+it("keeps the day switch in the calendar while the signed-in plan is unavailable", async () => {
+  await mount();
+  const controls = document.querySelector<HTMLDetailsElement>("#day-controls")!;
+  controls.open = true;
+  const toggle = screen.getByRole("button", { name: /Day type: rest day/i });
+  expect(controls.contains(toggle)).toBe(true);
+  fireEvent.click(toggle);
+  expect(await screen.findByRole("menuitemradio", { name: /Training day/ })).toBeTruthy();
+});

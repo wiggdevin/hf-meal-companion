@@ -9,7 +9,7 @@ const setsTargets = (a: CoachAction): boolean =>
   a.kind === "set_targets" || (a.kind === "update_profile" && (a.goal !== undefined || a.activityLevel !== undefined));
 const daysOf = (a: CoachAction): string[] => [...new Set(a.kind === "set_slot_meal" ? a.dates ?? [] : a.kind === "plan_meals" ? a.meals.map((m) => m.date) : [])].sort();
 export const needsConfirmation = (action: CoachAction): boolean =>
-  action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || action.kind === "plan_meals" || (action.kind === "set_slot_meal" && isSeries(action))
+  action.kind === "routine_change" || action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || action.kind === "plan_meals" || (action.kind === "set_slot_meal" && isSeries(action))
   || (action.kind === "log_meal" && action.confirm === true);
 const TAP_CONFIRM = /\b(?:tap|press|hit|click)\W+(?:(?:on|the)\W+)*confirm\b/i;
 /** The answer tells them to tap Confirm. With no action behind it there is no such card, unless the answer before this one had it. */
@@ -49,6 +49,12 @@ const targetsNow = (s: Pick<Settings, "activeTargetProfile"> | undefined): strin
 };
 /** `heldBy` gives the names on this phone's Avoid list that hold a food: "Eggs" for "Egg". */
 export function proposalLines(action: CoachAction, settings?: Pick<Settings, "activeTargetProfile">, heldBy: (name: string) => readonly string[] = () => []): string[] {
+  if(action.kind==="routine_change"){
+    if(["active","planned","stopped"].includes(action.step)) return ["This records a decision you already made. Check changes with your pharmacist or clinician first. It does not change prescriptions."];
+    if(["taken","untaken"].includes(action.step))return ["Only log what you already took. This is not a reminder to take another dose."];
+    if(["pickup","remove_pickup"].includes(action.step))return ["Only your private list changes. No purchase will be made."];
+    return ["Applies to the dates shown. Your base program stays intact."];
+  }
   if (action.kind === "remove_from_avoid") {
     const held = heldBy(action.name);
     return [...(held.some((name) => name !== action.name) ? [`Confirming takes ${held.join(" and ")} off your Avoid list.`] : []), "Your other food rules still apply."];

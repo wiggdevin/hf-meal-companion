@@ -7,6 +7,7 @@ import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { nightReach } from "@/lib/health/night";
 import { withRecovery } from "@/lib/health/recovery-days";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
+import { readSavedNights } from "@/lib/server/recovery-week";
 import { listManualSleep } from "@/lib/server/workouts";
 import { privateNoStoreJson, runRoute } from "@/app/api/_api-route-a";
 
@@ -19,6 +20,10 @@ export async function GET(req: Request): Promise<Response> {
     const { searchParams } = new URL(req.url);
     const { userId, client } = await requireUser(req);
     await enforceRateLimit(`health:daily:${userId}`, 60, 60);
+    if (searchParams.get("ouraLinked") === "1") {
+      const sources = await listSources(client, userId);
+      return privateNoStoreJson({ linked: sources.some(s => s.kind === "oura" && !s.revoked) });
+    }
     const parsed = dailyQuerySchema.safeParse({ from: searchParams.get("from"), to: searchParams.get("to") });
     if (!parsed.success) throw new HttpError(400, "bad_request", "from and to must be YYYY-MM-DD.");
     const { from, to } = parsed.data;
@@ -29,14 +34,18 @@ export async function GET(req: Request): Promise<Response> {
     const tz = recovery ? ianaTimeZoneSchema.safeParse(searchParams.get("tz")) : null;
     if (tz && !tz.success) throw new HttpError(400, "bad_request", "Choose a valid time zone.");
     const reach = recovery ? nightReach(addDays(from, -1), addDays(to, -1)) : { from, to };
-    const [merged, typed, sources] = await Promise.all([
+    const includeImports = recovery && searchParams.get("imports") === "1";
+    const [merged, typed, sources, saved] = await Promise.all([
       mergedDays(client, userId, reach.from, reach.to),
       recovery ? listManualSleep(client, userId, reach.from, reach.to) : [],
       listSources(client, userId),
+      includeImports ? readSavedNights(client, userId) : [],
     ]);
     const days = tz?.success ? withRecovery(merged, tz.data, typed).filter((d) => d.local_date >= from && d.local_date <= to) : merged;
     return privateNoStoreJson({
       // Exact bed and wake times stay on the server: the phone reads nights from /api/health/sleep.
+      // Imported readings are returned separately so they never enter the offline chart cache.
+      ...(includeImports ? { savedReadings: saved.filter(n => n.date >= from && n.date <= to) } : {}),
       days: days.map((d) => ({ ...d, sleeps: undefined })), sources,
     } satisfies DailyHealthResponse);
   });

@@ -94,3 +94,23 @@ it("keeps a failed automatic sync conservative across screens until a new pull s
  await refreshOura(h,true);
  expect(waitingForOura(h)).toBe(false);
 });
+it("preserves the visible conversation through saves, consent changes and reload without persisting the attached finding",async()=>{
+  const {view,h,save,fetcher}=setup();
+  fireEvent.click(screen.getByLabelText(/Use conversational AI/));
+  fireEvent.click(screen.getByLabelText(/Include my training/));
+  const select=screen.getByLabelText(/Finding/).closest("select")!;
+  fireEvent.change(select,{target:{value:select.options[1].value}});
+  ask("Shorten today. What about tomorrow and my report?");
+  await screen.findByText("Apply for today");
+  expect(JSON.parse(String(fetcher.mock.calls[0][1].body)).report.finding).toBe("Private finding");
+  fireEvent.change(select,{target:{value:""}});
+  view.rerender(<RoutineChat h={h} s={{...s,records:[]}} save={save} r={recoveryWeek([],today)} sessions={[]} today={today}/>);
+  expect(screen.getByText("We can make this shorter.")).toBeTruthy();
+  view.unmount();
+  expect(JSON.stringify(localStorage)).not.toContain("Private finding");
+  const again=render(<RoutineChat h={h} s={s} save={save} r={recoveryWeek([],today)} sessions={[]} today={today}/>);
+  expect(screen.getByText("We can make this shorter.")).toBeTruthy();
+  expect((screen.getByLabelText(/Use conversational AI/) as HTMLInputElement).checked).toBe(false);
+  again.unmount();unbindAccount();setup();
+  expect(screen.queryByText("We can make this shorter.")).toBeNull();
+});

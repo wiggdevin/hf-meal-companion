@@ -90,3 +90,18 @@ Object.freeze([OnboardingSignOutButton, isSavableText, readStashedTribePreferenc
   Card, NoticeTurn, useReminders, persistProfilePatch, nextMealKey, useAcceptedRecipes, rateLabel, TourLayer, signInAuth, readBodyCapability,
   useCalendar, loadTaste, loadDiet, StillBlocked, SavedRuleNotice, applyFlagConstraints, clampMealsPerDay,
   saveExtraNote, withTicks, shopRows]);
+
+// Today, Train, Shop, Routine and Coach share these readers and calculators.
+// Importing their definitions performs no reads and starts no account watches.
+import { useRoutine } from "@/components/health-week/useRoutine";
+import { stepItem } from "@/lib/health-week/supplements";
+import { workoutCalendar } from "@/lib/health-week/workout-edits";
+import { recoveryWeek } from "@/lib/health/recovery-week";
+import { combineNights } from "@/lib/health/combine-nights";
+import { setPlan } from "@/lib/training/set-plan";
+import { cardioPlan } from "@/lib/training/cardio-plan";
+import { quickMeals } from "@/lib/shopping/week/quick-meals";
+import { searchWeek } from "@/lib/meals/week-search";
+import { readWeek } from "@/lib/shopping/week/load";
+import { useTrainingPause } from "@/lib/health-week/training-pause";
+Object.freeze([useRoutine,stepItem,workoutCalendar,recoveryWeek,combineNights,setPlan,cardioPlan,quickMeals,searchWeek,readWeek,useTrainingPause]);

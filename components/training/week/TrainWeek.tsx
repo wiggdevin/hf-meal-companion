@@ -7,7 +7,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import { mondayFor, shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
 import { programOver } from "@/lib/training/active-program";
 import type { ProgramDoc } from "@/lib/training/program-builder";
-import { liveGuide, type RoutineCue } from "@/lib/training/routine-day";
+import { liveGuide, targetFor, type RoutineCue } from "@/lib/training/routine-day";
 import { plannedOn } from "@/lib/training/schedule";
 import { dayCard, liftPath, nextCard, weekCards, type Calendar, type DayCard } from "@/lib/training/week-calendar";
 import { weekSteps } from "@/lib/training/week-plan";
@@ -24,7 +24,9 @@ export const hasWeek = (c: Calendar) => isRunning(c) || plannedOn(c.schedule, c.
 function adjustedDay(day: DayCard, cue?: RoutineCue | null): DayCard {
   if (!cue || day.date !== cue.date || day.state === "done") return day;
   if (cue.mode === "rest") return { ...day, state: "rest", title: "Rest", kind: null, mark: null, moves: [], minutes: null, line: null, note: null };
-  if (day.title !== cue.title) return day;
+  if (cue.cardio && (day.kind === "run" || day.state === "rest"))
+    return { ...day, state:"now", title:cue.title??day.title, minutes: cue.cardio.minutes, line: cue.cardio.intensity };
+  if (day.kind !== "lift") return day;
   return { ...day, minutes: cue.mode === "short" ? null : day.minutes, line: cue.mode === "short" ? "Shorter session" : "Today's targets by exercise" };
 }
 
@@ -38,7 +40,7 @@ export default function TrainWeek({ h, c: source, cue, selected, onSelect, actio
   const c = useMemo<Calendar>(() => {
     if (!cue || cue.mode === "rest") return source;
     return { ...source, slots: source.slots.map((slot) => {
-      if (slot.done || slot.date !== cue.date || slot.day.name !== cue.title) return slot;
+      if (slot.done || slot.date !== cue.date || slot.day.kind !== "lift") return slot;
       return { ...slot, day: { ...slot.day, guide: liveGuide(slot.day.guide, cue) ?? slot.day.guide } };
     }) };
   }, [source, cue]);
@@ -57,7 +59,12 @@ export default function TrainWeek({ h, c: source, cue, selected, onSelect, actio
   const turn = (by: number) => { const to = shiftCalendarDay(selected, by); onSelect(mondayFor(to) === thisMonday ? today : to); };
   const chosen = days.find((d) => d.date === selected)!, slot = c.slots.find((s) => s.date === selected && s.day.name === chosen.title), nextText = after && `${after.title}, ${dayName(after.date, today)}`;
   const warmUp = slot?.day.kind === "run" && chosen.state !== "done" ? slot.day.exercises : [];
-  const rows = [...chosen.moves.map((move) => ({ move, path: slot?.day.exercises.includes(move.exercise) ? liftPath(c, slot.day.name, move.exercise) : [] })), ...warmUp.map((exercise) => ({ move: { exercise, load: null, unit: null }, path: [] }))];
+  const rows = [...chosen.moves.map((move) => {
+    const path = slot?.day.exercises.includes(move.exercise) ? liftPath(c, slot.day.name, move.exercise, selected) : [];
+    const plan = cue && selected===today && chosen.state==="now" ? targetFor(cue, move.exercise)?.plan : null;
+    const weight = plan?.value && plan.unit ? {load:plan.value, unit:plan.unit} : null;
+    return weight ? { move:{...move,...weight}, path:path.map(p=>p.date===today?{...p,...weight}:p) } : { move, path };
+  }), ...warmUp.map((exercise) => ({ move: { exercise, load: null, unit: null }, path: [] }))];
   // A workout of this week that was missed can still move. One of an earlier week has no day left in it.
   const open = running && slot && !slot.done && slot.date >= thisMonday ? slot : null, [editor, setEditor] = useState<"loading" | "ready" | "missing" | null>(null), [changing, setChanging] = useState<string | null>(null);
   if (changing !== null && changing !== selected) setChanging(null);

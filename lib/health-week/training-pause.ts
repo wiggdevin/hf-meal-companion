@@ -19,6 +19,7 @@ export function pauseTraining(h:AccountHandle, date:string|null) {
   window.dispatchEvent(new Event(event));
 }
 export const pauseNotice="Training suggestions are paused on this device today. Check with a clinician about symptoms. Review the pause in Routine coach.";
+export const trainingPaused=(h:AccountHandle,date:string)=>isCurrent(h)&&(fallback?.epoch===h.epoch?fallback.date:readAccountItem(h,key))===date;
 export function useTrainingPause(h:AccountHandle,date:string) {
-  return useSyncExternalStore(subscribe,()=>isCurrent(h)&&(fallback?.epoch===h.epoch?fallback.date:readAccountItem(h,key))===date,()=>false);
+  return useSyncExternalStore(subscribe,()=>trainingPaused(h,date),()=>false);
 }

@@ -95,7 +95,7 @@ export function isServerUndoable(kind: string, inverse: Record<string, unknown>)
 const ANY_PHONE = new Set([
   "set_slot_meal", "plan_meals", "add_slot_item", "remove_slot_item", "set_slot_item", "move_slot", "shift_schedule", "mark_eaten", "mark_not_eaten", "note_meal",
   "move_entry", "correct_amount", "log_gut", "log_workout", "save_recipe", "add_to_shopping_list", "set_shopping_focus", "set_reminder", "delete_reminder",
-  "set_meal_count",
+  "set_meal_count", "routine_change",
 ]);
 export function isPhoneUndoable(kind: string, inverse: Record<string, unknown>): boolean {
   // A log that still waited to be sent is on the phone that has it.

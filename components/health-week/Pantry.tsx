@@ -3,6 +3,7 @@
 import "@/app/jados-shop.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import MealPreparation from "@/components/health-week/MealPreparation";
 import RecipeCarousel from "@/components/recipes-hub/RecipeCarousel";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
@@ -18,23 +19,23 @@ import { quickMeals } from "@/lib/shopping/week/quick-meals";
 import { routineBasket } from "@/lib/shopping/week/routine";
 import StoreAlert, { ScheduledPickup } from "./StoreAlert";
 
-type Props = { today: string; pendingSupplements?: readonly string[] };
+type Props = { inShop?:boolean; today: string; pendingSupplements?: readonly string[] };
 type Scope = Props & { account: AccountHandle; catalog: boolean };
 type Basket = ReturnType<typeof routineBasket>;
 const usd = (cents: number) => "$" + (cents / 100).toFixed(2);
 
-function BasketCost({ account, result }: { account: AccountHandle; result: Basket }) {
+function BasketCost({ account, result, pickups=[] }: { account: AccountHandle; result: Basket; pickups?:readonly string[] }) {
   const [quotes, setQuotes] = useState(() => readQuotes(account));
   const [message, say] = useState("");
-  const needed = result.foods.filter((f) => !f.inKitchen);
-  const { lines, subtotal, missing, myCount } = pricedBasket(needed, quotes);
+  const { lines, subtotal, missing, myCount } = pricedBasket(result.foods.filter(f=>!f.inKitchen), quotes, pickups);
+  const needed=lines.map(l=>l.food);
   const { average } = result;
   const priced = needed.length - missing;
   return <div className="week-cart min-w-0 break-words">
     <strong className="text-body-md text-charcoal">{!priced ? "Add prices for an estimate" :
       `${missing || result.partial ? "Priced subtotal" : "Estimated groceries"} · ${usd(subtotal)}`}</strong>
-    <p className="m-0 text-caption text-muted">{priced} of {needed.length} foods priced in USD · {myCount} from you
-      {missing > 0 && `. Missing prices for ${lines.filter((l) => l.cents === null).map((l) => l.food.name).join(", ")}.`}</p>
+    <p className="m-0 text-caption text-muted">{priced} of {needed.length} {pickups.length?"items":"foods"} priced in USD · {myCount} from you
+      {missing > 0 && `. Missing prices for ${lines.filter((l) => l.cents === null).map((l) => l.food.pickup?"private pickup":l.food.name).join(", ")}.`}</p>
     <Disclosure title="Add or edit prices" variant="row" size="sm" keepMounted={false}>
       <p className="text-caption text-muted">Enter the total you expect to pay for each listed amount. Leave blank to use any available US average. Personal prices apply to this account on this device for 30 days while the amount stays the same.</p>
       <form onSubmit={(e) => {
@@ -45,9 +46,9 @@ function BasketCost({ account, result }: { account: AccountHandle; result: Baske
         say(update === "saved" ? "Prices saved on this device." : update === "invalid" ?
           "Enter a nonnegative dollar amount with up to two decimal places." : "Couldn’t save prices on this device.");
       }}>
-        {lines.map(({ food, personal, average: estimate, assumed }, i) => <label key={food.key}>
+        {lines.map(({ food, personal, average: estimate, assumed }, i) => <label className="my-2 block text-caption" key={food.key}>
           {food.name} · {food.amount ?? "Check quantity"}{estimate !== null && ` · US ${usd(estimate)}${assumed ? " (size estimated)" : ""}`}
-          {food.amount && <input type="text" inputMode="decimal" name={"price-" + i} placeholder="Total in USD" maxLength={8}
+          {food.amount && <input className="block min-h-11 w-full rounded-xl border border-hairline bg-surface px-3 text-body" type="text" inputMode="decimal" name={"price-" + i} placeholder="Total in USD" maxLength={8}
             onChange={() => say("")} defaultValue={personal !== undefined ? (personal / 100).toFixed(2) : ""} />}
         </label>)}
         <Button block type="submit">Save my prices</Button>
@@ -68,23 +69,20 @@ function Cooking({ result, today }: { result: Basket; today: string }) {
   const selected = dates.find((d) => d.date === wanted) ?? dates[0];
   if (!selected) return null;
   return <Disclosure title="Quick ways to cook your meals" keepMounted={false}>
-    <p className="text-caption">These use the exact portions already in your plan. Start with cooked or ready-to-eat ingredients. Times cover assembly. Reheat leftovers to <a className="underline" href="https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures" target="_blank" rel="noreferrer">165°F (74°C)</a>.</p>
     <label className="block text-caption">Meals with prep ideas
       <select value={selected.date} onChange={(e) => choose(e.target.value)}>
         {dates.map((d) => <option key={d.date} value={d.date}>{d.name}</option>)}
       </select>
     </label>
     {dishes.filter((m) => m.date === selected.date).map((m) => <article key={m.mealKey} className="rw-note">
-      <span className="text-caption text-muted">{m.slot} · About {m.minutes} min</span>
-      <h3 className="m-0 text-body-md font-medium">{m.title}</h3>
-      <ul className="list-disc pl-5 text-caption">{m.ingredients.map((item, i) => <li key={i}>{item}</li>)}</ul>
-      <ol className="list-decimal pl-5 text-caption">{m.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+      <h3 className="m-0 text-body-md font-medium">{m.slot} portions</h3>
+      <MealPreparation meal={m} />
     </article>)}
     <Link href={"/?d=" + selected.date} className={buttonClasses({ block: true })}>See that day’s plan</Link>
   </Disclosure>;
 }
 
-function Ingredients({ account, today, catalog }: Scope) {
+function Ingredients({ account, today, catalog, pendingSupplements, inShop }: Scope) {
   const [result, setResult] = useState<Basket | "error" | "review" | null>(null);
   const [version, reload] = useState(0);
   const refresh = () => { setResult(null); reload((n) => n + 1); };
@@ -101,11 +99,18 @@ function Ingredients({ account, today, catalog }: Scope) {
     const visible = () => { if (document.visibilityState === "visible") refresh(); };
     document.addEventListener("visibilitychange", visible);
     window.addEventListener(RECIPE_SELECTIONS_EVENT, refresh);
+    let timer:number|undefined;
+    const updated=()=>{window.clearTimeout(timer);timer=window.setTimeout(refresh,150);};
+    window.addEventListener("jados:meals-updated",updated);
+    window.addEventListener("shopping-changed",updated);
     void load().catch(() => { if (live && isCurrent(account)) setResult("error"); });
     return () => {
       live = false;
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener(RECIPE_SELECTIONS_EVENT, refresh);
+      window.clearTimeout(timer);
+      window.removeEventListener("jados:meals-updated",updated);
+      window.removeEventListener("shopping-changed",updated);
     };
   }, [account, today, catalog, version]);
 
@@ -133,18 +138,18 @@ function Ingredients({ account, today, catalog }: Scope) {
         </li>)}
       </ul>
     </Disclosure>}
-    {needed > 0 && <BasketCost account={account} result={result} />}
+    {(needed>0||!!pendingSupplements?.length)&&<BasketCost account={account} result={result} pickups={pendingSupplements}/>}
     <Cooking result={result} today={today} />
-    {catalog && <Link href="/shop#week" className={buttonClasses({ variant: "primary", block: true })}>Review in Shop</Link>}
+    {catalog && !inShop && <Link href="/shop#week" className={buttonClasses({ variant: "primary", block: true })}>Review in Shop</Link>}
   </div>;
 }
 
-function Week({ account, today, pendingSupplements, catalog }: Scope) {
+function Week({ account, today, pendingSupplements, catalog, inShop }: Scope) {
   const [date, choose] = useState(today);
   const rules = useRecipeRuleInputs();
   const [revision, update] = useState(0);
   return <>
-    <Ingredients key={`${rules}|${revision}`} account={account} today={today} catalog={catalog} />
+    <Ingredients key={`${rules}|${revision}`} account={account} today={today} catalog={catalog} inShop={inShop} pendingSupplements={pendingSupplements} />
     {catalog && <Disclosure title={`Recipes in ${QUICK_RECIPE_MINUTES} minutes or less`} keepMounted={false}>
       <p className="m-0 text-caption text-muted">Pick a day for a fresh suggestion. Open a recipe to see steps and add it to a meal.</p>
       <label className="my-2 flex items-center justify-between gap-2 text-caption">Plan for
@@ -155,16 +160,16 @@ function Week({ account, today, pendingSupplements, catalog }: Scope) {
       <RecipeCarousel key={date} remaining={null} date={date} quick onPlanned={() => update((n) => n + 1)} />
       <Link className="tap inline-flex min-h-11 items-center text-caption underline" href="/foods#recipes">Browse all recipes</Link>
     </Disclosure>}
-    {!!pendingSupplements?.length && <p className="m-0 text-caption">
-      <Link href="/routine#supplements" className="underline">Private pickup list</Link> · {pendingSupplements.join(", ")}.
-      These stay off shared lists and aren’t included in the food estimate. Choose a reminder below.
+    {!inShop && !!pendingSupplements?.length && <p className="m-0 text-caption">
+      <Link href="/routine#supplements" className="inline-flex min-h-11 items-center underline">Private pickup list</Link> · {pendingSupplements.join(", ")}.
+      These are private. Enter package prices above to include them in the subtotal.
     </p>}
     {catalog && <StoreAlert account={account} today={today} pendingSupplements={pendingSupplements} />}
     <ScheduledPickup account={account} today={today} />
   </>;
 }
 
-export default function Pantry({ today, pendingSupplements }: Props) {
+export default function Pantry({ today, pendingSupplements, inShop }: Props) {
   const [account, setAccount] = useState<AccountHandle | null>(null);
   const access = useRecipeAccess();
   useEffect(() => {
@@ -175,6 +180,6 @@ export default function Pantry({ today, pendingSupplements }: Props) {
     <h2 className="m-0 text-title">This week’s groceries</h2>
     {access.unavailable ? <Button onClick={access.retry}>Retry shopping access</Button>
       : access.loading || !account ? <p role="status">Checking shopping access…</p>
-        : <Week key={`${account.epoch}:${today}:${access.enabled}`} account={account} today={today} catalog={access.enabled} pendingSupplements={pendingSupplements} />}
+        : <Week key={`${account.epoch}:${today}:${access.enabled}`} account={account} today={today} catalog={access.enabled} inShop={inShop} pendingSupplements={pendingSupplements} />}
   </section>;
 }

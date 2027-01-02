@@ -61,6 +61,9 @@
       "maxLength": 64,
       "type": "string"
     },
+    "firstCount": {
+      "type": "number"
+    },
     "foodRefId": {
       "maxLength": 64,
       "type": "string"
@@ -193,7 +196,8 @@
         "build_shopping_list",
         "change_kitchen",
         "set_day_type",
-        "remove_logged_food"
+        "remove_logged_food",
+        "routine_change"
       ],
       "type": "string"
     },
@@ -289,6 +293,9 @@
       "description": "Allowed values: \"all\", \"remaining\"; \"\" means absent.",
       "type": "string"
     },
+    "secondCount": {
+      "type": "number"
+    },
     "sex": {
       "description": "Allowed values: \"female\", \"male\"; \"\" means absent.",
       "type": "string"
@@ -314,6 +321,26 @@
     },
     "state": {
       "description": "Allowed values: \"good\", \"iffy\", \"flare\"; \"\" means absent.",
+      "type": "string"
+    },
+    "step": {
+      "enum": [
+        "easy",
+        "short",
+        "rest",
+        "usual",
+        "target",
+        "duration",
+        "swap",
+        "move",
+        "taken",
+        "untaken",
+        "active",
+        "stopped",
+        "planned",
+        "pickup",
+        "remove_pickup"
+      ],
       "type": "string"
     },
     "stringArgs": {

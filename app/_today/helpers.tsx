@@ -2,7 +2,7 @@ import dynamic from "next/dynamic";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { lazySheet } from "@/components/ui/lazy-sheet";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
-import type { ResolvedSlot, SlotId, SlotOverride, Store } from "@/lib/types";
+import type { ResolvedSlot, SlotId, SlotOverride } from "@/lib/types";
 
 type Sheets = typeof import("@/app/_today/sheets");
 const from = <K extends keyof Sheets>(name: K) => () => import("@/app/_today/sheets").then((all) => ({ default: all[name] }));
@@ -33,13 +33,7 @@ export const sameAccount = (a: AccountHandle | null): boolean => {
 export const dayLabel = (iso: string, today: string): string =>
   addDays(today, -1) === iso ? "yesterday" : new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "long" });
 
-export function withoutSlotOverride(store: Store, date: string, slot: SlotId): Store {
-  const day = store.days[date];
-  if (!day?.itemOverrides?.[slot]) return store;
-  const itemOverrides = { ...day.itemOverrides };
-  delete itemOverrides[slot];
-  return { ...store, days: { ...store.days, [date]: { ...day, itemOverrides } } };
-}
+export { withoutSlotOverride } from "@/lib/today/swap-base";
 
 export function computeSlotFocus(slots: ResolvedSlot[], isToday: boolean, nowM: number) {
   let currentSlotId: SlotId | null = null;

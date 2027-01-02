@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import ShopRoutine from "@/components/health-week/ShopRoutine";
 import RuleReviewCard from "@/components/RuleReviewCard";
 import ShoppingView, { type ShoppingViewActions } from "@/components/ShoppingView";
 import { copyOrShare } from "@/components/shopping/share";
@@ -679,6 +680,7 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, re
         recalls={recalls.lines} foods={foods} storeName={store?.name ?? null}
         title={period ? listName(period) : undefined} attention={<>
           <RuleReviewCard />
+          <ShopRoutine key={"routine-"+owner.epoch} today={today}/>
           {recalls.pantry.size > 0 && <Notice tone="attention" title="A food in your kitchen has a recall report."
             action={{ label: "See it", onClick: () => onSheet?.("kitchen") }} />}
           <OwnFoodRecalls key={owner.epoch} account={owner} shown={reported} onRead={toWeek} />

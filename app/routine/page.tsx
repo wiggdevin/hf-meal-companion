@@ -10,12 +10,17 @@ import {refreshOnVisit} from "@/lib/oura/auto-refresh";
 import {fetchDaily} from "@/lib/health-client";
 import type {DailyHealthRow} from "@/lib/health/contract";
 import {recoveryWeek} from "@/lib/health/recovery-week";
-import {combineNights} from "@/lib/health-week/import";
+import {combineNights} from "@/lib/health/combine-nights";
 import {useTrainingPause,pauseNotice} from "@/lib/health-week/training-pause";
 import {habitIdeas} from "@/lib/health-week/habits";
+import {readRoutine,routineChanged,ROUTINE_CHANGED} from "@/lib/health-week/client";
+import {keepTurns} from "@/lib/health-week/chat-history";
 import RoutineChat from "@/components/health-week/RoutineChat";
 import {modeToday,options} from "@/lib/health-week/dialogue";
 import {emptySnapshot,snapshotSchema,type Snapshot} from "@/lib/health-week/schema";
+import {activeBlock,workoutOnDate} from "@/lib/health-week/workout-edits";
+import {parseProgramDoc,storedActiveProgram,subscribeActiveProgram} from "@/lib/training/active-program";
+import {isRoutineProgram} from "@/lib/training/imported-guide";
 import {strengthBlock} from "@/lib/health-week/program";
 import {commitProgram} from "@/lib/training/program-client";
 import {syncTrainingPlan} from "@/lib/training/plan-sync";
@@ -45,17 +50,18 @@ function Reader({h}:{h:AccountHandle}){
   const [saved,setSaved]=useState<Saved|null>(null),[busy,setBusy]=useState(false),[message,notify]=useState("");
   const [linked,link]=useState<boolean>();
   const [ringError,showRingError]=useState("");
-  const [chatVersion,resetChat]=useState(0);
+  const [clearCount,cleared]=useState(0);
   const [sync,setSync]=useState("Checking connected devices…");
   const today=useToday(),[rows,setRows]=useState<DailyHealthRow[]>([]);
   const paused=useTrainingPause(h,today);
   useEffect(()=>{
     let live=true;
-    void accountFetch(h,endpoint,{cache:"no-store"}).then(res=>{
-      if(!res.ok)throw new Error();
-      return accountJson<Saved>(h,res);
-    }).then(data=>{if(live&&isCurrent(h))setSaved(data);}).catch(()=>{if(live)notify("Couldn’t load your records. Reconnect and reload.");});
-    return ()=>{live=false;};
+    const refresh=()=>void readRoutine(h).then(row=>{
+      if(live&&isCurrent(h))setSaved(old=>old&&old.rev>=row.rev?old:row);
+    }).catch(()=>{if(live)notify("Couldn’t load your records. Reconnect and reload.");});
+    refresh();
+    window.addEventListener(ROUTINE_CHANGED,refresh);
+    return ()=>{live=false;window.removeEventListener(ROUTINE_CHANGED,refresh);};
   },[h]);
   useEffect(()=>{
     let generation=0,live=true;
@@ -77,6 +83,8 @@ function Reader({h}:{h:AccountHandle}){
     window.addEventListener("focus",read);window.addEventListener("jados:oura-synced",synced);
     return ()=>{live=false;generation++;clearInterval(timer);window.removeEventListener("focus",read);window.removeEventListener("jados:oura-synced",synced);};
   },[h,today]);
+  const rawProgram=useSyncExternalStore(subscribeActiveProgram,storedActiveProgram,()=>null);
+  const program=useMemo(()=>activeBlock(parseProgramDoc(rawProgram),today),[rawProgram,today]);
   const history=useHistory(h,today);
   const ready=saved!==null;
   useEffect(()=>{
@@ -89,8 +97,8 @@ function Reader({h}:{h:AccountHandle}){
     ? {...reading,status:"unknown" as const,summary:"Waiting for fresh data. Avoid increasing the load."} : reading;
   const mode=modeToday(s,today);
   const ideas=habitIdeas(s);
-  const current=today<s.start||today>=shiftCalendarDay(s.start,28)?undefined:s.days.find(d=>d.weekday===weekdayIndex(today));
-  async function save(snapshot:Snapshot|null,dayOnly=false){
+  const current=workoutOnDate(s,today,program);
+  async function save(snapshot:Snapshot|null){
     if(!saved||busy||!isCurrent(h))return false;
     if(snapshot && !snapshotSchema.safeParse(snapshot).success){notify("Check your entries before saving.");return false;}
     setBusy(true);
@@ -99,7 +107,8 @@ function Reader({h}:{h:AccountHandle}){
       if(res.status===409){notify("Changed elsewhere. Reload before saving.");return false;}
       if(!res.ok) throw new Error();
       const data=await accountJson<Saved>(h,res);
-      if(!dayOnly)resetChat(n=>n+1);setSaved(data);notify("Saved to your account.");return true;
+      if(!snapshot){keepTurns(h,[]);cleared(n=>n+1);}
+      setSaved(data);routineChanged();notify("Saved to your account.");return true;
     }catch{notify("Save not confirmed. Reload and check your account before retrying.");return false;}
     finally{setBusy(false);}
   }
@@ -120,9 +129,9 @@ function Reader({h}:{h:AccountHandle}){
         {ideas.map(x=><article className="rw-note" key={x.habit}><b>{x.title}</b><p>{x.habit}</p>
           {s.habits.includes(x.habit)?<span>On your checklist</span>:s.habits.length<24&&<button className="rw-text" onClick={()=>void save({...s,habits:[...s.habits,x.habit]})}>Add to daily checklist</button>}</article>)}
       </details>}
-      <RoutineChat sessions={history} h={h} save={next=>save(next,true)} key={today+":"+chatVersion} s={s} today={today} r={r}/>
-      <section id="training" className="rw-panel"><h2>{s.name}</h2>
-        {paused?<p>{pauseNotice}</p>:s.days.length>0&&<Workout mode={mode} key={s.start+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
+      <RoutineChat {...{program}} sessions={history} h={h} save={save} key={today+":"+clearCount+":"+program?.id} s={s} today={today} r={r}/>
+      <section id="training" className="rw-panel"><h2>{program?.name??s.name}</h2>
+        {paused?<p>{pauseNotice}</p>:(s.days.length>0||program)&&<Workout program={program} workoutEdits={s.workoutEdits} mode={mode} key={(program?.schedule.start??s.start)+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
         <EditWeek s={s} save={save} key={"edit-"+saved.rev}/>
         <Activate key={"activate-"+saved.rev} s={s} h={h} today={today}/>
       </section>
@@ -181,7 +190,7 @@ function Activate({s,h,today}:{s:Snapshot;h:AccountHandle;today:string}){
       const previous=await accountFetch(h,"/api/training/plan",{cache:"no-store"});
       if(!previous.ok)throw new Error();
       const {plan}=await accountJson<{plan:{program?:typeof doc}|null}>(h,previous);
-      if(plan?.program?.sourceTitle==="Imported routine" && JSON.stringify(plan.program.days.map(x=>[x.weekday,x.name,x.exercises]))===JSON.stringify(doc.days.map(x=>[x.weekday,x.name,x.exercises]))){
+      if(plan?.program && isRoutineProgram(plan.program) && plan.program.days.every(d=>d.guide.mode==="lift"&&d.guide.targets) && JSON.stringify(plan.program.days.map(x=>[x.weekday,x.name,x.exercises]))===JSON.stringify(doc.days.map(x=>[x.weekday,x.name,x.exercises]))){
         doc.days.forEach((d,i)=>{d.routineId=plan.program!.days[i].routineId;});
       }
       const saved=await commitProgram(h,doc);

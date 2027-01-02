@@ -131,7 +131,7 @@ export function ScheduledPickup({ account, today }: { account: AccountHandle; to
     } finally { setBusy(false); }
   }
   return <details>
-    <summary>Schedule a shopping reminder</summary>
+    <summary className="min-h-11 py-3">Schedule a shopping reminder</summary>
     <p>Choose a time for one reminder without using location. Devices with reminders enabled can receive “{PICKUP_TEXT}” even after you close this page.</p>
     <form onSubmit={(e) => { e.preventDefault(); void schedule(e.currentTarget); }} onChange={() => say("")}>
       <fieldset disabled={busy}>
