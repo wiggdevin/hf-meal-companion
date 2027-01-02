@@ -99,7 +99,22 @@ export const rememberNoSides = (h: AccountHandle, key: string, off: boolean): vo
 export const readHowToOpen = (h: AccountHandle, key: string): boolean => readRecord(h, HOWTO_KEY)[key] === true;
 export const rememberHowToOpen = (h: AccountHandle, key: string, open: boolean): void => writeIfCurrent(h, HOWTO_KEY, { ...readRecord(h, HOWTO_KEY), [key]: open });
 
-// Per-session choice, independent from regular rest preferences.
+// Session-local undo. A later workout must never inherit the choice, timer, or draft.
 const EASY_KEY = "training-easy-session";
-export const readEasierSession = (h: AccountHandle, id: string) => readRecord(h, EASY_KEY).id === id;
-export const keepEasierSession = (h: AccountHandle, id: string, enabled: boolean) => writeIfCurrent(h, EASY_KEY, { id: enabled ? id : null });
+export type EasierSession = {
+  exercise:string; side:SetDraft["side"]; before:string; after:string; completed:number;
+  timer: { original:string; extended:string } | null;
+};
+export function readEasierSession(h:AccountHandle,id:string):EasierSession|null {
+  const entry=readScoped(h,EASY_KEY,"choice",id);
+  if (!entry || typeof entry.exercise!=="string" || typeof entry.before!=="string" || typeof entry.after!=="string" ||
+    typeof entry.completed!=="number" || !Number.isSafeInteger(entry.completed)) return null;
+  const { exercise,before,after,completed } = entry;
+  const side=oneOf(entry.side,["left","right"] as const)??null;
+  const timer=entry.timer as EasierSession["timer"];
+  const valid=timer && typeof timer.original==="string" && typeof timer.extended==="string" &&
+    Date.parse(timer.extended)>Date.parse(timer.original) && Date.parse(timer.extended)-Date.parse(timer.original)<32_000;
+  return { exercise,side,before,after,completed,timer:valid?timer:null };
+}
+export const keepEasierSession = (h: AccountHandle, sessionId: string, choice: EasierSession|null) =>
+  writeIfCurrent(h, EASY_KEY, { sessionId,choice });

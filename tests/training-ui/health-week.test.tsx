@@ -194,3 +194,23 @@ it("keeps typed edits and uses the lighter rest on the following set",async()=>{
   expect(inputVal("Reps")).toBe("4");
   expect((await live()).rest?.seconds).toBe(150);
 });
+
+it("keeps undo across a reload in the same session and restores only the remaining original rest time",async()=>{
+  const {live,reopen,inputVal,clock,type}=await import("./_harness");
+  await imported(undefined,480,"2027-03-10",true);
+  await tap("Start Lift A");
+  await tap("Complete set 1");
+  await tap("1 more rep");
+  await tap("Make remaining sets easier");
+  await button("Undo lighter session");
+  clock(1);
+  await reopen();
+  await button("Undo lighter session");
+  expect(inputVal("Reps")).toBe("5");
+  type("Weight","35");
+  await tap("Undo lighter session");
+  await button("Make remaining sets easier");
+  expect(inputVal("Reps")).toBe("6");
+  expect(inputVal("Weight")).toBe("35");
+  expect((await live()).rest?.seconds).toBe(60);
+});

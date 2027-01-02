@@ -5,7 +5,7 @@ import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
 import { loadStore } from "@/lib/store";
 import { readEasierSession, keepEasierSession, readPlanDate, keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberNoSides, rememberTrainingPrefs,
-  type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
+  type EasierSession, type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
 import { easierDraft, easierGuide, extendRest, extraRest, type RestChange } from "@/lib/training/fatigue";
 import { lengthText, sideText } from "@/lib/training/figures";
 import { guideSummary } from "@/lib/training/guide-text";
@@ -56,11 +56,11 @@ export default function LiveLift({ store: base, session, planned, cue = null, pl
   const printed = guideOf(h, session, planDate)?.week;
   const advice = liveCue(cue, session, readPlanDate(h, session.id) ?? planDate);
   const original = liveGuide(printed, advice);
-  const [easier, setEasier] = useState(() => readEasierSession(h,session.id));
+  const [backup, setBackup] = useState(() => readEasierSession(h,session.id));
+  const easier = !!backup;
   const [regularRest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (original?.mode === "lift" ? original.restSeconds : 90));
   const rest = easier ? extraRest(regularRest) : regularRest;
   const day = easier ? easierGuide(original, rest) : original;
-  const undo = useRef<{ before:SetDraft; after:SetDraft; timer:RestChange|null } | null>(null);
   const timed = day?.mode === "interval";
   const [draft, setDraft] = useState<SetDraft>(() => {
     const saved = readSetDraft(h, session.id); if (saved) return saved;
@@ -144,13 +144,13 @@ export default function LiveLift({ store: base, session, planned, cue = null, pl
   };
   const adjust = async () => {
     if (paused || storing.current || advice?.mode === "rest") return;
-    const backup = undo.current;
+    const completed = liveSets(session).filter(x => x.done).length;
     let timer: RestChange | null = null;
     if (session.rest && (!easier || backup?.timer)) {
       const failed = await storeSet(CONSOLE, (s, now) => {
         refuseUnlessActive(s);
         if (!s.rest || s.rest.endsAt !== session.rest?.endsAt) return [];
-        if (easier && backup?.timer?.extended !== s.rest.endsAt) return [];
+        if (backup && (backup.timer?.extended !== s.rest.endsAt || backup.completed !== liveSets(s).filter(x => x.done).length)) return [];
         timer = easier ? null : extendRest(s, now);
         const end = easier ? backup?.timer?.original : timer?.extended;
         if (!end) return [];
@@ -159,16 +159,18 @@ export default function LiveLift({ store: base, session, planned, cue = null, pl
       });
       if (failed) return;
     }
-    if (easier) {
-      if (backup && backup.after === newest.current) change(backup.before);
-      undo.current = null;
+    let choice: EasierSession | null = null;
+    const current = newest.current;
+    if (backup) {
+      if (backup.completed === completed && current.exercise === backup.exercise && current.side === backup.side && current.reps === backup.after)
+        change({ ...current, reps: backup.before });
     } else {
-      const before = newest.current, after = easierDraft(before, easierGuide(original, extraRest(regularRest)));
-      undo.current = { before, after, timer };
+      const after = easierDraft(current, easierGuide(original, extraRest(regularRest)));
+      choice = { exercise:current.exercise, side:current.side, before:current.reps, after:after.reps, completed, timer };
       change(after);
     }
-    keepEasierSession(h, session.id, !easier);
-    setEasier(!easier);
+    keepEasierSession(h, session.id, choice);
+    setBackup(choice);
   };
   const addSet = async (done: boolean, tapped: number) => {
     const { figures, valid } = checkDraft(draft);
