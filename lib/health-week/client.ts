@@ -5,7 +5,7 @@ import { snapshotSchema,type Snapshot } from "./schema";
 
 export type RoutineRow={rev:number;snapshot:Snapshot|null};
 export const ROUTINE_CHANGED="jados:routine-updated";
-export const routineChanged=()=>window.dispatchEvent(new Event(ROUTINE_CHANGED));
+export const routineChanged = () => window.dispatchEvent(new (window.Event ?? Event)(ROUTINE_CHANGED));
 const path="/api/health/routine";
 
 export async function readRoutine(h:AccountHandle) {

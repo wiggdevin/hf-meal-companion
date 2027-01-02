@@ -11,14 +11,17 @@ const meal = makeComposedMeal("Eggs", { prepMinutes: 12 });
 it("hands the main Coach a directly usable, fully portioned single-date swap with no client food IDs", () => {
   const schema = lookupTool("suggest_options")!.input;
   const input = { kind: args.kind, slot: args.slot, wish: "quick meal in 15 minutes" };
-  expect(schema.parse(input)).toMatchObject(input);
+  const parsed = schema.parse(input);
+  expect(parsed).toMatchObject(input);
   expect(schema.safeParse({ ...input, wish: "" }).success).toBe(false);
   // tool-batch derives the cap from the request before hydrating the card.
-  const hydrate = (state: string, skipped = false) => hydrateResolvedTool("suggest_options", args, [meal], {
+  const hydrate = (state: string, skipped = false) => hydrateResolvedTool("suggest_options", { ...parsed as object, maxMinutes: args.maxMinutes }, [meal], {
     date, newId: () => "block", context: { day: { slots: [{ slot: args.slot, state, skipped }] } },
   } as unknown as BlockHydrationContext).data;
-  expect(hydrate("eaten")).not.toHaveProperty("ideas.0.swap");
-  expect(hydrate("pending", true)).not.toHaveProperty("ideas.0.swap");
+  for (const blocked of [hydrate("eaten"), hydrate("pending", true)]) {
+    expect(blocked).toMatchObject({ ideas: [{ slot: args.slot }] });
+    expect(blocked).not.toHaveProperty("ideas.0.swap");
+  }
   const data = hydrate("pending");
   const expected = { kind: "set_slot_meal", from: date, title: "Eggs", slot: "meal-2", items: [{ name: "Eggs", grams: 150 }] };
   expect(data).toMatchObject({ ideas: [{ prepMinutes: 12, swap: expected }] });
