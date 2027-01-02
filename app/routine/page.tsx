@@ -13,6 +13,8 @@ import {recoveryWeek} from "@/lib/health/recovery-week";
 import {combineNights} from "@/lib/health-week/import";
 import {useTrainingPause,pauseNotice} from "@/lib/health-week/training-pause";
 import {habitIdeas} from "@/lib/health-week/habits";
+import {readRoutine,routineChanged,ROUTINE_CHANGED} from "@/lib/health-week/client";
+import {keepTurns} from "@/lib/health-week/chat-history";
 import RoutineChat from "@/components/health-week/RoutineChat";
 import {modeToday,options} from "@/lib/health-week/dialogue";
 import {emptySnapshot,snapshotSchema,type Snapshot} from "@/lib/health-week/schema";
@@ -47,17 +49,18 @@ function Reader({h}:{h:AccountHandle}){
   const [saved,setSaved]=useState<Saved|null>(null),[busy,setBusy]=useState(false),[message,notify]=useState("");
   const [linked,link]=useState<boolean>();
   const [ringError,showRingError]=useState("");
-  const [chatVersion,resetChat]=useState(0);
+  const [clearCount,cleared]=useState(0);
   const [sync,setSync]=useState("Checking connected devices…");
   const today=useToday(),[rows,setRows]=useState<DailyHealthRow[]>([]);
   const paused=useTrainingPause(h,today);
   useEffect(()=>{
     let live=true;
-    void accountFetch(h,endpoint,{cache:"no-store"}).then(res=>{
-      if(!res.ok)throw new Error();
-      return accountJson<Saved>(h,res);
-    }).then(data=>{if(live&&isCurrent(h))setSaved(data);}).catch(()=>{if(live)notify("Couldn’t load your records. Reconnect and reload.");});
-    return ()=>{live=false;};
+    const refresh=()=>void readRoutine(h).then(row=>{
+      if(live&&isCurrent(h))setSaved(old=>old&&old.rev>=row.rev?old:row);
+    }).catch(()=>{if(live)notify("Couldn’t load your records. Reconnect and reload.");});
+    refresh();
+    window.addEventListener(ROUTINE_CHANGED,refresh);
+    return ()=>{live=false;window.removeEventListener(ROUTINE_CHANGED,refresh);};
   },[h]);
   useEffect(()=>{
     let generation=0,live=true;
@@ -94,7 +97,7 @@ function Reader({h}:{h:AccountHandle}){
   const mode=modeToday(s,today);
   const ideas=habitIdeas(s);
   const current=workoutOnDate(s,today,program);
-  async function save(snapshot:Snapshot|null,dayOnly=false){
+  async function save(snapshot:Snapshot|null){
     if(!saved||busy||!isCurrent(h))return false;
     if(snapshot && !snapshotSchema.safeParse(snapshot).success){notify("Check your entries before saving.");return false;}
     setBusy(true);
@@ -103,7 +106,8 @@ function Reader({h}:{h:AccountHandle}){
       if(res.status===409){notify("Changed elsewhere. Reload before saving.");return false;}
       if(!res.ok) throw new Error();
       const data=await accountJson<Saved>(h,res);
-      if(!dayOnly)resetChat(n=>n+1);setSaved(data);notify("Saved to your account.");return true;
+      if(!snapshot){keepTurns(h,[]);cleared(n=>n+1);}
+      setSaved(data);routineChanged();notify("Saved to your account.");return true;
     }catch{notify("Save not confirmed. Reload and check your account before retrying.");return false;}
     finally{setBusy(false);}
   }
@@ -124,7 +128,7 @@ function Reader({h}:{h:AccountHandle}){
         {ideas.map(x=><article className="rw-note" key={x.habit}><b>{x.title}</b><p>{x.habit}</p>
           {s.habits.includes(x.habit)?<span>On your checklist</span>:s.habits.length<24&&<button className="rw-text" onClick={()=>void save({...s,habits:[...s.habits,x.habit]})}>Add to daily checklist</button>}</article>)}
       </details>}
-      <RoutineChat {...{program}} sessions={history} h={h} save={next=>save(next,true)} key={today+":"+chatVersion+":"+program?.id} s={s} today={today} r={r}/>
+      <RoutineChat {...{program}} sessions={history} h={h} save={save} key={today+":"+clearCount+":"+program?.id} s={s} today={today} r={r}/>
       <section id="training" className="rw-panel"><h2>{program?.name??s.name}</h2>
         {paused?<p>{pauseNotice}</p>:(s.days.length>0||program)&&<Workout program={program} workoutEdits={s.workoutEdits} mode={mode} key={(program?.schedule.start??s.start)+today} history={history} days={s.days} today={today} start={s.start} recovery={r.status}/>}
         <EditWeek s={s} save={save} key={"edit-"+saved.rev}/>

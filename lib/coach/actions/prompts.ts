@@ -226,7 +226,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    write the date, also for today, and through for the last of several days (\"rest until Friday\").",
       "    For \"every Sunday\" it is update_profile with trainingWeekdays: 0 is Sunday, and it takes the place of",
       "    all of them, so read get_targets first and send the others too. A planned workout stays on that day:",
-      "    move_workout moves it, and you cannot cancel it. Name no calories: the card has them.",
+      "    use routine_change rest to skip today with a shared schedule, otherwise move_workout can move it. Name no calories: the card has them.",
     ] },
     example: { rank: 94, lines: (ctx) => [
       '  User: "I am not training today, make it a rest day"',

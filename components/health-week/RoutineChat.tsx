@@ -50,11 +50,12 @@ export default function RoutineChat(props:Props) {
   const sharing=useRef<HTMLDetailsElement>(null);
   const day=scheduled(s,today,program),mode=modeToday(s,today),active=day&&day.kind!=="rest";
   const summary=context?JSON.stringify(routineContext(s,today,r,sessions,program)).slice(0,7400):"";
-  const record=s.records.find((x,i)=>String(i)===selected && x.status!=="disputed");
-  const audience=JSON.stringify([context,regimen,record?record.title+" "+record.date:null]);
+  const eligible=s.records.filter(x=>!s.records.some(d=>d.status==="disputed"&&d.title.toLowerCase()===x.title.toLowerCase()));
+  const record=eligible.find(x=>JSON.stringify(x)===selected);
+  const audience=JSON.stringify([context,regimen,selected]);
   const inventory=regimen?s.items.filter(i=>i.status!=="stopped").map(i=>({name:i.name,kind:i.kind,status:i.status,
     ...(i.kind==="supplement"?{checked:!!i.taken?.includes(today),pickup:i.pickup}:{})})):undefined;
-  useEffect(()=>{if(!keepTurns(h,turns))warn("This browser couldn’t save chat history.");},[h,turns]);
+  useEffect(()=>{if(!keepTurns(h,turns.filter(t=>!symptomStop(t.question))))warn("This browser couldn’t save chat history.");},[h,turns]);
   useEffect(()=>()=>{inflight.current?.abort();inflight.current=null;},[]);
   useEffect(()=>{const box=feed.current;if(box) box.scrollTop=box.scrollHeight;},[turns,pending]);
   function cancel() {
@@ -76,8 +77,8 @@ export default function RoutineChat(props:Props) {
     if(stop||hold){if(stop)pauseTraining(h,today);add(plain(stop||pauseNotice),false);return;}
     const local=localTurn(q,turns.at(-1),s,today,r,sessions,program);
     const item=s.items.some(x=>q.toLowerCase().includes(x.name.toLowerCase()));
-    if(!ai || (!regimen&&(item||/\b(medications?|medicines?|meds|supplements?|prescriptions?)\b/i.test(q)))
-      || caution(q) || (!record && /\b(dna|genes?|reports?|results?|findings?)\b/i.test(q))) {
+    if(!ai || (!regimen&&item)
+      || caution(q,regimen)) {
       add(local,false);return;
     }
     const control=new AbortController();
@@ -107,7 +108,7 @@ export default function RoutineChat(props:Props) {
     <details ref={sharing} open className="rw-sharing">
       <summary>{ai?"AI coach · "+(context?"Training and recovery":record?"Messages":"Messages only")+(record?" · 1 report":""):"On device · Chat settings"}</summary>
     <label className="rw-check"><input type="checkbox" checked={ai} onChange={e=>{cancel();enable(e.target.checked);include(false);choose("");attach(false);}}/>Use conversational AI for this session</label>
-    <p className="rw-fine">AI sends your messages and up to five recent AI exchanges to Google or OpenRouter. With AI off, questions stay on this device. Up to 24 exchanges stay on this device for your account until cleared. Only same-day AI messages with matching sharing settings are sent again.</p>
+    <p className="rw-fine">AI sends your messages and up to five recent AI exchanges to Google or OpenRouter. With AI off, questions stay on this device. Up to 24 exchanges stay on this device for your account until cleared. Symptom alerts stay out of saved history. Only same-day AI messages with matching sharing settings are sent again.</p>
     {ai&&<>
       <label className="rw-check"><input type="checkbox" checked={context} onChange={e=>{cancel();include(e.target.checked);}}/>Include my training week and recovery readings</label>
       <label className="rw-check"><input type="checkbox" checked={regimen} onChange={e=>{cancel();attach(e.target.checked);}}/>Share active and planned medicine and supplement names, status and check-offs</label>
@@ -116,7 +117,7 @@ export default function RoutineChat(props:Props) {
       <details><summary>{record?"Attached · "+record.title:"Include one report (optional)"}</summary>
         <p>Only attach a finding if you want the provider to see it. Disputed reports cannot be shared. Medication sharing is separate.</p>
         <label>Finding<select value={selected} onChange={e=>{cancel();choose(e.target.value);}}>
-          <option value="">None</option>{s.records.map((x,i)=>x.status!=="disputed"&&<option value={i} key={i}>{x.title} · {x.date}</option>)}</select></label>
+          <option value="">None</option>{eligible.map((x,i)=><option value={JSON.stringify(x)} key={i}>{x.title} · {x.date}</option>)}</select></label>
         {record&&<p>{record.status} · {record.finding}</p>}
       </details>
       <p className="rw-fine">Some questions get an on-device reply even with AI on. The coach can’t diagnose conditions or change medicines.</p>
@@ -128,7 +129,7 @@ export default function RoutineChat(props:Props) {
     </div>
     {error&&<p role="status">{error}</p>}
     {hold&&<div role="status"><p>Training suggestions are paused here and in Train for today on this device. A pause is separate from your saved plan.</p>
-      <button className="rw-text" onClick={()=>{if(confirm("Remove today’s pause on this device? This is not medical clearance. Do not train with symptoms.")){clear();pauseTraining(h,null);}}}>Remove today’s pause</button></div>}
+      <button className="rw-text" onClick={()=>{if(confirm("Remove today’s pause on this device? This is not medical clearance. Do not train with symptoms.")){cancel();pauseTraining(h,null);}}}>Remove today’s pause</button></div>}
     {active&&!hold&&<div className="rw-note">
       <b>{mode==="usual"?"Adjust today’s session":"Today · "+options[mode]}</b>
       {mode!=="usual"&&<p><button className="rw-text" onClick={async()=>{if(await save(adjustment(s,today,"usual"))) show(null);}}>Undo today’s change</button></p>}

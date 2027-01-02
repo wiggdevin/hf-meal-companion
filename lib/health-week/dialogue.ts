@@ -28,7 +28,11 @@ export function symptomStop(q: string) {
   return null;
 }
 
-export function caution(q: string) {
+export function caution(q: string, inventory=false) {
+  // Generic list lookups with permission are conversational. Keep dose, symptom
+  // and interaction checks on both sides of the network boundary.
+  if(inventory && !symptomStop(q) && !safetyReply(q) &&
+    !onboardingSafetyCheck(q.replace(/\b(medicines?|meds|medications?|supplements?)\b/gi,"list")).blocked)return null;
   return symptomStop(q) ?? safetyReply(q) ?? (onboardingSafetyCheck(q).blocked
     ? "Please check with your clinician or pharmacist about medicines, symptoms or medical restrictions." : null);
 }

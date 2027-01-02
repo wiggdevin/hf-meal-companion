@@ -38,5 +38,6 @@
   "build_shopping_list",
   "change_kitchen",
   "set_day_type",
-  "remove_logged_food"
+  "remove_logged_food",
+  "routine_change"
 ]
