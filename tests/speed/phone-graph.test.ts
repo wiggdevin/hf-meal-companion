@@ -62,13 +62,13 @@ describe("the files that the phone loads", () => {
     for (const [file, guard] of Object.entries(guards)) expect(read(file), file).toContain(guard);
   });
 
-  it("has the cards of the coach's actions, and not the check of what the model wrote", () => {
-    expect(loads).toContain("lib/coach/actions/index.ts");
-    expect(["lib/coach/actions/schemas.ts", "lib/coach/prompt.ts", "lib/ai/json-schema.ts"].filter((f) => loads.has(f))).toEqual([]);
-    // The registry hands the schemas on by name. The one file of the phone that uses them does it in toMessageView, which only the server calls.
+  it("has the cards of the coach's actions, and not the full registry or model schemas", () => {
+    expect(loads).toContain("lib/coach/actions/cards.ts");
+    expect(["lib/coach/actions/index.ts", "lib/coach/actions/schemas.ts", "lib/coach/prompt.ts", "lib/ai/json-schema.ts"].filter((f) => loads.has(f))).toEqual([]);
+    // Only the server checks actions against the full registry schemas; the phone loads cards.ts alone.
     const takes = (name: RegExp) => [...loads].filter((f) => name.test(read(f))).sort();
-    expect(takes(/import \{[^}]*(Schema\b|SchemaFor\b)[^}]*\} from "@\/lib\/coach\/actions"/)).toEqual(["lib/coach/message-view.ts"]);
-    expect(takes(/\btoMessageView\b/)).toEqual(["lib/coach/message-view.ts"]);
+    expect(takes(/import \{[^}]*(Schema\b|SchemaFor\b)[^}]*\} from "@\/lib\/coach\/actions"/)).toEqual([]);
+    expect(takes(/\btoMessageView\b/)).toEqual([]);
     const { strict, wireFor } = buildActionSchemas();
     for (const schema of [strict, wireFor()]) expect(() => schema.safeParse()).toThrow("not in the browser build (lib/coach/actions/schemas-in-browser.ts)");
   });
