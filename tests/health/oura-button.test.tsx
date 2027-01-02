@@ -33,7 +33,13 @@ describe("the Oura button on the health sheet", () => {
   it("is offered when the server can start Oura", () => {
     sheet({ enabled: true, ouraConfigured: true });
     expect(button("Connect Oura")).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: /blood oxygen/i }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("checkbox", { name: /workout summaries/i }) as HTMLInputElement).checked).toBe(false);
     expect(screen.getByText("Connect Apple Health or Oura.")).toBeTruthy();
+  });
+  it("can sync on demand when configured and connected", () => {
+    sheet({ enabled: true, ouraConfigured: true }, [OURA]);
+    expect(button("Sync Oura now")).toBeTruthy();
   });
   it("keeps Disconnect for a connected source when the client id is gone", () => {
     sheet({ enabled: true, ouraConfigured: false }, [OURA]);

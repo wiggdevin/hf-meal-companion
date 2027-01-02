@@ -34,7 +34,7 @@ describe("Oura server", () => {
   it("builds authorize URL without secret and handles completeOura connect/reconnect/errors", async () => {
     const u = new URL(ouraAuthorizeUrl("abc"));
     expect([u.origin + u.pathname, ...["client_id", "response_type", "scope", "state"].map((k) => u.searchParams.get(k)),
-      u.search.includes("secret")]).toEqual(["https://cloud.ouraring.com/oauth/authorize", "cid", "code", "daily personal", "abc", false]);
+      u.search.includes("secret")]).toEqual(["https://cloud.ouraring.com/oauth/authorize", "cid", "code", "daily", "abc", false]);
     const first = connectDb({ user_id: "user-1" }), fetchFn = vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => tokenRes());
     expect(await completeOura(first.admin, { state: "good", code: "c", userId: "user-1" }, { fetchFn })).toEqual({ sourceId: "src-new" });
     const stored = first.insertRow.mock.calls[0][0] as { oauth: string };
@@ -56,6 +56,24 @@ describe("Oura server", () => {
     const failFetch = vi.fn(async () => new Response("nope", { status: 400 }));
     await expect(completeOura(connectDb({ user_id: "user-1" }).admin, { state: "good", code: "c", userId: "user-1" }, { fetchFn: failFetch }))
       .rejects.toMatchObject({ status: 502, code: "exchange_failed" });
+  });
+
+  it("requires both consent and an explicit grant, preserves it on refresh, and honors reductions", async () => {
+    const issue = (scope?: string) => async () => jsonRes({ access_token: "at", refresh_token: "rt", scope });
+    const connect = async (state: string, scope?: string, redirectScope?: string) => {
+      const db = connectDb({ user_id: "user-1" });
+      await completeOura(db.admin, { state, code: "c", userId: "user-1", redirectScope }, { fetchFn: issue(scope) });
+      return (db.insertRow.mock.calls[0][0] as { oauth: string }).oauth;
+    };
+    expect(openOauth(await connect("good.path", "daily spo2")).scope).toBe("daily");
+    expect(openOauth(await connect("good.path.spo2")).scope).toBe("daily");
+    expect(openOauth(await connect("good.path.spo2", undefined, "daily spo2")).scope).toBe("daily spo2");
+    expect(openOauth(await connect("good.path.spo2", "daily", "daily spo2")).scope).toBe("daily");
+    const stored = tokenStore(await connect("good.path.spo2", "daily spo2"));
+    for (const [scope, expected] of [[undefined, "daily spo2"], ["daily", "daily"], ["daily spo2", "daily"]]) {
+      await accessTokenFor(stored.admin, row(stored.state.oauth!), { force: true, fetchFn: issue(scope) });
+      expect(openOauth(stored.state.oauth!).scope).toBe(expected);
+    }
   });
 
   it("rotates tokens via CAS, pulls two days in account zone, deduplicates 401 refreshes, and retries writes", async () => {

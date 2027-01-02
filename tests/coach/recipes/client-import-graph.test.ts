@@ -25,7 +25,7 @@ function moduleSpecifiers(file: string, source: string): string[] {
   return specs;
 }
 
-function graphFrom(...entries: string[]): { seen: Set<string>; offenders: string[] } {
+function graphFrom(entries: readonly string[]): { seen: Set<string>; offenders: string[] } {
   const [seen, offenders] = [new Set<string>(), [] as string[]];
   for (const queue = [...entries]; queue.length > 0;) {
     const file = queue.pop()!;
@@ -52,12 +52,13 @@ describe("coach client import boundaries", () => {
   it("keeps every use-client coach module out of server recipe evidence and the questions for the model", () => {
     const entries = clientModules(path.join(ROOT, "lib/coach"));
     expect(entries).toContain("lib/coach/apply-entries.ts");
-    expect(graphFrom("lib/coach/apply-client.ts").seen.size).toBeGreaterThan(10);
-    expect(entries.flatMap((entry) => graphFrom(entry).offenders)).toEqual([]);
+    expect(graphFrom(["lib/coach/apply-client.ts"]).seen.size).toBeGreaterThan(10);
+    // Every forbidden edge is a property of its importing file, independent of the entry point.
+    expect(graphFrom(entries).offenders).toEqual([]);
   }, 20_000);
 
   it("gives the phone the cards of the coach's changes, and not their forms, checks and claims", () => {
-    const { seen } = graphFrom(...["app", "components", "lib"].flatMap((dir) => clientModules(path.join(ROOT, dir))));
+    const { seen } = graphFrom(["app", "components", "lib"].flatMap((dir) => clientModules(path.join(ROOT, dir))));
     expect([...seen].filter((file) => file.startsWith("lib/coach/actions/")).map((file) => path.basename(file, ".ts")).sort())
       .toEqual(["apply", "cards", "confirm", "copy", "fields", "shared"]);
   }, 60_000);

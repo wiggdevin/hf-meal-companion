@@ -1,7 +1,7 @@
 // What the card of each change says. The phone loads this file, and never the registry: that holds the forms for the model, the checks and the claims, which only the server needs.
 import type { CoachAction, RegisteredTypes } from "@/lib/coach/actions";
 import { countMeals, dayLabel, direction, displayName, itemLine, slotName, weekdayName } from "@/lib/coach/actions/copy";
-import { isoDays } from "@/lib/coach/actions/shared";
+import { describeRoutineChange, isoDays } from "@/lib/coach/actions/shared";
 import type { CardLine, CardPart } from "@/lib/coach/actions/spec";
 import type { WorkoutModality } from "@/lib/health/contract";
 import { MODALITY_LABELS, workoutMinutes } from "@/lib/health/workouts";
@@ -183,6 +183,7 @@ export const CARDS: Cards = {
   },
   set_day_type: { title: (a) => `Set ${dayType(a)}`, pending: (a) => `Setting ${dayType(a)}` },
   remove_logged_food: { title: (a) => `Took ${takenOut(a)}`, pending: (a) => `Taking ${takenOut(a)}`, lines: (a) => a.foods.length === 1 ? [] : plain(a.foods.map((food) => displayName(food.name))) },
+  routine_change: { title: describeRoutineChange, pending: describeRoutineChange },
   change_runs: { title: (a) => runsTitle(a, false), pending: (a) => runsTitle(a, true), lines: (a) => plain(runsLines(a)) },
 };
 /** A saved answer can name a kind that this version does not have. */

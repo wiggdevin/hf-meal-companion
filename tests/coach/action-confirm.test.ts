@@ -134,7 +134,7 @@ describe("applyCoachAction confirmation gate", () => {
       mocks.apply.mockClear();
       const action = { ...food, kind, actionId: `plain-${kind}`, date: "2026-12-08", slot: "meal-1",
         flagged: [], item: food, items: [food], names: ["oat milk"], meals: [{ date: "2026-12-08", slot: "meal-1", title: "Peanuts", items: [food] }] } as unknown as CoachAction;
-      const asks = kind === "remove_from_avoid" || kind === "set_targets" || kind === "plan_meals";
+      const asks = kind === "routine_change" || kind === "remove_from_avoid" || kind === "set_targets" || kind === "plan_meals";
       expect(needsConfirmation(action)).toBe(asks);
       expect(await applyCoachAction(action, { ...opts, ...(asks ? { confirmed: true } : {}) })).toMatchObject({ status: "applied" });
       expect(mocks.apply).toHaveBeenCalledTimes(1);

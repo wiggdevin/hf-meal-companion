@@ -27,6 +27,7 @@ import { removeLoggedFood } from "@/lib/coach/actions/remove-logged-food";
 import { saveRecipe } from "@/lib/coach/actions/save-recipe";
 import { deleteReminder } from "@/lib/coach/actions/delete-reminder";
 import { setMealCount } from "@/lib/coach/actions/set-meal-count";
+import { routineChange } from "./routine-change";
 import { setDayType } from "@/lib/coach/actions/set-day-type";
 import { setMealTimes } from "@/lib/coach/actions/set-meal-times";
 import { setReminder } from "@/lib/coach/actions/set-reminder";
@@ -50,7 +51,7 @@ export const ACTION_SPECS = [
   noteMeal,
   changeShoppingList,
   buildShoppingList, changeKitchen,
-  setDayType, removeLoggedFood, changeRuns,
+  setDayType, removeLoggedFood, routineChange, changeRuns,
 ] as const;
 
 export type RegisteredTypes = TypesOf<(typeof ACTION_SPECS)[number]>;

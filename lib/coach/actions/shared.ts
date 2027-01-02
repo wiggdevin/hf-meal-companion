@@ -24,3 +24,32 @@ export const isoDays = (days: readonly number[] | undefined): number[] | null =>
 /** The clock that it goes by. One whose time and days stay keeps the clock that it was set on, also when they are somewhere else now. */
 export const zoneOf = ({ time, date, weekdays }: When, was: Omit<ReminderCopy, "id" | "text"> | undefined, here: string): string =>
   (was && was.time === time && was.date === (date ?? null) && String(was.days) === String(isoDays(weekdays)?.sort() ?? null) ? was.zone : here);
+
+export const ROUTINE_PERIODS = {
+  away: "Travel · light sessions, replace loaded lifts with bodyweight squats, bridges and push-ups",
+  light: "Light training · no increases",
+  break: "Rest · use rest-day meal guidance",
+} as const;
+export const periodStep = (step: string): step is keyof typeof ROUTINE_PERIODS => Object.hasOwn(ROUTINE_PERIODS, step);
+export const isSupplementStep = (s: string): boolean =>
+  ["taken", "untaken", "active", "stopped", "planned", "pickup", "remove_pickup"].includes(s);
+const ROUTINE_WORDS: Record<string, string> = {
+  taken: "Mark taken", untaken: "Clear check-off", active: "Record as active", stopped: "Record as stopped",
+  planned: "Record as planned", pickup: "Add to private pickups", remove_pickup: "Remove from private pickups",
+  easy: "Take it easy", short: "Shorten workout", rest: "Rest and use rest-day meals", usual: "Clear workout adjustment",
+};
+export function describeRoutineChange(a: {
+  date: string; step: string; name?: string; title?: string; through?: string;
+  firstCount?: number; secondCount?: number; keepMeals?: true;
+}): string {
+  const d = `${a.date} · `;
+  if (periodStep(a.step)) return `${d}${ROUTINE_PERIODS[a.step]} through ${a.through}. Your regular plan resumes after that.`;
+  switch (a.step) {
+    case "target": return `${d}${a.name} · ${[a.firstCount && `${a.firstCount} sets`, a.secondCount && `${a.secondCount} reps`].filter(Boolean).join(", ")}`;
+    case "duration": return `${d}Shorten workout to ${a.firstCount} min`;
+    case "swap": return `${d}Replace ${a.name} with ${a.title}`;
+    case "move": return `${d}Move workout to ${a.through}${a.keepMeals ? " (keep current meal days)" : " and match both meal days"}`;
+    case "rest": return `${d}${a.keepMeals ? "Rest workout only (keep current meals)" : ROUTINE_WORDS.rest}`;
+    default: return `${d}${ROUTINE_WORDS[a.step] ?? a.step}${isSupplementStep(a.step) ? ` · ${a.name}` : ""}`;
+  }
+}
