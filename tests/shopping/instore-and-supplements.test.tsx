@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   loadStores: vi.fn(),
   listPeriods: vi.fn(),
   getPeriod: vi.fn(),
+  previewRecipePlan: vi.fn(),
+  acceptRecipePlan: vi.fn(),
+  loadAcceptedRecipeSelections: vi.fn(),
 }));
 
 vi.mock("@/lib/shopping/stores-client", () => ({
@@ -22,6 +25,13 @@ vi.mock("@/lib/shopping/stores-client", () => ({
 vi.mock("@/lib/shopping-client", () => ({
   listShoppingPeriods: (...a: unknown[]) => mocks.listPeriods(...a),
   getShoppingPeriod: (...a: unknown[]) => mocks.getPeriod(...a),
+}));
+vi.mock("@/lib/recipe-plan-client", () => ({
+  previewRecipePlan: (...a: unknown[]) => mocks.previewRecipePlan(...a),
+  acceptRecipePlan: (...a: unknown[]) => mocks.acceptRecipePlan(...a),
+}));
+vi.mock("@/lib/recipes/accepted-client", () => ({
+  loadAcceptedRecipeSelections: (...a: unknown[]) => mocks.loadAcceptedRecipeSelections(...a),
 }));
 
 afterEach(() => {
@@ -171,5 +181,127 @@ describe("SimpleRecipeIdeas one-tap checklist handoff", () => {
     fireEvent.click(addBtn);
     await waitFor(() => expect(onAddItems).toHaveBeenCalledWith(["Chicken breast"]));
     expect(onItemsAdded).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a plannable catalog recipe replace a meal slot directly from Shop, shows cost, and emits recipe-plan-accepted", async () => {
+    const h = bindAccount("acct-ideas-replace");
+    markAccountReady(h);
+    mocks.loadAcceptedRecipeSelections.mockResolvedValue([]);
+    mocks.previewRecipePlan.mockResolvedValue({
+      previewId: "prev-1",
+      servingFraction: 1,
+      exactFitAvailable: true,
+      approximateFitAvailable: true,
+      recipe: { revisionId: "rev-fit-1" },
+    });
+    mocks.acceptRecipePlan.mockResolvedValue({ id: "sel-1", ruleMark: null });
+
+    const plannedEvents: Event[] = [];
+    const onEvent = (e: Event) => plannedEvents.push(e);
+    window.addEventListener("recipe-plan-accepted", onEvent);
+    const onMealPlanned = vi.fn();
+
+    const macros = {
+      kcal: { status: "known", value: 480 },
+      protein: { status: "known", value: 42 },
+      carbs: { status: "known", value: 45 },
+      fat: { status: "known", value: 12 },
+    };
+
+    try {
+      render(
+        <SimpleRecipeIdeas
+          account={h}
+          today="2027-02-05"
+          listed={[]}
+          onAddItems={vi.fn(async () => {})}
+          onMealPlanned={onMealPlanned}
+          search={async () => ({
+            recipes: [{
+              sourceKind: "shared",
+              recipeId: "r-fit",
+              revisionId: "rev-fit-1",
+              publicationState: "published",
+              withdrawalReason: null,
+              name: "Turkey Quinoa Bowl",
+              cuisine: null,
+              dishTags: [],
+              activeMinutes: 10,
+              totalMinutes: 15,
+              effort: "minimal",
+              servings: 1,
+              yieldGrams: 350,
+              yieldStatus: "known",
+              minServingFraction: 0.5,
+              maxServingFraction: 2,
+              steps: [{ seq: 1, text: "Cook turkey and serve over quinoa." }],
+              nutritionPerServing: macros,
+              cost: { status: "priced", currency: "USD", perServing: 4.2, wholePackages: 8.4, pricedIngredients: 2, requiredIngredients: 2 },
+              source: { author: "Test", sourceUrl: null, rightsKind: "original", rightsRecord: "t", sourceRevision: "1", kitchenTested: true },
+              eligibility: { status: "eligible", reasons: [] },
+              ruleMark: null,
+              ruleMarkRulesKey: phoneRulesKey(),
+              ingredients: [
+                { seq: 1, name: "Turkey breast", foodRefId: null, catalogFoodRevisionId: null, quantity: 1, unit: "cup", grams: 180, state: "as_purchased", required: true, purchaseGrams: 180, purchaseConversionStatus: "known", nutrition: macros, allergenEvidence: {} },
+                { seq: 2, name: "Quinoa", foodRefId: null, catalogFoodRevisionId: null, quantity: 1, unit: "cup", grams: 170, state: "as_purchased", required: true, purchaseGrams: 170, purchaseConversionStatus: "known", nutrition: macros, allergenEvidence: {} },
+              ],
+            }],
+          } as never)}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /Simple recipe ideas/i }));
+      await screen.findByText("Turkey Quinoa Bowl");
+      expect(screen.getByTestId("recipe-cost").textContent).toMatch(/\$4\.20/);
+
+      const putBtn = screen.getByRole("button", { name: "Put Turkey Quinoa Bowl in a meal" });
+      fireEvent.click(putBtn);
+
+      const confirmBtn = await screen.findByRole("button", { name: /^Put in .+,/ });
+      await waitFor(() => expect((confirmBtn as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(confirmBtn);
+
+      await waitFor(() => expect(mocks.previewRecipePlan).toHaveBeenCalledWith("r-fit", "2027-02-05", expect.any(String)));
+      await waitFor(() => expect(mocks.acceptRecipePlan).toHaveBeenCalledWith("r-fit", "prev-1", expect.any(String), false));
+      expect(onMealPlanned).toHaveBeenCalledWith("Turkey Quinoa Bowl");
+      expect(plannedEvents.length).toBeGreaterThanOrEqual(1);
+
+      // Closing via Done restores keyboard focus to the trigger button instead of dropping to body.
+      fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+      await waitFor(() => expect(document.activeElement).toBe(putBtn));
+    } finally {
+      window.removeEventListener("recipe-plan-accepted", onEvent);
+    }
+  });
+
+  it("handles priced recipes with missing nutrition safely without exposing Put in a meal", async () => {
+    const h = bindAccount("acct-ideas-partial");
+    markAccountReady(h);
+    render(
+      <SimpleRecipeIdeas
+        account={h}
+        today="2027-02-05"
+        listed={[]}
+        onAddItems={vi.fn(async () => {})}
+        search={async () => ({
+          recipes: [{
+            recipeId: "r-partial",
+            revisionId: "rev-p1",
+            name: "Simple Broth",
+            totalMinutes: 10,
+            publicationState: "published",
+            eligibility: { status: "eligible", reasons: [] },
+            ruleMark: null,
+            ruleMarkRulesKey: phoneRulesKey(),
+            cost: { status: "priced", currency: "USD", perServing: 2.5, wholePackages: null, pricedIngredients: 1, requiredIngredients: 1 },
+            ingredients: [{ seq: 1, name: "Vegetable broth" }],
+          }],
+        } as never)}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Simple recipe ideas/i }));
+    await screen.findByText("Simple Broth");
+    expect(screen.getByTestId("recipe-cost").textContent).toMatch(/\$2\.50/);
+    expect(screen.queryByRole("button", { name: /Put Simple Broth in a meal/i })).toBeNull();
   });
 });

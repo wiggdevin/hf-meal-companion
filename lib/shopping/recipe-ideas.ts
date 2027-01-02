@@ -15,6 +15,8 @@ export type SimpleRecipeIdea = {
   ingredients: string[];
   /** Ingredients not already on the active shopping list. */
   missing: string[];
+  /** Full catalog recipe when this idea came from the recipe catalog (enables direct meal-slot replacement). */
+  recipe?: RecipeCandidate;
 };
 
 function dedupeSafe(names: readonly string[], avoids: LocalAvoids, listed: readonly string[]): {
@@ -57,7 +59,7 @@ export function simpleCatalogIdeas(
     if (avoidedLine(recipe.ingredients, avoids) !== undefined) continue;
     const { ingredients, missing } = dedupeSafe(catalogIngredients(recipe.ingredients), avoids, listed);
     if (!ingredients.length) continue;
-    out.push({ id: recipe.recipeId, name: recipe.name, minutes: recipe.totalMinutes, ingredients, missing });
+    out.push({ id: recipe.recipeId, name: recipe.name, minutes: recipe.totalMinutes, ingredients, missing, recipe });
   }
   return out;
 }

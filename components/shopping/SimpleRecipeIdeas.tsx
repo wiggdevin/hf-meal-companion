@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { canFit } from "@/components/RecipeResultCard";
+import { PutInMealPicker } from "@/components/recipes-hub/PutInMeal";
+import RecipeCostLine from "@/components/recipes-hub/RecipeCostLine";
 import { errMsg } from "@/components/shopping/shared";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
@@ -25,6 +28,8 @@ export type SimpleRecipeIdeasProps = {
   onAddItems: (names: string[]) => Promise<void>;
   /** Called right after ingredients are added so /shop can focus the actionable checklist in one tap. */
   onItemsAdded?: () => void;
+  /** Called when a catalog recipe idea is placed into a meal slot (replacing that meal and triggering week-list sync). */
+  onMealPlanned?: (recipeName: string) => void;
   /** Cleared planned meal parts already read for this account, used only when catalog returns no quick matches. */
   fallbackParts?: readonly PlannedPart[];
   /** Optional reader override for tests. */
@@ -33,15 +38,31 @@ export type SimpleRecipeIdeasProps = {
 
 const CATALOG_FETCH_LIMIT = 12;
 
+function canPlanIdea(recipe: RecipeCandidate | undefined): recipe is RecipeCandidate {
+  return Boolean(
+    recipe
+      && Array.isArray(recipe.steps)
+      && Array.isArray(recipe.ingredients)
+      && recipe.source
+      && recipe.nutritionPerServing
+      && recipe.ingredients.every((i) => Boolean(i.nutrition))
+      && canFit(recipe),
+  );
+}
+
 function IdeasBody({
-  account, today, listed, onAddItems, onItemsAdded, fallbackParts = [], search = searchCatalogRecipes,
+  account, today, listed, onAddItems, onItemsAdded, onMealPlanned, fallbackParts = [], search = searchCatalogRecipes,
 }: SimpleRecipeIdeasProps) {
   useRecipeRuleInputs();
   const [recipes, setRecipes] = useState<RecipeCandidate[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [planning, setPlanning] = useState<{ id: string; rulesKey: string; recipes: RecipeCandidate[] | null } | null>(null);
   const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
+  const triggersRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const restoreFocusId = useRef<string | null>(null);
   const { reader, stale } = useRecipeReader<RecipeSearchResponse>({
     apply: (res) => { setRecipes(res.recipes); setFailed(false); },
     judged: (res) => recipesJudgedNow(res.recipes),
@@ -67,6 +88,17 @@ function IdeasBody({
   }, [load, reader]);
 
   const phoneKey = phoneRulesKey();
+  const activePlanId = !stale && planning && planning.rulesKey === phoneKey && planning.recipes === recipes ? planning.id : null;
+  useEffect(() => {
+    if (activePlanId) {
+      pickerRef.current?.querySelector<HTMLElement>("section")?.focus({ preventScroll: true });
+    } else if (restoreFocusId.current) {
+      const id = restoreFocusId.current;
+      restoreFocusId.current = null;
+      triggersRef.current.get(id)?.focus({ preventScroll: true });
+    }
+  }, [activePlanId]);
+
   const avoids = phoneAvoids();
   const catalogIdeas = recipes
     ? simpleCatalogIdeas(
@@ -126,6 +158,8 @@ function IdeasBody({
           const allListed = idea.missing.length === 0;
           const added = addedIds.has(idea.id);
           const status = busyId === idea.id ? "pending" : added ? "success" : "idle";
+          const plannable = !stale && canPlanIdea(idea.recipe);
+          const picking = plannable && activePlanId === idea.id;
           const buttonLabel = allListed
             ? "All on your list"
             : idea.missing.length === idea.ingredients.length
@@ -138,7 +172,15 @@ function IdeasBody({
                 {idea.minutes !== null && <Tag size="sm">{idea.minutes} min</Tag>}
               </div>
               <p className="m-0 text-caption text-muted">{idea.ingredients.join(", ")}</p>
-              <div className="flex items-center">
+              {idea.recipe?.cost && (
+                <p className="m-0 text-tiny">
+                  <RecipeCostLine
+                    cost={idea.recipe.cost}
+                    protein={idea.recipe.nutritionPerServing?.protein?.value ?? null}
+                  />
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
                   variant={allListed ? "tertiary" : "secondary"}
@@ -150,7 +192,42 @@ function IdeasBody({
                 >
                   {buttonLabel}
                 </Button>
+                {plannable && (
+                  <Button
+                    ref={(el) => {
+                      if (el) triggersRef.current.set(idea.id, el);
+                      else triggersRef.current.delete(idea.id);
+                    }}
+                    size="sm"
+                    variant="tertiary"
+                    aria-expanded={picking}
+                    aria-label={`Put ${idea.name} in a meal`}
+                    disabled={busyId !== null}
+                    onClick={() => setPlanning((cur) => {
+                      if (cur?.id === idea.id && cur.rulesKey === phoneKey && cur.recipes === recipes) {
+                        restoreFocusId.current = idea.id;
+                        return null;
+                      }
+                      return { id: idea.id, rulesKey: phoneKey, recipes };
+                    })}
+                  >
+                    {picking ? "Hide meal picker" : "Put in a meal"}
+                  </Button>
+                )}
               </div>
+              {picking && idea.recipe && (
+                <div ref={pickerRef} className="min-w-0">
+                  <PutInMealPicker
+                    recipe={idea.recipe}
+                    initialDate={today}
+                    onClose={() => {
+                      restoreFocusId.current = idea.id;
+                      setPlanning(null);
+                    }}
+                    onPlanned={() => onMealPlanned?.(idea.name)}
+                  />
+                </div>
+              )}
             </li>
           );
         })}
