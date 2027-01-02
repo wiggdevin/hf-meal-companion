@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { blockAfter, readText } from "./_helpers";
 import {
-  allowedPairs, contrast, forbiddenPairs, glyphPairs, hexToRgb, markdownTable, MIN, noticePairs,
+  allowedPairs, contrast, forbiddenPairs, glyphPairs, hexToRgb, MIN, noticePairs,
   resetValues, ROLES, SECTIONS, SURFACES, tagPairs,
 } from "./contrast-table";
 
@@ -55,9 +55,5 @@ describe("the contrast table", () => {
   });
   it(".matte-reset and .notice map every text role back to its ink value", () => {
     for (const [role, light, reset] of resetValues()) expect(reset, role).toBe(light);
-  });
-  it("DESIGN.md §Contrast embeds the current table", () => {
-    const embedded = /<!-- contrast-table:start -->\n([\s\S]*?)\n<!-- contrast-table:end -->/.exec(readText("DESIGN.md"))?.[1];
-    expect(embedded, "regenerate with: npx tsx tests/design/print-contrast-table.ts").toBe(markdownTable());
   });
 });

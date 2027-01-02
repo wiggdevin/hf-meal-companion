@@ -127,7 +127,7 @@ scripts/test-stack.sh stop         # tear down only this stack
 ## Docs
 
 - [`AGENTS.md`](AGENTS.md) — rules for every agent and contributor; start here.
-- [`DESIGN.md`](DESIGN.md) — visual, typography and motion contract.
+- [`docs/ux/north-star.md`](docs/ux/north-star.md) — what good design means here.
 - [`docs/code-map.md`](docs/code-map.md) — where each module lives, with migration deploy order.
 - [`docs/phase-status.md`](docs/phase-status.md) — what each phase shipped.
 - [`docs/evals/capture-evaluation.md`](docs/evals/capture-evaluation.md) — capture evaluator commands, denominators, route provenance and smoke-set limits.

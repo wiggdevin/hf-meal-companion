@@ -201,19 +201,3 @@ export function forbiddenPairs(): Pair[] {
   ];
   return rows.map(([role, surface, use, color, shades, why]) => ({ role, surface, use, ratio: worst(color, shades), allowed: false, why }));
 }
-
-/** The table DESIGN.md §Contrast embeds: one row per role, its worst allowed surface. */
-export function markdownTable(): string {
-  const rows = new Map<string, Pair>();
-  for (const pair of [...allowedPairs(), ...glyphPairs(), ...noticePairs(), ...tagPairs()]) {
-    const cur = rows.get(pair.role);
-    if (!cur || pair.ratio < cur.ratio) rows.set(pair.role, pair);
-  }
-  const fmt = (n: number) => `${n.toFixed(2)}:1`;
-  return [
-    "| Role | Use | Worst allowed surface | Contrast |", "|---|---|---|---|",
-    ...[...rows.values()].map((p) => `| ${p.role} | ${p.use} (≥ ${MIN[p.use]}) | ${p.surface} | ${fmt(p.ratio)} |`), "",
-    "| Forbidden pair | On | Contrast | Instead |", "|---|---|---|---|",
-    ...forbiddenPairs().map((p) => `| ${p.role} | ${p.surface} | ${fmt(p.ratio)} | ${p.why} |`),
-  ].join("\n");
-}

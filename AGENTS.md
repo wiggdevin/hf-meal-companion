@@ -95,7 +95,7 @@ Read the rows for the area you touch before you change it. Entry points:
 - `lib/policy/*` — food rules and allergy verdicts; `lib/server/candidate-foods.ts` — admission.
 - `lib/sync/*`, `app/api/sync/*` — op-log sync; `lib/store.ts` — the phone projection.
 - `lib/coach/*`, `lib/server/coach-turn/*` — the coach; `lib/ai/call.ts` — every model call.
-- `components/today/*`, `components/dock/*`, `components/jados/*`, `components/ui/*` — Today, the JADOS 4-destination shell (`/`, `/shop`, `/train`, `/community`) and shared UI; `DESIGN.md` — the design contract.
+- `components/today/*`, `components/dock/*`, `components/jados/*`, `components/ui/*` — Today, the JADOS 4-destination shell (`/`, `/shop`, `/train`, `/community`) and shared UI; `docs/ux/north-star.md` — the design contract.
 - `app/train/*`, `components/training/*`, `lib/training/*` — Training sessions, routines, rides, plans, private GPS tracks, activity shares and Nutrition Review; `apple/MealCompanion/` & `apple/CraftRoutes/` — native Swift apps.
 - `supabase/migrations/` — schema; many migrations must reach production before or after their code (the map says which).
 
@@ -228,37 +228,14 @@ Rows for sign-in, sync, MCP, coach threads, export and backup are in `docs/code-
 Runtime env: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Optional Jev env: `TYPESAFE_API_KEY` (server-only; ZS Vault `typesafe_api_key`). Integration-test env: `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, `SUPABASE_TEST_SERVICE_ROLE_KEY`, `SUPABASE_TEST_DB_URL`, `SUPABASE_TEST_USER_ID` — see `.env.example`. A missing key or any Jev timeout, provider error or malformed answer falls through to the non-Jev path.
 
 ## Design contract
-**Harvest (2026-10-01, branch `feat/nutrition-look`, from the owner's Premium Meal Card reference) — `DESIGN.md` at the
-repo root is the contract; `app/design-tokens.css` is its export (regenerate with Google Design MD CLI version 0.3.0;
-never hand-edit).**
-An oat stone ground with a 3 % matte grain (`.harvest-ground`, pure CSS); ivory cards with a soft warm drop; one olive
-primary `#4F5343` with cream `#E2DCD0` content and the reference's inset bevel (buttons are pills); beige trays; ivory
-sheets over a charcoal scrim. Matte charcoal `#1D1D1C` is reserved for the meal card and the dock: the global `.matte`
-class remaps the text roles to cream inside them and `.matte-reset` maps them back (the beige tray). The meal card shows
-the food photo in true colour with a sweeping 72 px curve, a cream Fraunces title and the calorie figure in the display numeral (`numeral text-numeral-md`), the diamond
-ornament, the olive spec panel (Protein / Carbs / Fat) and a beige tray curved at its upper left. Type is Fraunces
-over Plus Jakarta Sans, self-hosted through `next/font` in `app/layout.tsx`. **Bold & modern (2026-10-19):** deeper grounds (`lib/design/grounds.ts`), display numerals `text-numeral-xl|lg|md` (with `.numeral`: tabular), the `ink` CardFrame tone for hero cards and the contrast step (a card inside a card steps one shade, never repeats its parent). Muted harvest macros: persimmon, plum, sage,
-Dijon, slate. Yellow, orange and red each have a base, an ink and a wash token (DESIGN.md §Colors).
-4 px rhythm; ≥ 44 px targets.
-**Liquid motion (2026-10-01):** nothing appears or vanishes in a cut. Four springs (smooth, snappy, bouncy, gentle) live in
-`lib/design/motion.ts` with CSS `linear()` twins (`--ease-spring-*`, `--dur-spring-*`) in `app/globals.css`; use them, never
-a new duration. Grow a container with `components/ui/AutoHeight.tsx` (springs sudden changes, follows gradual ones),
-open anything that expands with `components/ui/Disclosure.tsx` (`Disclosure`, or `DisclosurePanel` under your own toggle), and hide content that is animating out from assistive tech with
-`useIsPresent`. Today's top card is one Day card (`components/today/DayCard.tsx`): Calendar and Overview faces in
-one container; the meal card opens as a container transform (`components/ui/MealPhoto.tsx` keeps the photo unstretched).
-Rulings: `docs/decisions/2026-10-01-liquid-day-card-rulings.md`.
-The selected meal and snack cards use local illustrative food photos only when their
-current ingredient names support the subject; `lib/today/meal-art.ts` owns the choice, and
-`docs/design/meal-card-image-sources.md` records the assets. Unknown dishes get the app-owned olive art.
-**Components never name a colour, and never set type, colour or borders in a `style` object** (`tests/design/inline-style.test.ts`; use `text-title`, `text-overline`, the role utilities, `border-hairline`, `Tag`). ESLint rejects hex and tinted `rgb()` literals in `app/` and `components/`;
-use a token (`app/design-tokens.css`) or a role (`app/globals.css`: `--grad-ink`, `--grad-panel`, `--shadow-card`,
-`--color-on-primary`, `--color-selected` …). A theme change edits token values only. The browser chrome colour is
-`lib/design/theme-color.ts`. Legacy token names in `app/globals.css` are kept and remapped; never remove one.
-Lint the contract with Google Design MD CLI version 0.3.0 before changing it.
-The "Natural" theme is archived at `docs/design/archive/natural-2026-09-22/` (tag
-`theme-natural-2026-09-22`); Motion lives in git history before `feat/nutrition-look`, Fresh in its first commit.
-Nothing reads from any of them.
-This palette is specific to Meal Companion.
+`docs/ux/north-star.md` is the contract. Read it before any UI work. The look and layout that came
+before it are archived outside the project: do not look for them in Git and do not copy the older
+screens that still run.
+
+While an older screen still runs, its guards hold: `tests/design/**`, and ESLint's ban on hex and tinted
+`rgb()` literals in `app/` and `components/` (colours come from a token). Nothing appears or vanishes in
+a cut: springs live in `lib/design/motion.ts`. Meal photos are chosen by `lib/today/meal-art.ts` only when the
+ingredient names support them; image sources and licences are in `docs/image-sources.md`.
 
 ## Where the plan lives
 | Path | What |

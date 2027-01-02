@@ -3,7 +3,7 @@ import { relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readText, ROOT, walkFiles } from "./_helpers";
 
-/** No scrollbars anywhere (DESIGN.md §Layout); scrolling itself stays untouched. */
+/** No scrollbars anywhere; scrolling itself stays untouched. */
 const css = readText("app/globals.css");
 
 describe("scrollbars", () => {

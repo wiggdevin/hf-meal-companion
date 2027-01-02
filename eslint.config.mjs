@@ -16,7 +16,7 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  // Colours come from the design tokens (DESIGN.md → app/design-tokens.css, role tokens in
+  // Colours come from the design tokens (app/design-tokens.css, role tokens in
   // app/globals.css), never from a literal in a component: a theme change then edits one file.
   // Neutral black / white alpha (rgba(0,0,0,…), rgba(255,255,255,…)) stays allowed for now.
   {

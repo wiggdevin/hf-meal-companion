@@ -34,7 +34,7 @@ export default function CardFrame({ as: Tag = "div", size = "md", level = "auto"
   aside, footer, onClick, className = "", children, id, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy }: CardFrameProps) {
   const parent = useContext(CardToneContext), titleId = useId(), depth = parent.depth + 1;
   if (depth >= 3 && process.env.NODE_ENV !== "production") {
-    throw new Error("CardFrame: no fourth level. A card three deep inside cards is not allowed (DESIGN.md §Elevation).");
+    throw new Error("CardFrame: no fourth level. A card three deep inside cards is not allowed.");
   }
   const face = resolveCardFace({ level, tone, parent: parent.face, depth });
   const ink = face === "olive" ? "text-on-primary" : "text-charcoal", metaInk = face === "olive" ? "text-on-primary" : "text-muted";

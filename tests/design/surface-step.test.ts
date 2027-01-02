@@ -3,7 +3,7 @@ import { GROUNDS } from "@/lib/design/grounds";
 import { escapeRe, readText } from "./_helpers";
 import { contrast, GLOBALS_CSS, gradient, hexToRgb, over, PANEL_ALPHA, SECTIONS, token, type Rgb } from "./contrast-table";
 
-/** Surface contrast step (DESIGN.md §Elevation): stacked surfaces differ by >= 1.10:1 at every stop. */
+/** Surface contrast step: stacked surfaces differ by >= 1.10:1 at every stop. */
 const STEP = 1.1;
 const CARD = gradient("card"), INSET = gradient("card-inset"), INK = gradient("matte"), INK_INSET = gradient("card-ink-inset");
 const worst = (top: Rgb[], under: Rgb[]) => Math.min(...top.flatMap((a) => under.map((b) => contrast(a, b))));

@@ -5,7 +5,7 @@ import CardFrame from "@/components/ui/CardFrame";
 import type { LoggedFood } from "@/lib/types";
 import { escapeRe, readText } from "./_helpers";
 
-/** Elevation guard (DESIGN.md §Elevation & Depth): ground cards are E1, nested cards are E0. */
+/** Elevation guard: ground cards are E1, nested cards are E0. */
 describe("a logged extra", () => {
   const entry: LoggedFood = {
     id: "e", foodId: "f", name: "Chicken and rice", portionLabel: "plate", qty: 1, grams: 300,

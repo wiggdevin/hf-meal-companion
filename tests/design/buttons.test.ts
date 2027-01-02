@@ -4,7 +4,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { collectConsts, jsxAttr, lineOf, openingOf, parseSource, ROOT, walkFiles } from "./_helpers";
 
-/** Button system ratchet (DESIGN.md §Buttons, PRD U4): outside components/ui, reject legacy button recipes. */
+/** Button system ratchet (PRD U4): outside components/ui, reject legacy button recipes. */
 type Kind = "height-52" | "pill-in" | "class";
 const ALLOWLIST: Record<string, { count: number; why: string }> = {
   "components/coach/editors/BarcodeDraftEditor.tsx": { count: 2, why: "stream D" },

@@ -3,7 +3,7 @@ import { relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, walkFiles } from "./_helpers";
 
-/** DESIGN.md §Typography/§Shapes & KIT.md §1: every literal size, radius, and alpha stays on scale. */
+/** Every literal size, radius, and alpha stays on scale. */
 const TYPE_STEPS = new Set([12, 14, 16, 20, 28, 40, 64]);
 const RADIUS_STEPS = new Set([12, 16, 24, 32, 9999]);
 const WHITE_ALPHA = new Set([0.05, 0.08, 0.12, 0.2, 0.4, 0.7]);
