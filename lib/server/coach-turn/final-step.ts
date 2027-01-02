@@ -1,3 +1,4 @@
+import {coordinateRoutine,reviewRoutinePlan,routineProseNotices} from "./routine-actions";
 /** Final-step settlement: parallel reply scan, grounding, policy/skip/scope gates, and one-shot correction checks. */
 import { actionsInScope, scopeDropNotice } from "@/lib/coach/scope";
 import { claimsListMark, hasMismatchedListConfirmation, withoutListMarkConfirmations, withoutListMarkMirrors }
@@ -50,7 +51,7 @@ import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-tu
 const NO_CARD_CORRECTION = "SYSTEM: Your reply says to tap Confirm, but no card with that button comes with it. If they asked for a change of their own, reply again with the action in `actions`. If not, reply again without a word about a card. The allergy of somebody else is no rule of theirs.";
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
 /** What stopped one of these is always said: the words of a reply can claim them in more ways than a list of verbs holds. */
-const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_meal_count", "note_meal", "change_shopping_list", "build_shopping_list", "change_kitchen", "set_day_type"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
+const SAID = new Set(["log_workout", "correct_amount", "remove_logged_food", "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_meal_count", "note_meal", "change_shopping_list", "build_shopping_list", "change_kitchen", "set_day_type", "routine_change"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
 /** A week can lose some of its meals, and that is said too. */
 const wishes = (actions: readonly { kind: string; meals?: unknown; left?: unknown }[]) => actions.filter(mustSay)
   .reduce((n, { meals, left }) => n + (Array.isArray(meals) ? meals.length + (Array.isArray(left) ? left.length : 0) : 1), 0);
@@ -121,7 +122,8 @@ export async function settleFinalStep(
   // Only an answer that is final keeps what it learned: a second try and one that comes too late keep nothing.
   const learned = env.memory ? learnFrom(finalStep.memory, { message: turn.question, lastCoach: env.lastCoachMessage ?? null, facts: env.memory }, newId) : NOTHING_LEARNED;
   state.learned = NOTHING_LEARNED;
-  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today)
+  const routineNotices:string[]=[];
+  const groundStarted = Date.now(), pendingActions = coordinateRoutine(askedFor(finalStep.actions ?? [], kit.blocks.today),turn.question,routineNotices)
     // Without its text the coach asks what the note should say.
     .map((a) => (a.kind === "note_meal" && a.how !== "remove" && a.note && unsaidClaim(a.note, turn.question) ? { ...a, note: undefined } : a));
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
@@ -135,7 +137,7 @@ export async function settleFinalStep(
     loggedNames, groundedLogged, pendingActions);
   const groundedFinal = await beforeDeadline(async () => {
     const grounded = await groundAndExpandActions(userId, pendingActions, profile, {
-      searchFoods: turnPorts.searchFoods, newActionId: newId, knownReminders: env.reminders, training: { plan: req.trainingPlan, today: kit.blocks.today },
+      routine: context?.routine, searchFoods: turnPorts.searchFoods, newActionId: newId, knownReminders: env.reminders, training: { plan: req.trainingPlan, today: kit.blocks.today },
       clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
       workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),
@@ -173,7 +175,7 @@ export async function settleFinalStep(
   const skips = gateSkips({ actions: policy.actions, userText: turn.question, lastCoachMessage: env.lastCoachMessage ?? null,
     previewedThisTurn: state.toolCalls.some((c) => c.name === "preview_skip") });
   const series = markSeries(skips.actions, kit.blocks.today, context?.day.date === kit.blocks.today ? context.day.slots.flatMap((s) => (s.state === "eaten" ? [s.slot] : [])) : []);
-  const list = withoutEarlyList(series.actions);
+  const list = withoutEarlyList(reviewRoutinePlan(series.actions, req.routineSharing));
   state.actions = list.actions;
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,
     amounts: (text) => withLoggedAmounts(text, pendingActions, policy.actions),
@@ -181,11 +183,14 @@ export async function settleFinalStep(
     listMarks: policy.actions.flatMap((a) => "name" in a && isListMark(a.kind) ? [{ kind: a.kind, name: a.name }] : []) });
   state.logPolicyNotices = policy.logNotices;
   state.recipeRefusals = policy.recipeRefusals;
+  const reply = sanitiseReply(finalStep.text), actions = state.actions;
+  const proseNotices = routineProseNotices(reply, turn.question, actions, env.lastCoachMessage ?? null);
+  const allRoutineNotices = [...routineNotices, ...proseNotices.filter((n) => !routineNotices.includes(n))];
   state.actionClarifications = [
-    ...grounded.clarifications.map((l) => l === GUT_CARD_TAP && !gutCardShown ? GUT_CARD_ABSENT : l),
+    ...allRoutineNotices, ...grounded.clarifications.map((l) => l === GUT_CARD_TAP && !gutCardShown ? GUT_CARD_ABSENT : l),
     ...series.said, ...list.said, ...policy.recipeRefusals, ...(skips.dropped ? [SKIP_NOT_CONFIRMED] : []), ...(scopeDropped ? [scopeDropped] : []),
   ];
-  const reply = sanitiseReply(finalStep.text), actions = state.actions;
+  if (allRoutineNotices.length) state.replyClaimDropped = true;
   const claimsAnyWrite = claimsSkip(reply) || claimsAction(reply) || claimsListMark(reply);
   if (scopeDropped && claimsAnyWrite) state.replyClaimDropped = true;
   // "Upper Body is on Wednesday now" claims a change too.
@@ -206,7 +211,7 @@ export async function settleFinalStep(
   if (recipeWidget && claimsAnyWrite) { state.actionClarifications = [...state.actionClarifications, RECIPE_WIDGET_NO_WRITE]; state.replyClaimDropped = true; }
   // "Removed." about a fact is no claim to have changed a meal.
   const claimed = withoutMemoryClaims(reply, learned, turn.question);
-  const verdict = !actions.length && !recipeWidget && claimed.trim()
+  const verdict = !state.actionClarifications.length && !actions.length && !recipeWidget && claimed.trim()
     ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply: claimed, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
   // One card fits under a reply, so beside another one no card for a food rule comes.
   const noSuchCard = promisesCard(claimed, env.lastCoachMessage ?? null) && !state.blocks.some((b) => b.kind === "dietary_profile_proposal") && (state.blocks.length > 0 || !(await proposes(kit, turn.question)));

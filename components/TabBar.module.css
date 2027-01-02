@@ -70,3 +70,6 @@
   .micButton [data-composer-main] > * { animation: none; }
   .glass::after, .tab { transition: none; }
 }
+
+.dock .tab[aria-current="page"] { color: var(--dash-hot) }
+.dock .ask { color: var(--color-text-muted) }

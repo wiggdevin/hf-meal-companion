@@ -44,6 +44,7 @@ describe("the switch values behind the Connect Oura button", () => {
     vi.stubEnv("HEALTH_INGEST_ENABLED", flag);
     const offered = readAppCapabilities({ HEALTH_INGEST_ENABLED: flag, OURA_CLIENT_ID: "id",
       OURA_CLIENT_SECRET: "secret", OURA_REDIRECT_URI: "https://app.test/callback" }).device?.ouraConfigured;
+    expect(offered).toBe(flag === "1" || flag === "true");
     expect(offered).toBe((await post(UUID_B)).status === 200);
   });
 });

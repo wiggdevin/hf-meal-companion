@@ -88,6 +88,7 @@ Mac; in a cloud thread these rules replace it:
 
 ## Where things live
 The full module map, with the deploy-order notes for each migration, is `docs/code-map.md`.
+For the account routine, Oura deployment order, Coach sharing and dated changes, see the shared routine rows in that map.
 Read the rows for the area you touch before you change it. Entry points:
 - `lib/resolve.ts` `resolveDay` — one day on the phone; `lib/meals/*` builds the plates.
 - `lib/targets/*`, `lib/profile/derive.ts` — the target revision authority (see above).

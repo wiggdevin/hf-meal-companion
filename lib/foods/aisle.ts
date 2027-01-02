@@ -3,7 +3,7 @@ import { dbFood, FOOD_DB } from "@/lib/food-db";
 import { baseFoodName, foldPlural } from "@/lib/foods/base-name";
 import { mealFamily } from "@/lib/meals/parts";
 import { normalizedNameKey } from "@/lib/shopping/name-key";
-import sectionTable from "./section-table.json";
+import { SECTION_RUNS } from "./section-runs.generated";
 
 export type Aisle = "produce" | "bakery" | "protein" | "dairy_eggs" | "grains" | "pantry" | "spices_condiments" | "snacks" | "drinks" | "frozen" | "household" | "other";
 export type AisleInput = { name: string; bundledId?: string | null; role?: string | null };
@@ -16,7 +16,8 @@ export const AISLES: readonly { id: Aisle; label: string }[] = [
 const LABELS = new Map(AISLES.map((r) => [r.id, r.label])), ORDER = new Map(AISLES.map((r, i) => [r.id, i]));
 export const aisleLabel = (aisle: Aisle) => LABELS.get(aisle) ?? "Other";
 export const aisleRank = (aisle: Aisle) => ORDER.get(aisle) ?? AISLES.length;
-export const SECTION_TABLE: Readonly<Record<string, Aisle>> = sectionTable as Record<string, Aisle>;
+const sections = SECTION_RUNS.split(";").flatMap((run) => { const [aisle, foods] = run.split(" "); return Array<Aisle>(Number(foods)).fill(aisle as Aisle); });
+export const SECTION_TABLE: Readonly<Record<string, Aisle>> = Object.fromEntries(FOOD_DB.map((food, i) => [food.id, sections[i]]));
 export const FAMILY_SECTION: Readonly<Record<string, Aisle>> = {
   eggs: "dairy_eggs", "greek yogurt": "dairy_eggs", "cottage cheese": "dairy_eggs", paneer: "dairy_eggs", "protein shake": "drinks",
   "smoked salmon": "protein", "breakfast sausage": "protein", poultry: "protein", salmon: "protein", tuna: "protein", "white fish": "protein",

@@ -110,7 +110,10 @@ function recoveryOf(date: string, days: LiquidRecentDay[]): { recovery: Recovery
   const least = prev?.shortestSleepMinutes ?? null; const disputed = sleep !== null && sleep >= SLEEP_POOR_BELOW_MIN && least !== null && least < SLEEP_POOR_BELOW_MIN;
   const [readiness, hrv, rhr] = [today?.readiness ?? prev?.readiness ?? null, today?.hrv ?? prev?.hrv ?? null, today?.rhr ?? prev?.rhr ?? null];
   const history = days.filter((d) => d.date < addDays(date, -1) && d.date >= addDays(date, -WEEKLY_ROLL_DAYS));
-  const [hrvs, rhrs] = [history.map((d) => d.hrv).filter((v): v is number => v !== null), history.map((d) => d.rhr).filter((v): v is number => v !== null)];
+  const hrvSource = (today?.hrv != null ? today : prev)?.hrvSource;
+  const rhrSource = (today?.rhr != null ? today : prev)?.rhrSource;
+  const hrvs = history.flatMap((d) => hrvSource && d.hrvSource === hrvSource && d.hrv !== null ? [d.hrv] : []);
+  const rhrs = history.flatMap((d) => rhrSource && d.rhrSource === rhrSource && d.rhr !== null ? [d.rhr] : []);
   if (sleep === null && readiness === null && hrv === null) return { recovery: "unknown", sleepMinutes: sleep, disputed };
   const poor = (sleep !== null && sleep < SLEEP_POOR_BELOW_MIN) || (readiness !== null && readiness < READINESS_LOW)
     || (hrv !== null && hrvs.length >= RECOVERY_BASELINE_MIN_DAYS && hrv < HRV_LOW_RATIO * mean(hrvs))

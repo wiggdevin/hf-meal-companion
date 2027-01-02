@@ -10,6 +10,8 @@ import { currentPrefStatus, isLatestFoodMembershipIntent, raiseFoodMembershipInt
 import { getFoods, setFoodNote, setFoodStatus } from "@/lib/store";
 import type { ApplyContext, ApplyResult, UndoToken } from "@/lib/coach/apply-shared";
 import { confirmMealComponentRole } from "@/lib/coach/role-confirm";
+import { withinBudget } from "@/lib/fetch-with-deadline";
+import { syncOnce } from "@/lib/sync/client";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { todayIso } from "@/lib/settings/date";
 
@@ -125,7 +127,9 @@ function assertAsLeft(h: AccountHandle, name: string, left: Exclude<FoodStatus, 
 }
 /** The coach's note took the place of theirs. A note that they wrote since stays. */
 async function noteBack(h: AccountHandle, token: ListToken, name: string, was: NonNullable<PrefBefore>, ids: readonly string[]): Promise<void> {
-  try { await saveFoodNoteForRef(token.foodRefId, was.note, h, undefined, token.appliedNote); }
+  const save = () => saveFoodNoteForRef(token.foodRefId, was.note, h, undefined, token.appliedNote);
+  // The removal and the new mark can reach the server while this runs: its row is gone for a moment, or is a newer one. After a pass it is the row to write on.
+  try { await save().catch(async (error) => { rethrowAccountChanged(error); await withinBudget(syncOnce(h).catch(rethrowAccountChanged), "foods", undefined); assertCurrent(h); await save(); }); }
   catch (error) {
     rethrowAccountChanged(error);
     if (error instanceof Error && (error.cause as { code?: unknown } | undefined)?.code === "40001") return;

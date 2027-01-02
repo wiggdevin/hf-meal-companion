@@ -28,7 +28,8 @@ const card = (synced: boolean): LoggedFood => ({
 });
 
 // One account for the file: the page and a removal still read the phone's database when a test ends.
-beforeAll(async () => { globalThis.indexedDB = new IDBFactory(); await resetTestAccount(); });
+// The phone fetches the sheets while it is idle; here they are read once, so no test waits for that.
+beforeAll(async () => { globalThis.indexedDB = new IDBFactory(); await resetTestAccount(); await import("@/app/_today/sheets"); });
 beforeEach(() => {
   HTMLElement.prototype.scrollTo = () => {};
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });

@@ -1,4 +1,4 @@
-/** The browser build swaps three parts of supabase-js for a stand-in: the client must work with it, and no browser code may need them. */
+/** The browser build swaps three parts of supabase-js and two of auth-js for a stand-in: the client must work with it, and no browser code may need them. */
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -7,16 +7,24 @@ import { describe, expect, it } from "vitest";
 import nextConfig from "@/next.config";
 import * as standIn from "./not-in-browser";
 
-const PARTS = ["@supabase/functions-js", "@supabase/realtime-js", "@supabase/storage-js"];
+const PARTS = ["@supabase/functions-js", "@supabase/realtime-js", "@supabase/storage-js"], AUTH_PARTS = ["./lib/webauthn", "./lib/web3/ethereum"];
 const ROOT = path.resolve(__dirname, "../..");
 const read = (file: string) => readFileSync(file, "utf8");
 const dist = path.dirname(createRequire(__filename).resolve("@supabase/supabase-js"));
+const auth = createRequire(path.join(dist, "index.cjs")).resolve("@supabase/auth-js");
 
-/** The installed supabase-js, with the stand-in where the browser build puts it. */
+/** The installed supabase-js and auth-js, with the stand-in where the browser build puts it. */
 function browserBuild(): typeof SupabaseJs {
-  const file = path.join(dist, "index.cjs"), real = createRequire(file), mod = { exports: {} };
-  new Function("require", "module", "exports", read(file))((id: string) => (PARTS.includes(id) ? standIn : real(id)), mod, mod.exports);
-  return mod.exports as typeof SupabaseJs;
+  const loaded = new Map<string, { exports: unknown }>();
+  const load = (file: string): unknown => {
+    const known = loaded.get(file), real = createRequire(file), mod = { exports: {} };
+    if (known) return known.exports;
+    loaded.set(file, mod);
+    new Function("require", "module", "exports", read(file))((id: string) => ([...PARTS, ...AUTH_PARTS].includes(id) ? standIn
+      : id === "@supabase/auth-js" || id.startsWith(".") ? load(real.resolve(id)) : real(id)), mod, mod.exports);
+    return mod.exports;
+  };
+  return load(path.join(dist, "index.cjs")) as typeof SupabaseJs;
 }
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
 const USER = { id: "11111111-2222-4333-8444-555555555555", aud: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "" };
@@ -26,12 +34,13 @@ const session = (name: string, expiresIn: number) => {
     token_type: "bearer", expires_in: 3600, expires_at: exp, user: USER };
 };
 
-describe("supabase-js without realtime, storage and functions", () => {
-  it("only the browser build gets the stand-in, and it has every name supabase-js asks for", () => {
-    for (const part of PARTS) expect(nextConfig.turbopack?.resolveAlias?.[part]).toEqual({ browser: "./lib/supabase/not-in-browser.ts" });
-    const asked = [...read(path.join(dist, "index.mjs")).matchAll(/^import \{([^}]+)\} from "([^"]+)"/gm)]
-      .filter(([, , from]) => PARTS.includes(from!)).flatMap(([, names]) => names!.split(",").map((n) => n.trim().split(" as ")[0]!));
-    expect(asked).toEqual(expect.arrayContaining(["RealtimeClient", "StorageClient", "FunctionsClient"]));
+describe("supabase-js without realtime, storage, functions, passkeys and wallets", () => {
+  it("only the browser build gets the stand-in, and it has every name supabase-js and auth-js ask for", () => {
+    for (const part of [...PARTS, ...AUTH_PARTS]) expect(nextConfig.turbopack?.resolveAlias?.[part]).toEqual({ browser: "./lib/supabase/not-in-browser.ts" });
+    const asked = [path.join(dist, "index.mjs"), path.join(path.dirname(auth), "../module/GoTrueClient.js")]
+      .flatMap((file) => [...read(file).matchAll(/^import \{([^}]+)\} from ["']([^"']+)["']/gm)]).filter(([, , from]) => [...PARTS, ...AUTH_PARTS].includes(from!))
+      .flatMap(([, names]) => names!.split(",").map((n) => n.trim().split(" as ")[0]!)).filter(Boolean);
+    expect(asked).toEqual(expect.arrayContaining(["RealtimeClient", "StorageClient", "FunctionsClient", "WebAuthnApi", "createSiweMessage"]));
     expect(asked.filter((name) => !(name in standIn))).toEqual([]);
   });
 
@@ -63,6 +72,7 @@ describe("supabase-js without realtime, storage and functions", () => {
       String.raw`\.storage\s*[?!]?\.\s*(from|listBuckets|getBucket|createBucket)\b`,
       String.raw`\.functions\s*[?!]?\.\s*invoke\b`,
       String.raw`\.realtime\b`,
+      String.raw`\b(signInWithPasskey|registerPasskey|signInWithWeb3)\b|\.passkey\b|\.mfa\s*[?!]?\.\s*webauthn\b`,
       String.raw`\.(channel|getChannels|removeChannel|removeAllChannels)\s*\(`,
     ].join("|"));
     const files = ["app", "components", "lib"]
