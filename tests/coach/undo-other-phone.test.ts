@@ -65,6 +65,7 @@ const CASES: [string, () => CoachAction, (() => unknown)?][] = [
   ["move_slot", () => act("move_slot", { time: "09:00" })],
   ["shift_schedule", () => act("shift_schedule", { slot: undefined, minutes: 30, scope: "all" })],
   ["note_meal", () => whole("note_meal", { how: "add", note: "too salty", at: { date: DATE, slot: SLOT }, what: "Meal 1" }), () => saveSlotNote(DATE, SLOT, "with lemon")],
+  ["set_day_type", () => whole("set_day_type", { dates: [DATE, NEXT], dayAs: "training" })],
   ["mark_eaten", () => act("mark_eaten")],
   ["mark_not_eaten", () => act("mark_not_eaten"), async () => { await both(); await saveEatenSlot(DATE, SLOT, NOW.toISOString(), NOW.toISOString()); }],
   ["plan_meals", () => whole("plan_meals", { meals: [DATE, NEXT].map((date) => ({ date, slot: SLOT, title: "Chicken", items: [chicken] })) }), both],
@@ -96,6 +97,10 @@ describe("Undo on another phone", () => {
     settings({ mealsPerDay: 3 }); const a = whole("set_meal_count", { count: 5 }); await run(a); await otherPhone(); settings({ mealsPerDay: 3 });
     await expect(undo(a)).rejects.toThrow(NOTHING_HERE_REASON); expect(kept[0].undone_at).toBeNull(); expect(loadStore().settings.mealsPerDay).toBe(3);
     settings({ mealsPerDay: 5 }); expect(await undo(a)).not.toMatchObject({ already: true }); expect(loadStore().settings.mealsPerDay).toBe(3);
+  });
+  it("names the date that shows nothing to take back", async () => {
+    const a = whole("set_day_type", { dates: [DATE, NEXT], dayAs: "training" }), day = (date: string) => getDay(date)?.dayTypeOverride ?? null; await run(a); await otherPhone(); expect([day(DATE), day(NEXT)]).not.toContain(null);
+    updateDay(NEXT, { dayTypeOverride: undefined }); expect(await undo(a)).toEqual({ note: "Tue, Oct 13 was back already." }); expect([day(DATE), day(NEXT)]).toEqual([null, null]);
   });
   it("does not take a food that was in the meal before the same one was added", async () => {
     const add = () => act("add_slot_item", { item: chicken }); await both(); await run(add()); const was = plan(), a = add(); await run(a); await otherPhone(); await undo(a); expect(plan()).toBe(was);

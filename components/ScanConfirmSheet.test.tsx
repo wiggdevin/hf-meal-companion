@@ -36,6 +36,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ScanConfirmSheet", () => {
+  it("says it when an FDA report names the barcode, also for a product that the app does not know", () => {
+    const recalls = [{ kind: "food" as const, id: RESPONSE.gtin14, identityKey: "", recallNumber: "F-1", reason: "Listeria", classification: "Class I", status: "Ongoing", codeInfo: "Lot 1", reportDate: "2026-10-05", link: "https://api.fda.gov/food/enforcement.json?search=F-1" }];
+    const text = (response: BarcodeResponse) => { cleanup(); render(<ScanConfirmSheet response={response} slot="meal-1" onLogged={() => {}} onClose={() => {}} />); return document.body.textContent ?? ""; };
+    expect(text(RESPONSE)).not.toContain("FDA");
+    for (const response of [{ ...RESPONSE, recalls }, { status: "not_found" as const, gtin14: RESPONSE.gtin14, searchHint: {}, recalls }]) expect(text(response)).toContain("An FDA enforcement report names this product. Check the lot and date on your package.");
+    fireEvent.click(btn("Recall report for this barcode")); expect(document.body.textContent).toContain("Reason: Listeria");
+  });
   it("confirms saves with haptic and keeps the sheet with an alert on refusal", async () => {
     commit.result = { status: "queued" } satisfies Partial<CommitResult>;
     const okLogged = open(); await clickLog();

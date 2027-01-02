@@ -88,6 +88,42 @@ describe("AddFoodSheet", () => {
     expect([s.catalogAdd.mock.calls, onAdd.mock.calls[0][0].status]).toEqual([[[7, 11, "avoid"]], "avoid"]);
   });
 
+  it("takes a saved food back for the same catalog food only, never for its name", async () => {
+    const hit = (catalogFoodId: number) => ({ catalogFoodId, revisionId: catalogFoodId * 10, description: "Protein bar", brand: "Acme",
+      source: "fdc_branded", qualityFlags: [], prefStatus: null, score: 100 });
+    const first = makeFood({ id: "first", name: "Protein bar", catalogFoodId: 7, note: "Note of the first", status: "neutral" });
+    const picked = makeFood({ id: "second", name: "Protein bar", catalogFoodId: 8 });
+    s.catalogAdd.mockResolvedValue(picked);
+    const pick = async (existing: Food[], id: number, taps = 1) => {
+      s.search.mockResolvedValue(online([hit(id)]));
+      const onAdd = mount({ existing: Object.fromEntries(existing.map((f) => [f.id, f])) }); typeSearch("protein bar");
+      const row = await findBtn(/Protein bar/);
+      for (let i = 0; i < taps; i += 1) { expect(onAdd).not.toHaveBeenCalled(); fireEvent.click(row); }
+      await waitFor(() => expect(onAdd).toHaveBeenCalledOnce());
+      return onAdd.mock.calls[0][0];
+    };
+    const typed = { ...first, catalogFoodId: undefined };
+    for (const other of [first, typed, { ...typed, ownLabel: true as const }]) {
+      const food = await pick([other], 8);
+      expect([food.id, food.note, food.catalogFoodId, food.status]).toEqual(["second", undefined, 8, "eats"]);
+    }
+    expect(s.catalogAdd).toHaveBeenCalledTimes(3);
+    expect(await pick([typed, first], 7)).toMatchObject({ id: "first", note: "Note of the first", status: "eats" });
+    expect(s.catalogAdd).toHaveBeenCalledTimes(3);
+    // A food of the name that is on Avoid asks first, and so does the same catalog food under an older name.
+    expect((await pick([first, { ...typed, id: "avoided", status: "avoid" }], 8, 2)).id).toBe("second");
+    expect((await pick([{ ...first, name: "Bar", status: "avoid" }], 7, 2)).id).toBe("first");
+  });
+
+  it("takes a saved food back for a built-in food only with the same numbers and no label", async () => {
+    const h = await resetTestAccount(), row = { offline: true, offlineFoodId: bean.id, offlineSource: "db" } as unknown as CatalogRow;
+    const { protein, carbs, fat } = dbFood(bean.id)!.per100g, own = await bundledFoodUserId(bean.id, h.userId);
+    const same = makeFood({ id: "starter-row", name: beanName, unit: "g", perUnit: { protein: protein / 100, carbs: carbs / 100, fat: fat / 100 } });
+    const idFor = async (food: Food) => (await addBundledRow(row, { [food.id]: food }, h)).id;
+    expect([await idFor(same), await idFor({ ...same, ownLabel: true }), await idFor({ ...same, catalogFoodId: 7 }),
+      await idFor({ ...same, perUnit: { ...same.perUnit, protein: 0.5 } })]).toEqual(["starter-row", own, own, own]);
+  });
+
   it("shows an actionable error on search failure and drops stale account results", async () => {
     s.search.mockRejectedValueOnce(new Error("network failed")); mount(); typeSearch("bean");
     expect(await screen.findByRole("alert")).toHaveProperty("textContent",

@@ -1,4 +1,5 @@
 /** GET|POST /api/jobs/oura-pull — daily cron pulling two days of Oura data per active source. */
+import { healthIngestEnabled } from "@/lib/capabilities";
 import type { OuraPullResponse } from "@/lib/health/contract";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
@@ -31,7 +32,7 @@ export async function POST(req: Request): Promise<Response> {
   return runRoute(async () => {
     assertCronSecret(cronSecretOk(req));
     await enforceRateLimit("jobs:oura-pull", 10, 3600);
-    if (!process.env.HEALTH_INGEST_ENABLED) {
+    if (!healthIngestEnabled()) {
       return Response.json({ users: 0, sources: 0, results: [] } satisfies OuraPullResponse);
     }
     const admin = adminClient();

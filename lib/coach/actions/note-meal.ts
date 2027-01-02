@@ -1,13 +1,14 @@
 // note_meal: writes, changes or removes the note of a logged entry or of a planned meal. The phone has the note that is there, and keeps it for Undo.
 import { z } from "zod";
 import { MEAL_SLOT_IDS } from "@/lib/coach/types";
+import { CARDS } from "@/lib/coach/actions/cards";
 import { dayLabel, displayName, slotName } from "@/lib/coach/actions/copy";
 import { describedEnum, groundedBaseSchema, LOCAL_DATE, localDate, writtenDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
+import { NOTE_MAX } from "@/lib/coach/actions/shared";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 
 const HOWS = ["add", "replace", "remove"] as const;
-export const NOTE_MAX = 2000;
 type MealSlot = (typeof MEAL_SLOT_IDS)[number];
 type How = (typeof HOWS)[number];
 /** A note is on an entry of the log, or on a planned meal of a date. */
@@ -24,8 +25,6 @@ const note = z.string().trim().min(1).max(NOTE_MAX).optional();
 const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 /** "2027-02-30" is no day. */
 const isDay = (date: string) => { const at = new Date(`${date}T12:00:00Z`); return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(date); };
-const does = ({ how, note }: { how: How; note?: string }) => DOES[how === "remove" && note ? "replace" : how];
-const DOES = { add: ["Added a note to", "Adding a note to"], replace: ["Changed the note on", "Changing the note on"], remove: ["Removed the note from", "Removing the note from"] } as const;
 
 export const noteMeal: ActionSpec<Types> = {
   kind: "note_meal",
@@ -46,5 +45,5 @@ export const noteMeal: ActionSpec<Types> = {
     return act((actionId) => ({ kind, how, ...(text ? { note: text } : {}), at: entryId ? { entryId } : { date: date!, slot: slot! }, what, actionId, flagged: [] }));
   },
   history: (a) => ` ${"entryId" in a.at ? a.at.entryId : `${a.at.slot} on ${a.at.date}`} ${a.how}${a.note ? `: ${a.note}` : ""}`,
-  card: { title: (a) => `${does(a)[0]} ${a.what}`, pending: (a) => `${does(a)[1]} ${a.what}` },
+  card: CARDS.note_meal,
 };

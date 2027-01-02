@@ -67,7 +67,7 @@ function DashButton({ button, reduce, onOpen }: { button: RefObject<HTMLButtonEl
     onClick={onOpen}
     className={`${styles.glass} ${styles.ask} tap relative flex size-16 shrink-0 items-center justify-center overflow-hidden`}
     style={lensVar("round")} whileTap={reduce ? undefined : { scale: 0.92 }} transition={PRESS} onPointerMove={sheen} onPointerLeave={sheenOff}>
-    <CompanionFace size={30} state="idle" />
+    <span className="flex flex-col items-center gap-0.5 text-tiny font-semibold"><CompanionFace size={26} state="idle" />Coach</span>
     <UnreadDot show={unread} className="absolute right-4 top-4" /></motion.button>;
 }
 

@@ -1,7 +1,9 @@
 "use client";
 /** Undo on a phone that did not make the change: the newest data first. */
 import type { UndoToken } from "@/lib/coach/apply-shared";
+import { UNDO_PHONE_ONLY_REASON } from "@/lib/coach/undo-client";
 import { assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
+import { readFoodMembership } from "@/lib/foods/prefs-client";
 import { slotState } from "@/lib/plan/override-state";
 import { getDay } from "@/lib/store";
 import { syncOnce } from "@/lib/sync/client";
@@ -22,5 +24,12 @@ export async function readNewest(h: AccountHandle, token: UndoToken): Promise<vo
   if (token.kind === "log_meal" && token.instead) {
     const { slot, previous } = token.instead, day = getDay(token.date);
     if (day?.extras?.some((e) => e.id === token.entryId) && slotState(day.itemOverrides?.[slot]) === slotState(previous)) throw new Error(NOT_HERE_YET_REASON);
+  }
+  // Its Undo looks if a mark changed since, and one that has not come here looks like one that nobody changed.
+  if (token.kind === "add_to_avoid" || token.kind === "remove_from_avoid" || token.kind === "add_to_eats" || token.kind === "remove_from_eats") {
+    const { name, markRev, lifted = [], ownKept } = token;
+    if (!name || (!ownKept && markRev === undefined)) throw new Error(UNDO_PHONE_ONLY_REASON);
+    const wrote = [...lifted, ...(ownKept ? [] : [{ name, rev: markRev! }])];
+    if (wrote.some((mark) => (readFoodMembership(h.userId, mark.name)?.rev ?? -1) < mark.rev)) throw new Error(NOT_HERE_YET_REASON);
   }
 }

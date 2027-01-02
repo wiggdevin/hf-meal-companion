@@ -70,9 +70,11 @@ export async function undoDayType({ days }: Token, account: AccountHandle): Prom
     try { await savePlanDay(date, { dayTypeOverride: previous }, { account, guard: still(written) }); }
     catch (e) { rethrowAccountChanged(e); (e instanceof Moved ? left : failed).push(dayLabel(date)); }
   }
-  const note = left.length ? `${listed(left)} changed since, so Undo left ${them(left.length)} alone.` : "";
+  // On another phone a change of one of the dates can still be on its way, so the card names what it did not take back.
+  const same = days.filter((d) => !open.includes(d)).map((d) => dayLabel(d.date));
+  const note = [...(left.length ? [`${listed(left)} changed since, so Undo left ${them(left.length)} alone.`] : []), ...(same.length ? [`${listed(same)} ${same.length === 1 ? "was" : "were"} back already.`] : [])].join(" ");
   if (failed.length) throw new Error(`${listed(failed)} did not go back. Try Undo again.${note && ` ${note}`}`);
   if (!note) return undefined;
-  if (left.length === open.length) throw new Error(note);
+  if (left.length && left.length === open.length) throw new Error(note);
   return { note };
 }

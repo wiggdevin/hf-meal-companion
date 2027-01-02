@@ -16,6 +16,8 @@ vi.mock("@/lib/server/eats-facet-warm", () => ({ warmEatsFacets: mocks.warmEatsF
 vi.mock("@/lib/server/auth", async (o) => ({ ...(await o<typeof import("@/lib/server/auth")>()), requireUser: mocks.requireUser }));
 vi.mock("@/lib/server/barcode", () => ({ refreshBarcode: vi.fn(), resolveBarcode: mocks.resolveBarcode }));
 vi.mock("@/lib/server/log", () => ({ applyLogEntry: mocks.applyLogEntry }));
+// The barcode route also reads the recall reports (tests/barcode/route.test.ts). The client here has no tables.
+vi.mock("@/lib/server/recall-alerts", () => ({ readScannedReports: async () => [] }));
 const barcodeRoute = await import("@/app/api/foods/barcode/route");
 const logRoute = await import("@/app/api/log/commit/route");
 const warmRoute = await import("@/app/api/foods/facets/warm/route");

@@ -147,17 +147,38 @@ describe("per-row queuing, folding, echoes & snapshot epoch (A165, WARN 3, A077)
     await setFavorite("food", REF, true, undefined, h); await pass(3);
     expect([await shown(), await allOps(h), server.row("favorites_foods", REF)?.deleted_at]).toEqual([true, [], null]);
   });
-  it("shows a check-in as removed that another phone removed again before this phone's restore arrived", async () => {
-    const ID = await gutRowId(h.userId, DAY);
-    const gone = async () => [await getRow(h, "gut_log", ID), server.row("gut_log", ID)].map((row) => Boolean((row as Record<string, unknown>).deleted_at));
-    const there = (kind: "delete" | "restore") => expect(server.apply({ op_id: crypto.randomUUID(), entity: "gut_log", entity_id: ID, kind,
-      base_rev: Number(server.row("gut_log", ID)?.rev), payload: {}, client_ts: new Date().toISOString() }).status).toBe("applied");
-    server.seed("gut_log", ID, { id: ID, local_date: DAY, tz: "UTC", state: "fine", note: null, deleted_at: null }); there("delete");
-    expect((await applyLogGut({ kind: "log_gut", date: DAY, state: "flare", actionId: "a", flagged: [] } as never, { tz: "UTC" })).status).toBe("applied");
-    await pushOutbox(h, { fetchFn: server.fetch }); expect((await allOps(h)).map((op) => op.kind)).toEqual(["restore", "update"]);
-    there("restore"); there("delete");
-    await pushOutbox(h, { fetchFn: server.fetch }); expect(await gone()).toEqual([true, true]);
-    await pass(4); const [phone, account] = await gone(); expect([await allOps(h), phone]).toEqual([[], account]);
+  describe("a check-in tapped here while another phone changes the same day", () => {
+    let ID: string;
+    const there = (kind: "update" | "delete" | "restore", payload = {}) => expect(server.apply({ op_id: crypto.randomUUID(), entity: "gut_log", entity_id: ID, kind,
+      base_rev: Number(server.row("gut_log", ID)?.rev), payload, client_ts: new Date().toISOString() }).status).toBe("applied");
+    const tapFlare = async () => { vi.setSystemTime(Date.now() + 1_000);
+      expect((await applyLogGut({ kind: "log_gut", date: DAY, state: "flare", actionId: "a", flagged: [] } as never, { tz: "UTC" })).status).toBe("applied"); };
+    const send = async () => { vi.setSystemTime(Date.now() + 1_000); await pushOutbox(h, { fetchFn: server.fetch }); };
+    const onBoth = async () => [await getRow(h, "gut_log", ID), server.row("gut_log", ID)].map((row) => (row && !row.deleted_at ? row.state : null));
+    beforeEach(async () => {
+      ID = await gutRowId(h.userId, DAY);
+      server.seed("gut_log", ID, { id: ID, local_date: DAY, tz: "UTC", state: "iffy", note: null, deleted_at: null });
+    });
+
+    it("keeps it, however often the other phone restores and removes the day's check-in in between", async () => {
+      there("delete"); await tapFlare(); const tappedAt = new Date().toISOString();
+      for (let i = 0; i < 3; i += 1) {
+        await send(); expect(await onBoth()).toEqual(["flare", null]);
+        expect((await allOps(h)).map((op) => [op.kind, op.payload.state])).toEqual([["restore", undefined], ["update", "flare"]]);
+        there("restore"); there("delete");
+      }
+      expect((await allOps(h))[1].client_ts).toBe(tappedAt);
+      await pass(4); expect([await allOps(h), await onBoth(), getDay(DAY)?.gut]).toEqual([[], ["flare", "flare"], "flare"]);
+      const sent = server.received.length; await pass(2); expect(server.received).toHaveLength(sent);
+    });
+    it("gives way to a later tap on the other phone, and does not bring that one back once it is removed", async () => {
+      await tapFlare(); vi.setSystemTime(Date.now() + 1_000); there("update", { state: "good" });
+      await send(); expect(await onBoth()).toEqual(["good", "good"]);
+      there("delete"); await pass(4); expect([await allOps(h), await onBoth(), getDay(DAY)?.gut]).toEqual([[], [null, null], undefined]);
+
+      await tapFlare(); await send(); there("restore"); vi.setSystemTime(Date.now() + 1_000); there("update", { state: "iffy" });
+      await pass(4); expect([await allOps(h), await onBoth()]).toEqual([[], ["iffy", "iffy"]]);
+    });
   });
   it("holds a pulled delete echo while a re-star is queued & bumps snapshot epoch on writes/holds", async () => {
     const [REF, ID] = ["eeeeeeee-5555-4555-8555-555555555555", "ffffffff-6666-4666-8666-666666666666"];

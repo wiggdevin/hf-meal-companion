@@ -74,6 +74,16 @@ beforeEach(async () => {
 });
 
 describe("the day on the phone", () => {
+  it("cannot write a shared Routine day without the owner's tap", async () => {
+    const a = { ...action("rest"), reviewWithRoutine: true as const };
+    await expect(run(a)).resolves.toMatchObject({ status: "failed", askConfirm: true });
+    expect(held()).toBeUndefined();
+    expect(kcal()).toBe(2200);
+    await expect(applyCoachAction(a, { owner: A, rules: STAMP, tz: "UTC", confirmed: true }))
+      .resolves.toMatchObject({ status: "applied" });
+    expect(held()).toBe("rest");
+  });
+
   it("gets the food of a rest day, goes to the account, and Undo gives the training day back", async () => {
     const a = action("rest", TODAY, "Upper Body"), out = await done(a); expect([resolveDay(loadStore(), TODAY).dayType, kcal()]).toEqual(["rest", 1800]);
     expect(out).toMatchObject({ token: { kind: KIND, days: [{ date: TODAY, previous: null, written: "rest" }] }, notices: ["Your food for that day: 1,800 kcal and 120 g protein. It was 2,200 kcal.",
@@ -107,7 +117,7 @@ describe("the day on the phone", () => {
     const days = ["2026-12-14", "2026-12-21", "2026-12-28"], out = await done(action("rest", days)), token = out.token as Parameters<typeof undoDayType>[0]; expect(days.map((d) => held(d))).toEqual(["rest", "rest", "rest"]);
     trap.full = days[1]; await savePlanDay(days[0], { dayTypeOverride: "training-10" });
     await expect(undoDayType(token, h)).rejects.toThrow("Mon, Dec 21 did not go back. Try Undo again. Mon, Dec 14 changed since, so Undo left it alone."); expect(days.map((d) => held(d))).toEqual(["training-10", "rest", undefined]);
-    trap.full = ""; expect(await undoDayType(token, h)).toEqual({ note: "Mon, Dec 14 changed since, so Undo left it alone." }); expect(held(days[1])).toBeUndefined();
+    trap.full = ""; expect(await undoDayType(token, h)).toEqual({ note: "Mon, Dec 14 changed since, so Undo left it alone. Mon, Dec 28 was back already." }); expect(held(days[1])).toBeUndefined();
   });
   it("counts the days that were so already when there are many", async () => {
     const days = Array.from({ length: 7 }, (_, i) => `2026-12-${14 + i}`); expect((await done(action("rest", days))).notices![0]).toBe("6 of the days were like that already.");

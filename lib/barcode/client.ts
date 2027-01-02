@@ -5,6 +5,7 @@ import { accountFetch, accountHandle, accountJson, rethrowAccountChanged, type A
 import { foodMembershipEpoch, foodRulesEpoch, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { mark, type TimingRun } from "@/lib/timing";
 import type { PolicyVerdict } from "@/lib/policy/constraints";
+import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import type { Provenance } from "@/lib/types";
 
 export { resolveOffline } from "@/lib/barcode/scan-cache";
@@ -22,7 +23,11 @@ export type BarcodeResponse = (
   | { status: "resolved"; gtin14: string; cached: boolean; match: BarcodeMatch }
   | { status: "ambiguous"; gtin14: string; cached: boolean; matches: BarcodeMatch[] }
   | { status: "not_found"; gtin14: string; searchHint: { brand?: string; name?: string } }
-) & { provenance?: Provenance };
+) & {
+  provenance?: Provenance;
+  /** FDA reports that name this barcode. Never kept on the phone: an old copy would miss a new one. */
+  recalls?: RecallReportAlert[];
+};
 export type BarcodeError = { error: "invalid_gtin" | "unauthorized" | "rate_limited" | "upstream_unavailable"; retryAfterMs?: number };
 export type ScanRequest = { id: number; data: ImageData };
 export type ScanReply = { id: number; results: { text: string; format: string }[]; error?: true };
