@@ -1,11 +1,13 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { Component, type ReactNode } from "react";
-import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
 import { loadOnboardingDraft } from "@/components/Onboarding/v2/draft-store";
 import { loadOnboardingSettings } from "@/lib/profile/onboarding-client";
 import { defaultSettings } from "@/lib/store";
 import type { Settings } from "@/lib/types";
+
+const OnboardingFlow = dynamic(() => import("@/components/Onboarding/OnboardingFlow"), { ssr: false });
 
 type State = { crashed: boolean; ready: boolean; initialSettings: Settings };
 
@@ -23,6 +25,6 @@ export default class OnboardingErrorBoundary extends Component<{ children: React
 
   render(): ReactNode {
     if (!this.state.crashed) return this.props.children;
-    return this.state.ready ? <OnboardingFlow initial={0} initialSettings={this.state.initialSettings} /> : null;
+    return this.state.ready ? <div className="jados-setup"><OnboardingFlow initial={0} initialSettings={this.state.initialSettings} /></div> : null;
   }
 }

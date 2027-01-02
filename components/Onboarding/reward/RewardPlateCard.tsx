@@ -1,6 +1,8 @@
 "use client";
 
+import { useId } from "react";
 import Button from "@/components/ui/Button";
+import { DisclosurePanel } from "@/components/ui/Disclosure";
 import KcalText from "@/components/ui/KcalText";
 import type { Macros } from "@/lib/types";
 import type { PlanPreviewMeal } from "@/lib/onboarding/plan-preview";
@@ -43,6 +45,7 @@ export default function RewardPlateCard({ targets, lovedFoods, meals = [], notes
   edits?: readonly RewardAnswerEdit[]; onEdit?: (beat: RewardAnswerEdit["beat"]) => void;
   showNumbers: boolean; onToggleNumbers: () => void; starterFree?: boolean;
 }) {
+  const numbersId = useId();
   if (!targets) return <div role="status" className="matte-reset well flex flex-col gap-2 p-4" data-testid="reward-plate-preparing">
     <p className="m-0 text-body text-charcoal">Putting your plate together…</p></div>;
   return <div className="matte-reset surface flex flex-col gap-4 rounded-[24px] p-5" data-testid="reward-plate-ready">
@@ -73,12 +76,14 @@ export default function RewardPlateCard({ targets, lovedFoods, meals = [], notes
       key: e.beat, dataAttr: { "data-edit": e.beat }, label: e.label, text: e.value,
       ariaLabel: `Change ${e.label.toLowerCase()}`, onClick: () => onEdit(e.beat),
     }))} />}
-    <Button size="sm" variant="tertiary" className="self-start" aria-expanded={showNumbers} onClick={onToggleNumbers}>
+    <Button size="sm" variant="tertiary" className="self-start" aria-expanded={showNumbers} aria-controls={numbersId} onClick={onToggleNumbers}>
       {showNumbers ? "Hide the numbers" : "See the numbers"}
     </Button>
-    {showNumbers && <div className="flex flex-col gap-2" data-testid="reward-plate-numbers">
-      <MacroLine title="Training day" macros={targets.training} />
-      <MacroLine title="Rest day" macros={targets.rest} />
-    </div>}
+    <DisclosurePanel id={numbersId} open={showNumbers} keepMounted={false}>
+      <div className="flex flex-col gap-2" data-testid="reward-plate-numbers">
+        <MacroLine title="Training day" macros={targets.training} />
+        <MacroLine title="Rest day" macros={targets.rest} />
+      </div>
+    </DisclosurePanel>
   </div>;
 }
