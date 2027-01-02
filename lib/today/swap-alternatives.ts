@@ -10,6 +10,7 @@ import { bestPerAnchor, rankPlates } from "@/lib/meals/plate";
 import { tellApart } from "@/lib/meals/plate-name";
 import { fitsTarget } from "@/lib/meals/size";
 import type { MealEvidence } from "@/lib/meals/snapshot";
+import { plateMinutes } from "@/lib/plan/prep-minutes";
 import { sumComponents } from "@/lib/plan/slot-override";
 import type { RecipeRow } from "@/lib/recipes-client";
 import type { FoodComponent, Macros, SlotId } from "@/lib/types";
@@ -73,7 +74,7 @@ export function recentSwapAlternatives(input: { target: Macros; foods: Record<st
 export function swapAlternatives(input: {
   slot: SlotId; target: Macros; foods: Record<string, Food>; refs?: FoodPrefRefCache; recipes?: RecipeRow[]; savedMeals?: SavedMealRow[]; currentMealId?: string;
   savedSlots?: Readonly<Record<string, SlotId>>; currentComponents?: readonly FoodComponent[]; clock?: string | null; occasion?: Occasion; date?: string;
-  evidence?: MealEvidence | null; eligible?: ReadonlySet<string>;
+  evidence?: MealEvidence | null; eligible?: ReadonlySet<string>; quickFirst?: boolean;
 }): SwapAlternative[] {
   const { slot, target, foods } = input;
   const evidence = input.evidence !== undefined ? input.evidence : mealEvidenceOf(input.eligible);
@@ -89,6 +90,12 @@ export function swapAlternatives(input: {
     date: input.date ?? "2026-01-01", slot, occasion, untimed: !input.occasion && isUntimed(occasion, input.clock), target,
     foods: open ? livePool(open, foods) : foods, ...(evidence ? { evidence } : {}), ...(open ? { taste: open.taste, open: open.ranking } : {}), ...(focus ? { focus } : {}),
   }) : { plates: [] };
+  // A fast side for the same protein can be below the usual shortlist. Rank
+  // it before picking one dish per protein, leaving ordinary swaps unchanged.
+  if (input.quickFirst) {
+    const quick = new Set(plates.filter(p => plateMinutes(p.rows.map(r => r.food)) <= 20));
+    plates.sort((a, b) => Number(quick.has(b)) - Number(quick.has(a)));
+  }
   const firsts = bestPerAnchor(plates);
   // One title, one row. Two main foods can make a dish of one name (90/10 and 80/20 mince), so the second one says which it is.
   // Whole eggs with egg whites are eggs, whichever leads the plate.

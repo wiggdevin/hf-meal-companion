@@ -52,8 +52,10 @@ describe("the weight that a weigh-in replaced", () => {
     expect(await save(() => Response.json({ kg: 77.111, replacedKg: 81.647 }))).toEqual([[180]]);
     expect(await save(() => Response.json({ kg: 77.111, replacedKg: 58.1 }))).toEqual([[58.1 * LB_PER_KG]]);
   });
+  it("is null when the day had none", async () => {
+    expect(await save(() => Response.json({ kg: 77.111, replacedKg: null }))).toEqual([[null]]);
+  });
   it.each([
-    ["the day had none", () => Response.json({ kg: 77.111, replacedKg: null })],
     ["the server does not say it", () => Response.json({ kg: 77.111 })],
     ["the answer cannot be read", () => new Response("<html>", { status: 200 })],
     ["the server did not save it", () => fail(503)],

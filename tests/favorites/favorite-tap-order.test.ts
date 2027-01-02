@@ -81,6 +81,26 @@ describe("favorite taps made on two phones (LOG-15)", () => {
     await reconnect();
     expect(server.row("favorites_foods", REF)?.tapped_at).toBe(new Date(T(5)).toISOString());
   });
+  describe("a star tapped off and on again while another phone took it off", () => {
+    const passAt = async (minute: number) => { vi.setSystemTime(T(minute)); await syncPass(h, server, 1, 0); };
+    beforeEach(async () => {
+      await starredEverywhere();
+      otherPhone("delete", 2);
+      await tap(false, 3); await tap(true, 5);
+      await passAt(6); // the unstar is answered "deleted", the star still waits
+    });
+    it("stays on screen while the star waits, and is on once it went out", async () => {
+      expect(await state()).toEqual({ account: "off", screen: "on", queued: 1 });
+      otherPhone("restore", 4);
+      await passAt(7);
+      expect(await state()).toEqual({ account: "on", screen: "on", queued: 0 });
+    });
+    it("still takes an unstar tapped while the star waits", async () => {
+      await tap(false, 8);
+      await reconnect();
+      expect(await state()).toEqual({ account: "off", screen: "off", queued: 0 });
+    });
+  });
   it("stamps a star with when it was tapped, not when it was written", async () => {
     vi.setSystemTime(T(4));
     await setFavorite("food", REF, true, undefined, h, new Date(T(1)).toISOString());

@@ -71,6 +71,8 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a45", { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [0], was: STRETCH }), act("a46", { kind: "delete_reminder", reminders: [STRETCH] }),
   act("a47", { kind: "delete_reminder", reminders: [STRETCH, { ...STRETCH, text: "Take the chicken out", date: TODAY, days: null }] }),
   act("a48", { kind: "set_meal_count", count: 5 }),
+  act("a55", { kind: "remove_logged_food", entryId: ENTRY, what: "Lunch at 12:30", foods: [{ name: "rice", itemId: REF2 }], title: { was: "Chicken and rice", now: "Chicken" } }),
+  act("a56", { kind: "remove_logged_food", entryId: ENTRY, what: "Lunch at 12:30", foods: [{ name: "rice", itemId: REF2 }, { name: "Salt", itemId: REF1 }] }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -147,6 +149,7 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("set_reminder", { stringArgs: ["x".repeat(141), "08:00"] }), w("set_reminder", { stringArgs: ["Stretch", "5 pm"] }), w("set_reminder", { stringArgs: ["Stretch", "8"] }),
   w("change_shopping_list", { stringArgs: ["tick: milk", "remove: bread", "rename: rice > brown rice", "note: eggs >"] }), w("change_shopping_list", { stringArgs: ["got the milk", "tick: eggs"] }), w("change_shopping_list"),
   w("change_kitchen", { stringArgs: ["have: 2 lb chicken", "gone: milk"] }), w("change_kitchen", { stringArgs: ["ate milk", "gone: eggs"] }), w("change_kitchen"),
+  w("remove_logged_food", { entryId: ENTRY, items: [{ name: "rice", grams: 0 }] }), w("remove_logged_food", { entryId: ENTRY }), w("remove_logged_food", { items: [{ name: "rice", grams: 0 }] }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -178,6 +181,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "change_shopping_list", wishes: [{ does: "tick", name: "milk" }] }, { kind: "change_shopping_list", wishes: [] }, { kind: "change_shopping_list", wishes: [{ does: "buy", name: "milk" }] },
   { kind: "change_kitchen", wishes: [{ does: "gone", name: "milk" }] }, { kind: "change_kitchen", wishes: [] },
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [7] }, { kind: "set_reminder", text: "Stretch", time: "08:00", date: TODAY },
+  { kind: "remove_logged_food", entryId: ENTRY, items: [{ name: "eggs" }] }, { kind: "remove_logged_food", entryId: "lunch", items: [{ name: "eggs" }] },
 ];
 
 export const REPLAY_SAMPLES: Record<string, unknown>[] = [

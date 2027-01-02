@@ -2,21 +2,23 @@ import dynamic from "next/dynamic";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { lazySheet } from "@/components/ui/lazy-sheet";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
-import type { ResolvedSlot, SlotId, SlotOverride, Store } from "@/lib/types";
+import type { ResolvedSlot, SlotId, SlotOverride } from "@/lib/types";
 
-export const EditSlotSheet = lazySheet(() => import("@/components/EditSlotSheet"), "Edit meal");
+type Sheets = typeof import("@/app/_today/sheets");
+const from = <K extends keyof Sheets>(name: K) => () => import("@/app/_today/sheets").then((all) => ({ default: all[name] }));
+export const EditSlotSheet = lazySheet(from("EditSlotSheet"), "Edit meal");
 export const PlanSheet = lazySheet(() => import("@/components/PlanSheet"), "Plan meal");
-export const MealSwapSheet = lazySheet(() => import("@/components/MealSwapSheet"), "Swap meal");
-export const LogFoodSheet = lazySheet(() => import("@/components/LogFoodSheet"), "Log what you ate");
-export const NoteSheet = lazySheet(() => import("@/components/NoteSheet"), "Meal note");
+export const MealSwapSheet = lazySheet(from("MealSwapSheet"), "Swap meal");
+export const LogFoodSheet = lazySheet(from("LogFoodSheet"), "Log what you ate");
+export const NoteSheet = lazySheet(from("NoteSheet"), "Meal note");
 export const AddFoodSheet = lazySheet(() => import("@/components/AddFoodSheet"), "Add a food");
-export const SwapSheet = lazySheet(() => import("@/components/SwapSheet"), "Swap meal");
+export const SwapSheet = lazySheet(from("SwapSheet"), "Swap meal");
 export const BarcodeScanSheet = lazySheet(() => import("@/components/BarcodeScanSheet"), "Scan a barcode");
-export const ScanConfirmSheet = lazySheet(() => import("@/components/ScanConfirmSheet"), "Scanned food");
-export const ScanReadySheet = lazySheet(() => import("@/components/today/ScanReadySheet"), "Scan a barcode");
+export const ScanConfirmSheet = lazySheet(from("ScanConfirmSheet"), "Scanned food");
+export const ScanReadySheet = lazySheet(from("ScanReadySheet"), "Scan a barcode");
 export const CaptureSheet = lazySheet(() => import("@/components/CaptureSheet"), "Log meal");
 export const RecipeEatenConfirm = lazySheet(() => import("@/components/RecipeEatenConfirm"), "Log recipe");
-export const NutrientBreakdown = dynamic(() => import("@/components/NutrientBreakdown"), { ssr: false });
+export const NutrientBreakdown = dynamic(from("NutrientBreakdown"), { ssr: false });
 export const LAZY_SHEETS = [EditSlotSheet, PlanSheet, MealSwapSheet, LogFoodSheet, NoteSheet];
 
 export type MealUndo = { account: AccountHandle; date: string; slot: SlotId; before: SlotOverride | undefined; applied: SlotOverride };
@@ -31,13 +33,7 @@ export const sameAccount = (a: AccountHandle | null): boolean => {
 export const dayLabel = (iso: string, today: string): string =>
   addDays(today, -1) === iso ? "yesterday" : new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "long" });
 
-export function withoutSlotOverride(store: Store, date: string, slot: SlotId): Store {
-  const day = store.days[date];
-  if (!day?.itemOverrides?.[slot]) return store;
-  const itemOverrides = { ...day.itemOverrides };
-  delete itemOverrides[slot];
-  return { ...store, days: { ...store.days, [date]: { ...day, itemOverrides } } };
-}
+export { withoutSlotOverride } from "@/lib/today/swap-base";
 
 export function computeSlotFocus(slots: ResolvedSlot[], isToday: boolean, nowM: number) {
   let currentSlotId: SlotId | null = null;

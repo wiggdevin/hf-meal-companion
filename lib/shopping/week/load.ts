@@ -62,8 +62,10 @@ export function dayParts(day: ResolvedDay, recipes: readonly AcceptedRecipeSelec
     const recipe = slot.meal.id.startsWith("recipe:")
       ? recipes.find((r) => r.localDate === day.date && r.slotId === slot.slot && `recipe:${r.recipeRevisionId}` === slot.meal!.id) : undefined;
     if (!recipe) {
+      // Preserve individual marks. A whole-meal warning without a marked component applies to every part.
+      const whole = slot.componentRuleMarks?.some(Boolean) ? null : (slot.ruleMark ?? null);
       return slot.components.map((c, i) => ({ mealKey, of: { localDate: day.date, slotId: slot.slot, recipeId: null, recipeRevisionId: null, ingredientSeq: i + 1 }, name: c.name, qty: c.qty, unit: c.unit, role: c.role === "free" ? null : c.role,
-        mark: slot.componentRuleMarks?.[i] ?? null, identity: recordOf(c.name), grams: gramsOf(c.name, c.qty, c.unit) }));
+        mark: slot.componentRuleMarks?.[i] ?? whole, identity: recordOf(c.name), grams: gramsOf(c.name, c.qty, c.unit) }));
     }
     const whole = slot.ruleMark ?? null, dropped = whole?.verdict === "blocked";
     return recipe.ingredientSnapshot.map((line) => {
@@ -107,16 +109,17 @@ export async function stampNow(account: AccountHandle, today: string): Promise<s
 }
 class RulesMoved extends Error { constructor() { super("Your food rules changed just now. Try again."); this.name = "RulesMoved"; } }
 /** Throws when the person's foods, the food rules or the planned recipes cannot be read: an unchecked food is never offered as fine. */
-export async function readWeek(account: AccountHandle, today: string): Promise<WeekKnown> {
+export async function readWeek(account: AccountHandle, today: string, mode: "shop" | "today-only" = "shop"): Promise<WeekKnown> {
   if (!await foodsAreRead(account)) throw new Error("Your foods could not be read.");
-  const first = await readOnce(account, today).catch((cause) => { if (cause instanceof RulesMoved) return null; throw cause; });
+  const first = await readOnce(account, today, mode === "today-only").catch((cause) => { if (cause instanceof RulesMoved) return null; throw cause; });
   // The read itself can bring news of the rules, from another device or on the first visit. Then it counts for nothing, and one more is made.
-  return first && !first.moved() ? first.week : (await readOnce(account, today)).week;
+  return first && !first.moved() ? first.week : (await readOnce(account, today, mode === "today-only")).week;
 }
-async function readOnce(account: AccountHandle, today: string): Promise<{ week: WeekKnown; moved: () => boolean }> {
+async function readOnce(account: AccountHandle, today: string, todayOnly: boolean): Promise<{ week: WeekKnown; moved: () => boolean }> {
   const store = loadStore(), { foods, settings } = store, all = Object.values(foods);
   const [eligible, favorites, taste, pantry] = await Promise.all([
-    loadEligibleLocalFoodIds(account, foods), orElse(listFavorites(), []), loadTaste({ account }), orElse(listPantry(), []),
+    loadEligibleLocalFoodIds(account, foods), todayOnly ? [] : orElse(listFavorites(), []),
+    todayOnly ? null : loadTaste({ account }), todayOnly ? [] : orElse(listPantry(), []),
   ]);
   assertCurrent(account);
   const view = currentEligibleView(foods, settings, eligible), open = openWorldOf(eligible);
@@ -154,7 +157,7 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
   const newest = (a: Food, b: Food) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name);
   const liked = [
     ...favorites.filter((r) => r.kind === "food").flatMap(starred),
-    ...(taste.status === "ok" ? taste.items : []).map((r) => r.name).map(like("often")),
+    ...(taste?.status === "ok" ? taste.items : []).map((r) => r.name).map(like("often")),
     ...all.filter((f) => f.status === "eats").sort(newest).map((f) => f.name).map(like("favorite")),
   ];
   const days = new Map<string, PlannedPart[]>(), eaten = new Set<string>(), untargeted = new Set<string>();
@@ -164,13 +167,14 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
   const accepted = async () => {
     // The verdicts are the ones of that read. A day that comes on top later would have been checked by rules that no longer hold.
     if (eligible.revoked) throw new RulesMoved();
+    if (todayOnly) return [];
     recipes ??= readRecipes(today).catch((cause) => { recipes = null; throw cause; });
     planned = await recipes;
     return planned;
   };
   const inputsOf = (from: Store, date: string, rows: readonly AcceptedRecipeSelection[]) =>
     todayResolveInputs(from, date, { eligibleFoodIds: eligible, accepted: { date, rows: rows.filter((r) => r.localDate === date) },
-      recipeAccessEnabled: true, ruleReviewReady: from.settings.ruleReviewReady === true });
+      recipeAccessEnabled: !todayOnly, ruleReviewReady: from.settings.ruleReviewReady === true });
   const parts = async (count: number) => {
     const rows = await accepted(), out: PlannedPart[] = [];
     for (const date of dates(count)) {
@@ -179,7 +183,10 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
         const day = resolveDay(...inputsOf(store, date, rows).args);
         for (const slot of day.slots) if (slot.eaten) eaten.add(`${date}:${slot.slot}`);
         if (!day.targets) untargeted.add(date);
-        days.set(date, dayParts(day, rows, markOf, avoids, recordOf));
+        // A gated account can review its own generated plates. It never reads, saves or reconstructs a shared recipe.
+        const own = todayOnly ? { ...day, slots: day.slots.filter((s) => !s.meal?.id.startsWith("recipe:")) } : day;
+        const parts = dayParts(own, rows, markOf, avoids, recordOf);
+        days.set(date, todayOnly ? parts.map((p) => ({ ...p, mark: p.mark ?? likedMark(p.name) })) : parts);
       }
       out.push(...days.get(date)!);
     }
@@ -191,12 +198,13 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
     return !eligible.revoked && rulesStamp(now, again) === stamp;
   };
   // Starters are safe only when the rules this phone holds are the ones the server checked.
-  if (view && !liked.length && !(await parts(7)).length) liked.push(...await orElse(starters(account, store), []));
+  if (!todayOnly && view && !liked.length && !(await parts(7)).length) liked.push(...await orElse(starters(account, store), []));
   const week: WeekKnown = {
     today, parts, eaten, get sure() { return !untargeted.size && !!view && settings.ruleReviewReady === true && (view.ids.size > 0 || !!open); }, stamp: () => mealStamp(store, today, planned), liked, avoid: [...avoids.families].filter((name): name is string => typeof name === "string"),
     metric: usesMetric(settings),
     holds,
     propose: async (count, search) => {
+      if (todayOnly) return null;
       const rows = await accepted(), stores = new Map(dates(count).map((date) => [date, inputsOf(store, date, rows).store]));
       const proposal = await proposeWeek({ dates: [...stores.keys()], storeOf: (date) => stores.get(date)!, eligible, search, cleared: (name) => markOf(name) === null && !nameOnAvoid(account, name),
         // A food seen too long ago is on the list to check, so it is no reason to cook with it.
